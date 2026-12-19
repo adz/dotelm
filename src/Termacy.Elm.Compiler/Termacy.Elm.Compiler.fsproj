@@ -4,5 +4,11 @@
     <Compile Include="Lexer.fs" />
     <Compile Include="Parser.fs" />
     <Compile Include="Printer.fs" />
+    <Compile Include="CheckingTypes.fs" />
+    <Compile Include="TypeText.fs" />
+    <Compile Include="Diagnostics.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Termacy.Elm.Tests" />
   </ItemGroup>
 </Project>

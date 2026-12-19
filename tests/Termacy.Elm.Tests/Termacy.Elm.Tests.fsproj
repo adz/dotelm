@@ -12,6 +12,10 @@
     <Compile Include="ParserRegressionTests.fs" />
     <Compile Include="ParserBlockTests.fs" />
     <Compile Include="ParserRobustnessTests.fs" />
+    <Compile Include="MarkedSource.fs" />
+    <Compile Include="CheckingContractTests.fs" />
+    <Compile Include="TypeTextTests.fs" />
+    <Compile Include="DiagnosticsTests.fs" />
     <ProjectReference Include="../../src/Termacy.Elm.Compiler/Termacy.Elm.Compiler.fsproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />

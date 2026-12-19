@@ -123,7 +123,7 @@ type ModuleContext =
 ```
 
 Types and values have separate tables; constructors share the value namespace, operators have their own table.
-`GlobalName` is used in the table appropriate to its namespace. `Package` includes the pinned version, or the stable
+`GlobalName` is used in the table appropriate to its namespace. `Package` is `author/name@version`, or the stable
 application identity; never a directory, timestamp or process-generated number. `Path` is project-relative with `/` separators.
 
 `Type.Record` is flattened, fields sorted ordinally; its tail is absent or a variable. `RecordOnly` constrains that variable
@@ -234,7 +234,11 @@ consumers obtain them from their constructors, never construct records matching 
 module TypeText =
     val scheme : Scheme -> string
     val mono : Map<int, TypeVariable> -> Type -> string
+    // One set of names for all of them. The two sides of an error use this, or `a` could mean two variables.
+    val monoAll : Map<int, TypeVariable> -> Type list -> string list
 module Diagnostics =
+    // `index` counts earlier diagnostics with this code at this start. The code decides the hint.
+    val internal create : code: string -> path: string -> SourceRange -> index: int -> expected: string -> found: string -> Related list -> Diagnostic
     val text : Diagnostic list -> string
     val json : Diagnostic list -> string
 module internal Resolve =

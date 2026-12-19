@@ -94,3 +94,10 @@ type Error =
       Hint: string }
     override this.ToString() =
         $"{this.Range.Start.Line}:{this.Range.Start.Column}: expected {this.Expected}; found {this.Found}. {this.Hint}"
+
+/// What a syntax error hides from later stages. `ErrorIndex` refers to the report's `Errors`.
+type ParseDamage =
+    { Range: SourceRange; ErrorIndex: int
+      Values: Set<string>; Types: Set<string>; Operators: Set<string>
+      UnknownBindings: bool; Imports: bool }
+type ParseReport = { Tree: Module option; Errors: Error list; Damage: ParseDamage list }

@@ -1,0 +1,165 @@
+namespace Termacy.Elm.Compiler.Checking
+
+open Termacy.Elm.Compiler
+
+[<StructuralEquality; StructuralComparison>]
+type ModuleId = { Package: string; Name: string list }
+[<StructuralEquality; StructuralComparison>]
+type GlobalName = { Module: ModuleId; Name: string }
+[<RequireQualifiedAccess>]
+type OriginKey = Value of GlobalName | Type of GlobalName | Operator of GlobalName
+type DiagnosticId = string
+type NodeId = int
+type BindingId = int
+
+type SourceFile = { Id: ModuleId; Path: string; Text: string }
+type Related =
+    { Path: string; Range: SourceRange; Message: string; Origin: OriginKey option }
+type Diagnostic =
+    { Id: DiagnosticId; Code: string; Path: string; Range: SourceRange
+      Expected: string; Found: string; Hint: string; Related: Related list }
+type StageResult<'a> = { Value: 'a; Diagnostics: Diagnostic list }
+
+[<RequireQualifiedAccess>]
+type Constraint = Any | Number | Comparable | Appendable | CompAppend
+type TypeVariable = { Id: int; Constraint: Constraint; RecordOnly: bool }
+[<RequireQualifiedAccess>]
+type Type =
+    | Variable of int
+    | Named of GlobalName * Type list
+    | Function of Type * Type
+    | Unit
+    | Tuple of Type list
+    | Record of Map<string, Type> * tail: int option
+    | Poison of DiagnosticId list
+
+type Scheme = { Variables: TypeVariable list; Body: Type }
+type ConstructorInfo =
+    { Name: GlobalName; Index: int; Arguments: Type list; Scheme: Scheme }
+[<RequireQualifiedAccess>]
+type TypeShape =
+    | Union of ConstructorInfo list
+    | Alias of Type
+    | Opaque
+    | Intrinsic
+
+type TypeInfo = { Name: GlobalName; Parameters: TypeVariable list; Shape: TypeShape }
+[<RequireQualifiedAccess>]
+type ValueKind =
+    | Definition
+    | Constructor of typeName: GlobalName * index: int
+    | RecordConstructor of fieldsInSourceOrder: string list
+    | External of viewId: string
+
+type ValueInfo = { Name: GlobalName; Scheme: Scheme; Kind: ValueKind }
+type OperatorInfo =
+    { Name: GlobalName; Function: ValueInfo; Precedence: int; Associativity: Associativity }
+type Interface =
+    { Module: ModuleId
+      Values: Map<string, ValueInfo>; Types: Map<string, TypeInfo>
+      Operators: Map<string, OperatorInfo>
+      ReferencedTypes: Map<GlobalName, TypeInfo> }
+type Surface =
+    { Module: ModuleId; Values: Set<string>; Types: Map<string, int>; Operators: Set<string> }
+[<RequireQualifiedAccess>]
+type Dependency =
+    | Ready of Interface
+    | Blocked of ModuleId * Surface option * DiagnosticId list
+
+[<RequireQualifiedAccess>]
+type Primitive = Int | Float | Bool | Char | String | List
+
+type PortRule = { Shape: Scheme; PayloadVariable: int; MessageVariable: int }
+type PayloadPolicy =
+    { Atoms: Set<GlobalName>; Containers: Set<GlobalName>
+      Unit: bool; Tuples: bool; Records: bool }
+
+type ModuleContext =
+    { Source: SourceFile; Problems: Diagnostic list
+      Damage: (ParseDamage * DiagnosticId list) list
+      // Real module names visible through package dependencies, never aliases.
+      VisibleModules: Map<string list, ModuleId>
+      Dependencies: Map<ModuleId, Dependency>
+      Origins: Map<OriginKey, Related>
+      Primitives: Map<Primitive, GlobalName>
+      PrimitiveScope: Map<string, GlobalName>
+      Defaults: Import list
+      // Trusted declarations and nominal headers, not unchecked ordinary definitions.
+      AddedValues: Map<string, ValueInfo>
+      TypeHeaders: Map<GlobalName, TypeInfo>
+      // Enclosing top-level declaration -> qualified kernel spelling -> fixed view.
+      KernelViews: Map<string, Map<string list, ValueInfo>>
+      AllowOperators: bool; AllowKernel: bool; AllowPorts: bool
+      PortRules: PortRule list; PortPayload: PayloadPolicy }
+
+[<RequireQualifiedAccess>]
+type Reference = Local of BindingId | Global of ValueInfo | Broken of DiagnosticId list
+
+type ResolvedOperator =
+    { Name: GlobalName; Function: Reference; Precedence: int; Associativity: Associativity }
+type Binder = { Id: BindingId; Name: string; Range: SourceRange; Global: GlobalName option }
+[<RequireQualifiedAccess>]
+type Literal = Number of NumericLiteral | String of string | Character of System.Text.Rune
+
+type Pattern<'t> = { Id: NodeId; Range: SourceRange; Type: 't; Form: PatternForm<'t> }
+and [<RequireQualifiedAccess>] PatternForm<'t> =
+    | Bind of Binder
+    | Wildcard
+    | Literal of Literal
+    | Constructor of ValueInfo * Pattern<'t> list
+    | Unit
+    | Tuple of Pattern<'t> list
+    | Nil
+    | Cons of Pattern<'t> * Pattern<'t>
+    | Record of (string * Binder) list
+    | Alias of Pattern<'t> * Binder
+    | Broken of DiagnosticId list
+
+type Expr<'t> = { Id: NodeId; Range: SourceRange; Type: 't; Form: ExprForm<'t> }
+and [<RequireQualifiedAccess>] ExprForm<'t> =
+    | Value of Reference
+    | Literal of Literal
+    | Unit
+    | Tuple of Expr<'t> list
+    | List of Expr<'t> list
+    | Record of (Identifier * Expr<'t>) list
+    | Update of Reference * (Identifier * Expr<'t>) list
+    | Access of Expr<'t> * Identifier
+    | Accessor of Identifier
+    | Apply of Expr<'t> * Expr<'t> list
+    | Infix of ResolvedOperator * Expr<'t> * Expr<'t>
+    | Negate of Expr<'t>
+    | If of Expr<'t> * Expr<'t> * Expr<'t>
+    | Lambda of Pattern<'t> list * Expr<'t>
+    | Let of BindingGroup<'t> list * Expr<'t>
+    | Case of Expr<'t> * (Pattern<'t> * Expr<'t>) list
+and [<RequireQualifiedAccess>] BindingHead<'t> =
+    | Function of Binder * Pattern<'t> list
+    | Destructure of Pattern<'t>
+and Binding<'t> =
+    { Id: BindingId; Range: SourceRange; Head: BindingHead<'t>; Body: Expr<'t>
+      Annotation: Scheme option; AnnotationProblems: DiagnosticId list }
+and BindingGroup<'t> = { Recursive: bool; Bindings: Binding<'t> list }
+
+type ExportSelection =
+    { Values: Set<string>; Types: Map<string, bool>; Operators: Set<string> }
+type ResolvedModule =
+    { Context: ModuleContext; Surface: Surface; Exports: ExportSelection
+      Types: Map<GlobalName, TypeInfo>; Operators: Map<string, ResolvedOperator>
+      // Local union/record constructors, authorised additions and ports; functions are in Groups.
+      StaticValues: Map<string, ValueInfo>; Origins: Map<OriginKey, Related>
+      Groups: BindingGroup<unit> list }
+type Candidate =
+    { Resolved: ResolvedModule; Groups: BindingGroup<Type> list
+      Variables: Map<int, TypeVariable>; Schemes: Map<BindingId, Scheme>
+      Quantifiers: Map<BindingId, int list>
+      // Instantiated arguments, in the referenced scheme's variable order.
+      Instantiations: Map<NodeId, Type list> }
+type CheckedModule =
+    internal { Source: SourceFile; Primitives: Map<Primitive, GlobalName>; Groups: BindingGroup<Type> list
+               Variables: Map<int, TypeVariable>; Schemes: Map<BindingId, Scheme>
+               Quantifiers: Map<BindingId, int list>; Instantiations: Map<NodeId, Type list>; Interface: Interface
+               Types: Map<GlobalName, TypeInfo> }
+type CheckResult =
+    { Checked: CheckedModule option; Dependency: Dependency; Diagnostics: Diagnostic list
+      Origins: Map<OriginKey, Related> }
