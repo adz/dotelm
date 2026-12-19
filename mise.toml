@@ -1,2 +1,9 @@
 [tools]
 dotnet = "10.0.402"
+
+[tasks.check]
+description = "Build with warnings as errors and run all tests"
+run = """
+dotnet build Termacy.Elm.slnx -v q -m:1 -nr:false -p:UseSharedCompilation=false -warnaserror
+dotnet test Termacy.Elm.slnx --no-build --no-restore -v q -m:1 -nr:false
+"""

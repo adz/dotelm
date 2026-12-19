@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="src/Termacy.Elm.Compiler/Termacy.Elm.Compiler.fsproj" />
+  <Project Path="src/Termacy.Elm.Runtime/Termacy.Elm.Runtime.csproj" />
+  <Project Path="src/Termacy.Elm.Cli/Termacy.Elm.Cli.fsproj" />
+  <Project Path="tests/Termacy.Elm.Tests/Termacy.Elm.Tests.fsproj" />
+</Solution>

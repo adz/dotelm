@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>termacy-elm</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.fs" />
+    <ProjectReference Include="../Termacy.Elm.Compiler/Termacy.Elm.Compiler.fsproj" />
+    <ProjectReference Include="../Termacy.Elm.Runtime/Termacy.Elm.Runtime.csproj" />
+  </ItemGroup>
+</Project>
