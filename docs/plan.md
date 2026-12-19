@@ -60,8 +60,15 @@ fix the design before going on.
 
 ## How the work is divided
 
-One agent builds a task and another reviews it. Each starts fresh, from the task file. The reviewer gets the task and the
-change, not the builder's account of it.
+Each milestone has three agents, each starting fresh:
+
+1. A **designer** reads the documents and the code, decides the approach, updates the documents it changes, and writes the task
+   files. It settles open questions with a reason, and says what it rejected and why, in a sentence or two.
+2. A **builder** works from a task file.
+3. A **reviewer** gets the task and the change, not the builder's account of it, and tries to break it.
+
+A designer may change a later milestone, but not the rules in `AGENTS.md` or a proof in the table above. If one of those looks
+wrong, it stops and says so.
 
 Tasks run at the same time only when neither needs the other's unfinished code.
 
