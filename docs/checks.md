@@ -30,9 +30,19 @@ increment n =
 Inputs include Int, Bool, unit, tuples, closed records, nonrecursive custom types, Maybe and Result. The model handles constants,
 functions with direct calls, strict applications, lets, records, constructors, pattern decisions, conditionals, comparisons,
 structural equality and checked add/subtract/multiply/negate. Division, remainder, modulus and power can be refuted by compiled
-sampling but do not yet have symbolic models. Float, text/Char, foreign functions/types, custom equality projections, recursive
-input types, recursion, and calls through function values can be unknown. Replacing a reviewed primitive binding disables its
-model. A full check is still deliberately incomplete.
+sampling but do not yet have symbolic models. Float, text/Char, custom equality projections, recursive input types, recursion,
+and calls through function values can be unknown. Replacing a reviewed primitive binding disables its model. A full check is
+still deliberately incomplete.
+
+## Opaque values
+
+Hidden-constructor and foreign types are opaque values in a proof. A value of such a type is produced by a reviewed core
+function and is equal only to itself: the model gives each evaluation of such a function a fresh opaque token, and equality
+on opaque tokens is identity. Repeated references to one top-level value, such as `Cmd.none`, share the token. The compiler
+contains no effect or program names; opacity is decided by whether the type's constructors are exported, and only reviewed
+core functions may produce opaque values. A property in `checks/` over an `update : Msg -> Model -> ( Model, Cmd Msg )` in
+`src/` can therefore prove laws about the model while the command is only ever compared to itself. Unsupported foreign
+functions that would return opaque values are still unknown, and opaque values can never be inputs to a property.
 
 Lists are generated to length 3. Even a successful symbolic check of every encoded list is **unknown: bounded**, not proved
 for arbitrary lists. Pattern-based list laws can be checked this way; recursive library traversals currently remain unknown.
@@ -67,10 +77,17 @@ The managed Boolean solver adds no package/native deployment or licence burden. 
 large/nonlinear expressions, rather than Z3's broader theories.
 
 On an Intel i5-10310U, 8 logical CPUs, Linux x86_64, .NET 10.0.13: 31-sample medians for 1,000 fresh Int identity laws beside the
-standard 100,000-line application were 782.13 ms, and 46.00 ms with cached answers. The resident compiler/core were warm; timing
+standard 100,000-line application were 839.81 ms, and 48.97 ms with cached answers. The resident compiler/core were warm; timing
 includes dependency discovery, adapters, emit/load/JIT, compiled sampling, symbolic checks and complete answers, not source
 checking/lowering. The test enforces 1,000 ms for both medians. This is a simple-law throughput gate, not a claim that 1,000
 arbitrarily difficult properties can all be proved in a second. Speed tests run without other test collections competing.
+
+Solver-only measurements on 15 realistic rules, one run each on the same machine with no aggregate time budget: identity,
+add-zero, guarded increment, multiply-by-constant, record update and Maybe/Result/List laws complete in 0.05..16.05 ms;
+overflow and MinValue negate are refuted in 10.01..10.94 ms; division/modulus by zero are unknown as unmodelled in
+0.05..0.67 ms; and multiplication of two full unknowns, or two unknowns inside small bounds, exhausts the 30,000-node
+diagram budget in 42.70 ms and 22.64 ms respectively. The home-made solver therefore cannot answer nonlinear arithmetic of
+two unknowns within its budget; that is its main unsupported case, and Z3 comparison is a later job.
 
 ## Command
 

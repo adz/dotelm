@@ -36,12 +36,14 @@ exception private Unsupported of Module * Site * string
 
 let private native = lazy (Library.load [ typeof<Termacy.Elm.Core.Order>.Assembly ])
 
-let private dependencies (trusted: Set<string>) (foreignTypes: Set<GlobalName>) (modules: Map<ModuleId, Module>) (definitions: Map<GlobalName, Definition>) (root: Definition) =
+let private dependencies (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<GlobalName>) (modules: Map<ModuleId, Module>) (definitions: Map<GlobalName, Definition>) (root: Definition) =
     let reached = HashSet<GlobalName>()
     let active = HashSet<GlobalName>()
     let costs = Dictionary<GlobalName, int>()
+    let rec result = function Type.Function(_, rest) -> result rest | kind -> kind
+    let isOpaque = function Type.Named(name, _) -> opaque.Contains name | _ -> false
     let rec kind owner site = function
-        | Type.Named(name, _) when foreignTypes.Contains name -> raise (Unsupported(owner, site, "foreign type has no trusted check model"))
+        | Type.Named(name, _) when opaque.Contains name -> ()
         | Type.Named(name, _) when name.Module.Package = "elm/core@1.0.5" && name.Name = "Float" -> raise (Unsupported(owner, site, "Float is not modelled"))
         | Type.Named(_, items) | Type.Tuple items -> List.iter (kind owner site) items
         | Type.Function(a, b) -> kind owner site a; kind owner site b
@@ -68,7 +70,8 @@ let private dependencies (trusted: Set<string>) (foreignTypes: Set<GlobalName>) 
                 cost)
         match item.Form with
         | Core.Form.Global(name, _) -> top (depth + 1) name
-        | Core.Form.External(view, _) when not (trusted.Contains view) -> raise (Unsupported(owner, item.Site, $"foreign function {view} is not modelled"))
+        | Core.Form.External(view, _) when not (trusted.Contains view) && not (reviewed.Contains view && isOpaque (result item.Type)) ->
+            raise (Unsupported(owner, item.Site, $"foreign function {view} is not modelled"))
         | Core.Form.Tuple items | Core.Form.List items -> all items
         | Core.Form.Record fields -> all (List.map snd fields)
         | Core.Form.Update(target, fields) -> all (target :: List.map snd fields)
@@ -158,6 +161,8 @@ let private shrink (bits: bool array) (attempt: int64 array -> string option) (o
 /// Owns cached answers, not generated values or live images. Dependencies are tracked conservatively per core module.
 type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>) =
     let trusted = supported |> Set.filter (fun view -> Map.tryFind view library.Functions = Map.tryFind view native.Value.Functions)
+    /// Reviewed core functions that may produce opaque values; anything else that does is not modelled.
+    let reviewed = library.Functions |> Map.keys |> Set.ofSeq |> Set.filter (fun view -> Map.tryFind view library.Functions = Map.tryFind view native.Value.Functions)
     let foreignTypes =
         library.Types |> Map.toSeq |> Seq.choose (fun (name, kind) -> if Map.tryFind name native.Value.Types = Some kind then None else Some name) |> Set.ofSeq
         |> Set.union (contents |> Map.keys |> Set.ofSeq)
@@ -170,6 +175,16 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>) =
         let definitions = modules |> Seq.collect (fun entry -> [ for _, members in entry.Value.Definitions do for item in members -> item.Name, item ]) |> Map.ofSeq
         let typeKey = modules |> Map.map (fun _ item -> item.Types) |> Map.filter (fun _ types -> not types.IsEmpty)
         let inputTypes = typeKey |> Map.values |> Seq.collect id |> Seq.filter (fun t -> not (foreignTypes.Contains t.Name)) |> Seq.map (fun t -> t.Name, t) |> Map.ofSeq
+        // A type whose constructors are not exported can only be made by a reviewed foreign function; its values are opaque.
+        // Int, Float, Char, String and Never have hidden constructors in elm/core too, but are language primitives, not opaque data.
+        let primitive (name: GlobalName) =
+            name.Module.Package = "elm/core@1.0.5" && List.contains name.Name [ "Int"; "Float"; "Char"; "String"; "Never" ]
+        let opaque =
+            [ for KeyValue(_, item) in modules do
+                for t in item.Types do
+                    let hidden = t.Cases |> List.forall (fun (ctor, _) -> not (item.Exports.Contains ctor.Name))
+                    if hidden && not (primitive t.Name) && (not t.Cases.IsEmpty || library.Types.ContainsKey t.Name || foreignTypes.Contains t.Name) then t.Name ]
+            |> Set.ofList |> Set.union foreignTypes
         let typeMatches = Dictionary<obj, bool>(ReferenceEqualityComparer.Instance)
         let moduleMatches = Dictionary<obj, bool>(ReferenceEqualityComparer.Instance)
         let sameTypes types =
@@ -201,7 +216,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>) =
                             | _ ->
                                 try
                                     if expired () then raise (Unsupported(owner, definition.Body.Site, "quick request time budget exhausted"))
-                                    let reached, cost = dependencies trusted foreignTypes modules definitions definition
+                                    let reached, cost = dependencies trusted reviewed opaque modules definitions definition
                                     if not definition.Quantified.IsEmpty then raise (Unsupported(owner, definition.Body.Site, "polymorphic property: add a concrete annotation"))
                                     match make inputTypes arguments with
                                     | Error reason -> raise (Unsupported(owner, definition.Body.Site, reason))
@@ -276,7 +291,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>) =
                             trial <- trial + 1
                         let mutable result = answer owner definition Verdict.Unknown None "testing is not a proof"
                         if found.IsNone then
-                            match ChecksSymbolic.solve definitions definition plan expired with
+                            match ChecksSymbolic.solve trusted reviewed opaque definitions definition plan expired with
                             | ChecksSymbolic.Valid when not plan.Bounded -> result <- answer owner definition Verdict.Proved None "all signed 64-bit inputs and all constructors; reduced Boolean diagrams include every overflow path"
                             | ChecksSymbolic.Valid -> result <- answer owner definition Verdict.Unknown None "bounded check passed for lists of length 0..3, not a proof for all lists"
                             | ChecksSymbolic.Counterexample values ->

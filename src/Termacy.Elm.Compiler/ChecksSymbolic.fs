@@ -2,6 +2,7 @@
 module internal Termacy.Elm.Compiler.ChecksSymbolic
 
 open System
+open System.Collections.Generic
 open Termacy.Elm.Compiler.Checking
 open Termacy.Elm.Compiler.Core
 open Termacy.Elm.Compiler.ChecksBits
@@ -17,13 +18,19 @@ type Value =
     | Case of Constructor * Value list
     | List of Value list
     | Choice of int * Value * Value
+    | Opaque of int
     | Function of int * (Value list -> Value * int)
 
 type Outcome = Valid | Counterexample of int64 array | Incomplete of GlobalName * Site * string
 
-let solve (definitions: Map<GlobalName, Definition>) (root: Definition) (plan: ChecksInput.Plan) expired =
+let solve (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<GlobalName>) (definitions: Map<GlobalName, Definition>) (root: Definition) (plan: ChecksInput.Plan) expired =
     let d = Diagram(30000, expired)
     let mutable current = root.Name, root.Body.Site
+    let mutable opaqueNext = 0
+    let globalMemo = Dictionary<GlobalName * Type list, Value * int>()
+    let rec resultType = function Type.Function(_, rest) -> resultType rest | kind -> kind
+    let isOpaque = function Type.Named(name, _) -> opaque.Contains name | _ -> false
+    let opaqueValue () = opaqueNext <- opaqueNext + 1; Opaque opaqueNext, 1
     let unknown reason = let name, site = current in raise (Unknown(name, site, reason))
     let rec choose condition yes no =
         if condition = 1 then yes elif condition = 0 then no
@@ -53,6 +60,7 @@ let solve (definitions: Map<GlobalName, Definition>) (root: Definition) (plan: C
         | Case(a, these), Case(b, those) ->
             if a.Type <> b.Type || a.Index <> b.Index then 0
             else List.fold2 (fun found a b -> d.And(found, equal a b)) 1 these those
+        | Opaque a, Opaque b -> if a = b then 1 else 0
         | Function _, _ | _, Function _ -> unknown "equality on functions is not modelled"
         | _ -> unknown "equality on this type is not modelled"
     let rec primitive view values =
@@ -128,10 +136,21 @@ let solve (definitions: Map<GlobalName, Definition>) (root: Definition) (plan: C
         match expr.Form with
         | Form.Constant value -> constant value, 1
         | Form.Local(local, _) -> locals[local], 1
-        | Form.Global(other, _) -> run other Map.empty definitions[other].Body
+        | Form.Global(other, types) ->
+            let key = (other, types)
+            match globalMemo.TryGetValue key with
+            | true, found -> found
+            | _ ->
+                let found = run other Map.empty definitions[other].Body
+                globalMemo[key] <- found
+                found
         | Form.External(view, _) ->
             let rec count = function Type.Function(_, rest) -> 1 + count rest | _ -> 0
-            Function(count expr.Type, primitive view), 1
+            let arity = count expr.Type
+            if trusted.Contains view then Function(arity, primitive view), 1
+            elif reviewed.Contains view && isOpaque (resultType expr.Type) then
+                if arity = 0 then opaqueValue () else Function(arity, fun _ -> opaqueValue ()), 1
+            else Function(arity, primitive view), 1
         | Form.Constructor(constructor, _) ->
             if constructor.Arity = 0 then Case(constructor, []), 1
             else Function(constructor.Arity, fun items -> Case(constructor, items), 1), 1
