@@ -96,12 +96,12 @@ let ``records distinguish construction replacement access and accessors`` () =
 
 [<Fact>]
 let ``every pattern form has typed structure`` () =
-    let source = "value (Just x) _ (-1) \"s\" '😀' () (a,b) [c,d] {field} (h :: t as all) = x"
+    let source = "value (Just x) _ 1 \"s\" '😀' () (a,b) [c,d] {field} (h :: t as all) = x"
     match (parsed ("module Example exposing (..)\n" + source)).Declarations.Head.Value with
     | ValueDeclaration (Named (_, [
         { Value = ConstructorPattern (just, [{ Value = VariablePattern x }]) };
         { Value = WildcardPattern };
-        { Value = NumberPattern (Integer negative) };
+        { Value = NumberPattern (Integer number) };
         { Value = StringPattern "s" };
         { Value = CharacterPattern rune };
         { Value = UnitPattern };
@@ -111,7 +111,7 @@ let ``every pattern form has typed structure`` () =
         { Value = AliasPattern ({ Value = ConsPattern ({ Value = VariablePattern _ }, { Value = VariablePattern _ }) }, all) }]), _) ->
         Assert.True(just.Value = ["Just"])
         Assert.Equal("x", x.Value)
-        Assert.Equal(-1I, negative)
+        Assert.Equal(1I, number)
         Assert.Equal(0x1F600, rune.Value)
         Assert.Equal("field", field.Value)
         Assert.Equal("all", all.Value)

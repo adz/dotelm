@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Workload.fs" />
+    <Compile Include="Editor.fs" />
     <Compile Include="Programs.fs" />
     <Compile Include="Program.fs" />
     <Content Include="Programs.elm" CopyToOutputDirectory="PreserveNewest" />

@@ -3,6 +3,8 @@
     <IsTestProject>true</IsTestProject>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <IsPackable>false</IsPackable>
+    <!-- Many tests wait for work that needs a thread from the pool, and .NET adds threads to it slowly. -->
+    <ThreadPoolMinThreads>64</ThreadPoolMinThreads>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="VendorTests.fs" />
@@ -39,6 +41,8 @@
     <Compile Include="Things.fs" />
     <Compile Include="BoundaryTests.fs" />
     <Compile Include="PackageTests.fs" />
+    <Compile Include="../Termacy.Elm.Speed/Editor.fs" />
+    <Compile Include="EditorTests.fs" />
     <ProjectReference Include="../../src/Termacy.Elm.Compiler/Termacy.Elm.Compiler.fsproj" />
     <ProjectReference Include="../../src/Termacy.Elm.Cli/Termacy.Elm.Cli.fsproj" />
     <ProjectReference Include="../../src/Termacy.Elm.Core/Termacy.Elm.Core.csproj" />

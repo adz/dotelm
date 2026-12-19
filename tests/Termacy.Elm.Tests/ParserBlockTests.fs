@@ -38,7 +38,6 @@ let private patterns =
        "character", "'x'"
        "list", "[x, y]"
        "constructor", "Just x"
-       "negative", "-1"
        "wildcard", "_"
        "unit", "()"
        "cons", "x :: xs"
@@ -58,14 +57,14 @@ let ``lambda argument patterns are continuations rather than block siblings`` ()
             Assert.Equal(1, diagnostics.Head.Range.Start.Column)
 
 [<Theory>]
-[<InlineData("module A exposing (..)\nprobe = case value of\n    -\n1 -> 0\n", 4)>]
-[<InlineData("module A exposing (..)\nprobe = let\n    -\n1 = 0\n    in\n    0\n", 4)>]
-let ``the number inside a negative pattern is still a continuation`` source line =
+[<InlineData("module A exposing (..)\nprobe = case value of\n          -1 -> 0\n", 3)>]
+[<InlineData("module A exposing (..)\nprobe = let\n          -1 = 0\n    in\n    0\n", 3)>]
+let ``no pattern starts with a minus`` source line =
     match Parser.parseModule source with
-    | Ok _ -> failwith "Accepted a column-one negative-pattern operand"
+    | Ok _ -> failwith "Accepted a negative pattern"
     | Error diagnostics ->
         Assert.Equal(line, diagnostics.Head.Range.Start.Line)
-        Assert.Equal(1, diagnostics.Head.Range.Start.Column)
+        Assert.Equal(11, diagnostics.Head.Range.Start.Column)
 
 let private endings =
     [| "reference", "value"
@@ -101,7 +100,6 @@ let private patternCategory pattern =
     match pattern.Value with
     | VariablePattern _ -> "name"
     | WildcardPattern -> "wildcard"
-    | NumberPattern (Integer value) when value < 0I -> "negative"
     | NumberPattern _ -> "integer"
     | StringPattern _ -> "string"
     | CharacterPattern _ -> "character"

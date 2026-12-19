@@ -79,7 +79,8 @@ pure. Rejected: copying the entire environment at each unification, a global mut
   restriction: even an application-bound identity can be polymorphic. Destructured let bindings generalise their bound values
   without generalising captured lambda variables. Do not put all definitions into one monomorphic mega-group.
 - A recursive use of an unannotated member has its SCC's monotype. A use of an annotated member, even inside its own body,
-  instantiates the annotation, as Elm 0.19 does, so annotated definitions may recurse at another type. Annotations do not split
+  instantiates the annotation, so annotated definitions may recurse at another type. Elm 0.19.1 refuses that, and accepting it
+  changes no program that Elm accepts. Annotations do not split
   an SCC: its unannotated members are still generalised together. Check a supplied
   annotation with fresh rigid variables and constraint entailment, not by specialising the signature until it happens to fit.
   An implementation may be more general than its annotation, never less. Rejected: flexible annotation variables, which

@@ -74,5 +74,9 @@ type Things =
         Work.Start(fun _ _ -> Task.FromResult(Result<'X, 'A>.Err error :> Result<'X, 'A>))
     [<Elm("Cycle.controller"); Needs(typeof<IClock>); Needs(typeof<INotes>)>]
     static member Controller<'S>(initial: 'S, period: float, show: Fn<'S, string>, step: Fn<float, Fn<'S, 'S>>) = Cycle<'S>(initial, period, step, show)
+    [<Elm("Wrong.limited")>]
+    static member Limited<'T when 'T: struct>(item: 'T) = item
+    [<Elm("Wrong.placed")>]
+    static member Placed(item: int64, place: int, range: int) = item
     [<Elm("Wrong.number")>]
     static member Number(text: string) = int64 text.Length

@@ -53,6 +53,8 @@ let ``a large application becomes core that holds together`` () =
 let ``what runs, runs once and in order`` () =
     // Arguments, operands, fields and updates go in the order they are written, whatever the fields are called.
     gives (Int 6L, "abc") (logged + "f a b c = a + b + c\nit = f (t \"a\" 1) (t \"b\" 2) (t \"c\" 3)")
+    // Also when the function takes fewer, and gives another function.
+    gives (Int 6L, "abcf") (logged + "f a b = t \"f\" (\\c -> a + b + c)\nit = f (t \"a\" 1) (t \"b\" 2) (t \"c\" 3)")
     gives (Value.Record(Map [ "a", Int 2L; "z", Int 1L ]), "za") (logged + "it = { z = t \"z\" 1, a = t \"a\" 2 }")
     gives (Value.Record(Map [ "a", Int 2L; "z", Int 1L ]), "za") (logged + "type alias R = { z : Int, a : Int }\nit = R (t \"z\" 1) (t \"a\" 2)")
     gives (Value.Record(Map [ "a", Int 2L; "z", Int 1L ]), "za") (logged + "type alias R = { z : Int, a : Int }\nit = (t \"z\" 1 |> R) (t \"a\" 2)")

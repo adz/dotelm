@@ -208,13 +208,7 @@ module Parser =
                 elif (current ()).Kind = Lexer.Kind.String then StringPattern (Lexer.literal (take ()).Text)
                 elif (current ()).Kind = Lexer.Kind.Character then CharacterPattern (Rune.GetRuneAt(Lexer.literal (take ()).Text, 0))
                 elif is "-" then
-                    take () |> ignore
-                    indented baseline
-                    if (current ()).Kind <> Lexer.Kind.Number then problem "number" "Use a numeric literal after minus in a pattern."
-                    let token = take ()
-                    match Lexer.number token.Text with
-                    | Integer n -> NumberPattern (Integer -n)
-                    | FloatingPoint _ -> Lexer.fail token.Range "integer pattern" $"'{token.Text}'" "Only integer numbers are allowed in patterns."
+                    problem "pattern" "A pattern cannot be a negative number. Compare with == instead."
                 elif is "(" || is "[" then
                     let list = is "["
                     let close = if list then "]" else ")"
@@ -361,9 +355,11 @@ module Parser =
             located start { Name = id; Expression = value }
         and letExpression baseline stops =
             let skip = skipAt baseline
+            let start = (current ()).Range.Start.Column
             skip "let"
             let indent = (current ()).Range.Start.Column
             if indent <= baseline then problem "indented let declaration" "Indent declarations beyond the enclosing definition."
+            if indent <= start then problem "indented let declaration" "Indent declarations further than 'let'."
             let declarations = ResizeArray<Located<Declaration>>()
             declarations.Add(valueDeclaration indent)
             while not (is "in") && not (ended ()) && (current ()).Range.Start.Column = indent do declarations.Add(valueDeclaration indent)

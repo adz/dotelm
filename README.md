@@ -12,5 +12,7 @@ pure Elm is implemented in .NET behind a checked boundary.
 | [docs/architecture.md](docs/architecture.md) | The stages, and the boundary with .NET |
 | [docs/boundary.md](docs/boundary.md) | Writing a library with a .NET side, and running a program |
 | [docs/packages.md](docs/packages.md) | Where Elm's packages differ from a browser |
+| [docs/dotnet.md](docs/dotnet.md) | Using an Elm project from C# or F# |
+| [docs/editor.md](docs/editor.md) | Connecting an editor |
 | [docs/plan.md](docs/plan.md) | Milestones, and what proves each one |
 | [AGENTS.md](AGENTS.md) | How to work here |

@@ -92,6 +92,25 @@ type private Resolver(context: ModuleContext, tree: Module) =
     let duplicate expected (name: Identifier) first =
         report "R004" name.Range expected $"duplicate '{name.Value}'" [ ResolveTypes.firstBinding path first ]
 
+    // ---- What names turned out to mean
+
+    let mentions = ResizeArray<Mention>()
+    let declares (name: Identifier) meaning = mentions.Add { Range = name.Range; Meaning = meaning; Declares = true; IsField = false }
+    let mention (name: QualifiedName) key =
+        let add range meaning = mentions.Add { Range = range; Meaning = meaning; Declares = false; IsField = false }
+        match name.Value with
+        | [ _ ] -> add name.Range (Meaning.Global key)
+        | parts ->
+            // A name is never broken over two lines.
+            let text, stop = List.last parts, name.Range.End
+            let start = { stop with Offset = stop.Offset - text.Length; Column = stop.Column - Seq.length (text.EnumerateRunes()) }
+            add { Start = start; End = stop } (Meaning.Global key)
+            let home = match key with OriginKey.Value name | OriginKey.Type name | OriginKey.Operator name -> name.Module
+            add { name.Range with End = { start with Offset = start.Offset - 1; Column = start.Column - 1 } } (Meaning.Home home)
+    let mentionOne (name: Identifier) key = mention { Value = [ name.Value ]; Range = name.Range } key
+    let meaningOf (binder: Binder) =
+        match binder.Global with Some name -> Meaning.Global(OriginKey.Value name) | None -> Meaning.Local binder.Id
+
     // ---- What damage and failed imports make uncertain
 
     let damaged select = [ for damage, ids in context.Damage do if select damage then yield! ids ] |> List.distinct
@@ -167,7 +186,8 @@ type private Resolver(context: ModuleContext, tree: Module) =
                 | Some surface when not (surface.Values.Contains kind.Value) -> ()
                 | _ -> values.Expose(kind.Value, Candidate.Blocked(name kind.Value, ids))
 
-    let import (declaration: Located<Import>) =
+    /// `isWritten` is false for the imports that every module has.
+    let import isWritten (declaration: Located<Import>) =
         let name = declaration.Value.Name
         let spelling = dotted name.Value
         let qualifier = match declaration.Value.Alias with Some alias -> alias.Value | None -> spelling
@@ -183,6 +203,17 @@ type private Resolver(context: ModuleContext, tree: Module) =
                     | Some dependency -> dependency
                     | None -> Dependency.Blocked(id, None, [])
                 | None -> Dependency.Blocked({ Package = ""; Name = name.Value }, None, [])
+            if isWritten then
+                let home = match dependency with Dependency.Ready contract -> contract.Module | Dependency.Blocked(id, _, _) -> id
+                mentions.Add { Range = name.Range; Meaning = Meaning.Home home; Declares = false; IsField = false }
+                match declaration.Value.Exposing |> Option.map _.Value with
+                | Some(Explicit items) ->
+                    for item in items do
+                        match item.Value with
+                        | ExposedValue name -> mentionOne name (OriginKey.Value { Module = home; Name = name.Value })
+                        | ExposedType(name, _) -> mentionOne name (OriginKey.Type { Module = home; Name = name.Value })
+                        | ExposedOperator name -> mentionOne name (OriginKey.Operator { Module = home; Name = name.Value })
+                | _ -> ()
             match dependency with
             | Dependency.Ready contract ->
                 for KeyValue(text, info) in contract.Values do values.Qualify(qualifier, text, Candidate.Known(info.Name, info))
@@ -219,8 +250,8 @@ type private Resolver(context: ModuleContext, tree: Module) =
                 | Some(Explicit items) -> exposeBlocked id known ids items
                 | Some ExposeAll -> everything true
     do
-        for declaration in context.Defaults do import { Value = declaration; Range = declaration.Name.Range }
-        for declaration in tree.Imports do import declaration
+        for declaration in context.Defaults do import false { Value = declaration; Range = declaration.Name.Range }
+        for declaration in tree.Imports do import true declaration
 
     // ---- Looking up names from outside the module
 
@@ -238,12 +269,18 @@ type private Resolver(context: ModuleContext, tree: Module) =
                 Some(Error [ report "R003" range $"one {kind} in scope" $"""ambiguous {kind} '{written}': {String.Join(", ", names)}""" [] ])
             | ids -> Some(Error(List.distinct ids))
 
-    let outside kind (scope: Scope<'a>) (name: QualifiedName) : Result<'a, DiagnosticId list> =
+    let outside kind key (scope: Scope<'a>) (name: QualifiedName) : Result<'a, DiagnosticId list> =
+        /// The name is known even when what it stands for has errors.
+        let found candidates =
+            match candidates with
+            | [ Candidate.Known(one, _) ] | [ Candidate.Blocked(one, _) ] -> mention name (key one)
+            | _ -> ()
+            candidates
         let written = dotted name.Value
         let text = List.last name.Value
         match List.take (name.Value.Length - 1) name.Value with
         | [] ->
-            match choose kind name.Range written (scope.Unqualified text) with
+            match choose kind name.Range written (found (scope.Unqualified text)) with
             | Some answer -> answer
             | None ->
                 let doubts =
@@ -252,7 +289,7 @@ type private Resolver(context: ModuleContext, tree: Module) =
                 else Error(List.distinct doubts)
         | parts ->
             let qualifier = dotted parts
-            match choose kind name.Range written (scope.Qualified(qualifier, text)) with
+            match choose kind name.Range written (found (scope.Qualified(qualifier, text))) with
             | Some answer -> answer
             | None ->
                 match uncertain.TryGetValue qualifier with
@@ -267,11 +304,13 @@ type private Resolver(context: ModuleContext, tree: Module) =
         | [ text ] when not (damagedType text).IsEmpty -> Error(damagedType text)
         | [ text ] when (types.Unqualified text).IsEmpty && context.PrimitiveScope.ContainsKey text ->
             match Map.tryFind context.PrimitiveScope[text] context.TypeHeaders with
-            | Some info -> Ok info
+            | Some info ->
+                mention name (OriginKey.Type info.Name)
+                Ok info
             | None -> invalidOp $"the context has no header for the primitive type {text}"
-        | _ -> outside "type" types name
+        | _ -> outside "type" OriginKey.Type types name
 
-    let declared = ResolveTypes.declare context.Source tree report importedType
+    let declared = ResolveTypes.declare context.Source tree report importedType mention
 
     // ---- Numbering
 
@@ -283,8 +322,11 @@ type private Resolver(context: ModuleContext, tree: Module) =
     let binding () =
         nextBinding <- nextBinding + 1
         nextBinding - 1
-    let binder isGlobal (name: Identifier) : Binder =
-        { Id = binding (); Name = name.Value; Range = name.Range; Global = if isGlobal then Some(own name.Value) else None }
+    let binderOf isField isGlobal (name: Identifier) : Binder =
+        let made = { Id = binding (); Name = name.Value; Range = name.Range; Global = if isGlobal then Some(own name.Value) else None }
+        mentions.Add { Range = name.Range; Meaning = meaningOf made; Declares = true; IsField = isField }
+        made
+    let binder = binderOf false
 
     // ---- Top level
 
@@ -314,6 +356,9 @@ type private Resolver(context: ModuleContext, tree: Module) =
 
     let value (scope: Local) (name: QualifiedName) : Reference =
         let local = match name.Value with [ text ] -> Map.tryFind text scope | _ -> None
+        match local with
+        | Some binder -> mentions.Add { Range = name.Range; Meaning = meaningOf binder; Declares = false; IsField = false }
+        | None -> ()
         match local, name.Value with
         // Its signature, or another definition of it, could not be read, so what it was meant to be is not known.
         | Some { Global = Some _; Name = text }, _ when not (damagedValue text).IsEmpty -> Reference.Broken(damagedValue text)
@@ -322,6 +367,7 @@ type private Resolver(context: ModuleContext, tree: Module) =
             Reference.Local binder.Id
         | None, [ text ] when not (damagedValue text).IsEmpty -> Reference.Broken(damagedValue text)
         | None, [ text ] when statics.ContainsKey text ->
+            mention name (OriginKey.Value(own text))
             match ResolveTypes.poisonOf statics[text].Scheme.Body with
             | [] -> Reference.Global statics[text]
             | ids -> Reference.Broken(List.distinct ids)
@@ -333,7 +379,7 @@ type private Resolver(context: ModuleContext, tree: Module) =
                 | Some info -> Reference.Global info
                 | None -> Reference.Broken [ report "K001" name.Range "catalog signature" (dotted name.Value) [] ]
         | None, _ ->
-            match outside "value" values name with
+            match outside "value" OriginKey.Value values name with
             | Ok info -> Reference.Global info
             | Error ids -> Reference.Broken ids
 
@@ -341,13 +387,14 @@ type private Resolver(context: ModuleContext, tree: Module) =
     let operator (written: Identifier) : Result<ResolvedOperator, DiagnosticId list> =
         match resolvedOperators.TryGetValue written.Value with
         | true, own ->
+            mentionOne written (OriginKey.Operator own.Name)
             match own.Function with
             | Reference.Local id -> uses.Add { Target = id; Delayed = depth > 0 }
             | _ -> ()
             Ok own
         | _ when not (damagedOperator written.Value).IsEmpty -> Error(damagedOperator written.Value)
         | _ ->
-            outside "operator" operators { Value = [ written.Value ]; Range = written.Range }
+            outside "operator" OriginKey.Operator operators { Value = [ written.Value ]; Range = written.Range }
             |> Result.map (fun info ->
                 { Name = info.Name; Function = Reference.Global info.Function; Precedence = info.Precedence
                   Associativity = info.Associativity })
@@ -365,10 +412,11 @@ type private Resolver(context: ModuleContext, tree: Module) =
     /// Returns the pattern with its binders, in source order.
     let pattern isGlobal (written: Located<Termacy.Elm.Compiler.Pattern>) : Pattern<unit> * Binder list =
         let bound = ResizeArray<Binder>()
-        let name (written: Identifier) =
-            let created = binder isGlobal written
+        let nameAs isField (written: Identifier) =
+            let created = binderOf isField isGlobal written
             bound.Add created
             created
+        let name = nameAs false
         let rec go (written: Located<Termacy.Elm.Compiler.Pattern>) : Pattern<unit> =
             let id = node ()
             let make form : Pattern<unit> = { Id = id; Range = written.Range; Type = (); Form = form }
@@ -397,7 +445,7 @@ type private Resolver(context: ModuleContext, tree: Module) =
             | ConsPattern(head, tail) ->
                 let head = go head
                 make (PatternForm.Cons(head, go tail))
-            | RecordPattern fields -> make (PatternForm.Record(fields |> List.map (fun field -> field.Value, name field)))
+            | RecordPattern fields -> make (PatternForm.Record(fields |> List.map (fun field -> field.Value, nameAs true field)))
             | AliasPattern(inner, alias) ->
                 let inner = go inner
                 make (PatternForm.Alias(inner, name alias))
@@ -590,6 +638,7 @@ type private Resolver(context: ModuleContext, tree: Module) =
             match head with
             | Named(name, arguments) ->
                 let created = binder isGlobal name
+                annotation |> Option.iter (fun (name, _) -> declares name (meaningOf created))
                 (match statics.TryGetValue name.Value with
                  | true, _ when isGlobal && context.AddedValues.ContainsKey name.Value ->
                      report "R004" name.Range expected $"duplicate '{name.Value}'" [] |> ignore
@@ -705,7 +754,9 @@ type private Resolver(context: ModuleContext, tree: Module) =
                     seen[name.Value] <- name
                     let target =
                         match Map.tryFind target.Value scope, damagedValue target.Value with
-                        | Some binder, _ -> Reference.Local binder.Id
+                        | Some binder, _ ->
+                            mentions.Add { Range = target.Range; Meaning = meaningOf binder; Declares = false; IsField = false }
+                            Reference.Local binder.Id
                         | None, [] -> Reference.Broken [ report "R001" target.Range "top-level function" $"unknown value '{target.Value}'" [] ]
                         | None, ids -> Reference.Broken ids
                     resolvedOperators[name.Value] <-
@@ -825,14 +876,17 @@ type private Resolver(context: ModuleContext, tree: Module) =
                 match item.Value with
                 | ExposedValue name ->
                     once name
+                    mentionOne name (OriginKey.Value(own name.Value))
                     if everything.Values.Contains name.Value then chosen <- { chosen with Values = chosen.Values.Add name.Value }
                     else missing "value" name (damagedValue name.Value)
                 | ExposedOperator name ->
                     once name
+                    mentionOne name (OriginKey.Operator(own name.Value))
                     if everything.Operators.Contains name.Value then chosen <- { chosen with Operators = chosen.Operators.Add name.Value }
                     else missing "operator" name (damagedOperator name.Value)
                 | ExposedType(name, constructors) ->
                     once name
+                    mentionOne name (OriginKey.Type(own name.Value))
                     match Map.tryFind (own name.Value) declared.Types with
                     | None -> missing "type" name (damagedType name.Value)
                     | Some info ->
@@ -869,7 +923,23 @@ type private Resolver(context: ModuleContext, tree: Module) =
                 | ValueKind.RecordConstructor _ -> place written.Range "Value declared here." (OriginKey.Value(own name))
                 | _ -> () ]
 
+    /// The names that definitions do not cover.
+    let declarations () =
+        let name = tree.Header.Value.Name
+        mentions.Add { Range = name.Range; Meaning = Meaning.Home context.Source.Id; Declares = true; IsField = false }
+        for declaration in tree.Declarations do
+            match declaration.Value with
+            | TypeAlias(name, _, _) -> declares name (Meaning.Global(OriginKey.Type(own name.Value)))
+            | CustomType(name, _, cases) ->
+                declares name (Meaning.Global(OriginKey.Type(own name.Value)))
+                for case in cases do declares case.Value.Name (Meaning.Global(OriginKey.Value(own case.Value.Name.Value)))
+            | PortDeclaration(name, _) -> declares name (Meaning.Global(OriginKey.Value(own name.Value)))
+            | TypeAnnotation(name, _) when isForeign -> declares name (Meaning.Global(OriginKey.Value(own name.Value)))
+            | InfixDeclaration(_, _, name, _) -> declares name (Meaning.Global(OriginKey.Operator(own name.Value)))
+            | _ -> ()
+
     member _.Run() : StageResult<ResolvedModule> =
+        declarations ()
         headerAndPorts ()
         let groups, scope = definitions true Map.empty tree.Declarations
         let selected = exports (scope |> Map.keys |> Set.ofSeq)
@@ -877,7 +947,7 @@ type private Resolver(context: ModuleContext, tree: Module) =
             { Context = context; Surface = surface context.Source.Id tree; Exports = selected; Types = declared.Types
               Operators = resolvedOperators |> Seq.map (fun entry -> entry.Key, entry.Value) |> Map.ofSeq
               StaticValues = statics |> Seq.map (fun entry -> entry.Key, entry.Value) |> Map.ofSeq
-              Origins = origins (); Groups = groups }
+              Origins = origins (); Groups = groups; Mentions = mentions.ToArray() }
           Diagnostics = diagnostics.All }
 
 let run context tree = Resolver(context, tree).Run()

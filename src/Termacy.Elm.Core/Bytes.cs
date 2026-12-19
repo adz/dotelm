@@ -75,8 +75,9 @@ public static class ByteFunctions
     [Elm("Elm.Kernel.Bytes.read_string")]
     public static ElmTuple<long, string> ReadString(long count, Bytes bytes, long offset)
     {
+        if (count > 0) At(bytes, offset, count);
         var text = new StringBuilder();
-        var end = offset + count;
+        var end = offset + Math.Max(count, 0);
         int Next() => At(bytes, offset++, 1)[0];
         int More() => Next() & 0x3f;
         while (offset < end)

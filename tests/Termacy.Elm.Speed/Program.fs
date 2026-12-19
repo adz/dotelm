@@ -30,6 +30,29 @@ let private fail message = raise (Failed message)
 
 let private median (sorted: float array) = sorted[sorted.Length / 2]
 
+/// How long after a key an editor hears about the error it made, or that it is gone.
+let private typing (application: SourceFile list) : float array =
+    let folder = Directory.CreateTempSubdirectory("termacy-elm-speed").FullName
+    try
+        File.WriteAllText(Path.Combine(folder, "elm.json"), "{}")
+        Directory.CreateDirectory(Path.Combine(folder, "src")) |> ignore
+        for item in application do File.WriteAllText(Path.Combine(folder, item.Path), item.Text)
+        use editor = new Editor.Editor(folder, [ "--project"; folder ])
+        editor.Ask("initialize", {| capabilities = {| |} |}) |> ignore
+        let leaf = "src/Leaf000.elm"
+        editor.Open(leaf, Workload.leaf Workload.One 0)
+        editor.Ask("workspace/symbol", {| query = "nothing has this name" |}) |> ignore
+        [| for sample in 0..40 do
+            let text = Workload.leaf (if sample % 2 = 0 then Workload.Wrong else Workload.One) 0
+            let watch = Stopwatch.StartNew()
+            editor.Change(leaf, text)
+            let found = editor.Hear().GetProperty "params"
+            let time = watch.Elapsed.TotalMilliseconds
+            if found.GetProperty("diagnostics").GetArrayLength() <> 1 - sample % 2 || found.GetProperty("uri").GetString() <> editor.Uri leaf then fail $"typing: {found}"
+            if sample >= 10 then time |] |> Array.sort
+    finally
+        Directory.Delete(folder, true)
+
 let private run arguments =
     let application = Workload.application |> List.map (fun (name, text) -> source name text)
     let lineCount = application |> List.sumBy (fun item -> item.Text |> Seq.filter ((=) '\n') |> Seq.length)
@@ -102,6 +125,7 @@ let private run arguments =
                         if sample >= 10 then time |]
                 ask (request [ scenario.Edits[1] ]) |> ignore
                 scenario, Array.sort times ]
+        let results = results @ [ { Name = "typing"; Limit = 100.; Edits = [||]; Work = 1; Errors = [||] }, typing application ]
         // Memory must settle, whatever the number of edits.
         let memory () =
             server.Refresh()

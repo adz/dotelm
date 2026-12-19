@@ -115,7 +115,7 @@ sealed class Outside<X, A>(Func<Services, CancellationToken, Task<Result<X, A>>>
         var running = work(process.Scheduler.Services, process.Stop);
         if (running.IsCompleted) return Ended(process, running);
         process.Wait();
-        running.ContinueWith(done => process.Scheduler.Post(() => process.Continue(() => Ended(process, done))), TaskScheduler.Default);
+        running.ContinueWith(done => process.Scheduler.Post(() => process.Continue(() => Ended(process, done))), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         return null;
     }
     static Step Ended(Process process, Task<Result<X, A>> done) =>

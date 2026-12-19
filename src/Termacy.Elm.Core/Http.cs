@@ -276,7 +276,7 @@ public static class HttpFunctions
         {
             var running = work(process, process.Stop);
             process.Wait();
-            running.ContinueWith(done => process.Scheduler.Post(() => process.Continue(() => process.Pop<X, A>().Good(done.GetAwaiter().GetResult()()))), TaskScheduler.Default);
+            running.ContinueWith(done => process.Scheduler.Post(() => process.Continue(() => process.Pop<X, A>().Good(done.GetAwaiter().GetResult()()))), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             return null;
         }
     }

@@ -912,7 +912,10 @@ type private Writer(name: string, program: Program, library: Library, modules: M
             let scheme = schemes[view]
             let own = binding.Method.GetGenericArguments()
             let name = $"{binding.Method.DeclaringType.Name}.{binding.Method.Name}"
-            if own.Length <> scheme.Variables.Length then [ $"{view} has {scheme.Variables.Length} type variables, and {name} has {own.Length}." ]
+            let limited (kind: Clr) =
+                kind.GenericParameterAttributes &&& GenericParameterAttributes.SpecialConstraintMask <> GenericParameterAttributes.None || kind.GetGenericParameterConstraints().Length > 0
+            if own |> Array.exists limited then [ $"{view} takes any type, and {name} limits {(Array.find limited own).Name} with a constraint." ]
+            elif own.Length <> scheme.Variables.Length then [ $"{view} has {scheme.Variables.Length} type variables, and {name} has {own.Length}." ]
             else
                 let order = this.Order view
                 // With a wrong type nothing may say which is which, and the order is as good a guess as any.
@@ -1076,7 +1079,16 @@ type private Writer(name: string, program: Program, library: Library, modules: M
          | None -> il.Emit OpCodes.Ldnull
          | Some item ->
             // A type that nothing decides, such as the error of a task that cannot fail, can be anything.
-            let given = item.Keys |> List.map (fun _ -> typeof<Termacy.Elm.Unit>) |> Array.ofList
+            let constraints = match item.Definition with Some definition -> definition.Quantified |> List.map (fun item -> item.Id, item.Constraint) |> Map.ofList | None -> Map.empty
+            let given =
+                item.Keys |> List.map (fun key ->
+                    match key with
+                    | Type.Variable id ->
+                        match Map.tryFind id constraints with
+                        | Some(Constraint.Number | Constraint.Comparable) -> typeof<int64>
+                        | Some(Constraint.Appendable | Constraint.CompAppend) -> typeof<string>
+                        | _ -> typeof<Termacy.Elm.Unit>
+                    | _ -> typeof<Termacy.Elm.Unit>) |> Array.ofList
             match this.Accessors.TryGetValue item.Id with
             | true, accessor -> il.Emit(OpCodes.Call, methodAt accessor given)
             | _ -> il.Emit(OpCodes.Ldsfld, this.Stored[item.Id]))

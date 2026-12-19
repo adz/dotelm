@@ -235,3 +235,31 @@ let check (sources: SourceFile list) (catalog: Bootstrap.Catalog) : Reply =
 /// Every module that has no errors, ready to be compiled.
 let internal modules (snapshot: Snapshot) : Map<ModuleId, CheckedModule> =
     Map.ofList [ for KeyValue(id, entry) in snapshot.Entries do match entry.Result.Checked with Some found -> id, found | None -> () ]
+
+let internal sources (snapshot: Snapshot) : Map<ModuleId, SourceFile> = snapshot.Entries |> Map.map (fun _ entry -> entry.Source)
+let internal report (snapshot: Snapshot) id : ParseReport option = Map.tryFind id snapshot.Entries |> Option.map _.Report
+/// Where a declaration is, if it is written anywhere.
+let internal origin (snapshot: Snapshot) key : Related option =
+    let home = match key with OriginKey.Value name | OriginKey.Type name | OriginKey.Operator name -> name.Module
+    Map.tryFind home snapshot.Entries |> Option.bind (fun entry -> Map.tryFind key entry.Result.Origins)
+let internal dependency (snapshot: Snapshot) id : Dependency option = Map.tryFind id snapshot.Entries |> Option.map _.Result.Dependency
+let internal diagnostics (snapshot: Snapshot) : Diagnostic list = snapshot.Entries.Values |> Seq.collect _.Result.Diagnostics |> List.ofSeq
+/// The modules that import one.
+let internal importers (snapshot: Snapshot) id : ModuleId list =
+    [ for KeyValue(other, entry) in snapshot.Entries do if List.contains id entry.Edges.Value then other ]
+
+/// All that can be found out about one module, whatever errors it has. Its text need not be what the project has, and the
+/// snapshot does not change.
+let internal examine (snapshot: Snapshot) (source: SourceFile) : ParseReport * Candidate option =
+    let report =
+        match Map.tryFind source.Id snapshot.Entries with
+        | Some entry when entry.Source = source -> entry.Report
+        | _ -> Parser.parsePartial source.Text
+    report, report.Tree |> Option.map (fun tree ->
+        let known = snapshot.Entries |> Map.keys |> Set.ofSeq |> Set.add source.Id
+        let edges = Bootstrap.dependencies snapshot.Catalog known source tree
+        let imported = [ for id in edges.Value do match Map.tryFind id snapshot.Entries with Some entry when id <> source.Id -> id, entry | _ -> () ]
+        let available = imported |> List.map (fun (id, entry) -> id, entry.Result.Dependency) |> Map.ofList
+        let origins = imported |> List.map (fun (id, entry) -> id, entry.Result.Origins) |> Map.ofList
+        let context = (Bootstrap.context snapshot.Catalog known source tree available origins).Value |> Checker.withSyntax report
+        fst (Checker.examine context tree))

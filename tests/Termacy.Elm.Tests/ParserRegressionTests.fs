@@ -77,7 +77,7 @@ let ``decimal leading zeroes and non ASCII hexadecimal digits are rejected`` num
 [<InlineData("x = if True\nthen 1\n    else 2", 3)>]
 [<InlineData("x = if True then 1\nelse 2", 3)>]
 [<InlineData("x = case a\nof\n    A -> 1", 3)>]
-[<InlineData("x = let\n    a = 1\nin\n    a", 4)>]
+[<InlineData("x = let\n        a = 1\nin\n    a", 4)>]
 [<InlineData("x = \\a\n-> a", 3)>]
 [<InlineData("x = case a of\n    A\n-> 1", 4)>]
 [<InlineData("x : A\n-> B", 3)>]
@@ -122,7 +122,7 @@ let ``a misindented binding is recovered with its enclosing let`` last errorsExp
 
 [<Fact>]
 let ``recovery does not hide later errors when in is genuinely missing`` () =
-    let diagnostics = errors "module A exposing (..)\nx = let\n    a = 1\ny = @\nz = let\n    b = 2\n    in\n    @\nlast = 3\n"
+    let diagnostics = errors "module A exposing (..)\nx = let\n        a = 1\ny = @\nz = let\n        b = 2\n    in\n    @\nlast = 3\n"
     Assert.True(diagnostics |> List.map (fun error -> error.Range.Start.Line) = [4; 4; 8])
 
 let private countConditionals (tree: Module) =
@@ -230,3 +230,9 @@ let ``space before a dot can introduce an accessor argument`` () =
     | ValueDeclaration (_, { Value = Application (_, [{ Value = Accessor _ }; { Value = ListExpression [_] }]) }) -> ()
     | _ -> failwith "Expected application to an accessor"
     Assert.True(SyntaxAssertions.withoutPositions tree = (tree |> Printer.printModule |> parsed |> SyntaxAssertions.withoutPositions))
+
+[<Theory>]
+[<InlineData("f x =\n    case x of\n        -1 -> 1\n        _ -> 0", "4:9: expected pattern; found '-'. A pattern cannot be a negative number. Compare with == instead.")>]
+[<InlineData("f = let\n    x = 1\n    in\n    x", "3:5: expected indented let declaration; found 'x'. Indent declarations further than 'let'.")>]
+let ``what only looks like Elm is refused`` (body: string, expected: string) =
+    Assert.Equal(expected, string (errors ("module M exposing (..)\n" + body)).Head)

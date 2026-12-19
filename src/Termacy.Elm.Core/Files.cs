@@ -73,7 +73,7 @@ public static class FileFunctions
         {
             var running = work(process.Scheduler.Services.Get<IFiles>(), process.Stop);
             process.Wait();
-            running.ContinueWith(done => process.Scheduler.Post(() => process.Continue(() => { done.GetAwaiter().GetResult(); return null; })), TaskScheduler.Default);
+            running.ContinueWith(done => process.Scheduler.Post(() => process.Continue(() => { done.GetAwaiter().GetResult(); return null; })), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             return null;
         }
     }

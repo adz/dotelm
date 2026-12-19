@@ -77,7 +77,7 @@ module Printer =
         | IfExpression _ -> conditionalText indent expression
         | Lambda (arguments, body) -> parens ("\\" + (arguments |> List.map patternText |> join " ") + " -> " + expr body)
         | LetExpression (declarations, body) ->
-            "(let\n" + (declarations |> List.map (declarationText (indent + 4)) |> join "\n")
+            "(\n" + pad indent + "let\n" + (declarations |> List.map (declarationText (indent + 4)) |> join "\n")
             + "\n" + pad indent + "in\n" + pad (indent + 4) + expressionText (indent + 4) body + "\n" + pad indent + ")"
         | CaseExpression (subject, branches) ->
             "(case " + expr subject + " of\n"

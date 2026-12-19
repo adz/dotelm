@@ -34,7 +34,8 @@ let load (assemblies: Assembly list) : Library =
                 for mark in method.GetCustomAttributes<ElmAttribute> false do
                     let parameters = method.GetParameters()
                     let placed =
-                        parameters.Length >= 2 && parameters[parameters.Length - 2].Name = "place" && parameters[parameters.Length - 1].Name = "range"
+                        parameters.Length >= 2 && (let place, range = parameters[parameters.Length - 2], parameters[parameters.Length - 1]
+                         (place.Name, place.ParameterType) = ("place", typeof<string>) && (range.Name, range.ParameterType) = ("range", typeof<int64>))
                     let binding =
                         { Method = method; Filled = (if placed then parameters.Length - 2 else parameters.Length); Placed = placed
                           Needs = [ for need in method.GetCustomAttributes<NeedsAttribute>() -> need.Service ] }

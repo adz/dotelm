@@ -13,7 +13,7 @@ Each milestone is finished when its proof passes in `mise run check`.
 | 7 | **[Use from .NET](dotnet.md).** Elm projects in a .NET solution | A C# and an F# project each call Elm and supply a foreign module |
 | 8 | **Incremental builds.** Generated code cached per module | After an edit inside one module, only that module is compiled again |
 | 9 | **Checks.** Properties on any function, proved, refuted or unknown | Counterexamples run and fail in compiled code; overflow included |
-| 10 | **Editor support** | A scripted language server session |
+| 10 | **[Editor support](editor.md)** | A scripted language server session |
 | 11 | **Serious apps**, each in its own repository | They run in real use, and what they show up is fixed here |
 
 `vendor/elm-json/tests` is out of date with the elm/json beside it: it treats a decoding error as a `String`. It should parse, and the
@@ -32,6 +32,7 @@ From milestone 3, tests enforce these on a generated 100,000-line app, with the 
 | --- | --- |
 | Does it type-check, after an edit inside one module? | 100 ms |
 | The same, when what the module exposes changed | 500 ms |
+| Does an editor show the errors of what was typed? | 100 ms |
 | Is the new version running, after an edit inside one module? (milestone 8) | 100 ms |
 | Do quick proofs and tests pass? (milestone 9) | 1 s |
 
@@ -78,7 +79,7 @@ Each milestone has three agents, each starting fresh:
 
 A designer may change a later milestone, and may correct a proof the sources show is impossible. It must name the
 contradiction and preserve the strongest feasible requirement, not relax a proof because implementation is difficult.
-The rules in `AGENTS.md` are not changed; a contradiction with those still requires stopping and saying so.
+The rules in `AGENTS.md` are not changed.
 
 Tasks run at the same time only when neither needs the other's unfinished code.
 

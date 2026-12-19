@@ -18,6 +18,7 @@
     <Compile Include="Checker.fs" />
     <Compile Include="Session.fs" />
     <Compile Include="Core.fs" />
+    <Compile Include="Editing.fs" />
     <Compile Include="CoreCheck.fs" />
     <Compile Include="CoreText.fs" />
     <Compile Include="Lower.fs" />

@@ -11,7 +11,8 @@ let internal withSyntax (report: ParseReport) (context: ModuleContext) : ModuleC
         Problems = problems @ context.Problems
         Damage = report.Damage |> List.map (fun damage -> damage, [ problems[damage.ErrorIndex].Id ]) }
 
-let checkModule (context: ModuleContext) (tree: Module) : CheckResult =
+/// Also gives all that was found out about the module, whatever errors it has.
+let internal examine (context: ModuleContext) (tree: Module) : Candidate * CheckResult =
     let resolved = Resolve.run context tree
     let inferred = Infer.run resolved.Value
     let candidate = inferred.Value
@@ -28,6 +29,7 @@ let checkModule (context: ModuleContext) (tree: Module) : CheckResult =
               | TypeShape.Union cases -> for case in cases do yield! List.collect ResolveTypes.poisonOf case.Arguments
               | TypeShape.Opaque | TypeShape.Intrinsic -> ()
           for KeyValue(_, info) in resolved.Value.StaticValues do yield! ResolveTypes.poisonOf info.Scheme.Body ]
+    candidate,
     if diagnostics.IsEmpty && unknown.IsEmpty then
         let contract = Interfaces.create candidate
         { Checked =
@@ -38,3 +40,5 @@ let checkModule (context: ModuleContext) (tree: Module) : CheckResult =
     else
         { Checked = None; Diagnostics = diagnostics; Origins = origins
           Dependency = Dependency.Blocked(context.Source.Id, (if context.Damage.IsEmpty then Some(Resolve.surface context.Source.Id tree) else None), List.distinct ((diagnostics |> List.map _.Id) @ unknown)) }
+
+let checkModule (context: ModuleContext) (tree: Module) : CheckResult = snd (examine context tree)

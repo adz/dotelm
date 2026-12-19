@@ -84,7 +84,7 @@ let private scheme (types: Map<string list, TypeInfo>) (text: string) : Result<S
             match Map.tryFind name.Value types with
             | Some info -> Ok info
             | None -> Error [ report "" name.Range "a declared type" $"unknown type '{dotted name.Value}'" [] ]
-        let declared = ResolveTypes.declare source tree report imported
+        let declared = ResolveTypes.declare source tree report imported (fun _ _ -> ())
         let written = tree.Declarations |> List.pick (fun item -> match item.Value with TypeAnnotation(_, kind) -> Some kind | _ -> None)
         let found, _ = declared.Annotation written
         match problem with

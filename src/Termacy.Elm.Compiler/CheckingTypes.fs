@@ -13,6 +13,14 @@ type DiagnosticId = string
 type NodeId = int
 type BindingId = int
 
+/// What a name in the source stands for.
+[<RequireQualifiedAccess>]
+type Meaning = Local of BindingId | Global of OriginKey | Home of ModuleId
+/// A place in the source with a name whose meaning is known. `Range` is the name alone, without the module before it.
+/// `IsField` is a pattern like `{ name }`, where one word is both a field and a new name.
+[<Struct>]
+type Mention = { Range: SourceRange; Meaning: Meaning; Declares: bool; IsField: bool }
+
 type SourceFile = { Id: ModuleId; Path: string; Text: string }
 type Related =
     { Path: string; Range: SourceRange; Message: string; Origin: OriginKey option }
@@ -169,7 +177,8 @@ type ResolvedModule =
       Types: Map<GlobalName, TypeInfo>; Operators: Map<string, ResolvedOperator>
       // Local union/record constructors, authorised additions and ports; functions are in Groups.
       StaticValues: Map<string, ValueInfo>; Origins: Map<OriginKey, Related>
-      Groups: BindingGroup<unit> list }
+      Groups: BindingGroup<unit> list
+      Mentions: Mention array }
 type Candidate =
     { Resolved: ResolvedModule; Groups: BindingGroup<Type> list
       Variables: IReadOnlyDictionary<int, TypeVariable>; Schemes: IReadOnlyDictionary<BindingId, Scheme>

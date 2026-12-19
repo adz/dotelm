@@ -177,6 +177,7 @@ there encoder decoder = BD.decode decoder (BE.encode encoder)
         "( BE.getStringWidth \"aé€😀\", Bytes.width (BE.encode (BE.string \"aé€😀\")) )", "(10,10)"
         "there (BE.string \"aé€😀\") (BD.string 10)", "Just \"aé€😀\""
         "there (BE.string \"aé€😀\") (BD.string 11)", "Nothing"
+        "there (BE.string \"ab\") (BD.map2 Tuple.pair BD.unsignedInt8 (BD.string 9223372036854775807))", "Nothing"
         "there (BE.signedInt8 -5) BD.signedInt8", "Just -5"
         "[ there (BE.signedInt16 LE -300) (BD.signedInt16 LE), there (BE.signedInt32 LE -70000) (BD.signedInt32 LE), there (BE.unsignedInt32 BE 4294967295) (BD.unsignedInt32 BE) ]", "[Just -300,Just -70000,Just 4294967295]"
         "[ there (BE.float64 BE 0.1) (BD.float64 BE), there (BE.float32 LE 0.5) (BD.float32 LE) ]", "[Just 0.1,Just 0.5]"

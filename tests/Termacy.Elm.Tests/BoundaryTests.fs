@@ -34,7 +34,7 @@ type Cycle state
 
 controller : { initial : state, step : Float -> state -> state, period : Float, show : state -> String } -> Cycle state
 """
-let private wrong = "foreign module Wrong exposing (number, missing)\n\nnumber : Int -> Int\n\nmissing : Int -> Int\n"
+let private wrong = "foreign module Wrong exposing (number, missing, limited, placed)\n\nnumber : Int -> Int\n\nlimited : a -> a\n\nplaced : Int -> Int\n\nmissing : Int -> Int\n"
 let private library = Map.ofList [ "elm.json", manifest; "src/Things.elm", things; "src/Cycle.elm", cycle; "src/Wrong.elm", wrong ]
 let private assemblies = lazy Library.load [ typeof<Order>.Assembly; typeof<Meter>.Assembly ]
 let private extended files = build (Libraries.files ()) |> Bootstrap.extend "things" files
@@ -105,6 +105,11 @@ let ``what a library depends on and exposes must be there`` () =
     says "a package's elm.json / no such file" (library.Remove "elm.json")
     says "a package's elm.json" (library.Add("elm.json", "{"))
     says "things/src/Cycle.elm" (library.Add("src/Cycle.elm", "foreign module Cycle exposing (..)\nx : \n"))
+
+[<Fact>]
+let ``a main whose type is partly open runs`` () =
+    for value in [ "1 + 2"; "[]"; "\\_ -> 1"; "( 1, max 1 2 )" ] do
+        Assert.Equal(0, run (load $"module Main exposing (main)\nimport Task\nmain = Task.succeed ({value})\n") Services.None)
 
 [<Fact>]
 let ``foreign functions and types work as Elm's own do`` () =
@@ -194,6 +199,8 @@ let ``a library's code must have the type its signature says`` () =
         | Error problems -> Assert.Equal<string list>(expected, problems)
     let use' name = $"module Main exposing (main)\nimport Wrong\nimport Task\nmain = Task.succeed (Wrong.{name} 1)\n"
     says [ "demo/things@1.0.0 Wrong.number needs (System.Int64) -> System.Int64, and Things.Number is (System.String) -> System.Int64." ] (use' "number")
+    says [ "demo/things@1.0.0 Wrong.limited takes any type, and Things.Limited limits T with a constraint." ] (use' "limited")
+    says [ "demo/things@1.0.0 Wrong.placed needs (System.Int64) -> System.Int64, and Things.Placed is (System.Int64, System.Int32, System.Int32) -> System.Int64." ] (use' "placed")
     says [ "No library provides demo/things@1.0.0 Wrong.missing." ] (use' "missing")
     says [ "Main.main is not something that runs. Give it a type that a library can run, such as a program or a task." ] "module Main exposing (main)\nmain = 1\n"
 

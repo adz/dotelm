@@ -64,7 +64,7 @@ let close (variables: TypeVariable list) body =
       Body = body }
 
 let declare (source: SourceFile) (tree: Module) (report: Report)
-            (imported: QualifiedName -> Result<TypeInfo, DiagnosticId list>) : Declared =
+            (imported: QualifiedName -> Result<TypeInfo, DiagnosticId list>) (mention: QualifiedName -> OriginKey -> unit) : Declared =
     let own name = { Module = source.Id; Name = name }
     let duplicate expected (name: Identifier) first =
         report "R004" name.Range expected $"duplicate '{name.Value}'" [ firstBinding source.Path first ]
@@ -121,7 +121,9 @@ let declare (source: SourceFile) (tree: Module) (report: Report)
             | TypeName name ->
                 let information =
                     match name.Value with
-                    | [ text ] when declarations.ContainsKey text -> information expanding text
+                    | [ text ] when declarations.ContainsKey text ->
+                        mention name (OriginKey.Type(own text))
+                        information expanding text
                     | _ -> imported name
                 match information with
                 | Error ids -> Type.Poison ids

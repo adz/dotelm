@@ -16,6 +16,8 @@ termacy-elm serve --project DIR --pipe NAME [--library DIR]... [--libraries DIR]
     Keeps a compiler running for the project, until it is stopped with Ctrl+C.
 termacy-elm check --project DIR (--pipe NAME | --fresh) [--format text|json] [--library DIR]... [--libraries DIR]
     Checks DIR/src, with the running compiler or from nothing. Exits with 1 when there are errors in the code.
+termacy-elm language-server [--project DIR] [--library DIR]... [--libraries DIR]
+    Serves an editor over standard input and output. Without --project it finds the elm.json around what the editor opens.
 """
 
 type private Options = Map<string, string>
@@ -74,6 +76,11 @@ let main arguments =
                     stop.Cancel())
                 (Service.serve options["--pipe"] state (fun () -> printfn "ready") stop.Token).Wait()
                 0
+        | "language-server", Some options ->
+            let libraries = options |> Map.tryFind "--libraries" |> Option.defaultValue Project.libraries
+            use input = Console.OpenStandardInput()
+            use output = Console.OpenStandardOutput()
+            LanguageServer.run input output (Map.tryFind "--project" options) libraries (catalog options)
         | "build", Some options when options.ContainsKey "--project" && options.ContainsKey "--out" ->
             match catalog options () with
             | Error problems -> problem (Diagnostics.text problems)

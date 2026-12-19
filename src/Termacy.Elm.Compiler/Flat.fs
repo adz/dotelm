@@ -166,8 +166,17 @@ let build (modules: Map<ModuleId, Module>) (contents: Map<GlobalName, GlobalName
         let call takes full (whole: unit -> Code) =
             if count < takes then applied (whole ())
             else
-                let made = code (after takes kind) site (full (List.take takes items))
-                if count = takes then made else code (after count kind) site (Op.Apply(made, List.skip takes items))
+                let made items = code (after takes kind) site (full (List.take takes items))
+                if count = takes then made items
+                else
+                    // The call runs the function's body, and every argument comes before that.
+                    let isReady (item: Code) = match item.Op with Op.Local _ | Op.Constant _ | Op.Closure _ -> true | _ -> false
+                    let waiting = items |> List.skip takes |> List.exists (isReady >> not)
+                    let kept = items |> List.map (fun item -> if not waiting || isReady item then None else Some { Local = newLocal (); Name = "argument"; Type = item.Type })
+                    let items' = List.map2 (fun item kept -> match kept with Some (kept: Parameter) -> code item.Type item.Site (Op.Local kept.Local) | None -> item) items kept
+                    let result = code (after count kind) site (Op.Apply(made items', List.skip takes items'))
+                    (List.zip items kept, result) ||> List.foldBack (fun (item, kept) rest ->
+                        match kept with Some kept -> code rest.Type rest.Site (Op.Let(kept, item, rest)) | None -> rest)
         let callMethod (called: Method) given =
             call called.Parameters.Length (fun items -> Op.Call(called, given, items)) (fun () -> code kind site (Op.Closure(called, given)))
         match form with
