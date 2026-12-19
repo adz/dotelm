@@ -18,7 +18,7 @@ Not supported: JavaScript kernel code, elm/browser and elm/html.
 
 | | Here | Elm in a browser |
 | --- | --- | --- |
-| `Int` | 64-bit, wraps on overflow | A double, exact to 2^53 |
+| `Int` | 64-bit; overflow crashes | A double, exact to 2^53 |
 | `Float` | IEEE double | The same |
 | `Char` | One Unicode code point | The same |
 | `String` | UTF-16, compared by code unit and never by culture | The same |
@@ -26,10 +26,14 @@ Not supported: JavaScript kernel code, elm/browser and elm/html.
 | `x // 0`, `modBy 0 x` | As elm/core defines: `0`, and a crash | The same |
 | `round -2.5` | `-2` | The same |
 
-Anything that reasons about programs, such as a prover, must use these meanings exactly, wrapping included.
+Anything that reasons about programs, such as a prover, must use these meanings exactly, overflow included.
 
 Deep recursion must not end the process. Self-recursive tail calls become loops, as in Elm.
 
-## Open
+## Integer overflow
 
-- Should integer overflow wrap, or crash? Wrapping is fast and total, but quietly wrong. Decide before milestone 4.
+`+`, `-`, `*`, `^`, `negate`, `abs` and `//` on `Int` crash when the result does not fit in 64 bits, as `modBy 0` does. They never
+give a wrong number. What a crash means for a running program is its interpreter's decision.
+
+- The check may be left out only where the compiler has proved the result fits.
+- Code that wants wrapping, such as a hash, calls separately named functions.

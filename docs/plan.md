@@ -7,7 +7,7 @@ Each milestone is finished when its proof passes in `mise run check`.
 | 1 | **Skeleton.** Projects, test runner, `mise run check` | The vendored checksums are verified by a test; a broken test fails the command |
 | 2 | **Parser** | Every `.elm` file in `vendor/` parses; printing and parsing again gives the same tree; common mistakes give the expected error |
 | 3 | **Checker** | Every vendored module checks, given signatures for its kernel functions; a set of wrong programs gives the expected errors |
-| 4 | **Core, generation and elm/core's primitives** | elm/core's own test suite passes |
+| 4 | **Core, generation and elm/core's primitives** | elm/core's own test suite passes; every overflowing `Int` operation crashes, and the cost of the check is measured |
 | 5 | **The boundary** | See below |
 | 6 | **The other packages:** json, bytes, url, random, time, file, http | Tests against documented behaviour; http against a local server |
 | 7 | **Use from .NET.** Elm projects in a .NET solution | A C# and an F# project each call Elm and supply a foreign module |
