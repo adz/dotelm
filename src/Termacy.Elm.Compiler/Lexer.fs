@@ -13,6 +13,8 @@ module internal Lexer =
         raise (InvalidSyntax { Range = range; Expected = expected; Found = found; Hint = hint })
 
     let scan (source: string) =
+        let missing = isNull source
+        let source = if missing then "" else source
         let tokens = ResizeArray<Token>()
         let comments = ResizeArray<Located<Comment>>()
         let mutable offset = 0
@@ -31,7 +33,18 @@ module internal Lexer =
         let error start expected hint =
             let found = if offset = source.Length then "end of input" else $"'{source[offset]}'"
             fail (range start) expected found hint
-        let isName c = Char.IsLetterOrDigit c || c = '_'
+        let scalarAt i =
+            let mutable value = Rune.ReplacementChar
+            if i < source.Length && Rune.TryGetRuneAt(source, i, &value) then Some value else None
+        let scalar () =
+            match scalarAt offset with
+            | Some value -> value
+            | None -> error (position ()) "Unicode scalar value" "Replace the isolated UTF-16 surrogate with a complete Unicode character."
+        let advanceScalar () = consume (scalar ()).Utf16SequenceLength
+        let isDigit c = c >= '0' && c <= '9'
+        let isUpper value = Rune.IsUpper value || Rune.GetUnicodeCategory value = Globalization.UnicodeCategory.TitlecaseLetter
+        let isNameAt i =
+            source[i] = '_' || (scalarAt i |> Option.exists (fun value -> Rune.IsLetterOrDigit value || Rune.IsNumber value))
         let isOperator c = "+-/*=.$<>:&|^?%#!~".Contains(c: char)
         let escape () =
             let start = position ()
@@ -48,6 +61,11 @@ module internal Lexer =
                 if value > 0x10FFFF || (value >= 0xD800 && value <= 0xDFFF) then error start "Unicode scalar value" "Use a non-surrogate code point at most 10FFFF."
                 advance ()
             else error start "valid escape" "Use a standard Elm escape such as \\n or \\u{0000}."
+        if missing then
+            let origin = position ()
+            let range = { Start = origin; End = origin }
+            let error = { Range = range; Expected = "source text"; Found = "null"; Hint = "Provide a non-null source string." }
+            tokens.Add { Kind = Kind.Invalid; Text = ""; Range = range; Error = Some error }
         while offset < source.Length do
             let start = position ()
             try
@@ -68,32 +86,37 @@ module internal Lexer =
                     if depth <> 0 then error start "-}" "Close the block comment."
                     comments.Add { Value = { Kind = kind; Text = source.Substring(start.Offset, offset - start.Offset) }; Range = range start }
                 else
+                    let initial = scalar ()
                     let kind =
-                        if Char.IsLetter c || c = '_' then
-                            advance ()
-                            while offset < source.Length && isName source[offset] do advance ()
+                        if Rune.IsLower initial || isUpper initial || c = '_' then
+                            advanceScalar ()
+                            while offset < source.Length && isNameAt offset do advanceScalar ()
                             if c = '_' then
                                 if offset - start.Offset <> 1 then error start "wildcard _" "Use a lowercase letter to begin a name."
                                 Kind.Wildcard
-                            elif Char.IsUpper c then Kind.UpperName else Kind.LowerName
-                        elif Char.IsDigit c then
+                            elif isUpper initial then Kind.UpperName else Kind.LowerName
+                        elif isDigit c then
                             if at "0x" then
                                 consume 2
                                 let first = offset
                                 while offset < source.Length && Uri.IsHexDigit source[offset] do advance ()
                                 if offset = first then error start "hexadecimal digit" "Add digits after 0x."
                             else
-                                while offset < source.Length && Char.IsDigit source[offset] do advance ()
-                                if at "." && offset + 1 < source.Length && Char.IsDigit source[offset + 1] then
+                                while offset < source.Length && isDigit source[offset] do advance ()
+                                if c = '0' && offset - start.Offset > 1 then
+                                    fail (range start) "decimal without leading zeroes" (source.Substring(start.Offset, offset - start.Offset)) "Remove the extra leading zeroes."
+                                if at "." && offset + 1 < source.Length && (scalarAt (offset + 1) |> Option.exists Rune.IsDigit) then
                                     advance ()
-                                    while offset < source.Length && Char.IsDigit source[offset] do advance ()
+                                    let first = offset
+                                    while offset < source.Length && isDigit source[offset] do advance ()
+                                    if offset = first then error start "ASCII decimal digit" "Use digits from 0 to 9 in numbers."
                                 if at "e" || at "E" then
                                     advance ()
                                     if at "+" || at "-" then advance ()
                                     let first = offset
-                                    while offset < source.Length && Char.IsDigit source[offset] do advance ()
+                                    while offset < source.Length && isDigit source[offset] do advance ()
                                     if offset = first then error start "exponent digits" "Add digits after the exponent."
-                            if offset < source.Length && isName source[offset] then error start "end of number" "Separate the number and name with a space."
+                            if offset < source.Length && isNameAt offset then error start "end of number" "Separate the number and name with a space."
                             Kind.Number
                         elif c = '"' || c = '\'' then
                             let multiline = at "\"\"\""
@@ -103,10 +126,7 @@ module internal Lexer =
                             while offset < source.Length && not (at delimiter) do
                                 if not multiline && (at "\n" || at "\r") then error start delimiter "Close the literal before the newline."
                                 if at "\\" then escape ()
-                                else
-                                    let surrogate = Char.IsHighSurrogate source[offset] && offset + 1 < source.Length && Char.IsLowSurrogate source[offset + 1]
-                                    advance ()
-                                    if surrogate then advance ()
+                                else advanceScalar ()
                                 count <- count + 1
                             if not (at delimiter) then error start delimiter "Close the literal."
                             consume delimiter.Length

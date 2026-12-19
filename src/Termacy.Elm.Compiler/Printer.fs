@@ -74,7 +74,7 @@ module Printer =
         | Application (head, arguments) -> parens (join " " (expr head :: List.map expr arguments))
         | OperatorChain (first, rest) -> parens (expr first + (rest |> List.map (fun (op, value) -> " " + op.Value + " " + expr value) |> join ""))
         | Negation value -> "(-" + parens (expr value) + ")"
-        | IfExpression (condition, yes, no) -> parens ("if " + expr condition + " then " + expr yes + " else " + expr no)
+        | IfExpression _ -> conditionalText indent expression
         | Lambda (arguments, body) -> parens ("\\" + (arguments |> List.map patternText |> join " ") + " -> " + expr body)
         | LetExpression (declarations, body) ->
             "(let\n" + (declarations |> List.map (declarationText (indent + 4)) |> join "\n")
@@ -83,6 +83,19 @@ module Printer =
             "(case " + expr subject + " of\n"
             + (branches |> List.map (fun branch -> pad (indent + 4) + patternText branch.Value.Pattern + " ->\n" + pad (indent + 8) + expressionText (indent + 8) branch.Value.Body) |> join "\n")
             + "\n" + pad indent + ")"
+    and private conditionalText indent (expression: Located<Expression>) =
+        let text = Text.StringBuilder("(")
+        let mutable remaining = expression
+        let mutable running = true
+        while running do
+            match remaining.Value with
+            | IfExpression (condition, yes, no) ->
+                text.Append("if ").Append(expressionText indent condition).Append(" then ").Append(expressionText indent yes).Append(" else ") |> ignore
+                remaining <- no
+            | _ ->
+                text.Append(expressionText indent remaining).Append(')') |> ignore
+                running <- false
+        text.ToString()
     and private recordFields indent (fields: Located<RecordField> list) =
         fields |> List.map (fun field -> field.Value.Name.Value + " = " + expressionText indent field.Value.Expression) |> join ", "
     and private declarationText indent (declaration: Located<Declaration>) =
