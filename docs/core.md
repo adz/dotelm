@@ -144,6 +144,9 @@ module's id, is replaced by a digest of the rest.
 .NET functions that the program uses are bound when it is compiled, by the names on them. Other .NET code refers to an image like
 any assembly, and a host that loads one gets an `ElmImage`. Neither looks anything up by name while it runs.
 
-A changed program is a new image, loaded beside the old one in a load context that can go. Values never cross from one to the
-other, even when their types look the same, because each image has its own classes. Compiling and loading only what an edit
-changed is milestone 8.
+A development build is one assembly per module plus one small entry assembly, made by the same generator. Each module assembly
+holds that module's own code and types; the entry assembly binds what the roots reach. A running compiler caches the module
+assemblies, and after an edit compiles only the edited module again, then binds the unchanged assemblies into a fresh collectible
+load context. An unchanged module stays loaded when a dependency changes, as long as what it can name has not changed. Values
+never cross from one version to another, even when their types look the same, because each version has its own classes. The
+release build is still one whole-program assembly.

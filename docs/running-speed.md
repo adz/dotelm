@@ -18,4 +18,6 @@ where it happened and with which numbers. The trial's tree took 66 ms: it had on
 real custom type has a case for each and a tag (120 MB allocated against 105 MB).
 
 All 100,000 lines of the generated workload, every definition included, take 0.66 s to become core and 1.9 s to become one
-assembly of 5.7 MB. Nothing is kept between builds yet; milestone 8 does that.
+assembly of 5.7 MB. A running compiler keeps that core and the module assemblies it has made, so after an edit inside one module
+only that module is compiled again and the new version is running within 100 ms. On 20 December 2026 the median of several runs
+was 45 ms, checking included, on the same machine.

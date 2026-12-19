@@ -47,3 +47,16 @@ Removing a module:
 > {"protocol":1,"op":"status"}
 < {"protocol":1,"version":3,"sources":[{"package":"app","module":"Prices","path":"src/Prices.elm","digest":"53ce5a8f30b3c13dabd60baa4d54e1eb2063cc21bd9bead915bd8c15dc298c9f"}]}
 ```
+
+A build checks the sources, makes a development image, loads it and starts it before replying. It takes the same `edits` as
+`edit`, plus `name` (the entry assembly), `main` (a value to run, or null for a library image) and `roots` (the exposed values
+other .NET code calls, or null for every application value). The reply adds `lowered` and `compiled` to `work`, and a `build`
+object:
+
+```text
+{"protocol":1,"op":"build","version":4,"reloadCatalog":false,"edits":[],"name":"Program","main":null,"roots":["Prices.total"]}
+{"protocol":1,"version":4,"diagnostics":[],"types":[],"work":{"parsed":[],"resolved":[],"inferred":[],"coverage":[],"lowered":["..."],"compiled":["..."]},"build":{"loaded":true,"errors":[]}}
+```
+
+The first build lowers and compiles every module the roots reach; after that, `lowered` and `compiled` name only the modules the
+edit changed. When the code has errors, or the new image cannot start, `loaded` is false and the last good image stays in place.
