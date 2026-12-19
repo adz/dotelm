@@ -33,7 +33,7 @@ let private assemble catalog (files: SourceFile list) =
     let lower () = Session.modules snapshot |> Map.map (fun _ item -> Core.Lower.run (Bootstrap.meanings catalog) reply.Interfaces item)
     let roots = [ for KeyValue(id, item) in lower () do if id.Package = "app" then for _, members in item.Definitions do for definition in members -> definition.Name ]
     let make modules =
-        match Emit.run library (Bootstrap.contents catalog) modules roots None with
+        match Emit.run "Program" library (Bootstrap.contents catalog) modules roots None with
         | Ok image -> image
         | Error problems -> failwith (String.Join("\n", problems))
     lower, make

@@ -44,7 +44,7 @@ let private app text = { Id = { Package = "app"; Name = [ "Main" ] }; Path = "sr
 let private make text =
     let snapshot, reply = Session.empty catalog.Value |> Session.update 1L [ Session.Replace(app text) ]
     Assert.Equal("", Diagnostics.text reply.Diagnostics)
-    Build.run assemblies.Value catalog.Value snapshot reply.Interfaces [] (Some { Module = (app "").Id; Name = "main" })
+    Build.run "Program" assemblies.Value catalog.Value snapshot reply.Interfaces [] (Some { Module = (app "").Id; Name = "main" })
 let private load text =
     match make text with
     | Error problems -> failwith (String.Join("\n", problems))

@@ -25,8 +25,8 @@ let private catalog =
           | Error problems -> failwith (Diagnostics.text problems))
 let private app = File.ReadAllText(Path.Combine(web, "app", "src", "Main.elm"))
 let private make text =
-    Build.program catalog.Value [ typeof<Order>.Assembly; typeof<WebApp>.Assembly ]
-        [ { Id = { Package = "app"; Name = [ "Main" ] }; Path = "src/Main.elm"; Text = text } ] "Main.main"
+    Build.program "Web" catalog.Value [ typeof<Order>.Assembly; typeof<WebApp>.Assembly ]
+        [ { Id = { Package = "app"; Name = [ "Main" ] }; Path = "src/Main.elm"; Text = text } ] (Build.Purpose.Run "Main.main")
 let private load text = match make text with Ok image -> Host.Load(new MemoryStream(image)) | Error problems -> failwith problems
 let private compiled = lazy load app
 

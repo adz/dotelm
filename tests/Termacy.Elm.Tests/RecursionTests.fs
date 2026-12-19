@@ -27,5 +27,7 @@ type RecursionTests() =
     member _.``recursion without end is a fault, and the host carries on`` () =
         let clock = Stopwatch.StartNew()
         Assert.StartsWith("src/M.elm:2:13: F007: expected calls that end", fault "forever n = 1 + forever (n + 1)\nit = forever 0")
+        // The same through a function held in a value, where no call names the function.
+        Assert.Contains("F007: expected calls that end", fault "type Step = Step (Step -> Int -> Int)\nforever (Step next) n = 1 + next (Step next) (n + 1)\nit = forever (Step forever) 0")
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds 10., $"{clock.Elapsed}")
         shows "3" "it = 1 + 2"

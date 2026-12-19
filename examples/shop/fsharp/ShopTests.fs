@@ -7,7 +7,7 @@ open Termacy.Elm
 open Termacy.Elm.Core
 open Xunit
 
-let private order lines = Shop.Order.Order(ElmList.Of [| for name, pence, count in lines -> Record_count_name_pence<int64, string, int64>(count, name, pence) |]) :> Shop.Order
+let private order lines = new Shop.Order.Order(ElmList.Of [| for name, pence, count in lines -> Record_count_name_pence<int64, string, int64>(count, name, pence) |]) :> Shop.Order
 let private pounds = lazy (Money.Find "GBP" :?> Maybe<Currency>.Just).Item0
 let private basket = [ "tea", 350L, 2L; "cake", 1250L, 1L ]
 

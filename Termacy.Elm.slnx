@@ -8,4 +8,8 @@
   <Project Path="examples/web/library/Example.Web.fsproj" />
   <Project Path="examples/web/host/Example.Web.Host.fsproj" />
   <Project Path="examples/web/tests/Example.Web.Tests.fsproj" />
+  <Project Path="examples/shop/money/Example.Money.csproj" />
+  <Project Path="examples/shop/stock/Example.Stock.fsproj" />
+  <Project Path="examples/shop/csharp/Example.Shop.CSharp.Tests.csproj" />
+  <Project Path="examples/shop/fsharp/Example.Shop.FSharp.Tests.fsproj" />
 </Solution>

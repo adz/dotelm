@@ -206,8 +206,10 @@ public sealed class ElmPackageAttribute(string name) : Attribute { public string
 /// <summary>A compiled program.</summary>
 public abstract class ElmImage
 {
-    /// <summary>Works out the values of all modules. Nothing else of the program may be used before.</summary>
+    /// <summary>Works out the values of all modules, if that has not been done. Nothing else of the program may be used before.</summary>
     public abstract void Start();
+    /// <summary>The work of <see cref="Start"/>, which is the one to call.</summary>
+    public abstract void Fill();
     /// <summary>What the parts of .NET that the program can reach need, whether or not a run gets that far.</summary>
     public abstract Need[] Needs { get; }
     /// <summary>The value the program was made for. It may be used after <see cref="Start"/>.</summary>
@@ -239,6 +241,17 @@ public sealed class Services
 
 public static class Host
 {
+    static readonly object starting = new();
+    /// <summary>Starts a program once, whoever asks and from whichever thread. Compiled code calls this.</summary>
+    public static void Start(ElmImage image, ref int state)
+    {
+        lock (starting)
+        {
+            if (state != 0) return;
+            image.Fill();
+            Volatile.Write(ref state, 1);
+        }
+    }
     /// <summary>Loads a compiled program beside whatever else runs in this process. It goes when nothing uses it any more.</summary>
     public static ElmImage Load(Stream image) =>
         (ElmImage)Activator.CreateInstance(new AssemblyLoadContext("Elm", true).LoadFromStream(image).GetType("Image", true));

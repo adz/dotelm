@@ -51,7 +51,7 @@ let private make text roots main =
     let snapshot, reply = Session.empty catalog.Value |> Session.update 1L [ Session.Replace source ]
     Assert.Equal("", Diagnostics.text reply.Diagnostics)
     let library = Library.load [ typeof<Order>.Assembly; typeof<Meter>.Assembly ]
-    match Build.run library catalog.Value snapshot reply.Interfaces (roots |> List.map (fun name -> { Module = source.Id; Name = name })) (main |> Option.map (fun name -> { Module = source.Id; Name = name })) with
+    match Build.run "Program" library catalog.Value snapshot reply.Interfaces (roots |> List.map (fun name -> { Module = source.Id; Name = name })) (main |> Option.map (fun name -> { Module = source.Id; Name = name })) with
     | Error problems -> failwith (String.Join("\n", problems))
     | Ok image ->
         Assert.Equal<string list>([], Generated.verify image)
@@ -80,10 +80,15 @@ let ``JSON is written as JavaScript writes it`` () =
         "E.encode 0 (E.set E.int (Set.fromList [ 3, 1, 3 ])) ++ E.encode 0 (E.array E.int (Array.fromList [ 3, 1 ]))", "\"[1,3][3,1]\""
         "E.encode 0 (E.dict String.fromInt E.bool (Dict.fromList [ ( 2, True ), ( 1, False ) ]))", "\"{\\\"1\\\":false,\\\"2\\\":true}\""
         "E.int 1 == E.float 1", "True"
+        "[ E.float 1.5 == E.int 1, E.int 1 == E.float 1.5, E.float 1.0e300 == E.int 9223372036854775807, E.float 1.0e18 == E.int 1000000000000000000 ]", "[False,False,False,True]"
         "E.object [ ( \"a\", E.int 1 ), ( \"b\", E.int 2 ) ] == E.object [ ( \"b\", E.int 2 ), ( \"a\", E.int 1 ) ]", "True"
         "E.list E.int [ 1, 2 ] == E.list E.int [ 2, 1 ]", "False"
         "E.object [ ( \"a\", E.int 1 ) ] == E.object [ ( \"a\", E.int 1 ), ( \"b\", E.int 2 ) ]", "False"
     ]
+
+[<Fact>]
+let ``JSON made by a library keeps the last of two equal fields`` () =
+    Assert.Equal("{\"b\":3,\"a\":1}", string (Json.Object [ KeyValuePair("b", Json.Of 2L); KeyValuePair("a", Json.Of 1L); KeyValuePair("b", Json.Of 3L) ]))
 
 [<Fact>]
 let ``JSON is decoded, or the problem is named`` () =
@@ -385,3 +390,42 @@ finish model text = ( { model | done = model.done + 1 }, Task.perform (always No
 """
         let found = notes text (fun services -> services.With<IHttp>(SystemHttp client))
         Assert.Equal<string list>([ "Err (BadStatus 404)"; "Ok [1,2,3]"; "big 200000 200000 200000" ], List.sort found))
+
+/// Reports progress as soon as its request was cancelled, which is when a real connection may still have some to tell.
+type private LateHttp() =
+    interface IHttp with
+        member _.Send(_, _, received, stop) =
+            task {
+                try do! Task.Delay(Timeout.Infinite, stop)
+                with :? OperationCanceledException -> received.Invoke(7L, Nullable())
+                return HttpResult.NetworkError() :> HttpResult
+            }
+
+[<Fact>]
+let ``nothing is heard of a request after it was cancelled`` () =
+    let text = """
+type Msg = Told Http.Progress | Came (Result Http.Error ()) | Stop | End | Noted
+
+main : Program () Bool Msg
+main =
+    Platform.worker
+        { init = \_ ->
+            ( False
+            , Cmd.batch
+                [ Http.request { method = "GET", headers = [], url = "http://x/", body = Http.emptyBody, expect = Http.expectWhatever Came, timeout = Nothing, tracker = Just "x" }
+                , Task.perform (always Stop) (Process.sleep 50)
+                ]
+            )
+        , update = \msg ended ->
+            case msg of
+                Told _ -> ( ended, note "told" )
+                Came _ -> ( ended, note "came" )
+                Stop -> ( ended, Cmd.batch [ Http.cancel "x", Task.perform (always End) (Process.sleep 100) ] )
+                End -> ( True, note "end" )
+                Noted -> ( ended, Cmd.none )
+        , subscriptions = \ended -> if ended then Sub.none else Http.track "x" Told
+        }
+
+note text = Task.perform (always Noted) (Things.note text)
+"""
+    Assert.Equal<string list>([ "end" ], notes text (fun services -> services.With<IHttp>(LateHttp())))

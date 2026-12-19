@@ -7,19 +7,34 @@ open Termacy.Elm.Compiler.Core
 open Termacy.Elm.Compiler.Generate
 
 /// An assembly with what the roots and `main` reach, where `main` is the value that is run. All modules must be free of errors. Otherwise, what the libraries do not provide.
-let run (library: Library.Library) catalog (snapshot: Session.Snapshot) (interfaces: Map<ModuleId, Interface>) (roots: GlobalName list) (main: GlobalName option) : Result<byte array, string list> =
+let run name (library: Library.Library) catalog (snapshot: Session.Snapshot) (interfaces: Map<ModuleId, Interface>) (roots: GlobalName list) (main: GlobalName option) : Result<byte array, string list> =
     let modules = Session.modules snapshot |> Map.map (fun _ item -> Lower.run (Bootstrap.meanings catalog) interfaces item)
-    Emit.run library (Bootstrap.contents catalog) modules roots main
+    Emit.run name library (Bootstrap.contents catalog) modules roots main
 
-/// Checks an application and makes the program that runs a value of it, such as `Main.main`. Otherwise, every problem as text.
-let program (catalog: Bootstrap.Catalog) (assemblies: Reflection.Assembly list) (sources: SourceFile list) (main: string) : Result<byte array, string> =
+[<RequireQualifiedAccess>]
+type Purpose =
+    /// A program that runs this value, such as `Main.main`.
+    | Run of string
+    /// An assembly for other .NET code, with everything that the application's modules expose.
+    | Call
+
+/// Checks an application and makes an assembly of it. Otherwise, every problem as text.
+let program (name: string) (catalog: Bootstrap.Catalog) (assemblies: Reflection.Assembly list) (sources: SourceFile list) (purpose: Purpose) : Result<byte array, string> =
     let snapshot, reply = Session.empty catalog |> Session.update 1L (List.map Session.Replace sources)
-    let parts = main.Split '.' |> List.ofArray
-    let home = List.take (parts.Length - 1) parts
+    let make roots main =
+        run name (Library.load assemblies) catalog snapshot reply.Interfaces roots main
+        |> Result.mapError (fun problems -> String.Join("\n", problems) + "\n")
     if not reply.Diagnostics.IsEmpty then Error(Diagnostics.text reply.Diagnostics)
     else
-        match sources |> List.tryFind (fun source -> source.Id.Name = home) with
-        | Some source when reply.Interfaces[source.Id].Values.ContainsKey(List.last parts) ->
-            run (Library.load assemblies) catalog snapshot reply.Interfaces [] (Some { Module = source.Id; Name = List.last parts })
-            |> Result.mapError (fun problems -> String.Join("\n", problems) + "\n")
-        | _ -> Error $"There is no exposed value {main}.\n"
+        match purpose with
+        | Purpose.Call ->
+            let roots =
+                [ for source in sources do
+                    for KeyValue(_, info) in reply.Interfaces[source.Id].Values do if info.Kind = ValueKind.Definition then info.Name ]
+            make roots None
+        | Purpose.Run main ->
+            let parts = main.Split '.' |> List.ofArray
+            let home, value = List.take (parts.Length - 1) parts, List.last parts
+            match sources |> List.tryFind (fun source -> source.Id.Name = home) with
+            | Some source when reply.Interfaces[source.Id].Values.ContainsKey value -> make [] (Some { Module = source.Id; Name = value })
+            | _ -> Error $"There is no exposed value {main}.\n"

@@ -54,17 +54,17 @@ type Running(image: byte array) =
     /// A module's value. One that could be any number is an `Int`.
     member _.Value(home: string, name: string) : obj * System.Type =
         let home = assembly.GetType home
-        match home.GetField name with
+        match home.GetProperty name with
         | null ->
             let method = home.GetMethod name
             let method = method.MakeGenericMethod(method.GetGenericArguments() |> Array.map (fun _ -> typeof<int64>))
             method.Invoke(null, BindingFlags.DoNotWrapExceptions, null, [||], null), method.ReturnType
-        | field -> field.GetValue null, field.FieldType
+        | found -> found.GetGetMethod().Invoke(null, BindingFlags.DoNotWrapExceptions, null, [||], null), found.PropertyType
     member this.Show(home, name) =
         let value, kind = this.Value(home, name)
         typeof<Display>.GetMethod("Of").MakeGenericMethod(kind).Invoke(null, [| value |]) :?> string
 
 let image contents modules roots =
-    match Emit.run library contents modules roots None with
+    match Emit.run "Program" library contents modules roots None with
     | Error problems -> failwith (String.Join("\n", problems))
     | Ok image -> image

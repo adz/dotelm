@@ -7,6 +7,8 @@ open System.Globalization
 open System.IO
 open System.Reflection
 open System.Reflection.Emit
+open System.Reflection.Metadata
+open System.Reflection.Metadata.Ecma335
 open Termacy.Elm
 open Termacy.Elm.Compiler
 open Termacy.Elm.Compiler.Checking
@@ -58,6 +60,7 @@ type private Case = { Class: Clr; Make: Maker; Items: FieldInfo array; Only: Fie
 type private RecordClass = { Class: Clr; Make: Maker; Fields: FieldInfo array }
 type private Slot = Argument of int | Variable of LocalBuilder
 
+let private publicCore = "System.Runtime"
 let private attributes = TypeAttributes.Public ||| TypeAttributes.Sealed ||| TypeAttributes.BeforeFieldInit
 let private overriding = MethodAttributes.Public ||| MethodAttributes.Virtual ||| MethodAttributes.HideBySig
 let private object' = typeof<obj>.GetConstructor Clr.EmptyTypes
@@ -67,7 +70,7 @@ let private unsafeAs = typeof<System.Runtime.CompilerServices.Unsafe>.GetMethods
 exception Unbound of string
 
 type private Writer(name: string, program: Program, library: Library, modules: Map<ModuleId, Module>, schemes: Map<string, Scheme>,
-                    uses: SortedDictionary<string, struct (Module * string * int)>, main: Method option) =
+                    uses: SortedDictionary<string, struct (Module * string * int)>, published: HashSet<GlobalName>, main: Method option) =
     let assembly = PersistedAssemblyBuilder(AssemblyName(name), typeof<obj>.Assembly)
     let image = assembly.DefineDynamicModule name
     let finished = ResizeArray<TypeBuilder>()
@@ -936,10 +939,63 @@ type private Writer(name: string, program: Program, library: Library, modules: M
                 | _ -> false
             if runs then [] else [ $"{homeName item.Home.Id}.{item.Name} is not something that runs. Give it a type that a library can run, such as a program or a task." ]
 
+    /// .NET's writer names the assembly where the basic types really are, which no project refers to. This names the public one
+    /// instead, which has all of them. The name has to be in the file already, so a field is called that.
+    static member private ReferToPublicCore(bytes: byte array, start: int, metadata: MetadataReader) =
+        let name = metadata.FieldDefinitions |> Seq.map (fun field -> metadata.GetFieldDefinition(field).Name) |> Seq.find (fun name -> metadata.StringComparer.Equals(name, publicCore))
+        let wide heap = metadata.GetHeapSize heap > 0xffff
+        let blob = if wide HeapIndex.Blob then 4 else 2
+        metadata.AssemblyReferences |> Seq.iteri (fun index reference ->
+            let reference = metadata.GetAssemblyReference reference
+            if metadata.StringComparer.Equals(reference.Name, typeof<obj>.Assembly.GetName().Name) then
+                let row = start + metadata.GetTableMetadataOffset TableIndex.AssemblyRef + index * metadata.GetTableRowSize TableIndex.AssemblyRef
+                // After four numbers of the version, the flags and the key comes the name.
+                let place = row + 12 + blob
+                let offset = MetadataTokens.GetHeapOffset name
+                if wide HeapIndex.String then BitConverter.TryWriteBytes(bytes.AsSpan place, offset) |> ignore
+                else BitConverter.TryWriteBytes(bytes.AsSpan place, uint16 offset) |> ignore
+                let key = start + metadata.GetHeapMetadataOffset HeapIndex.Blob + MetadataTokens.GetHeapOffset reference.PublicKeyOrToken
+                let token = Reflection.Assembly.Load(publicCore).GetName().GetPublicKeyToken()
+                // The flag said that this was the whole key. The short form is its length and then the bytes.
+                Array.Clear(bytes, row + 8, 4)
+                bytes[key] <- byte token.Length
+                Array.Copy(token, 0, bytes, key + 1, token.Length))
+
+    /// What .NET code outside the program uses: a method or property that starts the program first if nothing has.
+    member private this.Publish(item: Method, create: ConstructorBuilder, state: FieldBuilder) =
+        let home = home item.Home.Id
+        let asProperty = item.IsValue && item.Keys.IsEmpty
+        let flags = MethodAttributes.Static ||| MethodAttributes.HideBySig ||| MethodAttributes.Public
+        let made = home.DefineMethod((if asProperty then $"get_{item.Name}" else item.Name), (if asProperty then flags ||| MethodAttributes.SpecialName else flags))
+        let types = this.Generic(item.Keys, fun names -> made.DefineGenericParameters names)
+        this.Constrain types
+        let result = this.Clr types item.Result
+        made.SetReturnType result
+        made.SetParameters([| for argument in item.Parameters -> this.Clr types argument.Type |])
+        item.Parameters |> List.iteri (fun index argument -> made.DefineParameter(index + 1, ParameterAttributes.None, argument.Name) |> ignore)
+        let il = made.GetILGenerator()
+        let ready = il.DefineLabel()
+        il.Emit OpCodes.Volatile
+        il.Emit(OpCodes.Ldsfld, state)
+        il.Emit(OpCodes.Brtrue, ready)
+        il.Emit(OpCodes.Newobj, create)
+        il.Emit(OpCodes.Callvirt, typeof<ElmImage>.GetMethod "Start")
+        il.MarkLabel ready
+        let own = [| for key in item.Keys -> types[key] |]
+        (match this.Accessors.TryGetValue item.Id, this.Stored.TryGetValue item.Id with
+         | (true, accessor), _ -> il.Emit(OpCodes.Call, methodAt accessor own)
+         | _, (true, field) -> il.Emit(OpCodes.Ldsfld, field)
+         | _ ->
+            for index in 0 .. item.Parameters.Length - 1 do il.Emit(OpCodes.Ldarg, int16 index)
+            il.Emit(OpCodes.Call, methodAt this.Builders[item.Id] own))
+        il.Emit OpCodes.Ret
+        if asProperty then home.DefineProperty(item.Name, PropertyAttributes.None, result, null).SetGetMethod made
+
     member this.Run() : byte array =
         for item in program.Methods do
-            let exported = item.Definition.IsSome && item.Home.Exports.Contains item.Name
-            let visible = if exported then MethodAttributes.Public else MethodAttributes.Assembly
+            let isPublic = item.Definition.IsSome && published.Contains { Module = item.Home.Id; Name = item.Name }
+            let visible = MethodAttributes.Assembly
+            let own = if isPublic then $"{item.Name}.own" else item.Name
             let stored = item.Definition.IsSome && item.IsValue
             let owner = home item.Home.Id
             let flags = MethodAttributes.Static ||| MethodAttributes.HideBySig
@@ -952,7 +1008,7 @@ type private Writer(name: string, program: Program, library: Library, modules: M
                 made.SetParameters([| for argument in arguments -> this.Clr types argument.Type |])
                 arguments |> List.iteri (fun index argument -> made.DefineParameter(index + 1, ParameterAttributes.None, argument.Name) |> ignore)
                 made, types
-            let made, types = define (if stored then $"{item.Name}.make" else item.Name) (if stored then MethodAttributes.Assembly else visible)
+            let made, types = define (if stored then $"{item.Name}.make" else own) visible
             this.Builders[item.Id] <- made
             this.Scopes[item.Id] <- types
             if item.Definition.IsNone && not item.Guarded then made.SetImplementationFlags MethodImplAttributes.AggressiveInlining
@@ -960,9 +1016,9 @@ type private Writer(name: string, program: Program, library: Library, modules: M
                 // It runs once, and a fault in it should be able to name it.
                 made.SetImplementationFlags MethodImplAttributes.NoInlining
                 if item.Keys.IsEmpty then
-                    this.Stored[item.Id] <- owner.DefineField(item.Name, this.Clr types item.Result, (if exported then FieldAttributes.Public else FieldAttributes.Assembly) ||| FieldAttributes.Static)
+                    this.Stored[item.Id] <- owner.DefineField(own, this.Clr types item.Result, FieldAttributes.Assembly ||| FieldAttributes.Static)
                 if item.Delayed || not item.Keys.IsEmpty then
-                    let accessor, types = define (if item.Keys.IsEmpty then $"{item.Name}.get" else item.Name) (if item.Keys.IsEmpty then MethodAttributes.Assembly else visible)
+                    let accessor, types = define (if item.Keys.IsEmpty then $"{item.Name}.get" else own) visible
                     this.Accessors[item.Id] <- accessor
                     this.Scopes[item.Id] <- types
         for KeyValue(kind, listed) in program.Contents do contentsOf[kind] <- struct (this.Builders[listed.Id] :> MethodInfo, listed)
@@ -977,8 +1033,18 @@ type private Writer(name: string, program: Program, library: Library, modules: M
             this.WriteMethod item
         this.Drain()
         let owner = define "Image" attributes typeof<ElmImage>
-        owner.DefineDefaultConstructor MethodAttributes.Public |> ignore
+        let create = owner.DefineDefaultConstructor MethodAttributes.Public
+        owner.DefineField(publicCore, typeof<int>, FieldAttributes.Private ||| FieldAttributes.Static) |> ignore
+        let state = owner.DefineField("state", typeof<int>, FieldAttributes.Assembly ||| FieldAttributes.Static)
+        for item in program.Methods do
+            if item.Definition.IsSome && published.Contains { Module = item.Home.Id; Name = item.Name } then
+                this.Publish(item, create, state)
         let il = owner.DefineMethod("Start", overriding, typeof<Void>, [||]).GetILGenerator()
+        il.Emit OpCodes.Ldarg_0
+        il.Emit(OpCodes.Ldsflda, state)
+        il.Emit(OpCodes.Call, typeof<Host>.GetMethod "Start")
+        il.Emit OpCodes.Ret
+        let il = owner.DefineMethod("Fill", overriding, typeof<Void>, [||]).GetILGenerator()
         for item in program.Values do
             match this.Accessors.TryGetValue item.Id with
             | true, accessor ->
@@ -1022,10 +1088,11 @@ type private Writer(name: string, program: Program, library: Library, modules: M
         let bytes = stream.ToArray()
         // .NET gives every assembly a new random identity and the time. These come from the contents instead.
         use reader = new PortableExecutable.PEReader(new MemoryStream(bytes))
-        let metadata = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader reader
-        let heap = System.Reflection.Metadata.Ecma335.MetadataReaderExtensions.GetHeapMetadataOffset(metadata, System.Reflection.Metadata.Ecma335.HeapIndex.Guid)
-        let entry = System.Reflection.Metadata.Ecma335.MetadataTokens.GetHeapOffset(metadata.GetModuleDefinition().Mvid)
+        let metadata = reader.GetMetadataReader()
+        let heap = metadata.GetHeapMetadataOffset HeapIndex.Guid
+        let entry = MetadataTokens.GetHeapOffset(metadata.GetModuleDefinition().Mvid)
         let identity = reader.PEHeaders.MetadataStartOffset + heap + (entry - 1) * 16
+        Writer.ReferToPublicCore(bytes, reader.PEHeaders.MetadataStartOffset, metadata)
         Array.Clear(bytes, identity, 16)
         Array.Clear(bytes, reader.PEHeaders.CoffHeaderStartOffset + 4, 4)
         Array.Copy(Security.Cryptography.SHA256.HashData bytes, 0, bytes, identity, 16)
@@ -1035,8 +1102,8 @@ let private arrows kind =
     let rec go count kind = match kind with Type.Function(_, result) -> go (count + 1) result | _ -> count
     go 0 kind
 
-/// An assembly with what the roots reach, or what the libraries do not provide.
-let run (library: Library) (contents: Map<GlobalName, GlobalName>) (modules: Map<ModuleId, Module>) (roots: GlobalName list) (main: GlobalName option) : Result<byte array, string list> =
+/// An assembly with what the roots and `main` reach, or what the libraries do not provide. .NET code can use the roots.
+let run (name: string) (library: Library) (contents: Map<GlobalName, GlobalName>) (modules: Map<ModuleId, Module>) (roots: GlobalName list) (main: GlobalName option) : Result<byte array, string list> =
     Deep.run (fun () ->
         let schemes = Map.ofList [ for KeyValue(_, item) in modules do for KeyValue(view, scheme) in item.Externals -> view, scheme ]
         let arity view = match Map.tryFind view library.Functions with Some found -> Library.arity found schemes[view].Body | None -> arrows schemes[view].Body
@@ -1048,7 +1115,7 @@ let run (library: Library) (contents: Map<GlobalName, GlobalName>) (modules: Map
                 | Op.External(view, _, _) -> used.TryAdd(view, struct (item.Home, item.Owner, code.Site)) |> ignore
                 | _ -> ())
         let main = main |> Option.map (fun name -> program.Methods |> Seq.find (fun item -> item.Home.Id = name.Module && item.Name = name.Name && item.Definition.IsSome))
-        let writer = Writer("Program", program, library, modules, schemes, used, main)
+        let writer = Writer(name, program, library, modules, schemes, used, HashSet<GlobalName>(roots), main)
         match [ for view in used.Keys do yield! writer.Problems view ] @ writer.MainProblems() with
         | [] -> (try Ok(writer.Run()) with Unbound what -> Error [ $"No library provides {what}." ])
         | problems -> Error problems)
