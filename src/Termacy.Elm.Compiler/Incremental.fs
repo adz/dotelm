@@ -67,7 +67,10 @@ type private Description =
     { Core: Module; Dependencies: Set<ModuleId>; Labels: Set<string>; Records: Set<string list>
       References: Map<GlobalName, References> }
 type private Signature =
-    { Quantified: TypeVariable list; Keys: ElmType list; Arguments: ElmType list; Result: ElmType; Alias: Form option }
+    { Quantified: TypeVariable list; Keys: ElmType list; Arguments: ElmType list; Result: ElmType; Alias: Form option
+      /// A call goes straight to what an alias stands for, so an importer depends on that too: on its signature when it is in the
+      /// same module, and otherwise on the stamp of its own.
+      Behind: Signature option * obj }
 type private Part =
     { Core: Module; Bytes: byte array; Methods: Map<GlobalName, Flat.Method>; Layouts: Map<GlobalName, Flat.TypeLayout>
       Signatures: Map<GlobalName, Signature>; Stamp: obj; Uses: Map<GlobalName, Map<string, Site>>
@@ -139,7 +142,7 @@ let private describe (core: Module) =
     for KeyValue(_, scheme) in core.Externals do kind scheme.Body
     { Core = core; Dependencies = Set.ofSeq dependencies; Labels = Set.ofSeq labels; Records = Set.ofSeq records; References = found }
 
-let private signatures (methods: Map<GlobalName, Flat.Method>) =
+let private signatures (stamp: ModuleId -> obj) (methods: Map<GlobalName, Flat.Method>) =
     // Type variables are numbered per lowering, so private edits can shift them. Compare by position, not by number.
     let canonical quantified =
         let ids = quantified |> List.mapi (fun index (variable: TypeVariable) -> variable.Id, index)
@@ -153,23 +156,28 @@ let private signatures (methods: Map<GlobalName, Flat.Method>) =
             | Form.Constructor(constructor, types) -> Form.Constructor(constructor, List.map kind types)
             | other -> other
         quantified |> List.mapi (fun index variable -> { variable with Id = index }), kind, form
-    methods |> Map.map (fun _ item ->
+    let rec signature (item: Flat.Method) =
         let quantified, kind, form = canonical item.Definition.Value.Quantified
         { Quantified = quantified; Keys = List.map kind item.Keys
           Arguments = List.map (fun (item: Parameter) -> kind item.Type) item.Parameters; Result = kind item.Result
-          Alias = match item.Definition.Value.Body.Form with (Form.Global _ | Form.External _ | Form.Constructor _) as found -> Some(form found) | _ -> None })
+          Alias = match item.Definition.Value.Body.Form with (Form.Global _ | Form.External _ | Form.Constructor _) as found -> Some(form found) | _ -> None
+          Behind =
+            match item.Definition.Value.Body.Form with
+            | Form.Global(target, _) ->
+                match Map.tryFind target methods with
+                | Some own -> Some(signature own), null
+                | None -> None, stamp target.Module
+            | _ -> None, null }
+    methods |> Map.map (fun _ item -> signature item)
 
 /// The module ids returned are those whose IL was generated, not those whose cached bytes were loaded again.
 let build name library contents (modules: Map<ModuleId, Module>) (roots: GlobalName list) (main: GlobalName option) (publicTypes: Map<ModuleId, Set<string>>) (cache: Cache) : Result<Cache * Bundle * ModuleId list, string list> =
     Deep.run (fun () ->
-        let watch = System.Diagnostics.Stopwatch.StartNew()
-        let mark stage = if Environment.GetEnvironmentVariable("TERM_M8_PROFILE") = "1" then eprintfn "[DEBUG-m8] %s %.1f" stage watch.Elapsed.TotalMilliseconds
         let descriptions =
             modules |> Map.map (fun id core ->
                 match Map.tryFind id cache.Descriptions with
                 | Some old when obj.ReferenceEquals(old.Core, core) -> old
                 | _ -> describe core)
-        mark "descriptions"
         let required = HashSet<ModuleId>()
         let rec require id =
             if descriptions.ContainsKey id && required.Add id then
@@ -182,7 +190,6 @@ let build name library contents (modules: Map<ModuleId, Module>) (roots: GlobalN
             match cache.ShapeBytes with
             | Some bytes when shapes = cache.Shapes -> bytes
             | _ -> Emit.shapes shapeName library labels records
-        mark "shapes"
         let files = Dictionary<string, byte array>()
         files[shapeName] <- shapeBytes
         let shared = Dictionary<string, Assembly>()
@@ -222,19 +229,16 @@ let build name library contents (modules: Map<ModuleId, Module>) (roots: GlobalN
                         match Map.tryFind id cache.Parts with
                         | Some old when obj.ReferenceEquals(old.Core, description.Core) && old.Dependencies = needed -> Ok old
                         | _ ->
-                            mark ("part-begin " + homeName id)
                             let imports =
                                 [ for dependency in dependencies do for KeyValue(name, method) in parts[dependency].Methods -> name, method ] |> Map.ofList
                             let layouts =
                                 [ for dependency in dependencies do for KeyValue(name, layout) in parts[dependency].Layouts -> name, layout ] |> Map.ofList
                             let methods, classes = bind context library imports layouts
-                            mark "part-bind"
                             let links = { Emit.unlinked with Methods = methods; Classes = classes; Shapes = Some shapeAssembly; Part = true }
                             let own = Map.ofList [ id, description.Core ]
                             let roots = [ for _, definitions in description.Core.Definitions do for definition in definitions -> definition.Name ]
                             Emit.linked (partName id) library contents own schemes imports layouts roots [] None links Map.empty
                             |> Result.map (fun (bytes, program) ->
-                                mark "part-emitted"
                                 compiled.Add id
                                 let methods =
                                     [ for method in program.Methods do
@@ -243,7 +247,7 @@ let build name library contents (modules: Map<ModuleId, Module>) (roots: GlobalN
                                 let layouts = [ for KeyValue(name, layout) in program.Types do if name.Module = id then name, layout ] |> Map.ofList
                                 // Only the surface an importer can name invalidates it; private code and private types do not.
                                 let publicSignatures =
-                                    signatures methods |> Map.filter (fun name _ -> description.Core.Exports.Contains name.Name)
+                                    signatures (fun id -> parts[id].Stamp) methods |> Map.filter (fun name _ -> description.Core.Exports.Contains name.Name)
                                 let publicLayouts =
                                     match Map.tryFind id publicTypes with
                                     | Some names -> layouts |> Map.filter (fun name _ -> names.Contains name.Name)
@@ -307,7 +311,6 @@ let build name library contents (modules: Map<ModuleId, Module>) (roots: GlobalN
         let mutable failure = None
         for id in required |> Seq.sort do
             match make id with Error problems -> failure <- Some problems | _ -> ()
-        mark "parts"
         match failure with
         | Some problems -> Error problems
         | None ->
@@ -344,7 +347,6 @@ let build name library contents (modules: Map<ModuleId, Module>) (roots: GlobalN
                 for parameter in method.Parameters do needType parameter.Type
                 needType method.Result
             let layouts = layouts |> Seq.map (|KeyValue|) |> Map.ofSeq
-            mark "link-summary"
             let uses = uses |> Seq.map (|KeyValue|) |> Map.ofSeq
             let key =
                 { Name = name; Roots = roots; Main = main; Eager = eager; Api = parts |> Map.map (fun _ part -> part.Stamp)
@@ -354,11 +356,9 @@ let build name library contents (modules: Map<ModuleId, Module>) (roots: GlobalN
                 | Some(old, bytes) when old = key -> Ok bytes
                 | _ ->
                     let methods, classes = bind context library imports layouts
-                    mark "link-bind"
                     let links = { Emit.unlinked with Methods = methods; Classes = classes; Shapes = Some shapeAssembly }
                     Emit.linked name library contents Map.empty schemes imports layouts (roots @ eager |> List.distinct) roots main links uses |> Result.map fst
             entry |> Result.map (fun entry ->
-                mark "entry"
                 let assemblies = Map.ofList [ yield shapeName, shapeBytes
                                               for KeyValue(id, part) in parts do yield partName id, part.Bytes
                                               yield name, entry ]
