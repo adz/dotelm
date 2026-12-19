@@ -134,3 +134,52 @@ let ``cached core gives cold assembly bytes over seeded edits, removals and publ
         Assert.Equal<byte array>(image cold, image incremental)
         snapshot <- next
         cache <- updated
+
+[<Theory>]
+[<InlineData(41)>]
+[<InlineData(7)>]
+let ``edits along a chain of modules give what a cold build gives`` (seed: int) =
+    // What each module may say. Not every choice fits every other: then there are errors, and the next edit goes on from there.
+    let choices =
+        [ "T", [ "g x y = x + y"; "g x = \\y -> x + y"; "g = \\x y -> x - y"; "g = h 1\nh k x y = x * y + k"
+                 "g : Int -> Int -> Int\ng x y = x + y"; "g x y = x + y + 0.5" ]
+                |> List.collect (fun g -> [ "type K = P Int | Q"; "type K = Q | P Int"; "type K = Q | R | P Int"; "type K = P Int" ] |> List.map (fun k ->
+                    "module T exposing (K(..), g, p, r)\n" + k + "\n" + g + "\np = P 7\nr = { one = 1 }\n"))
+          "A", [ "f = T.g"; "f x y = T.g x y"; "f x = T.g x"; "f = inner\ninner = T.g"; "f = inner\ninner x y = T.g y x"; "f = \\x -> T.g x" ]
+                |> List.collect (fun f -> [ "k = T.p"; "k = T.P 3"; "type Own = Own\nown = Own\nk = T.p" ] |> List.collect (fun k -> [ "r = T.r"; "r = { one = 1, two = own2 }\nown2 = 'c'" ] |> List.map (fun r ->
+                    "module A exposing (f, k, r)\nimport T\n" + f + "\n" + k + "\n" + r + "\n")))
+          "B", [ "go = A.f"; "go x = A.f x"; "go x y = A.f x y + 1" ]
+                |> List.map (fun go -> "module B exposing (go, kept, row)\nimport A\n" + go + "\nkept = [ A.k ]\nrow = A.r\n")
+          "C", [ "it = ( round (B.go 4 2), List.length B.kept, B.row.one )"; "it = ( List.foldl (\\n all -> n + all) 0 (List.map (B.go 4) [ 1, 2 ]) |> round, List.length (B.kept ++ B.kept), .one B.row )" ]
+                |> List.map (fun it -> "module C exposing (it)\nimport B\n" + it + "\n") ]
+        |> List.map (fun (name, texts) -> name, Array.ofList texts)
+    let catalog = catalog.Value
+    let random = Random seed
+    let roots = [ { Module = (source "C" "").Id; Name = "it" } ]
+    let build snapshot (reply: Session.Reply) cache =
+        match Build.incremental "Program" Generated.library catalog snapshot reply.Interfaces roots None cache with
+        | Ok result -> result
+        | Error problems -> failwith (String.Join("\n", problems))
+    let chosen = choices |> List.map (fun (name, _) -> name, 0) |> dict |> System.Collections.Generic.Dictionary
+    let files () = [ for name, texts in choices -> source name texts[chosen[name]] ]
+    let mutable snapshot, first = Session.empty catalog |> Session.update 1L (List.map Session.Replace (files ()))
+    Assert.Empty first.Diagnostics
+    let mutable cache, _, _ = build snapshot first Build.empty
+    let mutable compared = 0
+    for version in 2L..120L do
+        let name, texts = choices[random.Next choices.Length]
+        chosen[name] <- random.Next texts.Length
+        let next, reply = Session.update version [ Session.Replace(source name texts[chosen[name]]) ] snapshot
+        snapshot <- next
+        if reply.Diagnostics.IsEmpty then
+            let updated, bundle, _ = build next reply cache
+            cache <- updated
+            let cold, coldReply = Session.empty catalog |> Session.update version (List.map Session.Replace (files ()))
+            let _, fresh, _ = build cold coldReply Build.empty
+            let told = String.Join("\n", files () |> List.map _.Text)
+            for KeyValue(part, bytes) in fresh.Assemblies do
+                Assert.True(bytes.AsSpan().SequenceEqual(bundle.Assemblies[part].AsSpan()), $"{part} differs at {version}, after {name} changed:\n{told}")
+            use running = Incremental.load bundle
+            running.Image.Start()
+            compared <- compared + 1
+    Assert.True(compared > 60, $"only {compared} builds were compared")
