@@ -144,7 +144,7 @@ let private compile (state: State) (reply: Session.Reply) name main roots =
         match targets with
         | Error problem -> answer noWork false [ problem ]
         | Ok(roots, main) ->
-            match Build.incremental name state.Library state.CurrentCatalog state.Snapshot reply.Interfaces roots main state.BuildCache with
+            match Build.incremental name state.Library state.CurrentCatalog state.Snapshot reply.Interfaces roots main state.BuildCache false with
             | Error problems -> answer noWork false problems
             | Ok(cache, bundle, work) ->
                 let loaded = match state.Loaded with Some previous -> Incremental.replace previous bundle | None -> Incremental.load bundle

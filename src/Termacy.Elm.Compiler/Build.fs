@@ -14,6 +14,10 @@ type Work = { Lowered: ModuleId list; Compiled: ModuleId list }
 
 let empty = { Catalog = None; Modules = Map.empty; Library = None; Generated = Incremental.empty }
 
+/// Keeps the lowered modules but not anything generated. A run evaluates a private value whose code changes between calls,
+/// so generated parts and the linked entry must not be reused, while the lowered core of unchanged modules may be.
+let withoutGenerated (cache: Cache) = { cache with Generated = Incremental.empty }
+
 /// Keeps core for modules whose checking inputs have not changed. Old caches remain usable with old snapshots.
 let prepare catalog (snapshot: Session.Snapshot) interfaces (cache: Cache) =
     let worked = ResizeArray<ModuleId>()
@@ -29,7 +33,7 @@ let prepare catalog (snapshot: Session.Snapshot) interfaces (cache: Cache) =
     { Catalog = Some catalog; Modules = modules; Library = cache.Library; Generated = if sameCatalog then cache.Generated else Incremental.empty }, Map.map (fun _ (_, core) -> core) modules, List.ofSeq worked
 
 /// A development image made of cached module assemblies. Release builds still use `run`.
-let incremental name library catalog snapshot interfaces (roots: GlobalName list) (main: GlobalName option) cache =
+let incremental name library catalog snapshot interfaces (roots: GlobalName list) (main: GlobalName option) cache (valueMain: bool) =
     let cache, modules, lowered = prepare catalog snapshot interfaces cache
     let missing =
         roots @ Option.toList main |> List.filter (fun name ->
@@ -47,7 +51,7 @@ let incremental name library catalog snapshot interfaces (roots: GlobalName list
                     (contract.Types |> Map.toList |> List.map fst |> Set.ofList)
                     (contract.ReferencedTypes |> Map.toList |> List.map fst
                      |> List.filter (fun name -> name.Module = id) |> List.map _.Name |> Set.ofList))
-        Incremental.build name library (Bootstrap.contents catalog) modules roots main publicTypes generated
+        Incremental.build name library (Bootstrap.contents catalog) modules roots main publicTypes generated valueMain
         |> Result.map (fun (generated, bundle, compiled) ->
             { cache with Library = Some library; Generated = generated }, bundle, { Lowered = lowered; Compiled = compiled })
 

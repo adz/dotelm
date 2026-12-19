@@ -171,7 +171,7 @@ let private signatures (stamp: ModuleId -> obj) (methods: Map<GlobalName, Flat.M
     methods |> Map.map (fun _ item -> signature item)
 
 /// The module ids returned are those whose IL was generated, not those whose cached bytes were loaded again.
-let build name library contents (modules: Map<ModuleId, Module>) (roots: GlobalName list) (main: GlobalName option) (publicTypes: Map<ModuleId, Set<string>>) (cache: Cache) : Result<Cache * Bundle * ModuleId list, string list> =
+let build name library contents (modules: Map<ModuleId, Module>) (roots: GlobalName list) (main: GlobalName option) (publicTypes: Map<ModuleId, Set<string>>) (cache: Cache) (valueMain: bool) : Result<Cache * Bundle * ModuleId list, string list> =
     Deep.run (fun () ->
         let descriptions =
             modules |> Map.map (fun id core ->
@@ -237,7 +237,7 @@ let build name library contents (modules: Map<ModuleId, Module>) (roots: GlobalN
                             let links = { Emit.unlinked with Methods = methods; Classes = classes; Shapes = Some shapeAssembly; Part = true }
                             let own = Map.ofList [ id, description.Core ]
                             let roots = [ for _, definitions in description.Core.Definitions do for definition in definitions -> definition.Name ]
-                            Emit.linked (partName id) library contents own schemes imports layouts roots [] None links Map.empty
+                            Emit.linked (partName id) library contents own schemes imports layouts roots [] None links Map.empty false
                             |> Result.map (fun (bytes, program) ->
                                 compiled.Add id
                                 let methods =
@@ -357,7 +357,7 @@ let build name library contents (modules: Map<ModuleId, Module>) (roots: GlobalN
                 | _ ->
                     let methods, classes = bind context library imports layouts
                     let links = { Emit.unlinked with Methods = methods; Classes = classes; Shapes = Some shapeAssembly }
-                    Emit.linked name library contents Map.empty schemes imports layouts (roots @ eager |> List.distinct) roots main links uses |> Result.map fst
+                    Emit.linked name library contents Map.empty schemes imports layouts (roots @ eager |> List.distinct) roots main links uses valueMain |> Result.map fst
             entry |> Result.map (fun entry ->
                 let assemblies = Map.ofList [ yield shapeName, shapeBytes
                                               for KeyValue(id, part) in parts do yield partName id, part.Bytes

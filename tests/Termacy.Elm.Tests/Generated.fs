@@ -88,7 +88,7 @@ let image contents modules roots =
     | Ok image -> image
 
 let bundle contents modules roots =
-    match Incremental.build "Program" library contents modules roots None Map.empty Incremental.empty with
+    match Incremental.build "Program" library contents modules roots None Map.empty Incremental.empty false with
     | Error problems -> failwith (String.Join("\n", problems))
     | Ok(_, bundle, _) ->
         for KeyValue(_, bytes) in bundle.Assemblies do

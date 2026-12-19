@@ -1120,9 +1120,13 @@ type private Writer(name: string, program: Program, library: Library, modules: M
                         | Some(Constraint.Appendable | Constraint.CompAppend) -> typeof<string>
                         | _ -> typeof<Termacy.Elm.Unit>
                     | _ -> typeof<Termacy.Elm.Unit>) |> Array.ofList
+            let types = Dictionary<Type, Clr>()
+            List.iteri (fun index key -> types[key] <- given[index]) item.Keys
+            let result = this.Clr types item.Result
             match this.Accessors.TryGetValue item.Id with
             | true, accessor -> il.Emit(OpCodes.Call, methodAt accessor given)
-            | _ -> il.Emit(OpCodes.Ldsfld, this.Stored[item.Id]))
+            | _ -> il.Emit(OpCodes.Ldsfld, this.Stored[item.Id])
+            if result.IsValueType then il.Emit(OpCodes.Box, result))
         il.Emit OpCodes.Ret
         for item in finished do if item.IsInterface then item.CreateType() |> ignore
         for item in finished do if not item.IsInterface then item.CreateType() |> ignore
@@ -1163,7 +1167,7 @@ let run (name: string) (library: Library) (contents: Map<GlobalName, GlobalName>
         | [] -> (try Ok(writer.Run()) with Unbound what -> Error [ $"No library provides {what}." ])
         | problems -> Error problems)
 
-let internal linked name library contents modules (schemes: Map<string, Scheme>) imports layouts roots (published: GlobalName list) main links (uses: Map<string, struct (Module * string * int)>) =
+let internal linked name library contents modules (schemes: Map<string, Scheme>) imports layouts roots (published: GlobalName list) main links (uses: Map<string, struct (Module * string * int)>) (valueMain: bool) =
     Deep.run (fun () ->
         let arity view = match Map.tryFind view library.Functions with Some found -> Library.arity found schemes[view].Body | None -> arrows schemes[view].Body
         let program = Flat.linked imports layouts modules contents arity (roots @ Option.toList main)
@@ -1177,7 +1181,8 @@ let internal linked name library contents modules (schemes: Map<string, Scheme>)
                     | _ -> ())
         let main = main |> Option.map (fun name -> program.Methods |> List.find (fun item -> item.Home.Id = name.Module && item.Name = name.Name && item.Definition.IsSome))
         let writer = Writer(name, program, library, modules, schemes, used, HashSet<GlobalName>(published), main, links)
-        match [ for view in used.Keys do yield! writer.Problems view ] @ writer.MainProblems() with
+        // A value main is for running one expression and showing its result, not for a program the host runs.
+        match [ for view in used.Keys do yield! writer.Problems view ] @ (if valueMain then [] else writer.MainProblems()) with
         | [] -> (try Ok(writer.Run(), program) with Unbound what -> Error [ $"No library provides {what}." ])
         | problems -> Error problems)
 
