@@ -134,8 +134,6 @@ with. Whoever runs the program can then make any run repeatable, library code in
 
 ## Open
 
-- Whether IL beats generating C# for Roslyn on real Elm shapes, in time to reload without losing running speed. The trial in
-  `docs/tasks/03-backend-trial.md` answers this. If it does not, C# and Roslyn are the fallback.
 - Whether a small interpreter for core is needed, for devices that cannot load new code. Only if such a device is wanted.
 
 - How a handler sees a generic argument: the function in `andThen` takes a type known only to that call. It must need no
