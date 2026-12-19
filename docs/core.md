@@ -134,24 +134,16 @@ with an explicit truncation marker; equality has no limit that silently means eq
 
 ## Images, linking and reload
 
-Generate persisted IL with `PersistedAssemblyBuilder`; the trial supports this choice, not production representation or
-stack-safety claims. Every distinct test image passes ILVerify with all references and no suppressed errors. Canonicalise
-metadata order, names, timestamps and MVID by parsed metadata offsets, not byte-pattern replacement. Fixed inputs include
-target/runtime/compiler versions and library metadata; PE, bootstrap source and debug maps repeat byte for byte.
+An image is one .NET assembly, written with `PersistedAssemblyBuilder`. It holds a class for each module, a class for each custom
+type and set of record fields, and `Image`, which works out the program's values and lists the services it needs. It has what the
+roots reach, and nothing else. Every image a test makes passes .NET's own verifier with no error let through.
 
-The link unit is an immutable image: generated contract assemblies for nominal types and record classes, implementation modules,
-external requirements and a generated typed bootstrap. Root exports determine participating modules by resolved value edges,
-not unused imports. Conservatively retain every definition in participating modules; subsequent tree shaking is optional.
-An image is linked to one set of foreign functions when it is loaded; other bindings need another image.
+Equal programs give equal bytes: the order of everything comes from the program, and the one random number .NET puts in, the
+module's id, is replaced by a digest of the rest.
 
-A public checking fingerprint and a representation/ABI fingerprint are distinct. The latter includes layouts, hidden
-representations, projection conventions, external schemes and effect metadata. A private union change can leave
-checking unchanged while requiring a new image. Ordinary static hosts compile against the generated bootstrap. The compiler's
-in-process load/bind phase may inspect emitted metadata, as generation does; it supplies a typed image factory before any
-Elm execution. The application host, runtime, handlers and generated code perform no reflective discovery or invocation.
-An out-of-process compiler returns artifacts, not marshalled delegates; a dynamic host needs the compiler-side binder embedded.
+.NET functions that the program uses are bound when it is compiled, by the names on them. Other .NET code refers to an image like
+any assembly, and a host that loads one gets an `ElmImage`. Neither looks anything up by name while it runs.
 
-For now reload a whole linked image in a collectible load context. Old values, callbacks and runs remain in the old image;
-new runs get the new factory and fresh context. Never cast live values across generations, even when checking bytes match.
-Stop/dispose old runs and registrations, drop factories and prove collection. There are no static registries rooting
-collectible types. Per-module implementation caching and compatible replacement are milestone 8, not a claim of this trial.
+A changed program is a new image, loaded beside the old one in a load context that can go. Values never cross from one to the
+other, even when their types look the same, because each image has its own classes. Compiling and loading only what an edit
+changed is milestone 8.

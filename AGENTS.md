@@ -8,7 +8,8 @@ to projects that use it.
 Read your task file in `docs/tasks/`, then only the documents it names. Work from those, the code here, and the Elm sources in
 `vendor/`. Do not look for earlier versions of this compiler elsewhere on the machine: this one is designed afresh on purpose.
 
-If a document is wrong, unclear or disagrees with the code, stop and say so. Do not guess, and do not work around it.
+If a document disagrees with the code and it is clear which is right, correct the wrong one, say so in your report and go on. Stop
+only when you cannot tell and the choice matters to your task.
 
 ## Rules
 
