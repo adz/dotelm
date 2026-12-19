@@ -63,58 +63,35 @@ type Decimal
 add : Decimal -> Decimal -> Decimal
 ```
 
-The compiler generates a .NET interface from it. The author implements that in C# or F#, so a mismatch fails the build on one
-side or the other. Elm is the source because every Elm type has a .NET form, and the reverse is not true.
+An attribute on a .NET method says which signature it implements, and the compiler compares the two when it makes a program. Elm is
+the source because every Elm type has a .NET form, and the reverse is not true. [boundary.md](boundary.md) has the details.
 
 Application code cannot contain a foreign module. It imports them like any others, so its imports list everything outside Elm
-that it can ask for. The spellings `foreign module` and `effect type` are decided; their implementation is milestone 5, not
-extra syntax to build in the checker milestone.
-
-For now, authorised vendored sources receive explicit, reviewed kernel schemes and legacy-header additions from library
-data ([kernel-types.md](kernel-types.md)). The checker validates all their Elm bodies, private helpers included. It neither
-implements JavaScript nor guesses types for unknown kernels; this data is not a public foreign ABI.
+that it can ask for. Vendored sources that use JavaScript get reviewed signatures from library data
+([kernel-types.md](kernel-types.md)) and the same kind of .NET method.
 
 ### Effects are data
 
-A foreign type can be marked as an **effect type**. A foreign function that returns one does nothing when called. It builds a
-value that says what was asked: the module, the function and its arguments.
+A foreign function that asks for something to be done returns a description of it, and does nothing. An **interpreter**, written in
+.NET, does the work, with services it is given: a real clock or a simulated one, a database, a log. The compiler lists the
+services that a program can need, and a program that is not given them all does not start.
 
-```elm
-foreign module Task exposing (Task, succeed, andThen)
-
-effect type Task x a
-
-succeed : a -> Task x a
-andThen : (a -> Task x b) -> Task x a -> Task x b
-```
-
-```elm
-foreign module Clock exposing (now)
-
-import Task exposing (Task)
-
-now : Task x Int        -- another module may add to an effect type
-```
-
-An **interpreter**, written in .NET, gives an effect type its meaning. A module that adds to the type supplies a handler for
-what it added. Swap the interpreter or a handler and the same program runs against a real clock, a simulated one, or a log.
-
-`Task`, `Cmd` and `Sub` are effect types in a library. The compiler does not know them.
+`Task`, `Cmd` and `Sub` are types in a library. The compiler does not know them.
 
 ### A program is data too
 
-`main` is a value, and a program type is an effect type like any other:
+`main` is a value, and its type is a library's:
 
 ```elm
 main : Program () Model Msg
 main =
-    Program.worker { init = init, update = update, subscriptions = subscriptions }
+    Platform.worker { init = init, update = update, subscriptions = subscriptions }
 ```
 
-A .NET host does one thing: it hands a value to the interpreter for its type.
+A .NET host does one thing: it runs the value with services.
 
 ```csharp
-await host.Run(Main.main);
+await Host.Run(image, services);
 ```
 
 **A host never calls `init` or `update` itself.** Ordering, when effects start and what may be recorded are the interpreter's

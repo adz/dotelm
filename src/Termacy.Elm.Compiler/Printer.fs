@@ -109,6 +109,7 @@ module Printer =
                 head + " =\n" + pad (indent + 4) + expressionText (indent + 4) body
             | TypeAnnotation (id, syntax) -> id.Value + " : " + typeText syntax
             | TypeAlias (id, variables, syntax) -> "type alias " + join " " (id.Value :: List.map (fun id -> id.Value) variables) + " = " + typeText syntax
+            | CustomType (id, variables, []) -> "type " + join " " (id.Value :: List.map (fun id -> id.Value) variables)
             | CustomType (id, variables, constructors) ->
                 "type " + join " " (id.Value :: List.map (fun id -> id.Value) variables) + " = "
                 + (constructors |> List.map (fun constructor -> join " " (constructor.Value.Name.Value :: List.map typeText constructor.Value.Arguments)) |> join " | ")
@@ -135,6 +136,7 @@ module Printer =
             match header.Kind with
             | Ordinary -> "module ", ""
             | Port -> "port module ", ""
+            | Foreign -> "foreign module ", ""
             | Effect entries ->
                 "effect module ", " where { " + (entries |> List.map (fun entry -> entry.Value.Name.Value + " = " + entry.Value.Type.Value) |> join ", ") + " }"
         let imports =

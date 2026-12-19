@@ -14,6 +14,7 @@ let private isOpen kind = match kind with TypeShape.Union _ -> true | _ -> false
 let surface (id: ModuleId) (tree: Module) : Surface =
     let declared =
         tree.Declarations |> List.map _.Value
+    let isForeign = tree.Header.Value.Kind = ModuleKind.Foreign
     let shown predicate =
         match tree.Header.Value.Exposing.Value with
         | ExposeAll -> true
@@ -24,6 +25,8 @@ let surface (id: ModuleId) (tree: Module) : Surface =
             [ for declaration in declared do
                 match declaration with
                 | ValueDeclaration(Named(name, _), _) | PortDeclaration(name, _) ->
+                    if shown (function ExposedValue other -> other.Value = name.Value | _ -> false) then name.Value
+                | TypeAnnotation(name, _) when isForeign ->
                     if shown (function ExposedValue other -> other.Value = name.Value | _ -> false) then name.Value
                 | TypeAlias(name, _, { Value = RecordType(None, _) }) ->
                     if shown (function ExposedType(other, _) -> other.Value = name.Value | _ -> false) then name.Value
@@ -85,6 +88,7 @@ type private Resolver(context: ModuleContext, tree: Module) =
     let own name = { Module = context.Source.Id; Name = name }
     let diagnostics = Diagnostics.Collector(path, context.Problems)
     let report = diagnostics.Report
+    let isForeign = tree.Header.Value.Kind = ModuleKind.Foreign
     let duplicate expected (name: Identifier) first =
         report "R004" name.Range expected $"duplicate '{name.Value}'" [ ResolveTypes.firstBinding path first ]
 
@@ -603,6 +607,10 @@ type private Resolver(context: ModuleContext, tree: Module) =
         let rec read (remaining: Located<Declaration> list) =
             match remaining with
             | [] -> ()
+            | { Value = TypeAnnotation _ } :: rest when isGlobal && isForeign -> read rest
+            | { Value = ValueDeclaration _ } as declaration :: rest when isGlobal && isForeign ->
+                report "R016" declaration.Range "type or signature without a definition" "definition" [] |> ignore
+                read rest
             | { Value = TypeAnnotation(name, kind) } :: rest ->
                 match rest with
                 | { Value = ValueDeclaration(Named(defined, _) as head, body) } as declaration :: rest when defined.Value = name.Value ->
@@ -736,6 +744,22 @@ type private Resolver(context: ModuleContext, tree: Module) =
         | Type.Record(fields, None) -> policy.Records && fields |> Map.forall (fun _ item -> serialisable item)
         | Type.Record(_, Some _) | Type.Variable _ | Type.Function _ | Type.Poison _ -> false
 
+    /// A record somewhere other than as a whole argument, whose fields could be handed over one by one.
+    let unsupported kind =
+        let rec record kind =
+            match kind with
+            | Type.Record _ -> Some kind
+            | Type.Named(_, items) | Type.Tuple items -> List.tryPick record items
+            | Type.Function(argument, result) -> record argument |> Option.orElse (record result)
+            | Type.Unit | Type.Variable _ | Type.Poison _ -> None
+        let rec go kind =
+            match kind with
+            | Type.Function(Type.Record(fields, None), result) ->
+                fields |> Map.toList |> List.tryPick (snd >> record) |> Option.orElse (go result)
+            | Type.Function(argument, result) -> record argument |> Option.orElse (go result)
+            | _ -> record kind
+        go kind
+
     let headerAndPorts () =
         let header = tree.Header.Value
         match header.Kind with
@@ -743,9 +767,26 @@ type private Resolver(context: ModuleContext, tree: Module) =
             report "R010" tree.Header.Range "ordinary application module" "effect module" [] |> ignore
         | ModuleKind.Port when not context.AllowPorts ->
             report "R010" tree.Header.Range "ordinary module" "port module" [] |> ignore
+        | ModuleKind.Foreign when not context.AllowForeign ->
+            report "R010" tree.Header.Range "ordinary application module" "foreign module" [] |> ignore
         | _ -> ()
+        let add (name: Identifier) kind (scheme: Scheme) (problems: DiagnosticId list) =
+            if statics.ContainsKey name.Value then
+                report "R004" name.Range "unique top-level name" $"duplicate '{name.Value}'" [] |> ignore
+            statics[name.Value] <-
+                { Name = own name.Value; Kind = ValueKind.External kind
+                  Scheme = if problems.IsEmpty then scheme else { Variables = []; Body = Type.Poison problems } }
         for declaration in tree.Declarations do
             match declaration.Value with
+            | TypeAnnotation(name, written) when isForeign ->
+                let scheme, problems = declared.Annotation written
+                let problems =
+                    match problems, unsupported scheme.Body with
+                    | [], Some kind -> [ report "R016" written.Range "type with a .NET form" (TypeText.mono (scheme.Variables |> List.map (fun variable -> variable.Id, variable) |> Map.ofList) kind) [] ]
+                    | _ -> problems
+                add name $"{context.Source.Id.Package} {dotted context.Source.Id.Name}.{name.Value}" scheme problems
+            | CustomType(_, _, first :: _) when isForeign ->
+                report "R016" first.Range "type or signature without a definition" $"constructor '{first.Value.Name.Value}'" [] |> ignore
             | PortDeclaration(name, written) ->
                 let scheme, problems = declared.Annotation written
                 let shown = TypeText.mono (scheme.Variables |> List.map (fun variable -> variable.Id, variable) |> Map.ofList)
@@ -759,11 +800,7 @@ type private Resolver(context: ModuleContext, tree: Module) =
                         | [] -> [ report "R011" written.Range "supported port shape" (shown scheme.Body) [] ]
                         | payload :: _ when serialisable payload -> []
                         | payload :: _ -> [ report "R011" written.Range "closed serialisable port payload" (shown payload) [] ]
-                if statics.ContainsKey name.Value then
-                    report "R004" name.Range "unique top-level name" $"duplicate '{name.Value}'" [] |> ignore
-                statics[name.Value] <-
-                    { Name = own name.Value; Kind = ValueKind.External $"port:{name.Value}"
-                      Scheme = if problems.IsEmpty then scheme else { Variables = []; Body = Type.Poison problems } }
+                add name $"port:{name.Value}" scheme problems
             | _ -> ()
 
     let exports (values: Set<string>) : ExportSelection =

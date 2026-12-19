@@ -196,7 +196,7 @@ let declare (source: SourceFile) (tree: Module) (report: Report)
                 for case, writtenCase in cases do
                     addConstructor writtenCase
                         { Name = case.Name; Scheme = case.Scheme; Kind = ValueKind.Constructor(info.Name, case.Index) }
-                finished[name] <- { info with Shape = TypeShape.Union(List.map fst cases) }
+                if not cases.IsEmpty then finished[name] <- { info with Shape = TypeShape.Union(List.map fst cases) }
                 Ok finished[name]
             | TypeAlias(_, _, body) ->
                 let expanded = elaborate (name :: expanding) variable body

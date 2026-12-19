@@ -186,3 +186,33 @@ public static class Debugging
     [Elm("Elm.Kernel.Debug.log")] public static A Write<A>(string name, A value) { Log($"{name}: {Display.Of(value)}"); return value; }
     [Elm("Elm.Kernel.Debug.todo")] public static A Todo<A>(string message, string place, long range) => throw Faults.Todo(message, place, range);
 }
+
+/// <summary>Elm's <c>Result</c>.</summary>
+[ElmType("Result.Result")]
+public abstract class Result<X, A>(int tag) : ElmUnion(tag)
+{
+    public sealed class Ok(A item0) : Result<X, A>(0)
+    {
+        public readonly A Item0 = item0;
+        public override bool Same(ElmValue other, Equality work) => other is Ok that && work.Add(Item0, that.Item0);
+        public override void Show(Display to) { to.Text("Ok"); to.Argument(Item0); }
+    }
+    public sealed class Err(X item0) : Result<X, A>(1)
+    {
+        public readonly X Item0 = item0;
+        public override bool Same(ElmValue other, Equality work) => other is Err that && work.Add(Item0, that.Item0);
+        public override void Show(Display to) { to.Text("Err"); to.Argument(Item0); }
+    }
+}
+
+/// <summary>Elm's <c>Never</c>, which has no values.</summary>
+[ElmType("Basics.Never")]
+public abstract class Never(int tag) : ElmUnion(tag)
+{
+    public sealed class JustOneMore(Never item0) : Never(0)
+    {
+        public readonly Never Item0 = item0;
+        public override bool Same(ElmValue other, Equality work) => true;
+        public override void Show(Display to) => to.Text("<internals>");
+    }
+}

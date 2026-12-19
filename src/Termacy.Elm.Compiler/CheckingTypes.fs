@@ -79,6 +79,21 @@ type PayloadPolicy =
 [<RequireQualifiedAccess>]
 type OperatorMeaning = StopsAt of bool | AppliesLeft | AppliesRight
 
+/// An external that is also given functions or constructors, before its own arguments. A constructor with a record in it
+/// takes the fields instead, in the order of their names, because libraries cannot make records.
+type Gift =
+    { /// With the gifts, where the external's own type has none.
+      Scheme: Scheme
+      /// Of the module that uses it, or of another.
+      Functions: (ModuleId option * string) list
+      /// Whether the module's name comes first of all.
+      Named: bool }
+/// What the library catalog says about meaning, for making core.
+type Meanings =
+    { Operators: Map<GlobalName, OperatorMeaning>
+      /// By the external's name.
+      Gifts: Map<string, Gift> }
+
 type ModuleContext =
     { Source: SourceFile; Problems: Diagnostic list
       Damage: (ParseDamage * DiagnosticId list) list
@@ -95,7 +110,7 @@ type ModuleContext =
       TypeHeaders: Map<GlobalName, TypeInfo>
       // Enclosing top-level declaration -> qualified kernel spelling -> fixed view.
       KernelViews: Map<string, Map<string list, ValueInfo>>
-      AllowOperators: bool; AllowKernel: bool; AllowPorts: bool
+      AllowOperators: bool; AllowKernel: bool; AllowPorts: bool; AllowForeign: bool
       PortRules: PortRule list; PortPayload: PayloadPolicy }
 
 [<RequireQualifiedAccess>]

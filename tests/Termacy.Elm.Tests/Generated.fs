@@ -48,6 +48,7 @@ type Running(image: byte array) =
     let assembly = context.LoadFromStream(new MemoryStream(image))
     let program = Activator.CreateInstance(assembly.GetType "Image") :?> ElmImage
     member _.Assembly = assembly
+    member _.Program = program
     member _.Context = context
     member _.Start() = program.Start()
     /// A module's value. One that could be any number is an `Int`.
@@ -64,6 +65,6 @@ type Running(image: byte array) =
         typeof<Display>.GetMethod("Of").MakeGenericMethod(kind).Invoke(null, [| value |]) :?> string
 
 let image contents modules roots =
-    match Emit.run library contents modules roots with
+    match Emit.run library contents modules roots None with
     | Error problems -> failwith (String.Join("\n", problems))
     | Ok image -> image

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ElmProject Include="../shop" />
+    <ElmLibrary Include="../money;../stock" />
+    <ProjectReference Include="../money/Example.Money.csproj" />
+    <ProjectReference Include="../stock/Example.Stock.fsproj" />
+    <ProjectReference Include="../../../src/Termacy.Elm.Cli/Termacy.Elm.Cli.fsproj" ReferenceOutputAssembly="false" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+  </ItemGroup>
+  <Import Project="../../../build/Termacy.Elm.targets" />
+</Project>

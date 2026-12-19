@@ -15,6 +15,7 @@ Elm.Kernel.Json.decodeFloat : Json.Decode.Decoder Basics.Float
 Elm.Kernel.Json.decodeList : Json.Decode.Decoder a -> Json.Decode.Decoder (List.List a)
     in Json.Decode.list
 Elm.Kernel.Json.decodeArray : Json.Decode.Decoder a -> Json.Decode.Decoder (Array.Array a)
+    given Array.fromList : (List.List a -> array) -> Json.Decode.Decoder a -> Json.Decode.Decoder array
     in Json.Decode.array
 Elm.Kernel.Json.decodeKeyValuePairs : Json.Decode.Decoder a -> Json.Decode.Decoder (List.List (String.String, a))
     in Json.Decode.keyValuePairs
@@ -41,8 +42,12 @@ Elm.Kernel.Json.map7 : (a -> b -> c -> d -> e -> f -> g -> value) -> Json.Decode
 Elm.Kernel.Json.map8 : (a -> b -> c -> d -> e -> f -> g -> h -> value) -> Json.Decode.Decoder a -> Json.Decode.Decoder b -> Json.Decode.Decoder c -> Json.Decode.Decoder d -> Json.Decode.Decoder e -> Json.Decode.Decoder f -> Json.Decode.Decoder g -> Json.Decode.Decoder h -> Json.Decode.Decoder value
     in Json.Decode.map8
 Elm.Kernel.Json.runOnString : Json.Decode.Decoder a -> String.String -> Result.Result Json.Decode.Error a
+    given Field Index OneOf Failure : (String.String -> error -> error) -> (Basics.Int -> error -> error) -> (List.List error -> error) -> (String.String -> Json.Encode.Value -> error)
+        -> Json.Decode.Decoder a -> String.String -> Result.Result error a
     in Json.Decode.decodeString
 Elm.Kernel.Json.run : Json.Decode.Decoder a -> Json.Encode.Value -> Result.Result Json.Decode.Error a
+    given Field Index OneOf Failure : (String.String -> error -> error) -> (Basics.Int -> error -> error) -> (List.List error -> error) -> (String.String -> Json.Encode.Value -> error)
+        -> Json.Decode.Decoder a -> Json.Encode.Value -> Result.Result error a
     in Json.Decode.decodeValue
 Elm.Kernel.Json.succeed : a -> Json.Decode.Decoder a
     in Json.Decode.succeed

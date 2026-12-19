@@ -13,7 +13,7 @@ let private lower (application: SourceFile list) =
     let catalog = build (files ())
     let snapshot, reply = Session.empty catalog |> Session.update 1L (List.map Session.Replace application)
     Assert.Equal("", Diagnostics.text reply.Diagnostics)
-    let modules = Session.modules snapshot |> Map.map (fun _ item -> Lower.run (Bootstrap.operators catalog) reply.Interfaces item)
+    let modules = Session.modules snapshot |> Map.map (fun _ item -> Lower.run (Bootstrap.meanings catalog) reply.Interfaces item)
     for KeyValue(_, item) in modules do
         match CoreCheck.run reply.Interfaces item with
         | [] -> ()
@@ -162,7 +162,7 @@ let ``core that does not hold together is refused`` () =
     let snapshot, reply =
         Session.empty catalog |> Session.update 1L
             [ Session.Replace(inM "type Shape = Circle Int | Square Int\nf shape = case shape of\n        Circle n -> n\n        Square n -> n + 1\nsame x = x\nuse = same 'a'") ]
-    let good = Lower.run (Bootstrap.operators catalog) reply.Interfaces (Map.find app (Session.modules snapshot))
+    let good = Lower.run (Bootstrap.meanings catalog) reply.Interfaces (Map.find app (Session.modules snapshot))
     let problems item = CoreCheck.run reply.Interfaces item |> List.map _.Message
     Assert.Empty(problems good)
     let change name edit =

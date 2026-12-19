@@ -38,6 +38,29 @@ contents Array.Array Array.toList
 slot command : Local msg -> Platform.Cmd.Cmd msg
 slot subscription : Local msg -> Platform.Sub.Sub msg
 
+-- What makes a slot's value: the module's name, these functions of the module, and the value itself. A manager deals with the
+-- messages of any program, so its functions are used at `Platform.Any`, and one of them turns a program's own messages into that.
+manager command of command = init onEffects onSelfMsg cmdMap
+    : String.String -> Platform.Task Basics.Never state
+    -> (Platform.Router Platform.Any self -> List.List shared -> state -> Platform.Task Basics.Never state)
+    -> (Platform.Router Platform.Any self -> self -> state -> Platform.Task Basics.Never state)
+    -> ((msg -> Platform.Any) -> local -> shared) -> local -> Platform.Cmd.Cmd msg
+manager subscription of subscription = init onEffects onSelfMsg subMap
+    : String.String -> Platform.Task Basics.Never state
+    -> (Platform.Router Platform.Any self -> List.List shared -> state -> Platform.Task Basics.Never state)
+    -> (Platform.Router Platform.Any self -> self -> state -> Platform.Task Basics.Never state)
+    -> ((msg -> Platform.Any) -> local -> shared) -> local -> Platform.Sub.Sub msg
+manager command of command+subscription = init onEffects onSelfMsg cmdMap
+    : String.String -> Platform.Task Basics.Never state
+    -> (Platform.Router Platform.Any self -> List.List shared -> List.List other -> state -> Platform.Task Basics.Never state)
+    -> (Platform.Router Platform.Any self -> self -> state -> Platform.Task Basics.Never state)
+    -> ((msg -> Platform.Any) -> local -> shared) -> local -> Platform.Cmd.Cmd msg
+manager subscription of command+subscription = init onEffects onSelfMsg subMap
+    : String.String -> Platform.Task Basics.Never state
+    -> (Platform.Router Platform.Any self -> List.List other -> List.List shared -> state -> Platform.Task Basics.Never state)
+    -> (Platform.Router Platform.Any self -> self -> state -> Platform.Task Basics.Never state)
+    -> ((msg -> Platform.Any) -> local -> shared) -> local -> Platform.Sub.Sub msg
+
 -- The shapes a port may have, and what may travel through one.
 port payload -> Platform.Cmd.Cmd msg
 port (payload -> msg) -> Platform.Sub.Sub msg

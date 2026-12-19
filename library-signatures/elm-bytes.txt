@@ -8,12 +8,14 @@ module Bytes.Encode fbad353e50263bc3e8d0a563fad68ab919df0bfd249bf66697031dca033a
 Elm.Kernel.Bytes.width : Bytes.Bytes -> Basics.Int
     in Bytes.width Bytes.Encode.getWidth
 Elm.Kernel.Bytes.encode : Bytes.Encode.Encoder -> Bytes.Bytes
+    given getWidth write : (encoder -> Basics.Int) -> (encoder -> Bytes.Bytes -> Basics.Int -> Basics.Int) -> encoder -> Bytes.Bytes
     in Bytes.Encode.encode
 Elm.Kernel.Bytes.getStringWidth : String.String -> Basics.Int
     in Bytes.Encode.getStringWidth Bytes.Encode.string
 
 -- A byte reader takes the bytes and an offset, and returns the next offset with what it read. `True` means little-endian.
 Elm.Kernel.Bytes.getHostEndianness : Bytes.Endianness -> Bytes.Endianness -> Platform.Task x Bytes.Endianness
+    given : endianness -> endianness -> Platform.Task x endianness
     in Bytes.getHostEndianness
 Elm.Kernel.Bytes.decode : (Bytes.Bytes -> Basics.Int -> (Basics.Int, a)) -> Bytes.Bytes -> Maybe.Maybe a
     in Bytes.Decode.decode

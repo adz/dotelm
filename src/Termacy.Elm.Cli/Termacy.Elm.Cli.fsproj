@@ -11,6 +11,7 @@
     <Compile Include="Service.fs" />
     <Compile Include="Program.fs" />
     <ProjectReference Include="../Termacy.Elm.Compiler/Termacy.Elm.Compiler.fsproj" />
+    <ProjectReference Include="../Termacy.Elm.Core/Termacy.Elm.Core.csproj" />
     <ProjectReference Include="../Termacy.Elm.Runtime/Termacy.Elm.Runtime.csproj" />
     <!-- The program finds these beside itself, so it needs nothing from this repository to run. -->
     <Content Include="../../library-signatures/*.txt" Link="libraries/library-signatures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

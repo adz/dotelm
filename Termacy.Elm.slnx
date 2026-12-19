@@ -5,4 +5,7 @@
   <Project Path="src/Termacy.Elm.Cli/Termacy.Elm.Cli.fsproj" />
   <Project Path="tests/Termacy.Elm.Speed/Termacy.Elm.Speed.fsproj" />
   <Project Path="tests/Termacy.Elm.Tests/Termacy.Elm.Tests.fsproj" />
+  <Project Path="examples/web/library/Example.Web.fsproj" />
+  <Project Path="examples/web/host/Example.Web.Host.fsproj" />
+  <Project Path="examples/web/tests/Example.Web.Tests.fsproj" />
 </Solution>

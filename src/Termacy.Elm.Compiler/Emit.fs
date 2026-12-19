@@ -66,7 +66,8 @@ let private unsafeAs = typeof<System.Runtime.CompilerServices.Unsafe>.GetMethods
 /// Names the parts of a type that has no .NET counterpart yet.
 exception Unbound of string
 
-type private Writer(name: string, program: Program, library: Library, modules: Map<ModuleId, Module>, schemes: Map<string, Scheme>) =
+type private Writer(name: string, program: Program, library: Library, modules: Map<ModuleId, Module>, schemes: Map<string, Scheme>,
+                    uses: SortedDictionary<string, struct (Module * string * int)>, main: Method option) =
     let assembly = PersistedAssemblyBuilder(AssemblyName(name), typeof<obj>.Assembly)
     let image = assembly.DefineDynamicModule name
     let finished = ResizeArray<TypeBuilder>()
@@ -99,6 +100,7 @@ type private Writer(name: string, program: Program, library: Library, modules: M
             labels[name] <- struct (made, get, copy)
             struct (made, get, copy)
 
+    let orders = Dictionary<string, int array>()
     let contentsOf = Dictionary<GlobalName, struct (MethodInfo * Method)>()
     let homeName (id: ModuleId) =
         let name = String.Join(".", id.Name)
@@ -220,6 +222,7 @@ type private Writer(name: string, program: Program, library: Library, modules: M
     let cases = Dictionary<struct (GlobalName * int), Case>()
     let later = Queue<unit -> unit>()
 
+    member _.Record(names: string list) = record names
     member this.Class(name: GlobalName) : Clr =
         match classes.TryGetValue name with
         | true, found -> found
@@ -580,9 +583,20 @@ type private Writer(name: string, program: Program, library: Library, modules: M
                 il.Emit(OpCodes.Br, start)
             | Op.External(view, given, items) ->
                 let binding = library.Functions[view]
-                List.iter value items
+                for item, taken in List.zip items (Flat.arguments items.Length schemes[view].Body) do
+                    value item
+                    match taken with
+                    | Type.Record(fields, None) ->
+                        let record = this.Record(fields |> Map.toList |> List.map fst)
+                        let owner = clr item.Type
+                        let whole = il.DeclareLocal owner
+                        il.Emit(OpCodes.Stloc, whole)
+                        for field in record.Fields do
+                            il.Emit(OpCodes.Ldloc, whole)
+                            il.Emit(OpCodes.Ldfld, fieldOn owner field)
+                    | _ -> ()
                 if binding.Placed then site code
-                il.Emit(OpCodes.Call, methodAt binding.Method (given |> List.map clr |> Array.ofList))
+                il.Emit(OpCodes.Call, methodAt binding.Method (this.Order view |> Array.map (fun index -> clr (List.item index given))))
                 finish ()
             | Op.Case(constructor, items) ->
                 let case = this.Case constructor
@@ -860,6 +874,33 @@ type private Writer(name: string, program: Program, library: Library, modules: M
         il.Emit(OpCodes.Ldsfld, kept)
         il.Emit OpCodes.Ret
 
+    /// Which of the signature's type variables each of the method's type parameters is. They may come in any order.
+    member _.Order(view: string) : int array =
+        match orders.TryGetValue view with
+        | true, order -> order
+        | _ ->
+            let method = library.Functions[view].Method
+            let scheme = schemes[view]
+            let own = method.GetGenericArguments()
+            let order = Array.create own.Length -1
+            let rec walk kind (clr: Clr) =
+                match kind with
+                | Type.Variable id when clr.IsGenericMethodParameter ->
+                    if order[clr.GenericParameterPosition] < 0 then
+                        order[clr.GenericParameterPosition] <- scheme.Variables |> List.findIndex (fun variable -> variable.Id = id)
+                | Type.Function(argument, result) when clr.GenericTypeArguments.Length = 2 ->
+                    walk argument clr.GenericTypeArguments[0]
+                    walk result clr.GenericTypeArguments[1]
+                | Type.Named(_, items) | Type.Tuple items when clr.GenericTypeArguments.Length = items.Length ->
+                    List.iteri (fun index item -> walk item clr.GenericTypeArguments[index]) items
+                | _ -> ()
+            let takes = Library.arity library.Functions[view] scheme.Body
+            let parameters = method.GetParameters()
+            filled (Flat.arguments takes scheme.Body) |> List.iteri (fun index kind -> if index < parameters.Length then walk kind parameters[index].ParameterType)
+            walk (after takes scheme.Body) method.ReturnType
+            orders[view] <- order
+            order
+
     /// Why a library's method cannot stand for a signature.
     member this.Problems(view: string) : string list =
         match Map.tryFind view library.Functions with
@@ -870,15 +911,30 @@ type private Writer(name: string, program: Program, library: Library, modules: M
             let name = $"{binding.Method.DeclaringType.Name}.{binding.Method.Name}"
             if own.Length <> scheme.Variables.Length then [ $"{view} has {scheme.Variables.Length} type variables, and {name} has {own.Length}." ]
             else
-                let types = Dictionary(Seq.zip (scheme.Variables |> List.map (fun variable -> Type.Variable variable.Id)) own |> Seq.map KeyValuePair)
+                let order = this.Order view
+                // With a wrong type nothing may say which is which, and the order is as good a guess as any.
+                let order = if Array.sort order = [| 0 .. own.Length - 1 |] then order else [| 0 .. own.Length - 1 |]
+                let types = Dictionary(Seq.zip (order |> Array.map (fun index -> Type.Variable (List.item index scheme.Variables).Id)) own |> Seq.map KeyValuePair)
                 try
-                    let wanted = [ for kind in Flat.arguments binding.Arity scheme.Body -> this.Clr types kind ], this.Clr types (after binding.Arity scheme.Body)
-                    let parameters = binding.Method.GetParameters() |> Array.take binding.Arity |> Array.map _.ParameterType |> List.ofArray
+                    let takes = Library.arity binding scheme.Body
+                    let wanted = [ for kind in filled (Flat.arguments takes scheme.Body) -> this.Clr types kind ], this.Clr types (after takes scheme.Body)
+                    let parameters = binding.Method.GetParameters() |> Array.take binding.Filled |> Array.map _.ParameterType |> List.ofArray
                     if wanted = (parameters, binding.Method.ReturnType) then []
                     else
                         let text (parameters: Clr list, result: Clr) = $"""({String.Join(", ", parameters)}) -> {result}"""
                         [ $"{view} needs {text wanted}, and {name} is {text (parameters, binding.Method.ReturnType)}." ]
                 with Unbound what -> [ $"No library provides {what}, which {view} needs." ]
+
+    /// Why `main` cannot be run.
+    member this.MainProblems() : string list =
+        match main with
+        | None -> []
+        | Some item ->
+            let runs =
+                match item.Result with
+                | Type.Named(name, _) when item.IsValue -> match Map.tryFind name library.Types with Some found -> typeof<IElmProgram>.IsAssignableFrom found | None -> false
+                | _ -> false
+            if runs then [] else [ $"{homeName item.Home.Id}.{item.Name} is not something that runs. Give it a type that a library can run, such as a program or a task." ]
 
     member this.Run() : byte array =
         for item in program.Methods do
@@ -932,6 +988,33 @@ type private Writer(name: string, program: Program, library: Library, modules: M
                 il.Emit(OpCodes.Call, this.Builders[item.Id])
                 il.Emit(OpCodes.Stsfld, this.Stored[item.Id])
         il.Emit OpCodes.Ret
+        let il = owner.DefineMethod("get_Needs", overriding, typeof<Need array>, [||]).GetILGenerator()
+        let needs =
+            [ for KeyValue(view, struct (home: Module, owner: string, place)) in uses do
+                for service in library.Functions[view].Needs -> view.Substring(view.LastIndexOf ' ' + 1), service, home, owner, place ]
+        il.Emit(OpCodes.Ldc_I4, needs.Length)
+        il.Emit(OpCodes.Newarr, typeof<Need>)
+        needs |> List.iteri (fun index (name, service, home, owner, place) ->
+            il.Emit OpCodes.Dup
+            il.Emit(OpCodes.Ldc_I4, index)
+            il.Emit(OpCodes.Ldtoken, service)
+            il.Emit(OpCodes.Call, typeof<Clr>.GetMethod "GetTypeFromHandle")
+            il.Emit(OpCodes.Ldstr, name)
+            il.Emit(OpCodes.Ldstr, $"{home.Path} {homeName home.Id}.{owner}")
+            il.Emit(OpCodes.Ldc_I8, packed home.Sites[place])
+            il.Emit(OpCodes.Newobj, typeof<Need>.GetConstructors()[0])
+            il.Emit(OpCodes.Stelem, typeof<Need>))
+        il.Emit OpCodes.Ret
+        let il = owner.DefineMethod("get_Main", overriding, typeof<obj>, [||]).GetILGenerator()
+        (match main with
+         | None -> il.Emit OpCodes.Ldnull
+         | Some item ->
+            // A type that nothing decides, such as the error of a task that cannot fail, can be anything.
+            let given = item.Keys |> List.map (fun _ -> typeof<Termacy.Elm.Unit>) |> Array.ofList
+            match this.Accessors.TryGetValue item.Id with
+            | true, accessor -> il.Emit(OpCodes.Call, methodAt accessor given)
+            | _ -> il.Emit(OpCodes.Ldsfld, this.Stored[item.Id]))
+        il.Emit OpCodes.Ret
         for item in finished do if item.IsInterface then item.CreateType() |> ignore
         for item in finished do if not item.IsInterface then item.CreateType() |> ignore
         use stream = new MemoryStream()
@@ -953,14 +1036,19 @@ let private arrows kind =
     go 0 kind
 
 /// An assembly with what the roots reach, or what the libraries do not provide.
-let run (library: Library) (contents: Map<GlobalName, GlobalName>) (modules: Map<ModuleId, Module>) (roots: GlobalName list) : Result<byte array, string list> =
+let run (library: Library) (contents: Map<GlobalName, GlobalName>) (modules: Map<ModuleId, Module>) (roots: GlobalName list) (main: GlobalName option) : Result<byte array, string list> =
     Deep.run (fun () ->
         let schemes = Map.ofList [ for KeyValue(_, item) in modules do for KeyValue(view, scheme) in item.Externals -> view, scheme ]
-        let arity view = match Map.tryFind view library.Functions with Some found -> found.Arity | None -> arrows schemes[view].Body
-        let program = Flat.build modules contents arity roots
-        let used = SortedSet<string>(StringComparer.Ordinal)
-        for item in program.Methods do item.Body |> Flat.iterate (fun code -> match code.Op with Op.External(view, _, _) -> used.Add view |> ignore | _ -> ())
-        let writer = Writer("Program", program, library, modules, schemes)
-        match [ for view in used do yield! writer.Problems view ] with
+        let arity view = match Map.tryFind view library.Functions with Some found -> Library.arity found schemes[view].Body | None -> arrows schemes[view].Body
+        let program = Flat.build modules contents arity (roots @ Option.toList main)
+        let used = SortedDictionary<string, struct (Module * string * int)>(StringComparer.Ordinal)
+        for item in program.Methods do
+            item.Body |> Flat.iterate (fun code ->
+                match code.Op with
+                | Op.External(view, _, _) -> used.TryAdd(view, struct (item.Home, item.Owner, code.Site)) |> ignore
+                | _ -> ())
+        let main = main |> Option.map (fun name -> program.Methods |> Seq.find (fun item -> item.Home.Id = name.Module && item.Name = name.Name && item.Definition.IsSome))
+        let writer = Writer("Program", program, library, modules, schemes, used, main)
+        match [ for view in used.Keys do yield! writer.Problems view ] @ writer.MainProblems() with
         | [] -> (try Ok(writer.Run()) with Unbound what -> Error [ $"No library provides {what}." ])
         | problems -> Error problems)

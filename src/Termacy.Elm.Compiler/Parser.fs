@@ -410,12 +410,15 @@ module Parser =
                     skip "="
                     ValueDeclaration (head, expression indent inWord)
             located start value
+        /// Set once the header has been read: there, a type may be only a name.
+        let inForeign = ref false
         let header () =
             let skip = skipAt 1
             let start = (current ()).Range.Start
             let effect = is "effect"
             let port = is "port"
-            if effect || port then take () |> ignore
+            let foreign = is "foreign"
+            if effect || port || foreign then take () |> ignore
             skip "module"
             indented 1
             if not (upper ()) then problem "module name" "Use an uppercase module name."
@@ -435,7 +438,11 @@ module Parser =
                     while is "," do skip ","; entries.Add(entry ())
                     skip "}"
                     Effect (List.ofSeq entries)
-                elif port then Port else Ordinary
+                elif port then Port
+                elif foreign then
+                    inForeign.Value <- true
+                    Foreign
+                else Ordinary
             let exports = exposing ()
             located start { Kind = kind; Name = moduleName; Exposing = exports }
         let importDeclaration () =
@@ -456,9 +463,10 @@ module Parser =
             if alias then skip "alias"
             let id = nameAt 1 true
             let variables = ResizeArray<Identifier>()
-            while lower () do variables.Add(nameAt 1 false)
-            skip "="
+            while lower () && not (inForeign.Value && (current ()).Range.Start.Column = 1) do variables.Add(nameAt 1 false)
             let value =
+                if inForeign.Value && not alias && (ended () || (current ()).Range.Start.Column = 1) then CustomType (id, List.ofSeq variables, []) else
+                skip "="
                 if alias then TypeAlias (id, List.ofSeq variables, typeExpression 1 Set.empty)
                 else
                     let constructor () : Located<Constructor> =
@@ -579,7 +587,7 @@ module Parser =
                 errors.Add error
                 recover startIndex
                 damage.Add(describe startIndex)
-        if is "module" || ((is "port" || is "effect") && (peek 1).Text = "module") then
+        if is "module" || ((is "port" || is "effect" || is "foreign") && (peek 1).Text = "module") then
             attempt (fun () ->
                 if (current ()).Range.Start.Column <> 1 then problem "module header in column 1" "Remove indentation before the module header."
                 moduleHeader <- Some (header ()))

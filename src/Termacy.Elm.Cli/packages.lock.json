@@ -15,6 +15,12 @@
           "Termacy.Elm.Runtime": "[1.0.0, )"
         }
       },
+      "termacy.elm.core": {
+        "type": "Project",
+        "dependencies": {
+          "Termacy.Elm.Runtime": "[1.0.0, )"
+        }
+      },
       "termacy.elm.runtime": {
         "type": "Project"
       }

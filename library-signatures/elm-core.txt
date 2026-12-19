@@ -21,6 +21,7 @@ module Task f546ccb07a58b26fcf791ed45a6236e80e45aaed00c29cbaeced5dcd6da034fa
 module Tuple b970211ee185cf3184634702aa54f6ec33e2aafb8930caead713ee7929236b46
 
 manager Task
+carrier Platform.Any
 
 Elm.Kernel.Basics.add : number -> number -> number
     in Basics.add

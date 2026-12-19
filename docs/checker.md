@@ -203,10 +203,5 @@ name lookup, precedence calculation, constraint solving or coverage decision lef
 match decision trees; the checker does not choose closure layout, boxing, IL or .NET types. After lowering, no consumer
 reaches back through core to this surface tree.
 
-Choose the library spellings **`foreign module`** and **`effect type`** for milestone 5: they express the already-decided
-library-only distinction without changing application expressions. Reject a new effect arrow or hard-coded effect names.
-No parser support is built now. The existing type algebra already accommodates foreign nominal opaque types, polymorphic
-external schemes and functions returning a nominal type owned by another module. Milestone 5 adds validated boundary metadata
-and its own ABI fingerprint to interfaces, not new inference rules or a test for a particular return type's spelling.
-The interpreter/generic-handler representation and serialisation of functions remain **Open for milestone 5**; checker work
-does not depend on choosing them. Legacy kernel signatures are trusted library inputs, not proof of any foreign ABI.
+A library's `foreign module` ([boundary.md](boundary.md)) needs nothing new here: its types are opaque nominal types, and its signatures
+are external values. No inference rule looks at a particular return type, and there is no effect arrow.

@@ -70,7 +70,7 @@ let private failures files = checkAll (build files) [] |> errors
 [<Fact>]
 let ``a signature is trusted only where it is listed, and a wrong one shows`` () =
     let files = files ()
-    let kernelErrors = change timeFile "Elm.Kernel.Time.here : () -> Platform.Task x Time.Zone\n    in Time.here\n" "" files |> failures
+    let kernelErrors = change timeFile "Elm.Kernel.Time.here : () -> Platform.Task x Time.Zone\n    given customZone : (Basics.Int -> List.List era -> zone) -> () -> Platform.Task x zone\n    in Time.here\n" "" files |> failures
     Assert.Equal<(string * string * string) list>([ "K001", "catalog signature", "Elm.Kernel.Time.here" ], kernelErrors |> List.map (fun item -> item.Code, item.Expected, item.Found))
     let mismatch expected found path (diagnostics: Diagnostic list) =
         let first = diagnostics |> List.find (fun item -> item.Path = path)

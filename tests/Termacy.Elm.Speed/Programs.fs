@@ -30,10 +30,10 @@ let private assemble catalog (files: SourceFile list) =
     let snapshot, reply = Session.empty catalog |> Session.update 1L (List.map Session.Replace files)
     if not reply.Diagnostics.IsEmpty then failwith (Diagnostics.text reply.Diagnostics)
     let library = Library.load [ typeof<Termacy.Elm.Core.Order>.Assembly ]
-    let lower () = Session.modules snapshot |> Map.map (fun _ item -> Core.Lower.run (Bootstrap.operators catalog) reply.Interfaces item)
+    let lower () = Session.modules snapshot |> Map.map (fun _ item -> Core.Lower.run (Bootstrap.meanings catalog) reply.Interfaces item)
     let roots = [ for KeyValue(id, item) in lower () do if id.Package = "app" then for _, members in item.Definitions do for definition in members -> definition.Name ]
     let make modules =
-        match Emit.run library (Bootstrap.contents catalog) modules roots with
+        match Emit.run library (Bootstrap.contents catalog) modules roots None with
         | Ok image -> image
         | Error problems -> failwith (String.Join("\n", problems))
     lower, make

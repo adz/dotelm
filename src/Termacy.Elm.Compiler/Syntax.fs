@@ -68,6 +68,7 @@ and Declaration =
     | ValueDeclaration of BindingHead * Located<Expression>
     | TypeAnnotation of Identifier * Located<TypeSyntax>
     | TypeAlias of Identifier * Identifier list * Located<TypeSyntax>
+    /// In a foreign module it has no constructors.
     | CustomType of Identifier * Identifier list * Located<Constructor> list
     | PortDeclaration of Identifier * Located<TypeSyntax>
     | InfixDeclaration of Associativity * int * Identifier * Identifier
@@ -79,7 +80,7 @@ type Exposed =
     | ExposedType of Identifier * openConstructors: bool
     | ExposedOperator of Identifier
 type Exposing = ExposeAll | Explicit of Located<Exposed> list
-type ModuleKind = Ordinary | Port | Effect of Located<ManagerEntry> list
+type ModuleKind = Ordinary | Port | Foreign | Effect of Located<ManagerEntry> list
 and ManagerEntry = { Name: Identifier; Type: Identifier }
 type ModuleHeader = { Kind: ModuleKind; Name: QualifiedName; Exposing: Located<Exposing> }
 type Import = { Name: QualifiedName; Alias: Identifier option; Exposing: Located<Exposing> option }

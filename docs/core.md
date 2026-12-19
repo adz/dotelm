@@ -45,7 +45,7 @@ One representation is used inside and at the boundary.
 | Custom type | generated nominal generic base with sealed cases and typed immutable fields; nullary cases are singletons |
 | Record | one generated sealed class per set of labels, generic in the field types, such as `Record_age_name<long, string>` |
 | Function | runtime `Fn<A,B>`; a generated class holds what it captures |
-| Opaque or effect type | generated nominal wrapper; its library says what it holds |
+| Type of a foreign module | the library's class that has its name |
 
 Two custom types are never the same because their layouts match. Constructors that Elm hides stay hidden from .NET.
 

@@ -20,6 +20,7 @@ Elm.Kernel.File.mime : File.File -> String.String
 Elm.Kernel.File.size : File.File -> Basics.Int
     in File.size
 Elm.Kernel.File.lastModified : File.File -> Time.Posix
+    given Time.millisToPosix : (Basics.Int -> posix) -> File.File -> posix
     in File.lastModified
 
 -- A download ends without a value, so its result is never looked at.

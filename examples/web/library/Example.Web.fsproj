@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Server.fs" />
+    <Compile Include="Sqlite.fs" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" />
+    <ProjectReference Include="../../../src/Termacy.Elm.Runtime/Termacy.Elm.Runtime.csproj" />
+    <ProjectReference Include="../../../src/Termacy.Elm.Core/Termacy.Elm.Core.csproj" />
+  </ItemGroup>
+</Project>

@@ -34,7 +34,7 @@ let private emptyContext id path source =
       Primitives = primitives |> List.map (fun (primitive, home, name) -> primitive, global' core home name) |> Map.ofList
       PrimitiveScope = primitives |> List.map (fun (_, home, name) -> name, global' core home name) |> Map.ofList
       Defaults = []; AddedValues = Map.empty; TypeHeaders = primitives |> List.map intrinsic |> Map.ofList
-      KernelViews = Map.empty; AllowOperators = false; AllowKernel = false; AllowPorts = false; PortRules = []
+      KernelViews = Map.empty; AllowOperators = false; AllowKernel = false; AllowPorts = false; AllowForeign = false; PortRules = []
       PortPayload = { Atoms = Set.empty; Containers = Set.empty; Unit = false; Tuples = false; Records = false } }
 
 let private withDependencies (dependencies: Interface list) (context: ModuleContext) =

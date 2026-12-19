@@ -1,6 +1,12 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace Termacy.Elm;
 
@@ -173,7 +179,8 @@ public static class Number
 
 /// <summary>Marks the .NET method that implements a function without an Elm body, by the name of its signature.</summary>
 /// <remarks>
-/// Its type parameters are the signature's type variables in order. It may end with <c>string place, long range</c>, which say
+/// Its type parameters are the signature's type variables, in any order, and a record argument arrives as its fields in the
+/// order of their names. It may end with <c>string place, long range</c>, which say
 /// where the call is.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
@@ -184,6 +191,14 @@ public sealed class ElmAttribute(string signature) : Attribute { public string S
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, AllowMultiple = true)]
 public sealed class ElmTypeAttribute(string name) : Attribute { public string Name => name; }
 
+/// <summary>Says that a type is represented by a .NET class which cannot carry an <c>ElmType</c> of its own.</summary>
+[AttributeUsage(AttributeTargets.Assembly, AllowMultiple = true)]
+public sealed class ElmTypeIsAttribute(string name, Type type) : Attribute { public string Name => name; public Type Type => type; }
+
+/// <summary>A service that a program must be given if it uses this function, such as a clock or a database.</summary>
+[AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
+public sealed class NeedsAttribute(Type service) : Attribute { public Type Service => service; }
+
 /// <summary>The Elm package, with its version, that an assembly's <c>Elm</c> attributes are about.</summary>
 [AttributeUsage(AttributeTargets.Assembly)]
 public sealed class ElmPackageAttribute(string name) : Attribute { public string Name => name; }
@@ -193,4 +208,49 @@ public abstract class ElmImage
 {
     /// <summary>Works out the values of all modules. Nothing else of the program may be used before.</summary>
     public abstract void Start();
+    /// <summary>What the parts of .NET that the program can reach need, whether or not a run gets that far.</summary>
+    public abstract Need[] Needs { get; }
+    /// <summary>The value the program was made for. It may be used after <see cref="Start"/>.</summary>
+    public abstract object Main { get; }
+}
+
+/// <summary>A service, the Elm function that needs it, and one place that uses the function.</summary>
+public sealed record Need(Type Service, string Function, string Place, long Range);
+
+/// <summary>A value that can be run: what a program's <c>main</c> must be.</summary>
+public interface IElmProgram
+{
+    /// <summary>Runs to the end and gives the exit code. Nothing has happened before this is called.</summary>
+    Task<int> Run(Services services, CancellationToken stop);
+}
+
+/// <summary>What a program may use of the world around it, each by the type it is asked for. It never changes.</summary>
+public sealed class Services
+{
+    public static readonly Services None = new([]);
+    readonly Dictionary<Type, object> found;
+    Services(Dictionary<Type, object> found) => this.found = found;
+    public Services With<T>(T service) where T : class => new(new(found) { [typeof(T)] = service });
+    public bool Has(Type service) => found.ContainsKey(service);
+    public T Get<T>() where T : class =>
+        found.TryGetValue(typeof(T), out var service) ? (T)service
+        : throw new InvalidOperationException($"{typeof(T)} was not given, and no [Needs] attribute says that it is needed.");
+}
+
+public static class Host
+{
+    /// <summary>Loads a compiled program beside whatever else runs in this process. It goes when nothing uses it any more.</summary>
+    public static ElmImage Load(Stream image) =>
+        (ElmImage)Activator.CreateInstance(new AssemblyLoadContext("Elm", true).LoadFromStream(image).GetType("Image", true));
+
+    /// <summary>Runs a program, or fails before any of it has run if it could ask for a service that is not there.</summary>
+    public static async Task<int> Run(ElmImage image, Services services, CancellationToken stop = default)
+    {
+        var missing = image.Needs.Where(need => !services.Has(need.Service)).ToArray();
+        if (missing.Length > 0) throw Faults.Missing(missing);
+        image.Start();
+        return image.Main is IElmProgram program
+            ? await program.Run(services, stop)
+            : throw new InvalidOperationException("This program's main is not something that runs.");
+    }
 }

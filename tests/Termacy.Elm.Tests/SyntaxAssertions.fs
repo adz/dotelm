@@ -85,6 +85,7 @@ let withoutPositions (tree: Module) =
                 match header.Kind with
                 | Ordinary -> Ordinary
                 | Port -> Port
+                | Foreign -> Foreign
                 | Effect entries -> Effect (entries |> List.map (clean (fun entry -> { Name = id entry.Name; Type = id entry.Type })))
             Name = id header.Name
             Exposing = exports header.Exposing })

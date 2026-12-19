@@ -27,12 +27,14 @@ type private Scope = { Entries: Map<BindingId, Entry>; Types: Map<int, Type>; Vi
 /// One line of a match that has not been decided yet: the tests still to pass, and what is bound so far.
 type private Row = { Tests: (Place * Pattern<Type>) list; Bound: Map<BindingId, Place>; Branch: int }
 
-type private Lowering(operators: Map<GlobalName, OperatorMeaning>, interfaces: Map<ModuleId, Interface>, source: CheckedModule) =
+type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, source: CheckedModule) =
     let home = source.Source.Id
     let sites = ResizeArray<SourceRange>()
     let externals = Dictionary<string, Scheme>()
     let mutable locals = 0
     let mutable variables = 0
+
+    let operators = meanings.Operators
 
     let site range = sites.Add range; sites.Count - 1
     let local () = locals <- locals + 1; locals - 1
@@ -84,6 +86,88 @@ type private Lowering(operators: Map<GlobalName, OperatorMeaning>, interfaces: M
 
     let rec arrows kind = match kind with Type.Function(argument, rest) -> argument :: arrows rest | _ -> []
 
+    /// An external that has already had what its module gives it.
+    let given' (gift: Gift) view kind range : Expr =
+        // The types all say what one another are, and are known once they are made equal.
+        let found = Dictionary<int, Type>()
+        let mutable next = System.Int32.MaxValue
+        let fresh (variables: TypeVariable list) = variables |> List.map (fun variable -> next <- next - 1; variable.Id, Type.Variable next)
+        let instance given body = let given = Map.ofList given in Types.substitute (fun id -> given[id]) body
+        let rec settle kind = kind |> Types.substitute (fun id -> match found.TryGetValue id with | true, kind -> settle kind | _ -> Type.Variable id)
+        let rec equal left right =
+            match settle left, settle right with
+            | Type.Variable id, other | other, Type.Variable id when id > System.Int32.MaxValue / 2 -> if other <> Type.Variable id then found[id] <- other
+            | Type.Named(_, these), Type.Named(_, those) | Type.Tuple these, Type.Tuple those -> List.iter2 equal these those
+            | Type.Function(argument, result), Type.Function(argument', result') ->
+                equal argument argument'
+                equal result result'
+            | Type.Record(these, None), Type.Record(those, None) -> for KeyValue(name, kind) in these do equal kind those[name]
+            | _ -> ()
+        let own = fresh gift.Scheme.Variables
+        let functions =
+            gift.Functions |> List.map (fun (other, name) ->
+                match other with
+                | Some id when id <> home ->
+                    let info = interfaces[id].Values[name]
+                    let given = fresh info.Scheme.Variables
+                    let form types =
+                        match info.Kind with
+                        | ValueKind.Definition -> Form.Global(info.Name, types)
+                        | other -> invalidOp $"{name} is {other}, which cannot be given"
+                    form, given, instance given info.Scheme.Body
+                | _ ->
+                let case =
+                    source.Types |> Seq.tryPick (fun entry ->
+                        match entry.Value.Shape with
+                        | TypeShape.Union cases -> cases |> List.tryFind (fun case -> case.Name.Name = name) |> Option.map (fun case -> entry.Key, case)
+                        | _ -> None)
+                match case with
+                | Some(owner, case) ->
+                    let given = fresh case.Scheme.Variables
+                    let form types = Form.Constructor({ Type = owner; Index = case.Index; Name = name; Arity = case.Arguments.Length }, types)
+                    form, given, instance given case.Scheme.Body
+                | None ->
+                let binder =
+                    source.Groups |> List.pick (fun group ->
+                        group.Bindings |> List.tryPick (fun binding -> match binding.Head with BindingHead.Function(binder, _) when binder.Name = name -> Some binder | _ -> None))
+                let scheme = source.Schemes[binder.Id]
+                let given = fresh scheme.Variables
+                (fun types -> Form.Global(binder.Global.Value, types)), given, instance given scheme.Body)
+        let text = Type.Named(source.Primitives[Primitive.String], [])
+        let rec fields kind =
+            match kind with
+            | Type.Function(Type.Record(found, None), result) -> Map.foldBack (fun _ field result -> Type.Function(field, result)) found (fields result)
+            | Type.Function(argument, result) -> Type.Function(argument, fields result)
+            | _ -> kind
+        let isConstructor form = match form [] with Form.Constructor _ -> true | _ -> false
+        let fielded form kind = if isConstructor form then fields kind else kind
+        let whole = List.foldBack (fun (form, _, argument) result -> Type.Function(fielded form argument, result)) functions kind
+        let whole = if gift.Named then Type.Function(text, whole) else whole
+        equal (instance own gift.Scheme.Body) whole
+        let decided kind =
+            settle kind |> Types.substitute (fun id ->
+                // Nothing depends on a type that is still open here.
+                if id <= System.Int32.MaxValue / 2 then Type.Variable id else Type.Unit)
+        let arguments =
+            functions |> List.map (fun (form, given, kind) ->
+                let plain = make (decided kind) range (form (given |> List.map (snd >> decided)))
+                if fielded form kind = kind then plain
+                else
+                    let parts =
+                        arrows plain.Type |> List.mapi (fun index argument ->
+                            let parameter name kind = { Local = local (); Name = name; Type = kind }
+                            let use' (parameter: Parameter) = make parameter.Type range (Form.Local(parameter.Local, []))
+                            match argument with
+                            | Type.Record(fields, None) ->
+                                let parameters = fields |> Map.toList |> List.map (fun (name, kind) -> parameter name kind)
+                                parameters, make argument range (Form.Record(parameters |> List.map (fun item -> item.Name, use' item)))
+                            | _ -> let parameter = parameter $"given{index}" argument in [ parameter ], use' parameter)
+                    let rec result kind = match kind with Type.Function(_, rest) -> result rest | _ -> kind
+                    make (fields plain.Type) range (Form.Lambda(List.collect fst parts, make (result plain.Type) range (Form.Apply(plain, List.map snd parts)))))
+        let name = make text range (Form.Constant(Constant.String(System.String.Join(".", home.Name))))
+        let head = make (decided whole) range (Form.External(view, own |> List.map (snd >> decided)))
+        make kind range (Form.Apply(head, (if gift.Named then name :: arguments else arguments)))
+
     let reference scope id kind range target : Expr =
         let given = match source.Instantiations.TryGetValue id with | true, types -> List.map (typeIn scope) types | _ -> []
         /// Inside its own group a definition is used at its own types.
@@ -110,8 +194,13 @@ type private Lowering(operators: Map<GlobalName, OperatorMeaning>, interfaces: M
             match info.Kind with
             | ValueKind.Definition -> make (Form.Global(info.Name, given))
             | ValueKind.External view ->
-                externals[view] <- info.Scheme
-                make (Form.External(view, given))
+                match Map.tryFind view meanings.Gifts with
+                | Some gift ->
+                    externals[view] <- gift.Scheme
+                    given' gift view kind range
+                | None ->
+                    externals[view] <- info.Scheme
+                    make (Form.External(view, given))
             | ValueKind.Constructor(owner, index) when owner = boolType -> make (Form.Constant(Constant.Bool((index = 0))))
             | ValueKind.Constructor _ ->
                 // Its scheme names variables in the order they appear, which need not be the order of the type's parameters.
@@ -448,5 +537,5 @@ type private Lowering(operators: Map<GlobalName, OperatorMeaning>, interfaces: M
                       Cases = cases |> List.map (fun case -> { Type = name; Index = case.Index; Name = case.Name.Name; Arity = case.Arguments.Length }, case.Arguments) }
                 | TypeShape.Union _ | TypeShape.Opaque | TypeShape.Intrinsic -> { Name = name; Parameters = info.Parameters; Cases = [] } ] }
 
-/// `interfaces` is what the module's imports offer, and `operators` what the library catalog says about infix uses.
-let run operators interfaces (source: CheckedModule) : Module = Deep.run (fun () -> Lowering(operators, interfaces, source).Run())
+/// `interfaces` is what the module's imports offer, and `meanings` what the library catalog says.
+let run meanings interfaces (source: CheckedModule) : Module = Deep.run (fun () -> Lowering(meanings, interfaces, source).Run())

@@ -14,7 +14,7 @@ let internal catalog = lazy build (files ())
 let internal lower (application: SourceFile list) =
     let snapshot, reply = Session.empty catalog.Value |> Session.update 1L (List.map Session.Replace application)
     Assert.Equal("", Diagnostics.text reply.Diagnostics)
-    Session.modules snapshot |> Map.map (fun _ item -> Lower.run (Bootstrap.operators catalog.Value) reply.Interfaces item)
+    Session.modules snapshot |> Map.map (fun _ item -> Lower.run (Bootstrap.meanings catalog.Value) reply.Interfaces item)
 let internal appModule name = { Package = "app"; Name = [ name ] }
 let internal source name text = { Id = appModule name; Path = $"src/{name}.elm"; Text = text }
 let internal verified image =
@@ -80,7 +80,29 @@ let ``functions hold what they were made from`` () =
     shows "(\"a1\",[True,False])" "keep x = \\y -> (x, y)\nboth = (keep \"a\", keep True)\nit = (Tuple.first both 1 |> (\\( a, n ) -> a ++ String.fromInt n), [ Tuple.first (Tuple.second both 'x'), False ])"
     // The same function is equal to itself.
     shows "(True,True,True)" "f x = x + 1\nit =\n    let\n        g y = f y\n    in\n    ( f == f, g == g, [ g ] == [ g ] )"
+    shows "(True,False)" "made x =\n    let\n        g y = x + y\n        h y = x + y\n    in\n    ( g == g, [ g ] == [] )\nit = made 1"
     Assert.Contains("F005", fault "f x = x + 1\ng x = x + 1\nit = f == g")
+
+[<Fact>]
+let ``functions with many arguments hold what they were made from, and get their arguments first`` () =
+    shows "[0,1,2,3,4,5,6,7]" "make x =\n    let\n        f a b c d e g h = [ x, a, b, c, d, e, g, h ]\n    in\n    f\nit = make 0 1 2 3 4 5 6 7"
+    shows "(\"x\",[1,2,3,4,5,6,7])" "make x =\n    let\n        f a b c d e g h = ( x, [ a, b, c, d, e, g, h ] )\n    in\n    f\nit = make \"x\" 1 2 3 4 5 6 7"
+    Assert.Contains("F002", fault "five a b c d e = Debug.todo \"body\"\napply f = f 1 2 3 4 5 (modBy 0 1)\nit = apply five + 1")
+
+[<Fact>]
+let ``a function may call itself at another type`` () =
+    shows "[(3,1),(2,2),(1,4)]" "grow : a -> (a -> Int) -> Int -> List ( Int, Int ) -> List ( Int, Int )\ngrow x size n made =\n    if n == 0 then List.reverse made\n    else grow ( x, x ) (\\( a, b ) -> size a + size b) (n - 1) (( n, size x ) :: made)\nit = grow 'x' (\\_ -> 1) 3 []"
+
+[<Fact>]
+let ``a value that needs itself first is a fault`` () =
+    let message = fault "start : Int\nstart = next ()\nnext _ = start + 1\nit = start"
+    Assert.Contains("F008: expected a value that can be worked out; found one that needs itself first.", message)
+
+[<Fact>]
+let ``very long expressions compile`` () =
+    // Only operators nest this far: everything else has a limit.
+    shows "3001" ("it = 1" + String.replicate 3000 " + 1")
+    shows "3001" ("it = 1" + String.replicate 3000 " |> (+) 1")
 
 [<Fact>]
 let ``a constructor used as a function leaves the module's own names alone`` () =
@@ -109,7 +131,8 @@ let ``faults say what went wrong and where`` () =
 [<Fact>]
 let ``what a library does not provide is said before anything runs`` () =
     let modules = lower [ source "M" "module M exposing (it)\nimport Process\nit = Process.sleep 1" ]
-    match Emit.run Generated.library Map.empty modules [ { Module = appModule "M"; Name = "it" } ] with
+    let library = { Generated.library with Functions = Generated.library.Functions.Remove "Elm.Kernel.Process.sleep" }
+    match Emit.run library Map.empty modules [ { Module = appModule "M"; Name = "it" } ] None with
     | Error problems -> Assert.Contains("No library provides Elm.Kernel.Process.sleep.", problems)
     | Ok _ -> failwith "nothing provides it"
 

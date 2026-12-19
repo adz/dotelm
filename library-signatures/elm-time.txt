@@ -9,9 +9,11 @@ Elm.Kernel.Time.setInterval : Basics.Float -> Platform.Task Basics.Never () -> P
     in Time.setInterval
 
 -- The kernel counts whole milliseconds and is given the function that wraps them.
-Elm.Kernel.Time.now : (Basics.Int -> Time.Posix) -> Platform.Task x Time.Posix
+Elm.Kernel.Time.now : (Basics.Int -> posix) -> Platform.Task x posix
     in Time.now
 Elm.Kernel.Time.here : () -> Platform.Task x Time.Zone
+    given customZone : (Basics.Int -> List.List era -> zone) -> () -> Platform.Task x zone
     in Time.here
 Elm.Kernel.Time.getZoneName : () -> Platform.Task x Time.ZoneName
+    given Name : (String.String -> name) -> () -> Platform.Task x name
     in Time.getZoneName

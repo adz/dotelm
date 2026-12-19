@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 
 namespace Termacy.Elm;
 
@@ -49,6 +50,17 @@ public sealed class ElmFault(string code, string place, long range, string expec
     }
 }
 
+/// <summary>A program could ask for services that it was not given. Nothing of it has run.</summary>
+public sealed class MissingServices(IReadOnlyList<Need> needs) : Exception
+{
+    public IReadOnlyList<Need> Needs => needs;
+    public override string Message => string.Join("\n", needs.Select(need =>
+    {
+        var at = need.Place.IndexOf(' ');
+        return $"{(at < 0 ? need.Place : need.Place[..at])}:{(int)(need.Range >> 44)}:{(int)(need.Range >> 32) & 0xfff}: B001: expected a service of type {need.Service} for {need.Function}; found none. Add one with services.With<{need.Service.Name}>(...).";
+    }));
+}
+
 /// <summary>
 /// A place is the file and the definition; a range packs its start and end as line, column, line, column in 20, 12, 20 and 12 bits.
 /// </summary>
@@ -70,6 +82,7 @@ public static class Faults
         new ElmFault("F007", place, range, "calls that end", "calls nested beyond the limit", "Check that the recursion stops, or make the recursive call the last thing the function does.");
     public static Exception NeedsItself(string place, long range) =>
         new ElmFault("F008", place, range, "a value that can be worked out", "one that needs itself first", "Put the recursive use inside a function.");
+    public static Exception Missing(IReadOnlyList<Need> needs) => new MissingServices(needs);
     public static Exception NotAValue(string what, string place, long range) =>
         new ElmFault("F009", place, range, "a value from Elm or a library that describes its types", what, "Correct the library's .NET code.");
 }

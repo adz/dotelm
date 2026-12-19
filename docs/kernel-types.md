@@ -76,7 +76,7 @@ explicit trust at the existing boundary, not general source-language overloading
 An authorised `effect module` header gets its implicit values from catalog **slot templates**. A slot maps the header key and
 its named local unary type to a fixed nominal output constructor. Thus the current command and subscription slots supply,
 respectively, `MyCmd a -> Platform.Cmd.Cmd a` and `MySub a -> Platform.Sub.Sub a`. The compiler substitutes identifiers into
-these generic templates; it contains no branch for a particular module, effect type or callback name. Reject unknown slots,
+these generic templates; it contains no branch for a particular module, type or callback name. Reject unknown slots,
 duplicate slots, bad arity and missing/non-local header types. The rest of the module, private manager helpers included,
 checks as ordinary Elm. No manager registration, callback execution or implementation is built in milestone 3.
 

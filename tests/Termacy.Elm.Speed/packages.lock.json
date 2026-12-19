@@ -16,6 +16,7 @@
         "dependencies": {
           "FSharp.Core": "[10.1.204, )",
           "Termacy.Elm.Compiler": "[1.0.0, )",
+          "Termacy.Elm.Core": "[1.0.0, )",
           "Termacy.Elm.Runtime": "[1.0.0, )"
         }
       },

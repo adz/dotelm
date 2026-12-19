@@ -33,14 +33,27 @@ Elm.Kernel.Http.bytesToBlob : String.String -> Bytes.Bytes -> Elm.Kernel.Http.Bl
 Elm.Kernel.Http.toDataView : Elm.Kernel.Http.RawBytes -> Bytes.Bytes
     in Http.expectBytesResponse Http.bytesResolver
 
+-- A response has a class only in the program, so what makes one is given.
 -- An expectation makes a message and a resolver makes a result, but the kernel represents both the same way.
 Elm.Kernel.Http.expect#stringMessage : String.String -> (String.String -> String.String) -> (Http.Response String.String -> msg) -> Http.Expect msg
+    given Dict.fromList BadUrl_ Timeout_ NetworkError_ BadStatus_ GoodStatus_ : (List.List (String.String, String.String) -> dict) -> (String.String -> response) -> response -> response
+        -> (dict -> Basics.Int -> String.String -> String.String -> String.String -> response) -> (dict -> Basics.Int -> String.String -> String.String -> String.String -> response)
+        -> String.String -> (String.String -> String.String) -> (response -> msg) -> Http.Expect msg
     in Http.expectStringResponse
 Elm.Kernel.Http.expect#bytesMessage : String.String -> (Elm.Kernel.Http.RawBytes -> Bytes.Bytes) -> (Http.Response Bytes.Bytes -> msg) -> Http.Expect msg
+    given Dict.fromList BadUrl_ Timeout_ NetworkError_ BadStatus_ GoodStatus_ : (List.List (String.String, String.String) -> dict) -> (String.String -> response) -> response -> response
+        -> (dict -> Basics.Int -> String.String -> String.String -> Bytes.Bytes -> response) -> (dict -> Basics.Int -> String.String -> String.String -> Bytes.Bytes -> response)
+        -> String.String -> (Elm.Kernel.Http.RawBytes -> Bytes.Bytes) -> (response -> msg) -> Http.Expect msg
     in Http.expectBytesResponse
 Elm.Kernel.Http.expect#stringResult : String.String -> (String.String -> String.String) -> (Http.Response String.String -> Result.Result x a) -> Http.Resolver x a
+    given Dict.fromList BadUrl_ Timeout_ NetworkError_ BadStatus_ GoodStatus_ : (List.List (String.String, String.String) -> dict) -> (String.String -> response) -> response -> response
+        -> (dict -> Basics.Int -> String.String -> String.String -> String.String -> response) -> (dict -> Basics.Int -> String.String -> String.String -> String.String -> response)
+        -> String.String -> (String.String -> String.String) -> (response -> Result.Result x a) -> Http.Resolver x a
     in Http.stringResolver
 Elm.Kernel.Http.expect#bytesResult : String.String -> (Elm.Kernel.Http.RawBytes -> Bytes.Bytes) -> (Http.Response Bytes.Bytes -> Result.Result x a) -> Http.Resolver x a
+    given Dict.fromList BadUrl_ Timeout_ NetworkError_ BadStatus_ GoodStatus_ : (List.List (String.String, String.String) -> dict) -> (String.String -> response) -> response -> response
+        -> (dict -> Basics.Int -> String.String -> String.String -> Bytes.Bytes -> response) -> (dict -> Basics.Int -> String.String -> String.String -> Bytes.Bytes -> response)
+        -> String.String -> (Elm.Kernel.Http.RawBytes -> Bytes.Bytes) -> (response -> Result.Result x a) -> Http.Resolver x a
     in Http.bytesResolver
 Elm.Kernel.Http.mapExpect : (a -> b) -> Http.Expect a -> Http.Expect b
     in Http.cmdMap
@@ -49,6 +62,10 @@ Elm.Kernel.Http.toTask#result : () -> (Result.Result x a -> Platform.Task x a)
         -> Platform.Task x a
     in Http.task Http.riskyTask
 Elm.Kernel.Http.toTask#message : Platform.Router msg (String.String, Http.Progress) -> (msg -> Platform.Task x ())
+        -> { method : String.String, headers : List.List Http.Header, url : String.String, body : Http.Body, expect : Http.Expect msg, timeout : Maybe.Maybe Basics.Float, tracker : Maybe.Maybe String.String, allowCookiesFromOtherDomains : Basics.Bool }
+        -> Platform.Task x ()
+    given Sending Receiving : (Basics.Int -> Basics.Int -> progress) -> (Basics.Int -> Maybe.Maybe Basics.Int -> progress)
+        -> Platform.Router msg (String.String, progress) -> (msg -> Platform.Task x ())
         -> { method : String.String, headers : List.List Http.Header, url : String.String, body : Http.Body, expect : Http.Expect msg, timeout : Maybe.Maybe Basics.Float, tracker : Maybe.Maybe String.String, allowCookiesFromOtherDomains : Basics.Bool }
         -> Platform.Task x ()
     in Http.updateReqs

@@ -6,25 +6,34 @@ open System.Text.Json
 open System.Threading
 open Termacy.Elm.Compiler.Checking
 
-let private usage = """termacy-elm serve --project DIR --pipe NAME [--libraries DIR]
+let private usage = """termacy-elm build --project DIR --out FILE [--main Main.main] [--library DIR]... [--assembly FILE]... [--libraries DIR]
+    Makes a .NET assembly of the program. A library is a folder with elm.json, and an assembly is the .NET code of one.
+termacy-elm serve --project DIR --pipe NAME [--library DIR]... [--libraries DIR]
     Keeps a compiler running for the project, until it is stopped with Ctrl+C.
-termacy-elm check --project DIR (--pipe NAME | --fresh) [--format text|json] [--libraries DIR]
+termacy-elm check --project DIR (--pipe NAME | --fresh) [--format text|json] [--library DIR]... [--libraries DIR]
     Checks DIR/src, with the running compiler or from nothing. Exits with 1 when there are errors in the code.
 """
 
 type private Options = Map<string, string>
+/// Stands between the values of an option that may be given several times.
+let private between = '\n'
 
 let private options (arguments: string list) : Options option =
     let rec read (found: Options) arguments =
         match arguments with
         | [] -> Some found
         | "--fresh" :: rest -> read (found.Add("--fresh", "")) rest
-        | ("--project" | "--pipe" | "--libraries" | "--format" as name) :: value :: rest -> read (found.Add(name, value)) rest
+        | ("--library" | "--assembly" as name) :: value :: rest ->
+            read (found.Add(name, match Map.tryFind name found with Some earlier -> $"{earlier}{between}{value}" | None -> value)) rest
+        | ("--project" | "--out" | "--main" | "--pipe" | "--libraries" | "--format" as name) :: value :: rest -> read (found.Add(name, value)) rest
         | _ -> None
     read Map.empty arguments
 
+let private several name (options: Options) = match Map.tryFind name options with Some values -> List.ofArray (values.Split between) | None -> []
+
 let private catalog (options: Options) () =
     Bootstrap.load (options |> Map.tryFind "--libraries" |> Option.defaultValue Project.libraries)
+    |> List.foldBack (fun folder -> Result.bind (Bootstrap.add folder)) (List.rev (several "--library" options))
 
 let private problem (message: string) =
     eprintfn "%s" (message.TrimEnd())
@@ -56,6 +65,18 @@ let main arguments =
                     stop.Cancel())
                 (Service.serve options["--pipe"] state (fun () -> printfn "ready") stop.Token).Wait()
                 0
+        | "build", Some options when options.ContainsKey "--project" && options.ContainsKey "--out" ->
+            match catalog options () with
+            | Error problems -> problem (Diagnostics.text problems)
+            | Ok catalog ->
+                let assemblies = typeof<Termacy.Elm.Core.Order>.Assembly :: (several "--assembly" options |> List.map (Path.GetFullPath >> Reflection.Assembly.LoadFrom))
+                match Termacy.Elm.Compiler.Build.program catalog assemblies (Project.sources options["--project"]) (options |> Map.tryFind "--main" |> Option.defaultValue "Main.main") with
+                | Ok image ->
+                    File.WriteAllBytes(options["--out"], image)
+                    0
+                | Error problems ->
+                    printf "%s" problems
+                    1
         | "check", Some options when options.ContainsKey "--project" && options.ContainsKey "--pipe" <> options.ContainsKey "--fresh" ->
             let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
             let sources = Project.sources options["--project"]

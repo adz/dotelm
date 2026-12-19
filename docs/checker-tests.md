@@ -72,6 +72,7 @@ Codes used here have these fixed hints:
 | R013 | Expose the alias name without (..). |
 | R014 | Use a record for more than three values. |
 | R015 | Remove the type variable, or use it in the alias. |
+| R016 | Give only a type's name or a signature here, with records only as whole arguments. Elm code goes in an ordinary module beside this one. |
 | T001 | Change this expression to match the expected type. |
 | T002 | Break the self-application or use a custom recursive type. |
 | T003 | Add the field or correct its name. |

@@ -9,7 +9,7 @@ Each milestone is finished when its proof passes in `mise run check`.
 | 3 | **Checker** | Every module in `vendor/*/src` checks, given signatures for its kernel functions; wrong programs give all the expected errors, as text and structured; the speed limits below hold |
 | 4 | **Core, generation and elm/core's primitives** | elm/core's own test suite passes, through a small `Test`, `Expect` and `Fuzz` written here because that library is not vendored; every overflowing `Int` operation crashes, and the cost of the check is measured. Generates IL directly: the trial in `experiments/backend` reloaded 22 to 24 times faster than C# and Roslyn, at the same running speed |
 | 5 | **The boundary** | See below |
-| 6 | **The other packages:** json, bytes, url, random, time, file, http | Tests against documented behaviour; http against a local server |
+| 6 | **The other packages:** json, bytes, url, random, time, file, http ([differences](packages.md)) | Tests against documented behaviour; http against a local server |
 | 7 | **Use from .NET.** Elm projects in a .NET solution | A C# and an F# project each call Elm and supply a foreign module |
 | 8 | **Incremental builds.** Generated code cached per module | After an edit inside one module, only that module is compiled again |
 | 9 | **Checks.** Properties on any function, proved, refuted or unknown | Counterexamples run and fail in compiled code; overflow included |

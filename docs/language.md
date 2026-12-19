@@ -20,7 +20,7 @@ Int/Float coercion. Opaque unions remain nominal; aliases and record rows remain
 
 Kernel types and the core bootstrap are explicit trusted package data, not unchecked source bodies or special cases for
 particular effects; see [kernel-types.md](kernel-types.md). Ports have their Elm static checks, but no runtime implementation
-in milestone 3. Foreign declarations and effect-type metadata arrive in milestone 5 without changing rank-1 inference.
+in milestone 3. Foreign declarations do not change rank-1 inference.
 
 **There is no extra syntax in application code.** The one addition is for library authors: foreign modules, in
 [architecture.md](architecture.md). New syntax needs evidence that it helps people or models write correct programs.
