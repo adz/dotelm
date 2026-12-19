@@ -112,8 +112,9 @@ let private run arguments =
                     verify scenario index reply
                     // The same errors, in full, as checking this version of everything from nothing.
                     let sources = current.Add(edit.Id, edit) |> Map.toList |> List.map snd
-                    let expected = Diagnostics.json (Session.check sources catalog).Diagnostics
-                    let actual = Diagnostics.json (Protocol.diagnostics (reply.RootElement.GetProperty "diagnostics"))
+                    let lineAt = Diagnostics.lineAt sources
+                    let expected = Diagnostics.json lineAt (Session.check sources catalog).Diagnostics
+                    let actual = Diagnostics.json lineAt (Protocol.diagnostics (reply.RootElement.GetProperty "diagnostics"))
                     if expected <> actual then fail $"{scenario.Name}: the running compiler and a fresh check disagree."
                 let times =
                     [| for sample in 0..40 do

@@ -13,7 +13,7 @@ let private put name text = Replace(file name text)
 
 /// Everything about a reply that must not depend on how the project got here.
 let private answer (reply: Reply) =
-    Diagnostics.text reply.Diagnostics, Diagnostics.json reply.Diagnostics,
+    Diagnostics.text reply.Diagnostics, Diagnostics.json (fun _ _ -> None) reply.Diagnostics,
     reply.Interfaces |> Map.map (fun _ contract -> Convert.ToHexString(Interfaces.canonical contract))
 
 /// A project that remembers its sources, so that each reply can be compared with checking them from nothing.

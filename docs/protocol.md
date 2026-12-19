@@ -13,7 +13,8 @@ A new compiler has checked the libraries and has no sources:
 ```
 
 An edit gives the next version number and whole files. The first edit gives every file of the application. `reloadCatalog`
-also reads the libraries again. The reply has every error in the project, not only new ones. `types` covers the modules this
+also reads the libraries again. The reply has every error in the project, not only new ones. Each diagnostic carries the
+offending source line as `source`, so a reader does not have to look the range up. `types` covers the modules this
 edit reached, and `work` names the modules each stage ran on:
 
 ```text
@@ -25,7 +26,7 @@ An edit that breaks something:
 
 ```text
 > {"protocol":1,"op":"edit","version":2,"reloadCatalog":false,"edits":[{"op":"replace","package":"app","module":"Main","path":"src/Main.elm","text":"module Main exposing (..)\nimport Prices\nshown = Prices.total \"12\"\n"}]}
-< {"protocol":1,"version":2,"diagnostics":[{"id":"src/Main.elm:61:T001:0","code":"T001","path":"src/Main.elm","range":{"start":{"offset":61,"line":3,"column":22},"end":{"offset":65,"line":3,"column":26}},"expected":"List number","found":"String","hint":"Change this expression to match the expected type.","related":[{"path":"src/Prices.elm","range":{"start":{"offset":28,"line":2,"column":1},"end":{"offset":33,"line":2,"column":6}},"message":"Value declared here."}]}],"types":[],"work":{"parsed":["Main"],"resolved":["Main"],"inferred":["Main"],"coverage":["Main"]}}
+< {"protocol":1,"version":2,"diagnostics":[{"id":"src/Main.elm:61:T001:0","code":"T001","path":"src/Main.elm","range":{"start":{"offset":61,"line":3,"column":22},"end":{"offset":65,"line":3,"column":26}},"expected":"List number","found":"String","hint":"Change this expression to match the expected type.","related":[{"path":"src/Prices.elm","range":{"start":{"offset":28,"line":2,"column":1},"end":{"offset":33,"line":2,"column":6}},"message":"Value declared here."}],"source":"shown = Prices.total \"12\""}],"types":[],"work":{"parsed":["Main"],"resolved":["Main"],"inferred":["Main"],"coverage":["Main"]}}
 ```
 
 The version must be one more than the compiler's. If it is not, another client has edited since: ask for the status again and

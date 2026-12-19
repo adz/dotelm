@@ -37,11 +37,12 @@ let private failure (problem: Failure) =
         writer.WriteString("message", problem.Message)
         writer.WriteEndObject())
 
-let private answer (reply: Session.Reply) =
+let private answer (sources: Map<ModuleId, SourceFile>) (reply: Session.Reply) =
+    let lineAt = Diagnostics.lineAt (sources |> Map.toList |> List.map snd)
     write (fun writer ->
         writer.WriteNumber("version", reply.Version)
         writer.WritePropertyName "diagnostics"
-        writer.WriteRawValue(Diagnostics.jsonArray reply.Diagnostics, skipInputValidation = true)
+        writer.WriteRawValue(Diagnostics.jsonArray lineAt reply.Diagnostics, skipInputValidation = true)
         // The application's modules that this edit reached. The others are as they were.
         writer.WriteStartArray "types"
         for id in reply.Statistics.Inferred do
@@ -127,7 +128,7 @@ let handle (state: State) (line: string) : State * string =
                     | Session.Replace source -> sources.Add(source.Id, source)
                     | Session.Remove id -> sources.Remove id
                     | Session.Reconfigure _ -> sources)
-            { state with Snapshot = snapshot; Version = version; Sources = sources }, answer reply
+            { state with Snapshot = snapshot; Version = version; Sources = sources }, answer sources reply
         | _ -> refuse "Q001" "Invalid JSON."
     with Refused problem -> state, failure problem
 
