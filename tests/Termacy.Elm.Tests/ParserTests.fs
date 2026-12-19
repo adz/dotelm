@@ -121,7 +121,7 @@ let ``every pattern form has typed structure`` () =
 
 [<Fact>]
 let ``every type and declaration form has typed structure`` () =
-    let tree = parsed "port module Example exposing (Thing(..), row, (+))\nimport Other.Module as Other exposing (Thing)\ntype Thing a = Thing a | Empty\ntype alias Row a = { a | field : List (Maybe a), next : () -> (a, Int) }\nport send : String -> Message\nrow : { field : Int }\nrow = { field = 1 }\ninfix left 6 (+) = add\n(a,b) = (1,2)\n"
+    let tree = parsed "port module Example exposing (Thing(..), row, (+))\nimport Other.Module as Other exposing (Thing)\ntype Thing a = Thing a | Empty\ntype alias Row a = { a | field : List (Maybe a), next : () -> (a, Int) }\nport send : String -> Message\nrow : { field : Int }\nrow = { field = 1 }\ninfix left 6 (+) = add\n"
     Assert.Equal(Port, tree.Header.Value.Kind)
     match tree.Header.Value.Exposing.Value with
     | Explicit [{ Value = ExposedType (_, true) }; { Value = ExposedValue _ }; { Value = ExposedOperator _ }] -> ()
@@ -136,8 +136,7 @@ let ``every type and declaration form has typed structure`` () =
        PortDeclaration (_, { Value = FunctionType _ });
        TypeAnnotation (_, { Value = RecordType (None, [_]) });
        ValueDeclaration _;
-       InfixDeclaration (Left, 6, _, _);
-       ValueDeclaration (Destructuring { Value = TuplePattern [_; _] }, { Value = TupleExpression [_; _] })] ->
+       InfixDeclaration (Left, 6, _, _)] ->
         Assert.True([list.Value; maybe.Value; integer.Value] = [["List"]; ["Maybe"]; ["Int"]])
     | _ -> failwith "Expected all type and declaration forms"
     Assert.True(SyntaxAssertions.withoutPositions tree = (tree |> Printer.printModule |> parsed |> SyntaxAssertions.withoutPositions))

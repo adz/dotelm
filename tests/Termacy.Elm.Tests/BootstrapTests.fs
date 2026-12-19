@@ -107,8 +107,8 @@ let private error = CheckingFixtures.error
 let ``an application has no library privileges`` () =
     rejects "«effect module Main where { command = X } exposing (..)»\ntype X a = X\n" [ error 1 "R010" "ordinary application module" "effect module" ]
     rejects "module Main exposing (..)\nx = «Elm.Kernel.Basics.add»\n" [ error 1 "R010" "public Elm value" "kernel value" ]
-    rejects "module Main exposing (..)\nimport «Elm.Kernel.Basics»\n" [ error 1 "R010" "public Elm module" "kernel module" ]
-    rejects "module Main exposing (..)\nimport «Elm.JsArray»\n" [ error 1 "R001" "visible module" "unexposed module 'Elm.JsArray'" ]
+    rejects "module Main exposing (..)\nimport «Elm.Kernel.Basics»\nx = 1\n" [ error 1 "R010" "public Elm module" "kernel module" ]
+    rejects "module Main exposing (..)\nimport «Elm.JsArray»\nx = 1\n" [ error 1 "R001" "visible module" "unexposed module 'Elm.JsArray'" ]
     rejects "module Main exposing (..)\nimport «Nowhere»\nx : Int\nx = «2:True»\n" [ error 1 "R001" "visible module" "unknown module 'Nowhere'"; error 2 "T001" "Int" "Bool" ]
     accepts "module Main exposing (..)\ntype Token = Token\nsame : Token -> Token\nsame token = case token of\n    Token -> Token\n"
 

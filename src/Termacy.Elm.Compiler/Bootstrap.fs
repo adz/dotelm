@@ -67,7 +67,8 @@ let private parted (text: string) =
     | at -> text.Substring(0, at).Trim(), text.Substring(at + 3).Trim()
 
 let private parseText (text: string) =
-    match Parser.parseModule ("module Catalog exposing (..)\n" + text) with
+    // Some entries are imports only, and a module needs a declaration.
+    match Parser.parseModule ("module Catalog exposing (..)\n" + text + "\nend = ()\n") with
     | Ok tree -> Ok tree
     | Error errors -> Error $"{errors.Head.Found}, where {errors.Head.Expected} should be"
 

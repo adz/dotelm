@@ -168,8 +168,6 @@ type private Resolver(context: ModuleContext, tree: Module) =
                         | Some({ Kind = ValueKind.RecordConstructor _ } as constructor) ->
                             values.Expose(kind.Value, Candidate.Known(constructor.Name, constructor))
                         | _ -> ()
-                    | (TypeShape.Opaque | TypeShape.Intrinsic), true ->
-                        report "R002" item.Range "exposed constructors" $"opaque type '{shown kind.Value}'" [] |> ignore
                     | _ -> ()
 
     let exposeBlocked id (known: Surface option) ids (items: Located<Exposed> list) =

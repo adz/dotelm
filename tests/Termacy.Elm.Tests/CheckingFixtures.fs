@@ -25,7 +25,7 @@ let private intrinsic (_, home, name) =
     global' core home name, { Name = global' core home name; Parameters = parameters; Shape = TypeShape.Intrinsic }
 
 let private defaults =
-    (parse "module D exposing (..)\nimport Basics exposing (..)\nimport List exposing (List, (::))\nimport Maybe exposing (Maybe(..))\nimport Result exposing (Result(..))\nimport String exposing (String)\nimport Char exposing (Char)\nimport Tuple\nimport Debug\n").Imports
+    (parse "module D exposing (..)\nimport Basics exposing (..)\nimport List exposing (List, (::))\nimport Maybe exposing (Maybe(..))\nimport Result exposing (Result(..))\nimport String exposing (String)\nimport Char exposing (Char)\nimport Tuple\nimport Debug\nd = ()\n").Imports
     |> List.map _.Value
 
 let private emptyContext id path source =

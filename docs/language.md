@@ -33,7 +33,7 @@ only group syntax do not introduce extra nodes. No name resolution or cross-modu
 module header defaults to `Main exposing (..)`; the synthesized header and its parts have zero-width ranges at the start of
 the source.
 
-Names start with a Unicode lowercase or uppercase letter, with letters, numbers and underscores allowed after it. Recognition
+Names start with a Unicode lowercase or uppercase letter, with letters, ASCII digits and underscores allowed after it. Recognition
 uses Unicode scalar values, including characters outside the BMP. Numeric literal digits and operator symbols are ASCII;
 decimal literals cannot have extra leading zeroes. Isolated UTF-16 surrogates in names or literals, and null source text, produce
 diagnostics rather than exceptions.

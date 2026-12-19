@@ -389,6 +389,7 @@ module Parser =
             let named = lower ()
             let head =
                 if named then Named (name false, [])
+                elif indent = 1 && patternStart () then problem "name of a declaration" "A pattern can only take a value apart inside a 'let'. Name the whole value here."
                 else Destructuring (pattern indent equals)
             let value =
                 match head with
@@ -544,7 +545,7 @@ module Parser =
                         if tokens[cursor].Text = "->" then arrow <- true
                         if tokens[cursor].Text = "=" || tokens[cursor].Text = ":" then definition <- true
                         cursor <- cursor + 1
-                    found <- (lower () && not arrow) || ((upper () || is "(" || is "{") && definition && not arrow) || List.contains (text ()) ["type"; "port"; "infix"; "import"]
+                    found <- (lower () && not arrow) || List.contains (text ()) ["type"; "port"; "infix"; "import"]
                 if not found then
                     if is "in" then lets <- max 0 (lets - 1)
                     elif is "let" && lets > 0 then lets <- lets + 1
@@ -609,6 +610,8 @@ module Parser =
                             located start (PortDeclaration (id, typeExpression 1 Set.empty))
                         else valueDeclaration 1
                     declarations.Add declaration)
+        if errors.Count = 0 && declarations.Count = 0 && not inForeign.Value then
+            attempt (fun () -> problem "declaration" "Add a type or a value. A module cannot be empty.")
         let tree =
             moduleHeader |> Option.map (fun header ->
                 { Range = { Start = header.Range.Start; End = (current ()).Range.End }; Header = header; Imports = List.ofSeq imports; Declarations = List.ofSeq declarations; Comments = comments })

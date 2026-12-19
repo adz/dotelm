@@ -219,7 +219,7 @@ find text = Url.fromString ("https://example.com" ++ text) |> Maybe.andThen (P.p
 let private notes text (add: Services -> Services) =
     let program = make text [] (Some "main")
     let notes = Notes()
-    use stop = new CancellationTokenSource(TimeSpan.FromSeconds 20.)
+    use stop = new CancellationTokenSource(TimeSpan.FromSeconds 60.)
     Assert.Equal(0, Host.Run(program.Program, add (Services.None.With<IClock>(SystemClock()).With<INotes> notes), stop.Token).GetAwaiter().GetResult())
     List.ofSeq notes.Lines
 

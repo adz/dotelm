@@ -164,7 +164,7 @@ let ``printing a constructed thousand alternative tree does not introduce deep n
 [<InlineData("λ")>]
 [<InlineData("𐐨")>]
 [<InlineData("x中")>]
-[<InlineData("x١")>]
+[<InlineData("x1_")>]
 let ``Unicode cased initials and alphanumeric name tails are recognized by scalar`` (name: string) =
     let tree = parsed ($"module A exposing (..)\n{name} = 1\nx = {name}\n")
     match tree.Declarations.Head.Value with
@@ -234,5 +234,10 @@ let ``space before a dot can introduce an accessor argument`` () =
 [<Theory>]
 [<InlineData("f x =\n    case x of\n        -1 -> 1\n        _ -> 0", "4:9: expected pattern; found '-'. A pattern cannot be a negative number. Compare with == instead.")>]
 [<InlineData("f = let\n    x = 1\n    in\n    x", "3:5: expected indented let declaration; found 'x'. Indent declarations further than 'let'.")>]
+[<InlineData("(a, b) = (1, 2)", "2:1: expected name of a declaration; found '('. A pattern can only take a value apart inside a 'let'. Name the whole value here.")>]
+[<InlineData("() = ()", "2:1: expected name of a declaration; found '('. A pattern can only take a value apart inside a 'let'. Name the whole value here.")>]
+[<InlineData("a\u0661 = 1", "2:2: expected Elm token; found '\u0661'. Remove the unexpected character.")>]
+[<InlineData("a\u00b2 = 1", "2:2: expected Elm token; found '\u00b2'. Remove the unexpected character.")>]
+[<InlineData("", "2:1: expected declaration; found end of input. Add a type or a value. A module cannot be empty.")>]
 let ``what only looks like Elm is refused`` (body: string, expected: string) =
     Assert.Equal(expected, string (errors ("module M exposing (..)\n" + body)).Head)

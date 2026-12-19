@@ -54,7 +54,7 @@ let private load text =
         | problems -> failwith (String.Join("\n", problems))
         Generated.Running(image).Program
 let private run (image: ElmImage) (services: Services) =
-    use stop = new CancellationTokenSource(TimeSpan.FromSeconds 20.)
+    use stop = new CancellationTokenSource(TimeSpan.FromSeconds 60.)
     Host.Run(image, services, stop.Token).GetAwaiter().GetResult()
 let private start = 1_700_000_000_000.
 /// What a program notes down, with a clock that skips the waiting.

@@ -77,7 +77,9 @@ let ``a name must exist and be offered by the module it is taken from`` () =
     rejects [] "import Maybe as M2\nbad = «Missing.map» identity" [ error 1 "R001" "module qualifier in scope" "unknown qualifier 'Missing'" ]
     rejects [ a ] "import A as B\nbad = «A.make» 1" [ error 1 "R001" "module qualifier in scope" "unknown qualifier 'A'" ]
     rejects [ a ] "import A\nbad = «A.Token»" [ error 1 "R002" "exposed value" "unexposed value 'A.Token'" ]
-    rejects [ a ] "import A exposing («Token(..)»)" [ error 1 "R002" "exposed constructors" "opaque type 'A.Token'" ]
+    // As in Elm, this asks for the constructors there are, also when there are none.
+    accepts [ a ] "import A exposing (Token(..), make)\nf : Token\nf = make 1" |> ignore
+    rejects [ a ] "import A exposing (Token(..), make)\nf = «Token» 1" [ error 1 "R001" "value in scope" "unknown value 'Token'" ]
     rejects [ a ] "import A exposing («hidden», «2:Hidden»)\nf = hidden"
         [ error 1 "R002" "exposed value" "unexposed value 'A.hidden'"; error 2 "R002" "exposed type" "unexposed type 'A.Hidden'" ]
     rejects [ a ] "import A exposing (..)\nbad = «Token»" [ error 1 "R001" "value in scope" "unknown value 'Token'" ]

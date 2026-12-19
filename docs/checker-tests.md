@@ -119,7 +119,6 @@ Rejected (fields are **Expected / Found**; hints from the code table):
 | `bad = «missing»` | R001 | `value in scope` / `unknown value 'missing'` |
 | after `import List as L`, `bad = «List.map» identity []` | R001 | `module qualifier in scope` / `unknown qualifier 'List'` |
 | A exports opaque `Token`; `bad = «A.Token»` in a value expression | R002 | `exposed value` / `unexposed value 'A.Token'` |
-| A exports opaque `Token`; `import A exposing («Token(..)»)` | R002 | `exposed constructors` / `opaque type 'A.Token'` |
 | two distinct imports expose `x`; `bad = «x»` | R003 | `one value in scope` / `ambiguous value 'x': A.x, B.x` |
 | `f x = let «x» = True in x` | R004 | `fresh local name` / `duplicate 'x'`; related argument: `First binding of 'x'.` |
 | `f (x, «x») = x` | R004 | same as above; related first pattern binder |

@@ -94,7 +94,7 @@ let ``modules can come and go`` () =
 [<Fact>]
 let ``import cycles are one error each, and hide nothing else`` () =
     let fixture = MarkedSource.read "module A exposing (..)\nimport «B»\nx : Int\nx = «2:True»\n"
-    let project, _ = start [ put "Z" "module Z exposing (..)\nimport Z\n" ]
+    let project, _ = start [ put "Z" "module Z exposing (..)\nimport Z\nz = 1\n" ]
     let reply =
         project.Edit
             [ put "A" fixture.Text; put "B" "module B exposing (..)\nimport A\ny = A.x\n"

@@ -44,7 +44,7 @@ module internal Lexer =
         let isDigit c = c >= '0' && c <= '9'
         let isUpper value = Rune.IsUpper value || Rune.GetUnicodeCategory value = Globalization.UnicodeCategory.TitlecaseLetter
         let isNameAt i =
-            source[i] = '_' || (scalarAt i |> ValueOption.exists (fun value -> Rune.IsLetterOrDigit value || Rune.IsNumber value))
+            source[i] = '_' || isDigit source[i] || (scalarAt i |> ValueOption.exists Rune.IsLetter)
         let isOperator c = "+-/*=.$<>:&|^?%#!~".Contains(c: char)
         let escape () =
             let start = position ()
@@ -116,7 +116,7 @@ module internal Lexer =
                                     let first = offset
                                     while offset < source.Length && isDigit source[offset] do advance ()
                                     if offset = first then error start "exponent digits" "Add digits after the exponent."
-                            if offset < source.Length && isNameAt offset then error start "end of number" "Separate the number and name with a space."
+                            if offset < source.Length && (isNameAt offset || (scalarAt offset |> ValueOption.exists Rune.IsNumber)) then error start "end of number" "Separate the number and name with a space."
                             Kind.Number
                         elif c = '"' || c = '\'' then
                             let multiline = at "\"\"\""
