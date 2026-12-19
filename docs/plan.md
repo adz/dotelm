@@ -17,7 +17,12 @@ Each milestone is finished when its proof passes in `mise run check`.
 | 11 | **Serious apps**, each in its own repository | They run in real use, and what they show up is fixed here |
 
 `vendor/elm-json/tests` is out of date with the elm/json beside it: it treats a decoding error as a `String`. It should parse, and the
-checker should reject it.
+checker should reject it. Milestone 4's local test support must also account for the unused `run` / `TestProgram` import from
+`Test.Runner.Node` in elm/core's `Main.elm`; a local facade is sufficient, without Node, browser support or vendor edits.
+
+Milestone 3 is divided by [task 04](tasks/04-checker.md): shared contracts/oracle first; resolution and the solver in parallel;
+then inference; trusted catalog and coverage in parallel; then module interfaces, partial-parser recovery, immutable sessions
+and the resident-service speed gates. Parallel builders use separate worktrees and the exact shared F# contracts, not competing stage designs.
 
 ## Speed limits
 
@@ -31,7 +36,8 @@ From milestone 3, tests enforce these on a generated 100,000-line app, with the 
 | Do quick proofs and tests pass? (milestone 9) | 1 s |
 
 Full proofs run in the background. Record the machine and the measured times with each limit, and allow for noise by taking the
-median of several runs.
+median of several runs. [Task 04j](tasks/04j-service-speed.md) fixes the 100,000-line workload, public-change fan-out,
+client-to-complete-answer timing boundary and 31-sample gates for milestone 3. Cold checks remain the correctness reference.
 
 ## Milestone 5 decides whether the design works
 
@@ -70,8 +76,9 @@ Each milestone has three agents, each starting fresh:
 2. A **builder** works from a task file.
 3. A **reviewer** gets the task and the change, not the builder's account of it, and tries to break it.
 
-A designer may change a later milestone, but not the rules in `AGENTS.md` or a proof in the table above. If one of those looks
-wrong, it stops and says so.
+A designer may change a later milestone, and may correct a proof the sources show is impossible. It must name the
+contradiction and preserve the strongest feasible requirement, not relax a proof because implementation is difficult.
+The rules in `AGENTS.md` are not changed; a contradiction with those still requires stopping and saying so.
 
 Tasks run at the same time only when neither needs the other's unfinished code.
 

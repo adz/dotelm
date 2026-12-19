@@ -1,0 +1,211 @@
+# Milestone 3: checking Elm
+
+Decisions for tasks 04a–04j. The language is Elm **0.19.1**, with the target meanings in `language.md`, not “whatever our
+inference engine accepts”. See `checker-contract.md` for the stage boundary and `checker-tests.md` for independent oracles.
+The backend trial does not block checking. There is no IL, runtime, foreign syntax or effect interpreter in this milestone.
+
+## Resolution
+
+- A module identity is package/version plus module name. Resolve packages from the supplied project and pinned package
+  manifests, without downloading or solving versions. Only dependency-exposed modules cross package boundaries; private
+  modules are available inside their own package. Duplicate providers of a visible module are an error, not search-path order.
+  Validate source path/header agreement. A file's package authority does not come from its header or an `elm/` directory name.
+- Keep type, value (including constructors), and operator namespaces separate. Record labels are structural, not imported
+  values. A module exposes its own declarations, not imports. `exposing (T)` hides union constructors; `T(..)` exposes all
+  union constructors (`T(..)` is invalid for an alias); aliases are transparent, not opaque. A **closed record alias** also exports its value constructor
+  when the alias is exposed, with arguments in declaration field order. Extensible aliases and non-record aliases do not
+  acquire value constructors. Record-alias constructors are functions, not legal constructor patterns: use a record pattern.
+  Union constructor patterns require the full constructor arity; expressions may partially apply them.
+- Imports always permit qualified access to exported members. `as Q` supplies the qualifier instead of the original name;
+  exposing adds unqualified access, not access to private names. Repeated imports of the same canonical symbol are idempotent.
+  Candidate sets, not “last import wins”, handle colliding imports and qualifiers. Local declarations beat imported names;
+  explicit imports beat the default prelude; two distinct explicitly imported candidates for the same name are ambiguous
+  **when used**, whether named in an exposing list or brought in by `(..)`. An unused collision alone is not an error.
+- Elm forbids shadowing a visible **local** binder, including an enclosing top-level binding. Imported names can be replaced
+  by local names. Sibling branches and unrelated function bodies have separate scopes. All binders in a binding group are
+  visible throughout that group; resolution does not depend on declaration order. Reject duplicate declarations, fields,
+  pattern binders and type parameters. Attach annotations to the immediately following matching definition; a dangling or
+  mismatched annotation is an error, not a declaration of an external function.
+- Normal modules get exactly Elm's defaults:
+
+  ```elm
+  import Basics exposing (..)
+  import List exposing (List, (::))
+  import Maybe exposing (Maybe(..))
+  import Result exposing (Result(..))
+  import String exposing (String)
+  import Char exposing (Char)
+  import Tuple
+  import Debug
+  import Platform exposing (Program)
+  import Platform.Cmd as Cmd exposing (Cmd)
+  import Platform.Sub as Sub exposing (Sub)
+  ```
+
+  An explicit import of a default module replaces its default import entry (rather than importing a second, conflicting
+  alias); the primitive type scope remains. The trusted core profile uses **no default module edges**, only Elm's primitive
+  type scope and its source imports. Otherwise checking `Basics` would create a prelude cycle. `List`'s type is intrinsic:
+  it has no `type List` declaration in `List.elm`. Profiles are data; see `kernel-types.md`.
+
+**Why:** canonical identities and explicit candidate sets make separate checking deterministic. Rejected: filesystem lookup
+inside inference, leaking constructors through type inference, and importing every visible package automatically.
+
+## Operators and declarations
+
+Resolve every operator to its interface entry before inference. Use a linear stack reduction of the parser's flat chains:
+higher precedence first, equal precedence left/left groups left, right/right groups right. Equal-precedence non-associative
+operators, or a left/right disagreement, require parentheses. Report at the second conflicting operator. Parentheses are
+already subexpressions, even though the parser has no grouping node. `(op)` is a normal value use. Preserve the resolved
+operator identity in the typed tree, so core can distinguish an infix short-circuit primitive from an ordinary function call.
+Never infer grouping from operand types. Only the authorised elm/* package profile permits infix declarations, with 0–9
+precedence and a local binary-function target. No application-defined precedence table.
+
+Elaborate aliases and annotations to first-order types, checking arity and bound parameters. Annotation variables are
+universally quantified, fresh per annotation, not names in a surrounding annotation. Aliases expand transparently, with an
+expansion stack and memoisation: alias-only cycles are errors, recursion through a nominal custom type is legal. Custom types
+are generative, may be mutually recursive, and may have phantom parameters. Do not invent positivity or comparability rules
+for user types. Elm tuples have zero, two or three components; the parser's longer tuple lists must be rejected here.
+
+**Why:** resolve once, infer once. Rejected: asking inference to disambiguate overloaded names/operators and recursively
+expanding nominal types, both of which change Elm's rules.
+
+## Inference
+
+Use rank-1 Hindley–Milner inference with level-based generalisation, occurs checks and SCC binding groups. A private
+union/find arena with trailed writes is allowed **inside one invocation**; freeze all results before returning. The API remains
+pure. Rejected: copying the entire environment at each unification, a global mutable substitution, and an SMT dependency.
+
+- Instantiate schemes freshly at every use. Lambda and pattern binders are monomorphic. Generalise `let` and top-level
+  bindings after solving their dependency SCC, excluding variables reachable from the environment. Pure Elm has no ML value
+  restriction: even an application-bound identity can be polymorphic. Destructured let bindings generalise their bound values
+  without generalising captured lambda variables. Do not put all definitions into one monomorphic mega-group.
+- Recursive uses have the SCC's monotypes, including annotated members; this is not polymorphic recursion. Check a supplied
+  annotation with fresh rigid variables and constraint entailment, not by specialising the signature until it happens to fit.
+  An implementation may be more general than its annotation, never less. Rejected: flexible annotation variables, which
+  silently accept `f : a -> a; f _ = True`.
+- Integer expression literals and negation introduce `number`; decimal/exponent literals are `Float`. Integer **patterns**
+  are `Int`, never a numeric overload. `Int` and `Float` do not coerce. Preserve generalised numeric variables in interfaces.
+  Equality has `a -> a -> Bool`, including functions: Elm 0.19 does not statically enforce safe equality.
+- The reserved annotation-variable prefixes are `number`, `comparable`, `appendable`, `compappend`; suffixes distinguish
+  variables, not classes. These are compiler constraints, not user-definable type classes:
+
+  | Constraint | Allowed types |
+  | --- | --- |
+  | `number` | `Int`, `Float` |
+  | `comparable` | `Int`, `Float`, `Char`, `String`, lists and 2-/3-tuples recursively of comparable elements |
+  | `appendable` | `String`, lists of **any** element type |
+  | `compappend` | `String`, lists of comparable elements |
+
+  Meet constraints, do not pick the weaker one: `number ∩ comparable = number`, `comparable ∩ appendable = compappend`;
+  `number ∩ appendable` is empty. Structural obligations propagate into list/tuple elements. `Bool`, records, functions,
+  opaque and ordinary user-defined unions are not comparable. A phantom parameter named `comparable` in a custom type does
+  not impose a type-constructor class constraint; constraints belong to quantified signature/inference variables.
+- Records are unordered field maps plus closed or open tails. Unification equates common fields and exchanges the remaining
+  fields through fresh tails; occurs checks include tails. Preserve the “tail must be a record” restriction when it also
+  appears as a bare variable. No width subtyping for closed records. Accessors and record patterns introduce open rows.
+  An update preserves the record type and every field type, and requires that each field exists; it cannot add fields or
+  change an `Int` field to `String`. Aliases do not make records nominal. Reject duplicate labels before building a map.
+
+## Recursion and cycles
+
+Topologically check the **source import** graph; reject every cyclic SCC, including a self-import. Emit one cycle diagnostic
+per SCC, with the shortest cycle from its least module identity and related import sites. Profile signature references to
+nominal headers are not source imports; they must not manufacture cycles through the kernel.
+
+Inside a module, build the complete resolved value-dependency SCCs for inference, including references under lambdas. Separately
+check zero-delay dependencies for initialisation: traverse value RHSs but stop below a lambda (named arguments count as a
+lambda). Reject an eager cyclic SCC, including recursive destructuring. Retain valid recursive groups and their source
+positions for core. This accepts recursive functions and `Stream (\_ -> stream)`, not `ones = 1 :: ones`. It is a syntactic
+initialisation check, not termination analysis or abstract evaluation of arbitrary function calls. Nominal recursive types
+are independent of value recursion.
+
+**Why:** neither global monomorphism nor a ban on every recursive value matches Elm. Rejected: cross-module recursive
+inference and permitting eager cycles merely because an annotation supplies a type.
+
+## Patterns
+
+After type inference, use a typed pattern-matrix usefulness/exhaustiveness algorithm, not “did I see every top-level tag?”.
+Specialise constructors with their field types; recurse through tuples, records, lists and nested unions. Unit and a
+single-constructor union are finite products. Integer, character and string literal domains require a default branch; no
+attempt to enumerate the 64-bit target domain. Alias patterns bind the whole value without covering anything extra.
+
+Check every `case`, every lambda/function parameter vector and every destructuring binding. Refutable function/let patterns
+are errors. A redundant branch is an error, including literal duplicates and redundancy only visible after combining earlier
+rows. Report each useless row; calculate missing witnesses from useful rows. Choose the first shortest witness, constructors
+in source declaration order; cap **display**, not analysis, at three witnesses. Abstract imported types require a catch-all;
+never reveal hidden constructor names in a diagnostic. Memoise matrix states, use explicit work stacks where input spines can
+be long, and never turn a work limit into “exhaustive”. A bad branch body does not prevent checking well-typed patterns.
+
+**Why:** a shallow tag test accepts `Just True | Nothing` as exhaustive. Rejected: runtime match failures and a warnings-only
+redundancy pass, neither of which meets Elm's static rules.
+
+## Independent errors
+
+All passes return diagnostics plus a recovery value. A failed lookup is a poisoned reference with the originating diagnostic
+IDs, not a fresh unconstrained type. A failed type obligation rolls back its partial solver writes, reports once, and poisons
+only the failed result/connection. Check siblings against independently known expectations (an annotated two-argument call
+can have two independent wrong arguments). Do not stop at the first module, binding, argument, tuple field or branch.
+
+Never generalise poison into a valid scheme. Propagate provenance through unannotated dependent bindings/SCCs and suppress
+only obligations whose contradiction needs poisoned information. Preserve healthy subcomponents and explicit, well-formed
+signatures for further local checking. A type clash must not erase unrelated known arguments. Run coverage only where its
+subject and pattern types are healthy; a body's unrelated error is not a reason to suppress coverage.
+
+A failed module exports **no valid interface for that version**. Importers receive a blocked surface (names/arity, if known)
+and originating IDs. They still check their independent code; blocked uses are not “name not found” or speculative type
+errors. A previous successful interface may be retained for comparison, never used as the current version's answer. The existing parser's all-or-error entry remains compatible. Task 04h adds `parsePartial`, retaining intact top-level
+declarations and explicit damage metadata. Proven damaged binders resolve to poison; lookups whose declaration/import scope
+is uncertain are blocked, not guessed. Check intact declarations' independent obligations even beside parse errors. An
+omitted declaration supplies its parser root, not invented expression syntax; a damaged header may block the whole module.
+No successful interface is made from the surviving subset.
+
+An independent error is an unsatisfied obligation supported by healthy information, not a promise to guess every intended
+program. Text and version-1 JSON are renderings of **one** diagnostic list (`checker-tests.md`). Stable codes, exclusive-end
+ranges, expected/found/fix, related origins, ordering and variable names are tested. Never serialize solver IDs or stack traces.
+
+## Interfaces and staying running
+
+`Interface` is the complete **public checking contract**, not a list of exported value types. It contains generalised schemes
+and constraints; nominal identities/arities; transparent alias expansions; visible constructor names, argument types and
+order; record-constructor argument order; operator targets, precedence and associativity; and the nominal closure referenced
+by these entries. Hidden nominal types in that closure are opaque. Representation/foreign ABI facts will have a separate
+fingerprint in milestone 5/8; private union bodies must not leak into the public checking fingerprint.
+
+Canonical bytes have a version prefix, ordinally sorted maps, explicit tags/lengths, and alpha-renamed variables in first-use
+order. Include constraints and row restrictions. Exclude paths, ranges, comments, local names, private bodies, inference
+allocation order and import spelling. Compare bytes for equality; a digest is only an indexing optimisation. Keep a separate
+source-location index so an unchanged interface cannot leave diagnostics pointing at an old declaration location.
+
+The session owns an immutable snapshot: source text/parse results, graph and reverse graph, checked modules or blocked results,
+canonical interfaces, diagnostics and each module's dependency-interface inputs. An edit reparses/rechecks the changed module;
+if its public checking contract changes, enqueue direct importers, and propagate **only when their contract changes too**.
+Import-list edits rebuild the relevant graph edges. Module additions/deletions, package/profile changes and good/bad recovery
+invalidate the relevant entries as well. A failed export conservatively propagates blocked status. Existing independent errors
+remain in every reply. A no-op content replacement does no work.
+
+The CLI service is a thin, single-owner request loop over `Session.update`, with versioned JSON-lines input/output and a
+one-shot `check` using the same code. No file watcher, language server, generated-code cache, live running program or shared
+mutable cache between stages. Client edits carry source text, so timing does not depend on filesystem notifications.
+Serialise requests initially; publication is atomic, replies cannot mix revisions. Old snapshots remain usable; parallel
+checks of two snapshots must agree with cold checks. Bounded retention keeps the latest snapshot, not all revisions.
+
+**Why:** module-level rechecking meets the stated limits without prematurely building a declaration-incremental solver.
+Rejected: invalidating all transitive importers unconditionally, and persistent mutable unification cells in a daemon.
+The exact 100,000-line workload and timing boundary are in task 04j; the limits are acceptance gates, not estimates.
+
+## Core and the later boundary
+
+Core consumes only a **successful** `CheckedModule`: typed expressions/patterns/binders, resolved canonical globals and local
+IDs, fully instantiated use types, binding schemes and variable constraints, normalised rows, nominal constructor identity,
+arity and order, recursive binding groups, grouped infix identity, external-view IDs, exports and source ranges. There is no
+name lookup, precedence calculation, constraint solving or coverage decision left for core. Core desugars and constructs
+match decision trees; the checker does not choose closure layout, boxing, IL or .NET types. After lowering, no consumer
+reaches back through core to this surface tree.
+
+Choose the library spellings **`foreign module`** and **`effect type`** for milestone 5: they express the already-decided
+library-only distinction without changing application expressions. Reject a new effect arrow or hard-coded effect names.
+No parser support is built now. The existing type algebra already accommodates foreign nominal opaque types, polymorphic
+external schemes and functions returning a nominal type owned by another module. Milestone 5 adds validated boundary metadata
+and its own ABI fingerprint to interfaces, not new inference rules or a test for a particular return type's spelling.
+The interpreter/generic-handler representation and serialisation of functions remain **Open for milestone 5**; checker work
+does not depend on choosing them. Legacy kernel signatures are trusted library inputs, not proof of any foreign ABI.

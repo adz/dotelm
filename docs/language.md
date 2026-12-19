@@ -4,12 +4,23 @@
 
 Elm 0.19 as its own compiler accepts it: syntax and indentation, modules and exposing lists, opaque types, type inference with
 let-polymorphism, extensible records, the constrained type variables (`number`, `comparable`, `appendable`, `compappend`) and
-exhaustive `case`.
+exhaustive `case`. The compatibility oracle is the official Elm **0.19.1** compiler, pinned independently of this compiler.
 
 The elm/\* packages in `vendor/` compile from unmodified source, except for what they implement in JavaScript and their effect
 managers. Both are replaced through the .NET boundary. As in Elm, only elm/\* packages may declare operators.
 
 Not supported: JavaScript kernel code, elm/browser and elm/html.
+
+The checker rules and decisions are in [checker.md](checker.md), the exact stage contracts in
+[checker-contract.md](checker-contract.md), and independently checked acceptance/error/type fixtures in
+[checker-tests.md](checker-tests.md). Checking includes refutable binding patterns, redundant cases, name/import rules,
+operator grouping, recursive bindings and module cycles. It returns all independent diagnostics as text and versioned JSON;
+a failed module never supplies a successful interface for its current version. There is no ML value restriction or implicit
+Int/Float coercion. Opaque unions remain nominal; aliases and record rows remain structural.
+
+Kernel types and the core bootstrap are explicit trusted package data, not unchecked source bodies or special cases for
+particular effects; see [kernel-types.md](kernel-types.md). Ports have their Elm static checks, but no runtime implementation
+in milestone 3. Foreign declarations and effect-type metadata arrive in milestone 5 without changing rank-1 inference.
 
 **There is no extra syntax in application code.** The one addition is for library authors: foreign modules, in
 [architecture.md](architecture.md). New syntax needs evidence that it helps people or models write correct programs.
@@ -44,6 +55,11 @@ argument patterns, still obey continuation indentation.
 Delimiter nesting and recursive parser calls are each bounded at 128; exceeding either returns a diagnostic instead of risking
 a process stack overflow. An `else if` chain is a flat sequence of alternatives for both parsing and printing: its length does
 not consume the nesting budget or add recursive calls.
+
+For whole-project checking, `Parser.parsePartial : string -> ParseReport` retains intact top-level declarations and marks
+omitted declarations/import scopes with explicit damage metadata. `parseModule` still returns `Error` whenever parsing
+reported an error. The checker does not infer from guessed syntax or publish an interface for a partial module. The recovery
+types and diagnostic provenance are specified in `checker-contract.md` and task 04h.
 
 `Printer.printModule` is a test printer, not a formatter. It generates Elm from the typed tree, adds parentheses rather than
 resolving operator precedence, and prints retained comments before the header. It does not retain or replay source tokens or

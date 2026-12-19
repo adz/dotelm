@@ -10,7 +10,7 @@ source ─► parse ─► check ─► core ─┬─► IL ─► .NET assembl
 | Stage | Gives |
 | --- | --- |
 | Parse | A syntax tree with positions |
-| Check | Names resolved, types inferred, `case` exhaustive, or an error |
+| Check | Names resolved, types inferred, patterns exhaustive/useful, or all independent diagnostics |
 | **Core** | A small typed tree: no sugar, every name resolved, every node typed |
 | Generate | A .NET assembly |
 
@@ -21,9 +21,14 @@ IL-to-WebAssembly compilers take.
 Nothing else checks what we write, so every assembly made in the tests goes through an IL verifier. To see what the compiler
 did, print core.
 
-**Core is the only description of a checked program.** It describes Elm and holds nothing from .NET, so another target stays
-possible. Code generation reads it and nothing earlier; so will a prover or a
-cache. If a stage after checking needs the syntax tree, core is missing something.
+**Core is the only representation consumed after lowering.** It describes Elm and holds nothing from .NET, so another target
+stays possible. Code generation, a prover and the generated-code cache read it and nothing earlier. The checker temporarily
+retains its typed surface tree and public interfaces for rechecking; these are not alternative inputs to generation. If a
+stage after core needs the syntax tree, core is missing something.
+
+The checker design is in [checker.md](checker.md), its exact F# boundary in [checker-contract.md](checker-contract.md).
+The successful typed surface result supplies core with resolved identities, node/pattern types, quantified constraints and
+instantiations, nominal constructors, recursive groups, grouped operators and source ranges. Core does no further inference.
 
 ## Fast answers
 
@@ -36,7 +41,10 @@ People and agents edit in a loop, so a fast, complete answer is part of the desi
 - **Every independent error is reported at once**, as readable text and as a short structured form with the same content: place,
   expected, found, likely fix.
 
-Every stage after parsing takes its inputs as arguments and shares no mutable state, or none of this works.
+Every stage after parsing takes its inputs as arguments and shares no mutable state, or none of this works. The resident
+compiler owns immutable versioned snapshots; each request returns a new one. A private inference arena may mutate during one
+call, but no cell escapes into an interface, typed tree or snapshot. Public checking interfaces are canonical semantic data,
+not source hashes; changed private code does not invalidate importers. Related diagnostic locations have a separate index.
 
 ## The boundary with .NET
 
@@ -59,7 +67,12 @@ The compiler generates a .NET interface from it. The author implements that in C
 side or the other. Elm is the source because every Elm type has a .NET form, and the reverse is not true.
 
 Application code cannot contain a foreign module. It imports them like any others, so its imports list everything outside Elm
-that it can ask for.
+that it can ask for. The spellings `foreign module` and `effect type` are decided; their implementation is milestone 5, not
+extra syntax to build in the checker milestone.
+
+For now, authorised vendored sources receive explicit, reviewed kernel schemes and legacy-header additions from library
+data ([kernel-types.md](kernel-types.md)). The checker validates all their Elm bodies, private helpers included. It neither
+implements JavaScript nor guesses types for unknown kernels; this data is not a public foreign ABI.
 
 ### Effects are data
 
@@ -125,7 +138,6 @@ with. Whoever runs the program can then make any run repeatable, library code in
   `docs/tasks/03-backend-trial.md` answers this. If it does not, C# and Roslyn are the fallback.
 - Whether a small interpreter for core is needed, for devices that cannot load new code. Only if such a device is wanted.
 
-- The words `foreign` and `effect type`.
 - How a handler sees a generic argument: the function in `andThen` takes a type known only to that call. It must need no
   reflection. Milestone 5 settles it.
 - Whether effect values must be serialisable. Arguments can be; functions inside them cannot.
