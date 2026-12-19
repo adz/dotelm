@@ -3,6 +3,7 @@ module Termacy.Elm.Cli.Program
 open System
 open System.IO
 open System.Text.Json
+open System.Text.Json.Nodes
 open System.Text.RegularExpressions
 open System.Threading
 open Termacy.Elm.Compiler
@@ -22,6 +23,10 @@ termacy-elm check --project DIR (--pipe NAME | --fresh) [--format text|json] [--
     Checks DIR/src, with the running compiler or from nothing. Exits with 1 when there are errors in the code.
 termacy-elm language-server [--project DIR] [--library DIR]... [--libraries DIR]
     Serves an editor over standard input and output. Without --project it finds the elm.json around what the editor opens.
+termacy-elm mcp --project DIR [--library DIR]... [--assembly FILE]... [--libraries DIR]
+    Serves the look, uses, run, check and prove tools as an MCP server over standard input and output.
+termacy-elm inspect --project DIR [--format text|json] (look|uses|run|check|prove) [JSON-arguments]
+    One inspect operation as a command. The JSON arguments are the same object the MCP tools take.
 """
 
 type private Options = Map<string, string>
@@ -70,6 +75,40 @@ let private assemblies options =
         (several "--assembly" options |> List.map (Path.GetFullPath >> Reflection.Assembly.LoadFrom)
          |> List.filter (fun found -> found <> typeof<Termacy.Elm.Core.Order>.Assembly && found.IsDefined(typeof<Termacy.Elm.ElmPackageAttribute>, false)))
 
+let private runInspect (arguments: string list) : int =
+    let rec read (found: Options) arguments =
+        match arguments with
+        | ("--project" | "--format") as name :: value :: rest -> read (found.Add(name, value)) rest
+        | ("--library" | "--assembly") as name :: value :: rest ->
+            read (found.Add(name, match Map.tryFind name found with Some earlier -> $"{earlier}{between}{value}" | None -> value)) rest
+        | "--full" :: rest -> read (found.Add("--full", "")) rest
+        | tool :: rest when not (tool.StartsWith("-", StringComparison.Ordinal)) -> Some(found, tool, rest)
+        | _ -> None
+    let one (options: Options) tool (argumentsJson: string) format =
+        match Inspect.start options["--project"] (assemblies options) (catalog options) with
+        | Error problems -> problem (Diagnostics.text problems)
+        | Ok state ->
+            use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L)
+            let arguments =
+                try JsonNode.Parse argumentsJson
+                with :? JsonException -> JsonObject()
+            match Inspect.call state runner tool arguments |> snd with
+            | Inspect.Outcome.Bad message -> problem message
+            | Inspect.Outcome.Good node ->
+                if format = "json" then printfn "%s" (node.ToJsonString())
+                else printfn "%s" (node.ToJsonString(JsonSerializerOptions(WriteIndented = true)))
+                0
+    match read Map.empty arguments with
+    | Some(options, tool, rest) when options.ContainsKey "--project" ->
+        let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
+        if format <> "text" && format <> "json" then problem usage
+        else
+            match rest with
+            | [] -> one options tool "{}" format
+            | [ argumentsJson ] -> one options tool argumentsJson format
+            | _ -> problem usage
+    | _ -> problem usage
+
 let private showBuild format reply =
     use document = JsonDocument.Parse(reply: string)
     let root = document.RootElement
@@ -85,6 +124,7 @@ let private showBuild format reply =
 [<EntryPoint>]
 let main arguments =
     match List.ofArray arguments with
+    | "inspect" :: rest -> runInspect rest
     | command :: rest ->
         match command, options rest with
         | "serve", Some options when options.ContainsKey "--project" && options.ContainsKey "--pipe" ->
@@ -102,6 +142,16 @@ let main arguments =
             use input = Console.OpenStandardInput()
             use output = Console.OpenStandardOutput()
             LanguageServer.run input output (Map.tryFind "--project" options) libraries (catalog options)
+        | "mcp", Some options when options.ContainsKey "--project" ->
+            match Inspect.start options["--project"] (assemblies options) (catalog options) with
+            | Error problems -> problem (Diagnostics.text problems)
+            | Ok state ->
+                use input = Console.OpenStandardInput()
+                use output = Console.OpenStandardOutput()
+                use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L)
+                Mcp.run input output state runner
+        | "inspect-evaluate", Some _ ->
+            Evaluate.serve (Console.OpenStandardInput()) (Console.OpenStandardOutput())
         | "build", Some options when options.ContainsKey "--project" && options.ContainsKey "--pipe" && not (options.ContainsKey "--out") ->
             let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
             if format <> "text" && format <> "json" then problem usage

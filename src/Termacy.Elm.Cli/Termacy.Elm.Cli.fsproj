@@ -10,6 +10,9 @@
     <Compile Include="Protocol.fs" />
     <Compile Include="Service.fs" />
     <Compile Include="LanguageServer.fs" />
+    <Compile Include="Evaluate.fs" />
+    <Compile Include="Inspect.fs" />
+    <Compile Include="Mcp.fs" />
     <Compile Include="Program.fs" />
     <ProjectReference Include="../Termacy.Elm.Compiler/Termacy.Elm.Compiler.fsproj" />
     <ProjectReference Include="../Termacy.Elm.Core/Termacy.Elm.Core.csproj" />
