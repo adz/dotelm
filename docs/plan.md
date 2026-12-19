@@ -13,6 +13,7 @@ Each milestone is finished when its proof passes in `mise run check`.
 | 7 | **[Use from .NET](dotnet.md).** Elm projects in a .NET solution | A C# and an F# project each call Elm and supply a foreign module |
 | 8 | **Incremental builds.** Generated code cached per module | After an edit inside one module, only that module is compiled again |
 | 9 | **Checks.** Properties on any function, proved, refuted or unknown | Counterexamples run and fail in compiled code; overflow included |
+| 9b | **Invariants on types.** A rule stated once beside an opaque type, for every function that makes one; a review of what is promised | A new function that breaks the rule is refuted though nobody wrote a check for it; a weakened rule is the first thing the review shows; the 1 s limit below holds |
 | 10 | **[Editor support](editor.md)** | A scripted language server session |
 | 11 | **Serious apps**, each in its own repository | They run in real use, and what they show up is fixed here |
 
