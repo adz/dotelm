@@ -10,6 +10,7 @@
     <Compile Include="ParserTests.fs" />
     <Compile Include="ParserErrorTests.fs" />
     <Compile Include="ParserRegressionTests.fs" />
+    <Compile Include="ParserBlockTests.fs" />
     <Compile Include="ParserRobustnessTests.fs" />
     <ProjectReference Include="../../src/Termacy.Elm.Compiler/Termacy.Elm.Compiler.fsproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />

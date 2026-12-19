@@ -183,6 +183,8 @@ module Parser =
         and patternStart () =
             lower () || upper () || List.contains (current ()).Kind [Lexer.Kind.Wildcard; Lexer.Kind.Number; Lexer.Kind.String; Lexer.Kind.Character] || List.contains (text ()) ["("; "["; "{"; "-"]
         and patternAtom baseline =
+            // A caller may start a sibling at the block column. Only tokens
+            // after the pattern's opener are continuations of that pattern.
             let skip = skipAt baseline
             let start = (current ()).Range.Start
             let value =
@@ -197,7 +199,8 @@ module Parser =
                 elif (current ()).Kind = Lexer.Kind.String then StringPattern (Lexer.literal (take ()).Text)
                 elif (current ()).Kind = Lexer.Kind.Character then CharacterPattern (Rune.GetRuneAt(Lexer.literal (take ()).Text, 0))
                 elif is "-" then
-                    skip "-"
+                    take () |> ignore
+                    indented baseline
                     if (current ()).Kind <> Lexer.Kind.Number then problem "number" "Use a numeric literal after minus in a pattern."
                     let token = take ()
                     match Lexer.number token.Text with
@@ -221,7 +224,7 @@ module Parser =
                     | false, [item] -> item.Value
                     | false, values -> TuplePattern values
                 elif is "{" then
-                    skip "{"
+                    take () |> ignore
                     let names = ResizeArray<Identifier>()
                     names.Add(nameAt baseline false)
                     while is "," do skip ","; names.Add(nameAt baseline false)
@@ -264,6 +267,7 @@ module Parser =
                 elif is "\\" then
                     skip "\\"
                     let arguments = ResizeArray<Located<Pattern>>()
+                    indented baseline
                     arguments.Add(patternAtom baseline)
                     while not (is "->") && patternStart () && not (boundary baseline start.Line stops) do arguments.Add(patternAtom baseline)
                     skip "->"

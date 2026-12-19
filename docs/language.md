@@ -37,7 +37,9 @@ An error includes a range, what was expected, what was found and a suggested fix
 declaration, skipping damaged branches and bindings rather than reporting cascaded errors. Matched delimiters and matching
 `let`/`in` pairs keep recovery within a damaged construct until its end; an unclosed construct does not hide later declarations.
 A damaged declaration contributes one diagnostic. Continuations, including names, control-flow keywords, arrows and closing
-delimiters, must remain indented beyond the enclosing declaration.
+delimiters, must remain indented beyond the enclosing declaration. Sibling let bindings and case branches start at their block's
+column instead: a pattern's opening token is not a continuation of the preceding body. Tokens within a pattern, and lambda
+argument patterns, still obey continuation indentation.
 
 Delimiter nesting and recursive parser calls are each bounded at 128; exceeding either returns a diagnostic instead of risking
 a process stack overflow. An `else if` chain is a flat sequence of alternatives for both parsing and printing: its length does
