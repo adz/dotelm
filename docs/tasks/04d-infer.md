@@ -28,8 +28,8 @@ Use committed resolver/solver implementations with hand-authored dependency cont
   constraint intersections and generative unions. Compare the positive schemes with 04a's reference observations.
 - The three-error annotated call in S reports all three exact T001s. `broken = missing; use = broken True` adds no false type
   error; an unrelated wrong `String.length False` does. A single failed multi-field obligation cannot contaminate another.
-- Two independent top-level identities do not share variables; an actual recursive SCC does. Annotated recursive use at a
-  different type rejects. Reordering independent definitions preserves schemes, and annotation type variables are fresh
+- Two independent top-level identities do not share variables; an actual recursive SCC does. Recursive use at a
+  different type is accepted with an annotation and rejected without one. Reordering independent definitions preserves schemes, and annotation type variables are fresh
   across separate annotations. Nested let/function scope tests detect both over- and under-generalisation.
 - In every successful candidate, all AST nodes have types, every referenced local has its binding entry, no poison remains,
   every polymorphic use has its instantiation, and every scheme parameter maps to the correct module variable. Repeat runs

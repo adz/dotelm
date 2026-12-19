@@ -154,6 +154,7 @@ Each row is a separate well-laid-out module; alias/helper declarations are inclu
 | `eqFunctions = identity == identity` | `Bool` (runtime equality safety is not a checker restriction) |
 | `choose p x = if p then Just x else Nothing` | `Bool -> a -> Maybe.Maybe a` |
 | `n : Float`; `n = 1` | `Float` |
+| `recur : a -> Bool`; `recur x = recur [x]` | `a -> Bool` (an annotation allows recursion at another type) |
 | `restrict : Int -> Int`; `restrict x = x` | `Int -> Int`, not the more-general implementation scheme |
 | `odd n = if n == 0 then False else even (n - 1)` and symmetric `even` | each `number -> Bool`, separate generalised uses afterwards |
 
@@ -174,7 +175,7 @@ Rejected:
 | `r = { x = True }`; `bad = { r | «y» = False }` | T003 | `field 'y'` / `fields 'x'` |
 | `need : { x : Bool } -> Bool`; `need r = r.x`; `bad = need «{x=True, y="s"}»` | T001 | `{ x : Bool }` / `{ x : Bool, y : String }` |
 | `type Left = Left`; `type Right = Right`; `bad : Left`; `bad = «Right»` | T001 | `M.Left` / `M.Right` |
-| `recur : a -> Bool`; `recur x = recur «[x]»` | T001 | `a` / `List a` (no annotated polymorphic recursion) |
+| `recur x = recur «[x]»`, without an annotation | T002 | `finite type` / `a = List a` |
 
 Add solver tests for every constraint meet in both orders, incompatible rigid constraints, nested tuple/list comparability,
 `compappend` list-element obligations, open/open rows with disjoint fields, row-tail occurs checks, and a shared row used both

@@ -1,0 +1,150 @@
+# Core and generation
+
+Decisions for milestone 4; implementation order is [05a](tasks/05a-core.md) → [05b](tasks/05b-il.md) →
+[05c](tasks/05c-primitives.md). Read the checker boundary in `checker-contract.md`; the public foreign ABI is in
+[boundary.md](boundary.md). The tasks are serial.
+
+## Core owns meaning
+
+Lower only successful `CheckedModule` values. Copy their identities, complete type/variable scopes, schemes, quantifier
+correspondence, use-site instantiations, nominal definitions, exports, external-view IDs and locations into an independently
+owned core module. Do not retain the checked surface, source text or an inference callback. Imported opaque representations
+come from their defining core modules at linking, not from enlarging the public checking interface.
+
+Core is typed, strict and target-neutral. Its forms are constants; local/global references with explicit instantiation;
+nonrecursive/recursive bindings; unary lambda/application; tuple, list and nominal construction/projection; record
+construction/projection/update; Boolean branch; typed match decision trees; and symbolic external calls. Types retain
+quantifiers, constraints and record remainders. No CLR types, boxing decisions, host objects or instruction encodings occur.
+A private generator plan may contain closures, blocks and stack slots; it is not another public program representation.
+
+Desugar operators, record constructors, accessors and parameter patterns here. Evaluate the match subject once; decision
+trees test a constructor before projecting its payload, retain branch priority and share continuations rather than copying
+branch bodies. The checker has proved coverage; an impossible tag is a corrupt-value fault, not an implicit default value.
+Record-alias arguments retain source declaration order; storage labels sort ordinally. Record field expressions and updates
+evaluate in source order, once, before storage is reordered. Calls evaluate the callee, then arguments left to right.
+
+The catalog marks the two Boolean operator views as short-circuiting **infix uses**. Lower these to branches; their ordinary
+function-value applications remain strict. Recognise metadata and resolved identities, not source spellings. An external
+view is either a target-independent primitive operation or a boundary symbol. Missing implementation is a link error, never
+an untyped kernel call. The core printer exposes every instantiation, decision, external symbol and source site.
+
+## Values
+
+One representation is used inside and at the boundary.
+
+| Elm | .NET representation |
+| --- | --- |
+| `Int`, `Float`, `Bool`, `Char`, unit | `long`, `double`, `bool`, `System.Text.Rune`, runtime `Unit` struct |
+| `String` | non-null `System.String`, UTF-16, no normalisation |
+| List | runtime immutable `ElmList<A>`: non-null empty singleton or head/tail cell |
+| 2-/3-tuple | runtime immutable generic products |
+| Custom type | generated nominal generic base with sealed cases and typed immutable fields; nullary cases are singletons |
+| Record | one generated sealed class per set of labels, generic in the field types, such as `Record_age_name<long, string>` |
+| Function | runtime `Fn<A,B>`; a generated class holds what it captures |
+| Opaque or effect type | generated nominal wrapper; its library says what it holds |
+
+Two custom types are never the same because their layouts match. Constructors that Elm hides stay hidden from .NET.
+
+**Functions.** Core applies one argument at a time. The generator turns a saturated call of a known function into a direct call
+of a method with all its parameters, and creates closures only for partial application and function values. An unknown
+function called with several arguments must not allocate a closure for each one: `Fn` has multi-argument entries, and only a
+function that cannot use them falls back to one at a time.
+
+**Records.** A record class implements `Has_x<A, Self>` for each label: it reads `x` and returns a copy of `Self` with another
+`x`. Each open record type in a scheme becomes its own type parameter with those interfaces as constraints, so
+`{ r | x : Int } -> Int` is a method generic in a whole record type `W : Has_x<long, W>`. Elm 0.19 cannot add or remove a field,
+so a function never needs to build one from the other, and a bare `r` is simply another type parameter. Nothing is boxed and no
+field is looked up by name. Record classes and label interfaces belong to the linked image, not to a module, so equal records
+from different modules are one class.
+
+**Generic operations need no hidden arguments.** Equality, comparison, append, display and `number` arithmetic on a type
+parameter call a generic runtime helper. The helper settles built-in types with `typeof(A) == typeof(long)` tests, which the JIT
+and Native AOT resolve while compiling. Other values implement generated runtime interfaces for equality, comparison and display.
+This is neither member lookup nor construction, so it is not reflection. Rejected: passing evidence for every type parameter,
+which adds an argument to every generic call, closure and handler for facts the value already carries.
+
+**Values.** Lambda parameters are monomorphic. A polymorphic binding becomes a generic method, with captured variables passed
+to it, so an application-bound identity works at two types. A module's monomorphic values are static fields filled once, in
+dependency order, by a generated initialiser that runs after linking; a re-entry guard reports an eager cycle that only appears
+through a function. A polymorphic value is cached for each instantiation. Values are pure, so sharing them between runs is safe.
+No static constructor runs Elm code.
+
+A numeric operation whose type is not a generalised `number` parameter is an `Int`. `one : number` stays usable as both.
+
+## Numbers and text
+
+Emit checked add/subtract/multiply. Use checked helpers for negation, absolute value, integer power and division, including
+`MinValue / -1`. Divide by zero returns zero as specified; remainder/modulus by zero fault. Remainder of `MinValue` by `-1`
+is zero. Modulus has the divisor's sign without overflowing an intermediate absolute value. Integer power uses checked
+exponentiation by squaring, accepts nonnegative exponents, and faults for negative ones; Float power uses double semantics.
+Float-to-Int conversion rounds first, then checks finiteness and the exact signed-64-bit bounds; ties round towards positive
+infinity. Do not implement `round` as `floor(x + 0.5)`, which corrupts large integral doubles. No unchecked conversion of NaN.
+
+A concrete out-of-range integer literal is a source diagnostic. Fold unary minus with a literal before range checking, so
+`-9223372036854775808` is legal. A generalised numeric literal is converted where its type is known, which can fault on an Int
+instantiation while succeeding as Float. Constant folding must give the same result/fault/site as execution. Bitwise
+operations intentionally take the low 32 bits, mask shift counts by 31, and sign-extend results except logical-right-shift,
+which zero-extends to `long`. Do not turn all Elm arithmetic into 32-bit arithmetic.
+
+String length, indexes, slicing and ordering count UTF-16 units; traversal and reversal consume scalar values. A slice can
+split a surrogate pair: retain its units in the String and use U+FFFD when subsequently traversing an isolated surrogate as
+a Char. Invalid `Char.fromCode` inputs also become U+FFFD. Char casing uses invariant Unicode simple scalar mappings;
+String casing uses full invariant mappings. Locale-named variants use the same invariant policy: ambient culture cannot
+change a pure result. This deliberately keeps the specified scalar Char invariant where JavaScript's full casing can
+produce multiple characters. Freeze Unicode/casing and number-format fixtures against the pinned runtime, not the machine
+locale. Number formatting follows ECMAScript's shortest-roundtrip conventions, including exponent thresholds and negative
+zero; .NET's default `ToString` is not an implementation specification.
+
+## Recursion, equality and diagnostics
+
+A self tail call becomes a loop, with its arguments replaced together. Every other call is an ordinary .NET call, because the
+trial's running speed depends on that.
+
+Deep recursion must neither end the process nor fail at a modest depth. Every function that can reach itself through
+non-loop calls starts with `RuntimeHelpers.TryEnsureSufficientExecutionStack`. When too little is left, it continues on a fresh
+thread with a large stack while the first one waits, then passes back the result or fault. A configured total depth ends with an
+Elm fault naming the function. The same entry check covers calls through `Fn`. Rejected: running every call on a heap
+machine, which gives unlimited depth but makes all code pay for it; and the `tail.` prefix, which the JIT may ignore. Like Elm's
+own compiler, we do not promise constant space for tail calls between different functions.
+
+Equality and display use generated visitors and explicit work stacks. Lists/records/tuples/unions recurse structurally;
+Float equality is IEEE (`NaN /= NaN`, signed zeros equal). Preserve identity shortcuts for reference containers/functions;
+distinct function values encountered by equality fault with their Elm type/site. Do not call delegate equality. Strings and encoded Chars compare ordinal UTF-16, lists/tuples
+lexicographically. Match the pinned kernel comparison rule for NaN (its comparison returns GT), not .NET's total ordering.
+
+`Dict`, `Set` and `Array` need semantic, representation-independent equality/display. Library metadata supplies typed
+projections to their ordered logical contents, using their compiled Elm functions. Compiler algorithms see only a generic
+projection hook, never those names. A foreign opaque type must supply equality/display hooks or explicitly declare equality
+unsupported and a safe display label. Effect values compare their inert descriptions, never their interpreted results;
+functions inside them follow the same function-equality rule. No attempt to serialise closures.
+
+Keep stable package/module/type/constructor/field names and source-site tables in release images. `Debug.toString` is useful
+in release too; opaque displays reveal no host internals. A fault carries code, Elm module/value/range, expected condition,
+found operands/type and a likely fix, with the Elm functions it passed through, never CLR type names as the sole explanation.
+The default .NET entry throws `ElmFault`; an interpreter may catch it. Snapshot complete diagnostic text and data, including
+overflow, equality-on-functions, invalid foreign values and failed assertions. Display has a deterministic depth/size limit
+with an explicit truncation marker; equality has no limit that silently means equal.
+
+## Images, linking and reload
+
+Generate persisted IL with `PersistedAssemblyBuilder`; the trial supports this choice, not production representation or
+stack-safety claims. Every distinct test image passes ILVerify with all references and no suppressed errors. Canonicalise
+metadata order, names, timestamps and MVID by parsed metadata offsets, not byte-pattern replacement. Fixed inputs include
+target/runtime/compiler versions and library metadata; PE, bootstrap source and debug maps repeat byte for byte.
+
+The link unit is an immutable image: generated contract assemblies for nominal types and record classes, implementation modules,
+external requirements and a generated typed bootstrap. Root exports determine participating modules by resolved value edges,
+not unused imports. Conservatively retain every definition in participating modules; subsequent tree shaking is optional.
+An image is linked to one set of foreign functions when it is loaded; other bindings need another image.
+
+A public checking fingerprint and a representation/ABI fingerprint are distinct. The latter includes layouts, hidden
+representations, projection conventions, external schemes and effect metadata. A private union change can leave
+checking unchanged while requiring a new image. Ordinary static hosts compile against the generated bootstrap. The compiler's
+in-process load/bind phase may inspect emitted metadata, as generation does; it supplies a typed image factory before any
+Elm execution. The application host, runtime, handlers and generated code perform no reflective discovery or invocation.
+An out-of-process compiler returns artifacts, not marshalled delegates; a dynamic host needs the compiler-side binder embedded.
+
+For now reload a whole linked image in a collectible load context. Old values, callbacks and runs remain in the old image;
+new runs get the new factory and fresh context. Never cast live values across generations, even when checking bytes match.
+Stop/dispose old runs and registrations, drop factories and prove collection. There are no static registries rooting
+collectible types. Per-module implementation caching and compatible replacement are milestone 8, not a claim of this trial.
