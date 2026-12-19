@@ -312,4 +312,4 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>) =
         { Answers = answers.Values |> List.ofSeq; Replayed = replayed; Reused = reused }
 
 let text (report: Report) = report.Answers |> List.map _.Diagnostic |> Diagnostics.text
-let json (report: Report) = report.Answers |> List.map _.Diagnostic |> Diagnostics.json
+let json lineAt (report: Report) = report.Answers |> List.map _.Diagnostic |> Diagnostics.json lineAt

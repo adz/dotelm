@@ -136,11 +136,11 @@ let main arguments =
                 | Ok catalog ->
                     match Build.properties catalog [ typeof<Termacy.Elm.Core.Order>.Assembly ] (not (options.ContainsKey "--full")) sources with
                     | Error problems ->
-                        printf "%s" (if format = "json" then Diagnostics.json problems else Diagnostics.text problems)
+                        printf "%s" (if format = "json" then Diagnostics.json (Diagnostics.lineAt sources) problems else Diagnostics.text problems)
                         1
                     | Ok report when report.Answers.IsEmpty -> problem "No exposed Bool properties were found under checks/ or tests/. Add a concrete Bool-returning property."
                     | Ok report ->
-                        printf "%s" (if format = "json" then Checks.json report else Checks.text report)
+                        printf "%s" (if format = "json" then Checks.json (Diagnostics.lineAt sources) report else Checks.text report)
                         if report.Answers |> List.forall (fun answer -> answer.Verdict = Checks.Verdict.Proved) then 0 else 1
         | "check", Some options when options.ContainsKey "--project" && options.ContainsKey "--pipe" <> options.ContainsKey "--fresh" ->
             let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"

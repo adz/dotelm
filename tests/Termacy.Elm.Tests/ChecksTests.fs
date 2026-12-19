@@ -246,7 +246,7 @@ let ``a proposed counterexample that does not reproduce is a prover bug not a re
 let ``unknown diagnostics have stable complete text and structured locations`` () =
     let report = (checker ()).Run(lower [ property "p : Float -> Bool\np x = x == x" ])
     Assert.Equal("checks/Properties.elm:3:1: Q003: expected p returns True without a fault for all its arguments; found unknown: Float is not modelled. Simplify the property, add bounds, or check the unsupported dependency separately.\n", Checks.text report)
-    use json = System.Text.Json.JsonDocument.Parse(Checks.json report)
+    use json = System.Text.Json.JsonDocument.Parse(Checks.json (fun _ _ -> None) report)
     let diagnostic = json.RootElement.GetProperty("diagnostics")[0]
     Assert.Equal(3, diagnostic.GetProperty("range").GetProperty("start").GetProperty("line").GetInt32())
     Assert.Equal("Q003", diagnostic.GetProperty("code").GetString())
