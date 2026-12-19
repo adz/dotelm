@@ -29,9 +29,26 @@ let internal program body =
     let running = Generated.Running(compile [ source "M" ("module M exposing (..)\n" + body) ])
     running.Start()
     running
-let internal shows (expected: string) body = Assert.Equal(expected, (program body).Show("M", "it"))
+let private incrementalProgram body =
+    let modules = lower [ source "M" ("module M exposing (..)\n" + body) ]
+    let roots = [ for _, definitions in modules[appModule "M"].Definitions do for definition in definitions -> definition.Name ]
+    Generated.Running(Generated.bundle (Bootstrap.contents catalog.Value) modules roots)
+
+let internal shows (expected: string) body =
+    Assert.Equal(expected, (program body).Show("M", "it"))
+    let running = incrementalProgram body
+    try
+        running.Start()
+        Assert.Equal(expected, running.Show("M", "it"))
+    finally running.Context.Unload()
+
 let internal fault body =
     let error = Assert.Throws<ElmFault>(fun () -> (program body).Value("M", "it") |> ignore)
+    let running = incrementalProgram body
+    try
+        let incremental = Assert.Throws<ElmFault>(fun () -> running.Start(); running.Value("M", "it") |> ignore)
+        Assert.Equal(error.Message, incremental.Message)
+    finally running.Context.Unload()
     error.Message
 
 [<Fact>]

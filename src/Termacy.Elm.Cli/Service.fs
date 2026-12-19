@@ -32,6 +32,9 @@ let serve (pipe: string) (start: Protocol.State) (ready: unit -> unit) (stop: Ca
                             let reply =
                                 lock gate (fun () ->
                                     let next, reply = Protocol.handle state line
+                                    match state.Loaded, next.Loaded with
+                                    | Some previous, Some current when not (obj.ReferenceEquals(previous, current)) -> (previous :> IDisposable).Dispose()
+                                    | _ -> ()
                                     state <- next
                                     reply)
                             do! output.WriteLineAsync(reply.AsMemory(), stop)
@@ -53,6 +56,7 @@ let serve (pipe: string) (start: Protocol.State) (ready: unit -> unit) (stop: Ca
                 converse connected |> ignore
         with :? OperationCanceledException -> ()
         waiting.Dispose()
+        lock gate (fun () -> state.Loaded |> Option.iter (fun loaded -> (loaded :> IDisposable).Dispose()))
     }
 
 /// A connection to a running compiler.
@@ -73,7 +77,7 @@ type Client(pipe: string) =
             connection.Dispose()
 
 /// Brings a running compiler up to date with these sources and returns its whole reply.
-let check (client: Client) (sources: SourceFile list) : string =
+let private synchronize make (client: Client) (sources: SourceFile list) : string =
     let rec attempt remaining =
         use status = JsonDocument.Parse(client.Ask """{"protocol":1,"op":"status"}""")
         let root = status.RootElement
@@ -81,7 +85,12 @@ let check (client: Client) (sources: SourceFile list) : string =
             [ for item in root.GetProperty("sources").EnumerateArray() do
                 let id: ModuleId = { Package = item.GetProperty("package").GetString(); Name = item.GetProperty("module").GetString().Split '.' |> List.ofArray }
                 id, (item.GetProperty("path").GetString(), item.GetProperty("digest").GetString()) ] |> Map.ofList
-        let reply = client.Ask(Protocol.edit (root.GetProperty("version").GetInt64() + 1L) had sources)
+        let reply = client.Ask(make (root.GetProperty("version").GetInt64() + 1L) had sources)
         // Another client got in between the two questions, so ask again what it left. Each time, some client was answered.
         if remaining > 0 && reply.Contains "\"requestError\":{\"code\":\"Q003\"" then attempt (remaining - 1) else reply
     attempt 100
+
+let check client sources = synchronize Protocol.edit client sources
+
+let build client sources name main =
+    synchronize (fun version had sources -> Protocol.build version had sources name main None) client sources

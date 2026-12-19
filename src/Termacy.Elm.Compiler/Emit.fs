@@ -69,8 +69,16 @@ let private unsafeAs = typeof<System.Runtime.CompilerServices.Unsafe>.GetMethods
 /// Names the parts of a type that has no .NET counterpart yet.
 exception Unbound of string
 
+type internal Links =
+    { Methods: Map<GlobalName, MethodInfo>
+      Classes: Map<GlobalName, Clr>
+      Shapes: Assembly option
+      Part: bool }
+
+let internal unlinked = { Methods = Map.empty; Classes = Map.empty; Shapes = None; Part = false }
+
 type private Writer(name: string, program: Program, library: Library, modules: Map<ModuleId, Module>, schemes: Map<string, Scheme>,
-                    uses: SortedDictionary<string, struct (Module * string * int)>, published: HashSet<GlobalName>, main: Method option) =
+                    uses: SortedDictionary<string, struct (Module * string * int)>, published: HashSet<GlobalName>, main: Method option, links: Links) =
     let assembly = PersistedAssemblyBuilder(AssemblyName(name), typeof<obj>.Assembly)
     let image = assembly.DefineDynamicModule name
     let finished = ResizeArray<TypeBuilder>()
@@ -89,19 +97,25 @@ type private Writer(name: string, program: Program, library: Library, modules: M
     let parametersOf (count: int) = [| for index in 0 .. count - 1 -> if index < 26 then string (char (int 'A' + index)) else $"A{index}" |]
     let noTypes = Dictionary<Type, Clr>()
 
-    let labels = Dictionary<string, struct (TypeBuilder * MethodBuilder * MethodBuilder)>()
+    let labels = Dictionary<string, struct (Clr * MethodInfo * MethodInfo)>()
     /// The interface of every record with this label: how to read it, and how to make a copy with another value.
     let label name =
         match labels.TryGetValue name with
         | true, found -> found
+        | _ when links.Shapes.IsSome ->
+            let kind = links.Shapes.Value.GetType($"Has_{name}", true)
+            let found = struct (kind, kind.GetMethod($"get_{name}"), kind.GetMethod($"with_{name}"))
+            labels[name] <- found
+            found
         | _ ->
             let made = define $"Has_{name}" (TypeAttributes.Public ||| TypeAttributes.Interface ||| TypeAttributes.Abstract) null
             let parameters = made.DefineGenericParameters("A", "Self")
             let flags = MethodAttributes.Public ||| MethodAttributes.Abstract ||| MethodAttributes.Virtual ||| MethodAttributes.HideBySig ||| MethodAttributes.NewSlot
             let get = made.DefineMethod($"get_{name}", flags, parameters[0], [||])
             let copy = made.DefineMethod($"with_{name}", flags, parameters[1], [| parameters[0] :> Clr |])
-            labels[name] <- struct (made, get, copy)
-            struct (made, get, copy)
+            let found = struct (made :> Clr, get :> MethodInfo, copy :> MethodInfo)
+            labels[name] <- found
+            found
 
     let orders = Dictionary<string, int array>()
     let contentsOf = Dictionary<GlobalName, struct (MethodInfo * Method)>()
@@ -174,6 +188,11 @@ type private Writer(name: string, program: Program, library: Library, modules: M
     let record (names: string list) =
         match records.TryGetValue names with
         | true, found -> found
+        | _ when links.Shapes.IsSome ->
+            let owner = links.Shapes.Value.GetType("Record" + String.Join("", names |> List.map (fun name -> "_" + name)), true)
+            let made = { Class = owner; Make = owner.GetConstructors()[0]; Fields = [| for name in names -> owner.GetField name |] }
+            records[names] <- made
+            made
         | _ ->
             let owner = define ("Record" + String.Join("", names |> List.map (fun name -> "_" + name))) attributes typeof<ElmValue>
             let parameters = if names.IsEmpty then [||] else owner.DefineGenericParameters(parametersOf names.Length) |> Array.map (fun item -> item :> Clr)
@@ -206,7 +225,7 @@ type private Writer(name: string, program: Program, library: Library, modules: M
                 il.Emit OpCodes.Ldarg_0
                 il.Emit(OpCodes.Ldfld, on[index])
                 il.Emit OpCodes.Ret
-                owner.DefineMethodOverride(getter, TypeBuilder.GetMethod(has', get))
+                owner.DefineMethodOverride(getter, methodOn has' get)
                 let copier = owner.DefineMethod($"with_{name}", flags, self, [| parameters[index] |])
                 let il = copier.GetILGenerator()
                 on |> Array.iteri (fun other field ->
@@ -216,7 +235,7 @@ type private Writer(name: string, program: Program, library: Library, modules: M
                         il.Emit(OpCodes.Ldfld, field))
                 il.Emit(OpCodes.Newobj, constructorOn self constructor)
                 il.Emit OpCodes.Ret
-                owner.DefineMethodOverride(copier, TypeBuilder.GetMethod(has', copy)))
+                owner.DefineMethodOverride(copier, methodOn has' copy))
             let made = { Class = owner; Make = constructor; Fields = fields |> Array.map (fun field -> field :> FieldInfo) }
             records[names] <- made
             made
@@ -226,11 +245,14 @@ type private Writer(name: string, program: Program, library: Library, modules: M
     let later = Queue<unit -> unit>()
 
     member _.Record(names: string list) = record names
+    member _.Shapes(labelNames: Set<string>, recordNames: Set<string list>) =
+        for name in labelNames do label name |> ignore
+        for names in recordNames do record names |> ignore
     member this.Class(name: GlobalName) : Clr =
         match classes.TryGetValue name with
         | true, found -> found
         | _ ->
-            match Map.tryFind name library.Types, program.Types.TryGetValue name with
+            match (Map.tryFind name links.Classes |> Option.orElseWith (fun () -> Map.tryFind name library.Types)), program.Types.TryGetValue name with
             | Some found, _ ->
                 classes[name] <- found
                 found
@@ -382,10 +404,10 @@ type private Writer(name: string, program: Program, library: Library, modules: M
                 found
 
     /// What a method's code refers to as itself.
-    member val Builders = Dictionary<int, MethodBuilder>()
+    member val Builders = Dictionary<int, MethodInfo>()
     /// Where a module's value is kept, and what gives it when it may not be there yet.
     member val Stored = Dictionary<int, FieldBuilder>()
-    member val Accessors = Dictionary<int, MethodBuilder>()
+    member val Accessors = Dictionary<int, MethodInfo>()
     member val Closures = Dictionary<struct (int * int), struct (Clr * ConstructorBuilder * FieldBuilder)>()
     member val Scopes = Dictionary<int, Dictionary<Type, Clr>>()
 
@@ -434,7 +456,7 @@ type private Writer(name: string, program: Program, library: Library, modules: M
 
     member private this.WriteMethod(item: Method) =
         let types = this.Scopes[item.Id]
-        let il = this.Builders[item.Id].GetILGenerator()
+        let il = (this.Builders[item.Id] :?> MethodBuilder).GetILGenerator()
         let locals = Dictionary<Local, Slot>()
         let arguments = item.Captures @ item.Parameters
         arguments |> List.iteri (fun index parameter -> locals[parameter.Local] <- Argument index)
@@ -498,7 +520,7 @@ type private Writer(name: string, program: Program, library: Library, modules: M
                     let struct (has, get, _) = label name
                     let self = clr kind
                     il.Emit(OpCodes.Box, self)
-                    il.Emit(OpCodes.Callvirt, TypeBuilder.GetMethod(has.MakeGenericType(clr fields[name], self), get))
+                    il.Emit(OpCodes.Callvirt, methodOn (has.MakeGenericType(clr fields[name], self)) get)
                 | _ -> invalidOp "only a record has labels"
 
         let number (code: Code) kind value =
@@ -666,7 +688,7 @@ type private Writer(name: string, program: Program, library: Library, modules: M
                         let struct (has, _, copy) = label name
                         il.Emit(OpCodes.Box, self)
                         il.Emit(OpCodes.Ldloc, item)
-                        il.Emit(OpCodes.Callvirt, TypeBuilder.GetMethod(has.MakeGenericType(clr all[name], self), copy))
+                        il.Emit(OpCodes.Callvirt, methodOn (has.MakeGenericType(clr all[name], self)) copy)
                 | _ -> invalidOp "only a record is updated"
                 finish ()
             | Op.Part(target, part) ->
@@ -835,7 +857,7 @@ type private Writer(name: string, program: Program, library: Library, modules: M
     /// A value that is worked out when first asked for.
     member private this.WriteAccessor(item: Method) =
         let types = this.Scopes[item.Id]
-        let il = this.Accessors[item.Id].GetILGenerator()
+        let il = (this.Accessors[item.Id] :?> MethodBuilder).GetILGenerator()
         let own = [| for key in item.Keys -> types[key] |]
         let ready = il.DefineLabel()
         let work () = il.Emit(OpCodes.Call, methodAt this.Builders[item.Id] own)
@@ -992,9 +1014,18 @@ type private Writer(name: string, program: Program, library: Library, modules: M
         if asProperty then home.DefineProperty(item.Name, PropertyAttributes.None, result, null).SetGetMethod made
 
     member this.Run() : byte array =
+        if links.Part then
+            for KeyValue(_, home) in modules do
+                for info in home.Types do
+                    if (TypeText.primitive info.Name).IsNone && not (library.Types.ContainsKey info.Name) then this.Class info.Name |> ignore
         for item in program.Methods do
-            let isPublic = item.Definition.IsSome && published.Contains { Module = item.Home.Id; Name = item.Name }
-            let visible = MethodAttributes.Assembly
+            if item.Imported then
+                let method = links.Methods[{ Module = item.Home.Id; Name = item.Name }]
+                this.Builders[item.Id] <- method
+                if item.IsValue then this.Accessors[item.Id] <- method
+        for item in program.Methods |> List.filter (fun item -> not item.Imported) do
+            let isPublic = not links.Part && item.Definition.IsSome && published.Contains { Module = item.Home.Id; Name = item.Name }
+            let visible = if links.Part && item.Definition.IsSome then MethodAttributes.Public else MethodAttributes.Assembly
             let own = if isPublic then $"{item.Name}.own" else item.Name
             let stored = item.Definition.IsSome && item.IsValue
             let owner = home item.Home.Id
@@ -1017,13 +1048,13 @@ type private Writer(name: string, program: Program, library: Library, modules: M
                 made.SetImplementationFlags MethodImplAttributes.NoInlining
                 if item.Keys.IsEmpty then
                     this.Stored[item.Id] <- owner.DefineField(own, this.Clr types item.Result, FieldAttributes.Assembly ||| FieldAttributes.Static)
-                if item.Delayed || not item.Keys.IsEmpty then
+                if links.Part || item.Delayed || not item.Keys.IsEmpty then
                     let accessor, types = define (if item.Keys.IsEmpty then $"{item.Name}.get" else own) visible
                     this.Accessors[item.Id] <- accessor
                     this.Scopes[item.Id] <- types
-        for KeyValue(kind, listed) in program.Contents do contentsOf[kind] <- struct (this.Builders[listed.Id] :> MethodInfo, listed)
+        for KeyValue(kind, listed) in program.Contents do contentsOf[kind] <- struct (this.Builders[listed.Id], listed)
         // A value's accessor and its own method are each generic by themselves.
-        for item in program.Methods do
+        for item in program.Methods |> List.filter (fun item -> not item.Imported) do
             match this.Accessors.TryGetValue item.Id with
             | true, _ ->
                 this.WriteAccessor item
@@ -1037,7 +1068,7 @@ type private Writer(name: string, program: Program, library: Library, modules: M
         owner.DefineField(publicCore, typeof<int>, FieldAttributes.Private ||| FieldAttributes.Static) |> ignore
         let state = owner.DefineField("state", typeof<int>, FieldAttributes.Assembly ||| FieldAttributes.Static)
         for item in program.Methods do
-            if item.Definition.IsSome && published.Contains { Module = item.Home.Id; Name = item.Name } then
+            if not links.Part && item.Definition.IsSome && published.Contains { Module = item.Home.Id; Name = item.Name } then
                 this.Publish(item, create, state)
         let il = owner.DefineMethod("Start", overriding, typeof<Void>, [||]).GetILGenerator()
         il.Emit OpCodes.Ldarg_0
@@ -1045,7 +1076,7 @@ type private Writer(name: string, program: Program, library: Library, modules: M
         il.Emit(OpCodes.Call, typeof<Host>.GetMethod "Start")
         il.Emit OpCodes.Ret
         let il = owner.DefineMethod("Fill", overriding, typeof<Void>, [||]).GetILGenerator()
-        for item in program.Values do
+        for item in (if links.Part then [] else program.Values) do
             match this.Accessors.TryGetValue item.Id with
             | true, accessor ->
                 il.Emit(OpCodes.Call, accessor)
@@ -1115,7 +1146,32 @@ let run (name: string) (library: Library) (contents: Map<GlobalName, GlobalName>
                 | Op.External(view, _, _) -> used.TryAdd(view, struct (item.Home, item.Owner, code.Site)) |> ignore
                 | _ -> ())
         let main = main |> Option.map (fun name -> program.Methods |> Seq.find (fun item -> item.Home.Id = name.Module && item.Name = name.Name && item.Definition.IsSome))
-        let writer = Writer(name, program, library, modules, schemes, used, HashSet<GlobalName>(roots), main)
+        let writer = Writer(name, program, library, modules, schemes, used, HashSet<GlobalName>(roots), main, unlinked)
         match [ for view in used.Keys do yield! writer.Problems view ] @ writer.MainProblems() with
         | [] -> (try Ok(writer.Run()) with Unbound what -> Error [ $"No library provides {what}." ])
         | problems -> Error problems)
+
+let internal linked name library contents modules (schemes: Map<string, Scheme>) imports layouts roots (published: GlobalName list) main links (uses: Map<string, struct (Module * string * int)>) =
+    Deep.run (fun () ->
+        let arity view = match Map.tryFind view library.Functions with Some found -> Library.arity found schemes[view].Body | None -> arrows schemes[view].Body
+        let program = Flat.linked imports layouts modules contents arity (roots @ Option.toList main)
+        let used = SortedDictionary<string, struct (Module * string * int)>(StringComparer.Ordinal)
+        for KeyValue(view, place) in uses do used[view] <- place
+        for item in program.Methods do
+            if not item.Imported then
+                item.Body |> Flat.iterate (fun code ->
+                    match code.Op with
+                    | Op.External(view, _, _) -> used.TryAdd(view, struct (item.Home, item.Owner, code.Site)) |> ignore
+                    | _ -> ())
+        let main = main |> Option.map (fun name -> program.Methods |> List.find (fun item -> item.Home.Id = name.Module && item.Name = name.Name && item.Definition.IsSome))
+        let writer = Writer(name, program, library, modules, schemes, used, HashSet<GlobalName>(published), main, links)
+        match [ for view in used.Keys do yield! writer.Problems view ] @ writer.MainProblems() with
+        | [] -> (try Ok(writer.Run(), program) with Unbound what -> Error [ $"No library provides {what}." ])
+        | problems -> Error problems)
+
+let internal shapes name library labels records =
+    Deep.run (fun () ->
+        let program = { Methods = []; Values = []; Types = Dictionary(); Contents = Map.empty }
+        let writer = Writer(name, program, library, Map.empty, Map.empty, SortedDictionary(StringComparer.Ordinal), HashSet(), None, unlinked)
+        writer.Shapes(labels, records)
+        writer.Run())

@@ -32,6 +32,34 @@ let ``the documented conversation is what happens`` () =
         next) |> ignore
 
 [<Fact>]
+let ``a service build checks compiles and starts the replacement before replying`` () =
+    let a number = file "A" $"module A exposing (value)\nvalue : Int\nvalue = {number}\n"
+    let b = file "B" "module B exposing (it)\nimport A\nit = A.value + 4\n"
+    let state, reply = Protocol.handle (start ()) (Protocol.build 1L Map.empty [ a 1; b ] "Program" None None)
+    use document = JsonDocument.Parse reply
+    Assert.True(document.RootElement.GetProperty("build").GetProperty("loaded").GetBoolean())
+    let value (state: Protocol.State) = state.Loaded.Value.Assembly.GetType("B").GetProperty("it").GetValue(null) :?> int64
+    Assert.Equal(5L, value state)
+    let next, reply = Protocol.handle state (Protocol.build 2L Map.empty [ a 2; b ] "Program" None None)
+    use document = JsonDocument.Parse reply
+    let compiled = document.RootElement.GetProperty("work").GetProperty("compiled").EnumerateArray() |> Seq.map _.GetString() |> List.ofSeq
+    Assert.Equal<string list>([ "A" ], compiled)
+    Assert.Equal(6L, value next)
+    let broken = { a 2 with Text = "module A exposing (value)\nvalue : Int\nvalue = True\n" }
+    let blocked, reply = Protocol.handle next (Protocol.build 3L Map.empty [ broken; b ] "Program" None None)
+    use document = JsonDocument.Parse reply
+    Assert.False(document.RootElement.GetProperty("build").GetProperty("loaded").GetBoolean())
+    Assert.Same(next.Loaded.Value, blocked.Loaded.Value)
+    Assert.Equal(6L, value blocked)
+    let failing = { b with Text = "module B exposing (it)\nit : Int\nit = modBy 0 1\n" }
+    let stopped, reply = Protocol.handle blocked (Protocol.build 4L Map.empty [ a 2; failing ] "Program" None None)
+    use document = JsonDocument.Parse reply
+    Assert.False(document.RootElement.GetProperty("build").GetProperty("loaded").GetBoolean())
+    Assert.Contains("F002", reply)
+    Assert.Same(blocked.Loaded.Value, stopped.Loaded.Value)
+    (stopped.Loaded.Value :> IDisposable).Dispose()
+
+[<Fact>]
 let ``a refused request changes nothing`` () =
     let good = file "A" "module A exposing (..)\nx = 1\n"
     let state, _ = Protocol.handle (start ()) (Protocol.edit 1L Map.empty [ good ])

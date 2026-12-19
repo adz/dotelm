@@ -29,7 +29,13 @@ let private resolver =
         member _.ResolveModule(_, _) = null }
 
 /// What .NET's verifier says against an assembly. Nothing is let through.
-let verify (image: byte array) : string list =
+let verifyReferences (references: Map<string, byte array>) (image: byte array) : string list =
+    let readers = references |> Map.map (fun _ bytes -> new PEReader(new MemoryStream(bytes)))
+    let resolver =
+        { new IResolver with
+            member _.ResolveAssembly name =
+                match Map.tryFind name.Name readers with Some reader -> reader | None -> resolver.ResolveAssembly name
+            member _.ResolveModule(owner, name) = resolver.ResolveModule(owner, name) }
     let verifier = Verifier resolver
     verifier.SetSystemModuleName(AssemblyNameInfo "System.Private.CoreLib")
     use reader = new PEReader(new MemoryStream(image))
@@ -42,11 +48,23 @@ let verify (image: byte array) : string list =
                 $"{metadata.GetString (metadata.GetTypeDefinition(method.GetDeclaringType())).Name}.{metadata.GetString method.Name}: "
         let arguments = match problem.ErrorArguments with null -> "" | items -> String.Join(", ", items |> Array.map (fun item -> $"{item.Name} = {item.Value}"))
         $"{where}{problem.Code} {problem.Message} {arguments}" ]
+    |> fun problems ->
+        for KeyValue(_, reader) in readers do reader.Dispose()
+        problems
 
-type Running(image: byte array) =
+let verify image = verifyReferences Map.empty image
+
+let private load image =
     let context = AssemblyLoadContext("program", true)
-    let assembly = context.LoadFromStream(new MemoryStream(image))
+    context, context.LoadFromStream(new MemoryStream(image: byte array))
+
+type Running private (loaded: AssemblyLoadContext * Assembly) =
+    let context, assembly = loaded
     let program = Activator.CreateInstance(assembly.GetType "Image") :?> ElmImage
+    new(image: byte array) = Running(load image)
+    new(bundle: Incremental.Bundle) =
+        let loaded = Incremental.load bundle
+        Running((loaded.Context, loaded.Assembly))
     member _.Assembly = assembly
     member _.Program = program
     member _.Context = context
@@ -68,3 +86,13 @@ let image contents modules roots =
     match Emit.run "Program" library contents modules roots None with
     | Error problems -> failwith (String.Join("\n", problems))
     | Ok image -> image
+
+let bundle contents modules roots =
+    match Incremental.build "Program" library contents modules roots None Incremental.empty with
+    | Error problems -> failwith (String.Join("\n", problems))
+    | Ok(_, bundle, _) ->
+        for KeyValue(_, bytes) in bundle.Assemblies do
+            match verifyReferences bundle.Assemblies bytes with
+            | [] -> ()
+            | problems -> failwith (String.Join("\n", List.truncate 10 problems))
+        bundle

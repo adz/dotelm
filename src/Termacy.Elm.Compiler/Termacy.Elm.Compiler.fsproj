@@ -24,6 +24,7 @@
     <Compile Include="Flat.fs" />
     <Compile Include="Library.fs" />
     <Compile Include="Emit.fs" />
+    <Compile Include="Incremental.fs" />
     <Compile Include="Build.fs" />
   </ItemGroup>
   <ItemGroup>
