@@ -26,7 +26,8 @@ If a document is wrong, unclear or disagrees with the code, stop and say so. Do 
 
 - The compiler is F#. The runtime library that compiled code uses is C#.
 - Comments say what the code cannot: why, or a trap. They do not describe history.
-- `mise run check` builds and tests everything. It must pass before every commit.
+- `mise run check` builds and tests everything. It must pass before anything reaches `main`. Its speed limits need the machine to
+  itself, so in a worktree beside other agents, commit once the whole test project passes; whoever merges runs the check.
 
 ## Documents
 
