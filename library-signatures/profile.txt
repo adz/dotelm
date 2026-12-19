@@ -29,6 +29,11 @@ shortcut Basics.or True
 application Basics.apL left
 application Basics.apR right
 
+-- Collections that are equal, and shown, by what they hold and not by how they came to hold it.
+contents Dict.Dict Dict.toList
+contents Set.Set Set.toList
+contents Array.Array Array.toList
+
 -- What an `effect module` header adds for each of its entries. `Local` is the type the entry names.
 slot command : Local msg -> Platform.Cmd.Cmd msg
 slot subscription : Local msg -> Platform.Sub.Sub msg

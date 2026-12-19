@@ -49,10 +49,11 @@ One representation is used inside and at the boundary.
 
 Two custom types are never the same because their layouts match. Constructors that Elm hides stay hidden from .NET.
 
-**Functions.** The generator turns a saturated call of a known function into a direct call
-of a method with all its parameters, and creates closures only for partial application and function values. An unknown
-function called with several arguments must not allocate a closure for each one: `Fn` has multi-argument entries, and only a
-function that cannot use them falls back to one at a time.
+**Functions.** A saturated call of a known function is a direct call of a method with all its parameters. Function values
+exist only where a function is used as one. `Fn2` to `Fn5` are functions of two to five arguments, which a call with that many
+reaches without making anything in between; a longer function gives another that holds the first five. A function inside a
+definition becomes a method that also takes what it captures. Its value is made once, where it is defined, so that it equals
+itself as it does in Elm.
 
 **Records.** A record class implements `Has_x<A, Self>` for each label: it reads `x` and returns a copy of `Self` with another
 `x`. Each open record type in a scheme becomes its own type parameter with those interfaces as constraints, so
@@ -77,10 +78,10 @@ A numeric operation whose type is not a generalised `number` parameter is an `In
 
 ## Numbers and text
 
-Emit checked add/subtract/multiply. Use checked helpers for negation, absolute value, integer power and division, including
-`MinValue / -1`. Divide by zero returns zero as specified; remainder/modulus by zero fault. Remainder of `MinValue` by `-1`
-is zero. Modulus has the divisor's sign without overflowing an intermediate absolute value. Integer power uses checked
-exponentiation by squaring, accepts nonnegative exponents, and faults for negative ones; Float power uses double semantics.
+The operations are ordinary library methods with the attribute `[Elm("...")]`, and the generator treats none of them specially.
+.NET inlines the small ones. Add, subtract and multiply check their result rather than use .NET's checked instructions, because
+those lose the place and the operands. Divide by zero returns zero as specified; remainder/modulus by zero fault. Remainder of
+`MinValue` by `-1` is zero. Modulus has the divisor's sign. Integer power squares, and faults for negative exponents.
 Float-to-Int conversion rounds first, then checks finiteness and the exact signed-64-bit bounds; ties round towards positive
 infinity. Do not implement `round` as `floor(x + 0.5)`, which corrupts large integral doubles. No unchecked conversion of NaN.
 
@@ -104,27 +105,29 @@ zero; .NET's default `ToString` is not an implementation specification.
 A self tail call becomes a loop, with its arguments replaced together. Every other call is an ordinary .NET call, because the
 trial's running speed depends on that.
 
-Deep recursion must neither end the process nor fail at a modest depth. Every function that can reach itself through
-non-loop calls starts with `RuntimeHelpers.TryEnsureSufficientExecutionStack`. When too little is left, it continues on a fresh
-thread with a large stack while the first one waits, then passes back the result or fault. A configured total depth ends with an
-Elm fault naming the function. The same entry check covers calls through `Fn`. Rejected: running every call on a heap
-machine, which gives unlimited depth but makes all code pay for it; and the `tail.` prefix, which the JIT may ignore. Like Elm's
-own compiler, we do not promise constant space for tail calls between different functions.
+Deep recursion must neither end the process nor fail at a modest depth. A function checks that there is stack left
+(`TryEnsureSufficientExecutionStack`) when it can reach itself by calls that are not loops, or when it calls a function value,
+since anything can be behind one. When too little is left it continues on a fresh thread while the first one waits, then
+passes back the result or fault. Two further stacks of 8 MB hold about 100,000 calls, ten times what Elm has in a browser; then
+the calculation ends with a fault. The limit protects everything else in the process: .NET looks at every call in progress
+whenever it collects garbage. A limit of 1 GB took 40 seconds to fail, and minutes when other work ran beside it. Rejected:
+running every call on a heap machine, which gives unlimited depth but makes all code pay for it; and the `tail.` prefix, which
+the JIT may ignore. Like Elm's own compiler, we do not promise constant space for tail calls between different functions.
 
 Equality and display use generated visitors and explicit work stacks. Lists/records/tuples/unions recurse structurally;
 Float equality is IEEE (`NaN /= NaN`, signed zeros equal). Preserve identity shortcuts for reference containers/functions;
 distinct function values encountered by equality fault with their Elm type/site. Do not call delegate equality. Strings and encoded Chars compare ordinal UTF-16, lists/tuples
 lexicographically. Match the pinned kernel comparison rule for NaN (its comparison returns GT), not .NET's total ordering.
 
-`Dict`, `Set` and `Array` need semantic, representation-independent equality/display. Library metadata supplies typed
-projections to their ordered logical contents, using their compiled Elm functions. Compiler algorithms see only a generic
-projection hook, never those names. A foreign opaque type must supply equality/display hooks or explicitly declare equality
+`Dict`, `Set` and `Array` are equal, and shown, by what they hold. The library profile says which of their own functions lists
+that (`contents Dict.Dict Dict.toList`), and the generated class calls it. The compiler never sees those names.
+A foreign opaque type must supply equality/display hooks or explicitly declare equality
 unsupported and a safe display label. Effect values compare their inert descriptions, never their interpreted results;
 functions inside them follow the same function-equality rule. No attempt to serialise closures.
 
-Keep stable package/module/type/constructor/field names and source-site tables in release images. `Debug.toString` is useful
-in release too; opaque displays reveal no host internals. A fault carries code, Elm module/value/range, expected condition,
-found operands/type and a likely fix, with the Elm functions it passed through, never CLR type names as the sole explanation.
+`Debug.toString` works in release images too; opaque displays reveal no host internals. A fault carries a code, the source
+place, what was expected, what was found with its operands, a likely fix, and the Elm definitions it passed through. Places are
+constants in the code beside each operation that can fail, loaded only when it does.
 The default .NET entry throws `ElmFault`; an interpreter may catch it. Snapshot complete diagnostic text and data, including
 overflow, equality-on-functions, invalid foreign values and failed assertions. Display has a deterministic depth/size limit
 with an explicit truncation marker; equality has no limit that silently means equal.

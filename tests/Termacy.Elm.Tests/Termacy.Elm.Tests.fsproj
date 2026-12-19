@@ -31,9 +31,15 @@
     <Compile Include="ServiceTests.fs" />
     <Compile Include="../Termacy.Elm.Speed/Workload.fs" />
     <Compile Include="Evaluator.fs" />
+    <Compile Include="Generated.fs" />
     <Compile Include="CoreTests.fs" />
+    <Compile Include="GenerateTests.fs" />
+    <Compile Include="PrimitiveTests.fs" />
+    <Compile Include="RecursionTests.fs" />
     <ProjectReference Include="../../src/Termacy.Elm.Compiler/Termacy.Elm.Compiler.fsproj" />
     <ProjectReference Include="../../src/Termacy.Elm.Cli/Termacy.Elm.Cli.fsproj" />
+    <ProjectReference Include="../../src/Termacy.Elm.Core/Termacy.Elm.Core.csproj" />
+    <PackageReference Include="Microsoft.ILVerification" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />

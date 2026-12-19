@@ -59,7 +59,8 @@ let ``loading names the entry that is wrong`` () =
     |> says timeFile (at "module Time" timeFile) "source file vendor/elm-time/src/Time.elm" "no such file"
     let profile = "library-signatures/profile.txt"
     damaged profile "slot subscription : Local" "slot subscriptions : Local" |> says httpFile (at "manager Http" httpFile) "known effect slot" "'subscription'"
-    damaged profile "Array.Array" "Array.Arrays" |> says profile (at "payload containers" profile) "declared type" "'Array.Arrays'"
+    damaged profile "contents Set.Set " "contents Sets.Set " |> says profile (at "contents Set.Set" profile) "pinned module" "'Sets.Set'"
+    damaged profile "List.List Array.Array" "List.List Array.Arrays" |> says profile (at "payload containers" profile) "declared type" "'Array.Arrays'"
     damaged profile "primitive Char = Char.Char\n" "" |> says profile 1 "primitive Char" "no entry"
     let emptied = problemsOf (files.Add(timeFile, ""))
     Assert.Contains(emptied, fun problem -> problem.Path = timeFile && problem.Expected = "package entry" && problem.Found = "nothing")

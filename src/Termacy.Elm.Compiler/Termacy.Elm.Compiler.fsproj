@@ -21,6 +21,12 @@
     <Compile Include="CoreCheck.fs" />
     <Compile Include="CoreText.fs" />
     <Compile Include="Lower.fs" />
+    <Compile Include="Flat.fs" />
+    <Compile Include="Library.fs" />
+    <Compile Include="Emit.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Termacy.Elm.Runtime/Termacy.Elm.Runtime.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Termacy.Elm.Tests" />

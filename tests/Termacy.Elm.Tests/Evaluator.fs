@@ -35,6 +35,26 @@ type Value =
         | _ -> false
     override _.GetHashCode() = 0
 
+/// As `Debug.toString` writes it.
+let rec show value =
+    let quoted quote (text: string) =
+        let inside = text |> String.collect (fun unit -> match unit with '\\' -> "\\\\" | '\n' -> "\\n" | '\t' -> "\\t" | '\r' -> "\\r" | _ when string unit = quote -> "\\" + quote | _ -> string unit)
+        quote + inside + quote
+    match value with
+    | Int number -> string number
+    | Float number -> Termacy.Elm.Display.Real number
+    | Bool item -> string item
+    | Char code -> quoted "'" (Char.ConvertFromUtf32 code)
+    | String text -> quoted "\"" text
+    | Unit -> "()"
+    | Tuple items -> "(" + String.Join(",", List.map show items) + ")"
+    | List items -> "[" + String.Join(",", List.map show items) + "]"
+    | Case(name, items) ->
+        String.Join(" ", name :: [ for item in items -> match item with Case(_, _ :: _) -> $"({show item})" | Char 32 -> "(' ')" | _ -> show item ])
+    | Record fields when fields.IsEmpty -> "{}"
+    | Record fields -> "{ " + String.Join(", ", [ for KeyValue(name, item) in fields -> $"{name} = {show item}" ]) + " }"
+    | Function _ -> "<function>"
+
 exception Fault of string
 
 /// Calls with however many arguments there are, as Elm's own runtime does.

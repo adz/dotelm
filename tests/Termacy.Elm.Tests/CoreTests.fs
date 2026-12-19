@@ -25,12 +25,19 @@ let private app = { Package = "app"; Name = [ "M" ] }
 let private inM body = moduleOf ("module M exposing (..)\n" + body)
 let private textOf body = CoreText.write (Map.find app (lower [ inM body ]))
 
-/// The value of `it`, and what was logged on the way, in order.
-let private evaluate body =
+/// The value of `it` and what was logged on the way, in order, must be the same from the core itself and from generated code.
+let private gives (expected: Value, log: string) body =
     let heard = ResizeArray<string>()
     let modules = lower [ inM body ]
-    Evaluator(modules.Values, heard.Add).Value { Module = app; Name = "it" }, String.Join("", heard)
-let private gives (expected: Value, log: string) body = Assert.Equal((expected, log), evaluate body)
+    let it = { Module = app; Name = "it" }
+    Assert.Equal((expected, log), (Evaluator(modules.Values, heard.Add).Value it, String.Join("", heard)))
+    let image = Generated.image (Bootstrap.contents (build (files ()))) modules [ it ]
+    Assert.Equal("", String.Join("\n", Generated.verify image))
+    heard.Clear()
+    Termacy.Elm.Core.Debugging.Log <- fun line -> heard.Add(line.Substring(0, line.IndexOf ':'))
+    let program = Generated.Running image
+    program.Start()
+    Assert.Equal((show expected, log), (program.Show("M", "it"), String.Join("", heard)))
 let private logged = "t name x = Debug.log name x\n"
 
 [<Fact>]

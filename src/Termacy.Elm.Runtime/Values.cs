@@ -1,0 +1,196 @@
+using System;
+using System.Runtime.CompilerServices;
+using System.Text;
+
+namespace Termacy.Elm;
+
+/// <summary>Elm's <c>()</c>.</summary>
+public readonly struct Unit { }
+
+/// <summary>A value with parts.</summary>
+public abstract class ElmValue
+{
+    /// <summary>Compares the parts with those of another value of the same type, with <see cref="Equality.Add"/>.</summary>
+    public abstract bool Same(ElmValue other, Equality work);
+    public abstract void Show(Display to);
+    /// <summary>The order of two lists or tuples of the same type.</summary>
+    public virtual int Order(ElmValue other) => throw new InvalidOperationException("This type has no order.");
+}
+
+/// <summary>A value of a custom type. Each case is a nested class, with its arguments in <c>Item0</c> onwards.</summary>
+public abstract class ElmUnion(int tag) : ElmValue, IWordy
+{
+    public readonly int Tag = tag;
+    /// <summary>Whether it is written with arguments after its name.</summary>
+    public virtual bool IsWordy => true;
+}
+
+/// <summary>What <c>(++)</c> joins, besides strings.</summary>
+public interface IAppendable { object AppendTo(object other); }
+
+/// <summary>An immutable list. The empty one is <see cref="Empty"/>.</summary>
+public sealed class ElmList<A> : ElmValue, IAppendable
+{
+    public static readonly ElmList<A> Empty = new(default, null);
+    public readonly A Head;
+    /// <summary>Null only in the empty list.</summary>
+    public ElmList<A> Tail => tail;
+    ElmList<A> tail;
+    public ElmList(A head, ElmList<A> tail) { Head = head; this.tail = tail; }
+    public bool IsEmpty => tail is null;
+
+    /// <summary>Builds a list from its first item to its last.</summary>
+    public struct Builder
+    {
+        ElmList<A> first, last;
+        public void Add(A item)
+        {
+            var next = new ElmList<A>(item, Empty);
+            if (last is null) first = next; else last.tail = next;
+            last = next;
+        }
+        /// <summary>Nothing may be added after this.</summary>
+        public ElmList<A> Finish(ElmList<A> rest = null)
+        {
+            if (last is null) return rest ?? Empty;
+            if (rest is not null) last.tail = rest;
+            return first;
+        }
+    }
+
+    public static ElmList<A> Of(params A[] items)
+    {
+        var list = Empty;
+        for (var index = items.Length - 1; index >= 0; index--) list = new ElmList<A>(items[index], list);
+        return list;
+    }
+    public A[] ToArray()
+    {
+        var count = 0;
+        for (var at = this; !at.IsEmpty; at = at.Tail) count++;
+        var items = new A[count];
+        var index = 0;
+        for (var at = this; !at.IsEmpty; at = at.Tail) items[index++] = at.Head;
+        return items;
+    }
+    object IAppendable.AppendTo(object other) => Append((ElmList<A>)other);
+    public ElmList<A> Append(ElmList<A> other)
+    {
+        if (other.IsEmpty) return this;
+        var made = new Builder();
+        for (var at = this; !at.IsEmpty; at = at.Tail) made.Add(at.Head);
+        return made.Finish(other);
+    }
+
+    public override bool Same(ElmValue other, Equality work)
+    {
+        var that = (ElmList<A>)other;
+        return IsEmpty || that.IsEmpty ? IsEmpty == that.IsEmpty : work.Add(Head, that.Head) && work.Add(Tail, that.Tail);
+    }
+    public override int Order(ElmValue other)
+    {
+        var (left, right) = (this, (ElmList<A>)other);
+        for (; !left.IsEmpty && !right.IsEmpty; (left, right) = (left.Tail, right.Tail))
+        {
+            var order = Comparison.Order(left.Head, right.Head);
+            if (order != 0) return order;
+        }
+        return (left.IsEmpty ? 0 : 1) - (right.IsEmpty ? 0 : 1);
+    }
+    public override void Show(Display to)
+    {
+        to.Text("[");
+        for (var at = this; !at.IsEmpty; at = at.Tail)
+        {
+            if (at != this) to.Text(",");
+            to.Part(at.Head);
+        }
+        to.Text("]");
+    }
+}
+
+public sealed class ElmTuple<A, B>(A item0, B item1) : ElmValue
+{
+    public readonly A Item0 = item0;
+    public readonly B Item1 = item1;
+    public override bool Same(ElmValue other, Equality work) =>
+        other is ElmTuple<A, B> that && work.Add(Item0, that.Item0) && work.Add(Item1, that.Item1);
+    public override int Order(ElmValue other)
+    {
+        var that = (ElmTuple<A, B>)other;
+        var order = Comparison.Order(Item0, that.Item0);
+        return order != 0 ? order : Comparison.Order(Item1, that.Item1);
+    }
+    public override void Show(Display to) { to.Text("("); to.Part(Item0); to.Text(","); to.Part(Item1); to.Text(")"); }
+}
+
+public sealed class ElmTuple<A, B, C>(A item0, B item1, C item2) : ElmValue
+{
+    public readonly A Item0 = item0;
+    public readonly B Item1 = item1;
+    public readonly C Item2 = item2;
+    public override bool Same(ElmValue other, Equality work) =>
+        other is ElmTuple<A, B, C> that && work.Add(Item0, that.Item0) && work.Add(Item1, that.Item1) && work.Add(Item2, that.Item2);
+    public override int Order(ElmValue other)
+    {
+        var that = (ElmTuple<A, B, C>)other;
+        var order = Comparison.Order(Item0, that.Item0);
+        if (order == 0) order = Comparison.Order(Item1, that.Item1);
+        return order != 0 ? order : Comparison.Order(Item2, that.Item2);
+    }
+    public override void Show(Display to)
+    {
+        to.Text("("); to.Part(Item0); to.Text(","); to.Part(Item1); to.Text(","); to.Part(Item2); to.Text(")");
+    }
+}
+
+/// <summary>A number in code that works for both <c>Int</c> and <c>Float</c>.</summary>
+public static class Number
+{
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static A Literal<A>(long whole, double real) =>
+        typeof(A) == typeof(long) ? (A)(object)whole
+        : typeof(A) == typeof(double) ? (A)(object)real
+        : throw new InvalidOperationException("A number is an Int or a Float.");
+    /// <summary>One too large for an <c>Int</c>.</summary>
+    public static A Large<A>(string text, double real, string place, long range) =>
+        typeof(A) == typeof(double) ? (A)(object)real : throw Faults.Overflow(text, place, range);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool Is<A>(A number, long whole, double real) =>
+        typeof(A) == typeof(long) ? (long)(object)number == whole : (double)(object)number == real;
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static A Negate<A>(A number, string place, long range)
+    {
+        if (typeof(A) == typeof(long))
+        {
+            var whole = (long)(object)number;
+            if (whole == long.MinValue) throw Faults.Overflow("-(-9223372036854775808)", place, range);
+            return (A)(object)-whole;
+        }
+        return (A)(object)-(double)(object)number;
+    }
+}
+
+/// <summary>Marks the .NET method that implements a function without an Elm body, by the name of its signature.</summary>
+/// <remarks>
+/// Its type parameters are the signature's type variables in order. It may end with <c>string place, long range</c>, which say
+/// where the call is.
+/// </remarks>
+[AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
+public sealed class ElmAttribute(string signature) : Attribute { public string Signature => signature; }
+
+/// <summary>Marks the .NET class that represents an Elm type, such as <c>Maybe.Maybe</c>.</summary>
+/// <remarks>For a custom type with visible cases it must have the shape that generated ones have.</remarks>
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, AllowMultiple = true)]
+public sealed class ElmTypeAttribute(string name) : Attribute { public string Name => name; }
+
+/// <summary>The Elm package, with its version, that an assembly's <c>Elm</c> attributes are about.</summary>
+[AttributeUsage(AttributeTargets.Assembly)]
+public sealed class ElmPackageAttribute(string name) : Attribute { public string Name => name; }
+
+/// <summary>A compiled program.</summary>
+public abstract class ElmImage
+{
+    /// <summary>Works out the values of all modules. Nothing else of the program may be used before.</summary>
+    public abstract void Start();
+}

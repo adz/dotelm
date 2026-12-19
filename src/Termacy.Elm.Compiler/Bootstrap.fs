@@ -23,7 +23,8 @@ type private Package =
 
 type private Profile =
     { Primitives: Map<Primitive, GlobalName>; Headers: Map<GlobalName, TypeInfo>; Defaults: Import list
-      PortRules: PortRule list; PortPayload: PayloadPolicy; Operators: Map<GlobalName, OperatorMeaning>; Text: string }
+      PortRules: PortRule list; PortPayload: PayloadPolicy; Operators: Map<GlobalName, OperatorMeaning>
+      Contents: Map<GlobalName, GlobalName>; Text: string }
 
 type Catalog = private { Profile: Profile; Packages: Map<string, Package> }
 
@@ -280,15 +281,24 @@ let internal create (files: Map<string, string>) : Result<Catalog, Diagnostic li
                 | Some info -> info.Name
                 | None -> profileReport entry.Range "declared type" $"'{name}'" ]
     let shapes = payload "shapes" |> List.map snd
+    let pinned (entry: Entry) (name: string) =
+        let parts = names name
+        match owner (List.take (parts.Length - 1) parts) with
+        | Some home -> Some { Module = home; Name = List.last parts }
+        | None ->
+            profileReport entry.Range "pinned module" $"'{name}'"
+            None
+    let contents =
+        [ for entry in profileEntries do
+            match words entry.Text with
+            | [ "contents"; kind; listed ] ->
+                match pinned entry kind, pinned entry listed with
+                | Some kind, Some listed -> kind, listed
+                | _ -> ()
+            | _ -> () ] |> Map.ofList
     let operators =
         [ for entry in profileEntries do
-            let add (name: string) meaning =
-                let parts = names name
-                match owner (List.take (parts.Length - 1) parts) with
-                | Some home -> Some({ Module = home; Name = List.last parts }, meaning)
-                | None ->
-                    profileReport entry.Range "pinned module" $"'{name}'"
-                    None
+            let add (name: string) meaning = pinned entry name |> Option.map (fun name -> name, meaning)
             match words entry.Text with
             | [ "shortcut"; name; ("True" | "False" as answer) ] -> yield! Option.toList (add name (OperatorMeaning.StopsAt(answer = "True")))
             | [ "application"; name; "left" ] -> yield! Option.toList (add name OperatorMeaning.AppliesLeft)
@@ -297,12 +307,12 @@ let internal create (files: Map<string, string>) : Result<Catalog, Diagnostic li
     for entry in profileEntries do
         match words entry.Text with
         | ("primitive" | "import" | "slot" | "port" | "payload") :: _
-        | [ "shortcut"; _; ("True" | "False") ] | [ "application"; _; ("left" | "right") ] -> ()
+        | [ "shortcut"; _; ("True" | "False") ] | [ "application"; _; ("left" | "right") ] | [ "contents"; _; _ ] -> ()
         | _ -> profileReport entry.Range "profile entry" entry.Text
     let profile =
         { Primitives = primitives |> List.map (fun (kind, info) -> kind, info.Name) |> Map.ofList
           Headers = primitives |> List.map (fun (_, info) -> info.Name, info) |> Map.ofList
-          Defaults = defaults; PortRules = ports; Operators = operators; Text = profileText
+          Defaults = defaults; PortRules = ports; Operators = operators; Contents = contents; Text = profileText
           PortPayload =
             { Atoms = payloadTypes "atoms"; Containers = payloadTypes "containers"
               Unit = List.contains "unit" shapes; Tuples = List.contains "tuples" shapes; Records = List.contains "records" shapes } }
@@ -471,6 +481,8 @@ let internal context catalog (modules: Set<ModuleId>) (source: SourceFile) (tree
           PortRules = profile.PortRules; PortPayload = profile.PortPayload } }
 
 let internal operators catalog = catalog.Profile.Operators
+/// Types that are equal, and shown, by what one of their own functions lists.
+let internal contents catalog = catalog.Profile.Contents
 
 /// Equal for two catalogs exactly when they configure a module the same way, apart from the interfaces it imports.
 let internal policyKey catalog (id: ModuleId) : byte array =
