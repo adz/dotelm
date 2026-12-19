@@ -1,0 +1,160 @@
+/// The MCP server and the inspect operations behind it, in a process of their own.
+module Termacy.Elm.Tests.InspectTests
+
+open System
+open System.Diagnostics
+open System.IO
+open System.Text.Json
+open System.Text.Json.Nodes
+open Xunit
+
+let private mainSource =
+    """module Main exposing (..)
+
+import List
+
+double : Int -> Int
+double x = x * 2
+
+total : List Int -> Int
+total xs = List.sum (List.map double xs)
+
+hidden : Int
+hidden = 40
+"""
+
+let private property (name: string) (element: JsonElement) = element.GetProperty name
+let private at (index: int) (element: JsonElement) = element[index]
+let private text (element: JsonElement) = element.GetString()
+let private boolean (element: JsonElement) = element.GetBoolean()
+let private whole (element: JsonElement) = element.GetInt32()
+
+type private Session(files: (string * string) list) =
+    let folder = Directory.CreateTempSubdirectory("termacy mcp #").FullName
+    do
+        File.WriteAllText(Path.Combine(folder, "elm.json"), "{}")
+        Directory.CreateDirectory(Path.Combine(folder, "src")) |> ignore
+        Directory.CreateDirectory(Path.Combine(folder, "checks")) |> ignore
+        for file, text' in files do
+            let path = Path.Combine(folder, "src", file)
+            Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
+            File.WriteAllText(path, text')
+    let start = ProcessStartInfo(Environment.ProcessPath, RedirectStandardOutput = true, RedirectStandardInput = true, RedirectStandardError = true)
+    do
+        if Path.GetFileNameWithoutExtension Environment.ProcessPath = "dotnet" then
+            start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "termacy-elm.dll"))
+        else start.FileName <- Path.Combine(AppContext.BaseDirectory, "termacy-elm")
+        start.ArgumentList.Add "mcp"
+        start.ArgumentList.Add "--project"
+        start.ArgumentList.Add folder
+    let server = Process.Start start
+    let input = server.StandardInput
+    let output = server.StandardOutput
+    let problems = server.StandardError.ReadToEndAsync()
+    member _.Folder = folder
+    member _.Write(file: string, text': string) = File.WriteAllText(Path.Combine(folder, file), text')
+    member _.Ask(id: int, method: string, parameters: string) : JsonElement =
+        let message = JsonObject()
+        message["jsonrpc"] <- "2.0"
+        message["id"] <- id
+        message["method"] <- method
+        if parameters <> "" then message["params"] <- JsonNode.Parse parameters
+        input.WriteLine(message.ToJsonString())
+        input.Flush()
+        JsonDocument.Parse(output.ReadLine()).RootElement.Clone()
+    member _.Notify(method: string) =
+        let message = JsonObject()
+        message["jsonrpc"] <- "2.0"
+        message["method"] <- method
+        input.WriteLine(message.ToJsonString())
+        input.Flush()
+    interface IDisposable with
+        member _.Dispose() =
+            if not server.HasExited then server.Kill()
+            server.Dispose()
+            Directory.Delete(folder, true)
+
+let private contentOf (reply: JsonElement) = reply |> property "result" |> property "content"
+let private textOf (reply: JsonElement) = at 0 (contentOf reply) |> property "text" |> text
+let private parsed (reply: JsonElement) = JsonDocument.Parse(textOf reply).RootElement.Clone()
+let private isError (reply: JsonElement) = reply |> property "result" |> property "isError" |> boolean
+
+let private ready (files: (string * string) list) =
+    let session = new Session(files)
+    session.Ask(1, "initialize", """{"protocolVersion":"2024-11-05","capabilities":{}}""") |> ignore
+    session.Notify "notifications/initialized"
+    session
+
+[<Fact>]
+let ``initialize ping and tools list work`` () =
+    use session = new Session([ "Main.elm", mainSource ])
+    let initialize = session.Ask(1, "initialize", """{"protocolVersion":"2025-03-26","capabilities":{}}""")
+    Assert.Equal("2025-03-26", initialize |> property "result" |> property "protocolVersion" |> text)
+    let ping = session.Ask(2, "ping", "")
+    Assert.Equal(JsonValueKind.Object, (property "result" ping).ValueKind)
+    let tools = session.Ask(3, "tools/list", "") |> property "result" |> property "tools"
+    Assert.Equal<string list>([ "look"; "uses"; "run"; "check"; "prove" ], [ for item in tools.EnumerateArray() -> item |> property "name" |> text ])
+
+[<Fact>]
+let ``look uses check and prove answer about the project`` () =
+    use session = ready [ "Main.elm", mainSource ]
+    let look = parsed (session.Ask(2, "tools/call", """{"name":"look","arguments":{}}"""))
+    Assert.Equal("Main", look |> property "modules" |> at 0 |> property "name" |> text)
+    let module' = parsed (session.Ask(3, "tools/call", """{"name":"look","arguments":{"module":"Main"}}"""))
+    let names = [ for item in (property "items" module').EnumerateArray() -> item |> property "name" |> text ]
+    Assert.Equal<string list>([ "double"; "total"; "hidden" ], names)
+    let uses = parsed (session.Ask(4, "tools/call", """{"name":"uses","arguments":{"module":"Main","name":"total"}}"""))
+    Assert.Equal("Main.total", uses |> property "name" |> text)
+    Assert.Contains("Main", [ for item in (property "affects" uses).EnumerateArray() -> text item ])
+    let check = parsed (session.Ask(5, "tools/call", """{"name":"check","arguments":{}}"""))
+    Assert.Equal(0, (property "diagnostics" check).GetArrayLength())
+    session.Write("checks/Rules.elm", "module Rules exposing (always)\n\nimport Main\n\nalways : Bool\nalways = Main.double (Main.double 1) == Main.double 2\n")
+    let prove = parsed (session.Ask(6, "tools/call", """{"name":"prove","arguments":{}}"""))
+    Assert.Equal("proved", prove |> property "answers" |> at 0 |> property "verdict" |> text)
+    let given = parsed (session.Ask(7, "tools/call", """{"name":"prove","arguments":{"rule":"Main.double 3 == 6"}}"""))
+    Assert.Equal("proved", given |> property "verdict" |> text)
+
+[<Fact>]
+let ``run evaluates values functions and several at once`` () =
+    use session = ready [ "Main.elm", mainSource ]
+    let ran = parsed (session.Ask(2, "tools/call", """{"name":"run","arguments":{"module":"Main","expressions":["hidden + 2","total [1,2,3]","double","[double, double]"]}}"""))
+    let results = property "results" ran
+    let values = [ for item in results.EnumerateArray() -> item |> property "value" |> text ]
+    Assert.Equal<string list>([ "42"; "12"; "<function>"; "[<function>,<function>]" ], values)
+    let types = [ for item in results.EnumerateArray() -> item |> property "type" |> text ]
+    Assert.Equal<string list>([ "Int"; "Int"; "Int -> Int"; "List (Int -> Int)" ], types)
+
+[<Fact>]
+let ``a wrong expression gives its own position and never a synthetic name`` () =
+    use session = ready [ "Main.elm", mainSource ]
+    let ran = parsed (session.Ask(2, "tools/call", """{"name":"run","arguments":{"module":"Main","expressions":["1 + \"a\""]}}"""))
+    let error = ran |> property "results" |> at 0 |> property "errors" |> at 0
+    Assert.Equal(4, error |> property "column" |> whole)
+    Assert.Equal("1 + \"a\"", error |> property "source" |> text)
+    let answer = textOf (session.Ask(3, "tools/call", """{"name":"run","arguments":{"module":"Main","expressions":["1 + \"a\""]}}"""))
+    Assert.DoesNotContain("termacyEval", answer)
+
+[<Fact>]
+let ``dangers end with a clear answer and the server goes on`` () =
+    use session = ready [ "Main.elm", mainSource ]
+    let deep = parsed (session.Ask(2, "tools/call", """{"name":"run","arguments":{"module":"Main","expressions":["let f n = if n <= 0 then 0 else 1 + f (n - 1) in f 1000000"]}}"""))
+    let fault = deep |> property "results" |> at 0 |> property "errors" |> at 0
+    Assert.Equal("F007", fault |> property "code" |> text)
+    Assert.Equal(1, fault |> property "line" |> whole)
+    Assert.DoesNotContain("termacyEval", fault.GetRawText())
+    let loop = parsed (session.Ask(3, "tools/call", """{"name":"run","arguments":{"module":"Main","expressions":["let loop n = loop (n + 1) in loop 0"]}}"""))
+    Assert.Contains("ran out of time", loop |> property "results" |> at 0 |> property "error" |> text)
+    let huge = parsed (session.Ask(4, "tools/call", """{"name":"run","arguments":{"module":"Main","expressions":["List.range 1 20000"]}}"""))
+    Assert.True(huge |> property "results" |> at 0 |> property "truncated" |> boolean)
+    Assert.True((huge |> property "results" |> at 0 |> property "bytes" |> whole) > 16000)
+    let memory = parsed (session.Ask(5, "tools/call", """{"name":"run","arguments":{"module":"Main","expressions":["List.range 1 20000000"]}}"""))
+    Assert.Contains("memory limit", memory |> property "results" |> at 0 |> property "error" |> text)
+    let after = parsed (session.Ask(6, "tools/call", """{"name":"run","arguments":{"module":"Main","expressions":["hidden"]}}"""))
+    Assert.Equal("40", after |> property "results" |> at 0 |> property "value" |> text)
+
+[<Fact>]
+let ``a module outside the project is refused`` () =
+    use session = ready [ "Main.elm", mainSource ]
+    let ran = session.Ask(2, "tools/call", """{"name":"run","arguments":{"module":"Elsewhere","expressions":["1"]}}""")
+    Assert.True(isError ran)
+    Assert.Contains("no module 'Elsewhere'", textOf ran)
