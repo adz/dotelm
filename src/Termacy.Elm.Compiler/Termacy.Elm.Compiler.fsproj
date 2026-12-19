@@ -7,6 +7,7 @@
     <Compile Include="CheckingTypes.fs" />
     <Compile Include="TypeText.fs" />
     <Compile Include="Diagnostics.fs" />
+    <Compile Include="Solve.fs" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Termacy.Elm.Tests" />

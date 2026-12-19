@@ -16,6 +16,7 @@
     <Compile Include="CheckingContractTests.fs" />
     <Compile Include="TypeTextTests.fs" />
     <Compile Include="DiagnosticsTests.fs" />
+    <Compile Include="SolveTests.fs" />
     <ProjectReference Include="../../src/Termacy.Elm.Compiler/Termacy.Elm.Compiler.fsproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />

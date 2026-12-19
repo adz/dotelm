@@ -4,17 +4,21 @@ module Termacy.Elm.Compiler.Checking.TypeText
 open System
 open System.Collections.Generic
 
-let private homes =
+let private primitives =
     Map.ofList
-        [ "Int", "Basics"; "Float", "Basics"; "Bool", "Basics"
-          "Char", "Char"; "String", "String"; "List", "List" ]
+        [ ("Basics", "Int"), Primitive.Int; ("Basics", "Float"), Primitive.Float; ("Basics", "Bool"), Primitive.Bool
+          ("Char", "Char"), Primitive.Char; ("String", "String"), Primitive.String; ("List", "List"), Primitive.List ]
 
-// An application may declare its own `Basics.Int`; only elm/core's is written without its module.
+/// An application may declare its own `Basics.Int`, so the package decides.
+let internal primitive (name: GlobalName) =
+    if name.Module.Package.StartsWith("elm/core@", StringComparison.Ordinal)
+    then Map.tryFind (String.Join(".", name.Module.Name), name.Name) primitives
+    else None
+
 let private typeName (name: GlobalName) =
-    let home = String.Join(".", name.Module.Name)
-    if name.Module.Package.StartsWith("elm/core@", StringComparison.Ordinal) && Map.tryFind name.Name homes = Some home
-    then name.Name
-    else $"{home}.{name.Name}"
+    match primitive name with
+    | Some _ -> name.Name
+    | None -> String.Join(".", name.Module.Name) + "." + name.Name
 
 let private ordinary = [ for letter in 'a' .. 'z' do if letter < 'r' || letter > 't' then string letter ]
 let private rows = [ "r"; "s"; "t" ]
