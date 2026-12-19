@@ -6,14 +6,27 @@ Each milestone is finished when its proof passes in `mise run check`.
 | --- | --- | --- |
 | 1 | **Skeleton.** Projects, test runner, `mise run check` | The vendored checksums are verified by a test; a broken test fails the command |
 | 2 | **Parser** | Every `.elm` file in `vendor/` parses; printing and parsing again gives the same tree; common mistakes give the expected error |
-| 3 | **Checker** | Every vendored module checks, given signatures for its kernel functions; a set of wrong programs gives the expected errors |
+| 3 | **Checker** | Every vendored module checks, given signatures for its kernel functions; wrong programs give all the expected errors, as text and structured; the speed limits below hold |
 | 4 | **Core, generation and elm/core's primitives** | elm/core's own test suite passes; every overflowing `Int` operation crashes, and the cost of the check is measured |
 | 5 | **The boundary** | See below |
 | 6 | **The other packages:** json, bytes, url, random, time, file, http | Tests against documented behaviour; http against a local server |
 | 7 | **Use from .NET.** Elm projects in a .NET solution | A C# and an F# project each call Elm and supply a foreign module |
-| 8 | **Speed.** Incremental builds, cached per module, then per function | Types under 100 ms after an edit in a 100,000-line app |
+| 8 | **Incremental builds.** Generated code cached per module | After an edit inside one module, only that module is compiled again |
 | 9 | **Checks.** Properties on any function, proved, refuted or unknown | Counterexamples run and fail in compiled code; overflow included |
 | 10 | **Editor support** | A scripted language server session |
+
+## Speed limits
+
+From milestone 3, tests enforce these on a generated 100,000-line app, with the compiler already running:
+
+| Question | Limit |
+| --- | --- |
+| Does it type-check, after an edit inside one module? | 100 ms |
+| The same, when what the module exposes changed | 500 ms |
+| Do quick proofs and tests pass? (milestone 9) | 1 s |
+
+Full proofs run in the background. Record the machine and the measured times with each limit, and allow for noise by taking the
+median of several runs.
 
 ## Milestone 5 decides whether the design works
 

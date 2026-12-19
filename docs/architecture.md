@@ -17,6 +17,19 @@ source ─► parse ─► check ─► core ─► C# ─► .NET assembly
 **Core is the only description of a checked program.** Code generation reads it and nothing earlier; so will a prover or a
 cache. If a stage after checking needs the syntax tree, core is missing something.
 
+## Fast answers
+
+People and agents edit in a loop, so a fast, complete answer is part of the design from the start.
+
+- **Checking is its own operation.** It generates no C# and starts no .NET compile.
+- **The compiler stays running.** Commands ask a background process, which keeps what it knows between edits. The answer is the
+  same as from a fresh run.
+- **An edit rechecks only what it affects:** the module, then its importers only if what it exposes changed.
+- **Every independent error is reported at once**, as readable text and as a short structured form with the same content: place,
+  expected, found, likely fix.
+
+Every stage after parsing takes its inputs as arguments and shares no mutable state, or none of this works.
+
 ## The boundary with .NET
 
 There is one, for everything outside pure Elm: elm/core's primitives, a decimal type, the clock, HTTP, and the loop that runs a
