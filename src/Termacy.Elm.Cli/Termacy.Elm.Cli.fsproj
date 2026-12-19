@@ -22,4 +22,9 @@
     <!-- Tables for one module pass the usual 85 KB, and large objects are only freed by a full collection. -->
     <RuntimeHostConfigurationOption Include="System.GC.LOHThreshold" Value="2097152" />
   </ItemGroup>
+  <!-- The published tool is self-contained; the developer build finds the one copy in tools/z3. -->
+  <Target Name="CopyZ3ForPublish" AfterTargets="Publish" Condition="Exists('../../tools/z3/z3')">
+    <MakeDir Directories="$(PublishDir)libraries/z3" />
+    <Copy SourceFiles="../../tools/z3/z3" DestinationFolder="$(PublishDir)libraries/z3" />
+  </Target>
 </Project>
