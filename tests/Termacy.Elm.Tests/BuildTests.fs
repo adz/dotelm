@@ -70,7 +70,7 @@ let ``adding private generic code and types does not compile importers`` () =
         | Ok result -> result
         | Error problems -> failwith (String.Join("\n", problems))
     let cache, _, _ = build first reply Build.empty
-    let changed = { a with Text = "module A exposing (f)\ntype Hidden a = Hidden a\nhidden x = Just x\nf x = x\n" }
+    let changed = { a with Text = "module A exposing (f)\ntype Hidden a = Hidden a\nhidden : Hidden a -> a\nhidden (Hidden x) = x\nf x = x\n" }
     let next, reply = Session.update 2L [ Session.Replace changed ] first
     let _, bundle, work = build next reply cache
     Assert.Equal<ModuleId list>([ a.Id ], work.Compiled)

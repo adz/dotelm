@@ -140,13 +140,27 @@ let private describe (core: Module) =
     { Core = core; Dependencies = Set.ofSeq dependencies; Labels = Set.ofSeq labels; Records = Set.ofSeq records; References = found }
 
 let private signatures (methods: Map<GlobalName, Flat.Method>) =
+    // Type variables are numbered per lowering, so private edits can shift them. Compare by position, not by number.
+    let canonical quantified =
+        let ids = quantified |> List.mapi (fun index (variable: TypeVariable) -> variable.Id, index)
+        let kind = Types.substitute (fun id ->
+            match List.tryFind (fst >> (=) id) ids with
+            | Some(_, index) -> ElmType.Variable index
+            | None -> ElmType.Variable id)
+        let form = function
+            | Form.Global(name, types) -> Form.Global(name, List.map kind types)
+            | Form.External(view, types) -> Form.External(view, List.map kind types)
+            | Form.Constructor(constructor, types) -> Form.Constructor(constructor, List.map kind types)
+            | other -> other
+        quantified |> List.mapi (fun index variable -> { variable with Id = index }), kind, form
     methods |> Map.map (fun _ item ->
-        { Quantified = item.Definition.Value.Quantified; Keys = item.Keys
-          Arguments = List.map (fun (item: Parameter) -> item.Type) item.Parameters; Result = item.Result
-          Alias = match item.Definition.Value.Body.Form with (Form.Global _ | Form.External _ | Form.Constructor _) as form -> Some form | _ -> None })
+        let quantified, kind, form = canonical item.Definition.Value.Quantified
+        { Quantified = quantified; Keys = List.map kind item.Keys
+          Arguments = List.map (fun (item: Parameter) -> kind item.Type) item.Parameters; Result = kind item.Result
+          Alias = match item.Definition.Value.Body.Form with (Form.Global _ | Form.External _ | Form.Constructor _) as found -> Some(form found) | _ -> None })
 
 /// The module ids returned are those whose IL was generated, not those whose cached bytes were loaded again.
-let build name library contents (modules: Map<ModuleId, Module>) (roots: GlobalName list) (main: GlobalName option) (cache: Cache) : Result<Cache * Bundle * ModuleId list, string list> =
+let build name library contents (modules: Map<ModuleId, Module>) (roots: GlobalName list) (main: GlobalName option) (publicTypes: Map<ModuleId, Set<string>>) (cache: Cache) : Result<Cache * Bundle * ModuleId list, string list> =
     Deep.run (fun () ->
         let watch = System.Diagnostics.Stopwatch.StartNew()
         let mark stage = if Environment.GetEnvironmentVariable("TERM_M8_PROFILE") = "1" then eprintfn "[DEBUG-m8] %s %.1f" stage watch.Elapsed.TotalMilliseconds
@@ -199,7 +213,11 @@ let build name library contents (modules: Map<ModuleId, Module>) (roots: GlobalN
                 match failure with
                 | Some problems -> Error problems
                 | None ->
-                    let needed = dependencies |> List.map (fun id -> id, parts[id].Stamp) |> Map.ofList
+                    // A part is invalidated only by what its importers can see: the public surface of its direct imports.
+                    let needed =
+                        description.Dependencies |> Set.toList |> List.sort
+                        |> List.filter required.Contains
+                        |> List.map (fun id -> id, parts[id].Stamp) |> Map.ofList
                     let part =
                         match Map.tryFind id cache.Parts with
                         | Some old when obj.ReferenceEquals(old.Core, description.Core) && old.Dependencies = needed -> Ok old
@@ -222,8 +240,14 @@ let build name library contents (modules: Map<ModuleId, Module>) (roots: GlobalN
                                     [ for method in program.Methods do
                                         if not method.Imported && method.Definition.IsSome then
                                             { Module = id; Name = method.Name }, method ] |> Map.ofList
-                                let signatures = signatures methods
                                 let layouts = [ for KeyValue(name, layout) in program.Types do if name.Module = id then name, layout ] |> Map.ofList
+                                // Only the surface an importer can name invalidates it; private code and private types do not.
+                                let publicSignatures =
+                                    signatures methods |> Map.filter (fun name _ -> description.Core.Exports.Contains name.Name)
+                                let publicLayouts =
+                                    match Map.tryFind id publicTypes with
+                                    | Some names -> layouts |> Map.filter (fun name _ -> names.Contains name.Name)
+                                    | None -> layouts
                                 let uses = Dictionary<GlobalName, Map<string, Site>>()
                                 for method in program.Methods do
                                     if not method.Imported then
@@ -236,10 +260,10 @@ let build name library contents (modules: Map<ModuleId, Module>) (roots: GlobalN
                                             | _ -> ())
                                 let stamp =
                                     match Map.tryFind id cache.Parts with
-                                    | Some old when old.Signatures = signatures && old.Layouts = layouts -> old.Stamp
+                                    | Some old when old.Signatures = publicSignatures && old.Layouts = publicLayouts -> old.Stamp
                                     | _ -> obj ()
                                 { Core = description.Core; Bytes = bytes; Dependencies = needed
-                                  Methods = methods; Signatures = signatures; Layouts = layouts; Stamp = stamp
+                                  Methods = methods; Signatures = publicSignatures; Layouts = publicLayouts; Stamp = stamp
                                   Uses = uses |> Seq.map (|KeyValue|) |> Map.ofSeq })
                     part |> Result.map (fun part ->
                         parts <- parts.Add(id, part)

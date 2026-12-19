@@ -40,7 +40,14 @@ let incremental name library catalog snapshot interfaces (roots: GlobalName list
         Error [ for name in missing -> $"""There is no definition {String.Join(".", name.Module.Name)}.{name.Name}.""" ]
     else
         let generated = if cache.Library |> Option.exists ((=) library) then cache.Generated else Incremental.empty
-        Incremental.build name library (Bootstrap.contents catalog) modules roots main generated
+        // What an importer can name of a module: its exported types and the types its exported values mention.
+        let publicTypes =
+            interfaces |> Map.map (fun id contract ->
+                Set.union
+                    (contract.Types |> Map.toList |> List.map fst |> Set.ofList)
+                    (contract.ReferencedTypes |> Map.toList |> List.map fst
+                     |> List.filter (fun name -> name.Module = id) |> List.map _.Name |> Set.ofList))
+        Incremental.build name library (Bootstrap.contents catalog) modules roots main publicTypes generated
         |> Result.map (fun (generated, bundle, compiled) ->
             { cache with Library = Some library; Generated = generated }, bundle, { Lowered = lowered; Compiled = compiled })
 
