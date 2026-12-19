@@ -1,0 +1,6 @@
+.NET 10.0.13
+Fedora Linux 44 (Workstation Edition)
+processors=8
+serverGC=False
+GC available bytes=5637144576
+tiered=0
