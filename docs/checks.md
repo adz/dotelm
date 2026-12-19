@@ -1,0 +1,84 @@
+# Checks on functions
+
+A property is an exposed definition whose result is `Bool`, in a module with a `checks` or `tests` component in its source
+path. Its arguments are universally quantified. Use concrete annotations; a polymorphic property is unknown, not silently
+specialised. Expose only the laws, not Bool-returning helpers. There is no new Elm syntax or comment convention.
+
+```elm
+module Arithmetic exposing (increment)
+
+increment : Int -> Bool
+increment n =
+    if n < 9223372036854775807 then
+        n + 1 > n
+    else
+        True
+```
+
+## Answers and their basis
+
+- **Proved (Q001):** the model has no input returning False or faulting. This rests on the checked core's meaning, the compiler
+  and runtime implementing it, the reviewed primitive implementations in `Termacy.Elm.Core`, and the reduced ordered Boolean
+  diagram implementation. It is not an independently certified proof. There is no assumption that Int arithmetic is unbounded:
+  every Int is 64 bits; add/subtract/negate retain overflow conditions and multiplication uses a signed 128-bit intermediate.
+- **Refuted (Q002):** concrete arguments returned False or raised `ElmFault` in compiled code, including eager dependencies.
+  Deterministic boundary/random sampling precedes symbolic solving. Shrinks are accepted only when they still fail; the final
+  arguments are replayed. A symbolic counterexample that does not reproduce is **unknown**, explicitly marked as a prover bug.
+- **Unknown (Q003):** unsupported meaning, a bound or a budget prevented an answer. The diagnostic names the reason and source
+  place. Passing samples alone is never a proof.
+
+Inputs include Int, Bool, unit, tuples, closed records, nonrecursive custom types, Maybe and Result. The model handles constants,
+functions with direct calls, strict applications, lets, records, constructors, pattern decisions, conditionals, comparisons,
+structural equality and checked add/subtract/multiply/negate. Division, remainder, modulus and power can be refuted by compiled
+sampling but do not yet have symbolic models. Float, text/Char, foreign functions/types, custom equality projections, recursive
+input types, recursion, and calls through function values can be unknown. Replacing a reviewed primitive binding disables its
+model. A full check is still deliberately incomplete.
+
+Lists are generated to length 3. Even a successful symbolic check of every encoded list is **unknown: bounded**, not proved
+for arbitrary lists. Pattern-based list laws can be checked this way; recursive library traversals currently remain unknown.
+A state-machine induction is written as two ordinary laws: the initial state satisfies the invariant, and every input/state
+pair satisfying it preserves it for one step. Proving these establishes finite-step preservation; it does not establish
+termination, liveness, environmental assumptions, or that the invariant describes all reachable states.
+
+## Resident API and limits
+
+`Checks.Checker(library, contents).Run(coreModules, quick = true)` returns answers and replay/reuse counts. Keep one checker per
+resident project, call it serially, and retain immutable core modules. Answers are cached against the reached core modules and
+the project type definitions, including source places. Unknown dependency discovery conservatively depends on all modules.
+Unrelated value-module changes do not discard successful answers. No generated objects, delegates or load contexts are cached.
+Quick unknowns can be replaced by `Run(coreModules)` without the quick aggregate budget; schedule that off the feedback path.
+`Build.PropertySession(catalog, assemblies).Run(snapshot, reply)` retains lowering and answers beside a public `Session`
+snapshot/reply pair and returns source errors instead of checking broken modules. Recreate it on catalog/binding changes.
+`Build.properties` is the fresh-source convenience boundary. Cache lifetime is the session/checker instance, not a disk cache.
+
+The checker emits typed list-of-Int input adapters, binds typed delegates in the compiler, and executes them without reflective
+invocation. Images contain only the checked dependency definitions, not unrelated eager/foreign code. If a shared image's eager
+value faults, replay isolates each property's dependencies in a fresh image. Artifact generation remains deterministic.
+
+Work bounds are explicit: 128 core nesting levels, 20,000 expanded expressions before compiled sampling, 256 recursive input-type expansions,
+512 symbolic input bits, 30,000 Boolean nodes and 120,000 memoised decisions per property. Quick requests also have an 850 ms
+aggregate soft deadline and a 15,000-unit compilation-work bound (at most 200 expanded expressions and eight input words per property, plus input
+adapter cost). These prevent obviously expensive work rather than pretending a missed deadline proves anything. Full checks
+omit the aggregate quick limits. Time spent checking/lowering a fresh project is outside the resident core-check boundary.
+
+Microsoft.Z3 4.12.2 was evaluated: MIT licence, 16,957,738-byte NuGet archive, 40,882,586 bytes unpacked. Its managed context fails
+on this Linux machine with `DllNotFoundException`: the package ships Windows/macOS native libraries, not Linux's `libz3`.
+The managed Boolean solver adds no package/native deployment or licence burden. Its trade-off is budget-unknown answers on
+large/nonlinear expressions, rather than Z3's broader theories.
+
+On an Intel i5-10310U, 8 logical CPUs, Linux x86_64, .NET 10.0.13: 31-sample medians for 1,000 fresh Int identity laws beside the
+standard 100,000-line application were 782.13 ms, and 46.00 ms with cached answers. The resident compiler/core were warm; timing
+includes dependency discovery, adapters, emit/load/JIT, compiled sampling, symbolic checks and complete answers, not source
+checking/lowering. The test enforces 1,000 ms for both medians. This is a simple-law throughput gate, not a claim that 1,000
+arbitrarily difficult properties can all be proved in a second. Speed tests run without other test collections competing.
+
+## Command
+
+`termacy-elm prove --project DIR [--full] [--format text|json] [--library DIR]... [--libraries DIR]` checks `src/`, `checks/` and
+`tests/` as separate source roots. Module names must be unique across them. The default uses the quick budget; `--full` removes
+the aggregate quick limits. Unlike the resident API, each CLI invocation starts fresh. Hosts can schedule full requests in the
+background; this command does not start a resident proof worker.
+
+Exit 0 means every discovered property was proved; 1 means a refutation, unknown, or Elm source error; 2 means an invalid request
+(including no properties). Text and version-1 JSON use the compiler diagnostic fields: path, range, expected, found and hint.
+Q001/Q002/Q003 are the structured status codes; Q002 includes the Elm counterexample arguments and compiled failure in `found`.

@@ -12,7 +12,7 @@ Each milestone is finished when its proof passes in `mise run check`.
 | 6 | **The other packages:** json, bytes, url, random, time, file, http ([differences](packages.md)) | Tests against documented behaviour; http against a local server |
 | 7 | **[Use from .NET](dotnet.md).** Elm projects in a .NET solution | A C# and an F# project each call Elm and supply a foreign module |
 | 8 | **Incremental builds.** Generated code cached per module | After an edit inside one module, only that module is compiled again |
-| 9 | **Checks.** Properties on any function, proved, refuted or unknown | Counterexamples run and fail in compiled code; overflow included |
+| 9 | **[Checks](checks.md).** Properties on any function, proved, refuted or unknown | Counterexamples run and fail in compiled code; overflow included; 1,000 fresh/cached laws beside the 100,000-line workload meet the 1 s median gate |
 | 10 | **Editor support** | A scripted language server session |
 | 11 | **Serious apps**, each in its own repository | They run in real use, and what they show up is fixed here |
 
@@ -35,7 +35,8 @@ From milestone 3, tests enforce these on a generated 100,000-line app, with the 
 | Is the new version running, after an edit inside one module? (milestone 8) | 100 ms |
 | Do quick proofs and tests pass? (milestone 9) | 1 s |
 
-Full proofs run in the background. Record the machine and the measured times with each limit, and allow for noise by taking the
+Full proofs run off the feedback path; resident hosts schedule them, while `prove --full` is an explicit foreground request.
+The implemented proof subset, budgets, trust basis and milestone 9 measurements are in [checks](checks.md). Record the machine and the measured times with each limit, and allow for noise by taking the
 median of several runs. [Task 04j](tasks/04j-service-speed.md) fixes the 100,000-line workload, public-change fan-out,
 client-to-complete-answer timing boundary and 31-sample gates for milestone 3. Cold checks remain the correctness reference.
 

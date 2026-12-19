@@ -1,0 +1,263 @@
+module Termacy.Elm.Tests.ChecksTests
+
+open System
+open Termacy.Elm.Compiler
+open Termacy.Elm.Compiler.Core
+open Termacy.Elm.Compiler.Checking
+open Termacy.Elm.Tests.GenerateTests
+open Xunit
+
+let private property text = { source "Properties" ("module Properties exposing (..)\n" + text) with Path = "checks/Properties.elm" }
+let private checker () = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value)
+
+[<Fact>]
+let ``overflow refutes a property only after compiled replay`` () =
+    let report = (checker ()).Run(lower [ property "safe : Int -> Bool\nsafe n = n + 1 > n" ])
+    let answer = Assert.Single report.Answers
+    Assert.Equal(Checks.Verdict.Refuted, answer.Verdict)
+    Assert.Contains("9223372036854775807", answer.Counterexample.Value)
+    Assert.Contains("F001", answer.Diagnostic.Found)
+    Assert.Equal(1, report.Replayed)
+
+[<Fact>]
+let ``a guarded increment is proved over all signed 64 bit inputs`` () =
+    let report = (checker ()).Run(lower [ property "safe : Int -> Bool\nsafe n = if n < 9223372036854775807 then n + 1 > n else True" ])
+    let answer = Assert.Single report.Answers
+    Assert.True(answer.Verdict = Checks.Verdict.Proved, answer.Diagnostic.Found)
+    Assert.Contains("64-bit", answer.Diagnostic.Found)
+
+[<Fact>]
+let ``records and custom types express a one step invariant`` () =
+    let report = (checker ()).Run(lower [ property """type Mode = Off | On
+step : Mode -> { enabled : Bool } -> { enabled : Bool }
+step mode state = case mode of
+    Off -> { state | enabled = False }
+    On -> { state | enabled = True }
+preserves : Mode -> { enabled : Bool } -> Bool
+preserves mode state = (step mode state).enabled == (mode == On)
+""" ])
+    let answer = Assert.Single report.Answers
+    Assert.True(answer.Verdict = Checks.Verdict.Proved, answer.Diagnostic.Found)
+
+[<Theory>]
+[<InlineData("p : Maybe Int -> Bool\np value = case value of\n    Just n -> n == n\n    Nothing -> True", "Proved", "64-bit")>]
+[<InlineData("p : Result Bool Int -> Bool\np value = case value of\n    Ok n -> n == n\n    Err b -> b == b", "Proved", "constructors")>]
+[<InlineData("p : List Int -> Bool\np xs = case xs of\n    [] -> True\n    a :: rest -> a == a", "Unknown", "bounded")>]
+[<InlineData("p : Float -> Bool\np x = x == x", "Unknown", "Float")>]
+[<InlineData("again n = again n\np : Int -> Bool\np n = again n == n", "Unknown", "recursion")>]
+[<InlineData("p : Int -> Bool\np n = Debug.todo \"later\"", "Unknown", "foreign")>]
+let ``data is complete and unsupported dependencies remain unknown`` text expected reason =
+    let report = (checker ()).Run(lower [ property text ])
+    let answer = Assert.Single report.Answers
+    Assert.Equal(expected, answer.Verdict.ToString())
+    Assert.Contains(reason, answer.Diagnostic.Found)
+    Assert.Equal(0, report.Replayed)
+
+[<Fact>]
+let ``shrinking replays a smaller false argument`` () =
+    let report = (checker ()).Run(lower [ property "p : Int -> Bool\np n = n == 0" ])
+    let answer = Assert.Single report.Answers
+    Assert.Equal(Checks.Verdict.Refuted, answer.Verdict)
+    Assert.Equal(Some "1", answer.Counterexample)
+    Assert.Contains("returned False", answer.Diagnostic.Found)
+
+[<Fact>]
+let ``answers survive unrelated changes but not a changed dependency`` () =
+    let checks = checker ()
+    let a = property "import Other\np : Int -> Bool\np n = Other.f n == n"
+    let b body = source "Other" ("module Other exposing (f)\nf : Int -> Int\nf n = " + body)
+    let first = lower [ a; b "n" ]
+    Assert.Equal(Checks.Verdict.Proved, (checks.Run first).Answers.Head.Verdict)
+    Assert.Equal(1, (checks.Run first).Reused)
+    let unrelated = lower [ a; b "n"; source "Unrelated" "module Unrelated exposing (x)\nx = 1" ]
+    Assert.Equal(1, (checks.Run unrelated).Reused)
+    let changed = checks.Run(lower [ a; b "n + 1" ])
+    Assert.Equal(0, changed.Reused)
+    Assert.Equal(Checks.Verdict.Refuted, changed.Answers.Head.Verdict)
+
+[<Fact>]
+let ``bounded multiplication preserves checked intermediate results`` () =
+    let report = (checker ()).Run(lower [ property "p : Int -> Bool\np n = if n >= -100 && n <= 100 then n * 2 == n + n else True" ])
+    let answer = Assert.Single report.Answers
+    Assert.True(answer.Verdict = Checks.Verdict.Proved, answer.Diagnostic.Found)
+
+[<Fact>]
+let ``the CLI discovers check folders and writes diagnostic JSON`` () =
+    let folder = IO.Directory.CreateTempSubdirectory("termacy-checks-")
+    let previous = Console.Out
+    use output = new IO.StringWriter()
+    try
+        IO.Directory.CreateDirectory(IO.Path.Combine(folder.FullName, "checks")) |> ignore
+        IO.File.WriteAllText(IO.Path.Combine(folder.FullName, "checks/Property.elm"), "module Property exposing (p)\np : Int -> Bool\np n = n == n")
+        Console.SetOut output
+        let code = Termacy.Elm.Cli.Program.main [| "prove"; "--project"; folder.FullName; "--format"; "json" |]
+        Assert.Equal(0, code)
+        use json = System.Text.Json.JsonDocument.Parse(output.ToString())
+        let diagnostic = json.RootElement.GetProperty("diagnostics")[0]
+        Assert.Equal("Q001", diagnostic.GetProperty("code").GetString())
+        Assert.Equal("checks/Property.elm", diagnostic.GetProperty("path").GetString())
+        Assert.Contains("proved", diagnostic.GetProperty("found").GetString())
+        Assert.False(String.IsNullOrWhiteSpace(diagnostic.GetProperty("hint").GetString()))
+    finally
+        Console.SetOut previous
+        IO.Directory.Delete(folder.FullName, true)
+
+[<Fact>]
+let ``generated expressions agree with compiled execution including both Int extrema`` () =
+    let expressions =
+        [ yield "n + 0 == n"
+          yield "n - 0 == n"
+          yield "if n == -9223372036854775808 then -n == n else True"
+          yield "if n == 9223372036854775807 then n + 1 == n else True"
+          for c in -4..4 do
+              let literal = if c < 0 then $"({c})" else string c
+              yield $"if n >= -100 && n <= 100 then n + {literal} - {literal} == n else True"
+              yield $"if n >= -100 && n <= 100 then n * {literal} == {literal} * n else True"
+              yield $"n + {literal} > n"
+              yield $"n - {literal} < n"
+              yield $"n == {literal}" ]
+    let text = expressions |> List.mapi (fun index expression -> $"p{index} : Int -> Bool\np{index} n = {expression}") |> String.concat "\n"
+    let modules = lower [ property text ]
+    let definitions = modules |> Map.values |> Seq.collect (fun item -> item.Definitions |> List.collect snd) |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
+    let types = modules |> Map.values |> Seq.collect _.Types |> Seq.map (fun t -> t.Name, t) |> Map.ofSeq
+    let plan = ChecksInput.make types [ ChecksInput.intType ] |> Result.defaultWith failwith
+    let roots = [ for index in 0..expressions.Length - 1 -> { Module = appModule "Properties"; Name = $"p{index}" } ]
+    let running = Generated.Running(Generated.image (Bootstrap.contents catalog.Value) modules roots |> verified)
+    try
+        running.Start()
+        let random = Random 913
+        let inputs = [ Int64.MinValue; Int64.MinValue + 1L; Int64.MaxValue; Int64.MaxValue - 1L; -101L; -100L; -1L; 0L; 1L; 100L; 101L ] @ [ for _ in 1..256 -> random.NextInt64(Int64.MinValue, Int64.MaxValue) ]
+        let mutable proved, refuted = 0, 0
+        for name in roots do
+            let run = running.Assembly.GetType("Properties").GetMethod(name.Name).CreateDelegate<Func<int64, bool>>()
+            let passes n = try run.Invoke n with :? Termacy.Elm.ElmFault -> false
+            match ChecksSymbolic.solve definitions definitions[name] plan (fun () -> false) with
+            | ChecksSymbolic.Valid ->
+                proved <- proved + 1
+                for n in inputs do Assert.True(passes n, $"unsound proof: {name.Name} at {n}")
+            | ChecksSymbolic.Counterexample example ->
+                refuted <- refuted + 1
+                Assert.False(passes example[0], $"bad symbolic counterexample: {name.Name} at {example[0]}")
+            | ChecksSymbolic.Incomplete _ -> ()
+        printfn "M9 differential: %d expressions, %d proved, %d refuted, %d compiled inputs per proof" expressions.Length proved refuted inputs.Length
+        Assert.True(proved >= 12, $"only {proved} generated proofs")
+        Assert.True(refuted >= 20, $"only {refuted} generated refutations")
+    finally running.Context.Unload()
+
+[<Fact>]
+let ``a fault in an eager property is replayed without poisoning other checks`` () =
+    let report = (checker ()).Run(lower [ property "good = True\nbad = 9223372036854775807 + 1 == 0" ])
+    let good = report.Answers |> List.find (fun a -> a.Property.Name = "good")
+    let bad = report.Answers |> List.find (fun a -> a.Property.Name = "bad")
+    Assert.True(good.Verdict = Checks.Verdict.Proved, good.Diagnostic.Found)
+    Assert.True(bad.Verdict = Checks.Verdict.Refuted, bad.Diagnostic.Found)
+    Assert.Contains("F001", bad.Diagnostic.Found)
+    Assert.Equal(1, report.Replayed)
+
+[<Fact>]
+let ``a proposed counterexample that does not reproduce is a prover bug not a refutation`` () =
+    let modules = lower [ property "p : Int -> Bool\np n = n == n" ]
+    let owner = modules[appModule "Properties"]
+    let definition = owner.Definitions |> List.collect snd |> List.find (fun d -> d.Name.Name = "p")
+    let types = modules |> Map.values |> Seq.collect _.Types |> Seq.map (fun t -> t.Name, t) |> Map.ofSeq
+    let plan = ChecksInput.make types [ ChecksInput.intType ] |> Result.defaultWith failwith
+    let answer = Checks.confirm (fun _ -> None) owner definition plan [| 42L |]
+    Assert.Equal(Checks.Verdict.Unknown, answer.Verdict)
+    Assert.Equal(None, answer.Counterexample)
+    Assert.Contains("prover bug", answer.Diagnostic.Found)
+    Assert.Contains("did not reproduce", answer.Diagnostic.Found)
+
+[<Fact>]
+let ``unknown diagnostics have stable complete text and structured locations`` () =
+    let report = (checker ()).Run(lower [ property "p : Float -> Bool\np x = x == x" ])
+    Assert.Equal("checks/Properties.elm:3:1: Q003: expected p returns True without a fault for all its arguments; found unknown: Float is not modelled. Simplify the property, add bounds, or check the unsupported dependency separately.\n", Checks.text report)
+    use json = System.Text.Json.JsonDocument.Parse(Checks.json report)
+    let diagnostic = json.RootElement.GetProperty("diagnostics")[0]
+    Assert.Equal(3, diagnostic.GetProperty("range").GetProperty("start").GetProperty("line").GetInt32())
+    Assert.Equal("Q003", diagnostic.GetProperty("code").GetString())
+
+[<Fact>]
+let ``replacing a primitive implementation disables its trusted model`` () =
+    let library = { Generated.library with Functions = Generated.library.Functions.Add("Elm.Kernel.Basics.add", Generated.library.Functions["Elm.Kernel.Basics.sub"]) }
+    let checks = Checks.Checker(library, Bootstrap.contents catalog.Value)
+    let answer = (checks.Run(lower [ property "p : Int -> Bool\np n = n + 0 == n" ])).Answers |> Assert.Single
+    Assert.Equal(Checks.Verdict.Unknown, answer.Verdict)
+    Assert.Contains("foreign", answer.Diagnostic.Found)
+
+[<Fact>]
+let ``unused eager foreign code never runs during a pure check`` () =
+    let report = (checker ()).Run(lower [ property "ignored = Debug.todo \"must not run\" + 1\np : Int -> Bool\np n = n == n" ])
+    Assert.True(report.Answers.Head.Verdict = Checks.Verdict.Proved, report.Answers.Head.Diagnostic.Found)
+
+[<Fact>]
+let ``two Int inputs use all bits and preserve strict argument faults`` () =
+    let report = (checker ()).Run(lower [ property """good : Int -> Int -> Bool
+good a b = a == b || a < b || a > b
+strict : Int -> Bool
+strict n = always True (n + 1)
+""" ])
+    let good = report.Answers |> List.find (fun a -> a.Property.Name = "good")
+    let strict = report.Answers |> List.find (fun a -> a.Property.Name = "strict")
+    Assert.True(good.Verdict = Checks.Verdict.Proved, good.Diagnostic.Found)
+    Assert.True(strict.Verdict = Checks.Verdict.Refuted, strict.Diagnostic.Found)
+
+[<Fact>]
+let ``base and one step preservation establish a finite state machine invariant`` () =
+    let report = (checker ()).Run(lower [ property """type State = Idle | Active { count : Int }
+type Input = Stop | Tick
+valid : State -> Bool
+valid state = case state of
+    Idle -> True
+    Active record -> record.count >= 0 && record.count <= 10
+step : Input -> State -> State
+step input state = case input of
+    Stop -> Idle
+    Tick -> case state of
+        Idle -> Active { count = 0 }
+        Active record -> if record.count < 10 then Active { count = record.count + 1 } else Idle
+base = valid Idle
+preserved : Input -> State -> Bool
+preserved input state = if valid state then valid (step input state) else True
+""" ])
+    Assert.Equal(3, report.Answers.Length)
+    // valid itself is exposed, so it is also checked over all states and correctly refuted.
+    let valid = report.Answers |> List.find (fun a -> a.Property.Name = "valid")
+    Assert.True(valid.Verdict = Checks.Verdict.Refuted, Checks.text report)
+    for name in [ "base"; "preserved" ] do
+        let answer = report.Answers |> List.find (fun a -> a.Property.Name = name)
+        Assert.True(answer.Verdict = Checks.Verdict.Proved, answer.Diagnostic.Found)
+
+[<Fact>]
+let ``a changed type provider invalidates an answer without a value dependency`` () =
+    let checks = checker ()
+    let law = property "import Types exposing (Foo(..))\np : Foo -> Bool\np value = value == A"
+    let types cases = source "Types" ("module Types exposing (Foo(..))\ntype Foo = " + cases)
+    Assert.Equal(Checks.Verdict.Proved, (checks.Run(lower [ law; types "A" ])).Answers.Head.Verdict)
+    let changed = checks.Run(lower [ law; types "A | B" ])
+    Assert.Equal(0, changed.Reused)
+    Assert.Equal(Checks.Verdict.Refuted, changed.Answers.Head.Verdict)
+    Assert.Equal(Some "B", changed.Answers.Head.Counterexample)
+
+[<Fact>]
+let ``a full request can replace a quick budget unknown`` () =
+    let modules = lower [ property ("p : Int -> Bool\np n = (n" + String.replicate 80 " + 0" + ") == n") ]
+    let checks = checker ()
+    let quick = checks.Run(modules, quick = true)
+    Assert.Equal(Checks.Verdict.Unknown, quick.Answers.Head.Verdict)
+    Assert.Contains("quick request compilation-work budget", quick.Answers.Head.Diagnostic.Found)
+    let full = checks.Run modules
+    Assert.Equal(0, full.Reused)
+    Assert.True(full.Answers.Head.Verdict = Checks.Verdict.Proved, full.Answers.Head.Diagnostic.Found)
+
+[<Fact>]
+let ``resident checked snapshots keep property answers across edits`` () =
+    let law = property "p : Int -> Bool\np n = n == n"
+    let snapshot, reply = Session.empty catalog.Value |> Session.update 1L [ Session.Replace law ]
+    let checks = Build.PropertySession(catalog.Value, [ typeof<Termacy.Elm.Core.Order>.Assembly ])
+    let run snapshot reply = checks.Run(snapshot, reply) |> Result.defaultWith (Diagnostics.text >> failwith)
+    Assert.Equal(Checks.Verdict.Proved, (run snapshot reply).Answers.Head.Verdict)
+    Assert.Equal(1, (run snapshot reply).Reused)
+    let next, reply = snapshot |> Session.update 2L [ Session.Replace(property "p : Int -> Bool\np n = n /= n") ]
+    let report = run next reply
+    Assert.Equal(0, report.Reused)
+    Assert.Equal(Checks.Verdict.Refuted, report.Answers.Head.Verdict)

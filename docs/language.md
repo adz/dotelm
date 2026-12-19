@@ -78,6 +78,8 @@ whitespace. Round-trip tests compare all typed syntax and comment text, ignoring
 | `round -2.5` | `-2` | The same |
 
 Anything that reasons about programs, such as a prover, must use these meanings exactly, overflow included.
+[Checks](checks.md) are ordinary exposed Bool definitions in `checks/` or `tests/`: proved, refuted with compiled counterexamples,
+or unknown. Bounds and unsupported meanings never silently become proofs.
 
 Deep recursion must not end the process. Self-recursive tail calls become loops, as in Elm.
 
