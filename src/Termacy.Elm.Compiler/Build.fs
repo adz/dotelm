@@ -83,3 +83,26 @@ let program (name: string) (catalog: Bootstrap.Catalog) (assemblies: Reflection.
             match sources |> List.tryFind (fun source -> source.Id.Name = home) with
             | Some source when reply.Interfaces[source.Id].Values.ContainsKey value -> make [] (Some { Module = source.Id; Name = value })
             | _ -> Error $"There is no exposed value {main}.\n"
+
+/// Retains lowered modules as well as answers. Recreate it when the library catalog or bindings change; call it serially.
+type PropertySession(catalog: Bootstrap.Catalog, assemblies: Reflection.Assembly list) =
+    let checker = Checks.Checker(Library.load assemblies, Bootstrap.contents catalog)
+    let lowered = Collections.Generic.Dictionary<ModuleId, struct (CheckedModule * Module)>()
+    member _.Run(snapshot: Session.Snapshot, reply: Session.Reply, ?quick: bool) : Result<Checks.Report, Diagnostic list> =
+        if not reply.Diagnostics.IsEmpty then Error reply.Diagnostics
+        else
+            let checkedModules = Session.modules snapshot
+            let modules = checkedModules |> Map.map (fun id item ->
+                match lowered.TryGetValue id with
+                | true, struct (before, core) when obj.ReferenceEquals(before, item) -> core
+                | _ ->
+                    let core = Lower.run (Bootstrap.meanings catalog) reply.Interfaces item
+                    lowered[id] <- struct (item, core)
+                    core)
+            for id in lowered.Keys |> Array.ofSeq do if not (checkedModules.ContainsKey id) then lowered.Remove id |> ignore
+            Ok(checker.Run(modules, ?quick = quick))
+
+/// A fresh source check; resident clients keep a PropertySession beside their checking snapshot.
+let properties (catalog: Bootstrap.Catalog) (assemblies: Reflection.Assembly list) quick (sources: SourceFile list) : Result<Checks.Report, Diagnostic list> =
+    let snapshot, reply = Session.empty catalog |> Session.update 1L (List.map Session.Replace sources)
+    PropertySession(catalog, assemblies).Run(snapshot, reply, quick = quick)

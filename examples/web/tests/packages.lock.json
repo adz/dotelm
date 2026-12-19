@@ -139,6 +139,7 @@
         "type": "Project",
         "dependencies": {
           "FSharp.Core": "[10.1.204, )",
+          "Termacy.Elm.Core": "[1.0.0, )",
           "Termacy.Elm.Runtime": "[1.0.0, )"
         }
       },

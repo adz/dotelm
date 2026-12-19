@@ -29,6 +29,11 @@ quantifies cannot matter to the result, so it becomes the simplest type that sat
 proved to exist. Tests run it on every library module. A problem it finds is a fault in the compiler. `CoreText.write` is the
 readable form, the same for programs that differ only in layout, and `CoreText.sites` lists the places beside it.
 
+[Checks](checks.md) consume the same core. Their incomplete model retains checked arithmetic faults, and every reported
+counterexample is replayed through the IL generator/runtime. Typed generated input adapters let compiled sampling execute
+without reflective invocation. A resident property session keeps lowering and answers until dependencies change; it does not
+change the program's core or omit overflow checks from emitted application code.
+
 An external view is either a target-independent operation or a boundary symbol. A missing implementation is a link error,
 never an untyped kernel call. An impossible tag is a corrupt-value fault, not an implicit default.
 

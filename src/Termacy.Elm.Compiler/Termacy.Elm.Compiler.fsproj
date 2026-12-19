@@ -26,10 +26,15 @@
     <Compile Include="Library.fs" />
     <Compile Include="Emit.fs" />
     <Compile Include="Incremental.fs" />
+    <Compile Include="ChecksBits.fs" />
+    <Compile Include="ChecksInput.fs" />
+    <Compile Include="ChecksSymbolic.fs" />
+    <Compile Include="Checks.fs" />
     <Compile Include="Build.fs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Termacy.Elm.Runtime/Termacy.Elm.Runtime.csproj" />
+    <ProjectReference Include="../Termacy.Elm.Core/Termacy.Elm.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Termacy.Elm.Tests" />

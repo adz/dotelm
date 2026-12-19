@@ -14,6 +14,8 @@ let private usage = """termacy-elm build --project DIR --out FILE [--main Main.m
     with elm.json, and an assembly is the .NET code of one.
 termacy-elm build --project DIR --pipe NAME [--main Main.main] [--name NAME] [--format text|json]
     Checks, builds and loads a development image in the running compiler. The last good version stays when a build fails.
+termacy-elm prove --project DIR [--full] [--format text|json] [--library DIR]... [--libraries DIR]
+    Checks exposed Bool properties in DIR/checks and DIR/tests. Exit 0: all proved; 1: refuted or unknown; 2: request error.
 termacy-elm serve --project DIR --pipe NAME [--library DIR]... [--assembly FILE]... [--libraries DIR]
     Keeps a compiler running for the project, until it is stopped with Ctrl+C.
 termacy-elm check --project DIR (--pipe NAME | --fresh) [--format text|json] [--library DIR]... [--libraries DIR]
@@ -30,7 +32,7 @@ let private options (arguments: string list) : Options option =
     let rec read (found: Options) arguments =
         match arguments with
         | [] -> Some found
-        | "--fresh" :: rest -> read (found.Add("--fresh", "")) rest
+        | ("--fresh" | "--full" as name) :: rest -> read (found.Add(name, "")) rest
         | ("--library" | "--assembly" as name) :: value :: rest ->
             read (found.Add(name, match Map.tryFind name found with Some earlier -> $"{earlier}{between}{value}" | None -> value)) rest
         | ("--project" | "--out" | "--main" | "--name" | "--pipe" | "--libraries" | "--format" as name) :: value :: rest -> read (found.Add(name, value)) rest
@@ -122,6 +124,24 @@ let main arguments =
                 | Error problems ->
                     printf "%s" (if Map.tryFind "--format" options = Some "msbuild" then forMsBuild options["--project"] problems else problems)
                     1
+        | "prove", Some options when options.ContainsKey "--project" ->
+            let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
+            let sources = Project.checks options["--project"]
+            if format <> "text" && format <> "json" then problem usage
+            elif sources |> List.groupBy _.Id |> List.exists (fun (_, files) -> files.Length > 1) then
+                problem "Module names must be unique across src/, checks/ and tests/. Rename a duplicate module."
+            else
+                match catalog options () with
+                | Error problems -> problem (Diagnostics.text problems)
+                | Ok catalog ->
+                    match Build.properties catalog [ typeof<Termacy.Elm.Core.Order>.Assembly ] (not (options.ContainsKey "--full")) sources with
+                    | Error problems ->
+                        printf "%s" (if format = "json" then Diagnostics.json problems else Diagnostics.text problems)
+                        1
+                    | Ok report when report.Answers.IsEmpty -> problem "No exposed Bool properties were found under checks/ or tests/. Add a concrete Bool-returning property."
+                    | Ok report ->
+                        printf "%s" (if format = "json" then Checks.json report else Checks.text report)
+                        if report.Answers |> List.forall (fun answer -> answer.Verdict = Checks.Verdict.Proved) then 0 else 1
         | "check", Some options when options.ContainsKey "--project" && options.ContainsKey "--pipe" <> options.ContainsKey "--fresh" ->
             let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
             let sources = Project.sources options["--project"]
