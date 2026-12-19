@@ -3,8 +3,7 @@
 ## Stages
 
 ```text
-source ─► parse ─► check ─► core ─┬─► C# ─► .NET assembly           to ship
-                                  ├─► expression trees ─► memory    to run straight after an edit
+source ─► parse ─► check ─► core ─┬─► IL ─► .NET assembly
                                   └─► anything else that reads programs
 ```
 
@@ -13,14 +12,17 @@ source ─► parse ─► check ─► core ─┬─► C# ─► .NET assembl
 | Parse | A syntax tree with positions |
 | Check | Names resolved, types inferred, `case` exhaustive, or an error |
 | **Core** | A small typed tree: no sugar, every name resolved, every node typed |
-| Generate | Runnable code, by one of two routes below |
+| Generate | A .NET assembly |
 
-**Two routes to running code.** Roslyn turns generated C# into an assembly that can be saved, signed, debugged and called from
-other .NET code. .NET expression trees compile in memory, and are expected to be much quicker for a small change, but cannot be
-saved as an assembly or declare the types Elm code needs. Roslyn comes first because shipping needs it. Both must give the
-same results.
+**Running code comes straight from core as .NET bytecode (IL)**, written with .NET's own library, with no C# and no Roslyn. The
+same assembly serves a quick reload and a release. It can be loaded by the normal runtime, and IL is also what Native AOT and
+IL-to-WebAssembly compilers take.
 
-**Core is the only description of a checked program.** Code generation reads it and nothing earlier; so will a prover or a
+Nothing else checks what we write, so every assembly made in the tests goes through an IL verifier. To see what the compiler
+did, print core.
+
+**Core is the only description of a checked program.** It describes Elm and holds nothing from .NET, so another target stays
+possible. Code generation reads it and nothing earlier; so will a prover or a
 cache. If a stage after checking needs the syntax tree, core is missing something.
 
 ## Fast answers
@@ -119,7 +121,9 @@ with. Whoever runs the program can then make any run repeatable, library code in
 
 ## Open
 
-- Whether the expression tree route is worth having. Milestone 4 measures both on the same core before anyone builds it in full.
+- Whether IL beats generating C# for Roslyn on real Elm shapes, in time to reload without losing running speed. The trial in
+  `docs/tasks/03-backend-trial.md` answers this. If it does not, C# and Roslyn are the fallback.
+- Whether a small interpreter for core is needed, for devices that cannot load new code. Only if such a device is wanted.
 
 - The words `foreign` and `effect type`.
 - How a handler sees a generic argument: the function in `andThen` takes a type known only to that call. It must need no

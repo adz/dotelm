@@ -7,13 +7,14 @@ Each milestone is finished when its proof passes in `mise run check`.
 | 1 | **Skeleton.** Projects, test runner, `mise run check` | The vendored checksums are verified by a test; a broken test fails the command |
 | 2 | **Parser** | Every `.elm` file in `vendor/` parses; printing and parsing again gives the same tree; common mistakes give the expected error |
 | 3 | **Checker** | Every vendored module checks, given signatures for its kernel functions; wrong programs give all the expected errors, as text and structured; the speed limits below hold |
-| 4 | **Core, generation and elm/core's primitives** | elm/core's own test suite passes; every overflowing `Int` operation crashes, and the cost of the check is measured. A small trial compares Roslyn with expression trees: time from an edit to running code, and speed of that code |
+| 4 | **Core, generation and elm/core's primitives** | elm/core's own test suite passes; every overflowing `Int` operation crashes, and the cost of the check is measured. The backend trial (task 3) has settled IL or C# first |
 | 5 | **The boundary** | See below |
 | 6 | **The other packages:** json, bytes, url, random, time, file, http | Tests against documented behaviour; http against a local server |
 | 7 | **Use from .NET.** Elm projects in a .NET solution | A C# and an F# project each call Elm and supply a foreign module |
-| 8 | **Incremental builds.** Generated code cached per module | After an edit inside one module, only that module is compiled again, by the route milestone 4 chose |
+| 8 | **Incremental builds.** Generated code cached per module | After an edit inside one module, only that module is compiled again |
 | 9 | **Checks.** Properties on any function, proved, refuted or unknown | Counterexamples run and fail in compiled code; overflow included |
 | 10 | **Editor support** | A scripted language server session |
+| 11 | **Serious apps**, each in its own repository | They run in real use, and what they show up is fixed here |
 
 ## Speed limits
 
