@@ -32,12 +32,28 @@ median of several runs.
 
 ## Milestone 5 decides whether the design works
 
-Four things, each in its own project that references only the public boundary:
+Five things, each in its own project that references only the public boundary:
 
 1. `Task`, `Clock` and `Random`, with real and simulated handlers.
 2. A `Program` type with `init`, `update` and `subscriptions`.
 3. A second program type of a different shape: a fixed-cycle controller with no messages.
-4. One program of each, run twice with the same seed and giving the same result.
+4. A third: a small web app under `examples/`, with a web server module over ASP.NET Core, a SQLite module, and pages written as
+   HTML by Elm. Its routes are a plain Elm list of typed paths and handlers. It listens on this machine only and has no sign-in.
+5. One program of each, run twice with the same seed and the same inputs, giving the same result.
+
+In the web app, one path value both matches requests and makes links, so a link with a missing or wrong argument does not compile:
+
+```elm
+customer : Path (Int -> a) a
+customer =
+    s "customers" </> int
+
+routes =
+    [ Web.get customer showCustomer ]      -- showCustomer : Int -> Task Problem Response
+
+link =
+    Path.link customer 42                  -- "/customers/42"
+```
 
 A test also searches the compiler for names from those modules and finds none. If any of this needs a change to the compiler,
 fix the design before going on.
