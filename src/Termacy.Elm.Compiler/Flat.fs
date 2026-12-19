@@ -54,6 +54,7 @@ and Method(id: int, home: Module, name: string, owner: string, parameters: Param
     /// For a module's value: set when it can be needed while it is being worked out.
     member val Delayed = false with get, set
     member _.IsValue = parameters.IsEmpty
+    member val Imported = false with get, set
 
 type TypeLayout =
     { Info: TypeDefinition
@@ -110,7 +111,7 @@ type private Target =
     | Same of Expr
     | Value of Method
 
-let build (modules: Map<ModuleId, Module>) (contents: Map<GlobalName, GlobalName>) (arity: string -> int) (roots: GlobalName list) : Program =
+let linked (imports: Map<GlobalName, Method>) (importedTypes: Map<GlobalName, TypeLayout>) (modules: Map<ModuleId, Module>) (contents: Map<GlobalName, GlobalName>) (arity: string -> int) (roots: GlobalName list) : Program =
     let definitions = Dictionary<GlobalName, struct (Module * Definition)>()
     let typeDefinitions = Dictionary<GlobalName, TypeDefinition>()
     let schemes = Dictionary<string, struct (Module * Scheme)>()
@@ -118,6 +119,11 @@ let build (modules: Map<ModuleId, Module>) (contents: Map<GlobalName, GlobalName
         for _, members in item.Definitions do for definition in members do definitions[definition.Name] <- struct (item, definition)
         for info in item.Types do typeDefinitions[info.Name] <- info
         for KeyValue(view, scheme) in item.Externals do schemes[view] <- struct (item, scheme)
+
+    for KeyValue(name, item) in imports do
+        definitions[name] <- struct (item.Home, item.Definition.Value)
+        for KeyValue(view, scheme) in item.Home.Externals do schemes[view] <- struct (item.Home, scheme)
+    for KeyValue(name, layout) in importedTypes do typeDefinitions[name] <- layout.Info
 
     let methods = ResizeArray<Method>()
     let pending = Queue<unit -> unit>()
@@ -143,6 +149,20 @@ let build (modules: Map<ModuleId, Module>) (contents: Map<GlobalName, GlobalName
     let rec target name : Target =
         match targets.TryGetValue name with
         | true, found -> found
+        | _ when imports.ContainsKey name && (match imports[name].Definition.Value.Body.Form with Form.Global _ | Form.External _ | Form.Constructor _ -> true | _ -> false) ->
+            let found = Target.Same imports[name].Definition.Value.Body
+            targets[name] <- found
+            found
+        | _ when imports.ContainsKey name ->
+            let original = imports[name]
+            let made = create original.Home original.Name original.Owner original.Parameters original.Result
+            made.Definition <- original.Definition
+            made.Keys <- original.Keys
+            made.Imported <- true
+            made.Body <- code original.Result 0 (Op.Constant Constant.Unit)
+            let found = if made.IsValue then Target.Value made else Target.Method made
+            targets[name] <- found
+            found
         | _ ->
             let struct (home, definition) = definitions[name]
             let made parameters (body: Expr) =
@@ -428,6 +448,7 @@ let build (modules: Map<ModuleId, Module>) (contents: Map<GlobalName, GlobalName
     for item in methods do
         let struct (found, seen) = keys[item.Id]
         let see = walk found seen
+        if item.Imported then for key in item.Keys do see key
         for parameter in item.Captures @ item.Parameters do see parameter.Type
         see item.Result
         item.Body |> iterate (fun code ->
@@ -481,3 +502,5 @@ let build (modules: Map<ModuleId, Module>) (contents: Map<GlobalName, GlobalName
                     item.Delayed <- recursive
                     if item.Keys.IsEmpty then item ]
     { Methods = List.ofSeq methods; Values = values; Types = layouts; Contents = contents }
+
+let build modules contents arity roots = linked Map.empty Map.empty modules contents arity roots

@@ -6,9 +6,54 @@ open Termacy.Elm.Compiler.Checking
 open Termacy.Elm.Compiler.Core
 open Termacy.Elm.Compiler.Generate
 
+type Cache =
+    private { Catalog: Bootstrap.Catalog option; Modules: Map<ModuleId, CheckedModule * Core.Module>
+              Library: Library.Library option; Generated: Incremental.Cache }
+
+type Work = { Lowered: ModuleId list; Compiled: ModuleId list }
+
+let empty = { Catalog = None; Modules = Map.empty; Library = None; Generated = Incremental.empty }
+
+/// Keeps core for modules whose checking inputs have not changed. Old caches remain usable with old snapshots.
+let prepare catalog (snapshot: Session.Snapshot) interfaces (cache: Cache) =
+    let worked = ResizeArray<ModuleId>()
+    let sameCatalog = cache.Catalog |> Option.exists (fun previous -> obj.ReferenceEquals(previous, catalog))
+    let meanings = Bootstrap.meanings catalog
+    let modules =
+        Session.modules snapshot |> Map.map (fun id item ->
+            match Map.tryFind id cache.Modules with
+            | Some(previous, core) when sameCatalog && obj.ReferenceEquals(previous, item) -> item, core
+            | _ ->
+                worked.Add id
+                item, Lower.run meanings interfaces item)
+    { Catalog = Some catalog; Modules = modules; Library = cache.Library; Generated = if sameCatalog then cache.Generated else Incremental.empty }, Map.map (fun _ (_, core) -> core) modules, List.ofSeq worked
+
+/// A development image made of cached module assemblies. Release builds still use `run`.
+let incremental name library catalog snapshot interfaces (roots: GlobalName list) (main: GlobalName option) cache =
+    let cache, modules, lowered = prepare catalog snapshot interfaces cache
+    let missing =
+        roots @ Option.toList main |> List.filter (fun name ->
+            match Map.tryFind name.Module modules with
+            | Some home -> home.Definitions |> List.exists (fun (_, definitions) -> definitions |> List.exists (fun definition -> definition.Name = name)) |> not
+            | None -> true)
+    if not missing.IsEmpty then
+        Error [ for name in missing -> $"""There is no definition {String.Join(".", name.Module.Name)}.{name.Name}.""" ]
+    else
+        let generated = if cache.Library |> Option.exists ((=) library) then cache.Generated else Incremental.empty
+        // What an importer can name of a module: its exported types and the types its exported values mention.
+        let publicTypes =
+            interfaces |> Map.map (fun id contract ->
+                Set.union
+                    (contract.Types |> Map.toList |> List.map fst |> Set.ofList)
+                    (contract.ReferencedTypes |> Map.toList |> List.map fst
+                     |> List.filter (fun name -> name.Module = id) |> List.map _.Name |> Set.ofList))
+        Incremental.build name library (Bootstrap.contents catalog) modules roots main publicTypes generated
+        |> Result.map (fun (generated, bundle, compiled) ->
+            { cache with Library = Some library; Generated = generated }, bundle, { Lowered = lowered; Compiled = compiled })
+
 /// An assembly with what the roots and `main` reach, where `main` is the value that is run. All modules must be free of errors. Otherwise, what the libraries do not provide.
 let run name (library: Library.Library) catalog (snapshot: Session.Snapshot) (interfaces: Map<ModuleId, Interface>) (roots: GlobalName list) (main: GlobalName option) : Result<byte array, string list> =
-    let modules = Session.modules snapshot |> Map.map (fun _ item -> Lower.run (Bootstrap.meanings catalog) interfaces item)
+    let _, modules, _ = prepare catalog snapshot interfaces empty
     Emit.run name library (Bootstrap.contents catalog) modules roots main
 
 [<RequireQualifiedAccess>]

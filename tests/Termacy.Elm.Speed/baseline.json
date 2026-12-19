@@ -5,36 +5,43 @@
   "runtime": ".NET 10.0.13",
   "system": "Fedora Linux 44 (Workstation Edition)",
   "processors": 8,
-  "coldMilliseconds": 2490.6,
-  "serviceMegabytes": 1009,
+  "coldMilliseconds": 3017.8,
+  "serviceMegabytes": 1202,
   "milliseconds": {
     "private edit": {
       "limit": 100,
-      "median": 9.6,
-      "p95": 13,
-      "min": 8.2,
-      "max": 14.3
+      "median": 11.1,
+      "p95": 19.3,
+      "min": 10,
+      "max": 129.1
     },
     "private error": {
       "limit": 100,
-      "median": 8.6,
-      "p95": 12.5,
-      "min": 7.5,
-      "max": 22.2
+      "median": 8.8,
+      "p95": 12.9,
+      "min": 7.8,
+      "max": 14.3
     },
     "public edit": {
       "limit": 500,
-      "median": 357.9,
-      "p95": 499.4,
-      "min": 275.5,
-      "max": 551.2
+      "median": 380.7,
+      "p95": 546.7,
+      "min": 294.8,
+      "max": 549.6
     },
     "public errors": {
       "limit": 500,
-      "median": 313.9,
-      "p95": 393.9,
-      "min": 210.9,
-      "max": 411.8
+      "median": 341.2,
+      "p95": 445.3,
+      "min": 244.2,
+      "max": 446.3
+    },
+    "edit to running": {
+      "limit": 100,
+      "median": 45.8,
+      "p95": 64.6,
+      "min": 41.4,
+      "max": 79.6
     }
   }
 }

@@ -126,12 +126,40 @@ let private run arguments =
                 ask (request [ scenario.Edits[1] ]) |> ignore
                 scenario, Array.sort times ]
         let results = results @ [ { Name = "typing"; Limit = 100.; Edits = [||]; Work = 1; Errors = [||] }, typing application ]
+        let reload =
+            { Name = "edit to running"; Limit = 100.; Edits = scenarios.Head.Edits; Work = 1; Errors = [| []; [] |] }
+        let reloadRoots =
+            [ for source in application do
+                for KeyValue(_, info) in fresh.Interfaces[source.Id].Values do
+                    if info.Kind = ValueKind.Definition then yield String.Join(".", source.Id.Name) + "." + info.Name.Name
+              yield "Leaf000.changing" ]
+        let buildRequest items =
+            version <- version + 1L
+            Protocol.build version Map.empty items "Program" None (Some reloadRoots)
+        let requireLoaded (reply: JsonDocument) =
+            let built = reply.RootElement.GetProperty "build"
+            if not (built.GetProperty("loaded").GetBoolean()) then fail $"The development image did not start: {reply.RootElement}"
+        let _, initialBuild = ask (buildRequest [])
+        requireLoaded initialBuild
+        initialBuild.Dispose()
+        let reloadTimes =
+            [| for sample in 0..40 do
+                let index = sample % 2
+                let time, reply = ask (buildRequest [ reload.Edits[index] ])
+                use reply = reply
+                verify reload index reply
+                requireLoaded reply
+                for stage in [ "lowered"; "compiled" ] do
+                    let worked = reply.RootElement.GetProperty("work").GetProperty(stage).EnumerateArray() |> Seq.map _.GetString() |> List.ofSeq
+                    if worked <> [ "Leaf000" ] then fail $"{stage}: expected only Leaf000; found {worked}"
+                if sample >= 10 then time |] |> Array.sort
+        let results = results @ [ reload, reloadTimes ]
         // Memory must settle, whatever the number of edits.
         let memory () =
             server.Refresh()
             server.WorkingSet64 / 1_000_000L
         let leaf = scenarios.Head
-        let after count = (for index in 0 .. count - 1 do (snd (ask (request [ leaf.Edits[index % 2] ]))).Dispose()); memory ()
+        let after count = (for index in 0 .. count - 1 do (snd (ask (buildRequest [ leaf.Edits[index % 2] ]))).Dispose()); memory ()
         let early = after 100
         let late = after 200
 

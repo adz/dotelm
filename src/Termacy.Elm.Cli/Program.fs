@@ -12,7 +12,9 @@ let private usage = """termacy-elm build --project DIR --out FILE [--main Main.m
     [--libraries DIR]
     Makes a .NET assembly: a program that runs the value after --main, or without it one that .NET code calls. A library is a folder
     with elm.json, and an assembly is the .NET code of one.
-termacy-elm serve --project DIR --pipe NAME [--library DIR]... [--libraries DIR]
+termacy-elm build --project DIR --pipe NAME [--main Main.main] [--name NAME] [--format text|json]
+    Checks, builds and loads a development image in the running compiler. The last good version stays when a build fails.
+termacy-elm serve --project DIR --pipe NAME [--library DIR]... [--assembly FILE]... [--libraries DIR]
     Keeps a compiler running for the project, until it is stopped with Ctrl+C.
 termacy-elm check --project DIR (--pipe NAME | --fresh) [--format text|json] [--library DIR]... [--libraries DIR]
     Checks DIR/src, with the running compiler or from nothing. Exits with 1 when there are errors in the code.
@@ -61,13 +63,30 @@ let private show format (reply: string) =
         else printf "%s" (Diagnostics.text (Protocol.diagnostics diagnostics))
         if diagnostics.GetArrayLength() = 0 then 0 else 1
 
+let private assemblies options =
+    typeof<Termacy.Elm.Core.Order>.Assembly ::
+        (several "--assembly" options |> List.map (Path.GetFullPath >> Reflection.Assembly.LoadFrom)
+         |> List.filter (fun found -> found <> typeof<Termacy.Elm.Core.Order>.Assembly && found.IsDefined(typeof<Termacy.Elm.ElmPackageAttribute>, false)))
+
+let private showBuild format reply =
+    use document = JsonDocument.Parse(reply: string)
+    let root = document.RootElement
+    match root.TryGetProperty "build" with
+    | false, _ -> show format reply
+    | true, built ->
+        if format = "json" then printfn "%s" reply
+        else
+            show "text" reply |> ignore
+            for error in built.GetProperty("errors").EnumerateArray() do printfn "%s" (error.GetString())
+        if built.GetProperty("loaded").GetBoolean() then 0 else 1
+
 [<EntryPoint>]
 let main arguments =
     match List.ofArray arguments with
     | command :: rest ->
         match command, options rest with
         | "serve", Some options when options.ContainsKey "--project" && options.ContainsKey "--pipe" ->
-            match Protocol.start (catalog options) with
+            match Protocol.startWith (assemblies options) (catalog options) with
             | Error problems -> problem (Diagnostics.text problems)
             | Ok state ->
                 use stop = new CancellationTokenSource()
@@ -81,13 +100,22 @@ let main arguments =
             use input = Console.OpenStandardInput()
             use output = Console.OpenStandardOutput()
             LanguageServer.run input output (Map.tryFind "--project" options) libraries (catalog options)
-        | "build", Some options when options.ContainsKey "--project" && options.ContainsKey "--out" ->
+        | "build", Some options when options.ContainsKey "--project" && options.ContainsKey "--pipe" && not (options.ContainsKey "--out") ->
+            let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
+            if format <> "text" && format <> "json" then problem usage
+            else
+                try
+                    use client = new Service.Client(options["--pipe"])
+                    Service.build client (Project.sources options["--project"]) (options |> Map.tryFind "--name" |> Option.defaultValue "Program") (Map.tryFind "--main" options)
+                    |> showBuild format
+                with :? IOException | :? TimeoutException ->
+                    problem $"""No compiler is running on the pipe "{options["--pipe"]}". Start one with termacy-elm serve."""
+        | "build", Some options when options.ContainsKey "--project" && options.ContainsKey "--out" && not (options.ContainsKey "--pipe") ->
             match catalog options () with
             | Error problems -> problem (Diagnostics.text problems)
             | Ok catalog ->
                 let purpose = match Map.tryFind "--main" options with Some main -> Build.Purpose.Run main | None -> Build.Purpose.Call
-                let assemblies = typeof<Termacy.Elm.Core.Order>.Assembly :: (several "--assembly" options |> List.map (Path.GetFullPath >> Reflection.Assembly.LoadFrom) |> List.filter (fun found -> found <> typeof<Termacy.Elm.Core.Order>.Assembly && found.IsDefined(typeof<Termacy.Elm.ElmPackageAttribute>, false)))
-                match Build.program (options |> Map.tryFind "--name" |> Option.defaultValue "Program") catalog assemblies (Project.sources options["--project"]) purpose with
+                match Build.program (options |> Map.tryFind "--name" |> Option.defaultValue "Program") catalog (assemblies options) (Project.sources options["--project"]) purpose with
                 | Ok image ->
                     File.WriteAllBytes(options["--out"], image)
                     0
