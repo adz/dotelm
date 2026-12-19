@@ -1,0 +1,87 @@
+/// Keeps a compiler running behind a named pipe, and asks one that is.
+module Termacy.Elm.Cli.Service
+
+open System
+open System.IO
+open System.IO.Pipes
+open System.Text
+open System.Text.Json
+open System.Threading
+open System.Threading.Tasks
+open Termacy.Elm.Compiler.Checking
+
+let private reader (stream: Stream) = new StreamReader(stream, UTF8Encoding false, false, 65536, leaveOpen = true)
+let private writer (stream: Stream) = new StreamWriter(stream, UTF8Encoding false, 65536, leaveOpen = true, NewLine = "\n")
+
+/// Serves every client that connects until cancelled. Requests are answered one at a time, whoever sends them.
+let serve (pipe: string) (start: Protocol.State) (ready: unit -> unit) (stop: CancellationToken) : Task =
+    task {
+        let mutable state = start
+        let gate = obj ()
+        let converse (connection: NamedPipeServerStream) : Task =
+            task {
+                use connection = connection
+                use input = reader connection
+                use output = writer connection
+                try
+                    let mutable more = true
+                    while more do
+                        match! input.ReadLineAsync stop with
+                        | null -> more <- false
+                        | line ->
+                            let reply =
+                                lock gate (fun () ->
+                                    let next, reply = Protocol.handle state line
+                                    state <- next
+                                    reply)
+                            do! output.WriteLineAsync(reply.AsMemory(), stop)
+                            do! output.FlushAsync stop
+                // A client may leave at any time. What it asked for has either been done completely or not at all.
+                with :? IOException | :? OperationCanceledException -> ()
+            }
+        let create () =
+            new NamedPipeServerStream(
+                pipe, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte,
+                PipeOptions.Asynchronous ||| PipeOptions.CurrentUserOnly, 65536, 65536)
+        let mutable waiting = create ()
+        ready ()
+        try
+            while not stop.IsCancellationRequested do
+                do! waiting.WaitForConnectionAsync stop
+                let connected = waiting
+                waiting <- create ()
+                converse connected |> ignore
+        with :? OperationCanceledException -> ()
+        waiting.Dispose()
+    }
+
+/// A connection to a running compiler.
+type Client(pipe: string) =
+    let connection = new NamedPipeClientStream(".", pipe, PipeDirection.InOut, PipeOptions.CurrentUserOnly)
+    do connection.Connect 5000
+    let input, output = reader connection, writer connection
+    /// Sends one line and waits for the line that answers it.
+    member _.Ask(line: string) : string =
+        output.WriteLine line
+        output.Flush()
+        match input.ReadLine() with
+        | null -> raise (IOException "The compiler closed the connection.")
+        | reply -> reply
+    interface IDisposable with
+        member _.Dispose() =
+            input.Dispose()
+            connection.Dispose()
+
+/// Brings a running compiler up to date with these sources and returns its whole reply.
+let check (client: Client) (sources: SourceFile list) : string =
+    let rec attempt remaining =
+        use status = JsonDocument.Parse(client.Ask """{"protocol":1,"op":"status"}""")
+        let root = status.RootElement
+        let had =
+            [ for item in root.GetProperty("sources").EnumerateArray() do
+                let id: ModuleId = { Package = item.GetProperty("package").GetString(); Name = item.GetProperty("module").GetString().Split '.' |> List.ofArray }
+                id, (item.GetProperty("path").GetString(), item.GetProperty("digest").GetString()) ] |> Map.ofList
+        let reply = client.Ask(Protocol.edit (root.GetProperty("version").GetInt64() + 1L) had sources)
+        // Another client got in between the two questions, so ask again what it left. Each time, some client was answered.
+        if remaining > 0 && reply.Contains "\"requestError\":{\"code\":\"Q003\"" then attempt (remaining - 1) else reply
+    attempt 100

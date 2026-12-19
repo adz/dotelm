@@ -125,7 +125,8 @@ type private Inference(resolved: ResolvedModule) =
     /// Where an imported value was declared, for errors that come from its type.
     let declaredAt target =
         match target with
-        | Reference.Global info -> Map.tryFind (OriginKey.Value info.Name) context.Origins |> Option.toList
+        | Reference.Global info ->
+            Map.tryFind info.Name.Module context.Origins |> Option.bind (Map.tryFind (OriginKey.Value info.Name)) |> Option.toList
         | _ -> []
 
     let literal level value =
@@ -181,6 +182,11 @@ type private Inference(resolved: ResolvedModule) =
     // ---- Expressions
 
     let rec check level (expr: Expr<unit>) expected =
+        match expr.Form with
+        | ExprForm.Infix _ | ExprForm.If _ -> chain level expr expected
+        | _ -> single level expr expected
+
+    and chain level expr expected =
         // Long chains of operators and of `else if` nest deeply on one side, so they wait here and not on the stack.
         let waiting = Stack<Work>([ Work.Check(expr, expected) ])
         while waiting.Count > 0 do
@@ -436,7 +442,7 @@ type private Inference(resolved: ResolvedModule) =
 
     // ---- Writing the answer into the tree
 
-    let final kind = Solve.freeze kind arena
+    let mutable final = id
     let typeOf id = match types.TryGetValue id with | true, kind -> final kind | _ -> Type.Poison []
 
     let rec finishPattern (item: Pattern<unit>) : Pattern<Type> =
@@ -519,17 +525,19 @@ type private Inference(resolved: ResolvedModule) =
     member _.Run() : StageResult<Candidate> =
         for item in resolved.Groups do group 0 item
         operatorTargets ()
-        let schemes =
-            entries |> Seq.map (fun entry ->
-                entry.Key,
-                (match entry.Value with
-                 | Entry.Declared scheme -> scheme
-                 | Entry.General scheme -> { scheme with Body = final scheme.Body }
-                 | Entry.Single kind -> { Variables = []; Body = final kind })) |> Map.ofSeq
+        final <- Solve.finish arena
+        let schemes = Dictionary<BindingId, Scheme>(entries.Count)
+        for KeyValue(id, entry) in entries do
+            schemes[id] <-
+                match entry with
+                | Entry.Declared scheme -> scheme
+                | Entry.General scheme -> { scheme with Body = final scheme.Body }
+                | Entry.Single kind -> { Variables = []; Body = final kind }
+        for id in Array.ofSeq instantiations.Keys do instantiations[id] <- List.map final instantiations[id]
         { Value =
             { Resolved = resolved; Groups = List.map finishGroup resolved.Groups; Variables = Solve.variables arena
-              Schemes = schemes; Quantifiers = quantifiers |> Seq.map (fun entry -> entry.Key, entry.Value) |> Map.ofSeq
-              Instantiations = instantiations |> Seq.map (fun entry -> entry.Key, List.map final entry.Value) |> Map.ofSeq
+              Schemes = schemes; Quantifiers = quantifiers
+              Instantiations = instantiations
               Unknowns = Set.ofSeq unknowns }
           Diagnostics = diagnostics.All }
 

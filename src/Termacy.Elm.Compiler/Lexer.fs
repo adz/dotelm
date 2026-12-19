@@ -35,16 +35,16 @@ module internal Lexer =
             fail (range start) expected found hint
         let scalarAt i =
             let mutable value = Rune.ReplacementChar
-            if i < source.Length && Rune.TryGetRuneAt(source, i, &value) then Some value else None
+            if i < source.Length && Rune.TryGetRuneAt(source, i, &value) then ValueSome value else ValueNone
         let scalar () =
             match scalarAt offset with
-            | Some value -> value
-            | None -> error (position ()) "Unicode scalar value" "Replace the isolated UTF-16 surrogate with a complete Unicode character."
+            | ValueSome value -> value
+            | ValueNone -> error (position ()) "Unicode scalar value" "Replace the isolated UTF-16 surrogate with a complete Unicode character."
         let advanceScalar () = consume (scalar ()).Utf16SequenceLength
         let isDigit c = c >= '0' && c <= '9'
         let isUpper value = Rune.IsUpper value || Rune.GetUnicodeCategory value = Globalization.UnicodeCategory.TitlecaseLetter
         let isNameAt i =
-            source[i] = '_' || (scalarAt i |> Option.exists (fun value -> Rune.IsLetterOrDigit value || Rune.IsNumber value))
+            source[i] = '_' || (scalarAt i |> ValueOption.exists (fun value -> Rune.IsLetterOrDigit value || Rune.IsNumber value))
         let isOperator c = "+-/*=.$<>:&|^?%#!~".Contains(c: char)
         let escape () =
             let start = position ()
@@ -105,7 +105,7 @@ module internal Lexer =
                                 while offset < source.Length && isDigit source[offset] do advance ()
                                 if c = '0' && offset - start.Offset > 1 then
                                     fail (range start) "decimal without leading zeroes" (source.Substring(start.Offset, offset - start.Offset)) "Remove the extra leading zeroes."
-                                if at "." && offset + 1 < source.Length && (scalarAt (offset + 1) |> Option.exists Rune.IsDigit) then
+                                if at "." && offset + 1 < source.Length && (scalarAt (offset + 1) |> ValueOption.exists Rune.IsDigit) then
                                     advance ()
                                     let first = offset
                                     while offset < source.Length && isDigit source[offset] do advance ()

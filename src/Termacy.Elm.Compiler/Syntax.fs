@@ -1,7 +1,10 @@
 namespace Termacy.Elm.Compiler
 
-/// Columns count Unicode code points from one; offsets count UTF-16 code units.
+/// Columns count Unicode code points from one; offsets count UTF-16 code units. There are several of these for every
+/// word of source, so they are kept inside what they belong to and not as objects of their own.
+[<Struct>]
 type Position = { Offset: int; Line: int; Column: int }
+[<Struct>]
 type SourceRange = { Start: Position; End: Position }
 type Located<'a> = { Value: 'a; Range: SourceRange }
 type Identifier = Located<string>

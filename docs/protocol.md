@@ -1,0 +1,49 @@
+# Talking to a running compiler
+
+`termacy-elm serve --project DIR --pipe NAME` keeps a compiler running. It answers on a named pipe: one JSON request on a
+line, one JSON reply on a line, in UTF-8. `termacy-elm check --pipe NAME` does this for you.
+
+Below, `>` is a request and `<` its reply. The tests run this conversation from the top and compare every reply in full.
+
+A new compiler has checked the libraries and has no sources:
+
+```text
+> {"protocol":1,"op":"status"}
+< {"protocol":1,"version":0,"sources":[]}
+```
+
+An edit gives the next version number and whole files. The first edit gives every file of the application. `reloadCatalog`
+also reads the libraries again. The reply has every error in the project, not only new ones. `types` covers the modules this
+edit reached, and `work` names the modules each stage ran on:
+
+```text
+> {"protocol":1,"op":"edit","version":1,"reloadCatalog":false,"edits":[{"op":"replace","package":"app","module":"Prices","path":"src/Prices.elm","text":"module Prices exposing (..)\ntotal = List.sum\n"},{"op":"replace","package":"app","module":"Main","path":"src/Main.elm","text":"module Main exposing (..)\nimport Prices\nshown = Prices.total [ 1, 2.5 ]\n"}]}
+< {"protocol":1,"version":1,"diagnostics":[],"types":["Main.shown : Float","Prices.total : List number -> number"],"work":{"parsed":["Main","Prices"],"resolved":["Main","Prices"],"inferred":["Main","Prices"],"coverage":["Main","Prices"]}}
+```
+
+An edit that breaks something:
+
+```text
+> {"protocol":1,"op":"edit","version":2,"reloadCatalog":false,"edits":[{"op":"replace","package":"app","module":"Main","path":"src/Main.elm","text":"module Main exposing (..)\nimport Prices\nshown = Prices.total \"12\"\n"}]}
+< {"protocol":1,"version":2,"diagnostics":[{"id":"src/Main.elm:61:T001:0","code":"T001","path":"src/Main.elm","range":{"start":{"offset":61,"line":3,"column":22},"end":{"offset":65,"line":3,"column":26}},"expected":"List number","found":"String","hint":"Change this expression to match the expected type.","related":[{"path":"src/Prices.elm","range":{"start":{"offset":28,"line":2,"column":1},"end":{"offset":33,"line":2,"column":6}},"message":"Value declared here."}]}],"types":[],"work":{"parsed":["Main"],"resolved":["Main"],"inferred":["Main"],"coverage":["Main"]}}
+```
+
+The version must be one more than the compiler's. If it is not, another client has edited since: ask for the status again and
+send the difference. A refused request changes nothing:
+
+```text
+> {"protocol":1,"op":"edit","version":2,"reloadCatalog":false,"edits":[]}
+< {"protocol":1,"requestError":{"code":"Q003","message":"Stale version."}}
+```
+
+`Q001` is invalid JSON or a missing field, `Q002` an unsupported protocol version, `Q003` a stale version, and `Q004` a library
+that does not load.
+
+Removing a module:
+
+```text
+> {"protocol":1,"op":"edit","version":3,"reloadCatalog":false,"edits":[{"op":"remove","package":"app","module":"Main"}]}
+< {"protocol":1,"version":3,"diagnostics":[],"types":[],"work":{"parsed":[],"resolved":[],"inferred":[],"coverage":[]}}
+> {"protocol":1,"op":"status"}
+< {"protocol":1,"version":3,"sources":[{"package":"app","module":"Prices","path":"src/Prices.elm","digest":"53ce5a8f30b3c13dabd60baa4d54e1eb2063cc21bd9bead915bd8c15dc298c9f"}]}
+```

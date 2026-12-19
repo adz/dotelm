@@ -21,8 +21,7 @@ type Snapshot =
         { Catalog: Bootstrap.Catalog
           /// Whether the pinned sources have been brought in. Until the first update they are only promised.
           Loaded: bool
-          Entries: Map<ModuleId, Entry>
-          Origins: Map<OriginKey, Related> }
+          Entries: Map<ModuleId, Entry> }
 
 type Edit = Replace of SourceFile | Remove of ModuleId | Reconfigure of Bootstrap.Catalog
 
@@ -35,7 +34,7 @@ type Reply =
       Interfaces: Map<ModuleId, Interface>; Statistics: Statistics }
 
 let empty (catalog: Bootstrap.Catalog) : Snapshot =
-    { Catalog = catalog; Loaded = false; Entries = Map.empty; Origins = Map.empty }
+    { Catalog = catalog; Loaded = false; Entries = Map.empty }
 
 let private dotted (id: ModuleId) = String.Join(".", id.Name)
 
@@ -70,7 +69,8 @@ let private sameOutside (before: Entry) (after: Entry) =
     sameBytes before.Public after.Public
     && (match before.Result.Dependency, after.Result.Dependency with
         | Dependency.Ready _, Dependency.Ready _ -> true
-        | Dependency.Blocked(_, surface, ids), Dependency.Blocked(_, surface', ids') -> surface = surface' && ids = ids'
+        // Which errors block it makes no difference: importers only ever leave out what they cannot know.
+        | Dependency.Blocked(_, surface, _), Dependency.Blocked(_, surface', _) -> surface = surface'
         | _ -> false)
 
 let private blocked id surface ids = Dependency.Blocked(id, surface, ids)
@@ -166,10 +166,6 @@ let update (version: int64) (edits: Edit list) (snapshot: Snapshot) : Snapshot *
     let entries = Array.create<Entry option> ids.Length None
     let differs = Array.create ids.Length true
     let policies = if reload then ids |> Array.map (Bootstrap.policyKey catalog) else [||]
-    let mutable origins = snapshot.Origins
-    if reload || ids.Length <> snapshot.Entries.Count then
-        for KeyValue(id, entry) in snapshot.Entries do
-            if not (numbers.ContainsKey id) then for KeyValue(key, _) in entry.Result.Origins do origins <- origins.Remove key
     let ran = Array.create ids.Length false
     let policyOf index =
         if reload then policies[index]
@@ -180,7 +176,6 @@ let update (version: int64) (edits: Edit list) (snapshot: Snapshot) : Snapshot *
         | _ -> entries[target].Value.Result.Dependency
     let levels = ids |> Array.indexed |> Array.groupBy (fun (index, _) -> level[index]) |> Array.sortBy fst
     for _, members in levels do
-        let current = origins
         let finished =
             members |> Array.Parallel.map (fun (index, _) ->
                 let draft = modules[index]
@@ -194,33 +189,38 @@ let update (version: int64) (edits: Edit list) (snapshot: Snapshot) : Snapshot *
                 if stale then
                     let available =
                         (Map.empty, targets[index]) ||> List.fold (fun all target -> all.Add(ids[target], dependencyOf index target))
-                    struct (index, checkOne catalog known draft edges[index] cycles[index] policy available current, true)
+                    let origins =
+                        (Map.empty, targets[index]) ||> List.fold (fun all target ->
+                            match entries[target] with
+                            | Some entry -> all.Add(ids[target], entry.Result.Origins)
+                            | None -> all)
+                    struct (index, checkOne catalog known draft edges[index] cycles[index] policy available origins, true)
                 else struct (index, draft.Previous.Value, false))
         for struct (index, entry, isNew) in finished do
             entries[index] <- Some entry
             ran[index] <- isNew
             differs[index] <- isNew && (match modules[index].Previous with Some before -> not (sameOutside before entry) | None -> true)
-            if isNew then
-                match modules[index].Previous with
-                | Some before -> for KeyValue(key, _) in before.Result.Origins do if not (entry.Result.Origins.ContainsKey key) then origins <- origins.Remove key
-                | None -> ()
-                for KeyValue(key, place) in entry.Result.Origins do origins <- origins.Add(key, place)
 
     // ---- The answer
 
     let entries = Array.map Option.get entries
     // A declaration may have moved since an importer was last checked.
+    let placeOf key =
+        let home = match key with OriginKey.Value name | OriginKey.Type name | OriginKey.Operator name -> name.Module
+        match numbers.TryGetValue home with
+        | true, index -> Map.tryFind key entries[index].Result.Origins
+        | _ -> None
     let refresh (diagnostic: Diagnostic) =
         if diagnostic.Related |> List.forall _.Origin.IsNone then diagnostic
         else
             { diagnostic with
                 Related =
                     diagnostic.Related |> List.map (fun related ->
-                        match related.Origin |> Option.bind (fun key -> Map.tryFind key origins) with
+                        match Option.bind placeOf related.Origin with
                         | Some place -> { place with Message = related.Message }
                         | None -> related) }
     let worked = [ for index in 0 .. ids.Length - 1 do if ran[index] && modules[index].Report.Tree.IsSome then ids[index] ]
-    { Catalog = catalog; Loaded = true; Origins = origins; Entries = Map.ofArray (Array.zip ids entries) },
+    { Catalog = catalog; Loaded = true; Entries = Map.ofArray (Array.zip ids entries) },
     { Version = version
       Diagnostics = entries |> Seq.collect _.Result.Diagnostics |> Seq.map refresh |> List.ofSeq |> Diagnostics.arrange
       Interfaces = [ for entry in entries do match entry.Result.Dependency with Dependency.Ready contract -> entry.Source.Id, contract | _ -> () ] |> Map.ofList

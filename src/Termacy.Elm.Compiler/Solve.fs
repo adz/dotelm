@@ -14,10 +14,14 @@ type private Cell =
     { Link: Type voption; Level: int; Rank: int; Constraint: Constraint; RecordOnly: bool; Rigidity: Rigidity }
 
 /// Cells are replaced, never changed, so undoing a write is putting the old one back.
-type Arena = private { Cells: ResizeArray<Cell>; Trail: ResizeArray<struct (int * Cell)> }
+type Arena =
+    private
+        { Cells: ResizeArray<Cell>; Trail: ResizeArray<struct (int * Cell)>
+          /// How many checkpoints a caller may still go back to. Without any, only one attempt ever needs undoing.
+          mutable Held: int }
 type Mark = private { Allocated: int; Written: int }
 
-let create () = { Cells = ResizeArray(); Trail = ResizeArray() }
+let create () = { Cells = ResizeArray(); Trail = ResizeArray(); Held = 0 }
 
 let private write id cell arena =
     arena.Trail.Add(struct (id, arena.Cells[id]))
@@ -28,14 +32,22 @@ let fresh level constraint' recordOnly rigidity arena =
         { Link = ValueNone; Level = level; Rank = 0; Constraint = constraint'; RecordOnly = recordOnly; Rigidity = rigidity }
     Type.Variable(arena.Cells.Count - 1)
 
-let checkpoint arena = { Allocated = arena.Cells.Count; Written = arena.Trail.Count }
+let private here arena = { Allocated = arena.Cells.Count; Written = arena.Trail.Count }
 
-let rollback mark arena =
+let private undo mark arena =
     for index in arena.Trail.Count - 1 .. -1 .. mark.Written do
         let struct (id, cell) = arena.Trail[index]
         arena.Cells[id] <- cell
     arena.Trail.RemoveRange(mark.Written, arena.Trail.Count - mark.Written)
     arena.Cells.RemoveRange(mark.Allocated, arena.Cells.Count - mark.Allocated)
+
+let checkpoint arena =
+    arena.Held <- arena.Held + 1
+    here arena
+
+let rollback mark arena =
+    arena.Held <- arena.Held - 1
+    undo mark arena
 
 /// What the type is known to be at its root. A record with only a remainder is that remainder.
 let rec private resolve arena kind : Type =
@@ -77,6 +89,32 @@ let rec freeze kind arena =
         | Tail.Broken origins -> Type.Poison origins
     | Type.Variable _ | Type.Unit | Type.Poison _ as settled -> settled
 
+/// Freezes types once nothing more will be learned. Whatever shares a variable then shares one copy of its type.
+let finish arena : Type -> Type =
+    let known = Array.zeroCreate<Type voption> arena.Cells.Count
+    let rec go kind =
+        match kind with
+        | Type.Variable id ->
+            match known[id] with
+            | ValueSome settled -> settled
+            | ValueNone ->
+                let settled = match arena.Cells[id].Link with ValueSome target -> go target | ValueNone -> kind
+                known[id] <- ValueSome settled
+                settled
+        | Type.Named(_, []) | Type.Unit | Type.Poison _ -> kind
+        | Type.Named(name, arguments) -> Type.Named(name, List.map go arguments)
+        | Type.Function(argument, result) -> Type.Function(go argument, go result)
+        | Type.Tuple items -> Type.Tuple(List.map go items)
+        | Type.Record _ ->
+            match resolve arena kind with
+            | Type.Record(fields, tail) ->
+                match flatten arena fields tail with
+                | _, Tail.Broken origins -> Type.Poison origins
+                | fields, Tail.Closed -> Type.Record(Map.map (fun _ item -> go item) fields, None)
+                | fields, Tail.Open id -> Type.Record(Map.map (fun _ item -> go item) fields, Some id)
+            | other -> go other
+    go
+
 /// The outermost part of a type, followed through what is known so far.
 let root kind arena = resolve arena kind
 
@@ -92,10 +130,11 @@ let record fields tail arena =
 
 let private describe id (cell: Cell) : TypeVariable = { Id = id; Constraint = cell.Constraint; RecordOnly = cell.RecordOnly }
 
-let variables arena =
-    Map.ofSeq (seq {
-        for id in 0 .. arena.Cells.Count - 1 do
-            if arena.Cells[id].Link.IsNone then id, describe id arena.Cells[id] })
+let variables arena : System.Collections.Generic.IReadOnlyDictionary<int, TypeVariable> =
+    let found = System.Collections.Generic.Dictionary<int, TypeVariable>()
+    for id in 0 .. arena.Cells.Count - 1 do
+        if arena.Cells[id].Link.IsNone then found[id] <- describe id arena.Cells[id]
+    found
 
 /// The variables of a frozen type in the order a reader meets them.
 let private variablesOf frozen =
@@ -291,17 +330,18 @@ and private records expected actual arena =
 
 /// Makes two types equal, or changes nothing. A mismatch shows both types as they were before the attempt.
 let unify expected actual arena =
-    let mark = checkpoint arena
+    if arena.Held = 0 then arena.Trail.Clear()
+    let mark = here arena
     match agree expected actual arena with
     | Outcome.Agreed -> Ok()
     | Outcome.Loop(id, kind) ->
         // The equation can depend on what this attempt learned, so it is copied before that is undone.
         let frozen = freeze kind arena
         let failed = failure (FailureKind.Infinite(id, frozen)) [ Type.Variable id; frozen ] arena
-        rollback mark arena
+        undo mark arena
         Error failed
     | Outcome.Clash ->
-        rollback mark arena
+        undo mark arena
         let expected, actual = freeze expected arena, freeze actual arena
         Error(failure (FailureKind.Mismatch(expected, actual)) [ expected; actual ] arena)
 
@@ -323,6 +363,8 @@ let private substitute (replacements: Map<int, Type>) body =
     go body
 
 let private open' rigidity level (scheme: Scheme) arena =
+    if scheme.Variables.IsEmpty then scheme.Body, [] else
+
     let arguments =
         scheme.Variables |> List.map (fun variable -> fresh level variable.Constraint variable.RecordOnly rigidity arena)
     let replacements = List.zip (scheme.Variables |> List.map _.Id) arguments |> Map.ofList

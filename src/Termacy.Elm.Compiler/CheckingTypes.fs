@@ -1,5 +1,6 @@
 namespace Termacy.Elm.Compiler.Checking
 
+open System.Collections.Generic
 open Termacy.Elm.Compiler
 
 [<StructuralEquality; StructuralComparison>]
@@ -80,7 +81,8 @@ type ModuleContext =
       // Real module names visible through package dependencies, never aliases.
       VisibleModules: Map<string list, ModuleId>
       Dependencies: Map<ModuleId, Dependency>
-      Origins: Map<OriginKey, Related>
+      // Where each imported module declares things.
+      Origins: Map<ModuleId, Map<OriginKey, Related>>
       Primitives: Map<Primitive, GlobalName>
       PrimitiveScope: Map<string, GlobalName>
       Defaults: Import list
@@ -151,16 +153,16 @@ type ResolvedModule =
       Groups: BindingGroup<unit> list }
 type Candidate =
     { Resolved: ResolvedModule; Groups: BindingGroup<Type> list
-      Variables: Map<int, TypeVariable>; Schemes: Map<BindingId, Scheme>
-      Quantifiers: Map<BindingId, int list>
+      Variables: IReadOnlyDictionary<int, TypeVariable>; Schemes: IReadOnlyDictionary<BindingId, Scheme>
+      Quantifiers: IReadOnlyDictionary<BindingId, int list>
       // Instantiated arguments, in the referenced scheme's variable order.
-      Instantiations: Map<NodeId, Type list>
+      Instantiations: IReadOnlyDictionary<NodeId, Type list>
       // Every error that leaves something here without a type, including errors in other modules.
       Unknowns: Set<DiagnosticId> }
 type CheckedModule =
     internal { Source: SourceFile; Primitives: Map<Primitive, GlobalName>; Groups: BindingGroup<Type> list
-               Variables: Map<int, TypeVariable>; Schemes: Map<BindingId, Scheme>
-               Quantifiers: Map<BindingId, int list>; Instantiations: Map<NodeId, Type list>; Interface: Interface
+               Variables: IReadOnlyDictionary<int, TypeVariable>; Schemes: IReadOnlyDictionary<BindingId, Scheme>
+               Quantifiers: IReadOnlyDictionary<BindingId, int list>; Instantiations: IReadOnlyDictionary<NodeId, Type list>; Interface: Interface
                Types: Map<GlobalName, TypeInfo> }
 type CheckResult =
     { Checked: CheckedModule option; Dependency: Dependency; Diagnostics: Diagnostic list

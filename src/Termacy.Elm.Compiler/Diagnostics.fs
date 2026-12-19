@@ -102,7 +102,8 @@ let text diagnostics =
                 .Append(": ").Append(oneLine related.Message).Append('\n') |> ignore
     builder.ToString()
 
-let json diagnostics =
+/// The diagnostics as one JSON array, for use inside a larger document.
+let jsonArray diagnostics =
     let builder = StringBuilder()
     let raw (value: string) = builder.Append value |> ignore
     let quoted (value: string) =
@@ -125,7 +126,7 @@ let json diagnostics =
         raw "\"range\":{\"start\":"; position range.Start
         raw ",\"end\":"; position range.End; raw "}"
     let separated write items = items |> List.iteri (fun index item -> (if index > 0 then raw ","); write item)
-    raw "{\"version\":1,\"diagnostics\":["
+    raw "["
     arrange diagnostics |> separated (fun diagnostic ->
         raw "{"; field "id" diagnostic.Id
         raw ","; field "code" diagnostic.Code
@@ -141,8 +142,10 @@ let json diagnostics =
             raw ","; field "message" related.Message
             raw "}")
         raw "]}")
-    raw "]}\n"
+    raw "]"
     builder.ToString()
+
+let json diagnostics = $"{{\"version\":1,\"diagnostics\":{jsonArray diagnostics}}}\n"
 
 /// Gathers what one stage finds wrong in one file, numbering errors that share a place and a code.
 type internal Collector(path: string, inherited: Diagnostic list) =

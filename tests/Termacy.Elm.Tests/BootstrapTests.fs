@@ -173,7 +173,7 @@ let ``libraries are configured by data, so renaming everything in it changes not
             for KeyValue(name, info) in contract.Values do $"{id.Name}.{name} : {TypeText.scheme info.Scheme}" ]
     Assert.Equal<string list>(schemes before, schemes repinned)
     // And nothing in the compiler itself mentions what those names stand for.
-    for path in System.IO.Directory.GetFiles(System.IO.Path.Combine(root, "src"), "*.fs", System.IO.SearchOption.AllDirectories) do
+    for path in System.IO.Directory.GetFiles(System.IO.Path.Combine(root, "src/Termacy.Elm.Compiler"), "*.fs", System.IO.SearchOption.AllDirectories) do
         Assert.DoesNotMatch(@"\b(Cmd|Sub|Task|Http|Posix|Router|onEffects|subscriptions|command|subscription)\b", System.IO.File.ReadAllText path)
 
 [<Fact>]

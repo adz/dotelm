@@ -2,10 +2,22 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <AssemblyName>termacy-elm</AssemblyName>
+    <!-- A check makes a lot of short-lived data on every core at once. One heap a core keeps the pauses short. -->
+    <ServerGarbageCollection>true</ServerGarbageCollection>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="Project.fs" />
+    <Compile Include="Protocol.fs" />
+    <Compile Include="Service.fs" />
     <Compile Include="Program.fs" />
     <ProjectReference Include="../Termacy.Elm.Compiler/Termacy.Elm.Compiler.fsproj" />
     <ProjectReference Include="../Termacy.Elm.Runtime/Termacy.Elm.Runtime.csproj" />
+    <!-- The program finds these beside itself, so it needs nothing from this repository to run. -->
+    <Content Include="../../library-signatures/*.txt" Link="libraries/library-signatures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../vendor/*/elm.json;../../vendor/*/LICENSE;../../vendor/*/src/**/*.elm" Link="libraries/vendor/$([MSBuild]::MakeRelative($(MSBuildThisFileDirectory)../../vendor/, %(FullPath)))" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Tables for one module pass the usual 85 KB, and large objects are only freed by a full collection. -->
+    <RuntimeHostConfigurationOption Include="System.GC.LOHThreshold" Value="2097152" />
   </ItemGroup>
 </Project>

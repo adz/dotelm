@@ -17,7 +17,7 @@ let checkModule (context: ModuleContext) (tree: Module) : CheckResult =
     let candidate = inferred.Value
     let diagnostics =
         resolved.Diagnostics @ inferred.Diagnostics @ Coverage.check candidate
-        |> List.distinctBy _.Id |> Diagnostics.arrange
+        |> Diagnostics.arrange
     let origins = resolved.Value.Origins
     // A module can be without errors of its own and still depend on one that has some.
     let unknown =

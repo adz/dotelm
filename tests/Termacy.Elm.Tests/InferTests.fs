@@ -79,11 +79,11 @@ let private complete (candidate: Candidate) =
     for binder in binders do
         let scheme = candidate.Schemes[binder.Id]
         closed (scheme.Variables |> List.map _.Id |> Set.ofList) scheme.Body
-        match Map.tryFind binder.Id candidate.Quantifiers with
-        | Some ids ->
+        match candidate.Quantifiers.TryGetValue binder.Id with
+        | true, ids ->
             Assert.Equal(scheme.Variables.Length, ids.Length)
             for id, variable in List.zip ids scheme.Variables do Assert.Equal(variable.Constraint, candidate.Variables[id].Constraint)
-        | None -> Assert.Empty scheme.Variables
+        | _ -> Assert.Empty scheme.Variables
     for expr in found do
         match expr.Form with
         | ExprForm.Value(Reference.Global info) when not info.Scheme.Variables.IsEmpty ->
@@ -250,14 +250,17 @@ let ``order and repetition change nothing`` () =
     Assert.Equal<string list>(expected, schemes (fun index -> 4 - index))
     Assert.Equal<string list>(expected, schemes (fun index -> (index + 2) % 5))
     let source = (inModule (String.Join("\n", lines))).Text
-    let first = runIn (application [] source)
-    for again in Array.Parallel.init 8 (fun _ -> runIn (application [] source)) do Assert.Equal(first, again)
+    let everything (candidate: Candidate, diagnostics: Diagnostic list) =
+        (candidate.Resolved, candidate.Groups, candidate.Unknowns, diagnostics),
+        (List.ofSeq candidate.Variables, List.ofSeq candidate.Schemes, List.ofSeq candidate.Quantifiers, List.ofSeq candidate.Instantiations)
+    let first = everything (runIn (application [] source))
+    for again in Array.Parallel.init 8 (fun _ -> runIn (application [] source)) do Assert.Equal(first, everything again)
 
 [<Fact>]
 let ``an error from an imported value's type points to its declaration`` () =
     let place = { Path = "Other.elm"; Range = { Start = { Offset = 9; Line = 2; Column = 1 }; End = { Offset = 12; Line = 2; Column = 4 } }; Message = "Value declared here."; Origin = Some(OriginKey.Value(global' core "String" "length")) }
     let fixture = inModule "bad = String.length True\nother = String.length (1 + \"s\")"
-    let context = { application [] fixture.Text with Origins = Map.ofList [ place.Origin.Value, place ] }
+    let context = { application [] fixture.Text with Origins = Map.ofList [ moduleId core "String", Map.ofList [ place.Origin.Value, place ] ] }
     match snd (runIn context) with
     | [ first; second; _ ] | [ first; second ] ->
         Assert.Equal<Related list>([ place ], first.Related)

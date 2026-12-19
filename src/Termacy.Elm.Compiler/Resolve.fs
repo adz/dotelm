@@ -670,12 +670,9 @@ type private Resolver(context: ModuleContext, tree: Module) =
             | [] -> "_", bindings[index].Range
         let eager = Array.init bindings.Length (edges true)
         for cycle in Graph.components bindings.Length (fun index -> eager[index]) do
-            match Graph.shortestCycle cycle.Head (fun index -> eager[index]) with
-            | Some steps ->
-                let name, range = nameOf cycle.Head
-                ignore name
-                report "G002" range "acyclic eager bindings" (String.Join(" -> ", steps |> List.map (nameOf >> fst))) [] |> ignore
-            | None -> ()
+            if cycle.Length > 1 || List.contains cycle.Head eager[cycle.Head] then
+                let steps = (Graph.shortestCycle cycle.Head (fun index -> eager[index])).Value
+                report "G002" (snd (nameOf cycle.Head)) "acyclic eager bindings" (String.Join(" -> ", steps |> List.map (nameOf >> fst))) [] |> ignore
         [ for group in groups ->
             let recursive = match group with [ only ] -> List.contains only all[only] | _ -> true
             { Recursive = recursive; Bindings = group |> List.map (fun index -> bindings[index]) } ], scope

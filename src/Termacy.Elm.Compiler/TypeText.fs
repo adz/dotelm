@@ -30,7 +30,7 @@ let private nameOf (letters: string list) index =
     | round -> letter + string round
 
 /// One set of names, shared by every type written with it.
-type private Names(variables: Map<int, TypeVariable>) =
+type private Names(variables: System.Collections.Generic.IReadOnlyDictionary<int, TypeVariable>) =
     let given = Dictionary<int, string>()
     let counts = Dictionary<string, int>()
     let next group =
@@ -43,9 +43,9 @@ type private Names(variables: Map<int, TypeVariable>) =
         | true, name -> name
         | _ ->
             let variable =
-                match Map.tryFind id variables with
-                | Some variable -> variable
-                | None -> invalidArg (nameof variables) $"type variable {id} is not in the scope it is written with"
+                match variables.TryGetValue id with
+                | true, variable -> variable
+                | _ -> invalidArg (nameof variables) $"type variable {id} is not in the scope it is written with"
             let name =
                 match variable.Constraint with
                 | Constraint.Number -> constrained "number"
@@ -86,11 +86,11 @@ let private write (names: Names) root =
     go Anywhere root
 
 /// Writes several types whose variables have one set of names, as both sides of one error need.
-let monoAll variables kinds =
+let monoAll (variables: System.Collections.Generic.IReadOnlyDictionary<int, TypeVariable>) kinds =
     let names = Names variables
     kinds |> List.map (write names)
 
-let mono variables kind = monoAll variables [ kind ] |> List.head
+let mono (variables: System.Collections.Generic.IReadOnlyDictionary<int, TypeVariable>) kind = monoAll variables [ kind ] |> List.head
 
 let scheme (scheme: Scheme) =
     mono (scheme.Variables |> List.map (fun variable -> variable.Id, variable) |> Map.ofList) scheme.Body

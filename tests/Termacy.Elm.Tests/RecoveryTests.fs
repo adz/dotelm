@@ -39,7 +39,9 @@ let ``what can be read is still checked, and what cannot is not guessed at`` () 
           1, "infix left 5 (<+>) = \nuse = 1 <+> 2\n" + bad
           1, "broken : @\nbroken = 1\nuse = broken ++ 's'\n" + bad
           1, "broken : Int\nbroken = @\nuse = broken ++ 's'\n" + bad
-          1, "(a, b = 1\nuse = a b c\n" + bad ] do
+          1, "(a, b = 1\nuse = a b c\n" + bad
+          // The second definition is skipped along with the bracket it stands in.
+          1, "broken = ( @\ninner = 1\n )\nuse = inner True\n" + bad ] do
         finds syntaxErrors body [ wrong ]
 
 [<Fact>]

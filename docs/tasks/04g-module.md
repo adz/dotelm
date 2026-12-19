@@ -3,7 +3,7 @@
 **Needs:** merged 04e and 04f. **Own:** `Interfaces.fs`, `Checker.fs`, integration/interface tests and project entries.
 **Read:** task 04; `checker.md` Interfaces, Independent errors and Core; all acceptance corpus sections; shared contracts.
 
-**Entries:** `Interfaces.create`, `Interfaces.canonical`, `Interfaces.surface`, `Checker.checkModule` exactly as contracted.
+**Entries:** `Interfaces.create`, `Interfaces.canonical`, `Resolve.surface`, `Checker.checkModule` exactly as contracted.
 
 - Compose resolution -> inference -> coverage, gathering/deduplicating all diagnostics by root ID. A failure returns a blocked
   surface, not a typed success or an old interface. All successful nodes are fully typed and poison-free. Export only selected

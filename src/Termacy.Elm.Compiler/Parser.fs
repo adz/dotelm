@@ -3,6 +3,15 @@ namespace Termacy.Elm.Compiler
 open System.Text
 
 module Parser =
+    // Built once. Parsing asks about these for almost every word.
+    let private keywords = System.Collections.Generic.HashSet<string>([ "module"; "port"; "effect"; "where"; "exposing"; "import"; "as"; "type"; "alias"; "infix"; "if"; "then"; "else"; "let"; "in"; "case"; "of" ])
+    let private reserved = System.Collections.Generic.HashSet<string>([ "="; ":"; "->"; "|"; "."; ".." ])
+    let private commaOrRound = set [ ","; ")" ]
+    let private commaOrSquare = set [ ","; "]" ]
+    let private commaOrCurly = set [ ","; "}" ]
+    let private equals = set [ "=" ]
+    let private inWord = set [ "in" ]
+
     /// Parses what it can. Declarations with an error are left out of the tree, and `Damage` says what they may have defined.
     let parsePartial source : ParseReport =
         let tokens, comments = Lexer.scan source
@@ -33,8 +42,7 @@ module Parser =
         let identifier () =
             let token = take ()
             { Value = token.Text; Range = token.Range }
-        let keywords = set ["module"; "port"; "effect"; "where"; "exposing"; "import"; "as"; "type"; "alias"; "infix"; "if"; "then"; "else"; "let"; "in"; "case"; "of"]
-        let lower () = (current ()).Kind = Lexer.Kind.LowerName && not (Set.contains (text ()) keywords)
+        let lower () = (current ()).Kind = Lexer.Kind.LowerName && not (keywords.Contains(text ()))
         let upper () = (current ()).Kind = Lexer.Kind.UpperName
         let name capital =
             if not (if capital then upper () else lower ()) then problem (if capital then "uppercase name" else "lowercase name") "Use an Elm identifier with the expected casing."
@@ -72,7 +80,7 @@ module Parser =
                 more <- capital
             located start (List.ofSeq names)
         let operator () =
-            (current ()).Kind = Lexer.Kind.Operator && not (Set.contains (text ()) (set ["="; ":"; "->"; "|"; "."; ".."]))
+            (current ()).Kind = Lexer.Kind.Operator && not (reserved.Contains(text ()))
         let exposing () =
             let skip = skipAt 1
             let start = (current ()).Range.Start
@@ -130,8 +138,8 @@ module Parser =
                 skip "("
                 let items = ResizeArray<Located<TypeSyntax>>()
                 if not (is ")") then
-                    items.Add(typeExpression baseline (set [","; ")"]))
-                    while is "," do skip ","; items.Add(typeExpression baseline (set [","; ")"]))
+                    items.Add(typeExpression baseline commaOrRound)
+                    while is "," do skip ","; items.Add(typeExpression baseline commaOrRound)
                 skip ")"
                 match List.ofSeq items with
                 | [] -> located start UnitType
@@ -159,7 +167,7 @@ module Parser =
             let start = (current ()).Range.Start
             let id = name false
             skip ":"
-            let fieldType = typeExpression baseline (set [","; "}"])
+            let fieldType = typeExpression baseline commaOrCurly
             located start { Name = id; Type = fieldType }
         and pattern baseline stops =
             let skip = skipAt baseline
@@ -214,7 +222,7 @@ module Parser =
                     let items = ResizeArray<Located<Pattern>>()
                     let item () =
                         indented baseline
-                        pattern baseline (set [","; close])
+                        pattern baseline (if close = ")" then commaOrRound else commaOrSquare)
                     if not (is close) then
                         items.Add(item ())
                         while is "," do skip ","; items.Add(item ())
@@ -292,8 +300,8 @@ module Parser =
                     else
                         let items = ResizeArray<Located<Expression>>()
                         if not (is close) then
-                            items.Add(expression baseline (set [","; close]))
-                            while is "," do skip ","; items.Add(expression baseline (set [","; close]))
+                            items.Add(expression baseline (if close = ")" then commaOrRound else commaOrSquare))
+                            while is "," do skip ","; items.Add(expression baseline (if close = ")" then commaOrRound else commaOrSquare))
                         skip close
                         match list, List.ofSeq items with
                         | true, values -> ListExpression values
@@ -349,7 +357,7 @@ module Parser =
             let start = (current ()).Range.Start
             let id = name false
             skip "="
-            let value = expression baseline (set [","; "}"])
+            let value = expression baseline commaOrCurly
             located start { Name = id; Expression = value }
         and letExpression baseline stops =
             let skip = skipAt baseline
@@ -385,7 +393,7 @@ module Parser =
             let named = lower ()
             let head =
                 if named then Named (name false, [])
-                else Destructuring (pattern indent (set ["="]))
+                else Destructuring (pattern indent equals)
             let value =
                 match head with
                 | Named (id, _) when is ":" ->
@@ -400,7 +408,7 @@ module Parser =
                             Named (id, List.ofSeq arguments)
                         | Destructuring _ -> head
                     skip "="
-                    ValueDeclaration (head, expression indent (set ["in"]))
+                    ValueDeclaration (head, expression indent inWord)
             located start value
         let header () =
             let skip = skipAt 1
@@ -541,7 +549,7 @@ module Parser =
         let describe startIndex =
             let token i = tokens[min i (tokens.Length - 1)]
             let first = token startIndex
-            let isName kind i = (token i).Kind = kind && not (Set.contains (token i).Text keywords)
+            let isName kind i = (token i).Kind = kind && not (keywords.Contains (token i).Text)
             let nothing =
                 { Range = { Start = first.Range.Start; End = tokens[max startIndex (index - 1)].Range.End }; ErrorIndex = errors.Count - 1
                   Values = Set.empty; Types = Set.empty; Operators = Set.empty; UnknownBindings = false; Imports = false }

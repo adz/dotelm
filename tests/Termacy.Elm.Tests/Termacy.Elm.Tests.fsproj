@@ -28,7 +28,9 @@
     <Compile Include="InterfaceTests.fs" />
     <Compile Include="RecoveryTests.fs" />
     <Compile Include="SessionTests.fs" />
+    <Compile Include="ServiceTests.fs" />
     <ProjectReference Include="../../src/Termacy.Elm.Compiler/Termacy.Elm.Compiler.fsproj" />
+    <ProjectReference Include="../../src/Termacy.Elm.Cli/Termacy.Elm.Cli.fsproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />

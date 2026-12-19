@@ -1,5 +1,6 @@
 module Termacy.Elm.Tests.SolveTests
 
+open System.Collections.Generic
 open System
 open System.Threading.Tasks
 open Termacy.Elm.Compiler.Checking
@@ -344,7 +345,7 @@ let ``a failure undoes everything the attempt did`` () =
     let right = record (Some(row 2 arena)) [ "a", int; "b", list string; "c", list a; "d", char; "z", int ]
     let before' = variables arena
     Assert.True((unify left right arena).IsError)
-    Assert.Equal<Map<int, TypeVariable>>(before', variables arena)
+    Assert.Equal<KeyValuePair<int, TypeVariable> seq>(before', variables arena)
     Assert.Equal(kept, freeze (Type.Tuple [ a; b; r ]) arena)
     ok (unify a (pair bool bool) arena)
     ok (unify b char arena)
@@ -473,7 +474,7 @@ let ``unrelated types agree only when they become equal and keep every constrain
                         ok (unify (limited variable.Constraint 1 arena) settled arena)
             | Error _ ->
                 refused <- refused + 1
-                Assert.Equal<Map<int, TypeVariable>>(before, variables arena)
+                Assert.Equal<KeyValuePair<int, TypeVariable> seq>(before, variables arena)
     Assert.True(agreed > 100 && refused > 100, $"{agreed} agreed and {refused} were refused, which tests too little")
 
 [<Fact>]

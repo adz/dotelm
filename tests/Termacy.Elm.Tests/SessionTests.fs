@@ -131,6 +131,21 @@ let ``a new catalog rechecks what it configures`` () =
     Assert.Contains(reply.Diagnostics, fun item -> item.Path = "C.elm" && item.Code = "R001")
     Assert.Throws<ArgumentException>(fun () -> update 5L [ Remove { Package = "elm/core@1.0.5"; Name = [ "List" ] } ] next |> ignore) |> ignore
 
+    let without = build (files |> Map.remove "library-signatures/elm-url.txt" |> Map.remove "library-signatures/elm-http.txt")
+    let _, reply = update 6L [ Reconfigure without; put "D" "module D exposing (..)\nimport Url\nalone = 1\n" ] same
+    Assert.Equal<(string * string * string * string) list>([ "D.elm", "R001", "visible module", "unknown module 'Url'" ], found reply)
+
+[<Fact>]
+let ``a module with errors is rechecked for its importers only when what it offers changes`` () =
+    let project, _ = start [ a "value : Int\nvalue = True\n"; put "B" "module B exposing (..)\nimport A\nshown = A.extra\n" ]
+    let blocked text = project.Edit [ a text ]
+    let moved = blocked "-- Moved.\nvalue : Int\nvalue = True\n"
+    Assert.Equal<string list>([ "A" ], worked moved)
+    Assert.Equal<string list>([ "A.elm"; "B.elm" ], moved.Diagnostics |> List.map _.Path)
+    let added = blocked "value : Int\nvalue = True\nextra = 1\n"
+    Assert.Equal<string list>([ "A"; "B" ], worked added)
+    Assert.Equal<string list>([ "A.elm" ], added.Diagnostics |> List.map _.Path)
+
 [<Fact>]
 let ``snapshots can be continued in different ways at once`` () =
     let project, first = start chain

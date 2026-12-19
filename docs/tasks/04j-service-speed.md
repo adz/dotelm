@@ -19,9 +19,10 @@
   pinned library sources come from the catalog and are checked during initial load. Reload is an
   explicit `Bootstrap.load` followed by `Session.Reconfigure`, never an inference side effect. A stale client re-reads status
   and recomputes its delta. Reply fields: `protocol`, `version`, `diagnostics` (the Diagnostics.json array),
-  `types` (sorted module/value scheme strings from interfaces), `work` (actual stage counts/identities). Document concrete
+  `types` (scheme strings of the application modules this edit
+  reached; the others are unchanged), `work` (actual stage counts/identities). Document concrete
   wire examples with complete golden tests. Reject invalid JSON, protocol versions and versions other than current + 1 **before**
-  changing the snapshot: request errors Q001 `Invalid JSON.`, Q002 `Unsupported protocol version.`, Q003 `Stale version.`.
+  changing the snapshot: request errors Q001 `Invalid JSON.`, Q002 `Unsupported protocol version.`, Q003 `Stale version.`, Q004 with the catalog's own errors.
   The envelope is `{"protocol":1,"requestError":{"code":"Q003","message":"Stale version."}}` plus LF (likewise other codes).
 
 ## Fixed workload (not padding)
