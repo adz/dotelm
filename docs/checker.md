@@ -19,8 +19,7 @@ The backend trial does not block checking. There is no IL, runtime, foreign synt
 - Imports always permit qualified access to exported members. `as Q` supplies the qualifier instead of the original name;
   exposing adds unqualified access, not access to private names. Repeated imports of the same canonical symbol are idempotent.
   Candidate sets, not “last import wins”, handle colliding imports and qualifiers. Local declarations beat imported names;
-  explicit imports beat the default prelude; two distinct explicitly imported candidates for the same name are ambiguous
-  **when used**, whether named in an exposing list or brought in by `(..)`. An unused collision alone is not an error.
+  two distinct imported candidates for the same name are ambiguous **when used**, whether named in an exposing list or brought in by `(..)`. An unused collision alone is not an error.
 - Elm forbids shadowing a visible **local** binder, including an enclosing top-level binding. Imported names can be replaced
   by local names. Sibling branches and unrelated function bodies have separate scopes. All binders in a binding group are
   visible throughout that group; resolution does not depend on declaration order. Reject duplicate declarations, fields,
@@ -42,8 +41,8 @@ The backend trial does not block checking. There is no IL, runtime, foreign synt
   import Platform.Sub as Sub exposing (Sub)
   ```
 
-  An explicit import of a default module replaces its default import entry (rather than importing a second, conflicting
-  alias); the primitive type scope remains. The trusted core profile uses **no default module edges**, only Elm's primitive
+  These are ordinary imports placed before the module's own. Importing `List` again adds to its default entry, and a name
+  clashing with one from `Basics` is as ambiguous as any other. The trusted core profile uses **no default module edges**, only Elm's primitive
   type scope and its source imports. Otherwise checking `Basics` would create a prelude cycle. `List`'s type is intrinsic:
   it has no `type List` declaration in `List.elm`. Profiles are data; see `kernel-types.md`.
 

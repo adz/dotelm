@@ -17,6 +17,10 @@
     <Compile Include="TypeTextTests.fs" />
     <Compile Include="DiagnosticsTests.fs" />
     <Compile Include="SolveTests.fs" />
+    <Compile Include="GraphTests.fs" />
+    <Compile Include="CheckingFixtures.fs" />
+    <Compile Include="ResolveTests.fs" />
+    <Compile Include="ResolveTypeTests.fs" />
     <ProjectReference Include="../../src/Termacy.Elm.Compiler/Termacy.Elm.Compiler.fsproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />

@@ -70,6 +70,8 @@ Codes used here have these fixed hints:
 | R011 | Use a supported port shape with a closed serialisable payload. |
 | R012 | Use a record pattern instead. |
 | R013 | Expose the alias name without (..). |
+| R014 | Use a record for more than three values. |
+| R015 | Remove the type variable, or use it in the alias. |
 | T001 | Change this expression to match the expected type. |
 | T002 | Break the self-application or use a custom recursive type. |
 | T003 | Add the field or correct its name. |

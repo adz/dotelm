@@ -212,7 +212,7 @@ type CheckResult =
 
 `Resolve` assigns IDs: preorder of the resolved tree, source order, zero-based; synthetic infix roots precede their left
 and right children, and list patterns become right-nested cons/nil. Bindings, including pattern binders, have a separate
-counter assigned by first source declaration. Inference and coverage preserve these IDs, never renumber them. Their isolated
+counter in source order, except that a group's own binders are numbered before anything inside its bodies. Inference and coverage preserve these IDs, never renumber them. Their isolated
 tests construct resolved records with explicit IDs. Repeated ranges are legal; ranges are **not** node keys. Constructor
 instantiations use the pattern node's ID. All table types describe post-alias-expansion semantics; alias spelling is optional
 presentation, not a second source of type equality. `ConstructorInfo.Arguments` uses its enclosing `TypeInfo.Parameters` scope;

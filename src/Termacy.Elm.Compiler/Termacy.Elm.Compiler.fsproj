@@ -8,6 +8,9 @@
     <Compile Include="TypeText.fs" />
     <Compile Include="Diagnostics.fs" />
     <Compile Include="Solve.fs" />
+    <Compile Include="Graph.fs" />
+    <Compile Include="ResolveTypes.fs" />
+    <Compile Include="Resolve.fs" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Termacy.Elm.Tests" />

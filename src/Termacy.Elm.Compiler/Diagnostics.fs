@@ -21,6 +21,8 @@ let private hints =
           "R011", "Use a supported port shape with a closed serialisable payload."
           "R012", "Use a record pattern instead."
           "R013", "Expose the alias name without (..)."
+          "R014", "Use a record for more than three values."
+          "R015", "Remove the type variable, or use it in the alias."
           "T001", "Change this expression to match the expected type."
           "T002", "Break the self-application or use a custom recursive type."
           "T003", "Add the field or correct its name."
@@ -40,7 +42,7 @@ let internal create code path (range: SourceRange) index expected found related 
       Expected = expected; Found = found; Hint = Map.find code hints; Related = related }
 
 // Sorting is stable, so creation order decides between errors at one place with one code.
-let private arrange (diagnostics: Diagnostic list) =
+let internal arrange (diagnostics: Diagnostic list) =
     diagnostics
     |> List.distinctBy _.Id
     |> List.sortWith (fun left right ->
