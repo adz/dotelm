@@ -163,7 +163,9 @@ No successful interface is made from the surviving subset.
 
 An independent error is an unsatisfied obligation supported by healthy information, not a promise to guess every intended
 program. Text and version-1 JSON are renderings of **one** diagnostic list (`checker-tests.md`). Stable codes, exclusive-end
-ranges, expected/found/fix, related origins, ordering and variable names are tested. Never serialize solver IDs or stack traces.
+ranges, expected/found/fix, related origins, ordering and variable names are tested. Version-1 JSON also carries the offending
+source line as `source` when the renderer knows the file; text does not, because the line is already beside it. Never
+serialize solver IDs or stack traces.
 
 ## Interfaces and staying running
 

@@ -39,11 +39,12 @@ let private failure (problem: Failure) =
         writer.WriteString("message", problem.Message)
         writer.WriteEndObject())
 
-let private answer (reply: Session.Reply) (built: (Build.Work * bool * string list) option) =
+let private answer (sources: Map<ModuleId, SourceFile>) (reply: Session.Reply) (built: (Build.Work * bool * string list) option) =
+    let lineAt = Diagnostics.lineAt (sources |> Map.toList |> List.map snd)
     write (fun writer ->
         writer.WriteNumber("version", reply.Version)
         writer.WritePropertyName "diagnostics"
-        writer.WriteRawValue(Diagnostics.jsonArray reply.Diagnostics, skipInputValidation = true)
+        writer.WriteRawValue(Diagnostics.jsonArray lineAt reply.Diagnostics, skipInputValidation = true)
         // The application's modules that this edit reached. The others are as they were.
         writer.WriteStartArray "types"
         for id in reply.Statistics.Inferred do
@@ -115,7 +116,7 @@ let start catalog = startWith [ typeof<Termacy.Elm.Core.Order>.Assembly ] catalo
 
 let private compile (state: State) (reply: Session.Reply) name main roots =
     let noWork: Build.Work = { Lowered = []; Compiled = [] }
-    let answer work loaded errors = state, answer reply (Some(work, loaded, errors))
+    let answer work loaded errors = state, answer state.Sources reply (Some(work, loaded, errors))
     let find (qualified: string) =
         let at = qualified.LastIndexOf '.'
         if at < 1 || at = qualified.Length - 1 then Error $"There is no definition {qualified}."
@@ -207,7 +208,7 @@ let handle (state: State) (line: string) : State * string =
                     | Session.Reconfigure _ -> sources)
             let next = { state with Snapshot = snapshot; Version = version; Sources = sources; CurrentCatalog = catalog }
             match configuration with
-            | None -> next, answer reply None
+            | None -> next, answer sources reply None
             | Some(name, main, roots) -> compile next reply name main roots
         | _ -> refuse "Q001" "Invalid JSON."
     with Refused problem -> state, failure problem

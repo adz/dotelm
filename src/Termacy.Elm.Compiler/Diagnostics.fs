@@ -67,6 +67,25 @@ let internal arrange (diagnostics: Diagnostic list) =
             | order -> order
         | order -> order)
 
+/// Finds one source line for a place, so a diagnostic can carry the text that is wrong.
+/// `line` is one-based, as positions are. Extracting one line keeps the lookup cheap even on large files.
+let lineAt (sources: SourceFile seq) (path: string) (line: int) : string option =
+    if line < 1 then None
+    else
+        sources |> Seq.tryPick (fun source ->
+            if source.Path <> path then None
+            else
+                let text = source.Text
+                let mutable start = 0
+                for _ in 2 .. line do
+                    let next = text.IndexOf('\n', start)
+                    if next < 0 then start <- -1 else start <- next + 1
+                if start < 0 then None
+                else
+                    let finish = text.IndexOf('\n', start)
+                    let finish = if finish < 0 then text.Length else finish
+                    Some(text.Substring(start, finish - start).TrimEnd('\r')))
+
 let private relatedInOrder (diagnostic: Diagnostic) =
     diagnostic.Related
     |> List.sortWith (fun left right ->
@@ -105,7 +124,7 @@ let text diagnostics =
     builder.ToString()
 
 /// The diagnostics as one JSON array, for use inside a larger document.
-let jsonArray diagnostics =
+let jsonArray (sourceLine: string -> int -> string option) diagnostics =
     let builder = StringBuilder()
     let raw (value: string) = builder.Append value |> ignore
     let quoted (value: string) =
@@ -143,11 +162,15 @@ let jsonArray diagnostics =
             raw ","; range related.Range
             raw ","; field "message" related.Message
             raw "}")
-        raw "]}")
+        raw "]"
+        match sourceLine diagnostic.Path diagnostic.Range.Start.Line with
+        | Some line -> raw ","; field "source" line
+        | None -> ()
+        raw "}")
     raw "]"
     builder.ToString()
 
-let json diagnostics = $"{{\"version\":1,\"diagnostics\":{jsonArray diagnostics}}}\n"
+let json sourceLine diagnostics = $"{{\"version\":1,\"diagnostics\":{jsonArray sourceLine diagnostics}}}\n"
 
 /// Gathers what one stage finds wrong in one file, numbering errors that share a place and a code.
 type internal Collector(path: string, inherited: Diagnostic list) =

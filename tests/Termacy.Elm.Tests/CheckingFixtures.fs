@@ -155,6 +155,6 @@ let sameErrorsIn path (fixture: Marked) (expected: Expected list) (actual: Diagn
             let related = item.Near |> List.map (fun (mark, message) -> { Path = path; Range = fixture.Marks[mark]; Message = message; Origin = None })
             Diagnostics.create item.Code path range index item.Wanted item.Found related)
     Assert.Equal(Diagnostics.text expected, Diagnostics.text actual)
-    Assert.Equal(Diagnostics.json expected, Diagnostics.json actual)
+    Assert.Equal(Diagnostics.json (fun _ _ -> None) expected, Diagnostics.json (fun _ _ -> None) actual)
 
 let sameErrors fixture expected actual = sameErrorsIn "M.elm" fixture expected actual

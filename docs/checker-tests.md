@@ -41,10 +41,11 @@ M.elm:3:7: T001: expected Int; found Bool. Change this expression to match the e
 
 Append related locations as `  <path>:<line>:<column>: <message>\n`, in source order. Diagnostics sort by ordinal path,
 start offset, code, then stable creation index at that location. The ID is `<path>:<start-offset>:<code>:<same-code-index>`,
-with zero-based index local to that location. JSON is compact UTF-8 text, final LF, this exact property order:
+with zero-based index local to that location. JSON is compact UTF-8 text, final LF, this exact property order, with an
+optional final `source` carrying the offending line when the renderer knows the file:
 
 ```json
-{"version":1,"diagnostics":[{"id":"M.elm:39:T001:0","code":"T001","path":"M.elm","range":{"start":{"offset":39,"line":3,"column":7},"end":{"offset":43,"line":3,"column":11}},"expected":"Int","found":"Bool","hint":"Change this expression to match the expected type.","related":[]}]}
+{"version":1,"diagnostics":[{"id":"M.elm:39:T001:0","code":"T001","path":"M.elm","range":{"start":{"offset":39,"line":3,"column":7},"end":{"offset":43,"line":3,"column":11}},"expected":"Int","found":"Bool","hint":"Change this expression to match the expected type.","related":[],"source":"bad = True"}]}
 ```
 
 The example range/ID describes `module M exposing (..)\nbad : Int\nbad = True\n`. Related JSON entries contain

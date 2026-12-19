@@ -26,12 +26,21 @@ let ``a whole error, as text and as JSON`` () =
         (Diagnostics.text [ error ])
     equal
         ("""{"version":1,"diagnostics":[{"id":"M.elm:39:T001:0","code":"T001","path":"M.elm","range":{"start":{"offset":39,"line":3,"column":7},"end":{"offset":43,"line":3,"column":11}},"expected":"Int","found":"Bool","hint":"Change this expression to match the expected type.","related":[]}]}""" + "\n")
-        (Diagnostics.json [ error ])
+        (Diagnostics.json (fun _ _ -> None) [ error ])
+
+[<Fact>]
+let ``json carries the offending source line when it is known`` () =
+    let fixture = inModule "bad : Int\nbad = «True»"
+    let error = typeError "M.elm" fixture.Marks[1] 0 "Int" "Bool" []
+    let lineAt path line = if path = "M.elm" && line = 3 then Some "bad = True" else None
+    equal
+        ("""{"version":1,"diagnostics":[{"id":"M.elm:39:T001:0","code":"T001","path":"M.elm","range":{"start":{"offset":39,"line":3,"column":7},"end":{"offset":43,"line":3,"column":11}},"expected":"Int","found":"Bool","hint":"Change this expression to match the expected type.","related":[],"source":"bad = True"}]}""" + "\n")
+        (Diagnostics.json lineAt [ error ])
 
 [<Fact>]
 let ``no errors are still an answer`` () =
     equal "" (Diagnostics.text [])
-    equal "{\"version\":1,\"diagnostics\":[]}\n" (Diagnostics.json [])
+    equal "{\"version\":1,\"diagnostics\":[]}\n" (Diagnostics.json (fun _ _ -> None) [])
 
 let private at offset = { Start = { Offset = offset; Line = 1; Column = offset + 1 }; End = { Offset = offset + 1; Line = 1; Column = offset + 2 } }
 
@@ -52,7 +61,7 @@ let ``errors are ordered by path, place, code and then creation, once each`` () 
             let start = line.IndexOf("found ") + 6
             line.Substring(start, 1))
     Assert.Equal<string array>([| "1"; "2"; "3"; "4"; "5"; "6" |], found)
-    Assert.DoesNotContain("repeated", Diagnostics.json errors)
+    Assert.DoesNotContain("repeated", Diagnostics.json (fun _ _ -> None) errors)
 
 [<Fact>]
 let ``related places are in source order and keep their origin to themselves`` () =
@@ -63,7 +72,7 @@ let ``related places are in source order and keep their origin to themselves`` (
         ("M.elm:1:3: T001: expected Int; found Bool. Change this expression to match the expected type.\n"
          + "  A.elm:1:5: First.\n  A.elm:1:10: Second.\n")
         (Diagnostics.text [ error ])
-    let json = Diagnostics.json [ error ]
+    let json = Diagnostics.json (fun _ _ -> None) [ error ]
     Assert.DoesNotContain("Secret", json)
     Assert.EndsWith("""[{"path":"A.elm","range":{"start":{"offset":4,"line":1,"column":5},"end":{"offset":5,"line":1,"column":6}},"message":"First."},{"path":"A.elm","range":{"start":{"offset":9,"line":1,"column":10},"end":{"offset":10,"line":1,"column":11}},"message":"Second."}]}]}""" + "\n", json)
 
@@ -71,11 +80,11 @@ let ``related places are in source order and keep their origin to themselves`` (
 let ``awkward text survives JSON and stays on one line of text`` () =
     let found = "quote \" slash \\ line\nend \u0001 😀 half " + string (char 0xD83D) + "."
     let error = typeError "M.elm" (at 0) 0 "e" found []
-    let json = Diagnostics.json [ error ]
+    let json = Diagnostics.json (fun _ _ -> None) [ error ]
     let written = json.Substring(json.IndexOf("quote", System.StringComparison.Ordinal))
     let written = written.Substring(0, written.IndexOf("\",\"hint", System.StringComparison.Ordinal))
     equal "quote \\\" slash \\\\ line\\nend \\u0001 😀 half \\ud83d." written
-    use parsed = System.Text.Json.JsonDocument.Parse(Diagnostics.json [ { error with Found = "q\"\\\n\u0001😀" } ])
+    use parsed = System.Text.Json.JsonDocument.Parse(Diagnostics.json (fun _ _ -> None) [ { error with Found = "q\"\\\n\u0001😀" } ])
     let first = parsed.RootElement.GetProperty("diagnostics").[0]
     equal "q\"\\\n\u0001😀" (first.GetProperty("found").GetString())
     let lines = (Diagnostics.text [ error ]).Split('\n') |> Array.filter ((<>) "")

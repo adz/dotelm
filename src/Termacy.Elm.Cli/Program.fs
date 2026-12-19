@@ -132,7 +132,7 @@ let main arguments =
                 | Error problems -> problem (Diagnostics.text problems)
                 | Ok catalog ->
                     let reply = Session.check sources catalog
-                    printf "%s" (if format = "json" then Diagnostics.json reply.Diagnostics else Diagnostics.text reply.Diagnostics)
+                    printf "%s" (if format = "json" then Diagnostics.json (Diagnostics.lineAt sources) reply.Diagnostics else Diagnostics.text reply.Diagnostics)
                     if reply.Diagnostics.IsEmpty then 0 else 1
             else
                 try
