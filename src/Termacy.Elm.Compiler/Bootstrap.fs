@@ -433,10 +433,10 @@ let private edges catalog modules (source: SourceFile) tree =
 let internal dependencies catalog (modules: Set<ModuleId>) (source: SourceFile) (tree: Module) : StageResult<ModuleId list> =
     snd (edges catalog modules source tree)
 
-/// Everything checking one module may look at.
-let internal context catalog (source: SourceFile) (tree: Module) (available: Map<ModuleId, Dependency>) (origins: Map<OriginKey, Related>)
+/// Everything checking one module may look at. `modules` is every module there is, `available` at least those it imports.
+let internal context catalog (modules: Set<ModuleId>) (source: SourceFile) (tree: Module) (available: Map<ModuleId, Dependency>) (origins: Map<OriginKey, Related>)
     : StageResult<ModuleContext> =
-    let visible, edges = edges catalog (Set.ofSeq available.Keys) source tree
+    let visible, edges = edges catalog modules source tree
     let library = Map.tryFind source.Id.Package catalog.Packages
     let profile = catalog.Profile
     let isCore = source.Id.Package = corePackage catalog

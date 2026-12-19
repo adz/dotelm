@@ -56,6 +56,11 @@ let ``every change an importer could notice changes an interface`` () =
         Assert.True((expected <> bytes changed), $"'{after}' looks the same as '{before}'")
 
 [<Fact>]
+let ``the order of a record's fields matters to its constructor`` () =
+    let point fields = bytes $"module M exposing (Point)\ntype alias Point = {{ {fields} }}\n"
+    Assert.NotEqual<string>(point "x : Int, y : Int", point "y : Int, x : Int")
+
+[<Fact>]
 let ``an operator's precedence, side and target belong to its interface`` () =
     let bytes side = 
         let text = $"module M exposing ((<+>), join, other)\ninfix {side} (<+>) = join\njoin : Int -> Int -> Int\njoin a b = a\nother : Int -> Int -> Int\nother a b = a\n"

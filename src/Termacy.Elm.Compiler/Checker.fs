@@ -4,6 +4,13 @@ module Termacy.Elm.Compiler.Checking.Checker
 open Termacy.Elm.Compiler
 open Termacy.Elm.Compiler.Checking
 
+/// Adds what the parser could not read, so that names it may have defined are not called unknown.
+let internal withSyntax (report: ParseReport) (context: ModuleContext) : ModuleContext =
+    let problems = Diagnostics.syntax context.Source.Path report.Errors
+    { context with
+        Problems = problems @ context.Problems
+        Damage = report.Damage |> List.map (fun damage -> damage, [ problems[damage.ErrorIndex].Id ]) }
+
 let checkModule (context: ModuleContext) (tree: Module) : CheckResult =
     let resolved = Resolve.run context tree
     let inferred = Infer.run resolved.Value
@@ -30,4 +37,4 @@ let checkModule (context: ModuleContext) (tree: Module) : CheckResult =
           Dependency = Dependency.Ready contract; Diagnostics = []; Origins = origins }
     else
         { Checked = None; Diagnostics = diagnostics; Origins = origins
-          Dependency = Dependency.Blocked(context.Source.Id, Some(Resolve.surface context.Source.Id tree), List.distinct ((diagnostics |> List.map _.Id) @ unknown)) }
+          Dependency = Dependency.Blocked(context.Source.Id, (if context.Damage.IsEmpty then Some(Resolve.surface context.Source.Id tree) else None), List.distinct ((diagnostics |> List.map _.Id) @ unknown)) }

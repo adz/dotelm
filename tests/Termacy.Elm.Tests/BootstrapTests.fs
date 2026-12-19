@@ -8,7 +8,7 @@ open Xunit
 let ``every library module checks, and offers the types its documentation promises`` () =
     let results = checkAll (build (files ())) []
     Assert.True((errors results).IsEmpty, Diagnostics.text (errors results))
-    Assert.Equal(34, results.Count)
+    Assert.Equal(34, results.Interfaces.Count)
     for home, name, expected in
         [ "List", "map", "(a -> b) -> List a -> List b"
           "Dict", "get", "comparable -> Dict.Dict comparable a -> Maybe.Maybe a"
@@ -50,6 +50,7 @@ let ``loading names the entry that is wrong`` () =
     damaged timeFile "package elm/time 1.0.0" "package elm/time 1.0.1" |> says timeFile 2 "elm/time 1.0.1" "elm/time 1.0.0"
     damaged timeFile "\nmanager Time" "\nmanger Time" |> says timeFile 2 "manager Time" "no entry"
     damaged "vendor/elm-time/elm.json" "1.0.0 <= v < 2.0.0" "1.1.0 <= v < 2.0.0" |> says timeFile 2 "elm/core 1.1.0 <= v < 2.0.0" "1.0.5"
+    damaged "vendor/elm-time/elm.json" "1.0.0 <= v < 2.0.0" "1.0.0 <= v < 1.0.5" |> says timeFile 2 "elm/core 1.0.0 <= v < 1.0.5" "1.0.5"
     damaged "vendor/elm-time/src/Time.elm" "type Posix = Posix Int" "type Posix = Posix Float"
     |> List.head |> fun problem ->
         Assert.StartsWith("source with SHA-256 ea4cd2d4", problem.Expected)
@@ -94,10 +95,10 @@ let ``private library code is checked too`` () =
 let private judge marked =
     let fixture = MarkedSource.read marked
     let results = checkAll (build (files ())) [ fixture.Text ]
-    fixture, (find "Main" results)
+    fixture, errorsIn "Main" results
 let private rejects marked expected =
     let fixture, result = judge marked
-    CheckingFixtures.sameErrorsIn "Main.elm" fixture expected result.Diagnostics
+    CheckingFixtures.sameErrorsIn "Main.elm" fixture expected result
 let private accepts marked = rejects marked []
 let private error = CheckingFixtures.error
 
@@ -132,15 +133,11 @@ let ``one failed import leaves the rest of a project checked`` () =
               "module C exposing (..)\nimport B\nuse = B.use\n"
               "module D exposing (..)\nd : Int\nd = False\n"
               "module E exposing (..)\nimport D\nimport List\nlength = List.length []\n" ]
-    let summary name = (find name results).Diagnostics |> List.map (fun item -> item.Code, item.Expected, item.Found)
+    let summary name = errorsIn name results |> List.map (fun item -> item.Code, item.Expected, item.Found)
     Assert.Equal<(string * string * string) list>([ "T001", "number", "String" ], summary "A")
     Assert.Equal<(string * string * string) list>([ "T001", "Int", "Bool" ], summary "B")
     Assert.Empty(summary "C")
-    Assert.True((find "C" results).Checked.IsNone)
-    match (find "C" results).Dependency with
-    | Dependency.Blocked(_, _, ids) -> Assert.Contains((find "B" results).Diagnostics.Head.Id, ids)
-    | Dependency.Ready _ -> failwith "C depends on a module with errors"
-    Assert.True((find "E" results).Checked.IsSome)
+    Assert.Equal<bool list>([ false; false; false; false; true ], [ "A"; "B"; "C"; "D"; "E" ] |> List.map (fun name -> published name results))
 
 [<Fact>]
 let ``the outdated test suite shipped with the JSON library is rejected`` () =
@@ -150,7 +147,7 @@ let ``the outdated test suite shipped with the JSON library is rejected`` () =
             [ System.IO.File.ReadAllText(System.IO.Path.Combine(root, "vendor/elm-json/tests/Json.elm"))
               "module Test exposing (..)\nimport Expect\ntype Test = Test\ndescribe : String -> List Test -> Test\ndescribe _ _ = Test\ntest : String -> (() -> Expect.Expectation) -> Test\ntest _ _ = Test\n"
               "module Expect exposing (..)\ntype Expectation = Expectation\nequal : a -> a -> Expectation\nequal _ _ = Expectation\npass : Expectation\npass = Expectation\nfail : String -> Expectation\nfail _ = Expectation\n" ]
-    let found = (find "Test.Json" results).Diagnostics |> List.map (fun item -> item.Range.Start.Line, item.Code, item.Expected, item.Found)
+    let found = errorsIn "Test.Json" results |> List.map (fun item -> item.Range.Start.Line, item.Code, item.Expected, item.Found)
     // It was written when a failed decoder gave a String.
     Assert.Equal<(int * string * string * string) list>(
         [ 53, "T001", "Result.Result String a", "Result.Result Json.Decode.Error (Dict.Dict String Float)"
@@ -172,8 +169,8 @@ let ``libraries are configured by data, so renaming everything in it changes not
     let schemes files =
         let results = checkAll (build files) []
         Assert.True((errors results).IsEmpty, Diagnostics.text (errors results))
-        [ for KeyValue(id, _) in results do
-            for KeyValue(name, info) in (contract (System.String.Join(".", id.Name)) results).Values do $"{id.Name}.{name} : {TypeText.scheme info.Scheme}" ]
+        [ for KeyValue(id, contract) in results.Interfaces do
+            for KeyValue(name, info) in contract.Values do $"{id.Name}.{name} : {TypeText.scheme info.Scheme}" ]
     Assert.Equal<string list>(schemes before, schemes repinned)
     // And nothing in the compiler itself mentions what those names stand for.
     for path in System.IO.Directory.GetFiles(System.IO.Path.Combine(root, "src"), "*.fs", System.IO.SearchOption.AllDirectories) do

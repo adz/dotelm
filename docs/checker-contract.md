@@ -283,7 +283,7 @@ module Bootstrap =
     val internal trees : Catalog -> (SourceFile * Module) list
     val internal sources : Catalog -> SourceFile list
     val internal dependencies : Catalog -> Set<ModuleId> -> SourceFile -> Module -> StageResult<ModuleId list>
-    val internal context : Catalog -> SourceFile -> Module -> Map<ModuleId, Dependency> -> Map<OriginKey, Related> -> StageResult<ModuleContext>
+    val internal context : Catalog -> Set<ModuleId> -> SourceFile -> Module -> Map<ModuleId, Dependency> -> Map<OriginKey, Related> -> StageResult<ModuleContext>
     val internal policyKey : Catalog -> ModuleId -> byte array
 module Session =
     type Snapshot

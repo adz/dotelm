@@ -30,43 +30,19 @@ let changeSource signatures path before after (files: Map<string, string>) =
     let changed = change path before after files
     change signatures (hash files[path]) (hash changed[path]) changed
 
-let parse (text: string) =
-    match Parser.parseModule text with
-    | Ok tree -> tree
-    | Error errors -> failwith $"does not parse: {errors.Head}"
+/// An application module, named by its own header.
+let moduleOf (text: string) : SourceFile =
+    let name =
+        match (Parser.parsePartial text).Tree with
+        | Some tree -> tree.Header.Value.Name.Value
+        | None -> failwith "the header does not parse"
+    { Id = { Package = "app"; Name = name }; Path = String.Join("/", name) + ".elm"; Text = text }
 
-/// Checks every library module and these application modules, each after the ones it imports.
-let checkAll catalog (application: string list) : Map<ModuleId, CheckResult> =
-    let application =
-        application |> List.map (fun text ->
-            let tree = parse text
-            let name = tree.Header.Value.Name.Value
-            { Id = { Package = "app"; Name = name }; Path = String.Join("/", name) + ".elm"; Text = text }, tree)
-    let modules = List.toArray (Bootstrap.trees catalog @ application)
-    let ids = modules |> Array.map (fun (source, _) -> source.Id)
-    let known = Set.ofArray ids
-    let edges =
-        modules |> Array.map (fun (source, tree) ->
-            (Bootstrap.dependencies catalog known source tree).Value |> List.map (fun id -> Array.IndexOf(ids, id)))
-    let mutable results = Map.empty
-    let mutable available = known |> Seq.map (fun id -> id, Dependency.Blocked(id, None, [])) |> Map.ofSeq
-    let mutable origins = Map.empty
-    for group in Graph.components modules.Length (fun index -> edges[index]) do
-        match group with
-        | [ index ] ->
-            let source, tree = modules[index]
-            let context = (Bootstrap.context catalog source tree available origins).Value
-            let result = Checker.checkModule context tree
-            results <- results.Add(source.Id, result)
-            available <- available.Add(source.Id, result.Dependency)
-            origins <- Map.fold (fun all key place -> Map.add key place all) origins result.Origins
-        | several -> failwith $"{several.Length} modules import one another"
-    results
+/// Checks every library module and these application modules.
+let checkAll catalog (application: string list) : Session.Reply = Session.check (List.map moduleOf application) catalog
 
-let errors (results: Map<ModuleId, CheckResult>) = results |> Map.toList |> List.collect (fun (_, result) -> result.Diagnostics)
-let find (name: string) (results: Map<ModuleId, CheckResult>) =
-    results |> Map.pick (fun id result -> if String.Join(".", id.Name) = name then Some result else None)
-let contract name results =
-    match (find name results).Dependency with
-    | Dependency.Ready contract -> contract
-    | Dependency.Blocked _ -> failwith $"{name} has errors"
+let errors (reply: Session.Reply) = reply.Diagnostics
+let errorsIn (name: string) (reply: Session.Reply) = reply.Diagnostics |> List.filter (fun item -> item.Path = name.Replace('.', '/') + ".elm")
+let contract (name: string) (reply: Session.Reply) =
+    reply.Interfaces |> Map.pick (fun id contract -> if String.Join(".", id.Name) = name then Some contract else None)
+let published (name: string) (reply: Session.Reply) = reply.Interfaces |> Map.exists (fun id _ -> String.Join(".", id.Name) = name)

@@ -16,6 +16,7 @@
     <Compile Include="Bootstrap.fs" />
     <Compile Include="Interfaces.fs" />
     <Compile Include="Checker.fs" />
+    <Compile Include="Session.fs" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Termacy.Elm.Tests" />

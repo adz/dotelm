@@ -3,7 +3,8 @@ namespace Termacy.Elm.Compiler
 open System.Text
 
 module Parser =
-    let parseModule source : Result<Module, Error list> =
+    /// Parses what it can. Declarations with an error are left out of the tree, and `Damage` says what they may have defined.
+    let parsePartial source : ParseReport =
         let tokens, comments = Lexer.scan source
         let mutable index = 0
         let mutable depth = 0
@@ -487,6 +488,7 @@ module Parser =
             let functionName = nameAt 1 false
             located start (InfixDeclaration (associativity, precedence, op, functionName))
         let errors = ResizeArray<Error>()
+        let damage = ResizeArray<ParseDamage>()
         let declarations = ResizeArray<Located<Declaration>>()
         let imports = ResizeArray<Located<Import>>()
         let mutable moduleHeader = None
@@ -535,10 +537,40 @@ module Parser =
                     if is "in" then lets <- max 0 (lets - 1)
                     elif is "let" && lets > 0 then lets <- lets + 1
                     index <- index + 1
+        /// What the skipped tokens would have defined, as far as their first few words prove it.
+        let describe startIndex =
+            let token i = tokens[min i (tokens.Length - 1)]
+            let first = token startIndex
+            let isName kind i = (token i).Kind = kind && not (Set.contains (token i).Text keywords)
+            let nothing =
+                { Range = { Start = first.Range.Start; End = tokens[max startIndex (index - 1)].Range.End }; ErrorIndex = errors.Count - 1
+                  Values = Set.empty; Types = Set.empty; Operators = Set.empty; UnknownBindings = false; Imports = false }
+            let unknown = { nothing with UnknownBindings = true }
+            // Anything else at the margin was swallowed along with the first declaration.
+            let swallowed = Seq.exists (fun i -> tokens[i].Range.Start.Column = 1 && tokens[i].Range.Start.Line > first.Range.Start.Line) (seq { startIndex + 1 .. index - 1 })
+            let described =
+                match first.Text with
+                | _ when first.Range.Start.Column <> 1 -> unknown
+                | "import" -> { nothing with Imports = true }
+                | "type" when (token (startIndex + 1)).Text = "alias" && isName Lexer.Kind.UpperName (startIndex + 2) ->
+                    let name = Set.singleton (token (startIndex + 2)).Text
+                    { nothing with Types = name; Values = name }
+                | "type" when isName Lexer.Kind.UpperName (startIndex + 1) ->
+                    { unknown with Types = Set.singleton (token (startIndex + 1)).Text }
+                | "port" when isName Lexer.Kind.LowerName (startIndex + 1) ->
+                    { nothing with Values = Set.singleton (token (startIndex + 1)).Text }
+                | "infix" when (token (startIndex + 3)).Text = "(" && (token (startIndex + 4)).Kind = Lexer.Kind.Operator ->
+                    { nothing with Operators = Set.singleton (token (startIndex + 4)).Text }
+                | _ when isName Lexer.Kind.LowerName startIndex -> { nothing with Values = Set.singleton first.Text }
+                | _ -> unknown
+            if swallowed then { described with UnknownBindings = true } else described
         let attempt action =
             let startIndex = index
             try action ()
-            with Lexer.InvalidSyntax error -> errors.Add error; recover startIndex
+            with Lexer.InvalidSyntax error ->
+                errors.Add error
+                recover startIndex
+                damage.Add(describe startIndex)
         if is "module" || ((is "port" || is "effect") && (peek 1).Text = "module") then
             attempt (fun () ->
                 if (current ()).Range.Start.Column <> 1 then problem "module header in column 1" "Remove indentation before the module header."
@@ -565,7 +597,13 @@ module Parser =
                             located start (PortDeclaration (id, typeExpression 1 Set.empty))
                         else valueDeclaration 1
                     declarations.Add declaration)
-        match List.ofSeq errors, moduleHeader with
-        | [], Some moduleHeader ->
-            Ok { Range = { Start = moduleHeader.Range.Start; End = (current ()).Range.End }; Header = moduleHeader; Imports = List.ofSeq imports; Declarations = List.ofSeq declarations; Comments = comments }
-        | errors, _ -> Error errors
+        let tree =
+            moduleHeader |> Option.map (fun header ->
+                { Range = { Start = header.Range.Start; End = (current ()).Range.End }; Header = header; Imports = List.ofSeq imports; Declarations = List.ofSeq declarations; Comments = comments })
+        { Tree = tree; Errors = List.ofSeq errors; Damage = List.ofSeq damage }
+
+    /// Parses a whole module, or gives every syntax error in it.
+    let parseModule source : Result<Module, Error list> =
+        match parsePartial source with
+        | { Tree = Some tree; Errors = [] } -> Ok tree
+        | report -> Error report.Errors

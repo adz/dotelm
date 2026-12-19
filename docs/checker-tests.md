@@ -78,6 +78,7 @@ Codes used here have these fixed hints:
 | C001 | Add a branch for the missing pattern. |
 | C002 | Remove this branch or make its pattern more specific. |
 | G001 | Remove an import to break the module cycle. |
+| G003 | Rename the module, or move its file. |
 | G002 | Delay the recursive reference inside a function. |
 | K001 | Add a reviewed signature for this authorised kernel reference. |
 | K002 | Correct the signature catalog before checking sources. |

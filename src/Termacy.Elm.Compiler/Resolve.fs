@@ -311,6 +311,8 @@ type private Resolver(context: ModuleContext, tree: Module) =
     let value (scope: Local) (name: QualifiedName) : Reference =
         let local = match name.Value with [ text ] -> Map.tryFind text scope | _ -> None
         match local, name.Value with
+        // Its signature, or another definition of it, could not be read, so what it was meant to be is not known.
+        | Some { Global = Some _; Name = text }, _ when not (damagedValue text).IsEmpty -> Reference.Broken(damagedValue text)
         | Some binder, _ ->
             uses.Add { Target = binder.Id; Delayed = depth > 0 }
             Reference.Local binder.Id
