@@ -11,6 +11,7 @@
     <Compile Include="Graph.fs" />
     <Compile Include="ResolveTypes.fs" />
     <Compile Include="Resolve.fs" />
+    <Compile Include="Infer.fs" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Termacy.Elm.Tests" />

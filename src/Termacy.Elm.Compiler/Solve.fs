@@ -38,7 +38,7 @@ let rollback mark arena =
     arena.Cells.RemoveRange(mark.Allocated, arena.Cells.Count - mark.Allocated)
 
 /// What the type is known to be at its root. A record with only a remainder is that remainder.
-let rec private resolve arena kind =
+let rec private resolve arena kind : Type =
     match kind with
     | Type.Variable id ->
         match arena.Cells[id].Link with
@@ -76,6 +76,19 @@ let rec freeze kind arena =
         | Tail.Open id -> Type.Record(frozen, Some id)
         | Tail.Broken origins -> Type.Poison origins
     | Type.Variable _ | Type.Unit | Type.Poison _ as settled -> settled
+
+/// The outermost part of a type, followed through what is known so far.
+let root kind arena = resolve arena kind
+
+[<RequireQualifiedAccess>]
+type Rest = None | Extendable | Fixed | Broken
+
+/// The fields a record is known to have so far, and whether it could still turn out to have others.
+let record fields tail arena =
+    match flatten arena fields tail with
+    | known, Tail.Closed -> known, Rest.None
+    | known, Tail.Broken _ -> known, Rest.Broken
+    | known, Tail.Open id -> known, (if arena.Cells[id].Rigidity = Rigidity.Rigid then Rest.Fixed else Rest.Extendable)
 
 let private describe id (cell: Cell) : TypeVariable = { Id = id; Constraint = cell.Constraint; RecordOnly = cell.RecordOnly }
 
@@ -325,3 +338,8 @@ let generalise outerLevel kind arena =
     let own = variablesOf [ body ] |> List.filter (fun id -> arena.Cells[id].Level > outerLevel)
     { Scheme = { Variables = own |> List.map (fun id -> describe id arena.Cells[id]); Body = body }
       Parameters = own |> List.map Type.Variable }
+
+/// Gives up on every part of a type that is not yet known, so that one error is not reported again through them.
+let poison origins kind arena =
+    for id in variablesOf [ freeze kind arena ] do
+        if arena.Cells[id].Rigidity = Rigidity.Flexible then link id (Type.Poison origins) arena

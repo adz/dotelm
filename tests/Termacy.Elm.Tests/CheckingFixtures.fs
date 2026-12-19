@@ -145,9 +145,14 @@ let near mark message expected = { expected with Near = expected.Near @ [ mark, 
 /// Compares every field of every error with what the marks in the source say.
 let sameErrors (fixture: Marked) (expected: Expected list) (actual: Diagnostic list) =
     let expected =
-        expected |> List.map (fun item ->
+        expected |> List.mapi (fun position item ->
             let range = fixture.Marks[item.Mark]
+            // Two errors can start at one place, such as an operator's left side and the whole of it.
+            let index =
+                expected |> List.take position
+                |> List.filter (fun other -> other.Code = item.Code && fixture.Marks[other.Mark].Start = range.Start)
+                |> List.length
             let related = item.Near |> List.map (fun (mark, message) -> { Path = "M.elm"; Range = fixture.Marks[mark]; Message = message; Origin = None })
-            Diagnostics.create item.Code "M.elm" range 0 item.Wanted item.Found related)
+            Diagnostics.create item.Code "M.elm" range index item.Wanted item.Found related)
     Assert.Equal(Diagnostics.text expected, Diagnostics.text actual)
     Assert.Equal(Diagnostics.json expected, Diagnostics.json actual)

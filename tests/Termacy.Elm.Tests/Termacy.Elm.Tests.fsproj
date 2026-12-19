@@ -21,6 +21,7 @@
     <Compile Include="CheckingFixtures.fs" />
     <Compile Include="ResolveTests.fs" />
     <Compile Include="ResolveTypeTests.fs" />
+    <Compile Include="InferTests.fs" />
     <ProjectReference Include="../../src/Termacy.Elm.Compiler/Termacy.Elm.Compiler.fsproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
