@@ -1,5 +1,8 @@
 # 05c. elm/core primitives and its unmodified tests
 
+**Done.** elm/core's unmodified suite passes as generated code. Checked against unchecked arithmetic was not measured by
+itself; [running speed](../running-speed.md) compares it with C#'s checked instructions.
+
 **Needs:** 05b. **Read:** `AGENTS.md`, `docs/core.md`, `docs/language.md`, `docs/kernel-types.md`, `docs/plan.md`; vendored
 core Elm/kernel sources and all core tests. **Own:** pure C# kernel library, reviewed implementation/projection bindings,
 local Elm test support and execution/benchmark tests. Start with failing tests; `mise run check` must pass before commit.

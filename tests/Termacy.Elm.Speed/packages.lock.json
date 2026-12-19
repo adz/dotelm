@@ -8,6 +8,9 @@
         "resolved": "10.1.204",
         "contentHash": "f2HG4CIS+sfFuRY7DYnEa6P/qEW2g4b6O54jcDD9OkDewWlbk7sd2dbL+Enm3/tVSEsMrgQA7m1+smdizBC6fg=="
       },
+      "reference": {
+        "type": "Project"
+      },
       "termacy-elm": {
         "type": "Project",
         "dependencies": {
@@ -20,6 +23,12 @@
         "type": "Project",
         "dependencies": {
           "FSharp.Core": "[10.1.204, )",
+          "Termacy.Elm.Runtime": "[1.0.0, )"
+        }
+      },
+      "termacy.elm.core": {
+        "type": "Project",
+        "dependencies": {
           "Termacy.Elm.Runtime": "[1.0.0, )"
         }
       },

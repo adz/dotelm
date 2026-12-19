@@ -1,5 +1,9 @@
 # 05b. Runtime values and verified IL
 
+**Done**, with these changes: recursion goes about 100,000 calls deep, not a million, for the reason in [core.md](../core.md);
+places are constants beside each operation and not a separate map; the bootstrap and contract assemblies belong to 06a.
+[Running speed](../running-speed.md) has the measurements.
+
 **Needs:** 05a. **Read:** `AGENTS.md`, `docs/core.md`, `docs/language.md`, `experiments/backend/RESULTS.md` and its emitter,
 lowering and harness. **Own:** C# runtime values and helpers, IL generator/link-image/bootstrap and tests.
 Do not copy trial limitations into production. Begin with failing end-to-end tests; run `mise run check` before committing.

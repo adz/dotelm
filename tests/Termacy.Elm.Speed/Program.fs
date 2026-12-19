@@ -38,6 +38,10 @@ let private run arguments =
         match Bootstrap.load Project.libraries with
         | Ok catalog -> catalog
         | Error problems -> fail (Diagnostics.text problems)
+    if arguments = [| "programs" |] then
+        Programs.run catalog application
+        0
+    else
     let cold = Stopwatch.StartNew()
     let fresh = Session.check application catalog
     let coldTime = cold.Elapsed.TotalMilliseconds
