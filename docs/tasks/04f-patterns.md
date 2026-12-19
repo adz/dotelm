@@ -14,7 +14,7 @@ Use committed resolution/inference with fixture contexts; do not import the othe
   unions do not leak their constructors. A redundant branch is an error, not an optional warning.
 - Skip only coverage obligations whose subject/pattern types are poisoned. Still check the patterns when a branch body has
   an independent type error. Preserve original branch order; core will construct its own decision tree later.
-- Memoise repeated matrix states and use explicit work stacks for unbounded input spines. Never answer “exhaustive” because
+- Use explicit work stacks for unbounded input spines. Never answer “exhaustive” because
   a search budget was exhausted. Read only immutable candidate data; no retained coverage cache between calls.
 
 **Tests first / done**

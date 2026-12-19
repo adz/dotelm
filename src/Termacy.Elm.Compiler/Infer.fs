@@ -21,8 +21,7 @@ type private Work =
 type private Inference(resolved: ResolvedModule) =
     let context = resolved.Context
     let arena = Solve.create ()
-    let diagnostics = ResizeArray<Diagnostic>()
-    let counts = Dictionary<struct (string * int), int>()
+    let diagnostics = Diagnostics.Collector(context.Source.Path, [])
     let entries = Dictionary<BindingId, Entry>()
     let quantifiers = Dictionary<BindingId, int list>()
     let types = Dictionary<NodeId, Type>()
@@ -46,13 +45,9 @@ type private Inference(resolved: ResolvedModule) =
     // ---- Errors
 
     let report code (range: SourceRange) expected found related =
-        let key = struct (code, range.Start.Offset)
-        let index = match counts.TryGetValue key with | true, count -> count | _ -> 0
-        counts[key] <- index + 1
-        let diagnostic = Diagnostics.create code context.Source.Path range index expected found related
-        diagnostics.Add diagnostic
-        taint.Add diagnostic.Id |> ignore
-        diagnostic.Id
+        let id = diagnostics.Report code range expected found related
+        taint.Add id |> ignore
+        id
 
     let text kind =
         let frozen = Solve.freeze kind arena
@@ -138,6 +133,7 @@ type private Inference(resolved: ResolvedModule) =
 
     let rec pattern level (item: Pattern<unit>) expected =
         types[item.Id] <- expected
+        let fits kind = if not (require item.Range [] expected kind) then types[item.Id] <- Type.Poison(List.ofSeq taint)
         let bind (binder: Binder) kind = entries[binder.Id] <- Entry.Single kind
         match item.Form with
         | PatternForm.Bind binder -> bind binder expected
@@ -145,16 +141,16 @@ type private Inference(resolved: ResolvedModule) =
         | PatternForm.Literal value ->
             // A whole number in a pattern is an Int, though in an expression it could be a Float.
             let kind = match value with Literal.Number(Integer _) -> int | _ -> literal level value
-            require item.Range [] expected kind |> ignore
-        | PatternForm.Unit -> require item.Range [] expected Type.Unit |> ignore
+            fits kind
+        | PatternForm.Unit -> fits Type.Unit
         | PatternForm.Tuple items ->
             let kinds = items |> List.map (fun _ -> fresh level)
-            require item.Range [] expected (Type.Tuple kinds) |> ignore
+            fits (Type.Tuple kinds)
             List.iter2 (pattern level) items kinds
-        | PatternForm.Nil -> require item.Range [] expected (list (fresh level)) |> ignore
+        | PatternForm.Nil -> fits (list (fresh level))
         | PatternForm.Cons(head, tail) ->
             let kind = fresh level
-            require item.Range [] expected (list kind) |> ignore
+            fits (list kind)
             pattern level head kind
             pattern level tail (list kind)
         | PatternForm.Record fields ->
@@ -170,7 +166,7 @@ type private Inference(resolved: ResolvedModule) =
                     argument :: arguments, result
                 | _ -> [], kind
             let kinds, result = split arguments.Length (instantiate level item.Id info.Scheme)
-            require item.Range [] expected result |> ignore
+            fits result
             List.iter2 (pattern level) arguments kinds
         | PatternForm.Broken ids ->
             inherit' ids
@@ -314,9 +310,7 @@ type private Inference(resolved: ResolvedModule) =
         let before = diagnostics.Count
         check level argument expected
         if not (List.isEmpty related) then
-            for index in before .. diagnostics.Count - 1 do
-                if diagnostics[index].Range = argument.Range then
-                    diagnostics[index] <- { diagnostics[index] with Related = diagnostics[index].Related @ related }
+            diagnostics.Amend(before, argument.Range, fun found -> { found with Related = found.Related @ related })
 
     and lambda level range arguments body expected record =
         // As many parameters as the expected type has are read from it, so that their uses are checked against it.
@@ -388,8 +382,8 @@ type private Inference(resolved: ResolvedModule) =
             match binding.Head with
             | BindingHead.Function(binder, _) -> settle binder
             | BindingHead.Destructure shape -> for binder in binders shape do settle binder
+        // Only using a definition passes its errors on, so a mistake inside it does not silence the code around it.
         taint <- enclosing
-        inherit' problems
 
     and define level arguments body expected =
         if arguments.IsEmpty then check level body expected
@@ -529,6 +523,6 @@ type private Inference(resolved: ResolvedModule) =
             { Resolved = resolved; Groups = List.map finishGroup resolved.Groups; Variables = Solve.variables arena
               Schemes = schemes; Quantifiers = quantifiers |> Seq.map (fun entry -> entry.Key, entry.Value) |> Map.ofSeq
               Instantiations = instantiations |> Seq.map (fun entry -> entry.Key, List.map final entry.Value) |> Map.ofSeq }
-          Diagnostics = Diagnostics.arrange (List.ofSeq diagnostics) }
+          Diagnostics = diagnostics.All }
 
 let run resolved = Inference(resolved).Run()

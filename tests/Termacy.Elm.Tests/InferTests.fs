@@ -206,6 +206,9 @@ let ``separate mistakes are all reported, each once`` () =
     rejects "broken = «missing»\nuse = broken True\nother = String.length «2:False»"
         [ error 1 "R001" "value in scope" "unknown value 'missing'"; mismatch 2 "String" "Bool" ]
     rejects "a = 1 + «True»\nb = a + \"s\"\nc = b && b\nd = String.length «2:'c'»" [ mismatch 1 "number" "Bool"; mismatch 2 "String" "Char" ]
+    // What was meant by `a` is not known, so its uses are not judged. `outer` does not use what is wrong inside it.
+    rejects "a = String.length «2.5»\nb = a ++ \"x\"" [ mismatch 1 "String" "Float" ]
+    rejects "outer =\n    let\n        inner = String.length «2.5»\n    in\n    1\nb = «2:outer» ++ \"x\"" [ mismatch 1 "String" "Float"; mismatch 2 "appendable" "number" ]
     // A signature is trusted even when its definition is wrong.
     rejects "f : Int -> Int\nf x = «\"s\"»\ng = f «2:True»" [ mismatch 1 "Int" "String"; mismatch 2 "Int" "Bool" ]
     rejects "f x =\n    let\n        y = «missing»\n        z : Int\n        z = «2:True»\n    in\n    (y, String.length «3:z»)"

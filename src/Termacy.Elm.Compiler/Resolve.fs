@@ -83,20 +83,8 @@ type private Local = Map<string, Binder>
 type private Resolver(context: ModuleContext, tree: Module) =
     let path = context.Source.Path
     let own name = { Module = context.Source.Id; Name = name }
-    let diagnostics = ResizeArray<Diagnostic>(context.Problems)
-    let counts = Dictionary<struct (string * int), int>()
-    do
-        for problem in context.Problems do
-            if problem.Path = path then
-                let key = struct (problem.Code, problem.Range.Start.Offset)
-                counts[key] <- 1 + (match counts.TryGetValue key with | true, count -> count | _ -> 0)
-    let report code (range: SourceRange) expected found related =
-        let key = struct (code, range.Start.Offset)
-        let index = match counts.TryGetValue key with | true, count -> count | _ -> 0
-        counts[key] <- index + 1
-        let diagnostic = Diagnostics.create code path range index expected found related
-        diagnostics.Add diagnostic
-        diagnostic.Id
+    let diagnostics = Diagnostics.Collector(path, context.Problems)
+    let report = diagnostics.Report
     let duplicate expected (name: Identifier) first =
         report "R004" name.Range expected $"duplicate '{name.Value}'" [ ResolveTypes.firstBinding path first ]
 
@@ -847,6 +835,6 @@ type private Resolver(context: ModuleContext, tree: Module) =
               Operators = resolvedOperators |> Seq.map (fun entry -> entry.Key, entry.Value) |> Map.ofSeq
               StaticValues = statics |> Seq.map (fun entry -> entry.Key, entry.Value) |> Map.ofSeq
               Origins = origins (); Groups = groups }
-          Diagnostics = Diagnostics.arrange (List.ofSeq diagnostics) }
+          Diagnostics = diagnostics.All }
 
 let run context tree = Resolver(context, tree).Run()

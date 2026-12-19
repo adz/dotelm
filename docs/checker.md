@@ -132,10 +132,9 @@ attempt to enumerate the 64-bit target domain. Alias patterns bind the whole val
 
 Check every `case`, every lambda/function parameter vector and every destructuring binding. Refutable function/let patterns
 are errors. A redundant branch is an error, including literal duplicates and redundancy only visible after combining earlier
-rows. Report each useless row; calculate missing witnesses from useful rows. Choose the first shortest witness, constructors
-in source declaration order; cap **display**, not analysis, at three witnesses. Abstract imported types require a catch-all;
-never reveal hidden constructor names in a diagnostic. Memoise matrix states, use explicit work stacks where input spines can
-be long, and never turn a work limit into “exhaustive”. A bad branch body does not prevent checking well-typed patterns.
+rows. Report each useless row; calculate missing witnesses from useful rows. List witnesses with constructors in source
+declaration order; show at most three, then `and more`. Abstract imported types require a catch-all;
+never reveal hidden constructor names in a diagnostic. Use explicit work stacks, since patterns can be long, and never turn a work limit into “exhaustive”. A bad branch body does not prevent checking well-typed patterns.
 
 **Why:** a shallow tag test accepts `Just True | Nothing` as exhaustive. Rejected: runtime match failures and a warnings-only
 redundancy pass, neither of which meets Elm's static rules.

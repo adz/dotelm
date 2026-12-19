@@ -2,6 +2,7 @@
 module Termacy.Elm.Compiler.Checking.Diagnostics
 
 open System
+open System.Collections.Generic
 open System.Globalization
 open System.Text
 open Termacy.Elm.Compiler
@@ -131,3 +132,24 @@ let json diagnostics =
         raw "]}")
     raw "]}\n"
     builder.ToString()
+
+/// Gathers what one stage finds wrong in one file, numbering errors that share a place and a code.
+type internal Collector(path: string, inherited: Diagnostic list) =
+    let found = ResizeArray<Diagnostic>(inherited)
+    let counts = Dictionary<struct (string * int), int>()
+    let next code (range: SourceRange) =
+        let key = struct (code, range.Start.Offset)
+        let index = match counts.TryGetValue key with | true, count -> count | _ -> 0
+        counts[key] <- index + 1
+        index
+    do for diagnostic in inherited do if diagnostic.Path = path then next diagnostic.Code diagnostic.Range |> ignore
+    member _.Report code range expected actual related =
+        let diagnostic = create code path range (next code range) expected actual related
+        found.Add diagnostic
+        diagnostic.Id
+    member _.Count = found.Count
+    /// Changes the errors reported since `start` that cover exactly `range`.
+    member _.Amend(start, range: SourceRange, change) =
+        for index in start .. found.Count - 1 do
+            if found[index].Range = range then found[index] <- change found[index]
+    member _.All = arrange (List.ofSeq found)
