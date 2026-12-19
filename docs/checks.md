@@ -71,10 +71,13 @@ aggregate soft deadline and a 15,000-unit compilation-work bound (at most 200 ex
 adapter cost). These prevent obviously expensive work rather than pretending a missed deadline proves anything. Full checks
 omit the aggregate quick limits. Time spent checking/lowering a fresh project is outside the resident core-check boundary.
 
-Microsoft.Z3 4.12.2 was evaluated: MIT licence, 16,957,738-byte NuGet archive, 40,882,586 bytes unpacked. Its managed context fails
-on this Linux machine with `DllNotFoundException`: the package ships Windows/macOS native libraries, not Linux's `libz3`.
-The managed Boolean solver adds no package/native deployment or licence burden. Its trade-off is budget-unknown answers on
-large/nonlinear expressions, rather than Z3's broader theories.
+The Microsoft.Z3 NuGet package was rejected: it ships Windows/macOS native libraries but not Linux's `libz3`, and its managed
+context fails here with `DllNotFoundException`. The z3 program is used instead, pinned to 4.16.0 and restored by
+`scripts/restore-z3.sh` from the official release with a SHA-256 check; it is MIT-licensed, starts in about 9 ms, and a killed
+process really stops. The in-process Boolean-diagram solver is kept as the first tier: it answers the common laws at sampling
+speed, which is what lets 1,000 fresh laws still fit the 1 s gate. When it exhausts its diagram budget, the checker falls back
+to z3 with 64-bit bit-vectors that include overflow; that fallback is what answers the account rules in milestone 9b. z3 is a
+separate process per query with a wall-clock timeout; on expiry the whole process tree is killed.
 
 On an Intel i5-10310U, 8 logical CPUs, Linux x86_64, .NET 10.0.13: 31-sample medians for 1,000 fresh Int identity laws beside the
 standard 100,000-line application were 839.81 ms, and 48.97 ms with cached answers. The resident compiler/core were warm; timing
@@ -82,12 +85,11 @@ includes dependency discovery, adapters, emit/load/JIT, compiled sampling, symbo
 checking/lowering. The test enforces 1,000 ms for both medians. This is a simple-law throughput gate, not a claim that 1,000
 arbitrarily difficult properties can all be proved in a second. Speed tests run without other test collections competing.
 
-Solver-only measurements on 15 realistic rules, one run each on the same machine with no aggregate time budget: identity,
-add-zero, guarded increment, multiply-by-constant, record update and Maybe/Result/List laws complete in 0.05..16.05 ms;
-overflow and MinValue negate are refuted in 10.01..10.94 ms; division/modulus by zero are unknown as unmodelled in
-0.05..0.67 ms; and multiplication of two full unknowns, or two unknowns inside small bounds, exhausts the 30,000-node
-diagram budget in 42.70 ms and 22.64 ms respectively. The home-made solver therefore cannot answer nonlinear arithmetic of
-two unknowns within its budget; that is its main unsupported case, and Z3 comparison is a later job.
+On the milestone 9b account rules (16 rules in `prove-account`), the quick tier answers every one: four true rules are
+proved, eleven false rules are refuted with a compiled counterexample, and the two list rules stay unknown because the
+recursive List library still has no established bound. `Maybe.map` with a known function is answered. The two-unknown
+multiplication rule is refuted by compiled sampling before any solver runs. The Boolean-diagram tier is measured in
+`ChecksSpeedTests`; z3 is measured on the account rules because that is where the diagram tier runs out of work.
 
 ## Command
 

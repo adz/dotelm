@@ -29,6 +29,7 @@
     <Compile Include="ChecksBits.fs" />
     <Compile Include="ChecksInput.fs" />
     <Compile Include="ChecksSymbolic.fs" />
+    <Compile Include="ChecksZ3.fs" />
     <Compile Include="Checks.fs" />
     <Compile Include="Build.fs" />
   </ItemGroup>

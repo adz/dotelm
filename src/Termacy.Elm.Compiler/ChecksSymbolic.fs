@@ -23,8 +23,8 @@ type Value =
 
 type Outcome = Valid | Counterexample of int64 array | Incomplete of GlobalName * Site * string
 
-let solve (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<GlobalName>) (definitions: Map<GlobalName, Definition>) (root: Definition) (plan: ChecksInput.Plan) expired =
-    let d = Diagram(30000, expired)
+let solve maximum (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<GlobalName>) (definitions: Map<GlobalName, Definition>) (root: Definition) (plan: ChecksInput.Plan) expired =
+    let d = Diagram(maximum, expired)
     let mutable current = root.Name, root.Body.Site
     let mutable opaqueNext = 0
     let globalMemo = Dictionary<GlobalName * Type list, Value * int>()

@@ -30,7 +30,7 @@ let private supported =
           "Elm.Kernel.Basics.idiv"; "Elm.Kernel.Basics.modBy"; "Elm.Kernel.Basics.remainderBy"; "Elm.Kernel.Basics.pow"
           "Elm.Kernel.Basics.not"; "Elm.Kernel.Basics.and"; "Elm.Kernel.Basics.or"; "Elm.Kernel.Basics.xor"
           "Elm.Kernel.Utils.equal"; "Elm.Kernel.Utils.notEqual"; "Elm.Kernel.Utils.lt"; "Elm.Kernel.Utils.gt"
-          "Elm.Kernel.Utils.le"; "Elm.Kernel.Utils.ge" ]
+          "Elm.Kernel.Utils.le"; "Elm.Kernel.Utils.ge"; "Elm.Kernel.List.cons" ]
 
 exception private Unsupported of Module * Site * string
 
@@ -76,11 +76,7 @@ let private dependencies (trusted: Set<string>) (reviewed: Set<string>) (opaque:
         | Core.Form.Record fields -> all (List.map snd fields)
         | Core.Form.Update(target, fields) -> all (target :: List.map snd fields)
         | Core.Form.Part(target, _) | Core.Form.Negate target | Core.Form.Lambda(_, target) -> all [ target ]
-        | Core.Form.Apply(head, items) ->
-            match head.Form with
-            | Core.Form.Local _ | Core.Form.Part _ | Core.Form.If _ | Core.Form.Match _ ->
-                raise (Unsupported(owner, item.Site, "calls through function values have no established work bound"))
-            | _ -> all (head :: items)
+        | Core.Form.Apply(head, items) -> all (head :: items)
         | Core.Form.If(a, b, c) -> all [ a; b; c ]
         | Core.Form.Let(group, body) ->
             if group.Recursive then raise (Unsupported(owner, item.Site, "local recursion has no established bound"))
@@ -172,6 +168,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>) =
         let timing = System.Diagnostics.Stopwatch.StartNew()
         let expired () = quick && timing.ElapsedMilliseconds >= 850L
         let mutable pendingCost = 0
+        let z3 = { ChecksZ3.Z3.Path = ChecksZ3.findZ3 (); ChecksZ3.Z3.Timeout = if quick then 150 else 2000 }
         let definitions = modules |> Seq.collect (fun entry -> [ for _, members in entry.Value.Definitions do for item in members -> item.Name, item ]) |> Map.ofSeq
         let typeKey = modules |> Map.map (fun _ item -> item.Types) |> Map.filter (fun _ types -> not types.IsEmpty)
         let inputTypes = typeKey |> Map.values |> Seq.collect id |> Seq.filter (fun t -> not (foreignTypes.Contains t.Name)) |> Seq.map (fun t -> t.Name, t) |> Map.ofSeq
@@ -291,15 +288,34 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>) =
                             trial <- trial + 1
                         let mutable result = answer owner definition Verdict.Unknown None "testing is not a proof"
                         if found.IsNone then
-                            match ChecksSymbolic.solve trusted reviewed opaque definitions definition plan expired with
-                            | ChecksSymbolic.Valid when not plan.Bounded -> result <- answer owner definition Verdict.Proved None "all signed 64-bit inputs and all constructors; reduced Boolean diagrams include every overflow path"
-                            | ChecksSymbolic.Valid -> result <- answer owner definition Verdict.Unknown None "bounded check passed for lists of length 0..3, not a proof for all lists"
-                            | ChecksSymbolic.Counterexample values ->
-                                match attempt values with
-                                | Some failure -> found <- Some(values, failure)
-                                | None -> result <- answer owner definition Verdict.Unknown None "prover bug: symbolic counterexample did not reproduce in compiled code"
-                            | ChecksSymbolic.Incomplete(name, site, reason) ->
-                                result <- { answer owner definition Verdict.Unknown None reason with Diagnostic = diagnostic modules[name.Module] site definition.Name.Name Verdict.Unknown reason }
+                            if expired () then
+                                result <- answer owner definition Verdict.Unknown None "quick request time budget exhausted"
+                            else
+                                // The in-process Boolean-diagram solver answers the common laws at
+                                // sampling speed, so 1,000 fresh laws still fit the quick gate. z3 is
+                                // the fallback for the realistic rules that exhaust its diagram
+                                // budget, not for unsupported meanings such as Float or recursion.
+                                match ChecksSymbolic.solve (if quick then 6000 else 30000) trusted reviewed opaque definitions definition plan expired with
+                                | ChecksSymbolic.Valid when not plan.Bounded -> result <- answer owner definition Verdict.Proved None "all signed 64-bit inputs and all constructors; reduced Boolean diagrams include every overflow path"
+                                | ChecksSymbolic.Valid -> result <- answer owner definition Verdict.Unknown None "bounded check passed for lists of length 0..3, not a proof for all lists"
+                                | ChecksSymbolic.Counterexample values ->
+                                    match attempt values with
+                                    | Some failure -> found <- Some(values, failure)
+                                    | None -> result <- answer owner definition Verdict.Unknown None "prover bug: symbolic counterexample did not reproduce in compiled code"
+                                | ChecksSymbolic.Incomplete(_, _, reason) when reason.StartsWith("Boolean diagram work", StringComparison.Ordinal) ->
+                                    match ChecksZ3.solve z3 trusted reviewed opaque definitions definition plan with
+                                    | ChecksZ3.Valid when not plan.Bounded -> result <- answer owner definition Verdict.Proved None "all signed 64-bit inputs and all constructors; z3 checked bit-vector overflow"
+                                    | ChecksZ3.Valid -> result <- answer owner definition Verdict.Unknown None "bounded check passed for lists of length 0..3, not a proof for all lists"
+                                    | ChecksZ3.Counterexample values ->
+                                        match attempt values with
+                                        | Some failure -> found <- Some(values, failure)
+                                        | None -> result <- answer owner definition Verdict.Unknown None "prover bug: symbolic counterexample did not reproduce in compiled code"
+                                    | ChecksZ3.Incomplete(name, site, reason) ->
+                                        let at = match Map.tryFind name.Module modules with Some found -> found | None -> owner
+                                        result <- { answer owner definition Verdict.Unknown None reason with Diagnostic = diagnostic at site definition.Name.Name Verdict.Unknown reason }
+                                | ChecksSymbolic.Incomplete(name, site, reason) ->
+                                    let at = match Map.tryFind name.Module modules with Some found -> found | None -> owner
+                                    result <- { answer owner definition Verdict.Unknown None reason with Diagnostic = diagnostic at site definition.Name.Name Verdict.Unknown reason }
                         match found with
                         | Some(values, _) ->
                             let smaller = if expired () then values else shrink plan.Bits attempt values

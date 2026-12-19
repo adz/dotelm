@@ -105,7 +105,7 @@ pRecord r = r.enabled == r.enabled
             | Error reason -> rows.Add(name, "input: " + reason, 0.0)
             | Ok plan ->
                 let watch = System.Diagnostics.Stopwatch.StartNew()
-                let outcome = ChecksSymbolic.solve Set.empty Set.empty Set.empty definitions definition plan (fun () -> false)
+                let outcome = ChecksSymbolic.solve 30000 Set.empty Set.empty Set.empty definitions definition plan (fun () -> false)
                 watch.Stop()
                 let label =
                     match outcome with

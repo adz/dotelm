@@ -206,7 +206,7 @@ let ``generated expressions agree with compiled execution including both Int ext
         for name in roots do
             let run = running.Assembly.GetType("Properties").GetMethod(name.Name).CreateDelegate<Func<int64, bool>>()
             let passes n = try run.Invoke n with :? Termacy.Elm.ElmFault -> false
-            match ChecksSymbolic.solve Set.empty Set.empty Set.empty definitions definitions[name] plan (fun () -> false) with
+            match ChecksSymbolic.solve 30000 Set.empty Set.empty Set.empty definitions definitions[name] plan (fun () -> false) with
             | ChecksSymbolic.Valid ->
                 proved <- proved + 1
                 for n in inputs do Assert.True(passes n, $"unsound proof: {name.Name} at {n}")
