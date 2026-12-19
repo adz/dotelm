@@ -39,6 +39,46 @@ preserves mode state = (step mode state).enabled == (mode == On)
     let answer = Assert.Single report.Answers
     Assert.True(answer.Verdict = Checks.Verdict.Proved, answer.Diagnostic.Found)
 
+[<Fact>]
+let ``a src update returning an opaque command is provable and commands equal only themselves`` () =
+    let src = source "Counter" ("module Counter exposing (Model(..), Msg(..), init, update)\n\n" +
+        "import Platform.Cmd exposing (Cmd)\n\n" +
+        "type Model = Model Int\n" +
+        "type Msg = Increment | Decrement | Noop\n\n" +
+        "init : Model\ninit = Model 0\n\n" +
+        "update : Msg -> Model -> ( Model, Cmd Msg )\n" +
+        "update msg model =\n" +
+        "    case msg of\n" +
+        "        Increment -> ( model, Cmd.none )\n" +
+        "        Decrement -> ( model, Cmd.none )\n" +
+        "        Noop -> ( model, Cmd.none )\n")
+    let checks = { source "CounterChecks" ("module CounterChecks exposing (step, commandSelf)\n\n" +
+        "import Counter exposing (Model(..), Msg(..), update)\n\n" +
+        "next : Msg -> Model -> Model\nnext msg model = Tuple.first (update msg model)\n\n" +
+        "step : Msg -> Model -> Bool\nstep msg model = next msg model == model\n\n" +
+        "commandSelf : Msg -> Model -> Bool\ncommandSelf msg model =\n" +
+        "    let\n" +
+        "        ( _, cmd ) = update msg model\n" +
+        "    in\n" +
+        "    cmd == cmd\n") with Path = "checks/CounterChecks.elm" }
+    let report = (checker ()).Run(lower [ src; checks ])
+    Assert.Equal(2, report.Answers.Length)
+    for name in [ "step"; "commandSelf" ] do
+        let answer = report.Answers |> List.find (fun a -> a.Property.Name = name)
+        Assert.True(answer.Verdict = Checks.Verdict.Proved, answer.Diagnostic.Found)
+
+[<Fact>]
+let ``opaque effects equal themselves and only themselves`` () =
+    let report = (checker ()).Run(lower [ property """import Platform.Cmd exposing (Cmd)
+same = Cmd.none == Cmd.none
+distinct = Cmd.none /= Cmd.none
+""" ])
+    Assert.Equal(2, report.Answers.Length)
+    let same = report.Answers |> List.find (fun a -> a.Property.Name = "same")
+    let distinct = report.Answers |> List.find (fun a -> a.Property.Name = "distinct")
+    Assert.True(same.Verdict = Checks.Verdict.Proved, same.Diagnostic.Found)
+    Assert.True(distinct.Verdict = Checks.Verdict.Refuted, distinct.Diagnostic.Found)
+
 [<Theory>]
 [<InlineData("p : Maybe Int -> Bool\np value = case value of\n    Just n -> n == n\n    Nothing -> True", "Proved", "64-bit")>]
 [<InlineData("p : Result Bool Int -> Bool\np value = case value of\n    Ok n -> n == n\n    Err b -> b == b", "Proved", "constructors")>]
@@ -80,6 +120,41 @@ let ``bounded multiplication preserves checked intermediate results`` () =
     let report = (checker ()).Run(lower [ property "p : Int -> Bool\np n = if n >= -100 && n <= 100 then n * 2 == n + n else True" ])
     let answer = Assert.Single report.Answers
     Assert.True(answer.Verdict = Checks.Verdict.Proved, answer.Diagnostic.Found)
+
+[<Fact>]
+let ``the CLI proves a src update whose command is opaque`` () =
+    let folder = IO.Directory.CreateTempSubdirectory("termacy-checks-")
+    let previous = Console.Out
+    use output = new IO.StringWriter()
+    try
+        IO.Directory.CreateDirectory(IO.Path.Combine(folder.FullName, "src")) |> ignore
+        IO.Directory.CreateDirectory(IO.Path.Combine(folder.FullName, "checks")) |> ignore
+        IO.File.WriteAllText(IO.Path.Combine(folder.FullName, "src/Counter.elm"), ("module Counter exposing (Model(..), Msg(..), update)\n\n" +
+            "import Platform.Cmd exposing (Cmd)\n\n" +
+            "type Model = Model Int\n" +
+            "type Msg = Increment | Decrement\n\n" +
+            "update : Msg -> Model -> ( Model, Cmd Msg )\n" +
+            "update msg model =\n" +
+            "    case msg of\n" +
+            "        Increment -> ( model, Cmd.none )\n" +
+            "        Decrement -> ( model, Cmd.none )\n"))
+        IO.File.WriteAllText(IO.Path.Combine(folder.FullName, "checks/CounterChecks.elm"), ("module CounterChecks exposing (step, commandSelf)\n\n" +
+            "import Counter exposing (Model(..), Msg(..), update)\n\n" +
+            "step : Msg -> Model -> Bool\nstep msg model = Tuple.first (update msg model) == model\n\n" +
+            "commandSelf : Msg -> Model -> Bool\ncommandSelf msg model =\n" +
+            "    let\n" +
+            "        ( _, cmd ) = update msg model\n" +
+            "    in\n" +
+            "    cmd == cmd\n"))
+        Console.SetOut output
+        let code = Termacy.Elm.Cli.Program.main [| "prove"; "--project"; folder.FullName; "--format"; "json" |]
+        Assert.Equal(0, code)
+        use json = System.Text.Json.JsonDocument.Parse(output.ToString())
+        let codes = json.RootElement.GetProperty("diagnostics").EnumerateArray() |> Seq.map (fun d -> d.GetProperty("code").GetString()) |> Seq.toList
+        Assert.Equal<string list>([ "Q001"; "Q001" ], codes)
+    finally
+        Console.SetOut previous
+        IO.Directory.Delete(folder.FullName, true)
 
 [<Fact>]
 let ``the CLI discovers check folders and writes diagnostic JSON`` () =
@@ -131,7 +206,7 @@ let ``generated expressions agree with compiled execution including both Int ext
         for name in roots do
             let run = running.Assembly.GetType("Properties").GetMethod(name.Name).CreateDelegate<Func<int64, bool>>()
             let passes n = try run.Invoke n with :? Termacy.Elm.ElmFault -> false
-            match ChecksSymbolic.solve definitions definitions[name] plan (fun () -> false) with
+            match ChecksSymbolic.solve Set.empty Set.empty Set.empty definitions definitions[name] plan (fun () -> false) with
             | ChecksSymbolic.Valid ->
                 proved <- proved + 1
                 for n in inputs do Assert.True(passes n, $"unsound proof: {name.Name} at {n}")
