@@ -1,0 +1,273 @@
+-- What the JavaScript behind elm/core promises. Sources are pinned by SHA-256.
+package elm/core 1.0.5 in vendor/elm-core
+
+module Array 1f60be42ecfeaae7dab6e5f6887c49ecdc4089e4348b6f9694e095bd0f434eac
+module Basics 8f78ac0d7a4bf52579b9898f75ed0b5847618319a6b59a5ef880a8c4b5ea0ccf
+module Bitwise 0b3c9aef28504672f08209b26e24390aa65ee8a7ae97e71ba84770ff56d25978
+module Char 90db4547054916b2e71b364e3253f50f551e03627ce7e8ae53d1fb1ae667e387
+module Debug 1407cfff0d9882dc4b6557c7b99f8bbb6f19dbf345ae919c87daf0ca979fd4fe
+module Dict 2afc5fcbc080b98903d9b05a98eb0efbf65265eb42ed076b2d442d9e4aca14e5
+module Elm.JsArray bfa0bc6ae1b5b5786f1224b9c0eb476380e9818af53523fdda4b0c30eb60a0d2
+module List 79e513a52ab45ab98f3a5ad9c87779c2cb29519c5adcf91ab3b70fb5de234f41
+module Maybe 35aa285d930a4da6d918717209f230667ab127d357f69d6ea3dbab31e567f5aa
+module Platform 71d83575a51451379e81fc2712e925a5fc242286c5c971259ff1740274f7e527
+module Platform.Cmd 015c3c2469abeb1cfcf757017d4448c0e453da972fb846f93a91768488e7dfd5
+module Platform.Sub fdb296916f45f3ed0096959e5d727b32a05e7459ef5cc95f00e76951221499dd
+module Process a6af86afca70423a8ec9092c34f5b4b4247cb25dc67074864cdcab8c895d0455
+module Result 1efa7ed54dfcfc31c35ffae770afc6b9b095e063b325d80f5e5550600ded746b
+module Set 765ce399f1ed4c92bb47fe0af07808875a2377fdc89f951d513b6f55e5744f85
+module String e7300d71211211e5e0b8b1b3bcd0d6407416a498bcfb682b26a8642fa965e4a0
+module Task f546ccb07a58b26fcf791ed45a6236e80e45aaed00c29cbaeced5dcd6da034fa
+module Tuple b970211ee185cf3184634702aa54f6ec33e2aafb8930caead713ee7929236b46
+
+manager Task
+
+Elm.Kernel.Basics.add : number -> number -> number
+    in Basics.add
+Elm.Kernel.Basics.sub : number -> number -> number
+    in Basics.sub
+Elm.Kernel.Basics.mul : number -> number -> number
+    in Basics.mul
+Elm.Kernel.Basics.fdiv : Basics.Float -> Basics.Float -> Basics.Float
+    in Basics.fdiv
+Elm.Kernel.Basics.idiv : Basics.Int -> Basics.Int -> Basics.Int
+    in Basics.idiv
+Elm.Kernel.Basics.pow : number -> number -> number
+    in Basics.pow
+Elm.Kernel.Basics.toFloat : Basics.Int -> Basics.Float
+    in Basics.toFloat
+Elm.Kernel.Basics.round : Basics.Float -> Basics.Int
+    in Basics.round
+Elm.Kernel.Basics.floor : Basics.Float -> Basics.Int
+    in Basics.floor
+Elm.Kernel.Basics.ceiling : Basics.Float -> Basics.Int
+    in Basics.ceiling
+Elm.Kernel.Basics.truncate : Basics.Float -> Basics.Int
+    in Basics.truncate
+Elm.Kernel.Utils.equal : a -> a -> Basics.Bool
+    in Basics.eq
+Elm.Kernel.Utils.notEqual : a -> a -> Basics.Bool
+    in Basics.neq
+Elm.Kernel.Utils.lt : comparable -> comparable -> Basics.Bool
+    in Basics.lt
+Elm.Kernel.Utils.gt : comparable -> comparable -> Basics.Bool
+    in Basics.gt
+Elm.Kernel.Utils.le : comparable -> comparable -> Basics.Bool
+    in Basics.le
+Elm.Kernel.Utils.ge : comparable -> comparable -> Basics.Bool
+    in Basics.ge
+Elm.Kernel.Utils.compare : comparable -> comparable -> Basics.Order
+    in Basics.compare
+Elm.Kernel.Basics.not : Basics.Bool -> Basics.Bool
+    in Basics.not
+Elm.Kernel.Basics.and : Basics.Bool -> Basics.Bool -> Basics.Bool
+    in Basics.and
+Elm.Kernel.Basics.or : Basics.Bool -> Basics.Bool -> Basics.Bool
+    in Basics.or
+Elm.Kernel.Basics.xor : Basics.Bool -> Basics.Bool -> Basics.Bool
+    in Basics.xor
+Elm.Kernel.Utils.append : appendable -> appendable -> appendable
+    in Basics.append
+Elm.Kernel.Basics.modBy : Basics.Int -> Basics.Int -> Basics.Int
+    in Basics.modBy
+Elm.Kernel.Basics.remainderBy : Basics.Int -> Basics.Int -> Basics.Int
+    in Basics.remainderBy
+Elm.Kernel.Basics.sqrt : Basics.Float -> Basics.Float
+    in Basics.sqrt
+Elm.Kernel.Basics.e : Basics.Float
+    in Basics.e
+Elm.Kernel.Basics.pi : Basics.Float
+    in Basics.pi
+Elm.Kernel.Basics.cos : Basics.Float -> Basics.Float
+    in Basics.cos
+Elm.Kernel.Basics.sin : Basics.Float -> Basics.Float
+    in Basics.sin
+Elm.Kernel.Basics.tan : Basics.Float -> Basics.Float
+    in Basics.tan
+Elm.Kernel.Basics.acos : Basics.Float -> Basics.Float
+    in Basics.acos
+Elm.Kernel.Basics.asin : Basics.Float -> Basics.Float
+    in Basics.asin
+Elm.Kernel.Basics.atan : Basics.Float -> Basics.Float
+    in Basics.atan
+Elm.Kernel.Basics.atan2 : Basics.Float -> Basics.Float -> Basics.Float
+    in Basics.atan2
+Elm.Kernel.Basics.isNaN : Basics.Float -> Basics.Bool
+    in Basics.isNaN
+Elm.Kernel.Basics.isInfinite : Basics.Float -> Basics.Bool
+    in Basics.isInfinite
+Elm.Kernel.Bitwise.and : Basics.Int -> Basics.Int -> Basics.Int
+    in Bitwise.and
+Elm.Kernel.Bitwise.or : Basics.Int -> Basics.Int -> Basics.Int
+    in Bitwise.or
+Elm.Kernel.Bitwise.xor : Basics.Int -> Basics.Int -> Basics.Int
+    in Bitwise.xor
+Elm.Kernel.Bitwise.complement : Basics.Int -> Basics.Int
+    in Bitwise.complement
+Elm.Kernel.Bitwise.shiftLeftBy : Basics.Int -> Basics.Int -> Basics.Int
+    in Bitwise.shiftLeftBy
+Elm.Kernel.Bitwise.shiftRightBy : Basics.Int -> Basics.Int -> Basics.Int
+    in Bitwise.shiftRightBy
+Elm.Kernel.Bitwise.shiftRightZfBy : Basics.Int -> Basics.Int -> Basics.Int
+    in Bitwise.shiftRightZfBy
+Elm.Kernel.Char.toUpper : Char.Char -> Char.Char
+    in Char.toUpper
+Elm.Kernel.Char.toLower : Char.Char -> Char.Char
+    in Char.toLower
+Elm.Kernel.Char.toLocaleUpper : Char.Char -> Char.Char
+    in Char.toLocaleUpper
+Elm.Kernel.Char.toLocaleLower : Char.Char -> Char.Char
+    in Char.toLocaleLower
+Elm.Kernel.Char.toCode : Char.Char -> Basics.Int
+    in Char.toCode
+Elm.Kernel.Char.fromCode : Basics.Int -> Char.Char
+    in Char.fromCode
+Elm.Kernel.Debug.toString : a -> String.String
+    in Debug.toString
+Elm.Kernel.Debug.log : String.String -> a -> a
+    in Debug.log
+Elm.Kernel.Debug.todo : String.String -> a
+    in Debug.todo
+Elm.Kernel.JsArray.empty : Elm.JsArray.JsArray a
+    in Elm.JsArray.empty
+Elm.Kernel.JsArray.singleton : a -> Elm.JsArray.JsArray a
+    in Elm.JsArray.singleton
+Elm.Kernel.JsArray.length : Elm.JsArray.JsArray a -> Basics.Int
+    in Elm.JsArray.length
+Elm.Kernel.JsArray.initialize : Basics.Int -> Basics.Int -> (Basics.Int -> a) -> Elm.JsArray.JsArray a
+    in Elm.JsArray.initialize
+Elm.Kernel.JsArray.initializeFromList : Basics.Int -> List.List a -> ( Elm.JsArray.JsArray a, List.List a )
+    in Elm.JsArray.initializeFromList
+Elm.Kernel.JsArray.unsafeGet : Basics.Int -> Elm.JsArray.JsArray a -> a
+    in Elm.JsArray.unsafeGet
+Elm.Kernel.JsArray.unsafeSet : Basics.Int -> a -> Elm.JsArray.JsArray a -> Elm.JsArray.JsArray a
+    in Elm.JsArray.unsafeSet
+Elm.Kernel.JsArray.push : a -> Elm.JsArray.JsArray a -> Elm.JsArray.JsArray a
+    in Elm.JsArray.push
+Elm.Kernel.JsArray.foldl : (a -> b -> b) -> b -> Elm.JsArray.JsArray a -> b
+    in Elm.JsArray.foldl
+Elm.Kernel.JsArray.foldr : (a -> b -> b) -> b -> Elm.JsArray.JsArray a -> b
+    in Elm.JsArray.foldr
+Elm.Kernel.JsArray.map : (a -> b) -> Elm.JsArray.JsArray a -> Elm.JsArray.JsArray b
+    in Elm.JsArray.map
+Elm.Kernel.JsArray.indexedMap : (Basics.Int -> a -> b) -> Basics.Int -> Elm.JsArray.JsArray a -> Elm.JsArray.JsArray b
+    in Elm.JsArray.indexedMap
+Elm.Kernel.JsArray.slice : Basics.Int -> Basics.Int -> Elm.JsArray.JsArray a -> Elm.JsArray.JsArray a
+    in Elm.JsArray.slice
+Elm.Kernel.JsArray.appendN : Basics.Int -> Elm.JsArray.JsArray a -> Elm.JsArray.JsArray a -> Elm.JsArray.JsArray a
+    in Elm.JsArray.appendN
+Elm.Kernel.List.cons : a -> List.List a -> List.List a
+    in List.cons
+Elm.Kernel.List.map2 : (a -> b -> result) -> List.List a -> List.List b -> List.List result
+    in List.map2
+Elm.Kernel.List.map3 : (a -> b -> c -> result) -> List.List a -> List.List b -> List.List c -> List.List result
+    in List.map3
+Elm.Kernel.List.map4 : (a -> b -> c -> d -> result) -> List.List a -> List.List b -> List.List c -> List.List d -> List.List result
+    in List.map4
+Elm.Kernel.List.map5 : (a -> b -> c -> d -> e -> result) -> List.List a -> List.List b -> List.List c -> List.List d -> List.List e -> List.List result
+    in List.map5
+Elm.Kernel.List.sortBy : (a -> comparable) -> List.List a -> List.List a
+    in List.sortBy
+Elm.Kernel.List.sortWith : (a -> a -> Basics.Order) -> List.List a -> List.List a
+    in List.sortWith
+Elm.Kernel.Platform.worker : { init : flags -> ( model, Platform.Cmd.Cmd msg ) , update : msg -> model -> ( model, Platform.Cmd.Cmd msg ) , subscriptions : model -> Platform.Sub.Sub msg } -> Platform.Program flags model msg
+    in Platform.worker
+Elm.Kernel.Platform.sendToApp : Platform.Router msg a -> msg -> Platform.Task x ()
+    in Platform.sendToApp
+Elm.Kernel.Platform.sendToSelf : Platform.Router a msg -> msg -> Platform.Task x ()
+    in Platform.sendToSelf
+Elm.Kernel.Platform.batch#command : List.List (Platform.Cmd.Cmd msg) -> Platform.Cmd.Cmd msg
+    in Platform.Cmd.batch
+Elm.Kernel.Platform.batch#subscription : List.List (Platform.Sub.Sub msg) -> Platform.Sub.Sub msg
+    in Platform.Sub.batch
+Elm.Kernel.Platform.map#command : (a -> msg) -> Platform.Cmd.Cmd a -> Platform.Cmd.Cmd msg
+    in Platform.Cmd.map
+Elm.Kernel.Platform.map#subscription : (a -> msg) -> Platform.Sub.Sub a -> Platform.Sub.Sub msg
+    in Platform.Sub.map
+Elm.Kernel.Scheduler.spawn : Platform.Task x a -> Platform.Task y Platform.ProcessId
+    in Process.spawn
+Elm.Kernel.Process.sleep : Basics.Float -> Platform.Task x ()
+    in Process.sleep
+Elm.Kernel.Scheduler.kill : Platform.ProcessId -> Platform.Task x ()
+    in Process.kill
+Elm.Kernel.String.length : String.String -> Basics.Int
+    in String.length
+Elm.Kernel.String.reverse : String.String -> String.String
+    in String.reverse
+Elm.Kernel.String.append : String.String -> String.String -> String.String
+    in String.append
+Elm.Kernel.String.words : String.String -> List.List String.String
+    in String.words
+Elm.Kernel.String.lines : String.String -> List.List String.String
+    in String.lines
+Elm.Kernel.String.slice : Basics.Int -> Basics.Int -> String.String -> String.String
+    in String.slice
+Elm.Kernel.String.contains : String.String -> String.String -> Basics.Bool
+    in String.contains
+Elm.Kernel.String.startsWith : String.String -> String.String -> Basics.Bool
+    in String.startsWith
+Elm.Kernel.String.endsWith : String.String -> String.String -> Basics.Bool
+    in String.endsWith
+Elm.Kernel.String.indexes : String.String -> String.String -> List.List Basics.Int
+    in String.indexes String.indices
+Elm.Kernel.String.toUpper : String.String -> String.String
+    in String.toUpper
+Elm.Kernel.String.toLower : String.String -> String.String
+    in String.toLower
+Elm.Kernel.String.trim : String.String -> String.String
+    in String.trim
+Elm.Kernel.String.trimLeft : String.String -> String.String
+    in String.trimLeft
+Elm.Kernel.String.trimRight : String.String -> String.String
+    in String.trimRight
+Elm.Kernel.String.toInt : String.String -> Maybe.Maybe Basics.Int
+    in String.toInt
+Elm.Kernel.String.fromNumber#int : Basics.Int -> String.String
+    in String.fromInt
+Elm.Kernel.String.fromNumber#float : Basics.Float -> String.String
+    in String.fromFloat
+Elm.Kernel.String.toFloat : String.String -> Maybe.Maybe Basics.Float
+    in String.toFloat
+Elm.Kernel.String.fromList : List.List Char.Char -> String.String
+    in String.fromList
+Elm.Kernel.String.cons : Char.Char -> String.String -> String.String
+    in String.cons
+Elm.Kernel.String.uncons : String.String -> Maybe.Maybe (Char.Char, String.String)
+    in String.uncons
+Elm.Kernel.String.map : (Char.Char -> Char.Char) -> String.String -> String.String
+    in String.map
+Elm.Kernel.String.filter : (Char.Char -> Basics.Bool) -> String.String -> String.String
+    in String.filter
+Elm.Kernel.String.foldl : (Char.Char -> b -> b) -> b -> String.String -> b
+    in String.foldl
+Elm.Kernel.String.foldr : (Char.Char -> b -> b) -> b -> String.String -> b
+    in String.foldr
+Elm.Kernel.String.any : (Char.Char -> Basics.Bool) -> String.String -> Basics.Bool
+    in String.any
+Elm.Kernel.String.all : (Char.Char -> Basics.Bool) -> String.String -> Basics.Bool
+    in String.all
+Elm.Kernel.Scheduler.succeed : a -> Platform.Task x a
+    in Task.succeed
+Elm.Kernel.Scheduler.fail : x -> Platform.Task x a
+    in Task.fail
+Elm.Kernel.Scheduler.andThen : (a -> Platform.Task x b) -> Platform.Task x a -> Platform.Task x b
+    in Task.andThen
+Elm.Kernel.Scheduler.onError : (x -> Platform.Task y a) -> Platform.Task x a -> Platform.Task y a
+    in Task.onError
+
+-- JavaScript arrays never reach an Elm signature, so they have a type of their own here.
+carrier Elm.Kernel.List.Array a
+Elm.Kernel.List.fromArray : Elm.Kernel.List.Array a -> List.List a
+    in String.split
+Elm.Kernel.List.toArray : List.List a -> Elm.Kernel.List.Array a
+    in String.join
+Elm.Kernel.String.split : String.String -> String.String -> Elm.Kernel.List.Array String.String
+    in String.split
+Elm.Kernel.String.join : String.String -> Elm.Kernel.List.Array String.String -> String.String
+    in String.join
+Elm.Kernel.Basics.log : Basics.Float -> Basics.Float
+    in Basics.logBase
+
+-- The source gives the new process the type `()`, and nothing looks at it.
+Elm.Kernel.Scheduler.spawn#ignored : Platform.Task x a -> Platform.Task y ()
+    in Task.spawnCmd

@@ -83,6 +83,7 @@ let ``patterns without other branches must accept everything`` () =
 let ``a mistake elsewhere does not hide missing cases, and a mistaken pattern invents none`` () =
     rejects "f x =\n    case «x» of\n        Just _ -> String.length «2:True»" [ lacks 1 "Nothing"; error 2 "T001" "String" "Bool" ]
     rejects "f x =\n    case x of\n        Just y -> 1\n        «[]» -> 2" [ error 1 "T001" "Maybe.Maybe a" "List b" ]
+    rejects "f : Maybe Int -> Int\nf x =\n    case x of\n        Just y -> 1\n        «[]» -> 2" [ error 1 "T001" "Maybe.Maybe Int" "List a" ]
     rejects "f x =\n    case x of\n        Just y «z» -> 1" [ error 1 "R008" "1 constructor argument" "2 constructor arguments" ]
     rejects "f =\n    case «missing» of\n        Just y -> 1" [ error 1 "R001" "value in scope" "unknown value 'missing'" ]
     rejects "f x = case «1:x» of\n        True -> case «2:x» of\n            False -> 1\ng «3:(Just y)» = y" [ lacks 1 "False"; lacks 2 "True"; lacks 3 "Nothing" ]

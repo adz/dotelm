@@ -16,7 +16,8 @@ rules as source, resolving fully qualified nominal headers. Do **not** infer sig
 copy its annotation into the answer during inference. Manifest updates are explicit reviewed data changes. Tests mutate
 private fixture copies, never the vendored originals.
 
-Load authorised **nominal headers** first, before source-body checking. A signature may mention a type declared in an importing
+Load **nominal headers** first, before source-body checking. They are read from the pinned sources' own `type` declarations;
+only types with no Elm source (`carrier` entries and `List`) are written in the catalog. A signature may mention a type declared in an importing
 module (for example the encoder type in a signature for byte encoding), or a source-private nominal type. These references
 must have matching declared arities, but are not source import edges. Sources still validate their own declarations against
 the headers. Trust no ordinary value body from a nominal header.
@@ -83,7 +84,7 @@ Ports have their Elm 0.19 static checks now, but no runtime: application-only `p
 and closed serialisable payloads. `ModuleContext.PortRules` supplies `(payload -> msg) -> Sub msg` and
 `payload -> Cmd msg` as schemes; `PayloadPolicy` supplies the allowed atomic types and list/array constructors. Unit,
 2-/3-tuples and closed records recurse structurally. Unions, functions, open rows and polymorphic payloads are forbidden;
-JSON values are an authorised atomic exception. Neither `Char` nor `Maybe a` is a port-payload atom/container. The message
+JSON values are an authorised atomic exception. `Maybe a` is a container, as Elm 0.19.1's own `Canonicalize.Effects` has it; `Char` is not an atom. The message
 variable is independent of the payload. Bind valid port declarations to symbolic external-view IDs only. The resolver checks
 these data-driven rules and the module kind; there is no built-in nominal effect name.
 

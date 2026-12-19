@@ -1,0 +1,84 @@
+-- What the JavaScript behind elm/json promises. Sources are pinned by SHA-256.
+package elm/json 1.1.4 in vendor/elm-json
+
+module Json.Decode 52054aede61fafa06bf3722703b9ca26510d225a027681ed88e72f1e51464a8e
+module Json.Encode 9cdf3d660f182aed97117205e72388e2bb0d0ad795b4749975fa2c639b808a2a
+
+Elm.Kernel.Json.decodeString : Json.Decode.Decoder String.String
+    in Json.Decode.string
+Elm.Kernel.Json.decodeBool : Json.Decode.Decoder Basics.Bool
+    in Json.Decode.bool
+Elm.Kernel.Json.decodeInt : Json.Decode.Decoder Basics.Int
+    in Json.Decode.int
+Elm.Kernel.Json.decodeFloat : Json.Decode.Decoder Basics.Float
+    in Json.Decode.float
+Elm.Kernel.Json.decodeList : Json.Decode.Decoder a -> Json.Decode.Decoder (List.List a)
+    in Json.Decode.list
+Elm.Kernel.Json.decodeArray : Json.Decode.Decoder a -> Json.Decode.Decoder (Array.Array a)
+    in Json.Decode.array
+Elm.Kernel.Json.decodeKeyValuePairs : Json.Decode.Decoder a -> Json.Decode.Decoder (List.List (String.String, a))
+    in Json.Decode.keyValuePairs
+Elm.Kernel.Json.decodeField : String.String -> Json.Decode.Decoder a -> Json.Decode.Decoder a
+    in Json.Decode.field
+Elm.Kernel.Json.decodeIndex : Basics.Int -> Json.Decode.Decoder a -> Json.Decode.Decoder a
+    in Json.Decode.index
+Elm.Kernel.Json.oneOf : List.List (Json.Decode.Decoder a) -> Json.Decode.Decoder a
+    in Json.Decode.oneOf
+Elm.Kernel.Json.map1 : (a -> value) -> Json.Decode.Decoder a -> Json.Decode.Decoder value
+    in Json.Decode.map
+Elm.Kernel.Json.map2 : (a -> b -> value) -> Json.Decode.Decoder a -> Json.Decode.Decoder b -> Json.Decode.Decoder value
+    in Json.Decode.map2
+Elm.Kernel.Json.map3 : (a -> b -> c -> value) -> Json.Decode.Decoder a -> Json.Decode.Decoder b -> Json.Decode.Decoder c -> Json.Decode.Decoder value
+    in Json.Decode.map3
+Elm.Kernel.Json.map4 : (a -> b -> c -> d -> value) -> Json.Decode.Decoder a -> Json.Decode.Decoder b -> Json.Decode.Decoder c -> Json.Decode.Decoder d -> Json.Decode.Decoder value
+    in Json.Decode.map4
+Elm.Kernel.Json.map5 : (a -> b -> c -> d -> e -> value) -> Json.Decode.Decoder a -> Json.Decode.Decoder b -> Json.Decode.Decoder c -> Json.Decode.Decoder d -> Json.Decode.Decoder e -> Json.Decode.Decoder value
+    in Json.Decode.map5
+Elm.Kernel.Json.map6 : (a -> b -> c -> d -> e -> f -> value) -> Json.Decode.Decoder a -> Json.Decode.Decoder b -> Json.Decode.Decoder c -> Json.Decode.Decoder d -> Json.Decode.Decoder e -> Json.Decode.Decoder f -> Json.Decode.Decoder value
+    in Json.Decode.map6
+Elm.Kernel.Json.map7 : (a -> b -> c -> d -> e -> f -> g -> value) -> Json.Decode.Decoder a -> Json.Decode.Decoder b -> Json.Decode.Decoder c -> Json.Decode.Decoder d -> Json.Decode.Decoder e -> Json.Decode.Decoder f -> Json.Decode.Decoder g -> Json.Decode.Decoder value
+    in Json.Decode.map7
+Elm.Kernel.Json.map8 : (a -> b -> c -> d -> e -> f -> g -> h -> value) -> Json.Decode.Decoder a -> Json.Decode.Decoder b -> Json.Decode.Decoder c -> Json.Decode.Decoder d -> Json.Decode.Decoder e -> Json.Decode.Decoder f -> Json.Decode.Decoder g -> Json.Decode.Decoder h -> Json.Decode.Decoder value
+    in Json.Decode.map8
+Elm.Kernel.Json.runOnString : Json.Decode.Decoder a -> String.String -> Result.Result Json.Decode.Error a
+    in Json.Decode.decodeString
+Elm.Kernel.Json.run : Json.Decode.Decoder a -> Json.Encode.Value -> Result.Result Json.Decode.Error a
+    in Json.Decode.decodeValue
+Elm.Kernel.Json.succeed : a -> Json.Decode.Decoder a
+    in Json.Decode.succeed
+Elm.Kernel.Json.fail : String.String -> Json.Decode.Decoder a
+    in Json.Decode.fail
+Elm.Kernel.Json.andThen : (a -> Json.Decode.Decoder b) -> Json.Decode.Decoder a -> Json.Decode.Decoder b
+    in Json.Decode.andThen
+Elm.Kernel.Json.decodeValue : Json.Decode.Decoder Json.Encode.Value
+    in Json.Decode.value
+Elm.Kernel.Json.decodeNull : a -> Json.Decode.Decoder a
+    in Json.Decode.null
+Elm.Kernel.Json.encode : Basics.Int -> Json.Encode.Value -> String.String
+    in Json.Encode.encode
+Elm.Kernel.Json.wrap#string : String.String -> Json.Encode.Value
+    in Json.Encode.string
+Elm.Kernel.Json.wrap#int : Basics.Int -> Json.Encode.Value
+    in Json.Encode.int
+Elm.Kernel.Json.wrap#float : Basics.Float -> Json.Encode.Value
+    in Json.Encode.float
+Elm.Kernel.Json.wrap#bool : Basics.Bool -> Json.Encode.Value
+    in Json.Encode.bool
+Elm.Kernel.Json.encodeNull : Json.Encode.Value
+    in Json.Encode.null
+
+-- Arrays and objects are built up in place and only become values when they are finished.
+carrier Elm.Kernel.Json.ArrayBuilder
+carrier Elm.Kernel.Json.ObjectBuilder
+Elm.Kernel.Json.emptyArray : () -> Elm.Kernel.Json.ArrayBuilder
+    in Json.Encode.list Json.Encode.array Json.Encode.set
+Elm.Kernel.Json.addEntry : (a -> Json.Encode.Value) -> a -> Elm.Kernel.Json.ArrayBuilder -> Elm.Kernel.Json.ArrayBuilder
+    in Json.Encode.list Json.Encode.array Json.Encode.set
+Elm.Kernel.Json.wrap#array : Elm.Kernel.Json.ArrayBuilder -> Json.Encode.Value
+    in Json.Encode.list Json.Encode.array Json.Encode.set
+Elm.Kernel.Json.emptyObject : () -> Elm.Kernel.Json.ObjectBuilder
+    in Json.Encode.object Json.Encode.dict
+Elm.Kernel.Json.addField : String.String -> Json.Encode.Value -> Elm.Kernel.Json.ObjectBuilder -> Elm.Kernel.Json.ObjectBuilder
+    in Json.Encode.object Json.Encode.dict
+Elm.Kernel.Json.wrap#object : Elm.Kernel.Json.ObjectBuilder -> Json.Encode.Value
+    in Json.Encode.object Json.Encode.dict

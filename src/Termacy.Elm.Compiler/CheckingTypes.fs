@@ -154,7 +154,9 @@ type Candidate =
       Variables: Map<int, TypeVariable>; Schemes: Map<BindingId, Scheme>
       Quantifiers: Map<BindingId, int list>
       // Instantiated arguments, in the referenced scheme's variable order.
-      Instantiations: Map<NodeId, Type list> }
+      Instantiations: Map<NodeId, Type list>
+      // Every error that leaves something here without a type, including errors in other modules.
+      Unknowns: Set<DiagnosticId> }
 type CheckedModule =
     internal { Source: SourceFile; Primitives: Map<Primitive, GlobalName>; Groups: BindingGroup<Type> list
                Variables: Map<int, TypeVariable>; Schemes: Map<BindingId, Scheme>

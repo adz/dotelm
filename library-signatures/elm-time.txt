@@ -1,0 +1,17 @@
+-- What the JavaScript behind elm/time promises. Sources are pinned by SHA-256.
+package elm/time 1.0.0 in vendor/elm-time
+
+module Time ea4cd2d4084030d77c4d5b03098f13b3ca02007d53664b1598bbed71438697d0
+
+manager Time
+
+Elm.Kernel.Time.setInterval : Basics.Float -> Platform.Task Basics.Never () -> Platform.Task x Basics.Never
+    in Time.setInterval
+
+-- The kernel counts whole milliseconds and is given the function that wraps them.
+Elm.Kernel.Time.now : (Basics.Int -> Time.Posix) -> Platform.Task x Time.Posix
+    in Time.now
+Elm.Kernel.Time.here : () -> Platform.Task x Time.Zone
+    in Time.here
+Elm.Kernel.Time.getZoneName : () -> Platform.Task x Time.ZoneName
+    in Time.getZoneName

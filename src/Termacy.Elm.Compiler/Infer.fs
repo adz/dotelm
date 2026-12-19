@@ -11,6 +11,8 @@ type private Entry =
     /// One type, shared by every use: a parameter, or a definition still being worked out.
     | Single of Type
     | General of Scheme
+    /// From a signature. Its variables are numbered on their own, so they must never be looked up in the solver.
+    | Declared of Scheme
 
 [<RequireQualifiedAccess>]
 type private Work =
@@ -70,7 +72,11 @@ type private Inference(resolved: ResolvedModule) =
             Solve.poison [ id ] expected arena
             false
 
-    let inherit' ids = for id in ids do taint.Add id |> ignore
+    let unknowns = HashSet<DiagnosticId>()
+    let inherit' ids =
+        for id in ids do
+            taint.Add id |> ignore
+            unknowns.Add id |> ignore
     let broken ids =
         inherit' ids
         Type.Poison ids
@@ -111,7 +117,7 @@ type private Inference(resolved: ResolvedModule) =
         | Reference.Global info -> instantiate level id info.Scheme
         | Reference.Local binding ->
             match entries.TryGetValue binding with
-            | true, Entry.General scheme -> instantiate level id scheme
+            | true, (Entry.General scheme | Entry.Declared scheme) -> instantiate level id scheme
             | true, Entry.Single kind -> (match root kind with Type.Poison ids -> broken ids | _ -> kind)
             // Its pattern was already reported, and so was not read.
             | _ -> Type.Poison []
@@ -350,7 +356,7 @@ type private Inference(resolved: ResolvedModule) =
                 inherit' binding.AnnotationProblems
                 match binding.Head, usable binding with
                 | BindingHead.Function(binder, _), Some scheme ->
-                    entries[binder.Id] <- Entry.General scheme
+                    entries[binder.Id] <- Entry.Declared scheme
                     Type.Unit
                 | BindingHead.Function(binder, _), None ->
                     let kind = fresh level
@@ -373,7 +379,7 @@ type private Inference(resolved: ResolvedModule) =
         for binding in item.Bindings do
             let settle (binder: Binder) =
                 match entries[binder.Id] with
-                | Entry.General _ -> ()
+                | Entry.General _ | Entry.Declared _ -> ()
                 | Entry.Single _ when not problems.IsEmpty -> entries[binder.Id] <- Entry.Single(Type.Poison problems)
                 | Entry.Single kind ->
                     let general = Solve.generalise outer kind arena
@@ -418,7 +424,7 @@ type private Inference(resolved: ResolvedModule) =
         for KeyValue(_, operator) in resolved.Operators do
             match operator.Function with
             | Reference.Local id ->
-                let kind = match entries[id] with Entry.General scheme -> fst (Solve.instantiate 1 scheme arena) | Entry.Single kind -> kind
+                let kind = match entries[id] with Entry.General scheme | Entry.Declared scheme -> fst (Solve.instantiate 1 scheme arena) | Entry.Single kind -> kind
                 match root kind with
                 | Type.Poison _ -> ()
                 | Type.Function(_, rest) when (match root rest with Type.Function _ | Type.Poison _ -> true | _ -> false) -> ()
@@ -517,12 +523,14 @@ type private Inference(resolved: ResolvedModule) =
             entries |> Seq.map (fun entry ->
                 entry.Key,
                 (match entry.Value with
+                 | Entry.Declared scheme -> scheme
                  | Entry.General scheme -> { scheme with Body = final scheme.Body }
                  | Entry.Single kind -> { Variables = []; Body = final kind })) |> Map.ofSeq
         { Value =
             { Resolved = resolved; Groups = List.map finishGroup resolved.Groups; Variables = Solve.variables arena
               Schemes = schemes; Quantifiers = quantifiers |> Seq.map (fun entry -> entry.Key, entry.Value) |> Map.ofSeq
-              Instantiations = instantiations |> Seq.map (fun entry -> entry.Key, List.map final entry.Value) |> Map.ofSeq }
+              Instantiations = instantiations |> Seq.map (fun entry -> entry.Key, List.map final entry.Value) |> Map.ofSeq
+              Unknowns = Set.ofSeq unknowns }
           Diagnostics = diagnostics.All }
 
 let run resolved = Inference(resolved).Run()

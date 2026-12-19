@@ -1,0 +1,13 @@
+-- What the JavaScript behind elm/url promises. Sources are pinned by SHA-256.
+package elm/url 1.0.0 in vendor/elm-url
+
+module Url 0c437074ccd0c51e674b25e6bd24c8cf9176e6d50550b8f895cc0d6a2bae6f58
+module Url.Builder e4922467375bcedd187bbd811b5dfd49b7f9b6a08063b7ef411f2ad0aa6e8dad
+module Url.Parser 915294491ad6dc48cb42af5378901d137d0f05258550e8a8d2015af59f403e99
+module Url.Parser.Internal 91cec106bc5eb47ae5b1ff86ac1589989785080805bc4e38dd187ec22dbbfc26
+module Url.Parser.Query b14514a4fb833869d99286db0ee33c5a400472ff589698ce20927003dd95b22b
+
+Elm.Kernel.Url.percentEncode : String.String -> String.String
+    in Url.percentEncode
+Elm.Kernel.Url.percentDecode : String.String -> Maybe.Maybe String.String
+    in Url.percentDecode

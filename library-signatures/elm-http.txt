@@ -1,0 +1,54 @@
+-- What the JavaScript behind elm/http promises. Sources are pinned by SHA-256.
+package elm/http 2.0.0 in vendor/elm-http
+
+module Http e9730447e9a3c7cd2f1a2b23f376daf3ab99840ae7a95cc22b4e4e6cdfd959f0
+
+manager Http
+
+Elm.Kernel.Http.emptyBody : Http.Body
+    in Http.emptyBody
+
+-- The kernel builds bodies and parts with one function, because JavaScript does not tell them apart.
+carrier Elm.Kernel.Http.FormData
+carrier Elm.Kernel.Http.Blob
+carrier Elm.Kernel.Http.RawBytes
+Elm.Kernel.Http.pair#textBody : String.String -> String.String -> Http.Body
+    in Http.jsonBody Http.stringBody
+Elm.Kernel.Http.pair#bytesBody : String.String -> Bytes.Bytes -> Http.Body
+    in Http.bytesBody
+Elm.Kernel.Http.pair#fileBody : String.String -> File.File -> Http.Body
+    in Http.fileBody
+Elm.Kernel.Http.pair#formBody : String.String -> Elm.Kernel.Http.FormData -> Http.Body
+    in Http.multipartBody
+Elm.Kernel.Http.pair#textPart : String.String -> String.String -> Http.Part
+    in Http.stringPart
+Elm.Kernel.Http.pair#filePart : String.String -> File.File -> Http.Part
+    in Http.filePart
+Elm.Kernel.Http.pair#blobPart : String.String -> Elm.Kernel.Http.Blob -> Http.Part
+    in Http.bytesPart
+Elm.Kernel.Http.toFormData : List.List Http.Part -> Elm.Kernel.Http.FormData
+    in Http.multipartBody
+Elm.Kernel.Http.bytesToBlob : String.String -> Bytes.Bytes -> Elm.Kernel.Http.Blob
+    in Http.bytesPart
+Elm.Kernel.Http.toDataView : Elm.Kernel.Http.RawBytes -> Bytes.Bytes
+    in Http.expectBytesResponse Http.bytesResolver
+
+-- An expectation makes a message and a resolver makes a result, but the kernel represents both the same way.
+Elm.Kernel.Http.expect#stringMessage : String.String -> (String.String -> String.String) -> (Http.Response String.String -> msg) -> Http.Expect msg
+    in Http.expectStringResponse
+Elm.Kernel.Http.expect#bytesMessage : String.String -> (Elm.Kernel.Http.RawBytes -> Bytes.Bytes) -> (Http.Response Bytes.Bytes -> msg) -> Http.Expect msg
+    in Http.expectBytesResponse
+Elm.Kernel.Http.expect#stringResult : String.String -> (String.String -> String.String) -> (Http.Response String.String -> Result.Result x a) -> Http.Resolver x a
+    in Http.stringResolver
+Elm.Kernel.Http.expect#bytesResult : String.String -> (Elm.Kernel.Http.RawBytes -> Bytes.Bytes) -> (Http.Response Bytes.Bytes -> Result.Result x a) -> Http.Resolver x a
+    in Http.bytesResolver
+Elm.Kernel.Http.mapExpect : (a -> b) -> Http.Expect a -> Http.Expect b
+    in Http.cmdMap
+Elm.Kernel.Http.toTask#result : () -> (Result.Result x a -> Platform.Task x a)
+        -> { method : String.String, headers : List.List Http.Header, url : String.String, body : Http.Body, expect : Http.Resolver x a, timeout : Maybe.Maybe Basics.Float, tracker : Maybe.Maybe String.String, allowCookiesFromOtherDomains : Basics.Bool }
+        -> Platform.Task x a
+    in Http.task Http.riskyTask
+Elm.Kernel.Http.toTask#message : Platform.Router msg (String.String, Http.Progress) -> (msg -> Platform.Task x ())
+        -> { method : String.String, headers : List.List Http.Header, url : String.String, body : Http.Body, expect : Http.Expect msg, timeout : Maybe.Maybe Basics.Float, tracker : Maybe.Maybe String.String, allowCookiesFromOtherDomains : Basics.Bool }
+        -> Platform.Task x ()
+    in Http.updateReqs

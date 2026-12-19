@@ -13,6 +13,9 @@
     <Compile Include="Resolve.fs" />
     <Compile Include="Infer.fs" />
     <Compile Include="Coverage.fs" />
+    <Compile Include="Bootstrap.fs" />
+    <Compile Include="Interfaces.fs" />
+    <Compile Include="Checker.fs" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Termacy.Elm.Tests" />

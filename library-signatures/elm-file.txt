@@ -1,0 +1,38 @@
+-- What the JavaScript behind elm/file promises. Sources are pinned by SHA-256.
+package elm/file 1.0.5 in vendor/elm-file
+
+module File 87e2d28653ec162f589d5fec45ec9d0aa0f4a040aa9d58419ac56ed15519dbd6
+module File.Download 9516bec7c52dd9aba7d781410af88a63cd9e36cc3a07cd0d8d843870049f342a
+module File.Select c7d40566987ed90ab8735c16f2d6c1eb813c73e78aaa4fde18fff331e35f4a5d
+
+Elm.Kernel.File.decoder : Json.Decode.Decoder File.File
+    in File.decoder
+Elm.Kernel.File.toString : File.File -> Platform.Task x String.String
+    in File.toString
+Elm.Kernel.File.toBytes : File.File -> Platform.Task x Bytes.Bytes
+    in File.toBytes
+Elm.Kernel.File.toUrl : File.File -> Platform.Task x String.String
+    in File.toUrl
+Elm.Kernel.File.name : File.File -> String.String
+    in File.name
+Elm.Kernel.File.mime : File.File -> String.String
+    in File.mime
+Elm.Kernel.File.size : File.File -> Basics.Int
+    in File.size
+Elm.Kernel.File.lastModified : File.File -> Time.Posix
+    in File.lastModified
+
+-- A download ends without a value, so its result is never looked at.
+carrier Elm.Kernel.File.SafeBytes
+Elm.Kernel.File.downloadUrl : String.String -> Platform.Task x Basics.Never
+    in File.Download.url
+Elm.Kernel.File.download#string : String.String -> String.String -> String.String -> Platform.Task x Basics.Never
+    in File.Download.string
+Elm.Kernel.File.download#bytes : String.String -> String.String -> Elm.Kernel.File.SafeBytes -> Platform.Task x Basics.Never
+    in File.Download.bytes
+Elm.Kernel.File.makeBytesSafeForInternetExplorer : Bytes.Bytes -> Elm.Kernel.File.SafeBytes
+    in File.Download.bytes
+Elm.Kernel.File.uploadOne : List.List String.String -> Platform.Task x File.File
+    in File.Select.file
+Elm.Kernel.File.uploadOneOrMore : List.List String.String -> Platform.Task x (File.File, List.List File.File)
+    in File.Select.files

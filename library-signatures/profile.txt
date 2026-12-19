@@ -1,0 +1,33 @@
+-- What every module starts with, as data the compiler reads. Nothing here is a definition.
+
+-- Types the syntax itself refers to. Modules of the package that declares them see them without an import.
+primitive Int = Basics.Int
+primitive Float = Basics.Float
+primitive Bool = Basics.Bool
+primitive Char = Char.Char
+primitive String = String.String
+primitive List = List.List a
+
+-- Imports that every module outside that package has.
+import Basics exposing (..)
+import List exposing (List, (::))
+import Maybe exposing (Maybe(..))
+import Result exposing (Result(..))
+import String exposing (String)
+import Char exposing (Char)
+import Tuple
+import Debug
+import Platform exposing (Program)
+import Platform.Cmd as Cmd exposing (Cmd)
+import Platform.Sub as Sub exposing (Sub)
+
+-- What an `effect module` header adds for each of its entries. `Local` is the type the entry names.
+slot command : Local msg -> Platform.Cmd.Cmd msg
+slot subscription : Local msg -> Platform.Sub.Sub msg
+
+-- The shapes a port may have, and what may travel through one.
+port payload -> Platform.Cmd.Cmd msg
+port (payload -> msg) -> Platform.Sub.Sub msg
+payload atoms Basics.Int Basics.Float Basics.Bool String.String Json.Encode.Value
+payload containers List.List Array.Array Maybe.Maybe
+payload shapes unit tuples records

@@ -1,0 +1,6 @@
+-- What the JavaScript behind elm/random promises. Sources are pinned by SHA-256.
+package elm/random 1.0.0 in vendor/elm-random
+
+module Random e328779ce7409643dd0b5ae3c6c98d60bac42b95f6312203711fa62e7d8150bd
+
+manager Random

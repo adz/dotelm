@@ -199,7 +199,9 @@ type Candidate =
       Variables: Map<int, TypeVariable>; Schemes: Map<BindingId, Scheme>
       Quantifiers: Map<BindingId, int list>
       // Instantiated arguments, in the referenced scheme's variable order.
-      Instantiations: Map<NodeId, Type list> }
+      Instantiations: Map<NodeId, Type list>
+      // Every error that leaves something here without a type, including errors in other modules.
+      Unknowns: Set<DiagnosticId> }
 type CheckedModule =
     internal { Source: SourceFile; Primitives: Map<Primitive, GlobalName>; Groups: BindingGroup<Type> list
                Variables: Map<int, TypeVariable>; Schemes: Map<BindingId, Scheme>
@@ -242,6 +244,7 @@ module Diagnostics =
     val text : Diagnostic list -> string
     val json : Diagnostic list -> string
 module internal Resolve =
+    val surface : ModuleId -> Module -> Surface
     val run : ModuleContext -> Module -> StageResult<ResolvedModule>
 module internal Solve =
     // Implementation component of inference, NOT a separately cached stage.
@@ -270,12 +273,14 @@ module internal Coverage =
 module internal Interfaces =
     val create : Candidate -> Interface
     val canonical : Interface -> byte array
-    val surface : ModuleId -> Module -> Surface
 module Checker =
     val checkModule : ModuleContext -> Module -> CheckResult
 module Bootstrap =
     type Catalog
     val load : projectRoot: string -> Result<Catalog, Diagnostic list>
+    // A pure loader over file contents by path; `load` reads the files and calls it.
+    val internal create : Map<string, string> -> Result<Catalog, Diagnostic list>
+    val internal trees : Catalog -> (SourceFile * Module) list
     val internal sources : Catalog -> SourceFile list
     val internal dependencies : Catalog -> Set<ModuleId> -> SourceFile -> Module -> StageResult<ModuleId list>
     val internal context : Catalog -> SourceFile -> Module -> Map<ModuleId, Dependency> -> Map<OriginKey, Related> -> StageResult<ModuleContext>

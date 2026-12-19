@@ -99,11 +99,16 @@ let private infers body expected =
     let candidate, diagnostics = run body
     Assert.Equal("", Diagnostics.text diagnostics)
     complete candidate
+    let text = (inModule body).Text
+    Assert.DoesNotContain((Checker.checkModule (application [] text) (parse text)).Diagnostics, fun item -> not (item.Code.StartsWith 'C'))
     for name, scheme in expected do Assert.Equal($"{name} : {scheme}", $"{name} : {schemeOf name candidate}")
 
 let private rejects body expected =
     let fixture = inModule body
     sameErrors fixture expected (snd (runIn (application [] fixture.Text)))
+    let result = Checker.checkModule (application [] fixture.Text) (parse fixture.Text)
+    sameErrors fixture expected (result.Diagnostics |> List.filter (fun item -> not (item.Code.StartsWith 'C')))
+    Assert.True result.Checked.IsNone
 let private mismatch mark wanted found = error mark "T001" wanted found
 
 [<Fact>]
@@ -226,6 +231,11 @@ let ``a signature must hold for every type it claims`` () =
     // The variable of one signature is not that of the one around it.
     rejects "f : a -> a\nf x =\n    let\n        g : a -> a\n        g y = «x»\n    in\n    g x" [ mismatch 1 "a" "b" ]
     infers "f : a -> (a, Int)\nf x =\n    let\n        g : a -> a\n        g y = y\n    in\n    (g x, g 1)" [ "f", "a -> (a, Int)" ]
+
+[<Fact>]
+let ``a signature stays as written, whatever else the module works out`` () =
+    infers "one = identity (identity 1)\ntwo = identity (identity True)\nf : (a -> b) -> a -> b\nf g x = g x\nthree = identity (identity 's')"
+        [ "f", "(a -> b) -> a -> b" ]
 
 [<Fact>]
 let ``order and repetition change nothing`` () =

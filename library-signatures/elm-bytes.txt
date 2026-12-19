@@ -1,0 +1,63 @@
+-- What the JavaScript behind elm/bytes promises. Sources are pinned by SHA-256.
+package elm/bytes 1.0.8 in vendor/elm-bytes
+
+module Bytes 3a40eb753082a46a555d8169cb87c551f1a10e48876592c69a25a5e5ccf3bd41
+module Bytes.Decode 0081a9ec6a859589b689aad1cd1cb401d8f89f6b71f7dd26a243bcf6cc1a6a4d
+module Bytes.Encode fbad353e50263bc3e8d0a563fad68ab919df0bfd249bf66697031dca033a8607
+
+Elm.Kernel.Bytes.width : Bytes.Bytes -> Basics.Int
+    in Bytes.width Bytes.Encode.getWidth
+Elm.Kernel.Bytes.encode : Bytes.Encode.Encoder -> Bytes.Bytes
+    in Bytes.Encode.encode
+Elm.Kernel.Bytes.getStringWidth : String.String -> Basics.Int
+    in Bytes.Encode.getStringWidth Bytes.Encode.string
+
+-- A byte reader takes the bytes and an offset, and returns the next offset with what it read. `True` means little-endian.
+Elm.Kernel.Bytes.getHostEndianness : Bytes.Endianness -> Bytes.Endianness -> Platform.Task x Bytes.Endianness
+    in Bytes.getHostEndianness
+Elm.Kernel.Bytes.decode : (Bytes.Bytes -> Basics.Int -> (Basics.Int, a)) -> Bytes.Bytes -> Maybe.Maybe a
+    in Bytes.Decode.decode
+Elm.Kernel.Bytes.read_i8 : Bytes.Bytes -> Basics.Int -> (Basics.Int, Basics.Int)
+    in Bytes.Decode.signedInt8
+Elm.Kernel.Bytes.read_i16 : Basics.Bool -> Bytes.Bytes -> Basics.Int -> (Basics.Int, Basics.Int)
+    in Bytes.Decode.signedInt16
+Elm.Kernel.Bytes.read_i32 : Basics.Bool -> Bytes.Bytes -> Basics.Int -> (Basics.Int, Basics.Int)
+    in Bytes.Decode.signedInt32
+Elm.Kernel.Bytes.read_u8 : Bytes.Bytes -> Basics.Int -> (Basics.Int, Basics.Int)
+    in Bytes.Decode.unsignedInt8
+Elm.Kernel.Bytes.read_u16 : Basics.Bool -> Bytes.Bytes -> Basics.Int -> (Basics.Int, Basics.Int)
+    in Bytes.Decode.unsignedInt16
+Elm.Kernel.Bytes.read_u32 : Basics.Bool -> Bytes.Bytes -> Basics.Int -> (Basics.Int, Basics.Int)
+    in Bytes.Decode.unsignedInt32
+Elm.Kernel.Bytes.read_f32 : Basics.Bool -> Bytes.Bytes -> Basics.Int -> (Basics.Int, Basics.Float)
+    in Bytes.Decode.float32
+Elm.Kernel.Bytes.read_f64 : Basics.Bool -> Bytes.Bytes -> Basics.Int -> (Basics.Int, Basics.Float)
+    in Bytes.Decode.float64
+Elm.Kernel.Bytes.read_bytes : Basics.Int -> Bytes.Bytes -> Basics.Int -> (Basics.Int, Bytes.Bytes)
+    in Bytes.Decode.bytes
+Elm.Kernel.Bytes.read_string : Basics.Int -> Bytes.Bytes -> Basics.Int -> (Basics.Int, String.String)
+    in Bytes.Decode.string
+Elm.Kernel.Bytes.decodeFailure : Bytes.Bytes -> Basics.Int -> (Basics.Int, a)
+    in Bytes.Decode.fail
+
+-- A byte writer takes the bytes, an offset and a value, and returns the next offset.
+Elm.Kernel.Bytes.write_i8 : Bytes.Bytes -> Basics.Int -> Basics.Int -> Basics.Int
+    in Bytes.Encode.write
+Elm.Kernel.Bytes.write_i16 : Bytes.Bytes -> Basics.Int -> Basics.Int -> Basics.Bool -> Basics.Int
+    in Bytes.Encode.write
+Elm.Kernel.Bytes.write_i32 : Bytes.Bytes -> Basics.Int -> Basics.Int -> Basics.Bool -> Basics.Int
+    in Bytes.Encode.write
+Elm.Kernel.Bytes.write_u8 : Bytes.Bytes -> Basics.Int -> Basics.Int -> Basics.Int
+    in Bytes.Encode.write
+Elm.Kernel.Bytes.write_u16 : Bytes.Bytes -> Basics.Int -> Basics.Int -> Basics.Bool -> Basics.Int
+    in Bytes.Encode.write
+Elm.Kernel.Bytes.write_u32 : Bytes.Bytes -> Basics.Int -> Basics.Int -> Basics.Bool -> Basics.Int
+    in Bytes.Encode.write
+Elm.Kernel.Bytes.write_f32 : Bytes.Bytes -> Basics.Int -> Basics.Float -> Basics.Bool -> Basics.Int
+    in Bytes.Encode.write
+Elm.Kernel.Bytes.write_f64 : Bytes.Bytes -> Basics.Int -> Basics.Float -> Basics.Bool -> Basics.Int
+    in Bytes.Encode.write
+Elm.Kernel.Bytes.write_string : Bytes.Bytes -> Basics.Int -> String.String -> Basics.Int
+    in Bytes.Encode.write
+Elm.Kernel.Bytes.write_bytes : Bytes.Bytes -> Basics.Int -> Bytes.Bytes -> Basics.Int
+    in Bytes.Encode.write
