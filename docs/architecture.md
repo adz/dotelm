@@ -3,8 +3,9 @@
 ## Stages
 
 ```text
-source ─► parse ─► check ─► core ─► C# ─► .NET assembly
-                              └───► anything else that reads programs
+source ─► parse ─► check ─► core ─┬─► C# ─► .NET assembly           to ship
+                                  ├─► expression trees ─► memory    to run straight after an edit
+                                  └─► anything else that reads programs
 ```
 
 | Stage | Gives |
@@ -12,7 +13,12 @@ source ─► parse ─► check ─► core ─► C# ─► .NET assembly
 | Parse | A syntax tree with positions |
 | Check | Names resolved, types inferred, `case` exhaustive, or an error |
 | **Core** | A small typed tree: no sugar, every name resolved, every node typed |
-| Generate | Readable C#, compiled by Roslyn |
+| Generate | Runnable code, by one of two routes below |
+
+**Two routes to running code.** Roslyn turns generated C# into an assembly that can be saved, signed, debugged and called from
+other .NET code. .NET expression trees compile in memory, and are expected to be much quicker for a small change, but cannot be
+saved as an assembly or declare the types Elm code needs. Roslyn comes first because shipping needs it. Both must give the
+same results.
 
 **Core is the only description of a checked program.** Code generation reads it and nothing earlier; so will a prover or a
 cache. If a stage after checking needs the syntax tree, core is missing something.
@@ -112,6 +118,8 @@ Interpreters and handlers never read the system clock or a global random source.
 with. Whoever runs the program can then make any run repeatable, library code included.
 
 ## Open
+
+- Whether the expression tree route is worth having. Milestone 4 measures both on the same core before anyone builds it in full.
 
 - The words `foreign` and `effect type`.
 - How a handler sees a generic argument: the function in `andThen` takes a type known only to that call. It must need no
