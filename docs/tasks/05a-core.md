@@ -5,6 +5,8 @@
 printer/validation and tests. All 05/06 tasks are serial; finish this task before 05b. Builders run `mise run check` before
 committing; no vendor changes, skipped tests or unfinished later-stage stubs.
 
+Done; [core.md](../core.md) describes the result. The evaluator in the tests is also the reference for generated code in 05b.
+
 Build an independently owned target-neutral core and a small lowering/printing surface. Preserve schemes, explicit scopes,
 instantiations, recursive groups, nominal definitions, external identities and debug sites. Lower sugar and patterns to
 strict operations and decision trees. Add catalog evaluation/projection metadata, not effect/program name tests. Validate

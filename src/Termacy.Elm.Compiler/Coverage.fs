@@ -160,6 +160,28 @@ let check (candidate: Candidate) : Diagnostic list =
         | Some { Shape = TypeShape.Union cases } -> cases
         | _ -> invalidOp $"a constructor of {name.Name} was used, but its type offers none"
 
+    let int = Type.Named(context.Primitives[Primitive.Int], [])
+    /// The variables that each use of a definition chooses for itself. Any other number is an `Int` in the end.
+    let chosen = HashSet<int>(Seq.concat candidate.Quantifiers.Values)
+    let inRange kind range sign value =
+        match kind, value with
+        | (Type.Named _ | Type.Variable _), Literal.Number(Integer number) ->
+            let number = sign * number
+            let isInt = match kind with Type.Variable id -> not (chosen.Contains id) | _ -> kind = int
+            if isInt && (number < bigint Int64.MinValue || number > bigint Int64.MaxValue) then
+                report "T004" range $"Int from {Int64.MinValue} to {Int64.MaxValue}" (string number) [] |> ignore
+        | _ -> ()
+    let numbers (pattern: Pattern<Type>) =
+        let waiting = Stack<Pattern<Type>>([ pattern ])
+        while waiting.Count > 0 do
+            let item = waiting.Pop()
+            match item.Form with
+            | PatternForm.Literal value -> inRange item.Type item.Range 1I value
+            | PatternForm.Tuple items | PatternForm.Constructor(_, items) -> for item in items do waiting.Push item
+            | PatternForm.Cons(head, tail) -> waiting.Push head; waiting.Push tail
+            | PatternForm.Alias(inner, _) -> waiting.Push inner
+            | _ -> ()
+
     let healthy (pattern: Pattern<Type>) =
         let waiting = Stack<Pattern<Type>>([ pattern ])
         let mutable healthy = true
@@ -204,8 +226,12 @@ let check (candidate: Candidate) : Diagnostic list =
                 | BindingHead.Destructure shape -> irrefutable shape
     definitions candidate.Groups
     while waiting.Count > 0 do
-        match waiting.Pop().Form with
-        | ExprForm.Value _ | ExprForm.Literal _ | ExprForm.Unit | ExprForm.Accessor _ -> ()
+        let item = waiting.Pop()
+        match item.Form with
+        | ExprForm.Literal value -> inRange item.Type item.Range 1I value
+        // The smallest Int can only be written with its sign.
+        | ExprForm.Negate { Form = ExprForm.Literal value } -> inRange item.Type item.Range -1I value
+        | ExprForm.Value _ | ExprForm.Unit | ExprForm.Accessor _ -> ()
         | ExprForm.Tuple items | ExprForm.List items -> for item in items do waiting.Push item
         | ExprForm.Record fields | ExprForm.Update(_, fields) -> for _, item in fields do waiting.Push item
         | ExprForm.Access(inner, _) | ExprForm.Negate inner -> waiting.Push inner
@@ -224,6 +250,7 @@ let check (candidate: Candidate) : Diagnostic list =
             waiting.Push body
         | ExprForm.Case(subject, items) ->
             branches subject (List.map fst items)
+            for shape, _ in items do numbers shape
             waiting.Push subject
             for _, body in items do waiting.Push body
     diagnostics.All

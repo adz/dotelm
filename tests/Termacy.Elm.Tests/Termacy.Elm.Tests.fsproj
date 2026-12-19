@@ -29,6 +29,9 @@
     <Compile Include="RecoveryTests.fs" />
     <Compile Include="SessionTests.fs" />
     <Compile Include="ServiceTests.fs" />
+    <Compile Include="../Termacy.Elm.Speed/Workload.fs" />
+    <Compile Include="Evaluator.fs" />
+    <Compile Include="CoreTests.fs" />
     <ProjectReference Include="../../src/Termacy.Elm.Compiler/Termacy.Elm.Compiler.fsproj" />
     <ProjectReference Include="../../src/Termacy.Elm.Cli/Termacy.Elm.Cli.fsproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />

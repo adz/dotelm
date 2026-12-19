@@ -1,0 +1,138 @@
+/// A checked program with nothing of its syntax left: what it computes, in what order, with every type written down.
+/// It knows nothing about .NET.
+namespace Termacy.Elm.Compiler.Core
+
+open Termacy.Elm.Compiler
+open Termacy.Elm.Compiler.Checking
+
+/// A variable inside one module. Each is bound once.
+type Local = int
+/// Where something came from: an index into the module's `Sites`.
+type Site = int
+
+type Constructor = { Type: GlobalName; Index: int; Name: string; Arity: int }
+
+[<RequireQualifiedAccess>]
+type Constant =
+    /// An `Int`, a `Float` or still a `number`, as its type says.
+    | Number of NumericLiteral
+    | Bool of bool
+    | Char of System.Text.Rune
+    | String of string
+    | Unit
+
+/// One part of a value that is known to have it.
+[<RequireQualifiedAccess>]
+type Step =
+    | Item of index: int
+    | Head
+    | Tail
+    | Argument of Constructor * index: int
+    | Label of string
+
+/// The subject of a match, or a part of it.
+[<RequireQualifiedAccess>]
+type Place = Subject | Part of Place * Step * Type
+
+[<RequireQualifiedAccess>]
+type Test = Case of Constructor | Nil | Cons | Constant of Constant
+
+/// Which branch a subject belongs to. A place is looked at only below the tests that prove it is there.
+[<RequireQualifiedAccess>]
+type Tree =
+    /// The branch's parameters are these places, in order. Several leaves can lead to one branch.
+    | Leaf of branch: int * Place list
+    /// Without a default, the checker has shown that one of the tests succeeds.
+    | Switch of Place * (Test * Tree) list * otherwise: Tree option
+
+type Parameter = { Local: Local; Name: string; Type: Type }
+
+type Expr = { Type: Type; Site: Site; Form: Form }
+and [<RequireQualifiedAccess>] Form =
+    | Constant of Constant
+    /// Types are given for the definition's own variables, in their order.
+    | Local of Local * Type list
+    | Global of GlobalName * Type list
+    /// Something implemented outside Elm, by the name of its one signature.
+    | External of view: string * Type list
+    /// As a function of its arguments, or the value itself when it has none.
+    | Constructor of Constructor * Type list
+    | Tuple of Expr list
+    | List of Expr list
+    /// Evaluated in the order written here.
+    | Record of (string * Expr) list
+    /// The record first, then the new values in order.
+    | Update of Expr * (string * Expr) list
+    | Part of Expr * Step
+    | Lambda of Parameter list * Expr
+    /// The function, then each argument from the left, then the call. It may have fewer or more than the function takes.
+    | Apply of Expr * Expr list
+    | Negate of Expr
+    | If of Expr * Expr * Expr
+    | Let of Group * Expr
+    /// The subject is evaluated once.
+    | Match of Expr * Tree * Branch list
+and Branch = { Parameters: Parameter list; Body: Expr }
+and Binding = { Local: Local; Name: string; Quantified: TypeVariable list; Body: Expr }
+/// The members of a recursive group inside a definition are all lambdas.
+and Group = { Recursive: bool; Bindings: Binding list }
+
+type Definition = { Name: GlobalName; Quantified: TypeVariable list; Body: Expr }
+type TypeDefinition = { Name: GlobalName; Parameters: TypeVariable list; Cases: (Constructor * Type list) list }
+
+type Module =
+    { Id: ModuleId; Path: string
+      Types: TypeDefinition list
+      /// Each group after those it needs. Only functions and what waits inside them can need a later one.
+      Definitions: (bool * Definition list) list
+      Exports: Set<string>
+      /// What the module needs from outside Elm.
+      Externals: Map<string, Scheme>
+      Sites: SourceRange array }
+
+module Types =
+    /// Replaces variables. One that stands for a record's remainder is replaced by that record's fields.
+    let rec substitute (replace: int -> Type) kind =
+        match kind with
+        | Type.Variable id -> replace id
+        | Type.Named(_, []) | Type.Unit | Type.Poison _ -> kind
+        | Type.Named(name, items) -> Type.Named(name, List.map (substitute replace) items)
+        | Type.Function(argument, result) -> Type.Function(substitute replace argument, substitute replace result)
+        | Type.Tuple items -> Type.Tuple(List.map (substitute replace) items)
+        | Type.Record(fields, tail) ->
+            let fields = Map.map (fun _ item -> substitute replace item) fields
+            match Option.map replace tail with
+            | None -> Type.Record(fields, None)
+            | Some(Type.Variable id) -> if fields.IsEmpty then Type.Variable id else Type.Record(fields, Some id)
+            | Some(Type.Record(more, tail)) -> Type.Record(Map.fold (fun all name item -> Map.add name item all) more fields, tail)
+            | Some other -> invalidOp $"a record's remainder became {other}"
+
+    let instantiate (variables: TypeVariable list) (arguments: Type list) kind =
+        if variables.IsEmpty then kind
+        else
+            let found = List.map2 (fun (variable: TypeVariable) argument -> variable.Id, argument) variables arguments
+            substitute (fun id -> match List.tryFind (fst >> (=) id) found with Some(_, kind) -> kind | None -> Type.Variable id) kind
+
+    let rec mentioned kind =
+        match kind with
+        | Type.Variable id -> Set.singleton id
+        | Type.Named(_, items) | Type.Tuple items -> items |> List.map mentioned |> Set.unionMany
+        | Type.Function(argument, result) -> Set.union (mentioned argument) (mentioned result)
+        | Type.Record(fields, tail) ->
+            let inside = fields |> Map.toList |> List.map (snd >> mentioned) |> Set.unionMany
+            match tail with Some id -> inside.Add id | None -> inside
+        | Type.Unit | Type.Poison _ -> Set.empty
+
+/// Runs work that follows a program's nesting. Source can be nested far deeper than an ordinary stack allows.
+module Deep =
+    let run (work: unit -> 'a) : 'a =
+        let store = ref Unchecked.defaultof<Result<'a, exn>>
+        let thread =
+            System.Threading.Thread((fun () -> store.Value <- try Ok(work ()) with error -> Error error), 1 <<< 29)
+        thread.Start()
+        thread.Join()
+        match store.Value with
+        | Ok value -> value
+        | Error error ->
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw error
+            Unchecked.defaultof<'a>

@@ -17,6 +17,10 @@
     <Compile Include="Interfaces.fs" />
     <Compile Include="Checker.fs" />
     <Compile Include="Session.fs" />
+    <Compile Include="Core.fs" />
+    <Compile Include="CoreCheck.fs" />
+    <Compile Include="CoreText.fs" />
+    <Compile Include="Lower.fs" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Termacy.Elm.Tests" />

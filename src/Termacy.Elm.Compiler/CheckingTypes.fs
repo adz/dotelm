@@ -75,6 +75,10 @@ type PayloadPolicy =
     { Atoms: Set<GlobalName>; Containers: Set<GlobalName>
       Unit: bool; Tuples: bool; Records: bool }
 
+/// What an infix use of an operator's function means, where that is more than a call.
+[<RequireQualifiedAccess>]
+type OperatorMeaning = StopsAt of bool | AppliesLeft | AppliesRight
+
 type ModuleContext =
     { Source: SourceFile; Problems: Diagnostic list
       Damage: (ParseDamage * DiagnosticId list) list

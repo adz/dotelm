@@ -27,6 +27,7 @@ let private hints =
           "T001", "Change this expression to match the expected type."
           "T002", "Break the self-application or use a custom recursive type."
           "T003", "Add the field or correct its name."
+          "T004", "Use a smaller whole number, or a Float."
           "C001", "Add a branch for the missing pattern."
           "C002", "Remove this branch or make its pattern more specific."
           "G001", "Remove an import to break the module cycle."

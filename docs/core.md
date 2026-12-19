@@ -6,27 +6,31 @@ Decisions for milestone 4; implementation order is [05a](tasks/05a-core.md) → 
 
 ## Core owns meaning
 
-Lower only successful `CheckedModule` values. Copy their identities, complete type/variable scopes, schemes, quantifier
-correspondence, use-site instantiations, nominal definitions, exports, external-view IDs and locations into an independently
-owned core module. Do not retain the checked surface, source text or an inference callback. Imported opaque representations
-come from their defining core modules at linking, not from enlarging the public checking interface.
+`Lower.run` turns a successful `CheckedModule` into a `Core.Module` ([Core.fs](../src/Termacy.Elm.Compiler/Core.fs)), which
+keeps names, types, definitions, exports, the views it needs from outside and a table of source places. Nothing of the
+syntax or the checker's numbering survives. Imported opaque types come from their own module's core, not from a wider
+interface. Types are the checker's, with no CLR types, boxing decisions or instructions.
 
-Core is typed, strict and target-neutral. Its forms are constants; local/global references with explicit instantiation;
-nonrecursive/recursive bindings; unary lambda/application; tuple, list and nominal construction/projection; record
-construction/projection/update; Boolean branch; typed match decision trees; and symbolic external calls. Types retain
-quantifiers, constraints and record remainders. No CLR types, boxing decisions, host objects or instruction encodings occur.
-A private generator plan may contain closures, blocks and stack slots; it is not another public program representation.
+Every use of a definition lists the types it is used at, in the definition's own order. A type variable that nothing
+quantifies cannot matter to the result, so it becomes the simplest type that satisfies it: `Int`, `String`, an empty record or unit.
 
-Desugar operators, record constructors, accessors and parameter patterns here. Evaluate the match subject once; decision
-trees test a constructor before projecting its payload, retain branch priority and share continuations rather than copying
-branch bodies. The checker has proved coverage; an impossible tag is a corrupt-value fault, not an implicit default value.
-Record-alias arguments retain source declaration order; storage labels sort ordinally. Record field expressions and updates
-evaluate in source order, once, before storage is reordered. Calls evaluate the callee, then arguments left to right.
+- **Functions** take all the parameters they are written with, and an application lists all its arguments. `f a b` evaluates
+  `f`, `a` and `b`, then calls, as Elm's own output does. The application operators become applications.
+- **Operators** named in the library profile as shortcuts become branches when written between their sides. The same function
+  used as a value is strict. Names are never recognised by spelling in the compiler.
+- **Matches** evaluate the subject once, then follow a decision tree whose leaves name a branch and where its parameters are.
+  Several leaves can lead to one branch, so no body is copied. A part is read only below the test that proves it is there.
+- **Records** keep the order their fields are written in. A record's constructor, given all its arguments, is that record.
+- **A local value with type variables** is bound once for each set of types it is used at, and evaluated once for each. Only a
+  use at types that exist further in than the binding evaluates it again. An unused value is still evaluated, since that can fail.
+- **Local recursion** is between functions only, which is Elm's own rule.
 
-The catalog marks the two Boolean operator views as short-circuiting **infix uses**. Lower these to branches; their ordinary
-function-value applications remain strict. Recognise metadata and resolved identities, not source spellings. An external
-view is either a target-independent primitive operation or a boundary symbol. Missing implementation is a link error, never
-an untyped kernel call. The core printer exposes every instantiation, decision, external symbol and source site.
+`CoreCheck.run` checks core without the checker's help: scopes, every type, constraints, constructors, and that each part is
+proved to exist. Tests run it on every library module. A problem it finds is a fault in the compiler. `CoreText.write` is the
+readable form, the same for programs that differ only in layout, and `CoreText.sites` lists the places beside it.
+
+An external view is either a target-independent operation or a boundary symbol. A missing implementation is a link error,
+never an untyped kernel call. An impossible tag is a corrupt-value fault, not an implicit default.
 
 ## Values
 
@@ -45,7 +49,7 @@ One representation is used inside and at the boundary.
 
 Two custom types are never the same because their layouts match. Constructors that Elm hides stay hidden from .NET.
 
-**Functions.** Core applies one argument at a time. The generator turns a saturated call of a known function into a direct call
+**Functions.** The generator turns a saturated call of a known function into a direct call
 of a method with all its parameters, and creates closures only for partial application and function values. An unknown
 function called with several arguments must not allocate a closure for each one: `Fn` has multi-argument entries, and only a
 function that cannot use them falls back to one at a time.
@@ -80,7 +84,7 @@ exponentiation by squaring, accepts nonnegative exponents, and faults for negati
 Float-to-Int conversion rounds first, then checks finiteness and the exact signed-64-bit bounds; ties round towards positive
 infinity. Do not implement `round` as `floor(x + 0.5)`, which corrupts large integral doubles. No unchecked conversion of NaN.
 
-A concrete out-of-range integer literal is a source diagnostic. Fold unary minus with a literal before range checking, so
+An integer literal that does not fit where it is an `Int` is the checker's error T004. Its sign counts, so
 `-9223372036854775808` is legal. A generalised numeric literal is converted where its type is known, which can fault on an Int
 instantiation while succeeding as Float. Constant folding must give the same result/fault/site as execution. Bitwise
 operations intentionally take the low 32 bits, mask shift counts by 31, and sign-extend results except logical-right-shift,

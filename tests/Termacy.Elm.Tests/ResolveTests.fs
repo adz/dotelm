@@ -220,6 +220,10 @@ let ``a value must not need itself before it exists`` () =
     rejects [] "«a» = b\nb = c\nc = a" [ eager "a" "a -> b -> c -> a" ]
     rejects [] "f x =\n    let\n        «ones» = x :: ones\n    in\n    ones" [ eager "ones" "ones -> ones" ]
     rejects [] "f x =\n    let\n        («a», b) = (b, x)\n    in\n    a" [ eager "a" "a -> a" ]
+    // Elm refuses a local value that refers to itself, however late it would do so.
+    rejects [] "f x =\n    let\n        «s» = \\_ -> g\n        g = \\_ -> s\n    in\n    x" [ eager "s" "s -> g -> s" ]
+    rejects [] "f x =\n    let\n        g y = h\n        «h» = \\_ -> g\n    in\n    x" [ eager "h" "h -> g -> h" ]
+    accepts [] "f x =\n    let\n        g y = h y\n        h y = g y\n    in\n    g x" |> ignore
     let resolved =
         accepts [] "type Stream = Stream (() -> Stream)\nstream = Stream (\\_ -> stream)\neven n = if n == 0 then True else odd (n - 1)\nodd n = if n == 0 then False else even (n - 1)\nuse = even 2"
     Assert.Equal<(bool * int) list>([ true, 1; true, 2; false, 1 ], resolved.Groups |> List.map (fun group -> group.Recursive, group.Bindings.Length))

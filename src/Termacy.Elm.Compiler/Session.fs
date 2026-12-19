@@ -231,3 +231,7 @@ let update (version: int64) (edits: Edit list) (snapshot: Snapshot) : Snapshot *
 /// Checks everything from nothing. However a project came to be as it is, this gives the same answer.
 let check (sources: SourceFile list) (catalog: Bootstrap.Catalog) : Reply =
     empty catalog |> update 0L (sources |> List.map Replace) |> snd
+
+/// Every module that has no errors, ready to be compiled.
+let internal modules (snapshot: Snapshot) : Map<ModuleId, CheckedModule> =
+    Map.ofList [ for KeyValue(id, entry) in snapshot.Entries do match entry.Result.Checked with Some found -> id, found | None -> () ]

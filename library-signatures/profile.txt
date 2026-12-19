@@ -21,6 +21,14 @@ import Platform exposing (Program)
 import Platform.Cmd as Cmd exposing (Cmd)
 import Platform.Sub as Sub exposing (Sub)
 
+-- Operators that stop once their left side settles the answer.
+shortcut Basics.and False
+shortcut Basics.or True
+
+-- Operators that only apply a function, and which side it is on.
+application Basics.apL left
+application Basics.apR right
+
 -- What an `effect module` header adds for each of its entries. `Local` is the type the entry names.
 slot command : Local msg -> Platform.Cmd.Cmd msg
 slot subscription : Local msg -> Platform.Sub.Sub msg

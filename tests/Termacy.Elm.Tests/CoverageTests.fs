@@ -157,3 +157,15 @@ let ``wide and long patterns finish on a small stack`` () =
     thread.Start()
     thread.Join()
     if not (isNull failure) then raise failure
+
+[<Fact>]
+let ``a whole number must fit where it is an Int`` () =
+    let tooBig mark found = error mark "T004" "Int from -9223372036854775808 to 9223372036854775807" found
+    accepts "a : Int\na = 9223372036854775807\nb : Int\nb = -9223372036854775808\nc : Float\nc = 9223372036854775808"
+    // Its users decide what this one is.
+    accepts "d = 9223372036854775808"
+    rejects "a : Int\na = «9223372036854775808»" [ tooBig 1 "9223372036854775808" ]
+    rejects "a : Int\na = «-9223372036854775809»" [ tooBig 1 "-9223372036854775809" ]
+    rejects "f x = case x of\n        «9223372036854775808» -> 1\n        _ -> 2" [ tooBig 1 "9223372036854775808" ]
+    // Nothing decides, and then it is an Int.
+    rejects "a = (\\_ -> 'x') «9223372036854775808»" [ tooBig 1 "9223372036854775808" ]

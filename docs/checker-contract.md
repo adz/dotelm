@@ -224,7 +224,8 @@ presentation, not a second source of type equality. `ConstructorInfo.Arguments` 
 
 `Candidate.Variables` also binds residual, non-exported type variables in node types. These are explicit abstract parameters
 with constraints, not outstanding unification work. Generalized schemes quantify only variables reachable from their body.
-`Quantifiers` links a binding scheme's variable order to its module-scoped IDs, including destructured bindings.
+`Quantifiers` links a binding scheme's variable order to its module-scoped IDs, including destructured bindings. That order is
+where each first appears in the type, a record's remainder before its fields, here and in interfaces alike.
 Core retains these scopes and constraints; choosing concrete representations, including defaulting a residual numeric operation
 that has no generalised numeric parameter to `Int`, is lowering, not a change to a public scheme.
 

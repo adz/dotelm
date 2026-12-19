@@ -669,12 +669,19 @@ type private Resolver(context: ModuleContext, tree: Module) =
             | first :: _ -> first.Name, first.Range
             | [] -> "_", bindings[index].Range
         let eager = Array.init bindings.Length (edges true)
-        for cycle in Graph.components bindings.Length (fun index -> eager[index]) do
-            if cycle.Length > 1 || List.contains cycle.Head eager[cycle.Head] then
-                let steps = (Graph.shortestCycle cycle.Head (fun index -> eager[index])).Value
-                report "G002" (snd (nameOf cycle.Head)) "acyclic eager bindings" (String.Join(" -> ", steps |> List.map (nameOf >> fst))) [] |> ignore
+        let isRecursive (edges: int list array) group = match group with [ only ] -> List.contains only edges[only] | _ -> true
+        let isFunction index = match bindings[index].Head with BindingHead.Function(_, arguments) -> not arguments.IsEmpty | _ -> false
+        // At the top a value may use itself from inside a function. Elm does not allow that for a local one.
+        let dependencies, cycles =
+            if isGlobal then eager, Graph.components bindings.Length (fun index -> eager[index])
+            else all, groups |> List.filter (List.forall isFunction >> not)
+        for cycle in cycles do
+            if isRecursive dependencies cycle then
+                let start = if isGlobal then cycle.Head else cycle |> List.find (isFunction >> not)
+                let steps = (Graph.shortestCycle start (fun index -> dependencies[index])).Value
+                report "G002" (snd (nameOf start)) "acyclic eager bindings" (String.Join(" -> ", steps |> List.map (nameOf >> fst))) [] |> ignore
         [ for group in groups ->
-            let recursive = match group with [ only ] -> List.contains only all[only] | _ -> true
+            let recursive = isRecursive all group
             { Recursive = recursive; Bindings = group |> List.map (fun index -> bindings[index]) } ], scope
 
     and operatorDeclarations (scope: Local) =

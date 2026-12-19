@@ -6,7 +6,8 @@ open System.Text
 open Termacy.Elm.Compiler
 open Termacy.Elm.Compiler.Checking
 
-/// Numbers a scheme's variables by where they first appear, so equal types are equal values.
+/// Numbers a scheme's variables by where they first appear, so equal types are equal values. A record's remainder comes
+/// before its fields, as it does wherever a definition is given its variables: uses name types by position.
 let private renumber (variables: TypeVariable list) (ordered: Type list) =
     let numbers = Dictionary<int, int>()
     let number id =
@@ -24,8 +25,8 @@ let private renumber (variables: TypeVariable list) (ordered: Type list) =
             Type.Function(argument, go result)
         | Type.Tuple items -> Type.Tuple(List.map go items)
         | Type.Record(fields, tail) ->
-            let fields = fields |> Map.toList |> List.map (fun (name, item) -> name, go item) |> Map.ofList
-            Type.Record(fields, Option.map number tail)
+            let tail = Option.map number tail
+            Type.Record(fields |> Map.toList |> List.map (fun (name, item) -> name, go item) |> Map.ofList, tail)
         | Type.Unit -> kind
         | Type.Poison _ -> invalidOp "an interface is only made from a module without errors"
     let bodies = List.map go ordered

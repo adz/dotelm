@@ -115,7 +115,8 @@ nominal headers are not source imports; they must not manufacture cycles through
 
 Inside a module, build the complete resolved value-dependency SCCs for inference, including references under lambdas. Separately
 check zero-delay dependencies for initialisation: traverse value RHSs but stop below a lambda (named arguments count as a
-lambda). Reject an eager cyclic SCC, including recursive destructuring. Retain valid recursive groups and their source
+lambda). Reject an eager cyclic SCC, including recursive destructuring. Inside a `let`, reject any recursive group with a member that
+takes no parameters, however late it would refer to itself, as Elm does. Retain valid recursive groups and their source
 positions for core. This accepts recursive functions and `Stream (\_ -> stream)`, not `ones = 1 :: ones`. It is a syntactic
 initialisation check, not termination analysis or abstract evaluation of arbitrary function calls. Nominal recursive types
 are independent of value recursion.
