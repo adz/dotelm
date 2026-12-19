@@ -1,0 +1,43 @@
+# Working in this repository
+
+This is a compiler from Elm 0.19 to .NET, and nothing else. Servers, sign-in, storage, clustering and user interfaces belong
+to projects that use it.
+
+## Before you start
+
+Read your task file in `docs/tasks/`, then only the documents it names. Work from those, the code here, and the Elm sources in
+`vendor/`. Do not look for earlier versions of this compiler elsewhere on the machine: this one is designed afresh on purpose.
+
+If a document is wrong, unclear or disagrees with the code, stop and say so. Do not guess, and do not work around it.
+
+## Rules
+
+1. **`vendor/` is never edited.** If vendored Elm does not compile, the compiler is wrong.
+2. **The compiler has no special cases for particular effects or program shapes.** Names such as `Cmd`, `Task`, `Time`,
+   `Http`, `init` and `update` must not appear in compiler code. [docs/architecture.md](docs/architecture.md) says how they
+   work instead.
+3. **Tests come first.** A bug fix starts with a test that fails. Never weaken, skip or delete a test to get a pass.
+4. **Errors are a feature.** Each says where, what was expected, what was found and a likely fix. Error text has tests.
+5. **No reflection at run time.** The compiler generates what is needed.
+6. **Small public surfaces.** Each stage exposes a few functions and hides the rest.
+7. **The same source gives the same output**, byte for byte.
+
+## Code
+
+- The compiler is F#. The runtime library that compiled code uses is C#.
+- Comments say what the code cannot: why, or a trap. They do not describe history.
+- `mise run check` builds and tests everything. It must pass before every commit.
+
+## Documents
+
+Documents describe what is true or decided now. They are not a diary.
+
+- Change the document in the same commit as the behaviour.
+- Replace what is out of date; do not add a note beside it. Git keeps the history.
+- Do not add progress reports, session notes or summaries of discussions.
+- Mark anything undecided **Open**, with the question.
+
+## Git
+
+One developer: commit to `main`. Use a separate worktree only when agents run at the same time. Commit messages say what
+changed and why, with no attribution lines. Do not push unless asked.

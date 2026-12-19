@@ -1,0 +1,3 @@
+https://github.com/elm/json
+commit 8ec28b1ae57c9d81412859d7986ca5d7b4927724
+Unmodified. SHA256SUMS covers every file except itself and this one.

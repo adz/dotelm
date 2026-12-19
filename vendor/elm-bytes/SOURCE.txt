@@ -1,0 +1,3 @@
+https://github.com/elm/bytes
+commit 2bce2aeda4ef18c3dcccd84084647d22a7af36a6
+Unmodified. SHA256SUMS covers every file except itself and this one.

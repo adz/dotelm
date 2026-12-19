@@ -1,0 +1,6 @@
+a52cb6d3d4ee83e6eb9c883e28380bda8e25d640fd04b6c3316398ed3951d65b  ./elm.json
+541b5012a07b7793dd7fe4683216a87ff7ce2520a35de5a9fda1cbecf8b3af6b  ./LICENSE
+1964ea432f4cff7740f3aa08f513b2466250cc0bf49625af199cebcd75359b0c  ./README.md
+0cc54240d870127251fe6f2d76bf7ec0db1701d9dacbd893d79109af3580fce6  ./src/Elm/Kernel/Http.js
+014637cc6a5b20391af1f65609da5a37b1366da2b82ed21d4f2dc5a9dc1a2f4f  ./src/Elm/Kernel/Http.server.js
+e9730447e9a3c7cd2f1a2b23f376daf3ab99840ae7a95cc22b4e4e6cdfd959f0  ./src/Http.elm

@@ -1,0 +1,3 @@
+https://github.com/elm/file
+commit b409ade1aa2da7045e11df72e958ed6eaebb2466
+Unmodified. SHA256SUMS covers every file except itself and this one.

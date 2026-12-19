@@ -1,0 +1,3 @@
+https://github.com/elm/time
+commit bbbf77f7ea5e95a475ac2c01c3859ab673ee33c2
+Unmodified. SHA256SUMS covers every file except itself and this one.
