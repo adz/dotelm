@@ -131,6 +131,19 @@ let ``a recursive type with no finite value says so without looping`` () =
     Assert.Equal(Checks.Verdict.Unknown, answer.Verdict)
     Assert.Contains("no finite value", answer.Diagnostic.Found)
     Assert.Equal(0, answer.Samples)
+    Assert.Contains("0 generated cases ran", answer.Diagnostic.Found)
+    Assert.Contains("size reached 0", answer.Diagnostic.Found)
+
+[<Fact>]
+let ``recursive inputs rejected by quick compilation limits still report zero coverage`` () =
+    let bindings = [ for n in 0..40 -> $"        a{n} = tree == tree" ] |> String.concat "\n"
+    let result = [ for n in 0..40 -> $"a{n}" ] |> String.concat " && "
+    let laws = { source "Laws" ($"module Laws exposing (.. )\ntype Tree = E | N Int Tree\ngood : Tree -> Bool\ngood tree =\n    let\n{bindings}\n    in\n    {result}\n") with Path = "checks/Laws.elm" }
+    let answer = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run(lower [ laws ], quick = true).Answers |> Assert.Single
+    Assert.Equal(Checks.Verdict.Unknown, answer.Verdict)
+    Assert.Contains("compilation-work budget", answer.Diagnostic.Found)
+    Assert.Contains("0 generated cases ran", answer.Diagnostic.Found)
+    Assert.Contains("size reached 0", answer.Diagnostic.Found)
 
 [<Fact>]
 let ``full recursive sampling has an aggregate per property deadline`` () =

@@ -44,7 +44,8 @@ data arguments. Their size counts public construction steps; they run under the 
 print these calls as qualified Elm expressions. The generator does not guess arbitrary function-valued arguments.
 No finite value, no value within the bound, and enumeration work
 limits are separate unknowns. Recursive sampling is never an induction proof; an unknown names cases run and size reached.
-Enumeration is limited to 512 shapes and 20,000 parts. Full sampling tries at most 4,096 cases and has a 2,000 ms
+Enumeration is limited to 512 shapes and 20,000 parts. Recursive inputs rejected before sampling still report zero cases
+and size zero. Full sampling tries at most 4,096 cases and has a 2,000 ms
 per-property aggregate deadline, in addition to the worker's per-evaluation timeout. Quick sampling keeps its shared deadline.
 Shrinking retries every smaller generated shape after payload changes, to a fixed point or 1,024 compiled shrink attempts;
 every accepted shrink and the final example must still fail in compiled code. A bounded symbolic tree proof is not yet attempted: the shared shape-tag
@@ -58,10 +59,12 @@ is unknown, because two evaluations may return equal values. Disequality is neve
 contains no effect or program names; opacity is decided by whether the type's constructors are exported, and only reviewed
 core functions may produce opaque values. A property in `checks/` over an `update : Msg -> Model -> ( Model, Cmd Msg )` in
 `src/` can therefore prove laws about the model while the command is only ever compared to itself. Unsupported foreign
-functions that would return opaque values are still unknown, and opaque values can never be inputs to a property.
+functions that would return opaque values are still unknown. Foreign opaque values with no Elm constructors cannot be
+generated as inputs; hidden-constructor Elm data can be generated and checked against its rules.
 
 Lists are generated to length 3. Even a successful symbolic check of every encoded list is **unknown: bounded**, not proved
-for arbitrary lists. Pattern-based list laws can be checked this way; recursive library traversals currently remain unknown.
+for arbitrary lists. Pattern-based laws and bounded recursive library traversals can be checked this way; evaluation and
+Boolean-diagram work limits may still leave a traversal unknown.
 A state-machine induction is written as two ordinary laws: the initial state satisfies the invariant, and every input/state
 pair satisfying it preserves it for one step. Proving these establishes finite-step preservation; it does not establish
 termination, liveness, environmental assumptions, or that the invariant describes all reachable states.
@@ -137,8 +140,7 @@ arbitrarily difficult properties can all be proved in a second. Speed tests run 
 
 On the milestone 9b account properties (`tests/Termacy.Elm.Tests/fixtures/account`), the full tier settles four true rules
 and eleven false rules with compiled counterexamples. A contended quick tier may exhaust its time or work budget and says so;
-a full run replaces those unknowns. The two list rules stay unknown because the
-recursive List library still has no established bound. `Maybe.map` with a known function is answered. The two-unknown
+a full run replaces those unknowns. The two list rules stay explicitly bounded rather than proving arbitrary lists. `Maybe.map` with a known function is answered. The two-unknown
 multiplication rule is refuted by compiled sampling before any solver runs. The Boolean-diagram tier is measured in
 `ChecksSpeedTests`; z3 is measured on the account rules because that is where the diagram tier runs out of work.
 

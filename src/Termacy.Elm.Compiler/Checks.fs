@@ -499,7 +499,14 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                             save (homes reached) result
                 with error -> unavailable ("compiled check unavailable: " + error.Message)
         for key in cache.Keys |> Array.ofSeq do if not (answers.ContainsKey key) then cache.Remove key |> ignore
-        { Answers = answers.Values |> List.ofSeq; Replayed = replayed; Reused = reused }
+        let complete result =
+            if result.Verdict <> Verdict.Unknown || result.Diagnostic.Found.Contains "generated cases ran" then result
+            else
+                match make inputTypes (fst (arrows definitions[result.Property].Body.Type)) with
+                | Error reason when reason.Contains "recursive input" ->
+                    { result with Diagnostic = { result.Diagnostic with Found = result.Diagnostic.Found + "; 0 generated cases ran; none met the assumptions; size reached 0" } }
+                | _ -> result
+        { Answers = answers.Values |> Seq.map complete |> List.ofSeq; Replayed = replayed; Reused = reused }
 
     member private this.RunRules(modules: Map<ModuleId, Module>, ?quick: bool) : Report =
         let prepared = ChecksRules.prepare modules
