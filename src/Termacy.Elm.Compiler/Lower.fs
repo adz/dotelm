@@ -517,16 +517,18 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
                         for binder, _, _ in members do binder.Id, Entry.Top(binder.Global.Value, quantifiers binder.Id) ] }
         let invariantHeads = heads |> List.collect snd |> List.filter (fun (binder, _, _) -> binder.Name.StartsWith("$invariant/", System.StringComparison.Ordinal))
         let heads = heads |> List.map (fun (recursive, members) -> recursive, members |> List.filter (fun (binder, _, _) -> not (binder.Name.StartsWith("$invariant/", System.StringComparison.Ordinal)))) |> List.filter (snd >> List.isEmpty >> not)
+        let conditionScopes = Dictionary<BindingId, Scope>()
         let definitions =
             heads |> List.map (fun (recursive, members) ->
                 recursive,
                 members |> List.map (fun (binder, parameters, binding) ->
                     let quantified, inner = quantify scope (quantifiers binder.Id)
+                    if not binding.Conditions.IsEmpty then conditionScopes[binder.Id] <- inner
                     ({ Name = binder.Global.Value; Quantified = quantified; Body = functionBody inner binding parameters }: Definition)))
         let conditions =
             [ for _, members in heads do
-                for binder, parameters, binding in members do
-                    let _, inner = quantify scope (quantifiers binder.Id)
+                for binder, parameters, binding in members |> List.filter (fun (_, _, binding) -> not binding.Conditions.IsEmpty) do
+                    let inner = conditionScopes[binder.Id]
                     for kind in [ Requires; Ensures ] do
                         for number, condition in binding.Conditions |> List.filter (fun condition -> condition.Kind = kind) |> List.indexed do
                             let parameters = parameters @ (condition.Result |> Option.toList |> List.map (fun result ->

@@ -72,14 +72,20 @@ let prepare (modules: Map<ModuleId, Module>) =
             for name, ensures in postconditions do
                 let declaration = { Name = { target with Name = target.Name + "/" + name }; Quantified = definition.Quantified; Body = ensures }
                 contracts.Add { Declaration = declaration; Function = definition; Requires = requires; Ensures = ensures; Preconditions = preconditions }
+    let mutable requiredPredicates = Map.empty
     let contracts = contracts |> Seq.map (fun contract ->
         let predicate label body =
             let name = { contract.Declaration.Name with Name = "$" + label + "/" + contract.Declaration.Name.Name }
-            emit false { Name = name; Quantified = []; Body = body }
-            expr body.Site body.Type (Form.Global(name, []))
-        { contract with
-            Requires = predicate "requires" contract.Requires; Ensures = predicate "ensures" contract.Ensures
-            Preconditions = contract.Preconditions |> List.map (fun condition -> { condition with Predicate = predicate ("requires" + string condition.Number) condition.Predicate }) }) |> Seq.toList
+            emit false { Name = name; Quantified = contract.Function.Quantified; Body = body }
+            expr body.Site body.Type (Form.Global(name, contract.Function.Quantified |> List.map (fun variable -> Type.Variable variable.Id)))
+        let requires =
+            match Map.tryFind contract.Function.Name requiredPredicates with
+            | Some predicate -> predicate
+            | None ->
+                let requires = predicate "requires" contract.Requires
+                requiredPredicates <- requiredPredicates.Add(contract.Function.Name, requires)
+                requires
+        { contract with Requires = requires; Ensures = predicate "ensures" contract.Ensures }) |> Seq.toList
     let byFunction = contracts |> List.groupBy (fun c -> c.Function.Name) |> Map.ofList
     let requireArgs (contract: Contract) args = args |> List.truncate (fst (arrows contract.Requires.Type)).Length
     for contract in contracts do
@@ -89,20 +95,20 @@ let prepare (modules: Map<ModuleId, Module>) =
         let parameters = fst (arrows contract.Requires.Type) |> List.mapi (fun i kind -> { Local = fresh (); Name = $"arg{i + 1}"; Type = kind })
         let args = parameters |> List.map (fun p -> expr site p.Type (Form.Local(p.Local, [])))
         let requires = byFunction[contract.Function.Name] |> List.map (fun c -> call site c.Requires (requireArgs c args)) |> conjunction site
-        let actual = call site (expr site contract.Function.Body.Type (Form.Global(contract.Function.Name, []))) (requireArgs contract args)
+        let actual = call site (expr site contract.Function.Body.Type (Form.Global(contract.Function.Name, contract.Function.Quantified |> List.map (fun variable -> Type.Variable variable.Id)))) (requireArgs contract args)
         // Binding the result retains evaluation even when the postcondition ignores it.
         let result = { Local = fresh (); Name = "result"; Quantified = []; Body = actual }
         let ensures = call site contract.Ensures (requireArgs contract args @ [ expr site actual.Type (Form.Local(result.Local, [])) ])
         let check = expr site ChecksInput.boolType (Form.Let({ Recursive = false; Bindings = [ result ] }, ensures))
         let guarded = guarded site requires check
         let name = declaration.Name
-        let definition = { Name = name; Quantified = []; Body = lambda site parameters guarded }
+        let definition = { Name = name; Quantified = contract.Function.Quantified; Body = lambda site parameters guarded }
         emit true definition
         depends <- depends.Add(name, Set.singleton contract.Function.Name)
         let safeName = { declaration.Name with Name = "$requiresSafe/" + declaration.Name.Name }
         let predicate = call site contract.Requires (requireArgs contract args)
         let evaluated = { Local = fresh (); Name = "condition"; Quantified = []; Body = predicate }
-        emit true { Name = safeName; Quantified = []; Body = lambda site parameters (expr site ChecksInput.boolType (Form.Let({ Recursive = false; Bindings = [ evaluated ] }, truth site))) }
+        emit true { Name = safeName; Quantified = contract.Function.Quantified; Body = lambda site parameters (expr site ChecksInput.boolType (Form.Let({ Recursive = false; Bindings = [ evaluated ] }, truth site))) }
         safety <- safety.Add(safeName, contract.Function.Name)
     for KeyValue(target, cs) in byFunction do
         let first = cs.Head
@@ -112,15 +118,15 @@ let prepare (modules: Map<ModuleId, Module>) =
         let premise = cs |> List.map (fun c -> call site c.Requires (requireArgs c args)) |> conjunction site
         let name = { first.Declaration.Name with Name = "$requiresInhabited/" + first.Declaration.Name.Name }
         let negated = expr site ChecksInput.boolType (Form.If(premise, expr site ChecksInput.boolType (Form.Constant(Constant.Bool false)), truth site))
-        emit true { Name = name; Quantified = []; Body = lambda site parameters negated }
+        emit true { Name = name; Quantified = first.Function.Quantified; Body = lambda site parameters negated }
         consistency <- consistency.Add(name, target)
         let premiseName = { target with Name = "$requiresAll/" + target.Name }
         let targetSite = first.Function.Body.Site
         let targetArgs = args |> List.map (fun arg -> { arg with Site = targetSite })
         let targetPremise = cs |> List.map (fun c -> call targetSite { c.Requires with Site = targetSite } (requireArgs c targetArgs)) |> conjunction targetSite
         let body = lambda targetSite parameters targetPremise
-        emit false { Name = premiseName; Quantified = []; Body = body }
-        premises <- premises.Add(target, expr targetSite body.Type (Form.Global(premiseName, [])))
+        emit false { Name = premiseName; Quantified = first.Function.Quantified; Body = body }
+        premises <- premises.Add(target, expr targetSite body.Type (Form.Global(premiseName, first.Function.Quantified |> List.map (fun variable -> Type.Variable variable.Id))))
     // Each syntactic use gets a path-sensitive obligation. A function escaping as a value is
     // checked for every remaining argument rather than silently trusting a later application.
     let predicateOwners = contracts |> List.collect (fun c ->

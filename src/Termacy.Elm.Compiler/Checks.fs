@@ -303,7 +303,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                                 try
                                     if expired () then raise (Unsupported(owner, definition.Body.Site, "quick request time budget exhausted"))
                                     let reached, cost = dependencies trusted reviewed opaque modules definitions definition Set.empty
-                                    if not definition.Quantified.IsEmpty then raise (Unsupported(owner, definition.Body.Site, "polymorphic property: add a concrete annotation"))
+                                    if not definition.Quantified.IsEmpty then raise (Unsupported(owner, definition.Body.Site, "checking every possible argument type of this polymorphic function is not supported; give the function a concrete annotation to check one type"))
                                     let generators () = if quick then producers.Value |> Map.filter (fun _ d -> match d.Body.Type with Type.Function _ -> false | _ -> true) else producers.Value
                                     match makeSampledUsing inputTypes generators arguments (if quick then 1 else 3) with
                                     | Error reason -> raise (Unsupported(owner, definition.Body.Site, reason))

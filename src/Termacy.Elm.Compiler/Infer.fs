@@ -381,9 +381,10 @@ type private Inference(resolved: ResolvedModule) =
                 define (level + 1) arguments binding.Body expected
             | BindingHead.Function(_, arguments), None -> define level arguments binding.Body kind
             | BindingHead.Destructure _, _ -> check level binding.Body kind
+            let conditionLevel = if (usable binding).IsSome then level + 1 else level
             for condition in binding.Conditions do
                 condition.Result |> Option.iter (fun result -> entries[result.Id] <- Entry.Single types[binding.Body.Id])
-                check level condition.Body bool
+                check conditionLevel condition.Body bool
         let problems = List.ofSeq taint
         for binding in item.Bindings do
             let settle (binder: Binder) =

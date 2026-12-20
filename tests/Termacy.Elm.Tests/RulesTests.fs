@@ -111,6 +111,24 @@ let ``same named invariant types in different modules keep both obligations`` ()
     Assert.Contains(answers, fun answer -> answer.Property.Name = "make/Second.Box.invariant1" && answer.Verdict = Checks.Verdict.Proved)
 
 [<Fact>]
+let ``polymorphic conditions type check and explain the missing proof in plain words`` () =
+    let files = attackSources "prove-attacks3-poly"
+    let genericFirst = source "GenericFirst" "module GenericFirst exposing (first)\nfirst : List a -> Maybe a\nfirst items =\n    ensures result /= Nothing\n    List.head items"
+    let modules = lower (genericFirst :: files)
+    let owner = modules[appModule "First"]
+    let same = Core.Definitions.ofModule owner |> List.find (fun definition -> definition.Name.Name = "same")
+    let arguments, result = Arrows.split same.Body.Type
+    let predicate = owner.Conditions |> List.find (fun condition -> condition.Function.Name = "same")
+    Assert.Equal<Type list>(arguments @ [ result ], fst (Arrows.split predicate.Predicate.Type))
+    let report = (checker ()).Run modules
+    for name in [ "same/ensures1"; "first/ensures1" ] do
+        let answer = report.Answers |> List.find (fun answer -> answer.Property.Name = name)
+        Assert.Equal(Checks.Verdict.Unknown, answer.Verdict)
+        Assert.Contains("every possible argument type", answer.Diagnostic.Found)
+        Assert.DoesNotContain("input type '", answer.Diagnostic.Found)
+    Assert.Contains(report.Answers, fun answer -> answer.Property.Name = "firstInt/ensures1" && answer.Verdict = Checks.Verdict.Refuted)
+
+[<Fact>]
 let ``values can promise results and requires-only functions expose no synthetic answers`` () =
     let valueReport = check "increment : Int\nincrement =\n    ensures result == 3\n    3"
     let value = Assert.Single valueReport.Answers

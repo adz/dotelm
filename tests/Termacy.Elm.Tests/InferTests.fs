@@ -114,6 +114,11 @@ let ``conditions share argument and return types but not body locals`` () =
     Assert.Contains(shadowed, fun diagnostic -> diagnostic.Hint.Contains "Rename")
 
 [<Fact>]
+let ``conditions use the annotated definition's own rigid type variables`` () =
+    infers "same : a -> a\nsame value =\n    ensures result == value\n    value" [ "same", "a -> a" ]
+    infers "first : List a -> Maybe a\nfirst items =\n    ensures result == Nothing\n    Nothing" [ "first", "List a -> Maybe.Maybe a" ]
+
+[<Fact>]
 let ``invariants guard only their own opaque custom type and return Bool`` () =
     let valid = "module Example exposing (Account, zero)\ntype Account = Account Int\ninvariant (Account balance) -> balance > 0\nzero = Account 0\n"
     let _, diagnostics = runIn (application [] valid)
