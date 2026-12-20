@@ -31,6 +31,7 @@ exception Refused of Failure
 let private refuse code message = raise (Refused { Code = code; Message = message })
 let private dotted (name: string list) = String.Join(".", name)
 let digest (text: string) = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes text))
+let private withoutTrailingSeparators (path: string) = path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
 
 /// Reads the application's sources again, reading only files whose size or last-write time changed. A file is remembered
 /// only once it is at least two seconds old, so a just-written file is always read.
@@ -61,16 +62,20 @@ let private projectSources (state: State) (root: string) : SourceFile list * Map
                 | _ -> read () ]
         sources, files
 
-/// Reads the compiler's own project; a request for another folder is refused.
+/// Reads the compiler's own project. The request must carry the full path; a relative one would be resolved in the
+/// compiler's folder, not the client's, so it is refused. A trailing separator does not make two folders different.
 let private readProject (state: State) (asked: string) : SourceFile list * Map<string, FileStamp> =
-    let asked = Path.GetFullPath asked
-    if asked <> state.Project then
-        refuse "S005" $"This compiler serves {state.Project}; it cannot check {asked}."
+    if not (Path.IsPathFullyQualified asked) then
+        refuse "S005" $"A project must be a full path; found {asked}."
+    let asked = withoutTrailingSeparators asked
+    let served = withoutTrailingSeparators state.Project
+    if asked <> served then
+        refuse "S005" $"This compiler serves {served}; it cannot check {asked}."
     let sources, files =
-        try projectSources state state.Project
+        try projectSources state served
         with :? UnauthorizedAccessException | :? IOException as problem -> refuse "S005" problem.Message
     if sources.IsEmpty then
-        let src = Path.Combine(state.Project, "src")
+        let src = Path.Combine(served, "src")
         refuse "S005" $"There are no Elm files under {src}."
     sources, files
 
@@ -90,7 +95,7 @@ let private applyEdits (sources: Map<ModuleId, SourceFile>) (digests: Map<Module
         | Session.Reconfigure _ -> sources, digests)
 
 /// Brings the state forward one version with these edits, and an optional reloaded catalog.
-let private step (state: State) (edits: Session.Edit list) (reload: Bootstrap.Catalog option) =
+let private step (state: State) (edits: Session.Edit list) (reload: Bootstrap.Catalog option) : State * Session.Reply =
     let catalog, reloadEdits =
         match reload with
         | Some catalog -> catalog, [ Session.Reconfigure catalog ]
@@ -98,7 +103,7 @@ let private step (state: State) (edits: Session.Edit list) (reload: Bootstrap.Ca
     let version = state.Version + 1L
     let snapshot, reply = Session.update version (reloadEdits @ edits) state.Snapshot
     let sources, digests = applyEdits state.Sources state.Digests edits
-    { state with Snapshot = snapshot; Version = version; Sources = sources; Digests = digests; CurrentCatalog = catalog }, reply, sources, digests
+    { state with Snapshot = snapshot; Version = version; Sources = sources; Digests = digests; CurrentCatalog = catalog }, reply
 
 let private write (fill: Utf8JsonWriter -> unit) =
     use stream = new MemoryStream()
@@ -186,7 +191,7 @@ let startWith (project: string) (assemblies: Reflection.Assembly list) (catalog:
     catalog () |> Result.bind (fun found ->
         let snapshot, reply = Session.update 0L [] (Session.empty found)
         if reply.Diagnostics.IsEmpty then
-            Ok { Project = Path.GetFullPath project; Catalog = catalog; Snapshot = snapshot; Version = 0L; Sources = Map.empty; Digests = Map.empty; Files = Map.empty
+            Ok { Project = withoutTrailingSeparators (Path.GetFullPath project); Catalog = catalog; Snapshot = snapshot; Version = 0L; Sources = Map.empty; Digests = Map.empty; Files = Map.empty
                  CurrentCatalog = found; Library = Library.load assemblies; BuildCache = Build.empty; Loaded = None }
         else Error reply.Diagnostics)
 
@@ -262,13 +267,13 @@ let handle (state: State) (line: string) : State * string =
         | "check" ->
             let sources, files = readProject state (text root "project")
             let edits = editsFor state sources
-            let next, reply, sources, _ = step state edits None
+            let next, reply = step state edits None
             let next = { next with Files = files }
-            next, answer true sources reply None
+            next, answer true next.Sources reply None
         | "buildProject" ->
             let sources, files = readProject state (text root "project")
             let edits = editsFor state sources
-            let next, reply, _, _ = step state edits None
+            let next, reply = step state edits None
             let next = { next with Files = files }
             let name, main, roots = buildTargets root
             compile true next reply name main roots
@@ -290,9 +295,9 @@ let handle (state: State) (line: string) : State * string =
                     | Ok catalog -> Some catalog
                     | Error problems -> refuse "S004" (Diagnostics.text problems)
                 else None
-            let next, reply, sources, _ = step state edits reload
+            let next, reply = step state edits reload
             match configuration with
-            | None -> next, answer false sources reply None
+            | None -> next, answer false next.Sources reply None
             | Some(name, main, roots) -> compile false next reply name main roots
         | _ -> refuse "S001" "Invalid JSON."
     with Refused problem -> state, failure problem

@@ -195,3 +195,25 @@ let ``a check for another project is refused and changes nothing`` () =
     Assert.Contains("\"code\":\"S005\"", reply)
     Assert.Contains("/tmp/termacy-service-tests", reply)
     Assert.Contains("/tmp/some-other-project", reply)
+
+[<Fact>]
+let ``a relative project is refused`` () =
+    let state = start ()
+    let after, reply = Protocol.handle state """{"protocol":1,"op":"check","project":"src"}"""
+    Assert.Same(state, after)
+    Assert.Contains("\"code\":\"S005\"", reply)
+    Assert.Contains("full path", reply)
+
+[<Fact>]
+let ``a trailing slash does not make another project`` () =
+    let folder = Directory.CreateTempSubdirectory "termacy-elm-project-"
+    Directory.CreateDirectory(Path.Combine(folder.FullName, "src")) |> ignore
+    File.WriteAllText(Path.Combine(folder.FullName, "src", "A.elm"), "module A exposing (x)\nx = 1\n")
+    let state =
+        match Protocol.start (folder.FullName + "/") (fun () -> Bootstrap.create (files ())) with
+        | Ok state -> state
+        | Error _ -> failwith "the libraries do not load"
+    let _, reply = Protocol.handle state $"""{{"protocol":1,"op":"check","project":"{folder.FullName}"}}"""
+    Assert.DoesNotContain("requestError", reply)
+    Assert.Contains("\"version\":1", reply)
+    Directory.Delete(folder.FullName, true)

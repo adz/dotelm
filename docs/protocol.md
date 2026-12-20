@@ -41,8 +41,9 @@ send the difference. A refused request changes nothing:
 
 Request errors use the `S` codes; every code's meaning is in [codes.md](codes.md).
 
-`check` asks for the project as it is on disk. Its request carries only `project`; the compiler reads `src/*.elm` itself, reads
-only the files whose size or last-write time changed, and replies with `diagnostics`, `types`, `work` and the finished `text`
+`check` asks for the project as it is on disk. Its request carries only `project`, which must be a full path (the client makes
+it one in its own folder); the compiler reads `src/*.elm` itself, reads only the files whose size or last-write time changed,
+and replies with `diagnostics`, `types`, `work` and the finished `text`
 (what `termacy-elm` prints for `--format text`). `buildProject` does the same, then builds and loads a development image like
 `build`; it also takes `name`, `main` and `roots`. Neither carries a `version`: the compiler owns the difference between its
 sources and the files, so it cannot be stale.

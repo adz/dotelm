@@ -101,7 +101,7 @@ let private projectRequest (op: string) (project: string) (fields: (string * Jso
     let made = JsonObject()
     made["protocol"] <- JsonValue.Create 1
     made["op"] <- JsonValue.Create op
-    made["project"] <- JsonValue.Create project
+    made["project"] <- JsonValue.Create (Path.GetFullPath project)
     for name, value in fields do made.Add(name, value)
     made.ToJsonString()
 

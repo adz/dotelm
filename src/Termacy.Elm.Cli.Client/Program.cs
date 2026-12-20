@@ -38,7 +38,7 @@ using (var w = new Utf8JsonWriter(ms, new JsonWriterOptions { Encoder = System.T
     w.WriteStartObject();
     w.WriteNumber("protocol", 1);
     w.WriteString("op", operation == "check" ? "check" : "buildProject");
-    w.WriteString("project", project);
+    w.WriteString("project", Path.GetFullPath(project));
     if (operation == "build")
     {
         w.WriteString("name", name);
