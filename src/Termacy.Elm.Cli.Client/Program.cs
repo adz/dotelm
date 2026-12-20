@@ -8,32 +8,60 @@ using System.Text.Json;
 // compiler, which reads the project, finds what changed and returns the finished text, and prints
 // the answer exactly as termacy-elm does. It never loads the compiler: it only speaks the pipe.
 
-string operation = "check", project = "", pipe = "", format = "text", name = "Program", main = null;
+string operation = "check",
+    project = "",
+    pipe = "",
+    format = "text",
+    name = "Program",
+    main = null;
 for (int i = 0; i < args.Length; i++)
 {
     switch (args[i])
     {
-        case "check": operation = "check"; break;
-        case "build": operation = "build"; break;
-        case "--project": project = args[++i]; break;
-        case "--pipe": pipe = args[++i]; break;
-        case "--format": format = args[++i]; break;
-        case "--name": name = args[++i]; break;
-        case "--main": main = args[++i]; break;
+        case "check":
+            operation = "check";
+            break;
+        case "build":
+            operation = "build";
+            break;
+        case "--project":
+            project = args[++i];
+            break;
+        case "--pipe":
+            pipe = args[++i];
+            break;
+        case "--format":
+            format = args[++i];
+            break;
+        case "--name":
+            name = args[++i];
+            break;
+        case "--main":
+            main = args[++i];
+            break;
         default:
-            Console.Error.WriteLine("usage: termacy-aot-client check|build --project DIR --pipe NAME [--format text|json] [--name NAME] [--main Main.main]");
+            Console.Error.WriteLine(
+                "usage: termacy-aot-client check|build --project DIR --pipe NAME [--format text|json] [--name NAME] [--main Main.main]"
+            );
             return 2;
     }
 }
 if (project.Length == 0 || pipe.Length == 0)
 {
-    Console.Error.WriteLine("usage: termacy-aot-client check|build --project DIR --pipe NAME [--format text|json] [--name NAME] [--main Main.main]");
+    Console.Error.WriteLine(
+        "usage: termacy-aot-client check|build --project DIR --pipe NAME [--format text|json] [--name NAME] [--main Main.main]"
+    );
     return 2;
 }
 
 string request;
 using (var ms = new MemoryStream())
-using (var w = new Utf8JsonWriter(ms, new JsonWriterOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
+using (
+    var w = new Utf8JsonWriter(
+        ms,
+        new JsonWriterOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }
+    )
+)
 {
     w.WriteStartObject();
     w.WriteNumber("protocol", 1);
@@ -42,7 +70,10 @@ using (var w = new Utf8JsonWriter(ms, new JsonWriterOptions { Encoder = System.T
     if (operation == "build")
     {
         w.WriteString("name", name);
-        if (main == null) w.WriteNull("main"); else w.WriteString("main", main);
+        if (main == null)
+            w.WriteNull("main");
+        else
+            w.WriteString("main", main);
         w.WriteNull("roots");
     }
     w.WriteEndObject();
@@ -57,7 +88,8 @@ try
     conn.Connect(5000);
     var reader = new StreamReader(conn, new UTF8Encoding(false), false, 65536, true);
     var writer = new StreamWriter(conn, new UTF8Encoding(false), 65536, true) { NewLine = "\n" };
-    writer.WriteLine(request); writer.Flush();
+    writer.WriteLine(request);
+    writer.Flush();
     reply = reader.ReadLine() ?? throw new IOException("The compiler closed the connection.");
 }
 catch (IOException)

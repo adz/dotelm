@@ -1,3 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><NuGetAudit>false</NuGetAudit></PropertyGroup>
+  <PropertyGroup>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
 </Project>

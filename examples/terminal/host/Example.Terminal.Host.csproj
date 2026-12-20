@@ -10,8 +10,13 @@
     <ElmProject Include="../app" />
     <ElmLibrary Include="../library" />
     <ProjectReference Include="../library/Example.Terminal.csproj" />
-    <ProjectReference Include="../../../src/Termacy.Elm.Cli/Termacy.Elm.Cli.fsproj" ReferenceOutputAssembly="false" Private="false" Condition="'$(PublishAot)' != 'true' and '$(SelfContained)' != 'true'"
-                      GlobalPropertiesToRemove="PublishAot;RuntimeIdentifier;SelfContained;RuntimeFrameworkVersion" />
+    <ProjectReference
+      Include="../../../src/Termacy.Elm.Cli/Termacy.Elm.Cli.fsproj"
+      ReferenceOutputAssembly="false"
+      Private="false"
+      Condition="'$(PublishAot)' != 'true' and '$(SelfContained)' != 'true'"
+      GlobalPropertiesToRemove="PublishAot;RuntimeIdentifier;SelfContained;RuntimeFrameworkVersion"
+    />
   </ItemGroup>
   <Import Project="../../../build/Termacy.Elm.targets" />
 </Project>

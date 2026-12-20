@@ -12,7 +12,9 @@ namespace Example.Shop.Tests;
 public class ShopTests
 {
     static global::Shop.Order Order(params Line[] lines) => new global::Shop.Order.Order(ElmList<Line>.Of(lines));
-    static readonly Line tea = new(2, "tea", 350), cake = new(1, "cake", 1250);
+
+    static readonly Line tea = new(2, "tea", 350),
+        cake = new(1, "cake", 1250);
     static Currency Pounds => ((Maybe<Currency>.Just)Money.Money.Find("GBP")).Item0;
 
     [Fact]
@@ -29,7 +31,10 @@ public class ShopTests
     {
         var checkout = global::Shop.checkout(Pounds, Order(tea, cake));
         var services = Services.None.With<IStock>(new Shelf([new("tea", 5), new("cake", 1)]));
-        Assert.Equal("2 lines, £19.50, leaving 3 and 0", ((Result<string, string>.Ok)await Work.Run(checkout, services)).Item0);
+        Assert.Equal(
+            "2 lines, £19.50, leaving 3 and 0",
+            ((Result<string, string>.Ok)await Work.Run(checkout, services)).Item0
+        );
         Assert.Equal("too few of cake", ((Result<string, string>.Err)await Work.Run(checkout, services)).Item0);
     }
 

@@ -6,10 +6,12 @@ using System.Linq;
 namespace Termacy.Elm;
 
 /// <summary>What stops a pure program: something its types cannot rule out.</summary>
-public sealed class ElmFault(string code, string place, long range, string expected, string found, string fix) : Exception
+public sealed class ElmFault(string code, string place, long range, string expected, string found, string fix)
+    : Exception
 {
     readonly bool deep = Stack.IsDeep;
     public string Code => code;
+
     /// <summary>The source file and the definition, such as <c>src/Main.elm Main.total</c>.</summary>
     public string Place => place;
     public (int Line, int Column) Start => ((int)(range >> 44), (int)(range >> 32) & 0xfff);
@@ -44,16 +46,25 @@ public sealed class ElmFault(string code, string place, long range, string expec
         get
         {
             var calls = new List<string> { place[(place.IndexOf(' ') + 1)..] };
-            if (deep) return calls;
+            if (deep)
+                return calls;
             foreach (var frame in new StackTrace(this, false).GetFrames())
             {
                 var method = DiagnosticMethodInfo.Create(frame);
-                if (calls.Count == 6) break;
-                if (method?.DeclaringTypeName is not { } home || !Host.IsImageAssembly(method.DeclaringAssemblyName) || home == "Image") continue;
+                if (calls.Count == 6)
+                    break;
+                if (
+                    method?.DeclaringTypeName is not { } home
+                    || !Host.IsImageAssembly(method.DeclaringAssemblyName)
+                    || home == "Image"
+                )
+                    continue;
                 // Diagnostic names survive native linking without retaining reflection metadata.
-                var name = home.IndexOf('/') is var mark and >= 0 ? home[..mark] + "." + home[(mark + 1)..].Split('.', '`', '\'')[0]
+                var name = home.IndexOf('/') is var mark and >= 0
+                    ? home[..mark] + "." + home[(mark + 1)..].Split('.', '`', '\'')[0]
                     : home + "." + method.Name.Split('.')[0];
-                if (calls[^1] != name) calls.Add(name);
+                if (calls[^1] != name)
+                    calls.Add(name);
             }
             return calls;
         }
@@ -64,11 +75,15 @@ public sealed class ElmFault(string code, string place, long range, string expec
 public sealed class MissingServices(IReadOnlyList<Need> needs) : Exception
 {
     public IReadOnlyList<Need> Needs => needs;
-    public override string Message => string.Join("\n", needs.Select(need =>
-    {
-        var at = need.Place.IndexOf(' ');
-        return $"{(at < 0 ? need.Place : need.Place[..at])}:{(int)(need.Range >> 44)}:{(int)(need.Range >> 32) & 0xfff}: B001: expected a service of type {need.Service} for {need.Function}; found none. Add one with services.With<{need.Service.Name}>(...).";
-    }));
+    public override string Message =>
+        string.Join(
+            "\n",
+            needs.Select(need =>
+            {
+                var at = need.Place.IndexOf(' ');
+                return $"{(at < 0 ? need.Place : need.Place[..at])}:{(int)(need.Range >> 44)}:{(int)(need.Range >> 32) & 0xfff}: B001: expected a service of type {need.Service} for {need.Function}; found none. Add one with services.With<{need.Service.Name}>(...).";
+            })
+        );
 }
 
 /// <summary>
@@ -77,22 +92,80 @@ public sealed class MissingServices(IReadOnlyList<Need> needs) : Exception
 public static class Faults
 {
     public static Exception Overflow(string work, string place, long range) =>
-        new ElmFault("F001", place, range, "an Int between -9223372036854775808 and 9223372036854775807", work, "Use smaller numbers, or a Float.");
+        new ElmFault(
+            "F001",
+            place,
+            range,
+            "an Int between -9223372036854775808 and 9223372036854775807",
+            work,
+            "Use smaller numbers, or a Float."
+        );
+
     public static Exception DividedByZero(string work, string place, long range) =>
         new ElmFault("F002", place, range, "a divisor other than 0", work, "Check for 0 first.");
+
     public static Exception NegativeExponent(long number, long power, string place, long range) =>
-        new ElmFault("F003", place, range, "an Int to a power of 0 or more", $"{number} ^ {power}", "Use Floats: toFloat n ^ -1.");
+        new ElmFault(
+            "F003",
+            place,
+            range,
+            "an Int to a power of 0 or more",
+            $"{number} ^ {power}",
+            "Use Floats: toFloat n ^ -1."
+        );
+
     public static Exception NotAnInt(string work, string place, long range) =>
-        new ElmFault("F004", place, range, "a Float that fits in an Int", work, "Check the number first, with isNaN or isInfinite for example.");
+        new ElmFault(
+            "F004",
+            place,
+            range,
+            "a Float that fits in an Int",
+            work,
+            "Check the number first, with isNaN or isInfinite for example."
+        );
+
     public static Exception ComparedFunctions(string place, long range) =>
-        new ElmFault("F005", place, range, "values that (==) can compare", "two functions", "Compare something that the functions were made from.");
+        new ElmFault(
+            "F005",
+            place,
+            range,
+            "values that (==) can compare",
+            "two functions",
+            "Compare something that the functions were made from."
+        );
+
     public static Exception Todo(string message, string place, long range) =>
         new ElmFault("F006", place, range, "finished code", $"Debug.todo: {message}", "Write this part.");
+
     public static Exception TooDeep(string place, long range) =>
-        new ElmFault("F007", place, range, "calls that end", "calls nested beyond the limit", "Check that the recursion stops, or make the recursive call the last thing the function does.");
+        new ElmFault(
+            "F007",
+            place,
+            range,
+            "calls that end",
+            "calls nested beyond the limit",
+            "Check that the recursion stops, or make the recursive call the last thing the function does."
+        );
+
     public static Exception NeedsItself(string place, long range) =>
-        new ElmFault("F008", place, range, "a value that can be worked out", "one that needs itself first", "Put the recursive use inside a function.");
+        new ElmFault(
+            "F008",
+            place,
+            range,
+            "a value that can be worked out",
+            "one that needs itself first",
+            "Put the recursive use inside a function."
+        );
+
     public static Exception Missing(IReadOnlyList<Need> needs) => new MissingServices(needs);
+
     public static Exception NotAValue(string what, string place, long range) =>
-        new ElmFault("F009", place, range, "a value from Elm or a library that describes its types", what, "Correct the library's .NET code.");
+        new ElmFault(
+            "F009",
+            place,
+            range,
+            "a value from Elm or a library that describes its types",
+            what,
+            "Correct the library's .NET code."
+        );
 }
