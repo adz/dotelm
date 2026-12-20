@@ -119,7 +119,7 @@ let ``z3 shares repeated arithmetic rather than exponentially expanding text`` (
             [ ChecksInput.intType; ChecksInput.intType ]
     let result =
         ChecksZ3.solve (ChecksTranslate.context definitions) { Path = ChecksZ3.findZ3 (); Timeout = 2000 } root plan
-    Assert.True((result = ChecksZ3.Valid), $"{result}")
+    Assert.True((result = ChecksOutcome.Valid), $"{result}")
 
 [<Fact>]
 let ``structurally decreasing list helpers receive an explicitly bounded answer`` () =
@@ -305,8 +305,8 @@ let ``different opaque evaluations do not prove disequality in either solver`` (
     let reviewed = Generated.library.Functions |> Map.keys |> Set.ofSeq
     let context = { ChecksTranslate.context definitions with Reviewed = reviewed; Opaque = opaque }
     match ChecksSymbolic.solve context 30000 root plan (fun () -> false) with
-    | ChecksSymbolic.Incomplete(_, _, reason) -> Assert.Contains("opaque", reason)
+    | ChecksOutcome.Incomplete(_, _, reason) -> Assert.Contains("opaque", reason)
     | other -> failwithf "different opaque values have unestablished equality: %A" other
     match ChecksZ3.solve context { Path = ChecksZ3.findZ3 (); Timeout = 2000 } root plan with
-    | ChecksZ3.Incomplete(_, _, reason) -> Assert.Contains("opaque", reason)
+    | ChecksOutcome.Incomplete(_, _, reason) -> Assert.Contains("opaque", reason)
     | other -> failwithf "different opaque values have unestablished equality: %A" other

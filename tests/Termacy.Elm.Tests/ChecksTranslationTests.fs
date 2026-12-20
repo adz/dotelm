@@ -38,7 +38,7 @@ let private results definitions root plan =
 let ``diagram exhaustion reports the limits used by this question`` maximum =
     let _, definitions, root, plan = model "p : Int -> Bool\np number = number + 1 > number"
     match ChecksSymbolic.solve (ChecksTranslate.context definitions) maximum root plan (fun () -> false) with
-    | ChecksSymbolic.Incomplete(_, _, reason) ->
+    | ChecksOutcome.Incomplete(_, _, reason) ->
         Assert.Equal(
             $"Boolean diagram work or quick-time budget exhausted ({maximum} nodes / {maximum * 4} cached decisions)",
             reason
@@ -53,15 +53,15 @@ let ``diagram exhaustion reports the limits used by this question`` maximum =
 let ``literal categories preserve equality without textual tags`` predicate =
     let _, definitions, root, plan = model ("p : Bool\np = " + predicate)
     let diagram, z3 = results definitions root plan
-    Assert.True((diagram = ChecksSymbolic.Valid), $"diagram: {diagram}")
-    Assert.True((z3 = ChecksZ3.Valid), $"z3: {z3}")
+    Assert.True((diagram = ChecksOutcome.Valid), $"diagram: {diagram}")
+    Assert.True((z3 = ChecksOutcome.Valid), $"z3: {z3}")
 
 [<Fact>]
 let ``distinct floating literals still need a floating point model`` () =
     let _, definitions, root, plan = model "p : Bool\np = 0.5 == 0.6"
     let diagram, z3 = results definitions root plan
     match diagram, z3 with
-    | ChecksSymbolic.Incomplete(_, _, reason), ChecksZ3.Incomplete(_, _, solverReason) ->
+    | ChecksOutcome.Incomplete(_, _, reason), ChecksOutcome.Incomplete(_, _, solverReason) ->
         Assert.Equal("equality of different Float literals is not modelled", reason)
         Assert.Equal(reason, solverReason)
     | _ -> failwithf "Distinct Float literals must remain unknown: %A / %A" diagram z3
@@ -88,8 +88,8 @@ p a b =
     """
         )
     let diagram, z3 = results definitions root plan
-    Assert.True((diagram = ChecksSymbolic.Valid), $"diagram: {diagram}")
-    Assert.True((z3 = ChecksZ3.Valid), $"z3: {z3}")
+    Assert.True((diagram = ChecksOutcome.Valid), $"diagram: {diagram}")
+    Assert.True((z3 = ChecksOutcome.Valid), $"z3: {z3}")
     let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run modules
     Assert.All(report.Answers, fun answer -> Assert.True(answer.Verdict = Checks.Verdict.Proved, Checks.text report))
 
@@ -105,8 +105,8 @@ let ``identical structured branches share one value rather than doubling the tra
         $"p : {signature}\np {arguments} number =\n    let\n        value0 = Just (number, {{ value = number }})\n{bindings}\n    in\n    value16 == Just (number, {{ value = number }})"
     let _, definitions, root, plan = model source
     let diagram, z3 = results definitions root plan
-    Assert.True((diagram = ChecksSymbolic.Valid), $"diagram: {diagram}")
-    Assert.True((z3 = ChecksZ3.Valid), $"z3: {z3}")
+    Assert.True((diagram = ChecksOutcome.Valid), $"diagram: {diagram}")
+    Assert.True((z3 = ChecksOutcome.Valid), $"z3: {z3}")
 
 [<Fact>]
 let ``a reachable impossible projection is unknown rather than an unconstrained safe result`` () =
@@ -128,7 +128,7 @@ let ``a reachable impossible projection is unknown rather than an unconstrained 
     let root = { root with Body = body }
     let diagram, z3 = results (definitions.Add(root.Name, root)) root plan
     match diagram, z3 with
-    | ChecksSymbolic.Incomplete(_, _, a), ChecksZ3.Incomplete(_, _, b) ->
+    | ChecksOutcome.Incomplete(_, _, a), ChecksOutcome.Incomplete(_, _, b) ->
         Assert.Contains("projection", a)
         Assert.Contains("projection", b)
     | _ -> failwithf "impossible projection must not prove safety: %A / %A" diagram z3
@@ -164,7 +164,7 @@ let ``an exhaustive switch with no reachable case reports an invalid model not a
     }
     let diagram, z3 = results (definitions.Add(root.Name, root)) root plan
     match diagram, z3 with
-    | ChecksSymbolic.Incomplete(_, _, a), ChecksZ3.Incomplete(_, _, b) ->
+    | ChecksOutcome.Incomplete(_, _, a), ChecksOutcome.Incomplete(_, _, b) ->
         Assert.Contains("reachable case", a)
         Assert.Contains("reachable case", b)
     | _ -> failwithf "invalid exhaustiveness is not a witness: %A / %A" diagram z3
@@ -184,8 +184,8 @@ p flag =
         Err message -> True
     """
     let diagram, z3 = results definitions root plan
-    Assert.True((diagram = ChecksSymbolic.Valid), $"diagram: {diagram}")
-    Assert.True((z3 = ChecksZ3.Valid), $"z3: {z3}")
+    Assert.True((diagram = ChecksOutcome.Valid), $"diagram: {diagram}")
+    Assert.True((z3 = ChecksOutcome.Valid), $"z3: {z3}")
 
 [<Fact>]
 let ``a function result worked out on one path is not assumed equal on another`` () =
@@ -207,5 +207,5 @@ p f b x =
     inner == inner && (f colour == first || x /= 987655613)
     """
     let diagram, z3 = results definitions root plan
-    Assert.True((diagram <> ChecksSymbolic.Valid), $"diagram must not prove: {diagram}")
-    Assert.True((z3 <> ChecksZ3.Valid), $"z3 must not prove: {z3}")
+    Assert.True((diagram <> ChecksOutcome.Valid), $"diagram must not prove: {diagram}")
+    Assert.True((z3 <> ChecksOutcome.Valid), $"z3 must not prove: {z3}")

@@ -33,6 +33,7 @@
     <Compile Include="ChecksBits.fs" />
     <Compile Include="ChecksInput.fs" />
     <Compile Include="ChecksPrimitives.fs" />
+    <Compile Include="ChecksOutcome.fs" />
     <Compile Include="ChecksTranslate.fs" />
     <Compile Include="ChecksSymbolic.fs" />
     <Compile Include="ChecksZ3.fs" />

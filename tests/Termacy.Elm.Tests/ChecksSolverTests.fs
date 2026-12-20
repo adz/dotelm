@@ -77,28 +77,23 @@ let ``both solvers are measured on thirty two realistic rules and replay their a
                     if solver = "diagram" then
                         ChecksSymbolic.solve (ChecksTranslate.context definitions) 30000 root plan (fun () -> false)
                     else
-                        match
-                            ChecksZ3.solve
-                                (ChecksTranslate.context definitions)
-                                { Path = ChecksZ3.findZ3 (); Timeout = 2000 }
-                                root
-                                plan
-                        with
-                        | ChecksZ3.Valid -> ChecksSymbolic.Valid
-                        | ChecksZ3.Counterexample values -> ChecksSymbolic.Counterexample values
-                        | ChecksZ3.Incomplete(name, site, reason) -> ChecksSymbolic.Incomplete(name, site, reason)
+                        ChecksZ3.solve
+                            (ChecksTranslate.context definitions)
+                            { Path = ChecksZ3.findZ3 (); Timeout = 2000 }
+                            root
+                            plan
                 match outcome with
-                | ChecksSymbolic.Valid ->
+                | ChecksOutcome.Valid ->
                     answered <- answered + 1
                     proved <- proved + 1
                     for n in [ Int64.MinValue; Int64.MaxValue; -1L; 0L; 1L; 999L; 1000L; 1001L ] do
                         let values = plan.Bits |> Array.map (fun bit -> if bit then (if n = 0L then 0L else 1L) else n)
                         Assert.True(compiled values, $"unsound {solver} proof: {root.Name.Name} at {n}")
-                | ChecksSymbolic.Counterexample values ->
+                | ChecksOutcome.Counterexample values ->
                     answered <- answered + 1
                     refuted <- refuted + 1
                     Assert.False(compiled values, $"bad {solver} counterexample: {root.Name.Name}")
-                | ChecksSymbolic.Incomplete _ -> ()
+                | ChecksOutcome.Incomplete _ -> ()
             printfn
                 "M9b realistic %s: %d/32 answered (%d proved, %d refuted), %d ms"
                 solver

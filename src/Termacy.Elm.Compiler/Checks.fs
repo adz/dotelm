@@ -579,26 +579,26 @@ let private translationContext (inputs: ProofInputs) : ChecksTranslate.Context =
 let private solveDiagram request maximum (slot: Slot) =
     let context = { translationContext request.Inputs with InputRules = Map.empty }
     match ChecksSymbolic.solve context maximum slot.Definition slot.Plan request.Expired with
-    | ChecksSymbolic.Valid ->
+    | ChecksOutcome.Valid ->
         Established
             "all signed 64-bit inputs and all constructors; reduced Boolean diagrams include every overflow path"
-    | ChecksSymbolic.Counterexample values -> Candidate values
-    | ChecksSymbolic.Incomplete(_, _, reason) when
+    | ChecksOutcome.Counterexample values -> Candidate values
+    | ChecksOutcome.Incomplete(_, _, reason) when
         reason.StartsWith("Boolean diagram work", StringComparison.Ordinal)
         || reason.StartsWith("arbitrary function inputs", StringComparison.Ordinal)
         ->
         NeedsSolver
-    | ChecksSymbolic.Incomplete(name, site, reason) -> Limited(name, site, reason)
+    | ChecksOutcome.Incomplete(name, site, reason) -> Limited(name, site, reason)
 
 let private solveZ3 request configuration (slot: Slot) =
     let context = translationContext request.Inputs
     match ChecksZ3.solve context configuration slot.Definition slot.Plan with
-    | ChecksZ3.Valid ->
+    | ChecksOutcome.Valid ->
         Established(
             "all signed 64-bit inputs and all constructors; z3 checked bit-vector overflow" + functionBasis slot.Plan
         )
-    | ChecksZ3.Counterexample values -> Candidate values
-    | ChecksZ3.Incomplete(name, site, reason) -> Limited(name, site, reason)
+    | ChecksOutcome.Counterexample values -> Candidate values
+    | ChecksOutcome.Incomplete(name, site, reason) -> Limited(name, site, reason)
 
 let private shrinkFailure expired (slot: Slot) values =
     let failure values =
@@ -1713,7 +1713,7 @@ module private ContractAnswers =
                         definition
                         plan
                 with
-                | ChecksZ3.Valid -> {
+                | ChecksOutcome.Valid -> {
                     result with
                         Verdict = Verdict.Proved
                         Counterexample = None

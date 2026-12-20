@@ -358,7 +358,7 @@ let prove (context: ChecksTranslate.Context) z3 (eligibility: Expr option) (root
                                         context
                                         { z3 with Timeout = min z3.Timeout (max 1 (int remaining / 2)) }
                                         rewritten
-                                        plan = ChecksZ3.Valid)
+                                        plan = ChecksOutcome.Valid)
                             if valid then
                                 Some(
                                     if numeric then

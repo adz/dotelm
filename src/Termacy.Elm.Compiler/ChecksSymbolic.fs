@@ -6,10 +6,7 @@ open Termacy.Elm.Compiler.Checking
 open Termacy.Elm.Compiler.Core
 open Termacy.Elm.Compiler.ChecksBits
 
-type Outcome =
-    | Valid
-    | Counterexample of int64 array
-    | Incomplete of GlobalName * Site * string
+open Termacy.Elm.Compiler.ChecksOutcome
 
 // Diagram variables interleave the bits of each signed 64-bit Elm integer input.
 let private integerWidth = 64

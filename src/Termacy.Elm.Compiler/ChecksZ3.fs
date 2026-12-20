@@ -9,10 +9,7 @@ open System.Text.RegularExpressions
 open Termacy.Elm.Compiler.Checking
 open Termacy.Elm.Compiler.Core
 
-type Outcome =
-    | Valid
-    | Counterexample of int64 array
-    | Incomplete of GlobalName * Site * string
+open Termacy.Elm.Compiler.ChecksOutcome
 
 /// Finds the z3 program like every bundled program: TERMACY_Z3 overrides, then the repository
 /// copy, then the copy a publish places beside the tool, then PATH.

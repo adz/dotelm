@@ -323,28 +323,23 @@ let ``generated expressions agree with compiled execution including both Int ext
                     false
             let outcome =
                 if useZ3 then
-                    match
-                        ChecksZ3.solve
-                            (ChecksTranslate.context definitions)
-                            { Path = ChecksZ3.findZ3 (); Timeout = 2000 }
-                            definitions[name]
-                            plan
-                    with
-                    | ChecksZ3.Valid -> ChecksSymbolic.Valid
-                    | ChecksZ3.Counterexample values -> ChecksSymbolic.Counterexample values
-                    | ChecksZ3.Incomplete(name, site, reason) -> ChecksSymbolic.Incomplete(name, site, reason)
+                    ChecksZ3.solve
+                        (ChecksTranslate.context definitions)
+                        { Path = ChecksZ3.findZ3 (); Timeout = 2000 }
+                        definitions[name]
+                        plan
                 else
                     ChecksSymbolic.solve (ChecksTranslate.context definitions) 30000 definitions[name] plan (fun () ->
                         false)
             match outcome with
-            | ChecksSymbolic.Valid ->
+            | ChecksOutcome.Valid ->
                 proved <- proved + 1
                 for n in inputs do
                     Assert.True(passes n, $"unsound proof: {name.Name} at {n}")
-            | ChecksSymbolic.Counterexample example ->
+            | ChecksOutcome.Counterexample example ->
                 refuted <- refuted + 1
                 Assert.False(passes example[0], $"bad symbolic counterexample: {name.Name} at {example[0]}")
-            | ChecksSymbolic.Incomplete _ -> ()
+            | ChecksOutcome.Incomplete _ -> ()
         printfn
             "M9 differential: %d expressions, %d proved, %d refuted, %d compiled inputs per proof"
             expressions.Length
@@ -391,7 +386,7 @@ let ``random function-argument programs never prove a compiled counterexample`` 
                     { Path = ChecksZ3.findZ3 (); Timeout = 2000 }
                     root
                     plan
-            if diagram = ChecksSymbolic.Valid || z3 = ChecksZ3.Valid then
+            if diagram = ChecksOutcome.Valid || z3 = ChecksOutcome.Valid then
                 proved <- proved + 1
                 for concrete in concretes do
                     let verify =
