@@ -95,7 +95,7 @@ let private runZ3 (z3: Z3) (script: string) : Result<string, string> =
         Error $"z3 was not found at {z3.Path}; run scripts/restore-z3.sh or set TERMACY_Z3 to its path"
     | :? IOException as error -> Error ("z3 could not run: " + error.Message)
 
-let solve (z3: Z3) (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<GlobalName>) (definitions: Map<GlobalName, Definition>) (root: Definition) (plan: ChecksInput.Plan) =
+let solveWith (summaries: Map<GlobalName, (Expr * Expr) list>) (types: Map<GlobalName, TypeDefinition>) (z3: Z3) (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<GlobalName>) (definitions: Map<GlobalName, Definition>) (root: Definition) (plan: ChecksInput.Plan) =
     let mutable current = root.Name, root.Body.Site
     let mutable opaqueNext = 0
     let mutable freshNext = 0
@@ -111,6 +111,9 @@ let solve (z3: Z3) (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<G
     let conjuncts = Dictionary<string, Set<string>>()
     let mutable currentPath = t
     let bindings = ResizeArray<string>()
+    let assumptions = ResizeArray<string>()
+    let calls = ResizeArray<GlobalName * ZValue list * ZValue>()
+    let mutable openingSummary = Set.empty
     let mutable textSize = 0
     let share sort (text: string) =
         if not (text.StartsWith "(") then text
@@ -274,6 +277,23 @@ let solve (z3: Z3) (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<G
         | Type.Record(fields, None) -> ZRecord(fields |> Map.map (fun _ item -> fresh item))
         | Type.Named(name, [ element ]) when name = { Module = { Package = "elm/core@1.0.5"; Name = [ "List" ] }; Name = "List" } -> ZList []
         | _ -> ZInvalid
+    let rec arbitrary active kind =
+        match kind with
+        | kind when kind = ChecksInput.intType || kind = ChecksInput.boolType -> fresh kind
+        | Type.Unit -> ZUnit
+        | Type.Tuple items -> ZProduct(List.map (arbitrary active) items)
+        | Type.Record(fields, None) -> ZRecord(Map.map (fun _ -> arbitrary active) fields)
+        | Type.Named(name, given) when not (Set.contains kind active) ->
+            match Map.tryFind name types with
+            | Some definition when not definition.Cases.IsEmpty ->
+                let cases = definition.Cases |> List.map (fun (ctor, fields) -> ZCase(ctor, fields |> List.map (Types.instantiate definition.Parameters given >> arbitrary (Set.add kind active))))
+                let rec select = function
+                    | [ value ] -> value
+                    | first :: rest -> choose (freshBit ()) first (select rest)
+                    | [] -> unknown "contract result has no finite constructors"
+                select cases
+            | _ -> unknown "contract result has no established symbolic model"
+        | _ -> unknown "recursive or function-valued contract results have no established symbolic model"
     let rec narrow path = function
         | ZChoice(c, yes, no) when andT path c = f -> narrow path no
         | ZChoice(c, yes, no) when andT path (notT c) = f -> narrow path yes
@@ -320,6 +340,42 @@ let solve (z3: Z3) (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<G
         match expr.Form with
         | Form.Constant value -> constant value, t
         | Form.Local(local, _) -> locals[local], t
+        | Form.Global(other, given) when summaries.ContainsKey other ->
+            let rec arrows args = function Type.Function(a, b) -> arrows (a :: args) b | result -> List.rev args, result
+            let arguments, result = arrows [] expr.Type
+            ZFunction(arguments.Length, fun values ->
+                if openingSummary.Contains other then unknown "a contract predicate depends cyclically on its function"
+                openingSummary <- openingSummary.Add other
+                try
+                    let mutable safe = t
+                    let premises = ResizeArray<string>()
+                    let constraints = ResizeArray<string>()
+                    let value =
+                        calls |> Seq.tryPick (fun (callee, before, result) -> if callee = other && List.forall2 same before values then Some result else None)
+                        |> Option.defaultWith (fun () ->
+                            let resultValue = arbitrary Set.empty result
+                            for callee, before, beforeResult in calls do
+                                if callee = other then
+                                    let sameArguments = List.fold2 (fun condition a b -> andT condition (equal a b)) t before values
+                                    assumptions.Add(orT (notT sameArguments) (equal beforeResult resultValue))
+                            calls.Add(other, values, resultValue)
+                            resultValue)
+                    for requires, ensures in summaries[other] do
+                        let count = fst (arrows [] requires.Type) |> List.length
+                        let inputs = List.take count values
+                        let condition, conditionSafe = run other Map.empty requires
+                        let condition, more = apply condition inputs
+                        let condition = boolean condition
+                        safe <- andT safe (andT conditionSafe (andT more condition))
+                        premises.Add condition
+                        let promise, promiseSafe = run other Map.empty ensures
+                        let promise, more = apply promise (inputs @ [ value ])
+                        constraints.Add(andT promiseSafe (andT more (boolean promise)))
+                    let premise = premises |> Seq.fold andT t
+                    let constraint' = constraints |> Seq.fold andT t
+                    assumptions.Add(orT (notT (andT currentPath premise)) constraint')
+                    value, safe
+                finally openingSummary <- openingSummary.Remove other), t
         | Form.Global(other, types) ->
             let key = (other, types)
             match globalMemo.TryGetValue key with
@@ -436,7 +492,7 @@ let solve (z3: Z3) (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<G
                   yield $"(declare-const p{slot} (_ BitVec 64))"
                   yield $"(declare-const q{slot} Bool)" ]
         let requested = [ for slot in 0 .. plan.Bits.Length - 1 -> $"v{slot}" ] |> String.concat " "
-        let prefix = String.concat "\n" ([ "(set-option :timeout " + string z3.Timeout + ")"; "(set-logic QF_BV)" ] @ declarations @ freshDeclarations @ List.ofSeq bindings @ [ $"(assert {violation})" ])
+        let prefix = String.concat "\n" ([ "(set-option :timeout " + string z3.Timeout + ")"; "(set-logic QF_BV)" ] @ declarations @ freshDeclarations @ List.ofSeq bindings @ (assumptions |> Seq.map (fun term -> $"(assert {term})") |> Seq.toList) @ [ $"(assert {violation})" ])
         match runZ3 z3 (prefix + "\n(check-sat)\n") with
         | Error reason -> Incomplete(root.Name, root.Body.Site, reason)
         | Ok first ->
@@ -462,3 +518,6 @@ let solve (z3: Z3) (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<G
     | Unknown(name, site, reason) -> Incomplete(name, site, reason)
     | :? IOException as error -> Incomplete(root.Name, root.Body.Site, "z3 could not run: " + error.Message)
     | error -> Incomplete(root.Name, root.Body.Site, "prover bug: z3 translation failed: " + error.Message)
+
+let solve z3 trusted reviewed opaque definitions root plan =
+    solveWith Map.empty Map.empty z3 trusted reviewed opaque definitions root plan

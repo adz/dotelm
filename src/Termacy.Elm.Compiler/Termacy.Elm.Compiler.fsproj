@@ -32,6 +32,7 @@
     <Compile Include="ChecksZ3.fs" />
     <Compile Include="ChecksBound.fs" />
     <Compile Include="ChecksRules.fs" />
+    <Compile Include="ChecksContracts.fs" />
     <Compile Include="ChecksReplay.fs" />
     <Compile Include="Checks.fs" />
     <Compile Include="RulesReview.fs" />

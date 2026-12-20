@@ -51,6 +51,27 @@ Shrinking retries every smaller generated shape after payload changes, to a fixe
 every accepted shrink and the final example must still fail in compiled code. A bounded symbolic tree proof is not yet attempted: the shared shape-tag
 encoding is for compiled generation only, and admitting it as an unbounded symbolic input would be unsound. Replacing a reviewed primitive binding disables its model. A full check is still deliberately incomplete.
 
+## Function contracts
+
+Copy `examples/contracts/src/Contract.elm` into the project. An ordinary top-level value annotated `Contract` declares a
+`Contract.for1` through `for4` application to a concrete top-level function and `{ requires, ensures }` predicates. The
+annotation may be private or live in `checks/`. Several contracts on one function apply together. The checker proves the
+function's result satisfies each postcondition without faulting, assuming all its preconditions and argument type rules.
+It separately checks that preconditions cannot fault on type-valid inputs and are jointly satisfiable. Contradictory or
+unsupported premises cannot produce a vacuous proof. Conditions are ordinary Elm, not a new syntax or comment convention.
+
+Every syntactic use in project definitions, including private definitions and contract predicates, has a precondition
+obligation. Branches, matches and lets retain their context. A function used as a value or partially applied is checked for
+all remaining arguments; an unproved obligation is never silently dropped. A failing condition is replayed in compiled code,
+with arguments and the call's source range. Preconditions also guard result-rule obligations, after the arguments' type rules.
+The answer names the function and contract, or the caller and required contract.
+
+Full checks can abstract a currently proved provider into arbitrary results satisfying its promises, without expanding its
+body. This additional basis uses z3 and supports scalar and nonrecursive data results. Repeated calls obey congruence.
+Abstract counterexamples are not program failures: only real compiled replay can report those. A provider's contracts,
+result rules and reached precondition obligations must be proved first, transitively; changes invalidate conditional answers.
+Recursive/list-valued summaries and induction are not established by this abstraction and remain explicitly unknown.
+
 ## Opaque values
 
 Hidden-constructor and foreign types are opaque values in a proof. A value of such a type is produced by a reviewed core

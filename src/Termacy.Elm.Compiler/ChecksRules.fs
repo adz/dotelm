@@ -28,7 +28,7 @@ let private selected (item: Module) =
 let hasRules (modules: Map<ModuleId, Module>) =
     modules |> Map.exists (fun _ owner -> owner.Annotations |> Map.exists (fun _ annotation -> annotated annotation))
 
-let prepare (modules: Map<ModuleId, Module>) =
+let prepareWith (forcedProperties: Set<GlobalName>) (preconditions: Map<GlobalName, Expr>) (modules: Map<ModuleId, Module>) =
     let definitions = modules |> Map.values |> Seq.collect (fun m -> m.Definitions |> List.collect snd) |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
     let types = modules |> Map.values |> Seq.collect _.Types |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
     let rules = ResizeArray<Rule>()
@@ -214,7 +214,11 @@ let prepare (modules: Map<ModuleId, Module>) =
                                 for rule in rs do
                                     let chosen = if involves then parameters else dataParameters
                                     let chosenValues = chosen |> List.map (fun p -> expr site p.Type (Form.Local(p.Local, [])))
-                                    let chosenAssumptions = chosenValues |> List.map (validate site None Set.empty 3) |> conjunction site
+                                    let entry =
+                                        match Map.tryFind definition.Name preconditions with
+                                        | Some condition -> [ expr site boolType (Form.Apply(condition, chosenValues)) ]
+                                        | None -> []
+                                    let chosenAssumptions = ((chosenValues |> List.map (validate site None Set.empty 3)) @ entry) |> conjunction site
                                     let checks =
                                         (if involves then [ validate site (Some rule.Definition.Name) Set.empty 3 resultValue ] else [])
                                         @ (escaped |> List.map (validate site (Some rule.Definition.Name) Set.empty 3))
@@ -235,10 +239,10 @@ let prepare (modules: Map<ModuleId, Module>) =
     // Ordinary laws under checks/ or tests/ assume every rule of each argument, so an invalid value can never refute them,
     // and generated cases are valid by construction.
     for KeyValue(_, owner) in modules do
-        if selected owner then
+        if selected owner || forcedProperties |> Set.exists (fun name -> name.Module = owner.Id) then
             for _, members in owner.Definitions do
                 for definition in members do
-                    if owner.Exports.Contains definition.Name.Name && snd (arrows definition.Body.Type) = boolType && not (rules |> Seq.exists (fun r -> r.Definition.Name = definition.Name)) then
+                    if (selected owner || forcedProperties.Contains definition.Name) && owner.Exports.Contains definition.Name.Name && snd (arrows definition.Body.Type) = boolType && not (rules |> Seq.exists (fun r -> r.Definition.Name = definition.Name)) then
                         match definition.Body.Form with
                         | Form.Lambda(parameters, body) ->
                             let site = definition.Body.Site
@@ -255,3 +259,5 @@ let prepare (modules: Map<ModuleId, Module>) =
         made <- made.Add(owner.Id, { owner with Definitions = owner.Definitions @ [ false, [ definition ] ] })
         expr body.Site body.Type (Form.Global(name, [])))
     { Modules = made; Forced = forced; Consistency = consistency; Obligations = obligations; Rules = List.ofSeq rules; Problems = List.ofSeq problems; Delegates = delegates; CrossCalls = crossCalls; Assumptions = assumptions }
+
+let prepare modules = prepareWith Set.empty Map.empty modules
