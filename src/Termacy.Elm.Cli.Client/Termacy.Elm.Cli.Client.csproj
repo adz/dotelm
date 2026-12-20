@@ -9,6 +9,5 @@
     <!-- Published only by the `publish-aot-client` task; a checked-in lock keeps that deterministic. -->
     <PublishAot>true</PublishAot>
     <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
-    <NoWarn>NU1903</NoWarn>
   </PropertyGroup>
 </Project>

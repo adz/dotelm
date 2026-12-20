@@ -1,5 +1,5 @@
 [tools]
-dotnet = "10.0.402"
+dotnet = "10.0.403"
 
 [tasks.check]
 description = "Build with warnings as errors, run all tests, and enforce the speed limits"
