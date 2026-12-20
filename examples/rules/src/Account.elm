@@ -1,4 +1,4 @@
-module Account exposing (Account, fromInt, balance, deposit)
+module Account exposing (Account, balance, deposit, fromInt)
 
 import Rule exposing (Rule)
 

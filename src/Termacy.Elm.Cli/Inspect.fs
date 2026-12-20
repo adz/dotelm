@@ -449,6 +449,41 @@ let private prove (state: State) (arguments: JsonNode) : Outcome =
     let full = not (isNull arguments["full"]) && arguments["full"].GetValue<bool>()
     if not (isNull rule) then proveGiven state rule else proveNamed state full
 
+// ---- format
+
+/// The tool writes files, so it must not reach beyond the project it was started for.
+let private isInside (project: string) (path: string) =
+    let relative = Path.GetRelativePath(project, Path.GetFullPath(path, project))
+    not (Path.IsPathRooted relative) && relative.Split(Path.DirectorySeparatorChar)[0] <> ".."
+
+let private formatTool (state: State) (arguments: JsonNode) : Outcome =
+    let givenText = str arguments["text"]
+    let files = arguments["files"]
+    if not (isNull givenText) then
+        let outcome = Format.formatText givenText
+        match outcome.Problem with
+        | Some problem -> Bad problem
+        | None ->
+            let left = match outcome.Left with Some reason -> [ "left", text reason ] | None -> []
+            Good(object' ([ "text", text outcome.Text ] @ left))
+    elif not (isNull files) && files :? JsonArray then
+        let paths = [ for item in (files :?> JsonArray) do if not (isNull item) then item.GetValue<string>() ]
+        let project = Path.GetFullPath state.Project
+        match paths |> List.tryFind (isInside project >> not) with
+        | Some path -> Bad $"{path} is outside the project {project}; nothing was formatted."
+        | None ->
+        match Format.formatFiles project false paths with
+        | Error problem -> Bad problem
+        | Ok outcomes ->
+            let problems = outcomes |> List.choose _.Problem
+            if not (List.isEmpty problems) then Bad (String.concat "\n" problems)
+            else
+                let changed = [ for outcome in outcomes do if outcome.Changed then outcome.Path ]
+                let left = outcomes |> List.choose _.Left |> List.distinct
+                let note = if List.isEmpty left then [] else [ "left", text (String.concat ", " left) ]
+                Good(object' ([ "changed", array' (changed |> List.map text) ] @ note))
+    else Bad "Give 'text' or a 'files' array to format."
+
 // ---- The one entry point
 
 let call (state: State) (runner: Evaluate.Runner) (tool: string) (arguments: JsonNode) : State * Outcome =
@@ -460,4 +495,5 @@ let call (state: State) (runner: Evaluate.Runner) (tool: string) (arguments: Jso
     | "run" -> runTool state runner arguments
     | "check" -> state, check state
     | "prove" -> state, prove state arguments
-    | _ -> state, Bad $"There is no tool '{tool}'. Try look, uses, run, check or prove."
+    | "format" -> state, formatTool state arguments
+    | _ -> state, Bad $"There is no tool '{tool}'. Try look, uses, run, check, prove or format."

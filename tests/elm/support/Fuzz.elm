@@ -1,6 +1,7 @@
 module Fuzz exposing (Fuzzer, examples, intRange, pair)
 
-{-| The same examples every time: the ends of the range, then 100 scattered over it. -}
+{-| The same examples every time: the ends of the range, then 100 scattered over it.
+-}
 
 
 type Fuzzer a

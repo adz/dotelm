@@ -39,9 +39,24 @@ step message model =
 
         Tick ->
             ( { model
-                | count = if model.count < 100 then model.count + 1 else model.count
-                , units = if model.units < 100 then model.units + 1 else model.units
-                , cents = if model.units < 100 then (model.units + 1) * 100 else model.cents
+                | count =
+                    if model.count < 100 then
+                        model.count + 1
+
+                    else
+                        model.count
+                , units =
+                    if model.units < 100 then
+                        model.units + 1
+
+                    else
+                        model.units
+                , cents =
+                    if model.units < 100 then
+                        (model.units + 1) * 100
+
+                    else
+                        model.cents
               }
             , NothingRequested
             )

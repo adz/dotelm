@@ -1,6 +1,7 @@
 module Programs exposing (runArithmetic, runList, runListWithCore, runTree, runUpdate)
 
-{-| The four programs of the backend trial, written as its core was. `runListWithCore` uses elm/core's own list functions. -}
+{-| The four programs of the backend trial, written as its core was. `runListWithCore` uses elm/core's own list functions.
+-}
 
 
 type Chain a
@@ -35,7 +36,14 @@ filter isGood items made =
             reverse made Nil
 
         Cons head tail ->
-            filter isGood tail (if isGood head then Cons head made else made)
+            filter isGood
+                tail
+                (if isGood head then
+                    Cons head made
+
+                 else
+                    made
+                )
 
 
 fold : (a -> b -> b) -> b -> Chain a -> b
@@ -96,7 +104,18 @@ height tree =
 
 node : Int -> a -> Tree a -> Tree a -> Tree a
 node key value left right =
-    Node key value left right (1 + (if height left > height right then height left else height right))
+    Node key
+        value
+        left
+        right
+        (1
+            + (if height left > height right then
+                height left
+
+               else
+                height right
+              )
+        )
 
 
 rotateRight : Tree a -> Tree a
@@ -147,10 +166,22 @@ balance tree =
 
         Node key value left right _ ->
             if height left - height right > 1 then
-                rotateRight (if leansRight left then node key value (rotateLeft left) right else tree)
+                rotateRight
+                    (if leansRight left then
+                        node key value (rotateLeft left) right
+
+                     else
+                        tree
+                    )
 
             else if height right - height left > 1 then
-                rotateLeft (if leansLeft right then node key value left (rotateRight right) else tree)
+                rotateLeft
+                    (if leansLeft right then
+                        node key value left (rotateRight right)
+
+                     else
+                        tree
+                    )
 
             else
                 tree
@@ -186,7 +217,14 @@ lookup key fallback tree =
                 value
 
             else
-                lookup key fallback (if key < here then left else right)
+                lookup key
+                    fallback
+                    (if key < here then
+                        left
+
+                     else
+                        right
+                    )
 
 
 buildTree : Int -> Tree Int -> Tree Int

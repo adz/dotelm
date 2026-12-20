@@ -15,7 +15,7 @@ open Termacy.Elm.Compiler.Checking
 
 exception private Refused of code: int * message: string
 
-let private encoding = JsonSerializerOptions(Encoder = Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping)
+let private encoding = Json.serializer
 let private text (value: string) : JsonNode = JsonValue.Create value
 let private number (value: int) : JsonNode = JsonValue.Create value
 let private truth (value: bool) : JsonNode = JsonValue.Create value
@@ -217,6 +217,7 @@ type private Server(output: Stream, project: string option, libraries: string, c
                     "textDocumentSync", object' [ "openClose", truth true; "change", number 1; "save", truth true ]
                     "hoverProvider", truth true; "definitionProvider", truth true; "referencesProvider", truth true
                     "documentSymbolProvider", truth true; "workspaceSymbolProvider", truth true
+                    "documentFormattingProvider", truth true
                     "renameProvider", object' [ "prepareProvider", truth true ]
                     "completionProvider", object' [ "triggerCharacters", array' [ text "." ] ] ]
                 "serverInfo", object' [ "name", text "termacy-elm" ] ]
@@ -272,6 +273,19 @@ type private Server(output: Stream, project: string option, libraries: string, c
                         object' [
                             for source, places in places |> List.groupBy _.Source do
                                 uriOf source, array' [ for place in places -> object' [ "range", (linesOf source).Range place.Range; "newText", text name ] ] ] ])
+        | "textDocument/formatting" ->
+            match moduleOf (uriIn parameters) |> Option.bind (fun id ->
+                match opened.TryGetValue id with
+                | true, (_, content) -> Some content
+                | _ -> None) with
+            | None -> null
+            | Some content ->
+                let outcome = Format.formatText content
+                if outcome.Problem.IsSome || outcome.Left.IsSome || outcome.Text = content then null
+                else
+                    let lines = Lines content
+                    array' [ object' [ "range", object' [ "start", lines.Place 0; "end", lines.Place content.Length ]
+                                       "newText", text outcome.Text ] ]
         | _ -> raise (Refused(-32601, $"This server does not have {method}."))
 
     member _.Hear(method: string, parameters: JsonNode) =

@@ -25,8 +25,10 @@ module Printer =
             | c when Char.IsControl c -> "\\u{" + (int c).ToString("X4", CultureInfo.InvariantCulture) + "}"
             | c -> string c)
         |> String.concat ""
-    let private quoted text = "\"" + escaped text + "\""
-    let private character (value: Text.Rune) = "'" + escaped (value.ToString()) + "'"
+    /// A string literal exactly as Elm source writes it.
+    let stringLiteral (text: string) = "\"" + escaped text + "\""
+    /// A character literal exactly as Elm source writes it.
+    let characterLiteral (value: Text.Rune) = "'" + escaped (value.ToString()) + "'"
 
     let rec private typeText (syntax: Located<TypeSyntax>) =
         match syntax.Value with
@@ -45,8 +47,8 @@ module Printer =
         | VariablePattern id -> id.Value
         | WildcardPattern -> "_"
         | NumberPattern value -> numeric value
-        | StringPattern value -> quoted value
-        | CharacterPattern value -> character value
+        | StringPattern value -> stringLiteral value
+        | CharacterPattern value -> characterLiteral value
         | ConstructorPattern (id, []) -> qualified id
         | ConstructorPattern (id, arguments) -> parens (join " " (qualified id :: List.map patternText arguments))
         | UnitPattern -> "()"
@@ -61,8 +63,8 @@ module Printer =
         match expression.Value with
         | Reference id -> qualified id
         | NumberLiteral value -> numeric value
-        | StringLiteral value -> quoted value
-        | CharacterLiteral value -> character value
+        | StringLiteral value -> stringLiteral value
+        | CharacterLiteral value -> characterLiteral value
         | UnitExpression -> "()"
         | TupleExpression items -> parens (items |> List.map expr |> join ", ")
         | ListExpression items -> "[" + (items |> List.map expr |> join ", ") + "]"

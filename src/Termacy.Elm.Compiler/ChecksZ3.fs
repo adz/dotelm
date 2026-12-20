@@ -11,19 +11,9 @@ open Termacy.Elm.Compiler.Core
 
 type Outcome = Valid | Counterexample of int64 array | Incomplete of GlobalName * Site * string
 
-let findZ3 () =
-    match Environment.GetEnvironmentVariable "TERMACY_Z3" with
-    | null | "" ->
-        let rec inRepo (directory: DirectoryInfo) parentsChecked =
-            if parentsChecked > 12 || isNull directory then None
-            else
-                let candidate = Path.Combine(directory.FullName, "tools", "z3", "z3")
-                if File.Exists candidate then Some candidate else inRepo directory.Parent (parentsChecked + 1)
-        let beside = Path.Combine(AppContext.BaseDirectory, "libraries", "z3", "z3")
-        match inRepo (DirectoryInfo AppContext.BaseDirectory) 0 with
-        | Some found -> found
-        | None -> if File.Exists beside then beside else "z3"
-    | path -> path
+/// Finds the z3 program like every bundled program: TERMACY_Z3 overrides, then the repository
+/// copy, then the copy a publish places beside the tool, then PATH.
+let findZ3 () = Bundled.find "TERMACY_Z3" "z3" "z3"
 
 type Z3 = { Path: string; Timeout: int }
 

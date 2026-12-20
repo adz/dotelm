@@ -1,0 +1,54 @@
+# Codes
+
+Every code the compiler or its generated code reports, and its one meaning. A test fails if a code is missing here, has two
+meanings here, or appears in the sources but not here.
+
+| Code | Meaning |
+|------|---------|
+| P001 | The source does not parse. |
+| R001 | Define the name or import it explicitly. |
+| R002 | Expose the member from its defining module, or use its public API. |
+| R003 | Qualify this name with its module. |
+| R004 | Rename or remove the duplicate binding. |
+| R005 | Supply the declared number of type arguments. |
+| R006 | Use a custom type to break the alias cycle. |
+| R007 | Put the annotation immediately before its matching definition. |
+| R008 | Match every constructor argument. |
+| R009 | Add parentheses to choose the grouping. |
+| R010 | Move this declaration to an authorised library. |
+| R011 | Use a supported port shape with a closed serialisable payload. |
+| R012 | Use a record pattern instead. |
+| R013 | Expose the alias name without (..). |
+| R014 | Use a record for more than three values. |
+| R015 | Remove the type variable, or use it in the alias. |
+| R016 | Give only a type's name or a signature here, with records only as whole arguments. Elm code goes in an ordinary module beside this one. |
+| T001 | Change this expression to match the expected type. |
+| T002 | Break the self-application or use a custom recursive type. |
+| T003 | Add the field or correct its name. |
+| T004 | Use a smaller whole number, or a Float. |
+| C001 | Add a branch for the missing pattern. |
+| C002 | Remove this branch or make its pattern more specific. |
+| G001 | Remove an import to break the module cycle. |
+| G002 | Delay the recursive reference inside a function. |
+| G003 | Rename the module, or move its file. |
+| K001 | Add a reviewed signature for this authorised kernel reference. |
+| K002 | Correct the signature catalog before checking sources. |
+| F001 | an Int between -9223372036854775808 and 9223372036854775807 |
+| F002 | a divisor other than 0 |
+| F003 | an Int to a power of 0 or more |
+| F004 | a Float that fits in an Int |
+| F005 | values that (==) can compare |
+| F006 | finished code |
+| F007 | calls that end |
+| F008 | a value that can be worked out |
+| F009 | a value from Elm or a library that describes its types |
+| B001 | a service of the type the host needs |
+| Q001 | Proved |
+| Q002 | Refuted |
+| Q003 | Unknown |
+| Q004 | Bounded |
+| S001 | Invalid JSON. |
+| S002 | Unsupported protocol version. |
+| S003 | Stale version. |
+| S004 | A library does not load. |
+| S005 | The project's files cannot be read, or it has none. |

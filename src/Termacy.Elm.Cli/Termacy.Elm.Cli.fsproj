@@ -8,6 +8,8 @@
   <ItemGroup>
     <Compile Include="Collector.fs" />
     <Compile Include="Project.fs" />
+    <Compile Include="Format.fs" />
+    <Compile Include="Json.fs" />
     <Compile Include="Protocol.fs" />
     <Compile Include="Service.fs" />
     <Compile Include="LanguageServer.fs" />
@@ -26,9 +28,13 @@
     <!-- Tables for one module pass the usual 85 KB, and large objects are only freed by a full collection. -->
     <RuntimeHostConfigurationOption Include="System.GC.LOHThreshold" Value="2097152" />
   </ItemGroup>
-  <!-- The published tool is self-contained; the developer build finds the one copy in tools/z3. -->
+  <!-- The published tool is self-contained; the developer build finds the one copy in tools/. -->
   <Target Name="CopyZ3ForPublish" AfterTargets="Publish" Condition="Exists('../../tools/z3/z3')">
     <MakeDir Directories="$(PublishDir)libraries/z3" />
     <Copy SourceFiles="../../tools/z3/z3" DestinationFolder="$(PublishDir)libraries/z3" />
+  </Target>
+  <Target Name="CopyElmFormatForPublish" AfterTargets="Publish" Condition="Exists('../../tools/elm-format/elm-format')">
+    <MakeDir Directories="$(PublishDir)libraries/elm-format" />
+    <Copy SourceFiles="../../tools/elm-format/elm-format" DestinationFolder="$(PublishDir)libraries/elm-format" />
   </Target>
 </Project>

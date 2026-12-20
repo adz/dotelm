@@ -9,7 +9,7 @@ open System.Text.Json
 open System.Text.Json.Nodes
 open Termacy.Elm.Cli.Inspect
 
-let private encoding = JsonSerializerOptions(Encoder = Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping)
+let private encoding = Json.serializer
 
 let private text (value: string) : JsonNode = JsonValue.Create value
 let private number (value: int) : JsonNode = JsonValue.Create value
@@ -44,7 +44,14 @@ let private tools () =
         object' [
             "name", text "prove"
             "description", text "Prove one Bool rule given as text, or all exposed Bool rules under checks/ and tests/."
-            "inputSchema", schema [ "rule", object' [ "type", text "string" ]; "full", object' [ "type", text "boolean" ] ] ] ]
+            "inputSchema", schema [ "rule", object' [ "type", text "string" ]; "full", object' [ "type", text "boolean" ] ] ]
+        object' [
+            "name", text "format"
+            "description", text "Format Elm text, or the project's files, with the pinned elm-format."
+            "inputSchema",
+            schema
+                [ "text", object' [ "type", text "string" ]
+                  "files", object' [ "type", text "array"; "items", object' [ "type", text "string" ] ] ] ] ]
 
 let private reply (id: JsonNode) (result: JsonNode) =
     object' [ "jsonrpc", text "2.0"; "id", id.DeepClone(); "result", result ]

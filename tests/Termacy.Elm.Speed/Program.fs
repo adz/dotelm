@@ -87,7 +87,7 @@ let private run arguments =
         let request (items: SourceFile list) =
             version <- version + 1L
             // Everything else is left as the compiler has it.
-            Protocol.edit version Map.empty items
+            Protocol.edit version Set.empty items
         let ask (line: string) =
             let watch = Stopwatch.StartNew()
             let reply = client.Ask line
@@ -136,7 +136,7 @@ let private run arguments =
               yield "Leaf000.changing" ]
         let buildRequest items =
             version <- version + 1L
-            Protocol.build version Map.empty items "Program" None (Some reloadRoots)
+            Protocol.build version Set.empty items "Program" None (Some reloadRoots)
         let requireLoaded (reply: JsonDocument) =
             let built = reply.RootElement.GetProperty "build"
             if not (built.GetProperty("loaded").GetBoolean()) then fail $"The development image did not start: {reply.RootElement}"

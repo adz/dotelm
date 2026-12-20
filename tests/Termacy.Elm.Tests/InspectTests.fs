@@ -97,7 +97,7 @@ let ``initialize ping and tools list work`` () =
     let ping = session.Ask(2, "ping", "")
     Assert.Equal(JsonValueKind.Object, (property "result" ping).ValueKind)
     let tools = session.Ask(3, "tools/list", "") |> property "result" |> property "tools"
-    Assert.Equal<string list>([ "look"; "uses"; "run"; "check"; "prove" ], [ for item in tools.EnumerateArray() -> item |> property "name" |> text ])
+    Assert.Equal<string list>([ "look"; "uses"; "run"; "check"; "prove"; "format" ], [ for item in tools.EnumerateArray() -> item |> property "name" |> text ])
 
 [<Fact>]
 let ``look uses check and prove answer about the project`` () =
@@ -117,6 +117,35 @@ let ``look uses check and prove answer about the project`` () =
     Assert.Equal("proved", prove |> property "answers" |> at 0 |> property "verdict" |> text)
     let given = parsed (session.Ask(7, "tools/call", """{"name":"prove","arguments":{"rule":"Main.double 3 == 6"}}"""))
     Assert.Equal("proved", given |> property "verdict" |> text)
+
+[<Fact>]
+let ``format formats text or the project's files`` () =
+    use session = ready [ "Main.elm", "module Main exposing (x)\n\nx=1\n" ]
+    let formatTextCall =
+        """{"name":"format","arguments":{"text":"module A exposing (a)\n\na=1\n"}}"""
+    let formattedText = parsed (session.Ask(2, "tools/call", formatTextCall))
+    Assert.Equal("module A exposing (a)\n\n\na =\n    1\n", formattedText |> property "text" |> text)
+    let fileResult =
+        parsed (session.Ask(3, "tools/call", """{"name":"format","arguments":{"files":["src/Main.elm"]}}"""))
+    let changed = [ for item in (property "changed" fileResult).EnumerateArray() -> text item ]
+    Assert.Equal<string list>([ "src/Main.elm" ], changed)
+
+[<Fact>]
+let ``format refuses a file outside the project and changes none`` () =
+    use session = ready [ "Main.elm", "module Main exposing (x)\n\nx=1\n" ]
+    let outside = Directory.CreateTempSubdirectory "termacy-elm-outside-"
+    let outsideFile = Path.Combine(outside.FullName, "Other.elm")
+    let unformatted = "module Other exposing (y)\n\ny=1\n"
+    File.WriteAllText(outsideFile, unformatted)
+    try
+        let answer =
+            session.Ask(2, "tools/call", $$$"""{"name":"format","arguments":{"files":["src/Main.elm","{{{outsideFile}}}"]}}""")
+        Assert.Contains("outside the project", answer.ToString())
+        Assert.Equal(unformatted, File.ReadAllText outsideFile)
+        let formatted = parsed (session.Ask(3, "tools/call", """{"name":"format","arguments":{"files":["src/Main.elm"]}}"""))
+        Assert.Equal(1, (property "changed" formatted).GetArrayLength())
+    finally
+        Directory.Delete(outside.FullName, true)
 
 [<Fact>]
 let ``look lists the rules of a module beside its declarations`` () =

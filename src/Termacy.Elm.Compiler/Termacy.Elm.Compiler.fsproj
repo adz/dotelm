@@ -1,10 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <Compile Include="Bundled.fs" />
     <Compile Include="Syntax.fs" />
     <Compile Include="Lexer.fs" />
     <Compile Include="Parser.fs" />
     <Compile Include="Printer.fs" />
     <Compile Include="CheckingTypes.fs" />
+    <Compile Include="Codes.fs" />
     <Compile Include="TypeText.fs" />
     <Compile Include="Diagnostics.fs" />
     <Compile Include="Solve.fs" />

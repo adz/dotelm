@@ -7,3 +7,6 @@ The check solver uses the Z3 theorem prover, MIT licence, downloaded pinned to 4
 (kept out of git). See https://github.com/Z3Prover/z3 .
 
 The compiler accepts a language based on Elm 0.19. It is not affiliated with or endorsed by the Elm project.
+
+Elm code is formatted by elm-format, BSD-3-Clause licence, downloaded pinned to 0.8.8 by `scripts/restore-elm-format.sh`
+(kept out of git). See https://github.com/avh4/elm-format .
