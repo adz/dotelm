@@ -233,6 +233,48 @@ let ``generated expressions agree with compiled execution including both Int ext
     finally running.Context.Unload()
 
 [<Fact>]
+let ``random function-argument programs never prove a compiled counterexample`` () =
+    let cores =
+        [ fun k -> $"f colour == f colour || x /= {k}"
+          fun k -> $"(if b then f Red == f Red else f Green == f Green) || x /= {k}"
+          fun k -> $"first == first && (x == x || f colour == f colour)"
+          fun k -> $"inner == inner && (f colour == first || x /= {k})"
+          fun k -> $"f colour == first || x /= {k}"
+          fun k -> $"if b then f Red == first else f Green == first || x /= {k}" ]
+    let concretes = [ "0"; "1"; "if c == Red then 0 else 1"; "if c == Red then 1 else 0" ]
+    let mutable compared, proved = 0, 0
+    for k in [ 0; 1; 2; 3; 5; 7 ] do
+        for core in cores do
+            let body = core k
+            let solver = { source "Fuzz" ("module Fuzz exposing (p)\ntype Colour = Red | Green\np : (Colour -> Int) -> Bool -> Int -> Bool\np f b x =\n    let\n        colour = if b then Red else Green\n        first = f Red\n        inner = if b then f colour else 0\n    in\n    " + body) with Path = "checks/Fuzz.elm" }
+            let modules = lower [ solver ]
+            let definitions = modules |> Map.values |> Seq.collect Definitions.ofModule |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
+            let types = modules |> Map.values |> Seq.collect _.Types |> Seq.map (fun t -> t.Name, t) |> Map.ofSeq
+            let root = definitions[{ Module = appModule "Fuzz"; Name = "p" }]
+            let plan = ChecksInput.make types (fst (Arrows.split root.Body.Type)) |> Result.defaultWith failwith
+            let diagram = ChecksSymbolic.solve 30000 Set.empty Set.empty Set.empty definitions root plan (fun () -> false)
+            let z3 = ChecksZ3.solve { Path = ChecksZ3.findZ3 (); Timeout = 2000 } Set.empty Set.empty Set.empty definitions root plan
+            if diagram = ChecksSymbolic.Valid || z3 = ChecksZ3.Valid then
+                proved <- proved + 1
+                for concrete in concretes do
+                    let verify = source "Verify" ("module Verify exposing (q)\ntype Colour = Red | Green\nq : Bool -> Int -> Bool\nq b x =\n    let\n        f = \\c -> " + concrete + "\n        colour = if b then Red else Green\n        first = f Red\n        inner = if b then f colour else 0\n    in\n    " + body)
+                    let modules = lower [ verify ]
+                    let roots = [ for KeyValue(id, item) in modules do if id.Package = "app" then for _, members in item.Definitions do for definition in members -> definition.Name ]
+                    let running = Generated.Running(Generated.image (Bootstrap.contents catalog.Value) modules roots |> verified)
+                    try
+                        running.Start()
+                        let q = running.Assembly.GetType("Verify").GetMethod("q").CreateDelegate<Func<bool, int64, bool>>()
+                        for b in [ false; true ] do
+                            for x in -2 .. 8 do
+                                let holds = q.Invoke(b, int64 x)
+                                Assert.True(holds, $"proved {body} but {concrete} fails at b={b} x={x}")
+                    finally running.Context.Unload()
+            compared <- compared + 1
+    printfn "M12 differential: %d programs, %d proved and exhaustively replayed" compared proved
+    Assert.True(proved >= 9, $"only {proved} proved programs")
+    Assert.True(compared >= 36, $"only {compared} programs compared")
+
+[<Fact>]
 let ``a fault in an eager property is replayed without poisoning other checks`` () =
     let report = (checker ()).Run(lower [ property "good = True\nbad = 9223372036854775807 + 1 == 0" ])
     let good = report.Answers |> List.find (fun a -> a.Property.Name = "good")
