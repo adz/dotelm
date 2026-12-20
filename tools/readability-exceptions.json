@@ -1162,13 +1162,6 @@
     "Kind": "function"
   },
   {
-    "File": "src/Termacy.Elm.Compiler/ChecksSymbolic.fs",
-    "Name": "solveWith",
-    "Size": 85,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
     "File": "src/Termacy.Elm.Compiler/ChecksTranslate.fs",
     "Name": "(under (solver.And pathCondition (solver.Not condition)) (fun () -\u003E matches test whenFalse)))",
     "Size": 121,

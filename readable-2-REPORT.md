@@ -1,6 +1,8 @@
 # Readability pass 2
 Reference: 138bb62. No push; vendor/ and corpus held/ untouched. /home stays above 1.5 GB free.
-Done: ChecksContracts.fs; proof preparation/search portions of Checks.fs; comparison tools; 60/120 gate.
+Done: ChecksContracts.fs, ChecksSymbolic.fs; proof preparation/search portions of Checks.fs; tools/gate.
+ChecksSymbolic: separate scalar algebra, model decoding and query steps; named integer width/budget text.
+Its functions are <=60 lines; solution build, 652 tests and both byte comparisons passed.
 ChecksContracts: named predicate/postcondition/safety/entry/call stages, typed call uses, immutable state;
 all functions <=60 lines. Checks: named preparation, quick sample/diagram/solver and full sample/proof/replay;
 request/input records, typed proof attempts, named bounds. RunCore 795 -> 378 lines; no-op type walk removed.
@@ -16,7 +18,7 @@ with --cli pointing to a built 138bb62 CLI. Sibling outputs keep generated debug
 scripts/compare-test-emitted.py OUTPUT --reference-compiler BUILT_REFERENCE --dotnet DOTNET;
 repeat against that capture with a fresh OUTPUT and --reuse-reference PREVIOUS_OUTPUT.
 Coverage: helpers and 19 project builds, not internal prover/replay temporary assemblies.
-Syntax tree (F#/C#, locals included): functions >60 lines 108 -> 105; source lines >120 columns 491 -> 478.
+Syntax tree (F#/C#, locals included): functions >60 lines 108 -> 104; source lines >120 columns 491 -> 478.
 ChecksContracts oversized functions 2 -> 0. Checks still has 5 (down from 6).
 Gate: SDK F#/C# syntax trees; widths also cover Python/shell/Elm; vendor and build output excluded.
 One list: tools/readability-exceptions.json. --tighten only reduces sizes/counts; new/longer/duplicated entries fail.
@@ -42,7 +44,7 @@ Scores: right/missed and median/worst seconds; all wrong/silent counts zero, oth
 | own quick | 47/13 1.06/1.42 | 47/13 1.04/1.43 | pending |
 | own full | 74/0 2.42/4.29 | 74/0 2.68/4.21 | pending |
 Own full median needs a fresh reference run to distinguish noise from regression.
-Left: Checks replay construction, RunRules, contract propagation; ChecksSymbolic, ChecksZ3, ChecksTranslate,
+Left: Checks replay construction, RunRules, contract propagation; ChecksZ3, ChecksTranslate,
 RulesReview, Emit, Flat, Lower, Parser, Resolve, Bootstrap, CoreCheck, Incremental, remaining src,
 C# client and remaining test-helper readability. No other bugs found; no uncertain names yet.
 Artifacts: /tmp/readable-2. End validation pending.
