@@ -1729,41 +1729,6 @@
     "Kind": "line"
   },
   {
-    "File": "src/Termacy.Elm.Compiler/RulesReview.fs",
-    "Name": "background",
-    "Size": 157,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/RulesReview.fs",
-    "Name": "background/mutations",
-    "Size": 74,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/RulesReview.fs",
-    "Name": "snapshot",
-    "Size": 73,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/RulesReview.fs",
-    "Name": "touches",
-    "Size": 157,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/RulesReview.fs",
-    "Name": "| Form.Lambda(parameters, body), message :: _, Type.Tuple(Type.Record(fields, None) :: otherResults) when",
-    "Size": 125,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
     "File": "src/Termacy.Elm.Compiler/Session.fs",
     "Name": "/// All that can be found out about one module, whatever errors it has. Its text need not be what the project has, and the",
     "Size": 122,

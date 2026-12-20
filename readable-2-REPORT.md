@@ -1,6 +1,8 @@
 # Readability pass 2
 Reference: 138bb62. No push; vendor/ and corpus held/ untouched. /home stays above 1.5 GB free.
-Done: ChecksContracts.fs, ChecksSymbolic.fs, ChecksZ3.fs, ChecksTranslate.fs; partial Checks.fs; tools/gate.
+Done: ChecksContracts.fs, ChecksSymbolic.fs, ChecksZ3.fs, ChecksTranslate.fs, RulesReview.fs; partial Checks; tools/gate.
+RulesReview: pure producer/field analysis, typed touch locations/mutations, named snapshot and background steps;
+4 oversized functions -> 0. Signing and wire formats unchanged. Build, 657 tests and byte comparisons pass.
 ChecksTranslate: one evaluator owns each question's state; named contract/global/conditional/update/binding/match
 steps, typed literals, named work/depth/bit bounds. All functions <=60 (3 oversized -> 0).
 Rejected threading path/caches/counters through every case. Five literal tests also pass on 138bb62;
@@ -24,7 +26,7 @@ with --cli pointing to a built 138bb62 CLI. Sibling outputs keep generated debug
 scripts/compare-test-emitted.py OUTPUT --reference-compiler BUILT_REFERENCE --dotnet DOTNET;
 repeat against that capture with a fresh OUTPUT and --reuse-reference PREVIOUS_OUTPUT.
 Coverage: helpers and 19 project builds, not internal prover/replay temporary assemblies.
-Syntax tree (F#/C#, locals included): functions >60 lines 108 -> 100; source lines >120 columns 491 -> 477.
+Syntax tree (F#/C#, locals included): functions >60 lines 108 -> 96; source lines >120 columns 491 -> 476.
 ChecksContracts oversized functions 2 -> 0. Checks still has 5 (down from 6).
 Gate: SDK F#/C# syntax trees; widths also cover Python/shell/Elm; vendor and build output excluded.
 One list: tools/readability-exceptions.json. --tighten only reduces sizes/counts; new/longer/duplicated entries fail.
@@ -51,6 +53,6 @@ Scores: right/missed and median/worst seconds; all wrong/silent counts zero, oth
 | own full | 74/0 2.42/4.29 | 74/0 2.68/4.21 | pending |
 Own full median needs a fresh reference run to distinguish noise from regression.
 Left: Checks replay construction, RunRules, contract propagation;
-RulesReview, Emit, Flat, Lower, Parser, Resolve, Bootstrap, CoreCheck, Incremental, remaining src,
+Emit, Flat, Lower, Parser, Resolve, Bootstrap, CoreCheck, Incremental, remaining src,
 C# client and remaining test-helper readability. No other bugs found; no uncertain names yet.
 Artifacts: /tmp/readable-2. End validation pending.
