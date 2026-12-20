@@ -47,12 +47,12 @@ public sealed class ElmFault(string code, string place, long range, string expec
             if (deep) return calls;
             foreach (var frame in new StackTrace(this, false).GetFrames())
             {
-                var method = frame.GetMethod();
+                var method = DiagnosticMethodInfo.Create(frame);
                 if (calls.Count == 6) break;
-                if (method?.DeclaringType is not { } home || home.Assembly.GetType("Image")?.BaseType != typeof(ElmImage) || home.Name == "Image") continue;
-                // A function inside a definition, or a function value, has the definition's name up to the first point.
-                var name = home.FullName.IndexOf('/') is var mark and >= 0 ? home.FullName[..mark] + "." + home.FullName[(mark + 1)..].Split('.', '`', '\'')[0]
-                    : home.FullName + "." + method.Name.Split('.')[0];
+                if (method?.DeclaringTypeName is not { } home || !Host.IsImageAssembly(method.DeclaringAssemblyName) || home == "Image") continue;
+                // Diagnostic names survive native linking without retaining reflection metadata.
+                var name = home.IndexOf('/') is var mark and >= 0 ? home[..mark] + "." + home[(mark + 1)..].Split('.', '`', '\'')[0]
+                    : home + "." + method.Name.Split('.')[0];
                 if (calls[^1] != name) calls.Add(name);
             }
             return calls;

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -242,17 +243,26 @@ public sealed class Services
 public static class Host
 {
     static readonly object starting = new();
+    static readonly HashSet<string> imageAssemblies = new();
+    internal static bool IsImageAssembly(string name)
+    {
+        // Incremental module images are called directly, without their own Start.
+        lock (starting) return imageAssemblies.Contains(name) || name.StartsWith("Elm.Module.", StringComparison.Ordinal);
+    }
     /// <summary>Starts a program once, whoever asks and from whichever thread. Compiled code calls this.</summary>
     public static void Start(ElmImage image, ref int state)
     {
         lock (starting)
         {
             if (state != 0) return;
+            imageAssemblies.Add(image.GetType().Assembly.FullName);
             image.Fill();
             Volatile.Write(ref state, 1);
         }
     }
     /// <summary>Loads a compiled program beside whatever else runs in this process. It goes when nothing uses it any more.</summary>
+    [RequiresUnreferencedCode("Dynamic images require types that trimming cannot discover. Link the generated Image directly instead.")]
+    [RequiresDynamicCode("Native AOT cannot load IL assemblies. Link the generated Image directly instead.")]
     public static ElmImage Load(Stream image) =>
         (ElmImage)Activator.CreateInstance(new AssemblyLoadContext("Elm", true).LoadFromStream(image).GetType("Image", true));
 
