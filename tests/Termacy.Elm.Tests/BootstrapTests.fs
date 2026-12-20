@@ -186,3 +186,9 @@ let ``the key of a module changes only with what configures it`` () =
     Assert.Equal(key "elm/url@1.0.0" files, key "elm/url@1.0.0" elsewhere)
     Assert.NotEqual<string>(key "elm/time@1.0.0" files, key "elm/time@1.0.0" elsewhere)
     Assert.NotEqual<string>(key "app" files, files |> change "library-signatures/profile.txt" "import Tuple\n" "" |> key "app")
+
+[<Fact>]
+let ``a requires inside an if is one error, not three`` () =
+    let source = "module Main exposing (f)\nf : Int -> Int\nf n =\n    if n > 0 then\n        requires n > 0\n        n\n    else\n        n\n"
+    let reply = Session.check [ moduleOf source ] (build (files ()))
+    Assert.Equal<string list>([ "R018" ], reply.Diagnostics |> List.map _.Code)

@@ -289,6 +289,9 @@ type private Resolver(context: ModuleContext, written: Module) =
 
     let mutable topBodyStart = -1
     let mutable inRequires = false
+    // A condition keyword found inside a body. The enclosing operator chain collapses to
+    // this one error instead of also reporting the type mistakes that follow from the parse.
+    let mutable conditionMistake = None
     let choose kind (range: SourceRange) (written: string) candidates =
         match candidates with
         | [ Candidate.Known(_, info) ] -> Some(Ok info)
@@ -324,7 +327,9 @@ type private Resolver(context: ModuleContext, written: Module) =
                         if name.Range.Start.Offset = topBodyStart then
                             Error [ report "R017" name.Range "body after the conditions, or an ordinary function in scope" $"unknown value '{written}'" [] ]
                         else
-                            Error [ report "R018" name.Range "requires and ensures before the body" $"'{text}' inside the body" [] ]
+                            let mistake = report "R018" name.Range "requires and ensures before the body" $"'{text}' inside the body" []
+                            conditionMistake <- Some mistake
+                            Error [ mistake ]
                     elif kind = "value" && inRequires && text = "result" then
                         Error [ report "R019" name.Range "result only in ensures" "result in a requires condition" [] ]
                     elif kind = "value" && text = "invariant" then
@@ -642,11 +647,13 @@ type private Resolver(context: ModuleContext, written: Module) =
         result
 
     and chain scope range first rest =
+        conditionMistake <- None
         match group first rest with
         | Error ids ->
             let id = node ()
             // The operands can still hold errors of their own.
             for operand in first :: List.map snd rest do expression scope operand |> ignore
+            conditionMistake <- None
             { Id = id; Range = range; Type = (); Form = ExprForm.Value(Reference.Broken ids) }
         | Ok(known, left, right, root) ->
             let operands = Array.ofList (first :: List.map snd rest)
@@ -671,7 +678,11 @@ type private Resolver(context: ModuleContext, written: Module) =
                         { Id = id; Range = { Start = before.Range.Start; End = after.Range.End }; Type = ()
                           Form = ExprForm.Infix(known[item], before, after) }
             // Parentheses at either end belong to the chain even though no operand shows them.
-            { built.Pop() with Range = range }
+            match conditionMistake with
+            | Some mistake ->
+                conditionMistake <- None
+                { Id = node (); Range = range; Type = (); Form = ExprForm.Value(Reference.Broken [ mistake ]) }
+            | None -> { built.Pop() with Range = range }
 
     /// Resolves definitions that can all see one another, and returns them in dependency order with the scope they make.
     and definitions isGlobal (scope: Local) (declarations: Located<Declaration> list) : BindingGroup<unit> list * Local =
@@ -752,6 +763,7 @@ type private Resolver(context: ModuleContext, written: Module) =
                             if isGlobal then topBodyStart <- body.Range.Start.Offset
                             let resolved = expression inner body
                             if isGlobal then topBodyStart <- previous
+                            conditionMistake <- None
                             resolved
                         let resolvedBody = if arguments.IsEmpty then read () else delayed read
                         let resolvedConditions = writtenConditions |> List.map (fun condition ->
@@ -776,6 +788,7 @@ type private Resolver(context: ModuleContext, written: Module) =
                         if isGlobal then topBodyStart <- body.Range.Start.Offset
                         let resolvedBody = expression scope body
                         if isGlobal then topBodyStart <- previous
+                        conditionMistake <- None
                         BindingHead.Destructure resolved, resolvedBody, []
                 needs[index] <- uses.ToArray()
                 { Id = id; Range = range; Head = head; Body = body; Annotation = annotation; AnnotationProblems = problems; SourceAnnotation = sourceAnnotation; Conditions = resolvedConditions })
