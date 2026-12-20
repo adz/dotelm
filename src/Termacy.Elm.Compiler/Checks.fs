@@ -395,26 +395,55 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
         let report = { report with Answers = report.Answers @ contracts; Reused = report.Reused + contractReused }
         let consistency =
             report.Answers |> List.choose (fun a -> prepared.Consistency |> Map.tryFind a.Property |> Option.map (fun target -> target, a)) |> Map.ofList
+        let types = modules |> Map.values |> Seq.collect _.Types |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
+        let rec involves (targets: Set<Type>) active kind =
+            if Set.contains kind targets then true
+            elif Set.contains kind active then false
+            else
+                let active = Set.add kind active
+                match kind with
+                | Type.Function(a, b) -> involves targets active a || involves targets active b
+                | Type.Tuple items -> items |> List.exists (involves targets active)
+                | Type.Record(fields, _) -> fields |> Map.exists (fun _ t -> involves targets active t)
+                | Type.Named(name, given) ->
+                    match Map.tryFind name types with
+                    | Some d -> d.Cases |> List.exists (fun (_, fields) -> fields |> List.exists (Types.instantiate d.Parameters given >> involves targets active))
+                    | None -> given |> List.exists (involves targets active)
+                | _ -> false
+        let contradictory = consistency |> Map.toList |> List.choose (fun (target, a) -> if a.Verdict = Verdict.Proved then Some target else None) |> Set.ofList
         let answers = report.Answers |> List.choose (fun result ->
             if prepared.Consistency.ContainsKey result.Property then None
             else
                 match Map.tryFind result.Property prepared.Obligations with
                 | Some(target, bounded) ->
-                    let status =
-                        consistency |> Map.values |> Seq.tryFind (fun a -> a.Verdict <> Verdict.Refuted)
-                        |> Option.defaultValue consistency[target]
-                    if status.Verdict <> Verdict.Refuted then
-                        let reason = if status.Verdict = Verdict.Proved then "contradictory rules: no value satisfies all rules of this type" else "rule consistency is unknown: " + status.Diagnostic.Found
+                    match Map.tryFind target consistency with
+                    | Some status when status.Verdict <> Verdict.Refuted ->
+                        let reason =
+                            if status.Verdict = Verdict.Proved then "the type has no values: its rules are contradictory"
+                            else "rule consistency is unknown: " + status.Diagnostic.Found
                         Some { result with Verdict = Verdict.Unknown; Counterexample = None; Diagnostic = { result.Diagnostic with Code = "Q003"; Found = "unknown: " + reason; Hint = "Make the rules jointly satisfiable before relying on them." } }
-                    elif bounded && result.Verdict = Verdict.Proved then
+                    | _ when bounded && result.Verdict = Verdict.Proved ->
                         Some { result with Verdict = Verdict.Unknown; Diagnostic = { result.Diagnostic with Code = "Q003"; Found = "unknown: contract coverage contains bounded lists, recursion or function-valued escapes; no complete result contract is established"; Hint = "Use a closed nonrecursive data result, or check a bounded step property." } }
-                    else Some result
-                | None -> Some result)
+                    | _ -> Some result
+                | None ->
+                    match Map.tryFind result.Property definitions with
+                    | Some definition when not contradictory.IsEmpty && (fst (arrows definition.Body.Type) |> List.exists (involves contradictory Set.empty)) ->
+                        Some { result with Verdict = Verdict.Unknown; Counterexample = None; Diagnostic = { result.Diagnostic with Code = "Q003"; Found = "unknown: an argument type has no values (its rules are contradictory)"; Hint = "Make the rules jointly satisfiable before relying on them." } }
+                    | _ -> Some result)
+        let contradictions =
+            [ for target in contradictory do
+                match prepared.Rules |> List.filter (fun r -> r.Target = target) with
+                | [] -> ()
+                | first :: rest ->
+                    let names = (first :: rest) |> List.map (fun r -> r.Definition.Name.Name) |> String.concat ", "
+                    let owner = modules[first.Definition.Name.Module]
+                    let result = answer owner first.Definition Verdict.Unknown None $"contradictory rules: {names} cannot all hold for one value"
+                    yield { result with Diagnostic = { result.Diagnostic with Hint = "Make the rules jointly satisfiable before relying on them." } } ]
         let errors = prepared.Problems |> List.map (fun problem ->
             let owner = modules[problem.Definition.Name.Module]
             let result = answer owner problem.Definition Verdict.Unknown None problem.Reason
             { result with Diagnostic = { result.Diagnostic with Hint = problem.Hint } })
-        { report with Answers = errors @ answers }
+        { report with Answers = contradictions @ errors @ answers }
 
     member this.Run(modules: Map<ModuleId, Module>, ?quick: bool) : Report =
         if ChecksRules.hasRules modules then this.RunRules(modules, ?quick = quick)

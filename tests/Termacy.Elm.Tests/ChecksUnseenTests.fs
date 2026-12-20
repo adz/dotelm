@@ -32,3 +32,18 @@ let ``laws assume the rules of their guarded arguments`` () =
     Assert.Equal(Checks.Verdict.Proved, (answer "trueFromRule").Verdict)
     Assert.Equal(Checks.Verdict.Proved, (answer "trueNeverLoses").Verdict)
     Assert.Equal(Checks.Verdict.Refuted, (answer "falseAlwaysAdds").Verdict)
+
+[<Fact>]
+let ``one contradictory type leaves other types alone`` () =
+    let report = run [
+        source "Impossible" ("module Impossible exposing (Thing, make)\nimport Rule\ntype Thing = Thing Int\nabove : Rule.Rule Thing\nabove (Thing n) = n > 5\nbelow : Rule.Rule Thing\nbelow (Thing n) = n < 5\nmake : Thing -> Thing\nmake t = t\n")
+        source "Table" ("module Table exposing (Table, open)\nimport Rule exposing (Rule)\ntype Table = Table Int\nok : Rule Table\nok (Table n) = n >= 0\nopen : Table\nopen = Table 0\n")
+    ]
+    let openAnswer = report.Answers |> List.find (fun a -> a.Property.Name = "open/ok")
+    Assert.Equal(Checks.Verdict.Proved, openAnswer.Verdict)
+    Assert.DoesNotContain(report.Answers, fun a -> a.Property.Name.StartsWith "open/" && a.Diagnostic.Found.Contains "contradict")
+    let makeAnswers = report.Answers |> List.filter (fun a -> a.Property.Name.StartsWith "make/")
+    Assert.NotEmpty makeAnswers
+    for a in makeAnswers do Assert.Equal(Checks.Verdict.Unknown, a.Verdict)
+    let named = report.Answers |> List.filter (fun a -> a.Diagnostic.Found.Contains "above" && a.Diagnostic.Found.Contains "below")
+    Assert.Single named
