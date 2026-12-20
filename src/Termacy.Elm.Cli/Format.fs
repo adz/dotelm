@@ -96,23 +96,59 @@ let private errorText (path: string option) (errors: Error list) =
 
 type TextOutcome = { Text: string; Left: string option; Problem: string option }
 
+type private ProtectedCondition = { Range: SourceRange; Indentation: int; Lines: string array; IsInvariant: bool }
+
+let private restoreConditions (blocks: Map<string, ProtectedCondition>) (formatted: string) =
+    let seen = Collections.Generic.HashSet<string>()
+    let restored = ResizeArray<string>()
+    for line in formatted.Split '\n' do
+        let marker = line.Trim()
+        match Map.tryFind marker blocks with
+        | None -> restored.Add line
+        | Some block ->
+            seen.Add marker |> ignore
+            // elm-format treats a top-level placeholder comment as a separate declaration.
+            // An invariant belongs to the preceding type instead, without declaration spacing.
+            while block.IsInvariant && restored.Count > 0 && String.IsNullOrWhiteSpace restored[restored.Count - 1] do
+                restored.RemoveAt(restored.Count - 1)
+            let indentation = line.Length - line.TrimStart().Length
+            for originalLine in block.Lines do
+                let content = originalLine.TrimStart(' ', '\t')
+                let before = originalLine.Length - content.Length
+                restored.Add(
+                    if content = "" then "" else String(' ', max 0 (indentation + before - block.Indentation)) + content
+                )
+    if seen.Count <> blocks.Count then Error "elm-format lost a proof placeholder" else Ok(String.concat "\n" restored)
+
 let private protectConditions (text: string) (tree: Module) =
     let lines = text.Replace("\r\n", "\n").Split '\n'
     let mutable prefix = "-- TERMACY_PROOF_"
     while text.Contains(prefix, StringComparison.Ordinal) do
         prefix <- prefix + "_"
+    let invariants =
+        tree.Declarations
+        |> List.choose (fun declaration ->
+            match declaration.Value with
+            | InvariantDeclaration _ -> Some declaration.Range.Start.Line
+            // every other form: only invariants attach directly to a type.
+            | _ -> None)
+        |> Set.ofList
     let blocks =
         Conditions.ranges tree
         |> List.mapi (fun index range ->
-            let original = lines[range.Start.Line - 1 .. range.End.Line - 1]
-            let indentation = range.Start.Column - 1
-            prefix + string index, (range, indentation, original))
+            prefix + string index,
+            {
+                Range = range
+                Indentation = range.Start.Column - 1
+                Lines = lines[range.Start.Line - 1 .. range.End.Line - 1]
+                IsInvariant = invariants.Contains range.Start.Line
+            })
         |> Map.ofList
     let starts =
         blocks
         |> Map.toList
-        |> List.map (fun (marker, (range, indentation, _)) ->
-            range.Start.Line - 1, (marker, range.End.Line, indentation))
+        |> List.map (fun (marker, block) ->
+            block.Range.Start.Line - 1, (marker, block.Range.End.Line, block.Indentation))
         |> Map.ofList
     let protectedLines = ResizeArray<string>()
     let mutable index = 0
@@ -124,30 +160,7 @@ let private protectConditions (text: string) (tree: Module) =
         | None ->
             protectedLines.Add lines[index]
             index <- index + 1
-    let restore (formatted: string) =
-        let seen = Collections.Generic.HashSet<string>()
-        let restored = ResizeArray<string>()
-        for line in formatted.Split '\n' do
-            let marker = line.Trim()
-            match Map.tryFind marker blocks with
-            | None -> restored.Add line
-            | Some(_, previousIndentation, original) ->
-                seen.Add marker |> ignore
-                let indentation = line.Length - line.TrimStart().Length
-                for originalLine in original do
-                    let content = originalLine.TrimStart(' ', '\t')
-                    let before = originalLine.Length - content.Length
-                    restored.Add(
-                        if content = "" then
-                            ""
-                        else
-                            String(' ', max 0 (indentation + before - previousIndentation)) + content
-                    )
-        if seen.Count <> blocks.Count then
-            Error "elm-format lost a proof placeholder"
-        else
-            Ok(String.concat "\n" restored)
-    String.concat "\n" protectedLines, restore
+    String.concat "\n" protectedLines, restoreConditions blocks
 
 /// Formats one text with elm-format --stdin. A text that cannot be formatted safely comes back
 /// unchanged with the reason in Left, or the compiler's error in Problem.

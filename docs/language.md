@@ -31,7 +31,8 @@ arguments and module names, not the body's local bindings. They must have type `
 to the returned value; rename any argument or module binding named `result` when using it. An argumentless value may
 have `ensures`, but not `requires`.
 
-`invariant PATTERN -> CONDITION` follows its opaque custom type at column one. Several invariants may follow one type.
+`invariant PATTERN -> CONDITION` immediately follows its opaque custom type at column one, without a blank line.
+Several invariants may follow one type.
 Aliases, foreign types and types whose constructors are exposed cannot have invariants.
 
 The words remain ordinary Elm names. In particular, a lone `requires expression` body is an ordinary function call,

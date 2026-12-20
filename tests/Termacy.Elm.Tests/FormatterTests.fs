@@ -36,6 +36,20 @@ let ``condition formatting permits the same exposing sort as ordinary Elm`` () =
     Assert.StartsWith("module Account exposing (Account, keep)", outcome.Text)
     Assert.Equal(outcome.Text, (Format.formatText outcome.Text).Text)
 
+[<Theory>]
+[<InlineData("invariant (T number) -> number > 0\n")>]
+[<InlineData("invariant (T number) ->\n    number > 0\n")>]
+[<InlineData("invariant (T number) -> number > 0\ninvariant (T number) ->\n    number < 10\n")>]
+let ``formatting attaches invariants directly to their type`` invariant =
+    for separation in [ "\n"; "\n\n\n" ] do
+        let input = "module Main exposing (T)\n\ntype T\n    = T Int" + separation + invariant
+        let outcome = Format.formatText input
+        Assert.Equal(None, outcome.Problem)
+        Assert.Equal(None, outcome.Left)
+        Assert.Contains("    = T Int\ninvariant", outcome.Text)
+        Assert.DoesNotContain("\n\ninvariant", outcome.Text)
+        Assert.Equal(outcome.Text, (Format.formatText outcome.Text).Text)
+
 [<Fact>]
 let ``formatting an invariant keeps the following definition's documentation attached`` () =
     let input =

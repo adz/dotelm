@@ -96,9 +96,6 @@ later n =
 
 type Even
     = Even Int
-
-
-
 invariant (Even n) -> n /= 3
 invariant (Even n) -> n >= 0
 
