@@ -85,3 +85,19 @@ let ``an exhaustive switch with no reachable case reports an invalid model not a
         Assert.Contains("reachable case", a)
         Assert.Contains("reachable case", b)
     | _ -> failwithf "invalid exhaustiveness is not a witness: %A / %A" diagram z3
+
+[<Fact>]
+let ``a projection in a branch the match made unreachable is a don't-care not an error`` () =
+    let _, definitions, root, plan = model """p : Bool -> Bool
+p flag =
+    let
+        result =
+            if flag then Ok 1 else Err "no"
+    in
+    case result of
+        Ok n -> n >= 0
+        Err message -> True
+    """
+    let diagram, z3 = results definitions root plan
+    Assert.True((diagram = ChecksSymbolic.Valid), $"diagram: {diagram}")
+    Assert.True((z3 = ChecksZ3.Valid), $"z3: {z3}")

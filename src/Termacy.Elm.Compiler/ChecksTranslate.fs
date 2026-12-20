@@ -179,26 +179,6 @@ let question (solver: Algebra<'boolean, 'integer>) (context: Context) (root: Def
             let result, restNeverFaults = applyFunction value (List.skip arity arguments)
             result, solver.And neverFaults restNeverFaults
         | _ -> unknown "application is not modelled"
-    let project value step =
-        mapChoices (fun value ->
-            let at index fields = List.tryItem index fields |> Option.defaultWith (fun () -> unknown "projection has no such field")
-            match value, step with
-            | Product fields, Step.Item index -> at index fields
-            | Record fields, Step.Label label -> fields |> Map.tryFind label |> Option.defaultWith (fun () -> unknown "projection has no such label")
-            | Case(constructor, fields), Step.Argument(expected, index) when constructor.Type = expected.Type && constructor.Index = expected.Index -> at index fields
-            | List(head :: _), Step.Head | Cons(head, _), Step.Head -> head
-            | List(_ :: tail), Step.Tail -> List tail
-            | Cons(_, tail), Step.Tail -> tail
-            | _ -> unknown "projection is not established on this path") value
-    let rec readPlace subject = function Place.Subject -> subject | Place.Part(parent, step, _) -> project (readPlace subject parent) step
-    let fromConstant = function
-        | Constant.Number(Integer value) when value >= bigint Int64.MinValue && value <= bigint Int64.MaxValue -> Number(solver.Integer(int64 value))
-        | Constant.Number(FloatingPoint(significand, exponent)) -> Literal($"float:{significand}e{exponent}")
-        | Constant.Bool value -> Boolean(if value then alwaysTrue else alwaysFalse)
-        | Constant.Char rune -> Literal($"char:{rune.Value}")
-        | Constant.String text -> Literal("string:" + text)
-        | Constant.Unit -> Unit
-        | Constant.Number(Integer _) -> unknown "literal is outside signed 64-bit Int"
     let freshOpaque () = nextOpaque <- nextOpaque + 1; Opaque nextOpaque
     let rec arbitraryValue active kind =
         match kind with
@@ -219,6 +199,32 @@ let question (solver: Algebra<'boolean, 'integer>) (context: Context) (root: Def
                 select choices
             | _ -> unknown "abstract result has no established symbolic model"
         | _ -> unknown "recursive or function-valued abstract results have no established symbolic model"
+    let project target value step =
+        let rec go underChoice value =
+            match restrictValue pathCondition value with
+            | Choice(condition, whenTrue, whenFalse) ->
+                chooseValue condition (under (solver.And pathCondition condition) (fun () -> go true whenTrue)) (under (solver.And pathCondition (solver.Not condition)) (fun () -> go true whenFalse))
+            | value ->
+                let at index fields = List.tryItem index fields |> Option.defaultWith (fun () -> unknown "projection has no such field")
+                match value, step with
+                | Product fields, Step.Item index -> at index fields
+                | Record fields, Step.Label label -> fields |> Map.tryFind label |> Option.defaultWith (fun () -> unknown "projection has no such label")
+                | Case(constructor, fields), Step.Argument(expected, index) when constructor.Type = expected.Type && constructor.Index = expected.Index -> at index fields
+                | List(head :: _), Step.Head | Cons(head, _), Step.Head -> head
+                | List(_ :: tail), Step.Tail -> List tail
+                | Cons(_, tail), Step.Tail -> tail
+                | _ when underChoice -> arbitraryValue Set.empty target
+                | _ -> unknown "projection is not established on this path"
+        go false value
+    let rec readPlace subject = function Place.Subject -> subject | Place.Part(parent, step, kind) -> project kind (readPlace subject parent) step
+    let fromConstant = function
+        | Constant.Number(Integer value) when value >= bigint Int64.MinValue && value <= bigint Int64.MaxValue -> Number(solver.Integer(int64 value))
+        | Constant.Number(FloatingPoint(significand, exponent)) -> Literal($"float:{significand}e{exponent}")
+        | Constant.Bool value -> Boolean(if value then alwaysTrue else alwaysFalse)
+        | Constant.Char rune -> Literal($"char:{rune.Value}")
+        | Constant.String text -> Literal("string:" + text)
+        | Constant.Unit -> Unit
+        | Constant.Number(Integer _) -> unknown "literal is outside signed 64-bit Int"
     let evaluateCall name (arguments: Value<'boolean, 'integer> list) evaluate =
         match evaluatedCalls |> Seq.tryPick (fun (previousName, previousArguments, result) ->
             if previousName = name && previousArguments.Length = arguments.Length && List.forall2 areIdentical previousArguments arguments then Some result else None) with
@@ -322,7 +328,7 @@ let question (solver: Algebra<'boolean, 'integer>) (context: Context) (root: Def
                 | Record previous -> Record(List.fold2 (fun previous (label, _) value -> Map.add label value previous) previous fields values)
                 | _ -> unknown "record replacement is not modelled"
             mapChoices replace target, solver.And targetNeverFaults fieldsNeverFault
-        | Form.Part(target, step) -> let value, neverFaults = inner target in project value step, neverFaults
+        | Form.Part(target, step) -> let value, neverFaults = inner target in project expression.Type value step, neverFaults
         | Form.Let(group, body) ->
             let mutable scope, bindingsNeverFault = environment, alwaysTrue
             if group.Recursive then
