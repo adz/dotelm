@@ -3,6 +3,11 @@ namespace Termacy.Elm.Compiler.Checking
 open System.Collections.Generic
 open Termacy.Elm.Compiler
 
+/// The values one Int literal may have: what the target's signed 64-bit Int holds.
+module IntRange =
+    let min : bigint = bigint System.Int64.MinValue
+    let max : bigint = bigint System.Int64.MaxValue
+
 [<StructuralEquality; StructuralComparison>]
 type ModuleId = { Package: string; Name: string list }
 [<StructuralEquality; StructuralComparison>]

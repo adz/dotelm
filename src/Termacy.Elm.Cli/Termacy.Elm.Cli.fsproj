@@ -8,6 +8,7 @@
   <ItemGroup>
     <Compile Include="Collector.fs" />
     <Compile Include="Project.fs" />
+    <Compile Include="Json.fs" />
     <Compile Include="Protocol.fs" />
     <Compile Include="Service.fs" />
     <Compile Include="LanguageServer.fs" />

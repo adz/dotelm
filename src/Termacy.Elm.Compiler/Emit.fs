@@ -561,7 +561,7 @@ type private Writer(name: string, program: Program, library: Library, modules: M
             elif isNumber Primitive.Float kind then il.Emit(OpCodes.Ldc_R8, real value)
             else
                 match value with
-                | Integer number when number >= bigint Int64.MinValue && number <= bigint Int64.MaxValue ->
+                | Integer number when number >= IntRange.min && number <= IntRange.max ->
                     il.Emit(OpCodes.Ldc_I8, int64 number)
                     il.Emit(OpCodes.Ldc_R8, real value)
                     il.Emit(OpCodes.Call, typeof<Number>.GetMethod("Literal").MakeGenericMethod(clr kind))

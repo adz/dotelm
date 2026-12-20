@@ -74,7 +74,7 @@ let private applyEdits (sources: Map<ModuleId, SourceFile>) (digests: Map<Module
 let private write (fill: Utf8JsonWriter -> unit) =
     use stream = new MemoryStream()
     // The usual encoder is for text inside a web page, and turns the arrow of every function type into an escape.
-    (use writer = new Utf8JsonWriter(stream, JsonWriterOptions(Encoder = Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping))
+    (use writer = new Utf8JsonWriter(stream, Json.writer)
      writer.WriteStartObject()
      writer.WriteNumber("protocol", 1)
      fill writer

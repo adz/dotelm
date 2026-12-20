@@ -3,6 +3,7 @@ module Termacy.Elm.Tests.CodesTests
 open System.IO
 open System.Text.RegularExpressions
 open Termacy.Elm.Compiler
+open Termacy.Elm.Compiler.Checking
 open Termacy.Elm.Tests.Libraries
 open Xunit
 
@@ -22,6 +23,11 @@ let ``every code written in the sources is in the table`` () =
                 let code = found.Groups[1].Value
                 if not (known.Contains code) then missing.Add $"{path}: {code}"
     Assert.Empty missing
+
+[<Fact>]
+let ``the runtime fault says the same Int range`` () =
+    let faults = File.ReadAllText(Path.Combine(root, "src/Termacy.Elm.Runtime/Faults.cs"))
+    Assert.Contains($"an Int between {IntRange.min} and {IntRange.max}", faults)
 
 [<Fact>]
 let ``docs/codes.md agrees with the table`` () =

@@ -1,6 +1,8 @@
 /// One place that says what every code means. A code appears once; two meanings would be a bug caught by a test.
 module Termacy.Elm.Compiler.Codes
 
+open Termacy.Elm.Compiler.Checking
+
 let all : (string * string) list =
     [ "P001", "The source does not parse."
       "R001", "Define the name or import it explicitly."
@@ -30,7 +32,7 @@ let all : (string * string) list =
       "G003", "Rename the module, or move its file."
       "K001", "Add a reviewed signature for this authorised kernel reference."
       "K002", "Correct the signature catalog before checking sources."
-      "F001", "an Int between -9223372036854775808 and 9223372036854775807"
+      "F001", $"an Int between {IntRange.min} and {IntRange.max}"
       "F002", "a divisor other than 0"
       "F003", "an Int to a power of 0 or more"
       "F004", "a Float that fits in an Int"
