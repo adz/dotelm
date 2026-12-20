@@ -844,7 +844,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                 | Some condition ->
                     let owner = modules[condition.Function.Module]
                     { answer with Diagnostic = { answer.Diagnostic with Path = owner.Path; Range = condition.Range; Found = answer.Diagnostic.Found + "; condition: `" + condition.Text + "`" } }
-            { report with Answers = (errors @ answers) |> List.map (finish >> quoteCondition modules >> quoteCall) } |> withNotices modules
+            { report with Answers = (errors @ answers) |> List.filter (fun answer -> not (answer.Property.Name.EndsWith("/$entry", StringComparison.Ordinal))) |> List.map (finish >> quoteCondition modules >> quoteCall) } |> withNotices modules
         elif ChecksRules.hasRules modules then this.RunRules(modules, Set.empty, Map.empty, ?quick = quick) |> withNotices modules
         else this.RunCore(modules, Set.empty, Map.empty, Map.empty, ?quick = quick) |> withNotices modules
 

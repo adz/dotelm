@@ -150,6 +150,16 @@ type Answers(snapshot: Session.Snapshot, application: string) =
                     if binder.Global <> Some name then None
                     else Some(match found.Schemes.TryGetValue binder.Id with | true, scheme -> writtenScheme found scheme | _ -> written found kind)))
 
+    let conditionsOf (name: GlobalName) =
+        match view name.Module, Session.report snapshot name.Module |> Option.bind _.Tree with
+        | Some home, Some tree ->
+            tree.Declarations |> List.tryPick (fun declaration ->
+                match declaration.Value with
+                | ConditionedValue(Named(defined, _), conditions, _) when defined.Value = name.Name ->
+                    conditions |> List.map (fun condition -> home.Source.Text.Substring(condition.Range.Start.Offset, condition.Range.End.Offset - condition.Range.Start.Offset)) |> String.concat "\n" |> Some
+                | _ -> None) |> Option.defaultValue ""
+        | _ -> ""
+
     /// The comment that documents what is declared at a place.
     let documentation (place: Place) =
         Session.report snapshot place.Source.Id |> Option.bind _.Tree |> Option.bind (fun tree ->
@@ -197,7 +207,10 @@ type Answers(snapshot: Session.Snapshot, application: string) =
             let documented = declaration symbol |> Option.bind documentation
             let text =
                 match mention.Meaning, symbol with
-                | Meaning.Global(OriginKey.Value name), Symbol.Global(OriginKey.Value _) -> schemeOf name |> Option.map (fun kind -> name.Name.Replace("$invariant/", "") + " : " + kind)
+                | Meaning.Global(OriginKey.Value name), Symbol.Global(OriginKey.Value _) ->
+                    schemeOf name |> Option.map (fun kind ->
+                        let conditions = conditionsOf name
+                        name.Name.Replace("$invariant/", "") + " : " + kind + (if conditions = "" then "" else "\n\n" + conditions))
                 | _, Symbol.Global(OriginKey.Operator name) ->
                     view.Found |> Option.bind (fun found ->
                         let functions = [ for KeyValue(_, dependency) in found.Resolved.Context.Dependencies do match dependency with Dependency.Ready contract -> contract.Operators | _ -> () ]

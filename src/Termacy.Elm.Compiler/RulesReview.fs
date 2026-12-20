@@ -178,7 +178,17 @@ let snapshot modules (report: Checks.Report) =
             elif relevant |> List.exists (fun a -> a.Verdict = Checks.Verdict.Unknown) then "unknown"
             else "proved"
         { Name = name rule.Definition.Name; Kind = "rule"; Type = CoreText.typeText rule.Target; Elm = rule.Text; Hash = hash rule.Text; Status = status; Touches = touched })
-    let obligations = report.Answers |> List.choose (fun answer ->
+    let conditions =
+        [ for owner in modules |> Map.values do
+            for condition in owner.Conditions do
+                let label = (if condition.Kind = Requires then "requires" else "ensures") + string condition.Number
+                let subject = { condition.Function with Name = condition.Function.Name + "/" + label }
+                let text = owner.SourceText.Substring(condition.Range.Start.Offset, condition.Range.End.Offset - condition.Range.Start.Offset)
+                let status = report.Answers |> List.tryFind (fun answer -> answer.Property = subject) |> Option.map (fun answer -> answer.Verdict.ToString().ToLowerInvariant()) |> Option.defaultValue "premise"
+                yield { Name = name subject; Kind = (if condition.Kind = Requires then "requires" else "ensures"); Type = CoreText.typeText condition.Predicate.Type
+                        Elm = text; Hash = hash text; Status = status; Touches = touched } ]
+    let conditionNames = conditions |> List.map _.Name |> Set.ofList
+    let obligations = report.Answers |> List.filter (fun answer -> not (conditionNames.Contains(name answer.Property))) |> List.choose (fun answer ->
         let owner = modules[answer.Property.Module]
         let original = { answer.Property with Name = answer.Property.Name.Split('/')[0] }
         let definition = Definitions.tryFind owner original
@@ -189,7 +199,7 @@ let snapshot modules (report: Checks.Report) =
             let text = owner.SourceText.Substring(start, max 0 (range.End.Offset - start))
             { Name = name answer.Property; Kind = "obligation"; Type = CoreText.typeText definition.Body.Type; Elm = text; Hash = hash text
               Status = (if answer.Bound.IsSome then "bounded" else answer.Verdict.ToString().ToLowerInvariant()); Touches = touched }))
-    rules @ obligations |> List.sortBy _.Name |> List.toArray
+    rules @ conditions @ obligations |> List.sortBy _.Name |> List.toArray
 
 let background (checker: Checks.Checker) (modules: Map<ModuleId, Module>) milliseconds maximum =
     let timer = Stopwatch.StartNew()

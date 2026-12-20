@@ -108,6 +108,14 @@ let ``commented conditions publish a nonfatal notice at their source line`` () =
     Assert.Equal<(string * string list) list>([ "Main.elm", [ "2:0 N001" ] ], session.Errors 1)
 
 [<Fact>]
+let ``hover includes the function conditions rather than only its type`` () =
+    let code = "module Main exposing (keep)\nkeep : Int -> Int\nkeep number =\n    requires number > 0\n    ensures result == number\n    number"
+    use session = ready [ "Main.elm", code ]
+    let hover = textOf (session.Editor.Ask("textDocument/hover", session.At("Main.elm", code, "keep", 2, 1)))
+    Assert.Contains("requires number > 0", hover)
+    Assert.Contains("ensures result == number", hover)
+
+[<Fact>]
 let ``hover shows types and documentation`` () =
     use session = ready both
     let hover file text part nth inside = textOf (session.Editor.Ask("textDocument/hover", session.At(file, text, part, nth, inside)))

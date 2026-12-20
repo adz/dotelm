@@ -74,6 +74,8 @@ obligation. Branches, matches and lets retain their context. A function used as 
 all remaining arguments; an unproved obligation is never silently dropped. A failing condition is replayed in compiled code,
 with arguments and the call's source range. Preconditions also guard result-rule obligations, after the arguments' type rules.
 Answers name `Module.function/ensures1` or `Module.caller/requires1 of Module.function`, in source order, and quote the condition at its source line.
+Values may have ensures; requires-only functions emit caller obligations, not synthetic postcondition answers. Review and lock
+entries retain every condition, including preconditions with no callers; function hover includes their source text.
 
 Full checks can abstract a currently proved provider into arbitrary results satisfying its promises, without expanding its
 body. This additional basis uses z3 and supports scalar and nonrecursive data results. Repeated calls obey congruence.

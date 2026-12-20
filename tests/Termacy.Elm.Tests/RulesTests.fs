@@ -10,6 +10,17 @@ let private contracts text = lower [ source "Counter" ("module Counter exposing 
 let private check text = (checker ()).Run(contracts text)
 
 [<Fact>]
+let ``values can promise results and requires-only functions expose no synthetic answers`` () =
+    let valueReport = check "increment : Int\nincrement =\n    ensures result == 3\n    3"
+    let value = Assert.Single valueReport.Answers
+    Assert.Equal("increment/ensures1", value.Property.Name)
+    Assert.True(value.Verdict = Checks.Verdict.Proved, Checks.text valueReport)
+    let report = check "increment : Int -> Int\nincrement number =\n    requires number > 0\n    number\ncaller : Int -> Int\ncaller number = increment number"
+    let answer = Assert.Single report.Answers
+    Assert.Equal("caller/requires1 of Counter.increment", answer.Property.Name)
+    Assert.Equal(Checks.Verdict.Refuted, answer.Verdict)
+
+[<Fact>]
 let ``source conditions check ensures under requires and retain overflow`` () =
     for condition, expected in [ "result > number", Checks.Verdict.Proved; "result == number", Checks.Verdict.Refuted ] do
         let report = check ("increment : Int -> Int\nincrement number =\n    requires number < 9223372036854775807\n    ensures " + condition + "\n    number + 1")
@@ -42,6 +53,25 @@ partial = (\function -> function) increment
             if expected = Checks.Verdict.Refuted then
                 Assert.True(answer.Counterexample.IsSome, Checks.text report)
                 Assert.Contains("compiled", answer.Diagnostic.Found)
+
+[<Fact>]
+let ``condition and body calls use their source caller and source order`` () =
+    let report = check "increment : Int -> Int\nincrement number =\n    requires number > 0\n    ensures result == number\n    number\ncaller : Int -> Int\ncaller number =\n    requires number > 0\n    ensures increment number == result\n    increment number"
+    let calls = report.Answers |> List.filter (fun answer -> answer.Property.Name.Contains " of ")
+    Assert.Equal<string list>([ "caller/requires1 of Counter.increment"; "caller/requires2 of Counter.increment" ], calls |> List.map _.Property.Name |> List.sort)
+    Assert.All(calls, fun answer -> Assert.Equal(Checks.Verdict.Proved, answer.Verdict))
+
+[<Fact>]
+let ``cross module requires retain provider source places without mixing site tables`` () =
+    let padding = [ for index in 1..40 -> $"padding{index} = {index}\n" ] |> String.concat ""
+    let provider = source "Provider" ("module Provider exposing (keep)\n" + padding + "keep : Int -> Int\nkeep number =\n    requires number > 0\n    ensures result == number\n    number")
+    let caller = source "Caller" "module Caller exposing (bad, good)\nimport Provider\nbad : Int -> Int\nbad number = Provider.keep number\ngood : Int -> Int\ngood number = if number > 0 then Provider.keep number else 0"
+    let report = (checker ()).Run(lower [ provider; caller ])
+    let bad = report.Answers |> List.find (fun answer -> answer.Property.Name = "bad/requires1 of Provider.keep")
+    Assert.Equal(Checks.Verdict.Refuted, bad.Verdict)
+    Assert.Equal(provider.Path, bad.Diagnostic.Path)
+    Assert.Contains("number > 0", bad.Diagnostic.Found)
+    Assert.Contains(report.Answers, fun answer -> answer.Property.Name = "good/requires1 of Provider.keep" && answer.Verdict = Checks.Verdict.Proved)
 
 [<Fact>]
 let ``contract predicates must be safe and jointly satisfiable`` () =

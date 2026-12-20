@@ -35,6 +35,7 @@ let prepare (modules: Map<ModuleId, Module>) =
     let fresh () = next <- next + 1; next
     let expr site kind form : Expr = { Type = kind; Site = site; Form = form }
     let call site (head: Expr) args =
+        let head = { head with Site = site }
         let result = (head.Type, args) ||> List.fold (fun kind _ -> match kind with Type.Function(_, rest) -> rest | _ -> kind)
         if args.IsEmpty then head else expr site result (Form.Apply(head, args))
     let truth site = expr site ChecksInput.boolType (Form.Constant(Constant.Bool true))
@@ -65,7 +66,8 @@ let prepare (modules: Map<ModuleId, Module>) =
             let postconditions =
                 if not postconditions.IsEmpty then postconditions |> List.map (fun condition -> "ensures" + string condition.Number, condition.Predicate)
                 else
-                    let result = { Local = fresh (); Name = "result"; Type = snd (arrows definition.Body.Type) }
+                    let resultType = (definition.Body.Type, parameters) ||> List.fold (fun kind _ -> match kind with Type.Function(_, rest) -> rest | _ -> kind)
+                    let result = { Local = fresh (); Name = "result"; Type = resultType }
                     [ "$entry", lambda site (parameters @ [ result ]) (truth site) ]
             for name, ensures in postconditions do
                 let declaration = { Name = { target with Name = target.Name + "/" + name }; Quantified = definition.Quantified; Body = ensures }
@@ -75,14 +77,16 @@ let prepare (modules: Map<ModuleId, Module>) =
             let name = { contract.Declaration.Name with Name = "$" + label + "/" + contract.Declaration.Name.Name }
             emit false { Name = name; Quantified = []; Body = body }
             expr body.Site body.Type (Form.Global(name, []))
-        { contract with Requires = predicate "requires" contract.Requires; Ensures = predicate "ensures" contract.Ensures }) |> Seq.toList
+        { contract with
+            Requires = predicate "requires" contract.Requires; Ensures = predicate "ensures" contract.Ensures
+            Preconditions = contract.Preconditions |> List.map (fun condition -> { condition with Predicate = predicate ("requires" + string condition.Number) condition.Predicate }) }) |> Seq.toList
     let byFunction = contracts |> List.groupBy (fun c -> c.Function.Name) |> Map.ofList
     let requireArgs (contract: Contract) args = args |> List.truncate (fst (arrows contract.Requires.Type)).Length
     for contract in contracts do
         let declaration = contract.Declaration
         let home = declaration.Name.Module
         let site = declaration.Body.Site
-        let parameters = fst (arrows contract.Function.Body.Type) |> List.mapi (fun i kind -> { Local = fresh (); Name = $"arg{i + 1}"; Type = kind })
+        let parameters = fst (arrows contract.Requires.Type) |> List.mapi (fun i kind -> { Local = fresh (); Name = $"arg{i + 1}"; Type = kind })
         let args = parameters |> List.map (fun p -> expr site p.Type (Form.Local(p.Local, [])))
         let requires = byFunction[contract.Function.Name] |> List.map (fun c -> call site c.Requires (requireArgs c args)) |> conjunction site
         let actual = call site (expr site contract.Function.Body.Type (Form.Global(contract.Function.Name, []))) (requireArgs contract args)
@@ -91,9 +95,8 @@ let prepare (modules: Map<ModuleId, Module>) =
         let ensures = call site contract.Ensures (requireArgs contract args @ [ expr site actual.Type (Form.Local(result.Local, [])) ])
         let check = expr site ChecksInput.boolType (Form.Let({ Recursive = false; Bindings = [ result ] }, ensures))
         let guarded = guarded site requires check
-        let kind = Arrows.make (List.map (fun (p: Parameter) -> p.Type) parameters) ChecksInput.boolType
         let name = declaration.Name
-        let definition = { Name = name; Quantified = []; Body = expr site kind (Form.Lambda(parameters, guarded)) }
+        let definition = { Name = name; Quantified = []; Body = lambda site parameters guarded }
         emit true definition
         depends <- depends.Add(name, Set.singleton contract.Function.Name)
         let safeName = { declaration.Name with Name = "$requiresSafe/" + declaration.Name.Name }
@@ -104,7 +107,7 @@ let prepare (modules: Map<ModuleId, Module>) =
     for KeyValue(target, cs) in byFunction do
         let first = cs.Head
         let site = first.Declaration.Body.Site
-        let parameters = fst (arrows first.Function.Body.Type) |> List.mapi (fun i kind -> { Local = fresh (); Name = $"arg{i + 1}"; Type = kind })
+        let parameters = fst (arrows first.Requires.Type) |> List.mapi (fun i kind -> { Local = fresh (); Name = $"arg{i + 1}"; Type = kind })
         let args = parameters |> List.map (fun p -> expr site p.Type (Form.Local(p.Local, [])))
         let premise = cs |> List.map (fun c -> call site c.Requires (requireArgs c args)) |> conjunction site
         let name = { first.Declaration.Name with Name = "$requiresInhabited/" + first.Declaration.Name.Name }
@@ -126,6 +129,7 @@ let prepare (modules: Map<ModuleId, Module>) =
     let inspected = modules |> Map.map (fun id owner ->
         let predicates = Definitions.ofModule made[id] |> List.filter (fun d -> predicateOwners.ContainsKey d.Name)
         { owner with Definitions = owner.Definitions @ [ false, predicates ] })
+    let pendingCalls = ResizeArray<GlobalName * Definition * Parameter list * Expr * Contract * Site>()
     for KeyValue(_, owner) in inspected do
         for _, members in owner.Definitions do
             for definition in members do
@@ -175,13 +179,20 @@ let prepare (modules: Map<ModuleId, Module>) =
                                         expr item.Site ChecksInput.boolType (Form.Match(subject, tree, checkedBranches))) ]
                             uses subject @ branchUses
                         | _ -> all (Exprs.children item.Form)
-                    for index, (contract, site, extra, check) in uses body |> List.indexed do
-                        let target = String.concat "." (contract.Function.Name.Module.Name @ [ contract.Function.Name.Name ])
-                        let name = { Module = owner.Id; Name = definition.Name.Name + "/requires" + string (index + 1) + " of " + target }
+                    let caller = match Map.tryFind definition.Name predicateOwners with Some(contract, _) -> contract.Function.Name | None -> definition.Name
+                    for contract, site, extra, check in uses body do
                         let check = guarded site (conjunction site premises) check
-                        // The outer site deliberately points at the call, not the caller's declaration.
-                        emit true { Name = name; Quantified = definition.Quantified; Body = lambda site (parameters @ extra) check }
-                        let condition = contract.Preconditions |> List.find (fun condition -> "requires" + string condition.Number = contract.Declaration.Name.Name)
-                        locations <- locations.Add(name, condition)
-                        depends <- depends.Add(name, Set.ofList [ definition.Name; contract.Function.Name ])
+                        pendingCalls.Add(caller, definition, parameters @ extra, check, contract, site)
+    for caller, calls in pendingCalls |> Seq.groupBy (fun (caller, _, _, _, _, _) -> caller) do
+        let owner = modules[caller.Module]
+        let ordered =
+            calls |> Seq.distinctBy (fun (_, _, _, _, contract, site) -> owner.Sites[site].Start.Offset, contract.Function.Name, contract.Declaration.Name.Name)
+            |> Seq.sortBy (fun (_, _, _, _, contract, site) -> owner.Sites[site].Start.Offset, int (contract.Declaration.Name.Name.Substring("requires".Length)))
+        for index, (_, definition, parameters, check, contract, site) in ordered |> Seq.indexed do
+            let target = String.concat "." (contract.Function.Name.Module.Name @ [ contract.Function.Name.Name ])
+            let name = { caller with Name = caller.Name + "/requires" + string (index + 1) + " of " + target }
+            emit true { Name = name; Quantified = definition.Quantified; Body = lambda site parameters check }
+            let condition = contract.Preconditions |> List.find (fun condition -> "requires" + string condition.Number = contract.Declaration.Name.Name)
+            locations <- locations.Add(name, condition)
+            depends <- depends.Add(name, Set.ofList [ caller; contract.Function.Name ])
     { Modules = made; Forced = forced; Contracts = contracts; Problems = List.ofSeq problems; Consistency = consistency; Safety = safety; Depends = depends; Premises = premises; Locations = locations }

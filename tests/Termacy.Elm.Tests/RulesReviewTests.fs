@@ -15,6 +15,14 @@ let private snapshot body =
     RulesReview.snapshot core report
 
 [<Fact>]
+let ``review records requires even when no ensures or caller creates an answer`` () =
+    let core = lower [ source "Amount" "module Amount exposing (keep)\nkeep : Int -> Int\nkeep number =\n    requires number > 0\n    number" ]
+    let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run core
+    let entry = RulesReview.snapshot core report |> Assert.Single
+    Assert.Equal("Amount.keep/requires1", entry.Name)
+    Assert.Contains("requires number > 0", entry.Elm)
+
+[<Fact>]
 let ``review puts changed and removed rules first and preserves Elm before and after`` () =
     let before = snapshot "number >= 0"
     let after = snapshot "True"
