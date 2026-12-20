@@ -19,19 +19,19 @@ mapfile -t shell < <(find . -name '*.sh' "${exclude[@]}" | sort)
 mapfile -t elm < <(find . -name '*.elm' "${exclude[@]}" | sort)
 
 if [ ! -x "$cli" ]; then
-    dotnet build src/Termacy.Elm.Cli/Termacy.Elm.Cli.fsproj -v q -m:1 -nr:false -p:UseSharedCompilation=false -warnaserror >/dev/null
+	dotnet build src/Termacy.Elm.Cli/Termacy.Elm.Cli.fsproj -v q -m:1 -nr:false -p:UseSharedCompilation=false -warnaserror >/dev/null
 fi
 
 if $check; then
-    dotnet fantomas --check "${fsharp[@]}"
-    dotnet csharpier check .
-    ruff format --check "${python[@]}"
-    for file in "${shell[@]}"; do shfmt -d "$file" >/dev/null; done
-    "$cli" format --check "${elm[@]}"
+	dotnet fantomas --check "${fsharp[@]}"
+	dotnet csharpier check .
+	ruff format --check "${python[@]}"
+	for file in "${shell[@]}"; do shfmt -d "$file" >/dev/null; done
+	"$cli" format --check "${elm[@]}"
 else
-    dotnet fantomas "${fsharp[@]}"
-    dotnet csharpier format .
-    ruff format "${python[@]}"
-    shfmt -w "${shell[@]}"
-    "$cli" format "${elm[@]}"
+	dotnet fantomas "${fsharp[@]}"
+	dotnet csharpier format .
+	ruff format "${python[@]}"
+	shfmt -w "${shell[@]}"
+	"$cli" format "${elm[@]}"
 fi
