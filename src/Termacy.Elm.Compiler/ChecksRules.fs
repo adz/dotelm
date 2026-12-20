@@ -123,6 +123,40 @@ let prepare (modules: Map<ModuleId, Module>) =
                 | Some d -> d.Cases |> List.exists (fun (_, fields) -> fields |> List.exists (Types.instantiate d.Parameters given >> incomplete active))
                 | None -> given |> List.exists (incomplete active)
             | _ -> false
+    let isFunction = function Type.Function _ -> true | _ -> false
+    let rec freeLocals (item: Expr) : Set<Local> =
+        let rec go (e: Expr) =
+            match e.Form with
+            | Form.Local(local, _) -> Set.singleton local
+            | Form.Global _ | Form.External _ | Form.Constructor _ | Form.Constant _ -> Set.empty
+            | Form.Apply(head, args) -> Set.unionMany (List.map go (head :: args))
+            | Form.Tuple items | Form.List items -> Set.unionMany (List.map go items)
+            | Form.Record fields -> Set.unionMany (List.map (snd >> go) fields)
+            | Form.Update(target, fields) -> Set.unionMany (List.map go (target :: List.map snd fields))
+            | Form.Lambda(_, body) | Form.Part(body, _) | Form.Negate body -> go body
+            | Form.If(a, b, c) -> go a + go b + go c
+            | Form.Let(group, body) -> Set.unionMany (List.map go (body :: List.map (fun (b: Binding) -> b.Body) group.Bindings))
+            | Form.Match(subject, _, branches) -> Set.unionMany (List.map go (subject :: List.map (fun (b: Branch) -> b.Body) branches))
+        go item
+    /// Guarded values handed to a function-valued head: they get out through the caller's function, so each must keep the rules.
+    let rec handedOff (item: Expr) : Expr list =
+        let rec go (e: Expr) =
+            match e.Form with
+            | Form.Apply(head, args) ->
+                let here =
+                    match head.Form with
+                    | Form.Global _ | Form.External _ | Form.Constructor _ -> []
+                    | _ -> args |> List.filter (fun a -> grouped.ContainsKey a.Type)
+                here @ List.collect go (head :: args)
+            | Form.Tuple items | Form.List items -> List.collect go items
+            | Form.Record fields -> List.collect (snd >> go) fields
+            | Form.Update(target, fields) -> go target @ List.collect (snd >> go) fields
+            | Form.Lambda(_, body) | Form.Part(body, _) | Form.Negate body -> go body
+            | Form.If(a, b, c) -> go a @ go b @ go c
+            | Form.Let(group, body) -> go body @ List.collect (fun (b: Binding) -> go b.Body) group.Bindings
+            | Form.Match(subject, _, branches) -> go subject @ List.collect (fun (b: Branch) -> go b.Body) branches
+            | _ -> []
+        match item.Form with Form.Lambda(_, body) -> go body | _ -> go item
     for KeyValue(target, rs) in grouped do
         let home = rs.Head.Definition.Name.Module
         let site = rs.Head.Definition.Body.Site
@@ -137,8 +171,9 @@ let prepare (modules: Map<ModuleId, Module>) =
             for definition in members do
                 if owner.Exports.Contains definition.Name.Name && not (rules |> Seq.exists (fun r -> r.Definition.Name = definition.Name)) then
                     let arguments, result = arrows definition.Body.Type
-                    if contains None Set.empty result then
-                        let body = match definition.Body.Form with Form.Lambda(_, body) -> body | _ -> definition.Body
+                    let parameters, body = match definition.Body.Form with Form.Lambda(ps, body) -> ps, body | _ -> [], definition.Body
+                    let escapes = handedOff body
+                    if contains None Set.empty result || not escapes.IsEmpty then
                         let direct =
                             let safe = function { Form = Form.Local _ | Form.Constant _ } -> true | _ -> false
                             match body.Form with
@@ -162,22 +197,38 @@ let prepare (modules: Map<ModuleId, Module>) =
                             | Form.Match(value, _, branches) -> crosses active value || branches |> List.exists (fun b -> crosses active b.Body)
                             | _ -> false
                         let cross = crosses Set.empty body
-                        let parameters = arguments |> List.map (fun t -> { Local = fresh (); Name = "argument"; Type = t })
                         let site = definition.Body.Site
+                        let dataParameters = parameters |> List.filter (fun p -> not (isFunction p.Type))
                         let values = parameters |> List.map (fun p -> expr site p.Type (Form.Local(p.Local, [])))
-                        let assumptions = values |> List.map (validate site None Set.empty 3) |> conjunction site
                         let resultValue = expr site result (Form.Apply(expr site definition.Body.Type (Form.Global(definition.Name, [])), values))
+                        let dataLocals = dataParameters |> List.map _.Local |> Set.ofList
+                        let resultInvolves target = contains (Some target) Set.empty result
+                        let escapedFor target = escapes |> List.filter (fun e -> e.Type = target && Set.isSubset (freeLocals e) dataLocals)
+                        let escapedOutside target = escapes |> List.filter (fun e -> e.Type = target && not (Set.isSubset (freeLocals e) dataLocals))
                         for KeyValue(target, rs) in grouped do
-                            for rule in (if contains (Some target) Set.empty result then rs else []) do
-                                let check = validate site (Some rule.Definition.Name) Set.empty 3 resultValue
-                                let body = expr site boolType (Form.If(assumptions, check, truth site))
-                                let kind = List.foldBack (fun t rest -> Type.Function(t, rest)) arguments boolType
-                                let name = { Module = owner.Id; Name = definition.Name.Name + "/" + rule.Definition.Name.Name }
-                                let body = if parameters.IsEmpty then body else expr site kind (Form.Lambda(parameters, body))
-                                emit owner.Id { Name = name; Quantified = definition.Quantified; Body = body }
-                                obligations <- obligations.Add(name, (target, (result :: arguments) |> List.exists (incomplete Set.empty)))
-                                if cross then crossCalls <- crossCalls.Add name
-                                match direct with
-                                | Some callee when snd (arrows definitions[callee].Body.Type) = result -> delegates <- delegates.Add(name, callee)
-                                | _ -> ()
+                            let involves = resultInvolves target
+                            let escaped = escapedFor target
+                            let outside = escapedOutside target
+                            if involves || not escaped.IsEmpty || not outside.IsEmpty then
+                                for rule in rs do
+                                    let chosen = if involves then parameters else dataParameters
+                                    let chosenValues = chosen |> List.map (fun p -> expr site p.Type (Form.Local(p.Local, [])))
+                                    let chosenAssumptions = chosenValues |> List.map (validate site None Set.empty 3) |> conjunction site
+                                    let checks =
+                                        (if involves then [ validate site (Some rule.Definition.Name) Set.empty 3 resultValue ] else [])
+                                        @ (escaped |> List.map (validate site (Some rule.Definition.Name) Set.empty 3))
+                                    let check = conjunction site checks
+                                    let wrapped = expr site boolType (Form.If(chosenAssumptions, check, truth site))
+                                    let kind = List.foldBack (fun (p: Parameter) rest -> Type.Function(p.Type, rest)) chosen boolType
+                                    let name = { Module = owner.Id; Name = definition.Name.Name + "/" + rule.Definition.Name.Name }
+                                    let body' = if chosen.IsEmpty then wrapped else expr site kind (Form.Lambda(chosen, wrapped))
+                                    emit owner.Id { Name = name; Quantified = (if involves then definition.Quantified else []); Body = body' }
+                                    let bounded =
+                                        ((if involves then [ result ] else []) @ (chosen |> List.map _.Type) @ (escaped |> List.map _.Type) |> List.exists (incomplete Set.empty))
+                                        || not outside.IsEmpty
+                                    obligations <- obligations.Add(name, (target, bounded))
+                                    if cross then crossCalls <- crossCalls.Add name
+                                    match direct with
+                                    | Some callee when snd (arrows definitions[callee].Body.Type) = result -> delegates <- delegates.Add(name, callee)
+                                    | _ -> ()
     { Modules = made; Forced = forced; Consistency = consistency; Obligations = obligations; Rules = List.ofSeq rules; Problems = List.ofSeq problems; Delegates = delegates; CrossCalls = crossCalls }

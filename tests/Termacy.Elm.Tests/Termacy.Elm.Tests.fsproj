@@ -42,6 +42,7 @@
     <Compile Include="ChecksSafetyTests.fs" />
     <Compile Include="ChecksSolverTests.fs" />
     <Compile Include="RulesTests.fs" />
+    <Compile Include="ChecksUnseenTests.fs" />
     <Compile Include="RulesReviewTests.fs" />
     <Compile Include="ChecksSpeedTests.fs" />
     <Compile Include="PrimitiveTests.fs" />
