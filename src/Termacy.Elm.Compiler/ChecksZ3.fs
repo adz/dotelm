@@ -414,6 +414,7 @@ let solve (z3: Z3) (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<G
         match shape.Form with
         | ChecksInput.Whole slot -> ZInt $"v{slot}"
         | ChecksInput.Bit slot -> ZBool $"v{slot}"
+        | ChecksInput.Text slot -> ZOpaque(-slot - 1)
         | ChecksInput.Unit -> ZUnit
         | ChecksInput.Tuple items -> ZProduct(List.map input items)
         | ChecksInput.Record fields -> ZRecord(fields |> List.map (fun (name, shape) -> name, input shape) |> Map.ofList)

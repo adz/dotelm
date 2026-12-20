@@ -82,6 +82,21 @@ let ``a caller preserving another module's proved rules is proved`` () =
     let answer = report.Answers |> List.find (fun a -> a.Property.Name = "twice/notOverfull")
     Assert.Equal(Checks.Verdict.Proved, answer.Verdict)
 
+[<Fact>]
+let ``uninspected text inputs do not block result rules or their premises`` () =
+    let report = run [ source "Card" "module Card exposing (Card, good, bad)\nimport Rule exposing (Rule)\ntype Card = Card String Int\nnonnegative : Rule Card\nnonnegative (Card _ n) = n >= 0\ngood : String -> Card -> Result String Card\ngood label (Card _ n) = if n >= 0 then Ok (Card label n) else Err \"negative\"\nbad : String -> Int -> Result String Card\nbad label n = Ok (Card label n)\n" ]
+    let find name = report.Answers |> List.find (fun a -> a.Property.Name = name)
+    Assert.Equal(Checks.Verdict.Proved, (find "good/nonnegative").Verdict)
+    Assert.Equal(Checks.Verdict.Refuted, (find "bad/nonnegative").Verdict)
+    Assert.Contains("\"", (find "bad/nonnegative").Counterexample.Value)
+
+[<Fact>]
+let ``sampling text cannot prove that its finite vocabulary covers every string`` () =
+    let laws = { source "Laws" "module Laws exposing (.. )\np : String -> Bool\np s = s /= \"not-in-the-samples\"\n" with Path = "checks/Laws.elm" }
+    let answer = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run(lower [ laws ]).Answers |> Assert.Single
+    Assert.Equal(Checks.Verdict.Unknown, answer.Verdict)
+    Assert.True(answer.Samples > 0)
+
 let private contractChain implementation relay =
     [ rule
       source "Cell" ("module Cell exposing (Cell, make, zero)\nimport Rule exposing (Rule)\ntype Cell = Cell Int\nnonnegative : Rule Cell\nnonnegative (Cell n) = n >= 0\nzero : Cell\nzero = Cell 0\nmake : Int -> Cell\nmake n = " + implementation + "\n")

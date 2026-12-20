@@ -251,6 +251,7 @@ let solve maximum (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<Gl
             match shape.Form with
             | ChecksInput.Whole slot -> Number(Array.init 64 (fun bit -> d.Variable(bit * plan.Bits.Length + slot)))
             | ChecksInput.Bit slot -> Boolean(d.Variable slot)
+            | ChecksInput.Text slot -> Opaque(-slot - 1)
             | ChecksInput.Unit -> Unit
             | ChecksInput.Tuple items -> Product(List.map input items)
             | ChecksInput.Record fields -> Record(fields |> List.map (fun (name, shape) -> name, input shape) |> Map.ofList)

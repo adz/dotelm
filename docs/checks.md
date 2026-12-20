@@ -27,12 +27,14 @@ increment n =
 - **Unknown (Q003):** unsupported meaning, a bound or a budget prevented an answer. The diagnostic names the reason and source
   place. Passing samples alone is never a proof.
 
-Inputs include Int, Bool, unit, tuples, closed records, nonrecursive custom types, Maybe and Result. The model handles constants,
+Inputs include Int, Bool, String, unit, tuples, closed records, nonrecursive custom types, Maybe and Result.
+String inputs have a small compiled vocabulary and an unrestricted opaque symbolic value: a rule may ignore or forward text,
+but sampling a few strings cannot prove an arbitrary text comparison. The model handles constants,
 functions with direct calls, strict applications, lets, records, constructors, pattern decisions, conditionals, comparisons,
 structural equality and checked add/subtract/multiply/negate. Division, remainder, modulus and power can be refuted by compiled
 sampling but do not yet have symbolic models. String, Char and Float literals are modelled as values a rule does not look at:
 equal literals are equal, different String or Char literals are different, and anything else about Float stays unknown. Float,
-text/Char, custom equality projections, recursive input types, recursion, and calls through function values can be unknown as
+text operations/Char, custom equality projections, recursive input types, recursion, and calls through function values can be unknown as
 inputs or operations. Replacing a reviewed primitive binding disables its model. A full check is still deliberately incomplete.
 
 ## Opaque values

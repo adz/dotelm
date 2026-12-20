@@ -13,6 +13,7 @@ let listType = Type.Named(core "List" "List", [ intType ])
 type Shape = { Type: Type; Form: Form }
 and Form =
     | Whole of int
+    | Text of int
     | Bit of int
     | Unit
     | Tuple of Shape list
@@ -24,6 +25,8 @@ and Form =
 
 type Plan = { Arguments: Shape list; Bits: bool array; Bounded: bool }
 exception private Unsupported of string
+
+let private texts = [| ""; "a"; "b" |]
 
 let make (types: Map<GlobalName, TypeDefinition>) (arguments: Type list) =
     let slots = ResizeArray<bool>()
@@ -50,7 +53,8 @@ let make (types: Map<GlobalName, TypeDefinition>) (arguments: Type list) =
                         let head = build active element
                         { Type = kind; Form = Select(select, nil, { Type = kind; Form = Cons(head, list (length - 1)) }) }
                 (list 3).Form
-            | Type.Named(name, _) when name.Module.Package = "elm/core@1.0.5" && List.contains name.Name [ "Float"; "String"; "Char" ] ->
+            | Type.Named(name, _) when name = core "String" "String" -> Text(slot false)
+            | Type.Named(name, _) when name.Module.Package = "elm/core@1.0.5" && List.contains name.Name [ "Float"; "Char" ] ->
                 raise (Unsupported $"input type {CoreText.typeText kind} is not generated")
             | Type.Named(name, given) ->
                 if Set.contains kind active then raise (Unsupported "recursive input type has no finite bound")
@@ -84,6 +88,13 @@ let decode (input: Expr) (shape: Shape) =
         let form =
             match shape.Form with
             | Whole index -> (word index).Form
+            | Text index ->
+                let literal text = expr shape.Type (Core.Form.Constant(Constant.String text))
+                let equal = expr (Type.Function(intType, Type.Function(intType, boolType))) (Core.Form.External("Elm.Kernel.Utils.equal", [ intType ]))
+                let rec choose n =
+                    if n = texts.Length - 1 then literal texts[n]
+                    else expr shape.Type (Core.Form.If(expr boolType (Core.Form.Apply(equal, [ word index; expr intType (Core.Form.Constant(Constant.Number(Integer(bigint n)))) ])), literal texts[n], choose (n + 1)))
+                (choose 0).Form
             | Bit index -> (bit index).Form
             | Unit -> Core.Form.Constant Constant.Unit
             | Tuple items -> Core.Form.Tuple(List.map build items)
@@ -103,6 +114,7 @@ let show (plan: Plan) (values: int64 array) =
     let rec value shape =
         match shape.Form with
         | Whole index -> let n = values[index].ToString Globalization.CultureInfo.InvariantCulture in if values[index] < 0L then $"({n})" else n
+        | Text index -> "\"" + (if values[index] = 0L then texts[0] elif values[index] = 1L then texts[1] else texts[2]) + "\""
         | Bit index -> if values[index] = 1L then "True" else "False"
         | Unit -> "()"
         | Tuple items -> "(" + String.Join(", ", List.map value items) + ")"
