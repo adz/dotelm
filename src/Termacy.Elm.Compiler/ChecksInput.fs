@@ -77,7 +77,7 @@ let make (types: Map<GlobalName, TypeDefinition>) (arguments: Type list) =
 
 /// Recursive data is enumerated by total constructor/list-cell count, not depth. A shared tag
 /// chooses a complete argument tuple; scalar slots are reused between mutually exclusive shapes.
-let makeSampledUsing (types: Map<GlobalName, TypeDefinition>) (producers: Map<GlobalName, Definition>) arguments maximum =
+let makeSampledUsing (types: Map<GlobalName, TypeDefinition>) (producers: unit -> Map<GlobalName, Definition>) arguments maximum =
     match make types arguments with
     | Ok plan -> Ok plan
     | Error reason when reason.Contains "recursive input" ->
@@ -147,6 +147,7 @@ let makeSampledUsing (types: Map<GlobalName, TypeDefinition>) (producers: Map<Gl
             let arrows kind =
                 let rec go args = function Type.Function(a, b) -> go (a :: args) b | result -> List.rev args, result
                 go [] kind
+            let producers = producers ()
             let producerMemo = System.Collections.Generic.Dictionary<Type * int, (Shape * int) list>()
             let rec produced fuel kind =
                 match producerMemo.TryGetValue((kind, fuel)) with
@@ -207,7 +208,7 @@ let makeSampledUsing (types: Map<GlobalName, TypeDefinition>) (producers: Map<Gl
         with Unsupported reason -> Error reason
     | Error reason -> Error reason
 
-let makeSampled types arguments maximum = makeSampledUsing types Map.empty arguments maximum
+let makeSampled types arguments maximum = makeSampledUsing types (fun () -> Map.empty) arguments maximum
 
 let globals (plan: Plan) =
     let rec names shape =

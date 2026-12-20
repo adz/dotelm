@@ -173,21 +173,27 @@ let private replayImage (image: byte array) home name values =
     with :? ElmFault as fault -> Some(faultText fault)
 
 /// Every accepted shrink still fails in compiled code; the final replay is independent of that search.
-let private shrink (bits: bool array) (attempt: int64 array -> string option) (original: int64 array) =
+let private shrink (plan: Plan) (attempt: int64 array -> string option) (original: int64 array) expired =
     let values = Array.copy original
-    for index in 0 .. values.Length - 1 do
-        let before = values[index]
-        let candidates =
-            if bits[index] then [ 0L ]
-            else
-                let rec halves n = if n = 0L then [] else n :: halves (n / 2L)
-                0L :: 1L :: -1L :: (halves (before / 2L) |> List.rev)
-        let mutable smaller = false
-        for candidate in candidates do
-            // Never replace a smaller magnitude with a larger one, including MinValue.
-            if not smaller && abs (bigint candidate) < abs (bigint before) then
-                values[index] <- candidate
-                if (attempt values).IsSome then smaller <- true else values[index] <- before
+    let mutable changed = true
+    let mutable trials = 0
+    while changed && trials < 1024 && not (expired ()) do
+        changed <- false
+        for index in 0 .. values.Length - 1 do
+            let before = values[index]
+            let candidates =
+                if index = 0 && plan.Sizes.Length > 0 then [ 0L .. before - 1L ]
+                elif plan.Bits[index] then [ 0L ]
+                else
+                    let rec halves n = if n = 0L then [] else n :: halves (n / 2L)
+                    0L :: 1L :: -1L :: (halves (before / 2L) |> List.rev)
+            let mutable smaller = false
+            for candidate in candidates do
+                // Each accepted step decreases shape rank or magnitude; retry shapes after payloads change.
+                if not smaller && trials < 1024 && not (expired ()) && abs (bigint candidate) < abs (bigint before) then
+                    trials <- trials + 1
+                    values[index] <- candidate
+                    if (attempt values).IsSome then smaller <- true; changed <- true else values[index] <- before
     values
 
 /// Owns cached answers, not generated values or live images. Dependencies are tracked conservatively per core module.
@@ -208,7 +214,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
         let z3 = { ChecksZ3.Z3.Path = ChecksZ3.findZ3 (); ChecksZ3.Z3.Timeout = if quick then 150 else 2000 }
         let definitions = modules |> Seq.collect (fun entry -> [ for _, members in entry.Value.Definitions do for item in members -> item.Name, item ]) |> Map.ofSeq
         let typeKey = modules |> Map.map (fun _ item -> item.Types) |> Map.filter (fun _ types -> not types.IsEmpty)
-        let producers = definitions |> Map.filter (fun name _ -> modules[name.Module].Exports.Contains name.Name)
+        let producers = lazy (definitions |> Map.filter (fun name _ -> modules[name.Module].Exports.Contains name.Name))
         let inputTypes = typeKey |> Map.values |> Seq.collect id |> Seq.filter (fun t -> not (foreignTypes.Contains t.Name)) |> Seq.map (fun t -> t.Name, t) |> Map.ofSeq
         // A type whose constructors are not exported can only be made by a reviewed foreign function; its values are opaque.
         // Int, Float, Char, String and Never have hidden constructors in elm/core too, but are language primitives, not opaque data.
@@ -253,7 +259,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                                     if expired () then raise (Unsupported(owner, definition.Body.Site, "quick request time budget exhausted"))
                                     let reached, cost = dependencies trusted reviewed opaque modules definitions definition Set.empty
                                     if not definition.Quantified.IsEmpty then raise (Unsupported(owner, definition.Body.Site, "polymorphic property: add a concrete annotation"))
-                                    let generators = if quick then producers |> Map.filter (fun _ d -> match d.Body.Type with Type.Function _ -> false | _ -> true) else producers
+                                    let generators () = if quick then producers.Value |> Map.filter (fun _ d -> match d.Body.Type with Type.Function _ -> false | _ -> true) else producers.Value
                                     match makeSampledUsing inputTypes generators arguments (if quick then 1 else 3) with
                                     | Error reason -> raise (Unsupported(owner, definition.Body.Site, reason))
                                     | Ok plan ->
@@ -362,7 +368,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                     if quick then
                         let tryAttempt (slot: Slot) values = match slot.Attempt values with Failed text -> Some text | _ -> None
                         let confirmSlot (slot: Slot) values =
-                            let smaller = if expired () then values else shrink slot.Plan.Bits (tryAttempt slot) values
+                            let smaller = if expired () then values else shrink slot.Plan (tryAttempt slot) values expired
                             let result = confirm (tryAttempt slot) slot.Owner slot.Definition slot.Plan smaller
                             if result.Verdict = Verdict.Refuted then replayed <- replayed + 1
                             result
@@ -447,7 +453,9 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                             let mutable unavailable = None
                             let random = Random 0
                             let limit = if plan.Sizes.Length = 0 then 64 else min 4096 (plan.Sizes.Length * 71)
-                            while trial < limit && found.IsNone && unavailable.IsNone do
+                            let sampleStarted = clock ()
+                            let samplingExpired () = clock () - sampleStarted >= 2000L
+                            while trial < limit && found.IsNone && unavailable.IsNone && not (samplingExpired ()) do
                                 let values = ChecksInput.sample plan trial random
                                 match attempt values with
                                 | Failed text -> accepted <- accepted + 1; found <- Some(values, text)
@@ -455,6 +463,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                                 | Passed -> accepted <- accepted + 1
                                 | Discarded -> ()
                                 trial <- trial + 1
+                            if trial < limit && found.IsNone && unavailable.IsNone then unavailable <- Some "per-property sampling time budget exhausted (2000 ms)"
                             let mutable result = answer owner definition Verdict.Unknown None "testing is not a proof"
                             if found.IsNone then
                                 match unavailable with
@@ -485,7 +494,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                                         result <- { answer owner definition Verdict.Unknown None reason with Diagnostic = diagnostic at site definition.Name.Name Verdict.Unknown reason }
                             match found with
                             | Some(values, _) ->
-                                let smaller = shrink plan.Bits attemptOpt values
+                                let smaller = shrink plan attemptOpt values samplingExpired
                                 result <- confirm attemptOpt owner definition plan smaller
                                 if result.Verdict = Verdict.Refuted then replayed <- replayed + 1
                             | None -> ()

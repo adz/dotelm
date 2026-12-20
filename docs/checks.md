@@ -39,12 +39,15 @@ inputs or operations. Recursive data is also sampled in compiled code, in a kill
 non-nullary constructors and list cells, up to size 3 in full checks and size 1 in quick checks. The shared bound covers the
 whole argument tuple, including mutually recursive/parameterised types and recursion through lists, Maybe, records and tuples.
 Scalar assignments include equal and neighbouring integers. Alongside raw shapes, recursive inputs use exposed concrete
-factories from the defining module: seed values, then chains of functions with at most one same-type argument and generated
+factories from the defining module: seed values (also in quick mode), then full-mode chains of functions with at most one same-type argument and generated
 data arguments. Their size counts public construction steps; they run under the same killable replay limits. Counterexamples
 print these calls as qualified Elm expressions. The generator does not guess arbitrary function-valued arguments.
 No finite value, no value within the bound, and enumeration work
 limits are separate unknowns. Recursive sampling is never an induction proof; an unknown names cases run and size reached.
-Enumeration is limited to 512 shapes and 20,000 parts. A bounded symbolic tree proof is not yet attempted: the shared shape-tag
+Enumeration is limited to 512 shapes and 20,000 parts. Full sampling tries at most 4,096 cases and has a 2,000 ms
+per-property aggregate deadline, in addition to the worker's per-evaluation timeout. Quick sampling keeps its shared deadline.
+Shrinking retries every smaller generated shape after payload changes, to a fixed point or 1,024 compiled shrink attempts;
+every accepted shrink and the final example must still fail in compiled code. A bounded symbolic tree proof is not yet attempted: the shared shape-tag
 encoding is for compiled generation only, and admitting it as an unbounded symbolic input would be unsound. Replacing a reviewed primitive binding disables its model. A full check is still deliberately incomplete.
 
 ## Opaque values

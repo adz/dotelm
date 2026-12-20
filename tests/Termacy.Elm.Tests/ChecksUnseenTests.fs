@@ -133,6 +133,27 @@ let ``a recursive type with no finite value says so without looping`` () =
     Assert.Equal(0, answer.Samples)
 
 [<Fact>]
+let ``full recursive sampling has an aggregate per property deadline`` () =
+    let laws = { source "Laws" "module Laws exposing (.. )\ntype Nest = Z | S Int Nest\ngood : Nest -> Bool\ngood x = x == x\n" with Path = "checks/Laws.elm" }
+    let mutable ticks = 0L
+    let clock () = ticks <- ticks + 1001L; ticks
+    let answer = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, clock = clock).Run(lower [ laws ]).Answers |> Assert.Single
+    Assert.Equal(Checks.Verdict.Unknown, answer.Verdict)
+    Assert.Equal(1, answer.Samples)
+    Assert.Contains("sampling time budget", answer.Diagnostic.Found)
+    Assert.Contains("size reached 0", answer.Diagnostic.Found)
+
+[<Fact>]
+let ``shrinking retries smaller structures after payloads change and replays the minimum`` () =
+    let laws = { source "Laws" "module Laws exposing (.. )\ntype Nest = Z | S Bool Int Nest\nbad : Nest -> Bool\nbad tree = case tree of\n    S flag n (S _ _ Z) -> not (flag && n == 0)\n    S flag _ (S _ _ (S _ _ Z)) -> not flag\n    _ -> True\n" with Path = "checks/Laws.elm" }
+    let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run(lower [ laws ])
+    let answer = Assert.Single report.Answers
+    Assert.Equal(Checks.Verdict.Refuted, answer.Verdict)
+    Assert.Equal(2, answer.Counterexample.Value.Split("S ").Length - 1)
+    Assert.Contains("True 0", answer.Counterexample.Value)
+    Assert.Equal(1, report.Replayed)
+
+[<Fact>]
 let ``recursive scalar samples mix equal keys with different neighbouring payloads`` () =
     let laws = { source "Laws" "module Laws exposing (.. )\ntype Tree = Empty | Node Int Int Tree\nbad : Int -> Int -> Tree -> Bool\nbad key value tree = case tree of\n    Empty -> True\n    Node stored old _ -> key /= stored || value == old\n" with Path = "checks/Laws.elm" }
     let answer = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run(lower [ laws ]).Answers |> Assert.Single
