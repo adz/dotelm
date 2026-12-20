@@ -8,6 +8,8 @@
     The .NET side of a library is an ordinary reference of this project.
   -->
   <PropertyGroup>
+    <ElmDotnet Condition="'$(ElmDotnet)' == ''">dotnet</ElmDotnet>
+    <ElmMainOption Condition="'$(ElmMain)' != ''">--main &quot;$(ElmMain)&quot;</ElmMainOption>
     <ElmCompiler Condition="'$(ElmCompiler)' == ''">$(MSBuildThisFileDirectory)../src/Termacy.Elm.Cli/bin/$(Configuration)/net10.0/termacy-elm.dll</ElmCompiler>
   </PropertyGroup>
   <Target Name="FindElm" AfterTargets="ResolveProjectReferences" BeforeTargets="ResolveAssemblyReferences" Condition="'@(ElmProject)' != ''">
@@ -15,13 +17,13 @@
       <ElmInput Include="%(ElmProject.FullPath)/elm.json;%(ElmProject.FullPath)/src/**/*.elm" />
       <ElmInput Include="%(ElmLibrary.FullPath)/elm.json;%(ElmLibrary.FullPath)/src/**/*.elm" Condition="'@(ElmLibrary)' != ''" />
       <ElmAssembly Include="@(_ResolvedProjectReferencePaths)" />
-      <ElmOutput Include="@(ElmProject->'$(IntermediateOutputPath)elm/%(Filename).dll')" Project="%(ElmProject.FullPath)" AssemblyName="%(ElmProject.Filename)" />
+      <ElmOutput Include="@(ElmProject->'$(IntermediateOutputPath)elm/$(ElmMain)/%(Filename).dll')" Project="%(ElmProject.FullPath)" AssemblyName="%(ElmProject.Filename)" />
     </ItemGroup>
   </Target>
   <Target Name="CompileElm" AfterTargets="FindElm" BeforeTargets="ResolveAssemblyReferences" Condition="'@(ElmProject)' != ''"
-          Inputs="@(ElmInput);@(ElmAssembly);$(ElmCompiler)" Outputs="%(ElmOutput.Identity)">
-    <MakeDir Directories="$(IntermediateOutputPath)elm" />
-    <Exec Command="dotnet &quot;$(ElmCompiler)&quot; build --format msbuild --project &quot;%(ElmOutput.Project)&quot; --name %(ElmOutput.AssemblyName) --out &quot;%(ElmOutput.FullPath)&quot; @(ElmLibrary->'--library &quot;%(FullPath)&quot;', ' ') @(ElmAssembly->'--assembly &quot;%(FullPath)&quot;', ' ')" StandardOutputImportance="low" />
+          Inputs="@(ElmInput);@(ElmAssembly);$(ElmCompiler);$(MSBuildAllProjects)" Outputs="%(ElmOutput.Identity)">
+    <MakeDir Directories="$(IntermediateOutputPath)elm/$(ElmMain)" />
+    <Exec Command="&quot;$(ElmDotnet)&quot; &quot;$(ElmCompiler)&quot; build $(ElmMainOption) --format msbuild --project &quot;%(ElmOutput.Project)&quot; --name %(ElmOutput.AssemblyName) --out &quot;%(ElmOutput.FullPath)&quot; @(ElmLibrary->'--library &quot;%(FullPath)&quot;', ' ') @(ElmAssembly->'--assembly &quot;%(FullPath)&quot;', ' ')" StandardOutputImportance="low" />
   </Target>
   <Target Name="ReferenceElm" AfterTargets="CompileElm" BeforeTargets="ResolveAssemblyReferences" Condition="'@(ElmProject)' != ''">
     <ItemGroup>
