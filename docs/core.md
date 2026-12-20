@@ -127,7 +127,9 @@ lexicographically. Match the pinned kernel comparison rule for NaN (its comparis
 `Dict`, `Set` and `Array` are equal, and shown, by what they hold. The library profile says which of their own functions lists
 that (`contents Dict.Dict Dict.toList`), and the generated class calls it. The compiler never sees those names.
 A foreign opaque type must supply equality/display hooks or explicitly declare equality
-unsupported and a safe display label. Effect values compare their inert descriptions, never their interpreted results;
+unsupported and a safe display label. For Bytes the equality hook deliberately preserves official Elm 0.19.1's DataView
+behaviour: even different contents and lengths compare equal; the janitor structural-equality change is not adopted.
+Effect values compare their inert descriptions, never their interpreted results;
 functions inside them follow the same function-equality rule. No attempt to serialise closures.
 
 `Debug.toString` works in release images too; opaque displays reveal no host internals. A fault carries a code, the source
@@ -150,7 +152,7 @@ Every assembly embeds a deterministic portable PDB: executable core sites supply
 argument names, and source documents carry SHA-256 checksums of the UTF-8 text captured during lowering. Symbols travel with
 release assemblies, development module assemblies and MSBuild outputs; no separate symbol-file copy or load API is needed.
 Synthetic checking adapters have no source checksum. Debug metadata adds no IL instructions or optimisation restrictions.
-See [debugging.md](debugging.md) for optimised traces.
+See [debugging.md](debugging.md) for optimised traces and the compatibility fixtures.
 
 .NET functions that the program uses are bound when it is compiled, by the names on them. Other .NET code refers to an image like
 any assembly, and a host that loads one gets an `ElmImage`. Neither looks anything up by name while it runs.

@@ -26,3 +26,25 @@ images. `DebuggingTests.Measurements` reports warm 1001-line edits; setting `TER
 assemblies for comparison outside the timed section. No interactive debugger has been tried; breakpoint binding is supported
 by the document/sequence-point metadata, not yet demonstrated in a debugger UI.
 
+## Community compatibility cases
+
+The references are `elm-janitor/core` branch `pr-1137` (which includes Bytes equality and Unicode classification changes), and
+`elm-janitor/json` branches `pr-9`, `pr-22` and `pr-32`. The compatibility reference remains the pinned official Elm packages
+in `vendor/`, not the patched branches. `node tests/janitor-oracle.mjs` executes those official JavaScript kernels in bounded
+VM contexts, without editing them or installing browser objects. The compiled Elm cases live in `PrimitiveTests` and
+`PackageTests`.
+
+- **Bytes equality:** official Elm compares DataViews by enumerable properties, so even differing bytes or lengths are equal.
+  Preserve that surprising result, rather than adopting the proposed structural comparison.
+- **pr-1137:** official backwards string traversal loops forever on a leading isolated low surrogate. The oracle limits
+  each probe to 100 ms. .NET consumes that UTF-16 unit once, produces U+FFFD when a Char is needed, and terminates for
+  `foldr`, `any` and `all`. This is the required exception to following official behaviour.
+- **Non-ASCII classification:** official `Char.isUpper`, `isLower`, `isAlpha` and `isAlphaNum` are ASCII predicates. Preserve
+  false for Greek letters; do not adopt the janitor Unicode predicate change. Casing conversions remain Unicode operations.
+- **json pr-9/22:** proposed TouchList, HTMLCollection and NodeList decoding concerns browser-only host values. There is no
+  DOM collection ABI in this .NET runtime. Preserve ordinary JSON array acceptance and indexed-object rejection; the oracle
+  confirms the official helper rejects those proposed extra host types.
+- **json pr-22/32:** the repaired list/array comparison is `_Json_equality`, a private virtual-DOM optimisation helper, not
+  Elm's `(==)`. No virtual-DOM helper exists here. The oracle preserves the official helper's surprising equality of distinct
+  linked alternative lists, while distinguishing map argument arrays. Compiled tests exercise ordered alternatives, empty
+  lists, map arguments and failure propagation. They do not claim to expose that browser-private helper as an Elm API.

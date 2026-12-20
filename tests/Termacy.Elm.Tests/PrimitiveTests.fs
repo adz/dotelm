@@ -73,6 +73,25 @@ let ``text in whole characters`` () =
           "'\\''", "'\\''"; "\"\\\"\\\\\\t\"", "\"\\\"\\\\\\t\""; "Just ' '", "Just (' ')" ]
 
 [<Fact>]
+let ``janitor core pr-1137 terminates on a leading isolated low surrogate`` () =
+    answers "" [
+        "String.foldr (\\_ n -> n + 1) 0 (String.dropLeft 1 \"😀\")", "1"
+        "String.any (always False) (String.dropLeft 1 \"😀\")", "False"
+        "String.all (always True) (String.dropLeft 1 \"😀\")", "True"
+        "String.foldr (::) [] (String.dropLeft 1 \"😀\")", "['\uFFFD']"
+    ]
+
+[<Fact>]
+let ``janitor Unicode classification changes do not change official ASCII predicates`` () =
+    answers "import Char" [
+        "Char.isUpper 'Σ'", "False"
+        "Char.isLower 'π'", "False"
+        "Char.isAlpha 'π'", "False"
+        "Char.isAlphaNum 'π'", "False"
+        "Char.isUpper 'A' && Char.isLower 'z' && Char.isAlphaNum '7'", "True"
+    ]
+
+[<Fact>]
 let ``collections are what they hold`` () =
     answers "import Array\nimport Dict\nimport Set"
         [ "Dict.fromList [ ( 1, 'a' ), ( 2, 'b' ), ( 3, 'c' ) ] == Dict.fromList [ ( 3, 'c' ), ( 2, 'b' ), ( 1, 'a' ) ]", "True"

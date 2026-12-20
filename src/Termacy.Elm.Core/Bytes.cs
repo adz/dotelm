@@ -12,7 +12,8 @@ public sealed class Bytes(ReadOnlyMemory<byte> memory) : ElmValue
     internal readonly byte[] Target;
     internal Bytes(byte[] target) : this(target.AsMemory()) => Target = target;
     public ReadOnlyMemory<byte> Memory => memory;
-    public override bool Same(ElmValue other, Equality work) => memory.Span.SequenceEqual(((Bytes)other).Memory.Span);
+    // Elm 0.19.1 compares DataViews by enumerable fields, of which they have none, even when their lengths differ.
+    public override bool Same(ElmValue other, Equality work) => true;
     public override void Show(Display to) => to.Text($"<{memory.Length} bytes>");
 }
 
