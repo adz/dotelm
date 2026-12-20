@@ -1,0 +1,86 @@
+{
+  "model": "deepseek/deepseek-flash",
+  "seconds": 41.49,
+  "summaries": [
+    {
+      "feedback": false,
+      "correct": 4,
+      "programs": 2,
+      "attempts": 4,
+      "tokens": 661
+    },
+    {
+      "feedback": true,
+      "correct": 4,
+      "programs": 2,
+      "attempts": 4,
+      "tokens": 970
+    }
+  ],
+  "results": [
+    {
+      "task": "counter",
+      "feedback": false,
+      "attempt": 1,
+      "tokens": 132,
+      "correct": true,
+      "program": "module Solution exposing (..)\n\nstep : Int -> Int\nstep n =\n    if n >= 0 && n <= 99 then\n        n + 1\n    else\n        n"
+    },
+    {
+      "task": "counter",
+      "feedback": false,
+      "attempt": 2,
+      "tokens": 188,
+      "correct": true,
+      "program": "module Solution exposing (..)\n\nstep : Int -> Int\nstep n =\n    if n >= 0 && n < 100 then\n        n + 1\n    else\n        n"
+    },
+    {
+      "task": "counter",
+      "feedback": true,
+      "attempt": 1,
+      "tokens": 132,
+      "correct": true,
+      "program": "module Solution exposing (..)\n\nstep : Int -> Int\nstep n =\n    if n >= 0 && n < 100 then\n        n + 1\n    else\n        n"
+    },
+    {
+      "task": "counter",
+      "feedback": true,
+      "attempt": 2,
+      "tokens": 343,
+      "correct": true,
+      "program": "module Solution exposing (..)\n\nstep : Int -> Int\nstep n =\n    if n >= 0 && n < 100 then\n        n + 1\n    else\n        n"
+    },
+    {
+      "task": "withdrawal",
+      "feedback": false,
+      "attempt": 1,
+      "tokens": 141,
+      "correct": true,
+      "program": "module Solution exposing (..)\n\n\nwithdraw : Int -> Int -> Int\nwithdraw amount balance =\n    if amount > 0 && amount <= balance then\n        balance - amount\n    else\n        balance"
+    },
+    {
+      "task": "withdrawal",
+      "feedback": false,
+      "attempt": 2,
+      "tokens": 200,
+      "correct": true,
+      "program": "module Solution exposing (..)\n\n\nwithdraw : Int -> Int -> Int\nwithdraw amount balance =\n    if amount > 0 && amount <= balance then\n        balance - amount\n    else\n        balance"
+    },
+    {
+      "task": "withdrawal",
+      "feedback": true,
+      "attempt": 1,
+      "tokens": 142,
+      "correct": true,
+      "program": "module Solution exposing (..)\n\nwithdraw : Int -> Int -> Int\nwithdraw amount balance =\n    if amount > 0 && amount <= balance then\n        balance - amount\n    else\n        balance"
+    },
+    {
+      "task": "withdrawal",
+      "feedback": true,
+      "attempt": 2,
+      "tokens": 353,
+      "correct": true,
+      "program": "module Solution exposing (..)\n\nwithdraw : Int -> Int -> Int\nwithdraw amount balance =\n    if amount > 0 && amount <= balance then\n        balance - amount\n    else\n        balance"
+    }
+  ]
+}

@@ -102,7 +102,26 @@ type PropertySession(catalog: Bootstrap.Catalog, assemblies: Reflection.Assembly
             for id in lowered.Keys |> Array.ofSeq do if not (checkedModules.ContainsKey id) then lowered.Remove id |> ignore
             Ok(checker.Run(modules, ?quick = quick))
 
+    /// Produces review text and an unsigned proposal. Approval belongs to a separately held signing key.
+    member this.Review(snapshot: Session.Snapshot, reply: Session.Reply, approved: RulesReview.Entry array, ?quick: bool, ?background: bool) =
+        this.Run(snapshot, reply, ?quick = quick) |> Result.map (fun report ->
+            let modules = lowered |> Seq.map (fun entry -> let struct (_, core) = entry.Value in entry.Key, core) |> Map.ofSeq
+            let current = RulesReview.snapshot modules report
+            let touched = RulesReview.touches modules |> Array.map (fun t ->
+                let fields, values = String.concat ", " t.Fields, String.concat ", " t.Values
+                $"- {t.Function}/{t.Message}: {fields}; values {values}" + (if t.Conservative then " (overapproximation)" else "")) |> String.concat "\n"
+            let deeper =
+                if defaultArg background false then
+                    let audit = RulesReview.background checker modules 5000 32
+                    "\n## Weak-rule audit\n" + String.concat "\n" audit.Findings + $"\n{audit.Attempts} mutations; time limit reached: {audit.TimedOut}\n"
+                else ""
+            report, RulesReview.propose approved current + "\n## Current step footprints\n" + touched + "\n" + deeper, RulesReview.payload current)
+
 /// A fresh source check; resident clients keep a PropertySession beside their checking snapshot.
 let properties (catalog: Bootstrap.Catalog) (assemblies: Reflection.Assembly list) quick (sources: SourceFile list) : Result<Checks.Report, Diagnostic list> =
     let snapshot, reply = Session.empty catalog |> Session.update 1L (List.map Session.Replace sources)
     PropertySession(catalog, assemblies).Run(snapshot, reply, quick = quick)
+
+let review (catalog: Bootstrap.Catalog) (assemblies: Reflection.Assembly list) quick background approved (sources: SourceFile list) =
+    let snapshot, reply = Session.empty catalog |> Session.update 1L (List.map Session.Replace sources)
+    PropertySession(catalog, assemblies).Review(snapshot, reply, approved, quick = quick, background = background)

@@ -37,8 +37,8 @@ still deliberately incomplete.
 ## Opaque values
 
 Hidden-constructor and foreign types are opaque values in a proof. A value of such a type is produced by a reviewed core
-function and is equal only to itself: the model gives each evaluation of such a function a fresh opaque token, and equality
-on opaque tokens is identity. Repeated references to one top-level value, such as `Cmd.none`, share the token. The compiler
+function. The model gives each evaluation a fresh opaque token. A token equals itself; equality between different tokens
+is unknown, because two evaluations may return equal values. Disequality is never inferred from different tokens. Repeated references to one top-level value, such as `Cmd.none`, share the token. The compiler
 contains no effect or program names; opacity is decided by whether the type's constructors are exported, and only reviewed
 core functions may produce opaque values. A property in `checks/` over an `update : Msg -> Model -> ( Model, Cmd Msg )` in
 `src/` can therefore prove laws about the model while the command is only ever compared to itself. Unsupported foreign
@@ -65,7 +65,7 @@ The checker emits typed list-of-Int input adapters, binds typed delegates in the
 invocation. Images contain only the checked dependency definitions, not unrelated eager/foreign code. If a shared image's eager
 value faults, replay isolates each property's dependencies in a fresh image. Artifact generation remains deterministic.
 
-Work bounds are explicit: 128 core nesting levels, 20,000 expanded expressions before compiled sampling, 256 recursive input-type expansions,
+Work bounds are explicit: 128 core nesting and symbolic evaluation levels, 20,000 expanded expressions before compiled sampling and during symbolic execution, 256 input-type expansions (instantiated types, not just type names),
 512 symbolic input bits, 30,000 Boolean nodes and 120,000 memoised decisions per property. Quick requests also have an 850 ms
 aggregate soft deadline and a 15,000-unit compilation-work bound (at most 200 expanded expressions and eight input words per property, plus input
 adapter cost). These prevent obviously expensive work rather than pretending a missed deadline proves anything. Full checks
@@ -77,7 +77,10 @@ context fails here with `DllNotFoundException`. The z3 program is used instead, 
 process really stops. The in-process Boolean-diagram solver is kept as the first tier: it answers the common laws at sampling
 speed, which is what lets 1,000 fresh laws still fit the 1 s gate. When it exhausts its diagram budget, the checker falls back
 to z3 with 64-bit bit-vectors that include overflow; that fallback is what answers the account rules in milestone 9b. z3 is a
-separate process per query with a wall-clock timeout; on expiry the whole process tree is killed.
+separate process per query with a wall-clock timeout covering input transmission; on expiry the whole process tree is killed and reaped.
+SMT terms are shared with `define-fun`, bounded to 1 MiB of term text and 20,000 terms, and z3 has a 256 MiB allocation limit.
+Data carrying function values is rejected before compiled execution: its indirect calls have no established termination bound.
+Direct nonrecursive functions passed to higher-order helpers remain supported. Unknowns after sampling state the number of generated cases.
 
 On an Intel i5-10310U, 8 logical CPUs, Linux x86_64, .NET 10.0.13: 31-sample medians for 1,000 fresh Int identity laws beside the
 standard 100,000-line application were 839.81 ms, and 48.97 ms with cached answers. The resident compiler/core were warm; timing
@@ -85,8 +88,9 @@ includes dependency discovery, adapters, emit/load/JIT, compiled sampling, symbo
 checking/lowering. The test enforces 1,000 ms for both medians. This is a simple-law throughput gate, not a claim that 1,000
 arbitrarily difficult properties can all be proved in a second. Speed tests run without other test collections competing.
 
-On the milestone 9b account rules (16 rules in `prove-account`), the quick tier answers every one: four true rules are
-proved, eleven false rules are refuted with a compiled counterexample, and the two list rules stay unknown because the
+On the milestone 9b account properties (`tests/Termacy.Elm.Tests/fixtures/account`), the full tier settles four true rules
+and eleven false rules with compiled counterexamples. A contended quick tier may exhaust its time or work budget and says so;
+a full run replaces those unknowns. The two list rules stay unknown because the
 recursive List library still has no established bound. `Maybe.map` with a known function is answered. The two-unknown
 multiplication rule is refuted by compiled sampling before any solver runs. The Boolean-diagram tier is measured in
 `ChecksSpeedTests`; z3 is measured on the account rules because that is where the diagram tier runs out of work.

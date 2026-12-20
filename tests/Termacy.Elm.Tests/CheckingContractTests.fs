@@ -49,7 +49,7 @@ let private tree value =
     let lambda = expr 0 (ExprForm.Lambda([ pattern 1 (PatternForm.Alias(pattern 5 tuple, binder 1 "both")) ], body))
     let binding =
         { Binding.Id = 2; Range = range; Head = BindingHead.Function(binder 2 "f", []); Body = lambda
-          Annotation = None; AnnotationProblems = [] }
+          Annotation = None; AnnotationProblems = []; SourceAnnotation = None }
     expr 6 (ExprForm.Let([ { Recursive = false; Bindings = [ binding ] } ], expr 7 (ExprForm.Access(body, name "x"))))
 
 [<Fact>]

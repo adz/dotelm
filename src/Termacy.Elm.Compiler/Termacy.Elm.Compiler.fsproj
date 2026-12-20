@@ -30,7 +30,11 @@
     <Compile Include="ChecksInput.fs" />
     <Compile Include="ChecksSymbolic.fs" />
     <Compile Include="ChecksZ3.fs" />
+    <Compile Include="ChecksBound.fs" />
+    <Compile Include="ChecksRules.fs" />
+    <Compile Include="ChecksReplay.fs" />
     <Compile Include="Checks.fs" />
+    <Compile Include="RulesReview.fs" />
     <Compile Include="Build.fs" />
   </ItemGroup>
   <ItemGroup>

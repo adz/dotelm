@@ -82,6 +82,8 @@ type TypeDefinition = { Name: GlobalName; Parameters: TypeVariable list; Cases: 
 
 type Module =
     { Id: ModuleId; Path: string
+      SourceText: string
+      Annotations: Map<GlobalName, Located<TypeSyntax>>
       Types: TypeDefinition list
       /// Each group after those it needs. Only functions and what waits inside them can need a later one.
       Definitions: (bool * Definition list) list

@@ -167,7 +167,8 @@ and [<RequireQualifiedAccess>] BindingHead<'t> =
     | Destructure of Pattern<'t>
 and Binding<'t> =
     { Id: BindingId; Range: SourceRange; Head: BindingHead<'t>; Body: Expr<'t>
-      Annotation: Scheme option; AnnotationProblems: DiagnosticId list }
+      Annotation: Scheme option; AnnotationProblems: DiagnosticId list
+      SourceAnnotation: Located<TypeSyntax> option }
 and BindingGroup<'t> = { Recursive: bool; Bindings: Binding<'t> list }
 
 type ExportSelection =

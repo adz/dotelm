@@ -526,6 +526,11 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
                     let quantified, inner = quantify scope (quantifiers binder.Id)
                     ({ Name = binder.Global.Value; Quantified = quantified; Body = functionBody inner binding parameters }: Definition)))
         { Id = home; Path = source.Source.Path; Definitions = definitions; Sites = sites.ToArray()
+          SourceText = source.Source.Text
+          Annotations =
+            [ for _, members in heads do
+                for binder, _, binding in members do
+                    match binding.SourceAnnotation with Some annotation -> yield binder.Global.Value, annotation | None -> () ] |> Map.ofList
           Exports = source.Interface.Values.Keys |> Set.ofSeq
           Externals = externals |> Seq.map (fun entry -> entry.Key, entry.Value) |> Map.ofSeq
           Types =

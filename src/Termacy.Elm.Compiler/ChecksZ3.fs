@@ -20,6 +20,7 @@ type private ZValue =
     | ZInt of string
     | ZBool of string
     | ZUnit
+    | ZInvalid
     | ZProduct of ZValue list
     | ZRecord of Map<string, ZValue>
     | ZCase of Constructor * ZValue list
@@ -34,7 +35,7 @@ let private andT a b = if a = t then b elif b = t then a elif a = f || b = f the
 let private orT a b = if a = t || b = t then t elif a = f then b elif b = f then a else $"(or {a} {b})"
 let private notT a = if a = t then f elif a = f then t else $"(not {a})"
 let private xorT a b = if a = b then f elif a = t then notT b elif b = t then notT a elif a = f then b elif b = f then a else $"(xor {a} {b})"
-let private iteT c a b = if a = b then a elif c = t then a elif c = f then b else $"(ite {c} {a} {b})"
+let private iteT c a b = if a = b then a elif c = t then a elif c = f then b elif a = t && b = f then c elif a = f && b = t then notT c else $"(ite {c} {a} {b})"
 let private bvConstant (number: int64) = $"""(_ bv{uint64 number} 64)"""
 
 /// Finds the z3 program: TERMACY_Z3 overrides; otherwise the one copy in the repository root's
@@ -60,6 +61,7 @@ let private runZ3 (z3: Z3) (script: string) : Result<string, string> =
     try
         let start = ProcessStartInfo(z3.Path)
         start.ArgumentList.Add "-in"
+        start.ArgumentList.Add "-memory:256"
         start.RedirectStandardInput <- true
         start.RedirectStandardOutput <- true
         start.RedirectStandardError <- true
@@ -72,12 +74,17 @@ let private runZ3 (z3: Z3) (script: string) : Result<string, string> =
             // a hard wall-clock budget: on expiry the whole process tree is killed.
             let outputTask = proc.StandardOutput.ReadToEndAsync()
             let errorTask = proc.StandardError.ReadToEndAsync()
-            proc.StandardInput.Write script
-            proc.StandardInput.Close()
+            let sending = task {
+                do! proc.StandardInput.WriteAsync script
+                proc.StandardInput.Close()
+            }
             if not (proc.WaitForExit z3.Timeout) then
                 try proc.Kill(true) with _ -> ()
+                proc.WaitForExit()
+                try sending.GetAwaiter().GetResult() with _ -> ()
                 Error "z3 exceeded its per-property time limit"
             else
+                sending.GetAwaiter().GetResult()
                 let output = outputTask.GetAwaiter().GetResult()
                 let errors = errorTask.GetAwaiter().GetResult()
                 if proc.ExitCode <> 0 then Error ("z3 failed: " + errors.Trim())
@@ -92,14 +99,67 @@ let solve (z3: Z3) (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<G
     let mutable opaqueNext = 0
     let mutable freshNext = 0
     let mutable steps = 0
+    let mutable depth = 0
     let globalMemo = Dictionary<GlobalName * Type list, ZValue * string>()
     let rec resultType = function Type.Function(_, rest) -> resultType rest | kind -> kind
     let isOpaque = function Type.Named(name, _) -> opaque.Contains name | _ -> false
     let opaqueValue () = opaqueNext <- opaqueNext + 1; ZOpaque opaqueNext, t
     let unknown reason = let name, site = current in raise (Unknown(name, site, reason))
+    let terms = Dictionary<string * string, string>()
+    let opposite = Dictionary<string, string>()
+    let conjuncts = Dictionary<string, Set<string>>()
+    let mutable currentPath = t
+    let bindings = ResizeArray<string>()
+    let mutable textSize = 0
+    let share sort (text: string) =
+        if not (text.StartsWith "(") then text
+        else
+            match terms.TryGetValue((sort, text)) with
+            | true, name -> name
+            | _ ->
+                textSize <- textSize + text.Length
+                if textSize > 1048576 || bindings.Count >= 20000 then unknown "SMT term-size bound exhausted (1 MiB / 20000 terms); simplify the property"
+                let name = $"s{bindings.Count}"
+                bindings.Add $"(define-fun {name} () {sort} {text})"
+                terms[(sort, text)] <- name
+                if sort = "Bool" && text.StartsWith("(not ") then
+                    let inner = text.Substring(5, text.Length - 6)
+                    opposite[name] <- inner
+                    opposite[inner] <- name
+                name
+    let notT a =
+        let a = share "Bool" a
+        match opposite.TryGetValue a with
+        | true, inverse -> inverse
+        | _ -> share "Bool" (notT a)
+    let andT a b =
+        let a, b = share "Bool" a, share "Bool" b
+        let parts value = match conjuncts.TryGetValue value with true, found -> found | _ -> Set.singleton value
+        let items = Set.union (parts a) (parts b)
+        if items |> Set.exists (fun item -> match opposite.TryGetValue item with true, inverse -> items.Contains inverse | _ -> false) then f
+        else
+            let term = share "Bool" (andT a b)
+            if term <> t && term <> f then conjuncts[term] <- items
+            term
+    let xorT a b = share "Bool" (xorT a b)
+    let orT a b = share "Bool" (orT a b)
+    let rec compact value =
+        steps <- steps + 1
+        if steps > 20000 then unknown "symbolic value size exceeds the 20000-step bound"
+        match value with
+        | ZInt text -> ZInt(share "(_ BitVec 64)" text)
+        | ZBool text -> ZBool(share "Bool" text)
+        | ZProduct items -> ZProduct(List.map compact items)
+        | ZRecord fields -> ZRecord(Map.map (fun _ value -> compact value) fields)
+        | ZCase(ctor, items) -> ZCase(ctor, List.map compact items)
+        | ZList items -> ZList(List.map compact items)
+        | ZChoice(condition, yes, no) -> ZChoice(share "Bool" condition, compact yes, compact no)
+        | value -> value
     // Structural sameness, so that a conditional whose two sides are already the same value does
     // not become a ZChoice. Without this, bounded list recursion never reaches its base case.
     let rec same a b =
+        steps <- steps + 1
+        if steps > 20000 then unknown "structural comparison exceeds the 20000-step bound"
         match a, b with
         | ZInt a, ZInt b -> a = b
         | ZBool a, ZBool b -> a = b
@@ -123,15 +183,19 @@ let solve (z3: Z3) (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<G
     let rec lift work = function
         | ZChoice(condition, yes, no) -> choose condition (lift work yes) (lift work no)
         | value -> work value
-    let boolean value = match value with ZBool value -> value | _ -> unknown "a non-Bool condition is not modelled"
-    let number value = match value with ZInt value -> value | _ -> unknown "non-Int arithmetic is not modelled"
+    let freshBit () = freshNext <- freshNext + 1; $"q{freshNext}"
+    let boolean value = match value with ZBool value -> value | ZInvalid -> freshBit () | _ -> unknown "a non-Bool condition is not modelled"
+    let number value = match value with ZInt value -> value | ZInvalid -> freshNext <- freshNext + 1; $"p{freshNext}" | _ -> unknown "non-Int arithmetic is not modelled"
     let rec equal a b =
+        steps <- steps + 1
+        if steps > 20000 then unknown "structural equality exceeds the 20000-step bound"
         match a, b with
         | ZChoice(c, y, n), b -> iteT c (equal y b) (equal n b)
         | a, ZChoice(c, y, n) -> iteT c (equal a y) (equal a n)
         | ZInt a, ZInt b -> $"(= {a} {b})"
         | ZBool a, ZBool b -> notT (xorT a b)
         | ZUnit, ZUnit -> t
+        | ZInvalid, _ | _, ZInvalid -> freshBit ()
         | ZProduct a, ZProduct b | ZList a, ZList b ->
             if a.Length <> b.Length then f else List.fold2 (fun found a b -> andT found (equal a b)) t a b
         | ZRecord a, ZRecord b ->
@@ -140,9 +204,11 @@ let solve (z3: Z3) (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<G
         | ZCase(a, these), ZCase(b, those) ->
             if a.Type <> b.Type || a.Index <> b.Index then f
             else List.fold2 (fun found a b -> andT found (equal a b)) t these those
-        | ZOpaque a, ZOpaque b -> if a = b then t else f
+        | ZOpaque a, ZOpaque b -> if a = b then t else unknown "equality of different opaque evaluations is unknown; compare observable data instead"
         | ZFunction _, _ | _, ZFunction _ -> unknown "equality on functions is not modelled"
-        | _ -> unknown "equality on this type is not modelled"
+        | _ ->
+            let tag = function ZCase(c, _) -> c.Name | ZUnit -> "unit" | ZInt _ -> "Int" | ZBool _ -> "Bool" | _ -> "data"
+            unknown $"equality on {tag a} and {tag b} is not modelled"
     let rec primitive view values =
         match values |> List.tryFindIndex (function ZChoice _ -> true | _ -> false) with
         | Some index ->
@@ -202,7 +268,15 @@ let solve (z3: Z3) (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<G
         | Type.Tuple items -> ZProduct(List.map fresh items)
         | Type.Record(fields, None) -> ZRecord(fields |> Map.map (fun _ item -> fresh item))
         | Type.Named(name, [ element ]) when name = { Module = { Package = "elm/core@1.0.5"; Name = [ "List" ] }; Name = "List" } -> ZList []
-        | _ -> ZUnit
+        | _ -> ZInvalid
+    let rec narrow path = function
+        | ZChoice(c, yes, no) when andT path c = f -> narrow path no
+        | ZChoice(c, yes, no) when andT path (notT c) = f -> narrow path yes
+        | value -> value
+    let under path work =
+        let previous = currentPath
+        currentPath <- path
+        try work () finally currentPath <- previous
     let part value step target =
         lift (fun value ->
             match value, step with
@@ -211,7 +285,7 @@ let solve (z3: Z3) (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<G
             | ZCase(ctor, values), Step.Argument(wanted, index) when ctor.Type = wanted.Type && ctor.Index = wanted.Index && index < values.Length -> values[index]
             | ZList(head :: _), Step.Head -> head
             | ZList(_ :: rest), Step.Tail -> ZList rest
-            | _ -> fresh target) value
+            | _ -> fresh target) (narrow currentPath value)
     let rec place subject = function
         | Place.Subject -> subject
         | Place.Part(p, step, kind) -> part (place subject p) step kind
@@ -221,9 +295,15 @@ let solve (z3: Z3) (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<G
         | Constant.Unit -> ZUnit
         | _ -> unknown "literal is not modelled"
     let rec run (name: GlobalName) (locals: Map<Local, ZValue>) (expr: Expr) : ZValue * string =
-        steps <- steps + 1
-        if steps > 20000 then unknown "symbolic expansion exceeds the checker's 20000-step bound"
         current <- name, expr.Site
+        steps <- steps + 1
+        if depth >= 128 || steps > 20000 then unknown "symbolic evaluation has no established bound (128 levels / 20000 steps)"
+        depth <- depth + 1
+        try
+            let value, safe = evaluate name locals expr
+            compact value, share "Bool" safe
+        finally depth <- depth - 1
+    and evaluate (name: GlobalName) (locals: Map<Local, ZValue>) (expr: Expr) : ZValue * string =
         let inner = run name locals
         let all expressions =
             let values = List.map inner expressions
@@ -262,8 +342,8 @@ let solve (z3: Z3) (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<G
             | c when c = t -> let value, rest = inner yes in value, andT safe rest
             | c when c = f -> let value, rest = inner no in value, andT safe rest
             | condition ->
-                let a, safeA = inner yes
-                let b, safeB = inner no
+                let a, safeA = under (andT currentPath condition) (fun () -> inner yes)
+                let b, safeB = under (andT currentPath (notT condition)) (fun () -> inner no)
                 choose condition a b, andT safe (iteT condition safeA safeB)
         | Form.Negate target ->
             let value, safe = inner target
@@ -293,6 +373,7 @@ let solve (z3: Z3) (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<G
                     | ZChoice(c, a, b) -> iteT c (testValue a) (testValue b)
                     | ZCase(constructor, _) -> (match test with Test.Case other when constructor.Type = other.Type && constructor.Index = other.Index -> t | _ -> f)
                     | ZList items -> (match test with Test.Nil when items.IsEmpty -> t | Test.Cons when not items.IsEmpty -> t | _ -> f)
+                    | ZInvalid -> freshBit ()
                     | value -> (match test with Test.Constant c -> equal (constant c) value | _ -> unknown "pattern test is not modelled")
                 testValue value
             // The path is the conjunction of tests that led here. A branch whose test contradicts
@@ -301,7 +382,7 @@ let solve (z3: Z3) (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<G
             let rec decide path = function
                 | Tree.Leaf(index, places) ->
                     let branch = branches[index]
-                    run name (bind branch.Parameters (List.map (place subject) places)) branch.Body
+                    under path (fun () -> run name (bind branch.Parameters (List.map (place (narrow path subject)) places)) branch.Body)
                 | Tree.Switch(at, cases, otherwise) ->
                     let rec alternatives path = function
                         | [] -> match otherwise with Some tree -> decide path tree | None -> unknown "an exhaustive match had no reachable case"
@@ -309,9 +390,9 @@ let solve (z3: Z3) (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<G
                             // The checker proved one case always matches, so the last case of an
                             // exhaustive switch is forced once the earlier ones failed; there is no
                             // default to merge with.
-                            decide (andT path (fits test (place subject at))) tree
+                            decide (andT path (fits test (place (narrow path subject) at))) tree
                         | (test, tree) :: rest ->
-                            let condition = fits test (place subject at)
+                            let condition = fits test (place (narrow path subject) at)
                             if andT path condition = f then alternatives path rest
                             elif andT path (notT condition) = f then decide (andT path condition) tree
                             else
@@ -319,7 +400,7 @@ let solve (z3: Z3) (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<G
                                 let b, safeB = alternatives (andT path (notT condition)) rest
                                 choose condition a b, iteT condition safeA safeB
                     alternatives path cases
-            let value, more = decide t tree
+            let value, more = decide currentPath tree
             value, andT safe more
     let rec input (shape: ChecksInput.Shape) : ZValue =
         match shape.Form with
@@ -345,7 +426,7 @@ let solve (z3: Z3) (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<G
                   yield $"(declare-const p{slot} (_ BitVec 64))"
                   yield $"(declare-const q{slot} Bool)" ]
         let requested = [ for slot in 0 .. plan.Bits.Length - 1 -> $"v{slot}" ] |> String.concat " "
-        let prefix = String.concat "\n" ([ "(set-option :timeout " + string z3.Timeout + ")"; "(set-logic QF_BV)" ] @ declarations @ freshDeclarations @ [ $"(assert {violation})" ])
+        let prefix = String.concat "\n" ([ "(set-option :timeout " + string z3.Timeout + ")"; "(set-logic QF_BV)" ] @ declarations @ freshDeclarations @ List.ofSeq bindings @ [ $"(assert {violation})" ])
         match runZ3 z3 (prefix + "\n(check-sat)\n") with
         | Error reason -> Incomplete(root.Name, root.Body.Site, reason)
         | Ok first ->

@@ -177,11 +177,17 @@ let ``the CLI discovers check folders and writes diagnostic JSON`` () =
         Console.SetOut previous
         IO.Directory.Delete(folder.FullName, true)
 
-[<Fact>]
-let ``generated expressions agree with compiled execution including both Int extrema`` () =
+[<Theory>]
+[<InlineData(false)>]
+[<InlineData(true)>]
+let ``generated expressions agree with compiled execution including both Int extrema`` useZ3 =
     let expressions =
         [ yield "n + 0 == n"
           yield "n - 0 == n"
+          yield "n * 1 == n"
+          yield "n * 0 == 0"
+          yield "if n == -9223372036854775808 then n * (-1) == n else True"
+          yield "if n == 9223372036854775807 then n * 2 == n else True"
           yield "if n == -9223372036854775808 then -n == n else True"
           yield "if n == 9223372036854775807 then n + 1 == n else True"
           for c in -4..4 do
@@ -206,7 +212,14 @@ let ``generated expressions agree with compiled execution including both Int ext
         for name in roots do
             let run = running.Assembly.GetType("Properties").GetMethod(name.Name).CreateDelegate<Func<int64, bool>>()
             let passes n = try run.Invoke n with :? Termacy.Elm.ElmFault -> false
-            match ChecksSymbolic.solve 30000 Set.empty Set.empty Set.empty definitions definitions[name] plan (fun () -> false) with
+            let outcome =
+                if useZ3 then
+                    match ChecksZ3.solve { Path = ChecksZ3.findZ3 (); Timeout = 2000 } Set.empty Set.empty Set.empty definitions definitions[name] plan with
+                    | ChecksZ3.Valid -> ChecksSymbolic.Valid
+                    | ChecksZ3.Counterexample values -> ChecksSymbolic.Counterexample values
+                    | ChecksZ3.Incomplete(name, site, reason) -> ChecksSymbolic.Incomplete(name, site, reason)
+                else ChecksSymbolic.solve 30000 Set.empty Set.empty Set.empty definitions definitions[name] plan (fun () -> false)
+            match outcome with
             | ChecksSymbolic.Valid ->
                 proved <- proved + 1
                 for n in inputs do Assert.True(passes n, $"unsound proof: {name.Name} at {n}")
