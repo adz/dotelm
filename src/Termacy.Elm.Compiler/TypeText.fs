@@ -4,16 +4,8 @@ module Termacy.Elm.Compiler.Checking.TypeText
 open System
 open System.Collections.Generic
 
-let private primitives =
-    Map.ofList
-        [ ("Basics", "Int"), Primitive.Int; ("Basics", "Float"), Primitive.Float; ("Basics", "Bool"), Primitive.Bool
-          ("Char", "Char"), Primitive.Char; ("String", "String"), Primitive.String; ("List", "List"), Primitive.List ]
-
 /// An application may declare its own `Basics.Int`, so the package decides.
-let internal primitive (name: GlobalName) =
-    if name.Module.Package.StartsWith("elm/core@", StringComparison.Ordinal)
-    then Map.tryFind (String.Join(".", name.Module.Name), name.Name) primitives
-    else None
+let internal primitive (name: GlobalName) = Language.primitive name
 
 let private typeName (name: GlobalName) =
     match primitive name with

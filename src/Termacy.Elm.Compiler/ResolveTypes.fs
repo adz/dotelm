@@ -26,8 +26,6 @@ let private constraintOf (name: string) =
 let firstBinding path (name: Identifier) =
     { Path = path; Range = name.Range; Message = $"First binding of '{name.Value}'."; Origin = None }
 
-let arrows arguments result = List.foldBack (fun argument rest -> Type.Function(argument, rest)) arguments result
-
 let rec poisonOf kind =
     match kind with
     | Type.Poison ids -> ids
@@ -194,7 +192,7 @@ let declare (source: SourceFile) (tree: Module) (report: Report)
                     cases |> List.mapi (fun index case ->
                         let arguments = case.Value.Arguments |> List.map (elaborate [] variable)
                         { ConstructorInfo.Name = own case.Value.Name.Value; Index = index; Arguments = arguments
-                          Scheme = close parameters (arrows arguments result) }, case.Value.Name)
+                          Scheme = close parameters (Arrows.make arguments result) }, case.Value.Name)
                 for case, writtenCase in cases do
                     addConstructor writtenCase
                         { Name = case.Name; Scheme = case.Scheme; Kind = ValueKind.Constructor(info.Name, case.Index) }
@@ -217,7 +215,7 @@ let declare (source: SourceFile) (tree: Module) (report: Report)
                     match body.Value, expanded with
                     | RecordType(None, fields), Type.Record(kinds, None) ->
                         let names = fields |> List.map _.Value.Name.Value
-                        let scheme = close parameters (arrows (names |> List.map (fun name -> kinds[name])) expanded)
+                        let scheme = close parameters (Arrows.make (names |> List.map (fun name -> kinds[name])) expanded)
                         addConstructor written { Name = info.Name; Scheme = scheme; Kind = ValueKind.RecordConstructor names }
                     | RecordType(None, fields), _ ->
                         // The constructor exists, so using it must not look like a missing name.

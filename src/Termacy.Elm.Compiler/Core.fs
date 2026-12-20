@@ -96,6 +96,39 @@ type Module =
       Externals: Map<string, Scheme>
       Sites: SourceRange array }
 
+/// The expressions a form is directly made of, in the order they are evaluated where there is one. This names every form,
+/// so a new one must say its children here before the build can pass.
+module Exprs =
+    let children (form: Form) : Expr list =
+        match form with
+        | Form.Constant _ | Form.Local _ | Form.Global _ | Form.External _ | Form.Constructor _ -> []
+        | Form.Tuple items | Form.List items -> items
+        | Form.Record fields -> fields |> List.map snd
+        | Form.Update(target, fields) -> target :: (fields |> List.map snd)
+        | Form.Part(target, _) -> [ target ]
+        | Form.Lambda(_, body) -> [ body ]
+        | Form.Apply(head, items) -> head :: items
+        | Form.Negate item -> [ item ]
+        | Form.If(condition, yes, no) -> [ condition; yes; no ]
+        | Form.Let(group, body) -> (group.Bindings |> List.map _.Body) @ [ body ]
+        | Form.Match(subject, _, branches) -> subject :: (branches |> List.map _.Body)
+
+/// Looking definitions up by name, in one module or across them.
+module Definitions =
+    /// Every definition of a module, flattened out of its groups.
+    let ofModule (item: Module) : Definition list =
+        [ for _, members in item.Definitions do yield! members ]
+
+    /// A module's definition by name.
+    let tryFind (item: Module) (name: GlobalName) : Definition option =
+        item.Definitions |> List.tryPick (fun (_, members) -> members |> List.tryFind (fun definition -> definition.Name = name))
+
+    /// A definition by name among modules, with the module it belongs to.
+    let tryFindIn (modules: Map<ModuleId, Module>) (name: GlobalName) : (Module * Definition) option =
+        match Map.tryFind name.Module modules with
+        | Some home -> tryFind home name |> Option.map (fun definition -> home, definition)
+        | None -> None
+
 module Types =
     /// Replaces variables. One that stands for a record's remainder is replaced by that record's fields.
     let rec substitute (replace: int -> Type) kind =

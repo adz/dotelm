@@ -236,7 +236,7 @@ let internal create (files: Map<string, string>) : Result<Catalog, Diagnostic li
     let profileText = Map.tryFind profilePath files |> Option.defaultValue ""
     if profileText = "" then profileReport none "profile" "no such file"
     let profileEntries = entries profileText
-    let kinds = [ "Int", Primitive.Int; "Float", Primitive.Float; "Bool", Primitive.Bool; "Char", Primitive.Char; "String", Primitive.String; "List", Primitive.List ]
+    let kinds = [ for primitive, _, name in Language.primitives -> name, primitive ]
     let owner parts = drafts |> List.tryPick (fun draft -> draft.Sources |> Map.tryPick (fun id _ -> if id.Name = parts then Some id else None))
     let primitives =
         [ for entry in profileEntries do

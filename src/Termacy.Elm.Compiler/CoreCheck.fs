@@ -270,14 +270,13 @@ let run (interfaces: Map<ModuleId, Interface>) (item: Module) : Problem list =
                 same "a branch" expr.Type branch.Body.Type)
 
     Deep.run (fun () ->
-        let all = [ for _, members in item.Definitions do for definition in members -> definition.Name.Name, (definition.Quantified, definition.Body.Type) ] |> Map.ofList
+        let all = [ for definition in Definitions.ofModule item -> definition.Name.Name, (definition.Quantified, definition.Body.Type) ] |> Map.ofList
         let scope = { Locals = Map.empty; Types = Map.empty; Globals = all }
-        for _, members in item.Definitions do
-            for definition in members do
-                let before = problems.Count
-                expression (quantify definition.Quantified scope) definition.Body
-                for index in before .. problems.Count - 1 do
-                    problems[index] <- { problems[index] with Message = $"{definition.Name.Name}: {problems[index].Message}" }
+        for definition in Definitions.ofModule item do
+            let before = problems.Count
+            expression (quantify definition.Quantified scope) definition.Body
+            for index in before .. problems.Count - 1 do
+                problems[index] <- { problems[index] with Message = $"{definition.Name.Name}: {problems[index].Message}" }
         for name in item.Exports do
             match Map.tryFind item.Id interfaces |> Option.bind (fun contract -> Map.tryFind name contract.Values) with
             | Some { Kind = ValueKind.Definition; Scheme = scheme } ->

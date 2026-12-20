@@ -90,17 +90,14 @@ pRecord : { enabled : Bool } -> Bool
 pRecord r = r.enabled == r.enabled
 """
         let modules = lower [ { source "Properties" ("module Properties exposing (..)\n" + text) with Path = "checks/Properties.elm" } ]
-        let definitions = modules |> Map.values |> Seq.collect (fun item -> item.Definitions |> List.collect snd) |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
+        let definitions = modules |> Map.values |> Seq.collect Definitions.ofModule |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
         let types = modules |> Map.values |> Seq.collect _.Types |> Seq.map (fun t -> t.Name, t) |> Map.ofSeq
-        let rec arrows = function
-            | Type.Function(argument, rest) -> let arguments, result = arrows rest in argument :: arguments, result
-            | result -> [], result
         let names = [ "pIdentity"; "pAddZero"; "pOverflow"; "pGuarded"; "pMulConstant"; "pMulTwoUnknowns"; "pMulBounded"; "pDivision"; "pModByZero"; "pNegMin"; "pList"; "pMaybe"; "pResult"; "preserves"; "pRecord" ]
         let rows = ResizeArray<string * string * float>()
         for name in names do
             let key = { Module = appModule "Properties"; Name = name }
             let definition = definitions[key]
-            let arguments, _ = arrows definition.Body.Type
+            let arguments, _ = Arrows.split definition.Body.Type
             match ChecksInput.make types arguments with
             | Error reason -> rows.Add(name, "input: " + reason, 0.0)
             | Ok plan ->

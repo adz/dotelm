@@ -116,7 +116,7 @@ let linked (imports: Map<GlobalName, Method>) (importedTypes: Map<GlobalName, Ty
     let typeDefinitions = Dictionary<GlobalName, TypeDefinition>()
     let schemes = Dictionary<string, struct (Module * Scheme)>()
     for KeyValue(_, item) in modules do
-        for _, members in item.Definitions do for definition in members do definitions[definition.Name] <- struct (item, definition)
+        for definition in Definitions.ofModule item do definitions[definition.Name] <- struct (item, definition)
         for info in item.Types do typeDefinitions[info.Name] <- info
         for KeyValue(view, scheme) in item.Externals do schemes[view] <- struct (item, scheme)
 
