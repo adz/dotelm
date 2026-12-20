@@ -37,9 +37,8 @@ Aliases, foreign types and types whose constructors are exposed cannot have inva
 The words remain ordinary Elm names. In particular, a lone `requires expression` body is an ordinary function call,
 not a condition without a body. If that function is absent, the diagnostic asks for the missing body or an ordinary definition.
 
-**Open:** an ordinary multiline application `requires firstArgument` followed by an aligned second argument is indistinguishable
-from a precondition followed by a body. The parser currently selects conditions in that layout, even if an ordinary function
-with that name exists. Which interpretation should win while preserving all standard Elm programs?
+An ordinary multiline application `requires firstArgument` with an aligned further argument is read as conditions plus a body:
+conditions win in that layout, and elm-format never writes it.
 
 ## Parser
 
