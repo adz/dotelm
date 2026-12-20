@@ -58,37 +58,37 @@ let question (solver: Algebra<'boolean, 'integer>) (context: Context) (root: Def
         pathCondition <- condition
         try evaluate () finally pathCondition <- previousPath
     let sameScalar left right = Unchecked.equals left right
-    let rec areIdentical left right =
-        countWork ()
+    let rec identical left right =
         match left, right with
         | Number left, Number right -> sameScalar left right
         | Boolean left, Boolean right -> sameScalar left right
         | Unit, Unit -> true
-        | Product left, Product right | List left, List right -> left.Length = right.Length && List.forall2 areIdentical left right
-        | Cons(leftHead, leftTail), Cons(rightHead, rightTail) -> areIdentical leftHead rightHead && areIdentical leftTail rightTail
+        | Product left, Product right | List left, List right -> left.Length = right.Length && List.forall2 identical left right
+        | Cons(leftHead, leftTail), Cons(rightHead, rightTail) -> identical leftHead rightHead && identical leftTail rightTail
         | Record left, Record right ->
-            (Map.keys left |> Seq.toList) = (Map.keys right |> Seq.toList) && Map.forall (fun label value -> areIdentical value right[label]) left
+            (Map.keys left |> Seq.toList) = (Map.keys right |> Seq.toList) && Map.forall (fun label value -> identical value right[label]) left
         | Case(left, leftFields), Case(right, rightFields) ->
-            left.Type = right.Type && left.Index = right.Index && leftFields.Length = rightFields.Length && List.forall2 areIdentical leftFields rightFields
+            left.Type = right.Type && left.Index = right.Index && leftFields.Length = rightFields.Length && List.forall2 identical leftFields rightFields
         | Choice(leftCondition, leftTrue, leftFalse), Choice(rightCondition, rightTrue, rightFalse) ->
-            sameScalar leftCondition rightCondition && areIdentical leftTrue rightTrue && areIdentical leftFalse rightFalse
+            sameScalar leftCondition rightCondition && identical leftTrue rightTrue && identical leftFalse rightFalse
         | Opaque left, Opaque right -> left = right
         | Literal left, Literal right -> left = right
         | _ -> false
+    let areIdentical left right = countWork (); identical left right
     let chooseValue condition whenTrue whenFalse =
         match solver.Certainly alwaysTrue condition with
         | Some true -> whenTrue
         | Some false -> whenFalse
-        | None when areIdentical whenTrue whenFalse -> whenTrue
+        | None when identical whenTrue whenFalse -> whenTrue
         | None ->
             match whenTrue, whenFalse with
             | Number whenTrue, Number whenFalse -> Number(solver.IntegerChoice condition whenTrue whenFalse)
             | Boolean whenTrue, Boolean whenFalse -> Boolean(solver.BooleanChoice condition whenTrue whenFalse)
             | _ -> Choice(condition, whenTrue, whenFalse)
     let rec restrictValue condition value =
-        countWork ()
         match value with
         | Choice(choiceCondition, whenTrue, whenFalse) ->
+            countWork ()
             match solver.Certainly condition choiceCondition with
             | Some true -> restrictValue condition whenTrue
             | Some false -> restrictValue condition whenFalse
