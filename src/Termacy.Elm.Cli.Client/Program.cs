@@ -7,23 +7,27 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
-// A native-AOT client for `check --pipe`. It reads only the files whose digest the
-// running compiler does not already have, sends one edit request, and prints the answer
-// exactly as termacy-elm check does. It never loads the compiler: it only speaks the pipe.
+// A native-AOT client for `check --pipe` and `build --pipe`. It reads only the files whose
+// digest the running compiler does not already have, sends one request, and prints the answer
+// exactly as termacy-elm does. It never loads the compiler: it only speaks the pipe.
 
-string project = "", pipe = "", format = "text";
+string operation = "check", project = "", pipe = "", format = "text", name = "Program", main = null;
 for (int i = 0; i < args.Length; i++)
 {
     switch (args[i])
     {
+        case "check": operation = "check"; break;
+        case "build": operation = "build"; break;
         case "--project": project = args[++i]; break;
         case "--pipe": pipe = args[++i]; break;
         case "--format": format = args[++i]; break;
+        case "--name": name = args[++i]; break;
+        case "--main": main = args[++i]; break;
     }
 }
 if (project.Length == 0 || pipe.Length == 0)
 {
-    Console.Error.WriteLine("usage: termacy-aot-client check --project DIR --pipe NAME [--format text|json]");
+    Console.Error.WriteLine("usage: termacy-aot-client check|build --project DIR --pipe NAME [--format text|json] [--name NAME] [--main Main.main]");
     return 2;
 }
 
@@ -126,7 +130,8 @@ try
     {
         w.WriteStartObject();
         w.WriteNumber("protocol", 1);
-        w.WriteString("op", "edit");
+        // The client command is `check`, but the wire operation for a check is `edit`.
+        w.WriteString("op", operation == "check" ? "edit" : "build");
         w.WriteNumber("version", version);
         w.WriteBoolean("reloadCatalog", false);
         w.WriteStartArray("edits");
@@ -148,6 +153,12 @@ try
             }
         }
         w.WriteEndArray();
+        if (operation == "build")
+        {
+            w.WriteString("name", name);
+            if (main != null) w.WriteString("main", main); else w.WriteNull("main");
+            w.WriteNull("roots");
+        }
         w.WriteEndObject();
         w.Flush();
         request = Encoding.UTF8.GetString(ms.ToArray());
@@ -216,14 +227,33 @@ if (rootEl.TryGetProperty("requestError", out var err))
     return 2;
 }
 var diags = rootEl.GetProperty("diagnostics");
+if (operation == "build")
+{
+    var built = rootEl.GetProperty("build");
+    if (format == "json")
+        Console.WriteLine(reply);
+    else
+    {
+        PrintDiagnosticsText(diags);
+        foreach (var error in built.GetProperty("errors").EnumerateArray())
+            Console.WriteLine(error.GetString());
+    }
+    return built.GetProperty("loaded").GetBoolean() ? 0 : 1;
+}
 if (format == "json")
 {
     Console.WriteLine("{\"version\":1,\"diagnostics\":" + diags.GetRawText() + "}");
 }
 else
 {
+    PrintDiagnosticsText(diags);
+}
+return diags.GetArrayLength() == 0 ? 0 : 1;
+
+void PrintDiagnosticsText(JsonElement diagnostics)
+{
     var items = new List<JsonElement>();
-    foreach (var item in diags.EnumerateArray()) items.Add(item.Clone());
+    foreach (var item in diagnostics.EnumerateArray()) items.Add(item.Clone());
     items.Sort((a, b) =>
     {
         int c = string.CompareOrdinal(a.GetProperty("path").GetString(), b.GetProperty("path").GetString());
@@ -264,4 +294,3 @@ else
     }
     Console.Write(sb.ToString());
 }
-return diags.GetArrayLength() == 0 ? 0 : 1;
