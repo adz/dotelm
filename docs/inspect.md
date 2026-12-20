@@ -8,11 +8,11 @@ The tools are few, and their descriptions are short, because each costs an agent
 
 | Tool | Arguments | Answers |
 | --- | --- | --- |
-| `look` | `module`, or `query` with `by` `name`/`type`, or none | Modules; one module's declarations with types and docs; search by name or type |
+| `look` | `module`, or `query` with `by` `name`/`type`, or none | Modules; one module's declarations with types, docs and which are `Rule` invariants; search by name or type |
 | `uses` | `module`, `name` | Who uses a declaration, what its module imports and uses, and what a change to it would affect |
 | `run` | `module`, `expressions` | Each expression evaluated in the module's scope, private names included, shown as Elm shows it |
 | `check` | none | The compiler's errors now |
-| `prove` | `rule`, or none | One Bool rule given as text, or every exposed Bool rule under `checks/` and `tests/` |
+| `prove` | `rule`, or none | One Bool rule given as text, or every exposed Bool rule under `checks/` and `tests/`. Runs in the same protected checker as the CLI, so no project can hang or kill the server |
 
 `run` is pure. Effects come back as a description and are never performed. Nothing is written to the project, and no state
 stays between calls. A wrong expression is an ordinary compiler error, with positions inside the expression and never a

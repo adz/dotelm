@@ -37,8 +37,8 @@ still deliberately incomplete.
 ## Opaque values
 
 Hidden-constructor and foreign types are opaque values in a proof. A value of such a type is produced by a reviewed core
-function and is equal only to itself: the model gives each evaluation of such a function a fresh opaque token, and equality
-on opaque tokens is identity. Repeated references to one top-level value, such as `Cmd.none`, share the token. The compiler
+function. The model gives each evaluation a fresh opaque token. A token equals itself; equality between different tokens
+is unknown, because two evaluations may return equal values. Disequality is never inferred from different tokens. Repeated references to one top-level value, such as `Cmd.none`, share the token. The compiler
 contains no effect or program names; opacity is decided by whether the type's constructors are exported, and only reviewed
 core functions may produce opaque values. A property in `checks/` over an `update : Msg -> Model -> ( Model, Cmd Msg )` in
 `src/` can therefore prove laws about the model while the command is only ever compared to itself. Unsupported foreign
@@ -49,6 +49,28 @@ for arbitrary lists. Pattern-based list laws can be checked this way; recursive 
 A state-machine induction is written as two ordinary laws: the initial state satisfies the invariant, and every input/state
 pair satisfying it preserves it for one step. Proving these establishes finite-step preservation; it does not establish
 termination, liveness, environmental assumptions, or that the invariant describes all reachable states.
+
+## Rules on types
+
+A rule is a top-level function annotated `Rule T`, where `Rule` is an ordinary alias `type alias Rule a = a -> Bool` that
+the project owns. The function's name is the rule's name in errors and the review; any number of rules may guard a type, and
+several types may have rules in one module. Official Elm accepts the same source. A helper annotated `T -> Bool` is not a
+rule.
+
+All rules of a type are assumed together of every argument of that type, and each is proved separately of results. A rule
+must guard an opaque type declared in its own module; a transparent or foreign-declared type is an error, never silently
+ignored. If the rules of a type contradict one another, nothing may be proved for it, because no value satisfies them all.
+
+Every exposed function that can produce the guarded type — directly, or inside Maybe, Result, tuples, records and lists —
+must keep the rule, assuming it of every such argument; lists are checked up to a bound and reported as proved up to 3. A
+value has to keep it too. Callers rely on the rule, not on the guarded function's body: an answer is keyed by the hash of
+the function and the rules it relies on, so a caller stays proved when the provider's body changes but its rule does not.
+
+Step rules may take the message and the before-model and compare the after-model, as ordinary multi-argument Bool laws.
+The review lists each type's rules and each step's touched model fields and effect producers; a weak-rule audit in the
+background flags rules that accept anything and code changes no rule notices. `termacy-elm prove --review FILE
+--propose-lock FILE` writes the review and an unsigned proposal; a lock becomes approved only by a signature from a
+separately held key, and an agent can propose but never approve.
 
 ## Resident API and limits
 
@@ -65,16 +87,22 @@ The checker emits typed list-of-Int input adapters, binds typed delegates in the
 invocation. Images contain only the checked dependency definitions, not unrelated eager/foreign code. If a shared image's eager
 value faults, replay isolates each property's dependencies in a fresh image. Artifact generation remains deterministic.
 
-Work bounds are explicit: 128 core nesting levels, 20,000 expanded expressions before compiled sampling, 256 recursive input-type expansions,
+Work bounds are explicit: 128 core nesting and symbolic evaluation levels, 20,000 expanded expressions before compiled sampling and during symbolic execution, 256 input-type expansions (instantiated types, not just type names),
 512 symbolic input bits, 30,000 Boolean nodes and 120,000 memoised decisions per property. Quick requests also have an 850 ms
 aggregate soft deadline and a 15,000-unit compilation-work bound (at most 200 expanded expressions and eight input words per property, plus input
 adapter cost). These prevent obviously expensive work rather than pretending a missed deadline proves anything. Full checks
 omit the aggregate quick limits. Time spent checking/lowering a fresh project is outside the resident core-check boundary.
 
-Microsoft.Z3 4.12.2 was evaluated: MIT licence, 16,957,738-byte NuGet archive, 40,882,586 bytes unpacked. Its managed context fails
-on this Linux machine with `DllNotFoundException`: the package ships Windows/macOS native libraries, not Linux's `libz3`.
-The managed Boolean solver adds no package/native deployment or licence burden. Its trade-off is budget-unknown answers on
-large/nonlinear expressions, rather than Z3's broader theories.
+The Microsoft.Z3 NuGet package was rejected: it ships Windows/macOS native libraries but not Linux's `libz3`, and its managed
+context fails here with `DllNotFoundException`. The z3 program is used instead, pinned to 4.16.0 and restored by
+`scripts/restore-z3.sh` from the official release with a SHA-256 check; it is MIT-licensed, starts in about 9 ms, and a killed
+process really stops. The in-process Boolean-diagram solver is kept as the first tier: it answers the common laws at sampling
+speed, which is what lets 1,000 fresh laws still fit the 1 s gate. When it exhausts its diagram budget, the checker falls back
+to z3 with 64-bit bit-vectors that include overflow; that fallback is what answers the account rules in milestone 9b. z3 is a
+separate process per query with a wall-clock timeout covering input transmission; on expiry the whole process tree is killed and reaped.
+SMT terms are shared with `define-fun`, bounded to 1 MiB of term text and 20,000 terms, and z3 has a 256 MiB allocation limit.
+Data carrying function values is rejected before compiled execution: its indirect calls have no established termination bound.
+Direct nonrecursive functions passed to higher-order helpers remain supported. Unknowns after sampling state the number of generated cases.
 
 On an Intel i5-10310U, 8 logical CPUs, Linux x86_64, .NET 10.0.13: 31-sample medians for 1,000 fresh Int identity laws beside the
 standard 100,000-line application were 839.81 ms, and 48.97 ms with cached answers. The resident compiler/core were warm; timing
@@ -82,12 +110,12 @@ includes dependency discovery, adapters, emit/load/JIT, compiled sampling, symbo
 checking/lowering. The test enforces 1,000 ms for both medians. This is a simple-law throughput gate, not a claim that 1,000
 arbitrarily difficult properties can all be proved in a second. Speed tests run without other test collections competing.
 
-Solver-only measurements on 15 realistic rules, one run each on the same machine with no aggregate time budget: identity,
-add-zero, guarded increment, multiply-by-constant, record update and Maybe/Result/List laws complete in 0.05..16.05 ms;
-overflow and MinValue negate are refuted in 10.01..10.94 ms; division/modulus by zero are unknown as unmodelled in
-0.05..0.67 ms; and multiplication of two full unknowns, or two unknowns inside small bounds, exhausts the 30,000-node
-diagram budget in 42.70 ms and 22.64 ms respectively. The home-made solver therefore cannot answer nonlinear arithmetic of
-two unknowns within its budget; that is its main unsupported case, and Z3 comparison is a later job.
+On the milestone 9b account properties (`tests/Termacy.Elm.Tests/fixtures/account`), the full tier settles four true rules
+and eleven false rules with compiled counterexamples. A contended quick tier may exhaust its time or work budget and says so;
+a full run replaces those unknowns. The two list rules stay unknown because the
+recursive List library still has no established bound. `Maybe.map` with a known function is answered. The two-unknown
+multiplication rule is refuted by compiled sampling before any solver runs. The Boolean-diagram tier is measured in
+`ChecksSpeedTests`; z3 is measured on the account rules because that is where the diagram tier runs out of work.
 
 ## Command
 

@@ -516,7 +516,7 @@ type private Inference(resolved: ResolvedModule) =
           Bindings =
             item.Bindings |> List.map (fun binding ->
                 { Id = binding.Id; Range = binding.Range; Body = finish binding.Body
-                  Annotation = binding.Annotation; AnnotationProblems = binding.AnnotationProblems
+                  Annotation = binding.Annotation; AnnotationProblems = binding.AnnotationProblems; SourceAnnotation = binding.SourceAnnotation
                   Head =
                     match binding.Head with
                     | BindingHead.Function(binder, arguments) -> BindingHead.Function(binder, List.map finishPattern arguments)

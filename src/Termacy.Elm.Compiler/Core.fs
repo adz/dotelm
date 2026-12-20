@@ -82,6 +82,8 @@ type TypeDefinition = { Name: GlobalName; Parameters: TypeVariable list; Cases: 
 
 type Module =
     { Id: ModuleId; Path: string
+      SourceText: string
+      Annotations: Map<GlobalName, Located<TypeSyntax>>
       /// SHA-256 of the UTF-8 source, retained without rereading a possibly edited file.
       SourceHash: byte array
       /// Where a debugger finds the source. The same as Path, unless the files are known to stay where they are.

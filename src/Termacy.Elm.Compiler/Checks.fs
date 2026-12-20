@@ -16,7 +16,7 @@ open Termacy.Elm.Compiler.ChecksInput
 type Verdict = Proved | Refuted | Unknown
 
 type Answer =
-    { Property: GlobalName; Verdict: Verdict; Counterexample: string option; Diagnostic: Diagnostic }
+    { Property: GlobalName; Verdict: Verdict; Counterexample: string option; Diagnostic: Diagnostic; Samples: int; Bound: int option }
 
 type Report = { Answers: Answer list; Replayed: int; Reused: int }
 
@@ -30,7 +30,7 @@ let private supported =
           "Elm.Kernel.Basics.idiv"; "Elm.Kernel.Basics.modBy"; "Elm.Kernel.Basics.remainderBy"; "Elm.Kernel.Basics.pow"
           "Elm.Kernel.Basics.not"; "Elm.Kernel.Basics.and"; "Elm.Kernel.Basics.or"; "Elm.Kernel.Basics.xor"
           "Elm.Kernel.Utils.equal"; "Elm.Kernel.Utils.notEqual"; "Elm.Kernel.Utils.lt"; "Elm.Kernel.Utils.gt"
-          "Elm.Kernel.Utils.le"; "Elm.Kernel.Utils.ge" ]
+          "Elm.Kernel.Utils.le"; "Elm.Kernel.Utils.ge"; "Elm.Kernel.List.cons" ]
 
 exception private Unsupported of Module * Site * string
 
@@ -40,6 +40,7 @@ let private dependencies (trusted: Set<string>) (reviewed: Set<string>) (opaque:
     let reached = HashSet<GlobalName>()
     let active = HashSet<GlobalName>()
     let costs = Dictionary<GlobalName, int>()
+    let mutable visiting = root.Name
     let rec result = function Type.Function(_, rest) -> result rest | kind -> kind
     let isOpaque = function Type.Named(name, _) -> opaque.Contains name | _ -> false
     let rec kind owner site = function
@@ -50,13 +51,17 @@ let private dependencies (trusted: Set<string>) (reviewed: Set<string>) (opaque:
         | Type.Record(fields, _) -> fields |> Map.iter (fun _ t -> kind owner site t)
         | _ -> ()
     let rec top depth name =
-        if active.Contains name then raise (Unsupported(modules[name.Module], definitions[name].Body.Site, "recursion has no established bound"))
+        if active.Contains name && (visiting <> name || not (ChecksBound.structural definitions[name])) then raise (Unsupported(modules[name.Module], definitions[name].Body.Site, "recursion has no established bound"))
         match costs.TryGetValue name with
+        | _ when active.Contains name -> 4
         | true, cost -> cost
         | _ ->
             active.Add name |> ignore
             reached.Add name |> ignore
+            let previous = visiting
+            visiting <- name
             let cost = expr modules[name.Module] depth definitions[name].Body
+            visiting <- previous
             costs[name] <- cost
             active.Remove name |> ignore
             cost
@@ -76,11 +81,7 @@ let private dependencies (trusted: Set<string>) (reviewed: Set<string>) (opaque:
         | Core.Form.Record fields -> all (List.map snd fields)
         | Core.Form.Update(target, fields) -> all (target :: List.map snd fields)
         | Core.Form.Part(target, _) | Core.Form.Negate target | Core.Form.Lambda(_, target) -> all [ target ]
-        | Core.Form.Apply(head, items) ->
-            match head.Form with
-            | Core.Form.Local _ | Core.Form.Part _ | Core.Form.If _ | Core.Form.Match _ ->
-                raise (Unsupported(owner, item.Site, "calls through function values have no established work bound"))
-            | _ -> all (head :: items)
+        | Core.Form.Apply(head, items) -> all (head :: items)
         | Core.Form.If(a, b, c) -> all [ a; b; c ]
         | Core.Form.Let(group, body) ->
             if group.Recursive then raise (Unsupported(owner, item.Site, "local recursion has no established bound"))
@@ -101,8 +102,12 @@ let private diagnostic (owner: Module) site name verdict reason =
       Found = $"{verdict.ToString().ToLowerInvariant()}: {reason}"; Hint = hint; Related = [] }
 
 let private answer owner (definition: Definition) verdict counterexample reason =
-    { Property = definition.Name; Verdict = verdict; Counterexample = counterexample
+    { Property = definition.Name; Verdict = verdict; Counterexample = counterexample; Samples = 0; Bound = None
       Diagnostic = diagnostic owner definition.Body.Site definition.Name.Name verdict reason }
+
+let private bounded owner definition =
+    let result = answer owner definition Verdict.Unknown None "proved up to 3 list elements (bounded); not a proof for arbitrary lists"
+    { result with Bound = Some 3; Diagnostic = { result.Diagnostic with Code = "Q004"; Id = result.Diagnostic.Id.Replace(":Q003:", ":Q004:") } }
 
 let internal confirm (attempt: int64 array -> string option) owner definition plan values =
     match attempt values with
@@ -111,7 +116,7 @@ let internal confirm (attempt: int64 array -> string option) owner definition pl
         answer owner definition Verdict.Refuted (Some example) $"{failure}; arguments {example}"
     | None -> answer owner definition Verdict.Unknown None "prover bug: the counterexample did not reproduce in compiled code"
 
-let private wrapper bridge index (owner: Module) (definition: Definition) (plan: Plan) =
+let internal wrapper bridge index (owner: Module) (definition: Definition) (plan: Plan) =
     let expr kind form : Expr = { Type = kind; Site = index; Form = form }
     let parameter = { Local = 0; Name = "inputs"; Type = listType }
     let input = { Type = listType; Site = 0; Form = Core.Form.Local(0, []) }
@@ -159,7 +164,8 @@ let private shrink (bits: bool array) (attempt: int64 array -> string option) (o
     values
 
 /// Owns cached answers, not generated values or live images. Dependencies are tracked conservatively per core module.
-type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>) =
+type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?clock: unit -> int64) =
+    let clock = defaultArg clock (fun () -> Environment.TickCount64)
     let trusted = supported |> Set.filter (fun view -> Map.tryFind view library.Functions = Map.tryFind view native.Value.Functions)
     /// Reviewed core functions that may produce opaque values; anything else that does is not modelled.
     let reviewed = library.Functions |> Map.keys |> Set.ofSeq |> Set.filter (fun view -> Map.tryFind view library.Functions = Map.tryFind view native.Value.Functions)
@@ -167,11 +173,13 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>) =
         library.Types |> Map.toSeq |> Seq.choose (fun (name, kind) -> if Map.tryFind name native.Value.Types = Some kind then None else Some name) |> Set.ofSeq
         |> Set.union (contents |> Map.keys |> Set.ofSeq)
     let cache = Dictionary<GlobalName, (Module list * Map<ModuleId, TypeDefinition list> * bool) * Answer>()
-    member _.Run(modules: Map<ModuleId, Module>, ?quick: bool) : Report =
+    let contractCache = Dictionary<GlobalName, string * Answer>()
+    member private _.RunCore(modules: Map<ModuleId, Module>, forced: Set<GlobalName>, excluded: Set<GlobalName>, ?quick: bool) : Report =
         let quick = defaultArg quick false
-        let timing = System.Diagnostics.Stopwatch.StartNew()
-        let expired () = quick && timing.ElapsedMilliseconds >= 850L
+        let started = clock ()
+        let expired () = quick && clock () - started >= 850L
         let mutable pendingCost = 0
+        let z3 = { ChecksZ3.Z3.Path = ChecksZ3.findZ3 (); ChecksZ3.Z3.Timeout = if quick then 150 else 2000 }
         let definitions = modules |> Seq.collect (fun entry -> [ for _, members in entry.Value.Definitions do for item in members -> item.Name, item ]) |> Map.ofSeq
         let typeKey = modules |> Map.map (fun _ item -> item.Types) |> Map.filter (fun _ types -> not types.IsEmpty)
         let inputTypes = typeKey |> Map.values |> Seq.collect id |> Seq.filter (fun t -> not (foreignTypes.Contains t.Name)) |> Seq.map (fun t -> t.Name, t) |> Map.ofSeq
@@ -204,11 +212,11 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>) =
         let save (homes: Module list) (result: Answer) = cache[result.Property] <- (homes, typeKey, quick), result; answers[result.Property] <- result
         let homes reached = reached |> Seq.map (fun (name: GlobalName) -> name.Module) |> Seq.distinct |> Seq.map (fun id -> modules[id]) |> List.ofSeq
         for KeyValue(_, owner) in modules do
-            if selected owner then
+            if selected owner || forced |> Set.exists (fun name -> name.Module = owner.Id) then
                 for _, members in owner.Definitions do
                     for definition in members do
                         let arguments, result = arrows definition.Body.Type
-                        if owner.Exports.Contains definition.Name.Name && result = boolType then
+                        if not (excluded.Contains definition.Name) && (selected owner || forced.Contains definition.Name) && owner.Exports.Contains definition.Name.Name && result = boolType then
                             match cache.TryGetValue definition.Name with
                             | true, ((before, types, wasQuick), result) when (quick || not wasQuick || result.Verdict <> Verdict.Unknown) && sameTypes types && before |> List.forall sameModule ->
                                 reused <- reused + 1
@@ -235,7 +243,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>) =
             let equalScheme = { Variables = [ { Id = 0; Constraint = Constraint.Any; RecordOnly = false } ]; Body = Type.Function(Type.Variable 0, Type.Function(Type.Variable 0, boolType)) }
             let consScheme = { Variables = [ { Id = 0; Constraint = Constraint.Any; RecordOnly = false } ]; Body = Type.Function(Type.Variable 0, Type.Function(Type.Named({ Module = { Package = "elm/core@1.0.5"; Name = [ "List" ] }; Name = "List" }, [ Type.Variable 0 ]), Type.Named({ Module = { Package = "elm/core@1.0.5"; Name = [ "List" ] }; Name = "List" }, [ Type.Variable 0 ]))) }
             let adapter : Module =
-                { Id = bridge; Path = "checks"; Document = "checks"; SourceHash = [||]; Sites = pending |> Seq.map (fun (owner, definition, _, _) -> owner.Sites[definition.Body.Site]) |> Array.ofSeq
+                { Id = bridge; Path = "checks"; SourceText = ""; Annotations = Map.empty; Document = "checks"; SourceHash = [||]; Sites = pending |> Seq.map (fun (owner, definition, _, _) -> owner.Sites[definition.Body.Site]) |> Array.ofSeq
                   Types = []; Definitions = [ false, wrappers ]; Exports = wrappers |> List.map (fun d -> d.Name.Name) |> Set.ofList
                   Externals = Map.ofList [ "Elm.Kernel.Utils.equal", equalScheme; "Elm.Kernel.List.cons", consScheme ] }
             let reached = pending |> Seq.map (fun (_, _, _, reached) -> reached) |> Set.unionMany
@@ -251,14 +259,15 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>) =
             match compiled with
             | Error problems -> unavailable ("compiled replay could not link: " + String.Join("; ", problems))
             | Ok image ->
+                let sandbox = pending |> Seq.exists (fun (_, _, _, reached) -> not (ChecksBound.primitiveOnly definitions reached))
                 let context = new AssemblyLoadContext("checks", true)
                 use unload = { new IDisposable with member _.Dispose() = context.Unload() }
                 try
                     use stream = new MemoryStream(image)
                     let assembly = context.LoadFromStream stream
-                    let start = assembly.GetType("Image").GetConstructor(System.Type.EmptyTypes).Invoke([||]) :?> ElmImage
+                    let start = lazy (assembly.GetType("Image").GetConstructor(System.Type.EmptyTypes).Invoke([||]) :?> ElmImage)
                     let runs = Array.init pending.Count (fun index -> assembly.GetType(bridge.Name.Head).GetMethod($"check{index}").CreateDelegate<Func<ElmList<int64>, bool>>())
-                    let initializationFailed = try start.Start(); false with :? ElmFault -> true
+                    let initializationFailed = if sandbox then true else try start.Value.Start(); false with :? ElmFault -> true
                     for index in 0 .. pending.Count - 1 do
                         let owner, definition, plan, reached = pending[index]
                         let run = runs[index]
@@ -270,8 +279,25 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>) =
                                         if keep.IsEmpty then None else Some(recursive, keep)) })
                             let adapter = { adapter with Definitions = [ false, [ wrappers[index] ] ] }
                             Emit.run "PropertyReplay" library contents (own.Add(bridge, adapter)) [ wrappers[index].Name ] None)
+                        let mutable worker: ChecksReplay.Client option = None
+                        let mutable replayUnavailable = None
+                        use stopWorker = { new IDisposable with member _.Dispose() = worker |> Option.iter (fun w -> (w :> IDisposable).Dispose()) }
                         let attempt (values: int64 array) =
-                            if initializationFailed then
+                            if sandbox then
+                                match isolated.Value with
+                                | Error problems -> replayUnavailable <- Some(String.Join("; ", problems)); None
+                                | Ok image ->
+                                    let client =
+                                        match worker with
+                                        | Some client -> client
+                                        | None ->
+                                            let client = new ChecksReplay.Client(image, bridge.Name.Head, wrappers[index].Name.Name, if quick then 200 else 1000)
+                                            worker <- Some client
+                                            client
+                                    match client.Attempt values with
+                                    | Ok failure -> failure
+                                    | Error reason -> replayUnavailable <- Some reason; None
+                            elif initializationFailed then
                                 match isolated.Value with
                                 | Ok image -> replayImage image bridge.Name.Head wrappers[index].Name.Name values
                                 | Error problems -> invalidOp (String.Join("; ", problems))
@@ -282,7 +308,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>) =
                         let random = Random 0
                         let mutable trial = 0
                         let mutable found = None
-                        while trial < 64 && found.IsNone && not (expired ()) do
+                        while trial < 64 && found.IsNone && replayUnavailable.IsNone && not (expired ()) do
                             let values = plan.Bits |> Array.mapi (fun slot bit ->
                                 if bit then int64 ((trial + slot) % 2)
                                 elif trial < edge.Length then edge[(trial + slot) % edge.Length]
@@ -291,25 +317,108 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>) =
                             trial <- trial + 1
                         let mutable result = answer owner definition Verdict.Unknown None "testing is not a proof"
                         if found.IsNone then
-                            match ChecksSymbolic.solve trusted reviewed opaque definitions definition plan expired with
-                            | ChecksSymbolic.Valid when not plan.Bounded -> result <- answer owner definition Verdict.Proved None "all signed 64-bit inputs and all constructors; reduced Boolean diagrams include every overflow path"
-                            | ChecksSymbolic.Valid -> result <- answer owner definition Verdict.Unknown None "bounded check passed for lists of length 0..3, not a proof for all lists"
-                            | ChecksSymbolic.Counterexample values ->
-                                match attempt values with
-                                | Some failure -> found <- Some(values, failure)
-                                | None -> result <- answer owner definition Verdict.Unknown None "prover bug: symbolic counterexample did not reproduce in compiled code"
-                            | ChecksSymbolic.Incomplete(name, site, reason) ->
-                                result <- { answer owner definition Verdict.Unknown None reason with Diagnostic = diagnostic modules[name.Module] site definition.Name.Name Verdict.Unknown reason }
+                            if replayUnavailable.IsSome then
+                                result <- answer owner definition Verdict.Unknown None replayUnavailable.Value
+                            elif expired () then
+                                result <- answer owner definition Verdict.Unknown None "quick request time budget exhausted"
+                            else
+                                // The in-process Boolean-diagram solver answers the common laws at
+                                // sampling speed, so 1,000 fresh laws still fit the quick gate. z3 is
+                                // the fallback for the realistic rules that exhaust its diagram
+                                // budget, not for unsupported meanings such as Float or recursion.
+                                match ChecksSymbolic.solve (if quick then 6000 else 30000) trusted reviewed opaque definitions definition plan expired with
+                                | ChecksSymbolic.Valid when not plan.Bounded -> result <- answer owner definition Verdict.Proved None "all signed 64-bit inputs and all constructors; reduced Boolean diagrams include every overflow path"
+                                | ChecksSymbolic.Valid -> result <- bounded owner definition
+                                | ChecksSymbolic.Counterexample values ->
+                                    match attempt values with
+                                    | Some failure -> found <- Some(values, failure)
+                                    | None -> result <- answer owner definition Verdict.Unknown None "prover bug: symbolic counterexample did not reproduce in compiled code"
+                                | ChecksSymbolic.Incomplete(_, _, _) when expired () ->
+                                    result <- answer owner definition Verdict.Unknown None "quick request time budget exhausted; run a full check"
+                                | ChecksSymbolic.Incomplete(_, _, reason) when reason.StartsWith("Boolean diagram work", StringComparison.Ordinal) ->
+                                    match ChecksZ3.solve z3 trusted reviewed opaque definitions definition plan with
+                                    | ChecksZ3.Valid when not plan.Bounded -> result <- answer owner definition Verdict.Proved None "all signed 64-bit inputs and all constructors; z3 checked bit-vector overflow"
+                                    | ChecksZ3.Valid -> result <- bounded owner definition
+                                    | ChecksZ3.Counterexample values ->
+                                        match attempt values with
+                                        | Some failure -> found <- Some(values, failure)
+                                        | None -> result <- answer owner definition Verdict.Unknown None "prover bug: symbolic counterexample did not reproduce in compiled code"
+                                    | ChecksZ3.Incomplete(name, site, reason) ->
+                                        let at = match Map.tryFind name.Module modules with Some found -> found | None -> owner
+                                        result <- { answer owner definition Verdict.Unknown None reason with Diagnostic = diagnostic at site definition.Name.Name Verdict.Unknown reason }
+                                | ChecksSymbolic.Incomplete(name, site, reason) ->
+                                    let at = match Map.tryFind name.Module modules with Some found -> found | None -> owner
+                                    result <- { answer owner definition Verdict.Unknown None reason with Diagnostic = diagnostic at site definition.Name.Name Verdict.Unknown reason }
                         match found with
                         | Some(values, _) ->
                             let smaller = if expired () then values else shrink plan.Bits attempt values
                             result <- confirm attempt owner definition plan smaller
                             if result.Verdict = Verdict.Refuted then replayed <- replayed + 1
                         | None -> ()
+                        let result = { result with Samples = trial }
+                        let result =
+                            if result.Verdict = Verdict.Unknown then
+                                { result with Diagnostic = { result.Diagnostic with Found = result.Diagnostic.Found + $"; {trial} generated cases ran" } }
+                            else result
                         save (homes reached) result
                 with error -> unavailable ("compiled check unavailable: " + error.Message)
         for key in cache.Keys |> Array.ofSeq do if not (answers.ContainsKey key) then cache.Remove key |> ignore
         { Answers = answers.Values |> List.ofSeq; Replayed = replayed; Reused = reused }
+
+    member private this.RunRules(modules: Map<ModuleId, Module>, ?quick: bool) : Report =
+        let prepared = ChecksRules.prepare modules
+        let report = this.RunCore(prepared.Modules, prepared.Forced, prepared.CrossCalls, ?quick = quick)
+        let definitions = prepared.Modules |> Map.values |> Seq.collect (fun m -> m.Definitions |> List.collect snd) |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
+        let opaque = modules |> Map.values |> Seq.collect (fun m -> m.Types |> List.filter (fun t -> t.Cases |> List.forall (fun (c, _) -> not (m.Exports.Contains c.Name))) |> List.map _.Name) |> Set.ofSeq |> Set.union foreignTypes
+        let mutable contractReused = 0
+        let contracts = prepared.CrossCalls |> Set.toList |> List.map (fun property ->
+            let definition = definitions[property]
+            let owner = prepared.Modules[property.Module]
+            let unknown reason = answer owner definition Verdict.Unknown None reason
+            match Map.tryFind property prepared.Delegates with
+            | None -> unknown "cross-module result contract needs a direct bounded call; bind the result in its defining module or expose a contract-preserving helper"
+            | Some callee ->
+                try
+                    dependencies trusted reviewed opaque modules definitions definitions[callee] |> ignore
+                    let fingerprint =
+                        CoreText.write { owner with Definitions = [ false, [ definition ] ] } +
+                        String.concat "\n" (prepared.Rules |> List.map _.Text) +
+                        sprintf "%A" (modules |> Map.map (fun _ m -> m.Types))
+                        |> System.Text.Encoding.UTF8.GetBytes |> System.Security.Cryptography.SHA256.HashData |> Convert.ToHexString
+                    match contractCache.TryGetValue property with
+                    | true, (before, result) when before = fingerprint -> contractReused <- contractReused + 1; result
+                    | _ ->
+                        let result = answer owner definition Verdict.Proved None $"callee {callee.Name} preserves the type rules by contract, not by its implementation"
+                        contractCache[property] <- fingerprint, result
+                        result
+                with Unsupported(_, _, reason) -> unknown reason)
+        let report = { report with Answers = report.Answers @ contracts; Reused = report.Reused + contractReused }
+        let consistency =
+            report.Answers |> List.choose (fun a -> prepared.Consistency |> Map.tryFind a.Property |> Option.map (fun target -> target, a)) |> Map.ofList
+        let answers = report.Answers |> List.choose (fun result ->
+            if prepared.Consistency.ContainsKey result.Property then None
+            else
+                match Map.tryFind result.Property prepared.Obligations with
+                | Some(target, bounded) ->
+                    let status =
+                        consistency |> Map.values |> Seq.tryFind (fun a -> a.Verdict <> Verdict.Refuted)
+                        |> Option.defaultValue consistency[target]
+                    if status.Verdict <> Verdict.Refuted then
+                        let reason = if status.Verdict = Verdict.Proved then "contradictory rules: no value satisfies all rules of this type" else "rule consistency is unknown: " + status.Diagnostic.Found
+                        Some { result with Verdict = Verdict.Unknown; Counterexample = None; Diagnostic = { result.Diagnostic with Code = "Q003"; Found = "unknown: " + reason; Hint = "Make the rules jointly satisfiable before relying on them." } }
+                    elif bounded && result.Verdict = Verdict.Proved then
+                        Some { result with Verdict = Verdict.Unknown; Diagnostic = { result.Diagnostic with Code = "Q003"; Found = "unknown: contract coverage contains bounded lists, recursion or function-valued escapes; no complete result contract is established"; Hint = "Use a closed nonrecursive data result, or check a bounded step property." } }
+                    else Some result
+                | None -> Some result)
+        let errors = prepared.Problems |> List.map (fun problem ->
+            let owner = modules[problem.Definition.Name.Module]
+            let result = answer owner problem.Definition Verdict.Unknown None problem.Reason
+            { result with Diagnostic = { result.Diagnostic with Hint = problem.Hint } })
+        { report with Answers = errors @ answers }
+
+    member this.Run(modules: Map<ModuleId, Module>, ?quick: bool) : Report =
+        if ChecksRules.hasRules modules then this.RunRules(modules, ?quick = quick)
+        else this.RunCore(modules, Set.empty, Set.empty, ?quick = quick)
 
 let text (report: Report) = report.Answers |> List.map _.Diagnostic |> Diagnostics.text
 let json lineAt (report: Report) = report.Answers |> List.map _.Diagnostic |> Diagnostics.json lineAt

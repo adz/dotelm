@@ -51,11 +51,11 @@ let make (types: Map<GlobalName, TypeDefinition>) (arguments: Type list) =
                         { Type = kind; Form = Select(select, nil, { Type = kind; Form = Cons(head, list (length - 1)) }) }
                 (list 3).Form
             | Type.Named(name, given) ->
-                if Set.contains name active then raise (Unsupported "recursive input type has no finite bound")
+                if Set.contains kind active then raise (Unsupported "recursive input type has no finite bound")
                 match Map.tryFind name types with
                 | Some definition when not definition.Cases.IsEmpty ->
                     let cases = definition.Cases |> List.map (fun (constructor, fields) ->
-                        { Type = kind; Form = Case(constructor, given, List.map (Types.instantiate definition.Parameters given >> build (Set.add name active)) fields) })
+                        { Type = kind; Form = Case(constructor, given, List.map (Types.instantiate definition.Parameters given >> build (Set.add kind active)) fields) })
                     let rec select = function
                         | [ case ] -> case
                         | case :: rest -> { Type = kind; Form = Select(slot true, case, select rest) }

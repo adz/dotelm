@@ -23,10 +23,12 @@ type Value =
 
 type Outcome = Valid | Counterexample of int64 array | Incomplete of GlobalName * Site * string
 
-let solve (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<GlobalName>) (definitions: Map<GlobalName, Definition>) (root: Definition) (plan: ChecksInput.Plan) expired =
-    let d = Diagram(30000, expired)
+let solve maximum (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<GlobalName>) (definitions: Map<GlobalName, Definition>) (root: Definition) (plan: ChecksInput.Plan) expired =
+    let d = Diagram(maximum, expired)
     let mutable current = root.Name, root.Body.Site
     let mutable opaqueNext = 0
+    let mutable depth = 0
+    let mutable steps = 0
     let globalMemo = Dictionary<GlobalName * Type list, Value * int>()
     let rec resultType = function Type.Function(_, rest) -> resultType rest | kind -> kind
     let isOpaque = function Type.Named(name, _) -> opaque.Contains name | _ -> false
@@ -46,6 +48,8 @@ let solve (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<GlobalName
     let boolean value = match value with Boolean value -> value | _ -> unknown "a non-Bool condition is not modelled"
     let number value = match value with Number value -> value | _ -> unknown "non-Int arithmetic is not modelled"
     let rec equal a b =
+        steps <- steps + 1
+        if steps > 20000 then unknown "structural equality exceeds the 20000-step bound"
         match a, b with
         | Choice(c, y, n), b -> d.If(c, equal y b, equal n b)
         | a, Choice(c, y, n) -> d.If(c, equal a y, equal a n)
@@ -60,9 +64,11 @@ let solve (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<GlobalName
         | Case(a, these), Case(b, those) ->
             if a.Type <> b.Type || a.Index <> b.Index then 0
             else List.fold2 (fun found a b -> d.And(found, equal a b)) 1 these those
-        | Opaque a, Opaque b -> if a = b then 1 else 0
+        | Opaque a, Opaque b -> if a = b then 1 else unknown "equality of different opaque evaluations is unknown; compare observable data instead"
         | Function _, _ | _, Function _ -> unknown "equality on functions is not modelled"
-        | _ -> unknown "equality on this type is not modelled"
+        | _ ->
+            let tag = function Case(c, _) -> c.Name | Unit -> "unit" | Number _ -> "Int" | Boolean _ -> "Bool" | _ -> "data"
+            unknown $"equality on {tag a} and {tag b} is not modelled"
     let rec primitive view values =
         match values |> List.tryFindIndex (function Choice _ -> true | _ -> false) with
         | Some index ->
@@ -90,6 +96,7 @@ let solve (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<GlobalName
             | "Elm.Kernel.Utils.gt", [ a; b ] -> Boolean(less d (number b) (number a)), 1
             | "Elm.Kernel.Utils.le", [ a; b ] -> Boolean(d.Not(less d (number b) (number a))), 1
             | "Elm.Kernel.Utils.ge", [ a; b ] -> Boolean(d.Not(less d (number a) (number b))), 1
+            | "Elm.Kernel.List.cons", [ head; List rest ] -> List(head :: rest), 1
             | _ -> unknown $"symbolic operation {view} is not modelled"
     let rec apply head (values: Value list) =
         match head with
@@ -128,6 +135,13 @@ let solve (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<GlobalName
         | _ -> unknown "literal is not modelled"
     let rec run (name: GlobalName) (locals: Map<Local, Value>) (expr: Expr) : Value * int =
         current <- name, expr.Site
+        steps <- steps + 1
+        if depth >= 128 || steps > 20000 then unknown "symbolic evaluation has no established bound (128 levels / 20000 steps)"
+        if expired () then unknown "quick request time budget exhausted"
+        depth <- depth + 1
+        try evaluate name locals expr
+        finally depth <- depth - 1
+    and evaluate (name: GlobalName) (locals: Map<Local, Value>) (expr: Expr) : Value * int =
         let inner = run name locals
         let all expressions =
             let values = List.map inner expressions

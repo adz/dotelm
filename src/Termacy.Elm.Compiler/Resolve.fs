@@ -687,6 +687,7 @@ type private Resolver(context: ModuleContext, tree: Module) =
             heads.ToArray() |> Array.mapi (fun index (struct (id, range, head, annotation, body, _)) ->
                 uses <- ResizeArray()
                 depth <- 0
+                let sourceAnnotation = annotation |> Option.map snd
                 let annotation, problems =
                     match annotation with
                     | None -> None, []
@@ -703,7 +704,7 @@ type private Resolver(context: ModuleContext, tree: Module) =
                         BindingHead.Function(created, arguments), (if arguments.IsEmpty then read () else delayed read)
                     | Choice2Of2 resolved -> BindingHead.Destructure resolved, expression scope body
                 needs[index] <- uses.ToArray()
-                { Id = id; Range = range; Head = head; Body = body; Annotation = annotation; AnnotationProblems = problems })
+                { Id = id; Range = range; Head = head; Body = body; Annotation = annotation; AnnotationProblems = problems; SourceAnnotation = sourceAnnotation })
         uses <- outerUses
         depth <- outerDepth
         for found in needs do

@@ -17,7 +17,8 @@ let private usage = """termacy-elm build --project DIR --out FILE [--main Main.m
 termacy-elm build --project DIR --pipe NAME [--main Main.main] [--name NAME] [--format text|json]
     Checks, builds and loads a development image in the running compiler. The last good version stays when a build fails.
 termacy-elm prove --project DIR [--full] [--format text|json] [--library DIR]... [--libraries DIR]
-    Checks exposed Bool properties in DIR/checks and DIR/tests. Exit 0: all proved; 1: refuted or unknown; 2: request error.
+    [--review FILE] [--propose-lock FILE] [--rules-lock FILE --rules-signature FILE --rules-key FILE] [--background --full]
+    Checks type rules and exposed Bool properties. Reviews and lock proposals never approve changes. Exit 0: all proved; 1: refuted or unknown; 2: request error.
 termacy-elm serve --project DIR --pipe NAME [--library DIR]... [--assembly FILE]... [--libraries DIR]
     Keeps a compiler running for the project, until it is stopped with Ctrl+C.
 termacy-elm check --project DIR (--pipe NAME | --fresh) [--format text|json] [--library DIR]... [--libraries DIR]
@@ -38,10 +39,10 @@ let private options (arguments: string list) : Options option =
     let rec read (found: Options) arguments =
         match arguments with
         | [] -> Some found
-        | ("--fresh" | "--full" | "--short-paths" as name) :: rest -> read (found.Add(name, "")) rest
+        | ("--fresh" | "--full" | "--background" | "--short-paths" as name) :: rest -> read (found.Add(name, "")) rest
         | ("--library" | "--assembly" as name) :: value :: rest ->
             read (found.Add(name, match Map.tryFind name found with Some earlier -> $"{earlier}{between}{value}" | None -> value)) rest
-        | ("--project" | "--out" | "--main" | "--name" | "--pipe" | "--libraries" | "--format" as name) :: value :: rest -> read (found.Add(name, value)) rest
+        | ("--project" | "--out" | "--main" | "--name" | "--pipe" | "--libraries" | "--format" | "--review" | "--propose-lock" | "--rules-lock" | "--rules-signature" | "--rules-key" as name) :: value :: rest -> read (found.Add(name, value)) rest
         | _ -> None
     read Map.empty arguments
 
@@ -77,6 +78,14 @@ let private show format (reply: string) =
         if format = "json" then printf "%s" $"{{\"version\":1,\"diagnostics\":{diagnostics.GetRawText()}}}\n"
         else printf "%s" (Diagnostics.text (Protocol.diagnostics diagnostics))
         if diagnostics.GetArrayLength() = 0 then 0 else 1
+
+let private approvedRules (options: Options) =
+    try
+        match Map.tryFind "--rules-lock" options, Map.tryFind "--rules-signature" options, Map.tryFind "--rules-key" options with
+        | None, None, None -> Ok [||]
+        | Some payload, Some signature, Some key -> RulesReview.readApproved (File.ReadAllText key) (File.ReadAllText payload) (File.ReadAllText(signature).Trim())
+        | _ -> Error "An approved lock requires --rules-lock, --rules-signature and the host-pinned --rules-key."
+    with error -> Error("Cannot read approved rules: " + error.Message)
 
 let private assemblies options =
     typeof<Termacy.Elm.Core.Order>.Assembly ::
@@ -135,6 +144,7 @@ let main arguments =
     | ("serve" | "language-server" | "mcp") :: _ -> Collector.ensure ()
     | _ -> ()
     match List.ofArray arguments with
+    | [ "--internal-check-replay"; image; home; methodName ] -> ChecksReplay.worker image home methodName
     | "inspect" :: rest -> runInspect rest
     | command :: rest ->
         match command, options rest with
@@ -191,13 +201,25 @@ let main arguments =
             let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
             let sources = read (fun () -> Project.checks options["--project"])
             if format <> "text" && format <> "json" then problem usage
+            elif options.ContainsKey "--background" && not (options.ContainsKey "--full") then problem "Background analysis requires --full; it never delays a quick answer."
+            elif [ "--review"; "--propose-lock" ] |> List.exists (fun output ->
+                Map.tryFind output options |> Option.exists (fun path -> [ "--rules-lock"; "--rules-signature"; "--rules-key" ] |> List.exists (fun input -> Map.tryFind input options |> Option.exists (fun protectedPath -> Path.GetFullPath path = Path.GetFullPath protectedPath)))) then problem "A proposal must not overwrite an approved lock, signature or key."
             elif sources |> List.groupBy _.Id |> List.exists (fun (_, files) -> files.Length > 1) then
                 problem "Module names must be unique across src/, checks/ and tests/. Rename a duplicate module."
             else
-                match catalog options () with
-                | Error problems -> problem (Diagnostics.text problems)
-                | Ok catalog ->
-                    match Build.properties catalog [ typeof<Termacy.Elm.Core.Order>.Assembly ] (not (options.ContainsKey "--full")) sources with
+                match catalog options (), approvedRules options with
+                | Error problems, _ -> problem (Diagnostics.text problems)
+                | _, Error reason -> problem reason
+                | Ok catalog, Ok approved ->
+                    let checkedRules =
+                        if options.ContainsKey "--review" || options.ContainsKey "--propose-lock" || options.ContainsKey "--background" then
+                            Build.review catalog [ typeof<Termacy.Elm.Core.Order>.Assembly ] (not (options.ContainsKey "--full")) (options.ContainsKey "--background") approved sources
+                            |> Result.map (fun (report, review, proposal) ->
+                                Map.tryFind "--review" options |> Option.iter (fun path -> File.WriteAllText(path, review))
+                                Map.tryFind "--propose-lock" options |> Option.iter (fun path -> File.WriteAllText(path, proposal))
+                                report)
+                        else Build.properties catalog [ typeof<Termacy.Elm.Core.Order>.Assembly ] (not (options.ContainsKey "--full")) sources
+                    match checkedRules with
                     | Error problems ->
                         printf "%s" (if format = "json" then Diagnostics.json (Diagnostics.lineAt sources) problems else Diagnostics.text problems)
                         1
