@@ -259,7 +259,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
             match compiled with
             | Error problems -> unavailable ("compiled replay could not link: " + String.Join("; ", problems))
             | Ok image ->
-                let sandbox = pending |> Seq.exists (fun (_, _, _, reached) -> not (ChecksBound.primitiveOnly definitions reached))
+                let sandbox = pending |> Seq.exists (fun (_, _, _, reached) -> not (ChecksBound.safeToSample inputTypes definitions reached))
                 let context = new AssemblyLoadContext("checks", true)
                 use unload = { new IDisposable with member _.Dispose() = context.Unload() }
                 try

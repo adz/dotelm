@@ -8,15 +8,24 @@ let private list = function
     | Type.Named(name, _) -> name.Module.Package = "elm/core@1.0.5" && name.Module.Name = [ "List" ] && name.Name = "List"
     | _ -> false
 
-/// The expanded-expression preflight is an execution bound only when calls are direct and data are primitive.
-let primitiveOnly (definitions: Map<GlobalName, Definition>) reached =
-    let rec data = function
+/// A property can be sampled in-process only when its reached definitions build no function-valued data and make no
+/// indirect calls. Custom data types made of Int/Bool/unit are safe; anything function-valued runs in a killable child.
+let safeToSample (types: Map<GlobalName, TypeDefinition>) (definitions: Map<GlobalName, Definition>) reached =
+    let rec data active = function
         | Type.Unit | Type.Variable _ -> true
         | kind when kind = ChecksInput.intType || kind = ChecksInput.boolType -> true
-        | Type.Tuple items -> items |> List.forall data
-        | Type.Record(fields, None) -> fields |> Map.forall (fun _ t -> data t)
+        | Type.Function _ -> false
+        | Type.Tuple items -> items |> List.forall (data active)
+        | Type.Record(fields, None) -> fields |> Map.forall (fun _ t -> data active t)
+        | Type.Named(name, given) ->
+            if Set.contains name active then false
+            else
+                match Map.tryFind name types with
+                | Some d when not d.Cases.IsEmpty ->
+                    d.Cases |> List.forall (fun (_, fields) -> fields |> List.forall (Types.instantiate d.Parameters given >> data (Set.add name active)))
+                | _ -> true
         | _ -> false
-    let rec kind = function Type.Function(a, b) -> data a && kind b | t -> data t
+    let rec kind = function Type.Function(a, b) -> data Set.empty a && kind b | t -> data Set.empty t
     let rec safe current (expr: Expr) =
         let all items = items |> List.forall (safe current)
         kind expr.Type &&
@@ -24,7 +33,7 @@ let primitiveOnly (definitions: Map<GlobalName, Definition>) reached =
         | Form.Global(name, _) -> name <> current
         | Form.Apply(head, args) ->
             (match head.Form with Form.Global _ | Form.External _ | Form.Constructor _ | Form.Lambda _ -> true | _ -> false) && all (head :: args)
-        | Form.Lambda(parameters, body) -> parameters |> List.forall (fun p -> data p.Type) && all [ body ]
+        | Form.Lambda(parameters, body) -> parameters |> List.forall (fun p -> data Set.empty p.Type) && all [ body ]
         | Form.Tuple items | Form.List items -> all items
         | Form.Record fields -> all (List.map snd fields)
         | Form.Update(target, fields) -> all (target :: List.map snd fields)
