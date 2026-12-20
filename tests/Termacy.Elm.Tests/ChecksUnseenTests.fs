@@ -132,6 +132,36 @@ let ``a recursive type with no finite value says so without looping`` () =
     Assert.Contains("no finite value", answer.Diagnostic.Found)
     Assert.Equal(0, answer.Samples)
 
+[<Fact>]
+let ``recursive scalar samples mix equal keys with different neighbouring payloads`` () =
+    let laws = { source "Laws" "module Laws exposing (.. )\ntype Tree = Empty | Node Int Int Tree\nbad : Int -> Int -> Tree -> Bool\nbad key value tree = case tree of\n    Empty -> True\n    Node stored old _ -> key /= stored || value == old\n" with Path = "checks/Laws.elm" }
+    let answer = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run(lower [ laws ]).Answers |> Assert.Single
+    Assert.Equal(Checks.Verdict.Refuted, answer.Verdict)
+
+[<Fact>]
+let ``guarded recursive inputs also use public construction chains`` () =
+    let report = run [
+        source "Chain" "module Chain exposing (Chain, seed, grow, length)\nimport Rule exposing (Rule)\ntype Chain = End | Link Int Chain\nvalid : Rule Chain\nvalid value = case value of\n    End -> False\n    Link n _ -> n == 77\nseed : Chain\nseed = Link 77 End\ngrow : Chain -> Chain\ngrow value = Link 77 value\nlength : Chain -> Int\nlength value = case value of\n    End -> 0\n    Link _ rest -> 1 + length rest\n"
+        { source "Laws" "module Laws exposing (.. )\nimport Chain exposing (Chain)\nbad : Chain -> Bool\nbad value = Chain.length value /= 2\ngood : Chain -> Bool\ngood value = Chain.length value >= 1\n" with Path = "checks/Laws.elm" }
+    ]
+    let bad = report.Answers |> List.find (fun a -> a.Property.Name = "bad")
+    Assert.Equal(Checks.Verdict.Refuted, bad.Verdict)
+    Assert.Contains("Chain.grow", bad.Counterexample.Value)
+    let good = report.Answers |> List.find (fun a -> a.Property.Name = "good")
+    Assert.Equal(Checks.Verdict.Unknown, good.Verdict)
+    Assert.Contains("met assumptions", good.Diagnostic.Found)
+    Assert.DoesNotContain("none met", good.Diagnostic.Found)
+
+[<Fact>]
+let ``zero admissible recursive cases is stated plainly rather than counted as passing`` () =
+    let report = run [
+        source "Chain" "module Chain exposing (Chain, length)\nimport Rule exposing (Rule)\ntype Chain = End | Link Int Chain\nvalid : Rule Chain\nvalid value = case value of\n    End -> False\n    Link n _ -> n == 456\nlength : Chain -> Int\nlength value = case value of\n    End -> 0\n    Link _ rest -> 1 + length rest\n"
+        { source "Laws" "module Laws exposing (.. )\nimport Chain exposing (Chain)\ngood : Chain -> Bool\ngood value = Chain.length value >= 1\n" with Path = "checks/Laws.elm" }
+    ]
+    let good = report.Answers |> List.find (fun a -> a.Property.Name = "good")
+    Assert.Equal(Checks.Verdict.Unknown, good.Verdict)
+    Assert.Contains("none met the assumptions", good.Diagnostic.Found)
+
 let private contractChain implementation relay =
     [ rule
       source "Cell" ("module Cell exposing (Cell, make, zero)\nimport Rule exposing (Rule)\ntype Cell = Cell Int\nnonnegative : Rule Cell\nnonnegative (Cell n) = n >= 0\nzero : Cell\nzero = Cell 0\nmake : Int -> Cell\nmake n = " + implementation + "\n")

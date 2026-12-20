@@ -23,6 +23,7 @@ and Form =
     | Cons of Shape * Shape
     | Select of int * Shape * Shape
     | Pick of int * Shape list
+    | Call of GlobalName * Shape list
 
 type Plan = { Arguments: Shape list; Bits: bool array; Bounded: bool; Sizes: int array }
 exception private Unsupported of string
@@ -76,7 +77,7 @@ let make (types: Map<GlobalName, TypeDefinition>) (arguments: Type list) =
 
 /// Recursive data is enumerated by total constructor/list-cell count, not depth. A shared tag
 /// chooses a complete argument tuple; scalar slots are reused between mutually exclusive shapes.
-let makeSampled (types: Map<GlobalName, TypeDefinition>) arguments maximum =
+let makeSampledUsing (types: Map<GlobalName, TypeDefinition>) (producers: Map<GlobalName, Definition>) arguments maximum =
     match make types arguments with
     | Ok plan -> Ok plan
     | Error reason when reason.Contains "recursive input" ->
@@ -143,7 +144,42 @@ let makeSampled (types: Map<GlobalName, TypeDefinition>) arguments maximum =
                     let result = capped result
                     memo[(kind, fuel)] <- result
                     result
-            let variants = fields maximum arguments |> List.sortBy snd
+            let arrows kind =
+                let rec go args = function Type.Function(a, b) -> go (a :: args) b | result -> List.rev args, result
+                go [] kind
+            let producerMemo = System.Collections.Generic.Dictionary<Type * int, (Shape * int) list>()
+            let rec produced fuel kind =
+                match producerMemo.TryGetValue((kind, fuel)) with
+                | true, found -> found
+                | _ ->
+                    let home =
+                        match kind with
+                        | Type.Named(name, _) when name.Module.Package = "elm/core@1.0.5" -> None
+                        | Type.Named(name, _) when Map.tryFind name types |> Option.exists (fun d -> not d.Cases.IsEmpty) -> Some name.Module
+                        | _ -> None
+                    let result =
+                        [ for KeyValue(name, definition) in producers do
+                            let args, result = arrows definition.Body.Type
+                            if Some name.Module = home && result = kind && definition.Quantified.IsEmpty && not (args |> List.exists (function Type.Function _ -> true | _ -> false)) then
+                                let recursive = args |> List.filter ((=) kind) |> List.length
+                                let cost = if args.IsEmpty then 0 else 1
+                                if cost <= fuel && recursive <= 1 then
+                                    let rec inputs = function
+                                        | [] -> [ [], 0 ]
+                                        | first :: rest ->
+                                            let options = if first = kind then produced (fuel - cost) kind else values 0 first
+                                            [ for item, used in options do
+                                                for tail, more in inputs rest do yield item :: tail, used + more ] |> capped
+                                    for items, size in inputs args do
+                                        yield { Type = kind; Form = Call(name, items) }, size + cost ] |> capped
+                    producerMemo[(kind, fuel)] <- result
+                    result
+            let rec combinations fuel = function
+                | [] -> [ [], 0 ]
+                | kind :: rest ->
+                    [ for head, used in values fuel kind @ produced fuel kind do
+                        for tail, more in combinations (fuel - used) rest do yield head :: tail, used + more ] |> capped
+            let variants = combinations maximum arguments |> List.sortBy snd
             if variants.IsEmpty then raise (Unsupported $"no finite input within generated size {maximum}; increase the bound")
             let mutable width = 1
             let allocate (items, size) =
@@ -158,6 +194,7 @@ let makeSampled (types: Map<GlobalName, TypeDefinition>) arguments maximum =
                         | Tuple items -> Tuple(List.map assign items)
                         | Record items -> Record(items |> List.map (fun (name, item) -> name, assign item))
                         | Case(c, ts, items) -> Case(c, ts, List.map assign items)
+                        | Call(name, items) -> Call(name, List.map assign items)
                         | Cons(h, t) -> Cons(assign h, assign t)
                         | other -> other
                     { shape with Form = form }
@@ -170,11 +207,24 @@ let makeSampled (types: Map<GlobalName, TypeDefinition>) arguments maximum =
         with Unsupported reason -> Error reason
     | Error reason -> Error reason
 
+let makeSampled types arguments maximum = makeSampledUsing types Map.empty arguments maximum
+
+let globals (plan: Plan) =
+    let rec names shape =
+        match shape.Form with
+        | Call(name, items) -> Set.add name (Set.unionMany (List.map names items))
+        | Tuple items | Case(_, _, items) | Pick(_, items) -> Set.unionMany (List.map names items)
+        | Record items -> items |> List.map (snd >> names) |> Set.unionMany
+        | Cons(h, t) | Select(_, h, t) -> Set.union (names h) (names t)
+        | _ -> Set.empty
+    plan.Arguments |> List.map names |> Set.unionMany
+
 let sample (plan: Plan) round (random: Random) =
     let edge = [| 0L; 1L; -1L; Int64.MinValue; Int64.MaxValue; 2L; -2L |]
     if plan.Sizes.Length = 0 then
         plan.Bits |> Array.mapi (fun b bit ->
             if bit then int64 ((round + b) % 2)
+            elif round < 3 then edge[round]
             elif round < edge.Length then edge[(round + b) % edge.Length]
             else random.NextInt64(Int64.MinValue, Int64.MaxValue))
     else
@@ -190,11 +240,11 @@ let sample (plan: Plan) round (random: Random) =
                     | 3 -> int64 (index % 3 - 1)
                     | 4 -> int64 (1 - index % 3)
                     | 5 -> 2L | 6 -> -2L
-                    | _ -> edge[(mode + index) % edge.Length]
+                    | _ -> int64 (((mode - 7) >>> ((index - 1) % 6)) &&& 1)
             | Bit index -> result[index] <- int64 (mode % 2)
             | Text index -> result[index] <- int64 (mode % 3)
             | Pick(index, items) -> result[index] <- int64 variant; fill items[variant]
-            | Tuple items | Case(_, _, items) -> List.iter fill items
+            | Tuple items | Case(_, _, items) | Call(_, items) -> List.iter fill items
             | Record items -> items |> List.iter (snd >> fill)
             | Cons(h, t) -> fill h; fill t
             | _ -> ()
@@ -227,6 +277,9 @@ let decode (input: Expr) (shape: Shape) =
             | Unit -> Core.Form.Constant Constant.Unit
             | Tuple items -> Core.Form.Tuple(List.map build items)
             | Record fields -> Core.Form.Record(fields |> List.map (fun (name, item) -> name, build item))
+            | Call(name, items) ->
+                let head = expr (List.foldBack (fun (item: Shape) rest -> Type.Function(item.Type, rest)) items shape.Type) (Core.Form.Global(name, []))
+                if items.IsEmpty then head.Form else Core.Form.Apply(head, List.map build items)
             | Case(constructor, types, items) ->
                 let head = expr (List.foldBack (fun (item: Shape) rest -> Type.Function(item.Type, rest)) items shape.Type) (Core.Form.Constructor(constructor, types))
                 if items.IsEmpty then head.Form else Core.Form.Apply(head, List.map build items)
@@ -253,6 +306,9 @@ let show (plan: Plan) (values: int64 array) =
         | Unit -> "()"
         | Tuple items -> "(" + String.Join(", ", List.map value items) + ")"
         | Record fields -> "{ " + String.Join(", ", fields |> List.map (fun (name, item) -> name + " = " + value item)) + " }"
+        | Call(name, items) ->
+            let name = String.concat "." (name.Module.Name @ [ name.Name ])
+            if items.IsEmpty then name else "(" + String.Join(" ", name :: List.map value items) + ")"
         | Case(constructor, _, []) -> constructor.Name
         | Case(constructor, _, items) -> "(" + String.Join(" ", constructor.Name :: List.map value items) + ")"
         | Nil | Cons _ -> "[" + String.Join(", ", elements shape) + "]"

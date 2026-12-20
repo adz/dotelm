@@ -20,10 +20,10 @@ type Answer =
 
 type Report = { Answers: Answer list; Replayed: int; Reused: int }
 
-type private Trial = Passed | Failed of string | Unavailable of string
+type private Trial = Passed | Discarded | Failed of string | Unavailable of string
 type private Slot =
     { Owner: Module; Definition: Definition; Plan: Plan; Reached: Set<GlobalName>
-      mutable Samples: int; mutable Result: Answer option; mutable NeedsZ3: bool
+      mutable Samples: int; mutable Accepted: int; mutable Result: Answer option; mutable NeedsZ3: bool
       Attempt: int64 array -> Trial; mutable Random: Random }
 
 let private arrows kind =
@@ -42,7 +42,7 @@ exception private Unsupported of Module * Site * string
 
 let private native = lazy (Library.load [ typeof<Termacy.Elm.Core.Order>.Assembly ])
 
-let private dependencies (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<GlobalName>) (modules: Map<ModuleId, Module>) (definitions: Map<GlobalName, Definition>) (root: Definition) =
+let private dependencies (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<GlobalName>) (modules: Map<ModuleId, Module>) (definitions: Map<GlobalName, Definition>) (root: Definition) (known: Set<GlobalName>) =
     let reached = HashSet<GlobalName>()
     let active = HashSet<GlobalName>()
     let costs = Dictionary<GlobalName, int>()
@@ -57,6 +57,7 @@ let private dependencies (trusted: Set<string>) (reviewed: Set<string>) (opaque:
         | _ -> ()
     let rec top depth name =
         match costs.TryGetValue name with
+        | _ when known.Contains name -> 0
         | _ when active.Contains name -> 4
         | true, cost -> cost
         | _ ->
@@ -112,6 +113,13 @@ let private bounded owner definition =
     let result = answer owner definition Verdict.Unknown None "proved up to 3 list elements (bounded); not a proof for arbitrary lists"
     { result with Bound = Some 3; Diagnostic = { result.Diagnostic with Code = "Q004"; Id = result.Diagnostic.Id.Replace(":Q003:", ":Q004:") } }
 
+let private coverage (plan: Plan) samples accepted =
+    let assumptions = if accepted = 0 then "none met the assumptions" else $"{accepted} met assumptions"
+    let size =
+        if plan.Sizes.Length = 0 then ""
+        else $"; size reached {plan.Sizes |> Array.take (min samples plan.Sizes.Length) |> Array.fold max 0}"
+    $"; {samples} generated cases ran; {assumptions}{size}"
+
 let internal confirm (attempt: int64 array -> string option) owner definition plan values =
     match attempt values with
     | Some failure ->
@@ -127,6 +135,17 @@ let internal wrapper bridge index (owner: Module) (definition: Definition) (plan
     let body = expr boolType (Core.Form.Apply(expr definition.Body.Type (Core.Form.Global(definition.Name, [])), List.map (decode input) plan.Arguments))
     { Name = { Module = bridge; Name = $"check{index}" }; Quantified = []
       Body = expr (Type.Function(listType, boolType)) (Core.Form.Lambda([ parameter ], body)) }
+
+let private eligibility bridge index owner definition plan premise =
+    let adapter = wrapper bridge index owner definition plan
+    let body =
+        match adapter.Body.Form with
+        | Core.Form.Lambda(parameters, body) ->
+            match body.Form with
+            | Core.Form.Apply(_, arguments) -> { adapter.Body with Form = Core.Form.Lambda(parameters, { body with Form = Core.Form.Apply(premise, arguments) }) }
+            | _ -> failwith "input adapter application"
+        | _ -> failwith "input adapter lambda"
+    { adapter with Name = { adapter.Name with Name = adapter.Name.Name + "_eligible" }; Body = body }
 
 let private inputs (values: int64 array) =
     let mutable items = ElmList<int64>.Empty
@@ -144,9 +163,13 @@ let private replayImage (image: byte array) home name values =
     let assembly = context.LoadFromStream stream
     let program = assembly.GetType("Image").GetConstructor(System.Type.EmptyTypes).Invoke([||]) :?> ElmImage
     let run = assembly.GetType(home).GetMethod(name).CreateDelegate<Func<ElmList<int64>, bool>>()
+    let guard = assembly.GetType(home).GetMethod(name + "_eligible")
+    let guard = if isNull guard then None else Some(guard.CreateDelegate<Func<ElmList<int64>, bool>>())
     try
         program.Start()
-        if run.Invoke(inputs values) then None else Some "returned False in compiled code"
+        let values = inputs values
+        if guard |> Option.exists (fun g -> not (g.Invoke values)) then Some ChecksReplay.discarded
+        elif run.Invoke values then None else Some "returned False in compiled code"
     with :? ElmFault as fault -> Some(faultText fault)
 
 /// Every accepted shrink still fails in compiled code; the final replay is independent of that search.
@@ -177,7 +200,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
         library.Types |> Map.toSeq |> Seq.choose (fun (name, kind) -> if Map.tryFind name native.Value.Types = Some kind then None else Some name) |> Set.ofSeq
         |> Set.union (contents |> Map.keys |> Set.ofSeq)
     let cache = Dictionary<GlobalName, (Module list * Map<ModuleId, TypeDefinition list> * bool) * Answer>()
-    member private _.RunCore(modules: Map<ModuleId, Module>, forced: Set<GlobalName>, excluded: Set<GlobalName>, ?quick: bool) : Report =
+    member private _.RunCore(modules: Map<ModuleId, Module>, forced: Set<GlobalName>, assumptions: Map<GlobalName, Expr>, ?quick: bool) : Report =
         let quick = defaultArg quick false
         let started = clock ()
         let expired () = quick && clock () - started >= 850L
@@ -185,6 +208,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
         let z3 = { ChecksZ3.Z3.Path = ChecksZ3.findZ3 (); ChecksZ3.Z3.Timeout = if quick then 150 else 2000 }
         let definitions = modules |> Seq.collect (fun entry -> [ for _, members in entry.Value.Definitions do for item in members -> item.Name, item ]) |> Map.ofSeq
         let typeKey = modules |> Map.map (fun _ item -> item.Types) |> Map.filter (fun _ types -> not types.IsEmpty)
+        let producers = definitions |> Map.filter (fun name _ -> modules[name.Module].Exports.Contains name.Name)
         let inputTypes = typeKey |> Map.values |> Seq.collect id |> Seq.filter (fun t -> not (foreignTypes.Contains t.Name)) |> Seq.map (fun t -> t.Name, t) |> Map.ofSeq
         // A type whose constructors are not exported can only be made by a reviewed foreign function; its values are opaque.
         // Int, Float, Char, String and Never have hidden constructors in elm/core too, but are language primitives, not opaque data.
@@ -219,7 +243,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                 for _, members in owner.Definitions do
                     for definition in members do
                         let arguments, result = arrows definition.Body.Type
-                        if not (excluded.Contains definition.Name) && (selected owner || forced.Contains definition.Name) && owner.Exports.Contains definition.Name.Name && result = boolType then
+                        if (selected owner || forced.Contains definition.Name) && owner.Exports.Contains definition.Name.Name && result = boolType then
                             match cache.TryGetValue definition.Name with
                             | true, ((before, types, wasQuick), result) when (quick || not wasQuick || result.Verdict <> Verdict.Unknown) && sameTypes types && before |> List.forall sameModule ->
                                 reused <- reused + 1
@@ -227,11 +251,20 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                             | _ ->
                                 try
                                     if expired () then raise (Unsupported(owner, definition.Body.Site, "quick request time budget exhausted"))
-                                    let reached, cost = dependencies trusted reviewed opaque modules definitions definition
+                                    let reached, cost = dependencies trusted reviewed opaque modules definitions definition Set.empty
                                     if not definition.Quantified.IsEmpty then raise (Unsupported(owner, definition.Body.Site, "polymorphic property: add a concrete annotation"))
-                                    match makeSampled inputTypes arguments (if quick then 1 else 3) with
+                                    let generators = if quick then producers |> Map.filter (fun _ d -> match d.Body.Type with Type.Function _ -> false | _ -> true) else producers
+                                    match makeSampledUsing inputTypes generators arguments (if quick then 1 else 3) with
                                     | Error reason -> raise (Unsupported(owner, definition.Body.Site, reason))
                                     | Ok plan ->
+                                        let extra =
+                                            match Map.tryFind definition.Name assumptions with
+                                            | Some { Form = Core.Form.Global(name, _) } -> Set.add name (globals plan)
+                                            | _ -> globals plan
+                                        let reached, cost =
+                                            ((reached, cost), extra) ||> Set.fold (fun (reached, cost) name ->
+                                                let more, expense = dependencies trusted reviewed opaque modules definitions definitions[name] reached
+                                                Set.union reached more, cost + expense)
                                         if quick && (cost > 200 || plan.Bits.Length > 8 || pendingCost + cost + plan.Bits.Length * 8 > 15000) then
                                             raise (Unsupported(owner, definition.Body.Site, "quick request compilation-work budget exhausted; use a full check"))
                                         pendingCost <- pendingCost + cost + plan.Bits.Length * 8
@@ -243,11 +276,13 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
             let mutable bridge = { Package = "app"; Name = [ "TermacyChecks" ] }
             while modules.ContainsKey bridge do bridge <- { bridge with Name = [ bridge.Name.Head + "_" ] }
             let wrappers = pending |> Seq.mapi (fun index (owner, definition, plan, _) -> wrapper bridge index owner definition plan) |> List.ofSeq
+            let guards = pending |> Seq.mapi (fun index (owner, definition, plan, _) -> assumptions |> Map.tryFind definition.Name |> Option.map (eligibility bridge index owner definition plan)) |> Seq.choose id |> List.ofSeq
+            let adapters = wrappers @ guards
             let equalScheme = { Variables = [ { Id = 0; Constraint = Constraint.Any; RecordOnly = false } ]; Body = Type.Function(Type.Variable 0, Type.Function(Type.Variable 0, boolType)) }
             let consScheme = { Variables = [ { Id = 0; Constraint = Constraint.Any; RecordOnly = false } ]; Body = Type.Function(Type.Variable 0, Type.Function(Type.Named({ Module = { Package = "elm/core@1.0.5"; Name = [ "List" ] }; Name = "List" }, [ Type.Variable 0 ]), Type.Named({ Module = { Package = "elm/core@1.0.5"; Name = [ "List" ] }; Name = "List" }, [ Type.Variable 0 ]))) }
             let adapter : Module =
                 { Id = bridge; Path = "checks"; SourceText = ""; Annotations = Map.empty; Document = "checks"; SourceHash = [||]; Sites = pending |> Seq.map (fun (owner, definition, _, _) -> owner.Sites[definition.Body.Site]) |> Array.ofSeq
-                  Types = []; Definitions = [ false, wrappers ]; Exports = wrappers |> List.map (fun d -> d.Name.Name) |> Set.ofList
+                  Types = []; Definitions = [ false, adapters ]; Exports = adapters |> List.map (fun d -> d.Name.Name) |> Set.ofList
                   Externals = Map.ofList [ "Elm.Kernel.Utils.equal", equalScheme; "Elm.Kernel.List.cons", consScheme ] }
             let reached = pending |> Seq.map (fun (_, _, _, reached) -> reached) |> Set.unionMany
             // Unrelated eager values must not execute during a check, especially unknown foreign code.
@@ -256,7 +291,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                     Definitions = item.Definitions |> List.choose (fun (recursive, members) ->
                         let members = members |> List.filter (fun d -> reached.Contains d.Name)
                         if members.IsEmpty then None else Some(recursive, members)) })
-            let compiled = Emit.run "PropertyChecks" library contents (sliced.Add(bridge, adapter)) (List.map (fun (d: Definition) -> d.Name) wrappers) None
+            let compiled = Emit.run "PropertyChecks" library contents (sliced.Add(bridge, adapter)) (List.map (fun (d: Definition) -> d.Name) adapters) None
             let unavailable reason =
                 for owner, definition, _, reached in pending do save (homes reached) (answer owner definition Verdict.Unknown None reason)
             match compiled with
@@ -277,6 +312,9 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                     let attempts = Array.init pending.Count (fun index ->
                         let _, _, _, reached = pending[index]
                         let run = runs[index]
+                        let guard = assembly.GetType(bridge.Name.Head).GetMethod($"check{index}_eligible")
+                        let guard = if isNull guard then None else Some(guard.CreateDelegate<Func<ElmList<int64>, bool>>())
+                        let trial = function Some text when text = ChecksReplay.discarded -> Discarded | Some text -> Failed text | None -> Passed
                         let unsafe = not (ChecksBound.safeToSample inputTypes definitions reached)
                         let isolated = lazy (
                             let own = sliced |> Map.map (fun _ item ->
@@ -284,8 +322,9 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                                     Definitions = item.Definitions |> List.choose (fun (recursive, members) ->
                                         let keep = members |> List.filter (fun d -> reached.Contains d.Name)
                                         if keep.IsEmpty then None else Some(recursive, keep)) })
-                            let adapter = { adapter with Definitions = [ false, [ wrappers[index] ] ] }
-                            Emit.run "PropertyReplay" library contents (own.Add(bridge, adapter)) [ wrappers[index].Name ] None)
+                            let ownAdapters = wrappers[index] :: (guards |> List.filter (fun d -> d.Name.Name = wrappers[index].Name.Name + "_eligible"))
+                            let adapter = { adapter with Definitions = [ false, ownAdapters ] }
+                            Emit.run "PropertyReplay" library contents (own.Add(bridge, adapter)) (List.map (fun (d: Definition) -> d.Name) ownAdapters) None)
                         let mutable worker: ChecksReplay.Client option = None
                         disposers.Add { new IDisposable with member _.Dispose() = worker |> Option.iter (fun w -> (w :> IDisposable).Dispose()) }
                         fun (values: int64 array) ->
@@ -301,21 +340,24 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                                             worker <- Some client
                                             client
                                     match client.Attempt values with
-                                    | Ok failure -> (match failure with Some text -> Failed text | None -> Passed)
+                                    | Ok failure -> trial failure
                                     | Error reason -> Unavailable reason
                             elif initializationFailed then
                                 match isolated.Value with
-                                | Ok image -> (match replayImage image bridge.Name.Head wrappers[index].Name.Name values with Some text -> Failed text | None -> Passed)
+                                | Ok image -> trial (replayImage image bridge.Name.Head wrappers[index].Name.Name values)
                                 | Error problems -> Unavailable(String.Join("; ", problems))
                             else
-                                try if run.Invoke(inputs values) then Passed else Failed "returned False in compiled code"
+                                try
+                                    let values = inputs values
+                                    if guard |> Option.exists (fun g -> not (g.Invoke values)) then Discarded
+                                    elif run.Invoke values then Passed else Failed "returned False in compiled code"
                                 with :? ElmFault as fault -> Failed(faultText fault))
                     use stopWorkers = { new IDisposable with member _.Dispose() = for d in disposers do d.Dispose() }
 
                     let slots = Array.init pending.Count (fun index ->
                         let owner, definition, plan, reached = pending[index]
                         { Owner = owner; Definition = definition; Plan = plan; Reached = reached
-                          Samples = 0; Result = None; NeedsZ3 = false; Attempt = attempts[index]; Random = Random 0 })
+                          Samples = 0; Accepted = 0; Result = None; NeedsZ3 = false; Attempt = attempts[index]; Random = Random 0 })
 
                     if quick then
                         let tryAttempt (slot: Slot) values = match slot.Attempt values with Failed text -> Some text | _ -> None
@@ -337,9 +379,10 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                                 if slot.Result.IsNone && not (expired ()) then
                                     let values = sample slot round
                                     match slot.Attempt values with
-                                    | Failed _ -> slot.Result <- Some(confirmSlot slot values)
+                                    | Failed _ -> slot.Accepted <- slot.Accepted + 1; slot.Result <- Some(confirmSlot slot values)
                                     | Unavailable reason -> slot.Result <- Some(solved slot Verdict.Unknown reason)
-                                    | Passed -> ()
+                                    | Passed -> slot.Accepted <- slot.Accepted + 1
+                                    | Discarded -> ()
                             round <- round + 1
 
                         // Phase 2: a small diagram share each, so cheap laws are proved before the budget is spent.
@@ -387,11 +430,11 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                             match slot.Result with
                             | Some result ->
                                 let result = { result with Samples = slot.Samples }
-                                let result = if result.Verdict = Verdict.Unknown then { result with Diagnostic = { result.Diagnostic with Found = result.Diagnostic.Found + $"; {slot.Samples} generated cases ran" } } else result
+                                let result = { result with Diagnostic = { result.Diagnostic with Found = result.Diagnostic.Found + coverage slot.Plan slot.Samples slot.Accepted } }
                                 save (homes slot.Reached) result
                             | None ->
                                 let result = answer slot.Owner slot.Definition Verdict.Unknown None "quick request time budget exhausted"
-                                let result = { result with Samples = slot.Samples; Diagnostic = { result.Diagnostic with Found = result.Diagnostic.Found + $"; {slot.Samples} generated cases ran"; Hint = "Run a full check to settle this property." } }
+                                let result = { result with Samples = slot.Samples; Diagnostic = { result.Diagnostic with Found = result.Diagnostic.Found + coverage slot.Plan slot.Samples slot.Accepted; Hint = "Run a full check to settle this property." } }
                                 save (homes slot.Reached) result
                     else
                         // Full tier: each property gets the whole budget, as before, because there is no aggregate deadline.
@@ -399,17 +442,18 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                             let owner, definition, plan, reached = pending[index]
                             let attempt = attempts[index]
                             let attemptOpt values = match attempt values with Failed text -> Some text | _ -> None
-                            let mutable trial = 0
+                            let mutable trial, accepted = 0, 0
                             let mutable found = None
                             let mutable unavailable = None
                             let random = Random 0
-                            let limit = if plan.Sizes.Length = 0 then 64 else min 4096 (plan.Sizes.Length * 9)
+                            let limit = if plan.Sizes.Length = 0 then 64 else min 4096 (plan.Sizes.Length * 71)
                             while trial < limit && found.IsNone && unavailable.IsNone do
                                 let values = ChecksInput.sample plan trial random
                                 match attempt values with
-                                | Failed text -> found <- Some(values, text)
+                                | Failed text -> accepted <- accepted + 1; found <- Some(values, text)
                                 | Unavailable reason -> unavailable <- Some reason
-                                | Passed -> ()
+                                | Passed -> accepted <- accepted + 1
+                                | Discarded -> ()
                                 trial <- trial + 1
                             let mutable result = answer owner definition Verdict.Unknown None "testing is not a proof"
                             if found.IsNone then
@@ -446,7 +490,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                                 if result.Verdict = Verdict.Refuted then replayed <- replayed + 1
                             | None -> ()
                             let result = { result with Samples = trial }
-                            let result = if result.Verdict = Verdict.Unknown then { result with Diagnostic = { result.Diagnostic with Found = result.Diagnostic.Found + $"; {trial} generated cases ran" } } else result
+                            let result = { result with Diagnostic = { result.Diagnostic with Found = result.Diagnostic.Found + coverage plan trial accepted } }
                             save (homes reached) result
                 with error -> unavailable ("compiled check unavailable: " + error.Message)
         for key in cache.Keys |> Array.ofSeq do if not (answers.ContainsKey key) then cache.Remove key |> ignore
@@ -456,7 +500,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
         let prepared = ChecksRules.prepare modules
         // Replay the real implementation even for contract callers: a failing provider is most useful
         // at the caller's own inputs. Conditional contract answers are resolved afresh below.
-        let report = this.RunCore(prepared.Modules, prepared.Forced, Set.empty, ?quick = quick)
+        let report = this.RunCore(prepared.Modules, prepared.Forced, prepared.Assumptions, ?quick = quick)
         let definitions = prepared.Modules |> Map.values |> Seq.collect (fun m -> m.Definitions |> List.collect snd) |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
         let consistency =
             report.Answers |> List.choose (fun a -> prepared.Consistency |> Map.tryFind a.Property |> Option.map (fun target -> target, a)) |> Map.ofList
@@ -486,7 +530,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                         let reason =
                             if status.Verdict = Verdict.Proved then "the type has no values: its rules are contradictory"
                             else "rule consistency is unknown: " + status.Diagnostic.Found
-                        Some { result with Verdict = Verdict.Unknown; Counterexample = None; Diagnostic = { result.Diagnostic with Code = "Q003"; Found = "unknown: " + reason; Hint = "Make the rules jointly satisfiable before relying on them." } }
+                        Some { result with Verdict = Verdict.Unknown; Counterexample = None; Diagnostic = { result.Diagnostic with Code = "Q003"; Found = "unknown: " + reason + "; " + result.Diagnostic.Found; Hint = "Make the rules jointly satisfiable before relying on them." } }
                     | _ when bounded && result.Verdict = Verdict.Proved ->
                         Some { result with Verdict = Verdict.Unknown; Diagnostic = { result.Diagnostic with Code = "Q003"; Found = "unknown: contract coverage contains bounded lists, recursion or function-valued escapes; no complete result contract is established"; Hint = "Use a closed nonrecursive data result, or check a bounded step property." } }
                     | _ -> Some result
@@ -500,7 +544,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
         let qualified (name: GlobalName) = String.concat "." (name.Module.Name @ [ name.Name ])
         let unknown (result: Answer) reason =
             { result with Verdict = Verdict.Unknown; Counterexample = None
-                          Diagnostic = diagnostic prepared.Modules[result.Property.Module] definitions[result.Property].Body.Site result.Property.Name Verdict.Unknown reason }
+                          Diagnostic = diagnostic prepared.Modules[result.Property.Module] definitions[result.Property].Body.Site result.Property.Name Verdict.Unknown (reason + "; " + result.Diagnostic.Found) }
         let rec resolve active property =
             match resolved.TryGetValue property with
             | true, result -> result
@@ -555,7 +599,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
 
     member this.Run(modules: Map<ModuleId, Module>, ?quick: bool) : Report =
         if ChecksRules.hasRules modules then this.RunRules(modules, ?quick = quick)
-        else this.RunCore(modules, Set.empty, Set.empty, ?quick = quick)
+        else this.RunCore(modules, Set.empty, Map.empty, ?quick = quick)
 
 let text (report: Report) = report.Answers |> List.map _.Diagnostic |> Diagnostics.text
 let json lineAt (report: Report) = report.Answers |> List.map _.Diagnostic |> Diagnostics.json lineAt

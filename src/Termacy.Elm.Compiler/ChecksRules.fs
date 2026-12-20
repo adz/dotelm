@@ -15,7 +15,7 @@ type Problem = { Definition: Definition; Reason: string; Hint: string }
 type Prepared =
     { Modules: Map<ModuleId, Module>; Forced: Set<GlobalName>; Consistency: Map<GlobalName, Type>
       Obligations: Map<GlobalName, Type * bool>; Rules: Rule list; Problems: Problem list
-      Delegates: Map<GlobalName, Set<GlobalName>>; CrossCalls: Set<GlobalName> }
+      Delegates: Map<GlobalName, Set<GlobalName>>; CrossCalls: Set<GlobalName>; Assumptions: Map<GlobalName, Expr> }
 
 let private annotated (annotation: Located<TypeSyntax>) =
     match annotation.Value with
@@ -56,6 +56,7 @@ let prepare (modules: Map<ModuleId, Module>) =
     let mutable consistency = Map.empty
     let mutable obligations = Map.empty
     let mutable delegates = Map.empty
+    let mutable assumptions = Map.empty
     let mutable crossCalls = Set.empty
     let mutable made = modules
     let emit home definition =
@@ -223,6 +224,7 @@ let prepare (modules: Map<ModuleId, Module>) =
                                     let name = { Module = owner.Id; Name = definition.Name.Name + "/" + rule.Definition.Name.Name }
                                     let body' = if chosen.IsEmpty then wrapped else expr site kind (Form.Lambda(chosen, wrapped))
                                     emit owner.Id { Name = name; Quantified = (if involves then definition.Quantified else []); Body = body' }
+                                    assumptions <- assumptions.Add(name, if chosen.IsEmpty then chosenAssumptions else expr site kind (Form.Lambda(chosen, chosenAssumptions)))
                                     let bounded =
                                         ((if involves then [ result ] else []) @ (chosen |> List.map _.Type) @ (escaped |> List.map _.Type) |> List.exists (incomplete Set.empty))
                                         || not outside.IsEmpty
@@ -241,8 +243,15 @@ let prepare (modules: Map<ModuleId, Module>) =
                         | Form.Lambda(parameters, body) ->
                             let site = definition.Body.Site
                             let values = parameters |> List.map (fun p -> expr site p.Type (Form.Local(p.Local, [])))
-                            let assumptions = values |> List.map (validate site None Set.empty 3) |> conjunction site
-                            let wrapped = expr site boolType (Form.If(assumptions, body, truth site))
+                            let premise = values |> List.map (validate site None Set.empty 3) |> conjunction site
+                            assumptions <- assumptions.Add(definition.Name, expr site definition.Body.Type (Form.Lambda(parameters, premise)))
+                            let wrapped = expr site boolType (Form.If(premise, body, truth site))
                             replace owner.Id { definition with Body = expr site definition.Body.Type (Form.Lambda(parameters, wrapped)) }
                         | _ -> ()
-    { Modules = made; Forced = forced; Consistency = consistency; Obligations = obligations; Rules = List.ofSeq rules; Problems = List.ofSeq problems; Delegates = delegates; CrossCalls = crossCalls }
+    let assumptions = assumptions |> Map.map (fun property body ->
+        let name = { property with Name = "$eligible/" + property.Name }
+        let owner = made[property.Module]
+        let definition = { Name = name; Quantified = []; Body = body }
+        made <- made.Add(owner.Id, { owner with Definitions = owner.Definitions @ [ false, [ definition ] ] })
+        expr body.Site body.Type (Form.Global(name, [])))
+    { Modules = made; Forced = forced; Consistency = consistency; Obligations = obligations; Rules = List.ofSeq rules; Problems = List.ofSeq problems; Delegates = delegates; CrossCalls = crossCalls; Assumptions = assumptions }

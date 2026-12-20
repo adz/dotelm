@@ -38,7 +38,11 @@ text operations/Char, custom equality projections, recursion, and calls through 
 inputs or operations. Recursive data is also sampled in compiled code, in a killable worker. Shapes are ordered by total
 non-nullary constructors and list cells, up to size 3 in full checks and size 1 in quick checks. The shared bound covers the
 whole argument tuple, including mutually recursive/parameterised types and recursion through lists, Maybe, records and tuples.
-Scalar assignments include equal and neighbouring integers. No finite value, no value within the bound, and enumeration work
+Scalar assignments include equal and neighbouring integers. Alongside raw shapes, recursive inputs use exposed concrete
+factories from the defining module: seed values, then chains of functions with at most one same-type argument and generated
+data arguments. Their size counts public construction steps; they run under the same killable replay limits. Counterexamples
+print these calls as qualified Elm expressions. The generator does not guess arbitrary function-valued arguments.
+No finite value, no value within the bound, and enumeration work
 limits are separate unknowns. Recursive sampling is never an induction proof; an unknown names cases run and size reached.
 Enumeration is limited to 512 shapes and 20,000 parts. A bounded symbolic tree proof is not yet attempted: the shared shape-tag
 encoding is for compiled generation only, and admitting it as an unbounded symbolic input would be unsound. Replacing a reviewed primitive binding disables its model. A full check is still deliberately incomplete.
@@ -69,6 +73,8 @@ rule.
 All rules of a type are assumed together of every argument of that type, and each is proved separately of results. A rule
 must guard an opaque type declared in its own module; a transparent or foreign-declared type is an error, never silently
 ignored. If the rules of a type contradict one another, nothing may be proved for it, because no value satisfies them all.
+Compiled input guards count admissible cases separately from generated attempts, including in the isolated worker and shrinking.
+Answers report how many met the assumptions; zero is stated as “none met the assumptions”, never described as passing cases.
 
 Every exposed function that can produce the guarded type — directly, or inside Maybe, Result, tuples, records and lists —
 must keep the rule, assuming it of every such argument; lists are checked up to a bound and reported as proved up to 3. A

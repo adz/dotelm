@@ -8,6 +8,8 @@ open System.Runtime.Loader
 open System.Text.Json
 open Termacy.Elm
 
+let internal discarded = "__termacy_assumptions_not_satisfied__"
+
 let private inputs (values: int64 array) = Array.foldBack (fun n rest -> ElmList<int64>(n, rest)) values ElmList<int64>.Empty
 let private fault (error: ElmFault) =
     let struct (line, column) = error.Start
@@ -22,6 +24,8 @@ let worker image home methodName =
         let assembly = context.LoadFromStream stream
         let program = assembly.GetType("Image").GetConstructor(Type.EmptyTypes).Invoke([||]) :?> ElmImage
         let run = assembly.GetType(home).GetMethod(methodName).CreateDelegate<Func<ElmList<int64>, bool>>()
+        let guard = assembly.GetType(home).GetMethod(methodName + "_eligible")
+        let guard = if isNull guard then None else Some(guard.CreateDelegate<Func<ElmList<int64>, bool>>())
         let eager = try program.Start(); None with :? ElmFault as error -> Some(fault error)
         Console.WriteLine "ready"
         let mutable line = Console.ReadLine()
@@ -31,7 +35,10 @@ let worker image home methodName =
                 match eager with
                 | Some error -> Some error
                 | None ->
-                    try if run.Invoke(inputs values) then None else Some "returned False in compiled code"
+                    try
+                        let values = inputs values
+                        if guard |> Option.exists (fun g -> not (g.Invoke values)) then Some discarded
+                        elif run.Invoke values then None else Some "returned False in compiled code"
                     with :? ElmFault as error -> Some(fault error)
             Console.WriteLine(JsonSerializer.Serialize(failure |> Option.defaultValue ""))
             line <- Console.ReadLine()
