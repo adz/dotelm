@@ -42,6 +42,20 @@ type Type =
     | Record of Map<string, Type> * tail: int option
     | Poison of DiagnosticId list
 
+/// How a function type relates to a list of arguments and a result. These two are the only places that split or join one.
+module Arrows =
+    /// Splits a function type into its arguments and what it returns. A non-function has no arguments.
+    let rec split (kind: Type) : Type list * Type =
+        match kind with
+        | Type.Function(argument, rest) ->
+            let arguments, result = split rest
+            argument :: arguments, result
+        | _ -> [], kind
+
+    /// Joins arguments and a result into a function type, right-associated as Elm writes it.
+    let make (arguments: Type list) (result: Type) : Type =
+        List.foldBack (fun argument rest -> Type.Function(argument, rest)) arguments result
+
 type Scheme = { Variables: TypeVariable list; Body: Type }
 type ConstructorInfo =
     { Name: GlobalName; Index: int; Arguments: Type list; Scheme: Scheme }
@@ -77,6 +91,32 @@ type Dependency =
 
 [<RequireQualifiedAccess>]
 type Primitive = Int | Float | Bool | Char | String | List
+
+/// The language's own types, which the compiler knows without any library. They all live in elm/core, whose pinned
+/// version is said by library-signatures/elm-core.txt.
+module Language =
+    /// The package that declares the language's own types.
+    let corePackage = "elm/core"
+
+    /// Whether a package id names elm/core, whatever pinned version follows.
+    let isCorePackage (package: string) =
+        package.StartsWith(corePackage + "@", System.StringComparison.Ordinal)
+
+    /// Each primitive, the module of elm/core that declares it, and its name there.
+    let primitives : (Primitive * string list * string) list =
+        [ Primitive.Int, [ "Basics" ], "Int"
+          Primitive.Float, [ "Basics" ], "Float"
+          Primitive.Bool, [ "Basics" ], "Bool"
+          Primitive.Char, [ "Char" ], "Char"
+          Primitive.String, [ "String" ], "String"
+          Primitive.List, [ "List" ], "List" ]
+
+    /// The primitive a name is, when it is one of elm/core's own types.
+    let primitive (name: GlobalName) : Primitive option =
+        if isCorePackage name.Module.Package then
+            primitives |> List.tryPick (fun (primitive, moduleName, typeName) ->
+                if name.Module.Name = moduleName && name.Name = typeName then Some primitive else None)
+        else None
 
 type PortRule = { Shape: Scheme; PayloadVariable: int; MessageVariable: int }
 type PayloadPolicy =

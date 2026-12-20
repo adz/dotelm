@@ -80,11 +80,8 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
     let constructor (info: ValueInfo) : Constructor =
         match info.Kind with
         | ValueKind.Constructor(owner, index) ->
-            let rec count kind = match kind with Type.Function(_, rest) -> 1 + count rest | _ -> 0
-            { Type = owner; Index = index; Name = info.Name.Name; Arity = count info.Scheme.Body }
+            { Type = owner; Index = index; Name = info.Name.Name; Arity = Arrows.split info.Scheme.Body |> fst |> List.length }
         | other -> invalidOp $"{other} is not a constructor"
-
-    let rec arrows kind = match kind with Type.Function(argument, rest) -> argument :: arrows rest | _ -> []
 
     /// An external that has already had what its module gives it.
     let given' (gift: Gift) view kind range : Expr =
@@ -154,7 +151,7 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
                 if fielded form kind = kind then plain
                 else
                     let parts =
-                        arrows plain.Type |> List.mapi (fun index argument ->
+                        (Arrows.split plain.Type |> fst) |> List.mapi (fun index argument ->
                             let parameter name kind = { Local = local (); Name = name; Type = kind }
                             let use' (parameter: Parameter) = make parameter.Type range (Form.Local(parameter.Local, []))
                             match argument with
@@ -162,8 +159,7 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
                                 let parameters = fields |> Map.toList |> List.map (fun (name, kind) -> parameter name kind)
                                 parameters, make argument range (Form.Record(parameters |> List.map (fun item -> item.Name, use' item)))
                             | _ -> let parameter = parameter $"given{index}" argument in [ parameter ], use' parameter)
-                    let rec result kind = match kind with Type.Function(_, rest) -> result rest | _ -> kind
-                    make (fields plain.Type) range (Form.Lambda(List.collect fst parts, make (result plain.Type) range (Form.Apply(plain, List.map snd parts)))))
+                    make (fields plain.Type) range (Form.Lambda(List.collect fst parts, make (Arrows.split plain.Type |> snd) range (Form.Apply(plain, List.map snd parts)))))
         let name = make text range (Form.Constant(Constant.String(System.String.Join(".", home.Name))))
         let head = make (decided whole) range (Form.External(view, own |> List.map (snd >> decided)))
         make kind range (Form.Apply(head, (if gift.Named then name :: arguments else arguments)))
@@ -207,7 +203,7 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
                 let rec result kind = match kind with Type.Function(_, rest) -> result rest | Type.Named(_, types) -> types | other -> invalidOp $"a constructor makes {other}"
                 make (Form.Constructor(constructor info, result kind))
             | ValueKind.RecordConstructor fields ->
-                let parameters = arrows kind |> List.truncate fields.Length |> List.map2 (fun name kind -> { Local = local (); Name = name; Type = kind }) fields
+                let parameters = (Arrows.split kind |> fst) |> List.truncate fields.Length |> List.map2 (fun name kind -> { Local = local (); Name = name; Type = kind }) fields
                 let rec result count kind = match kind with Type.Function(_, rest) when count > 0 -> result (count - 1) rest | _ -> kind
                 let use' (parameter: Parameter) = parameter.Name, { Type = parameter.Type; Site = sites.Count; Form = Form.Local(parameter.Local, []) }
                 let record = { Type = result fields.Length kind; Site = sites.Count; Form = Form.Record(List.map use' parameters) }

@@ -346,7 +346,7 @@ type private Inference(resolved: ResolvedModule) =
         | None ->
             let kinds = arguments |> List.map (fun _ -> fresh level)
             List.iter2 (pattern level) arguments kinds
-            let actual = ResolveTypes.arrows kinds (infer level body)
+            let actual = Arrows.make kinds (infer level body)
             record actual
             require range [] expected actual |> ignore
 
