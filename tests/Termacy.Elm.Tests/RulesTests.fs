@@ -391,3 +391,29 @@ let ``rules on transparent or foreign declared types are explicit errors`` () =
 let ``application Contract and Rule types have no proof meaning`` () =
     let modules = lower [ source "Ordinary" "module Ordinary exposing (Contract(..), Rule, contract, rule)\ntype Contract = Contract\ntype alias Rule value = value -> Bool\ncontract : Contract\ncontract = Contract\nrule : Rule Int\nrule _ = False" ]
     Assert.Empty((checker ()).Run(modules).Answers)
+
+[<Fact>]
+let ``an invariant naming its own helpers keeps a cheap value obligation quick`` () =
+    let modules = lower [ source "Bst" """module Bst exposing (Tree, bst, empty)
+type Tree = E | T Tree Int Int Tree
+invariant t -> case t of
+    E -> True
+    T l k _ r -> bst l && bst r && allBelow k l && allAbove k r
+empty : Tree
+empty = E
+bst : Tree -> Bool
+bst t = case t of
+    E -> True
+    T l k _ r -> bst l && bst r && allBelow k l && allAbove k r
+allBelow : Int -> Tree -> Bool
+allBelow k t = case t of
+    E -> True
+    T l k2 _ r -> k2 < k && allBelow k l && allBelow k r
+allAbove : Int -> Tree -> Bool
+allAbove k t = case t of
+    E -> True
+    T l k2 _ r -> k2 > k && allAbove k l && allAbove k r
+""" ]
+    let report = (checker ()).Run(modules, quick = true)
+    let answer = report.Answers |> List.find (fun answer -> answer.Property.Name = "empty/Tree.invariant1")
+    Assert.True(answer.Verdict = Checks.Verdict.Proved, Checks.text report)

@@ -55,7 +55,9 @@ let private dependencies (trusted: Set<string>) (reviewed: Set<string>) (opaque:
         match costs.TryGetValue name with
         | _ when known.Contains name -> 0
         | _ when active.Contains name -> 4
-        | true, cost -> cost
+        // A reached definition is compiled and symbolically evaluated once, however many
+        // places reference it, so repeated references add only their own node to the work.
+        | true, _ -> 1
         | _ ->
             active.Add name |> ignore
             reached.Add name |> ignore
