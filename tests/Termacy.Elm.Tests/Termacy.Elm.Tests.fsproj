@@ -32,6 +32,7 @@
     <Compile Include="SessionTests.fs" />
     <Compile Include="ServiceTests.fs" />
     <Compile Include="CodesTests.fs" />
+    <Compile Include="VersionsTests.fs" />
     <Compile Include="../Termacy.Elm.Speed/Workload.fs" />
     <Compile Include="Evaluator.fs" />
     <Compile Include="Generated.fs" />
