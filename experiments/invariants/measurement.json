@@ -1,20 +1,20 @@
 {
   "model": "deepseek/deepseek-flash",
-  "seconds": 41.49,
+  "seconds": 30.65,
   "summaries": [
     {
       "feedback": false,
       "correct": 4,
       "programs": 2,
       "attempts": 4,
-      "tokens": 661
+      "tokens": 656
     },
     {
       "feedback": true,
       "correct": 4,
       "programs": 2,
       "attempts": 4,
-      "tokens": 970
+      "tokens": 975
     }
   ],
   "results": [
@@ -22,33 +22,33 @@
       "task": "counter",
       "feedback": false,
       "attempt": 1,
-      "tokens": 132,
+      "tokens": 137,
       "correct": true,
-      "program": "module Solution exposing (..)\n\nstep : Int -> Int\nstep n =\n    if n >= 0 && n <= 99 then\n        n + 1\n    else\n        n"
+      "program": "module Solution exposing (..)\n\n\nstep : Int -> Int\nstep n =\n    if n >= 0 && n < 100 then\n        n + 1\n\n    else\n        n"
     },
     {
       "task": "counter",
       "feedback": false,
       "attempt": 2,
-      "tokens": 188,
+      "tokens": 183,
       "correct": true,
-      "program": "module Solution exposing (..)\n\nstep : Int -> Int\nstep n =\n    if n >= 0 && n < 100 then\n        n + 1\n    else\n        n"
+      "program": "module Solution exposing (..)\n\n\nstep : Int -> Int\nstep n =\n    if n >= 0 && n < 100 then\n        n + 1\n\n    else\n        n"
     },
     {
       "task": "counter",
       "feedback": true,
       "attempt": 1,
-      "tokens": 132,
+      "tokens": 137,
       "correct": true,
-      "program": "module Solution exposing (..)\n\nstep : Int -> Int\nstep n =\n    if n >= 0 && n < 100 then\n        n + 1\n    else\n        n"
+      "program": "module Solution exposing (..)\n\n\nstep : Int -> Int\nstep n =\n    if n >= 0 && n < 100 then\n        n + 1\n    else\n        n"
     },
     {
       "task": "counter",
       "feedback": true,
       "attempt": 2,
-      "tokens": 343,
+      "tokens": 344,
       "correct": true,
-      "program": "module Solution exposing (..)\n\nstep : Int -> Int\nstep n =\n    if n >= 0 && n < 100 then\n        n + 1\n    else\n        n"
+      "program": "module Solution exposing (..)\n\n\nstep : Int -> Int\nstep n =\n    if n >= 0 && n < 100 then\n        n + 1\n    else\n        n"
     },
     {
       "task": "withdrawal",
@@ -56,21 +56,21 @@
       "attempt": 1,
       "tokens": 141,
       "correct": true,
-      "program": "module Solution exposing (..)\n\n\nwithdraw : Int -> Int -> Int\nwithdraw amount balance =\n    if amount > 0 && amount <= balance then\n        balance - amount\n    else\n        balance"
+      "program": "module Solution exposing (..)\n\nwithdraw : Int -> Int -> Int\nwithdraw amount balance =\n    if amount > 0 && amount <= balance then\n        balance - amount\n\n    else\n        balance"
     },
     {
       "task": "withdrawal",
       "feedback": false,
       "attempt": 2,
-      "tokens": 200,
+      "tokens": 195,
       "correct": true,
-      "program": "module Solution exposing (..)\n\n\nwithdraw : Int -> Int -> Int\nwithdraw amount balance =\n    if amount > 0 && amount <= balance then\n        balance - amount\n    else\n        balance"
+      "program": "module Solution exposing (..)\n\nwithdraw : Int -> Int -> Int\nwithdraw amount balance =\n    if amount > 0 && amount <= balance then\n        balance - amount\n\n    else\n        balance"
     },
     {
       "task": "withdrawal",
       "feedback": true,
       "attempt": 1,
-      "tokens": 142,
+      "tokens": 141,
       "correct": true,
       "program": "module Solution exposing (..)\n\nwithdraw : Int -> Int -> Int\nwithdraw amount balance =\n    if amount > 0 && amount <= balance then\n        balance - amount\n    else\n        balance"
     },
