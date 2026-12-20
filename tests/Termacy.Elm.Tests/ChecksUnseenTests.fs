@@ -65,3 +65,10 @@ let ``a warm quick tier settles the diagram answers instead of exhausting its bu
     Assert.DoesNotContain(report.Answers, fun a -> a.Diagnostic.Found.Contains "budget exhausted")
     Assert.Equal(Checks.Verdict.Proved, (report.Answers |> List.find (fun a -> a.Property.Name = "neverLoses")).Verdict)
     Assert.Equal(Checks.Verdict.Proved, (report.Answers |> List.find (fun a -> a.Property.Name = "fromRule")).Verdict)
+
+[<Fact>]
+let ``string char and float literals a rule does not look at do not stop the proof`` () =
+    let report = run [ source "Room" ("module Room exposing (Booking(..), Room, describe, good)\nimport Rule exposing (Rule)\ntype Room = Room Int Int\ntype Booking = Reserved Room | Declined String\nnotOverfull : Rule Room\nnotOverfull (Room used size) = used <= size\ngood : Room -> Booking\ngood (Room used size) = if used < size then Reserved (Room (used + 1) size) else Declined \"full\"\ndescribe : Room -> { tag : Char, ratio : Float, room : Room }\ndescribe r = { tag = 'x', ratio = 0.5, room = r }\n") ]
+    let answer name = report.Answers |> List.find (fun a -> a.Property.Name = name)
+    Assert.Equal(Checks.Verdict.Proved, (answer "good/notOverfull").Verdict)
+    Assert.Equal(Checks.Verdict.Proved, (answer "describe/notOverfull").Verdict)

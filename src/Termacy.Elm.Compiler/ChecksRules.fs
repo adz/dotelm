@@ -105,7 +105,7 @@ let prepare (modules: Map<ModuleId, Module>) =
                 expr site boolType (Form.Match(value, Tree.Switch(Place.Subject, [ Test.Nil, Tree.Leaf(0, []); Test.Cons, Tree.Leaf(1, [ Place.Part(Place.Subject, Step.Head, element); Place.Part(Place.Subject, Step.Tail, value.Type) ]) ], None), [ { Parameters = []; Body = truth site }; { Parameters = [ head; tail ]; Body = check } ]))
             | Type.Named(name, given) ->
                 match Map.tryFind name types with
-                | Some d when not d.Cases.IsEmpty ->
+                | Some d when not d.Cases.IsEmpty && contains None Set.empty value.Type ->
                     let branches, tests =
                         d.Cases |> List.mapi (fun index (ctor, fields) ->
                             let fields = fields |> List.map (Types.instantiate d.Parameters given)

@@ -50,6 +50,8 @@ let make (types: Map<GlobalName, TypeDefinition>) (arguments: Type list) =
                         let head = build active element
                         { Type = kind; Form = Select(select, nil, { Type = kind; Form = Cons(head, list (length - 1)) }) }
                 (list 3).Form
+            | Type.Named(name, _) when name.Module.Package = "elm/core@1.0.5" && List.contains name.Name [ "Float"; "String"; "Char" ] ->
+                raise (Unsupported $"input type {CoreText.typeText kind} is not generated")
             | Type.Named(name, given) ->
                 if Set.contains kind active then raise (Unsupported "recursive input type has no finite bound")
                 match Map.tryFind name types with

@@ -19,6 +19,7 @@ type Value =
     | List of Value list
     | Choice of int * Value * Value
     | Opaque of int
+    | Literal of string
     | Function of int * (Value list -> Value * int)
 
 type Outcome = Valid | Counterexample of int64 array | Incomplete of GlobalName * Site * string
@@ -65,6 +66,10 @@ let solve maximum (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<Gl
             if a.Type <> b.Type || a.Index <> b.Index then 0
             else List.fold2 (fun found a b -> d.And(found, equal a b)) 1 these those
         | Opaque a, Opaque b -> if a = b then 1 else unknown "equality of different opaque evaluations is unknown; compare observable data instead"
+        | Literal a, Literal b when a = b -> 1
+        | Literal a, Literal b ->
+            if a.StartsWith("float:", StringComparison.Ordinal) || b.StartsWith("float:", StringComparison.Ordinal) then unknown "equality of different Float literals is not modelled"
+            else 0
         | Function _, _ | _, Function _ -> unknown "equality on functions is not modelled"
         | _ ->
             let tag = function Case(c, _) -> c.Name | Unit -> "unit" | Number _ -> "Int" | Boolean _ -> "Bool" | _ -> "data"
@@ -111,26 +116,34 @@ let solve maximum (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<Gl
             let answer, rest = apply value (List.skip arity values)
             answer, d.And(safe, rest)
         | _ -> unknown "application is not modelled"
-    let part value step =
-        lift (fun value ->
-            match value, step with
-            | Product values, Step.Item index -> values[index]
-            | Record fields, Step.Label name -> fields[name]
-            | Case(_, values), Step.Argument(_, index) -> values[index]
-            | List(head :: _), Step.Head -> head
-            | List(_ :: rest), Step.Tail -> List rest
-            | _ -> unknown "projection is not modelled") value
     let rec narrow path = function
         | Choice(c, yes, no) when d.And(path, c) = 0 -> narrow path no
         | Choice(c, yes, no) when d.And(path, d.Not c) = 0 -> narrow path yes
         | Choice(c, yes, no) -> choose c (narrow (d.And(path, c)) yes) (narrow (d.And(path, d.Not c)) no)
         | value -> value
-    let rec place path subject = function
-        | Place.Subject -> narrow path subject
-        | Place.Part(p, step, _) -> part (place path subject p) step |> narrow path
+    let mutable currentPath = 1
+    let under path work =
+        let previous = currentPath
+        currentPath <- path
+        try work () finally currentPath <- previous
+    let part value step =
+        lift (fun value ->
+            match value, step with
+            | Product values, Step.Item index -> values[index]
+            | Record fields, Step.Label name -> fields[name]
+            | Case(ctor, values), Step.Argument(wanted, index) when ctor.Type = wanted.Type && ctor.Index = wanted.Index && index < values.Length -> values[index]
+            | List(head :: _), Step.Head -> head
+            | List(_ :: rest), Step.Tail -> List rest
+            | _ -> unknown "projection is not modelled") (narrow currentPath value)
+    let rec place subject = function
+        | Place.Subject -> subject
+        | Place.Part(p, step, _) -> part (place subject p) step
     let constant = function
         | Constant.Number(Integer number) when number >= bigint Int64.MinValue && number <= bigint Int64.MaxValue -> Number(ChecksBits.constant (int64 number))
+        | Constant.Number(FloatingPoint(significand, exponent)) -> Literal($"float:{significand}e{exponent}")
         | Constant.Bool value -> Boolean(if value then 1 else 0)
+        | Constant.Char rune -> Literal($"char:{rune.Value}")
+        | Constant.String text -> Literal("string:" + text)
         | Constant.Unit -> Unit
         | _ -> unknown "literal is not modelled"
     let rec run (name: GlobalName) (locals: Map<Local, Value>) (expr: Expr) : Value * int =
@@ -216,12 +229,12 @@ let solve maximum (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<Gl
             let rec decide path = function
                 | Tree.Leaf(index, places) ->
                     let branch = branches[index]
-                    run name (bind branch.Parameters (List.map (place path subject) places)) branch.Body
+                    under path (fun () -> run name (bind branch.Parameters (List.map (place (narrow path subject)) places)) branch.Body)
                 | Tree.Switch(at, cases, otherwise) ->
                     let rec alternatives path = function
                         | [] -> match otherwise with Some tree -> decide path tree | None -> Unit, 0
                         | (test, tree) :: rest ->
-                            let condition = fits test (place path subject at)
+                            let condition = fits test (place (narrow path subject) at)
                             if d.And(path, d.Not condition) = 0 then decide path tree
                             elif d.And(path, condition) = 0 then alternatives path rest
                             else

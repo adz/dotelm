@@ -45,7 +45,6 @@ let private dependencies (trusted: Set<string>) (reviewed: Set<string>) (opaque:
     let isOpaque = function Type.Named(name, _) -> opaque.Contains name | _ -> false
     let rec kind owner site = function
         | Type.Named(name, _) when opaque.Contains name -> ()
-        | Type.Named(name, _) when name.Module.Package = "elm/core@1.0.5" && name.Name = "Float" -> raise (Unsupported(owner, site, "Float is not modelled"))
         | Type.Named(_, items) | Type.Tuple items -> List.iter (kind owner site) items
         | Type.Function(a, b) -> kind owner site a; kind owner site b
         | Type.Record(fields, _) -> fields |> Map.iter (fun _ t -> kind owner site t)

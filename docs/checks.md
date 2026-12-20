@@ -30,9 +30,10 @@ increment n =
 Inputs include Int, Bool, unit, tuples, closed records, nonrecursive custom types, Maybe and Result. The model handles constants,
 functions with direct calls, strict applications, lets, records, constructors, pattern decisions, conditionals, comparisons,
 structural equality and checked add/subtract/multiply/negate. Division, remainder, modulus and power can be refuted by compiled
-sampling but do not yet have symbolic models. Float, text/Char, custom equality projections, recursive input types, recursion,
-and calls through function values can be unknown. Replacing a reviewed primitive binding disables its model. A full check is
-still deliberately incomplete.
+sampling but do not yet have symbolic models. String, Char and Float literals are modelled as values a rule does not look at:
+equal literals are equal, different String or Char literals are different, and anything else about Float stays unknown. Float,
+text/Char, custom equality projections, recursive input types, recursion, and calls through function values can be unknown as
+inputs or operations. Replacing a reviewed primitive binding disables its model. A full check is still deliberately incomplete.
 
 ## Opaque values
 

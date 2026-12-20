@@ -27,6 +27,7 @@ type private ZValue =
     | ZList of ZValue list
     | ZChoice of string * ZValue * ZValue
     | ZOpaque of int
+    | ZLiteral of string
     | ZFunction of int * (ZValue list -> ZValue * string)
 
 let private t = "true"
@@ -205,6 +206,10 @@ let solve (z3: Z3) (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<G
             if a.Type <> b.Type || a.Index <> b.Index then f
             else List.fold2 (fun found a b -> andT found (equal a b)) t these those
         | ZOpaque a, ZOpaque b -> if a = b then t else unknown "equality of different opaque evaluations is unknown; compare observable data instead"
+        | ZLiteral a, ZLiteral b when a = b -> t
+        | ZLiteral a, ZLiteral b ->
+            if a.StartsWith("float:", StringComparison.Ordinal) || b.StartsWith("float:", StringComparison.Ordinal) then unknown "equality of different Float literals is not modelled"
+            else f
         | ZFunction _, _ | _, ZFunction _ -> unknown "equality on functions is not modelled"
         | _ ->
             let tag = function ZCase(c, _) -> c.Name | ZUnit -> "unit" | ZInt _ -> "Int" | ZBool _ -> "Bool" | _ -> "data"
@@ -291,7 +296,10 @@ let solve (z3: Z3) (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<G
         | Place.Part(p, step, kind) -> part (place subject p) step kind
     let constant = function
         | Constant.Number(Integer number) when number >= bigint Int64.MinValue && number <= bigint Int64.MaxValue -> ZInt(bvConstant (int64 number))
+        | Constant.Number(FloatingPoint(significand, exponent)) -> ZLiteral($"float:{significand}e{exponent}")
         | Constant.Bool value -> ZBool(if value then t else f)
+        | Constant.Char rune -> ZLiteral($"char:{rune.Value}")
+        | Constant.String text -> ZLiteral("string:" + text)
         | Constant.Unit -> ZUnit
         | _ -> unknown "literal is not modelled"
     let rec run (name: GlobalName) (locals: Map<Local, ZValue>) (expr: Expr) : ZValue * string =
