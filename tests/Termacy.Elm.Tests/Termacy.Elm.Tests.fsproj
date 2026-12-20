@@ -37,6 +37,7 @@
     <Compile Include="CoreTests.fs" />
     <Compile Include="GenerateTests.fs" />
     <Compile Include="BuildTests.fs" />
+    <Compile Include="DebuggingTests.fs" />
     <Compile Include="ChecksTests.fs" />
     <Compile Include="ChecksSpeedTests.fs" />
     <Compile Include="PrimitiveTests.fs" />
@@ -46,6 +47,7 @@
     <Compile Include="PackageTests.fs" />
     <Compile Include="../Termacy.Elm.Speed/Editor.fs" />
     <Compile Include="EditorTests.fs" />
+    <ProjectReference Include="../Termacy.Elm.DebugHost/Termacy.Elm.DebugHost.csproj" />
     <ProjectReference Include="../../src/Termacy.Elm.Compiler/Termacy.Elm.Compiler.fsproj" />
     <ProjectReference Include="../../src/Termacy.Elm.Cli/Termacy.Elm.Cli.fsproj" />
     <ProjectReference Include="../../src/Termacy.Elm.Core/Termacy.Elm.Core.csproj" />

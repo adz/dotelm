@@ -70,6 +70,27 @@ let private problems (files: Map<string, string>) text =
     | Ok catalog -> (Session.check [ app text ] catalog).Diagnostics
     |> List.map (fun problem -> $"{problem.Path}:{problem.Range.Start.Line}:{problem.Range.Start.Column} {problem.Code} {problem.Expected} / {problem.Found}")
 
+[<Theory>]
+[<InlineData(false)>]
+[<InlineData(true)>]
+let ``a fault inside an Elm task callback retains its Elm line`` development =
+    let text = "module Main exposing (main)\nimport Task\nmain : Task.Task Never Int\nmain = Task.succeed 7 |> Task.map (\\n -> modBy 0 n)\n"
+    let check image =
+        let error = Assert.Throws<ElmFault>(fun () -> run image Services.None |> ignore)
+        Assert.True(error.StackTrace.Contains("src/Main.elm:line 4"), error.StackTrace)
+        let frames = System.Diagnostics.StackTrace(error, true).GetFrames()
+        Assert.Contains(frames, fun frame -> frame.GetFileName() = "vendor/elm-core/src/Task.elm" && frame.GetFileLineNumber() > 0)
+    if development then
+        let snapshot, reply = Session.empty catalog.Value |> Session.update 1L [Session.Replace(app text)]
+        Assert.Empty reply.Diagnostics
+        match Build.incremental "Program" assemblies.Value catalog.Value snapshot reply.Interfaces [] (Some { Module = (app "").Id; Name = "main" }) Build.empty with
+        | Error problems -> failwith (String.Join("\n", problems))
+        | Ok(_, bundle, _) ->
+            for KeyValue(_, bytes) in bundle.Assemblies do Assert.Empty(Generated.verifyReferences bundle.Assemblies bytes)
+            use loaded = Incremental.load bundle
+            check loaded.Image
+    else check (load text)
+
 [<Fact>]
 let ``a foreign module has types and signatures only`` () =
     let says expected text = Assert.Equal<string list>(expected, problems (library.Add("src/Wrong.elm", "foreign module Wrong exposing (..)\n" + text)) "module Main exposing (..)\nx = 1\n")

@@ -526,6 +526,7 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
                     let quantified, inner = quantify scope (quantifiers binder.Id)
                     ({ Name = binder.Global.Value; Quantified = quantified; Body = functionBody inner binding parameters }: Definition)))
         { Id = home; Path = source.Source.Path; Definitions = definitions; Sites = sites.ToArray()
+          SourceHash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes source.Source.Text)
           Exports = source.Interface.Values.Keys |> Set.ofSeq
           Externals = externals |> Seq.map (fun entry -> entry.Key, entry.Value) |> Map.ofSeq
           Types =

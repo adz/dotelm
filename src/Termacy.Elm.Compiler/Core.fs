@@ -82,6 +82,8 @@ type TypeDefinition = { Name: GlobalName; Parameters: TypeVariable list; Cases: 
 
 type Module =
     { Id: ModuleId; Path: string
+      /// SHA-256 of the UTF-8 source, retained without rereading a possibly edited file.
+      SourceHash: byte array
       Types: TypeDefinition list
       /// Each group after those it needs. Only functions and what waits inside them can need a later one.
       Definitions: (bool * Definition list) list

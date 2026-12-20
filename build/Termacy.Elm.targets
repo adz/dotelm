@@ -6,6 +6,7 @@
       <ElmLibrary Include="../money;../stock" />   folders of the libraries it uses
 
     The .NET side of a library is an ordinary reference of this project.
+    Elm assemblies embed their portable PDBs; copying the assembly also copies its source locations.
   -->
   <PropertyGroup>
     <ElmCompiler Condition="'$(ElmCompiler)' == ''">$(MSBuildThisFileDirectory)../src/Termacy.Elm.Cli/bin/$(Configuration)/net10.0/termacy-elm.dll</ElmCompiler>

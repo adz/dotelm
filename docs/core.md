@@ -146,6 +146,12 @@ roots reach, and nothing else. Every image a test makes passes .NET's own verifi
 Equal programs give equal bytes: the order of everything comes from the program, and the one random number .NET puts in, the
 module's id, is replaced by a digest of the rest.
 
+Every assembly embeds a deterministic portable PDB: executable core sites supply sequence points, bindings supply local and
+argument names, and source documents carry SHA-256 checksums of the UTF-8 text captured during lowering. Symbols travel with
+release assemblies, development module assemblies and MSBuild outputs; no separate symbol-file copy or load API is needed.
+Synthetic checking adapters have no source checksum. Debug metadata adds no IL instructions or optimisation restrictions.
+See [debugging.md](debugging.md) for optimised traces.
+
 .NET functions that the program uses are bound when it is compiled, by the names on them. Other .NET code refers to an image like
 any assembly, and a host that loads one gets an `ElmImage`. Neither looks anything up by name while it runs.
 

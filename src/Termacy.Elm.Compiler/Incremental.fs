@@ -78,7 +78,8 @@ type private Part =
 type private Bound = { Part: Part; Assembly: Assembly; Methods: Map<string, MethodInfo>; Classes: Map<GlobalName, System.Type> }
 type private LinkKey =
     { Name: string; Roots: GlobalName list; Main: GlobalName option; Eager: GlobalName list
-      Api: Map<ModuleId, obj>; Uses: Map<string, ModuleId * string * SourceRange> }
+      Api: Map<ModuleId, obj>; Uses: Map<string, ModuleId * string * SourceRange>
+      AliasSources: Map<ModuleId, string * byte array> }
 type Cache =
     private { Descriptions: Map<ModuleId, Description>; Parts: Map<ModuleId, Part>; Bound: Map<ModuleId, Bound>
               Link: (LinkKey * byte array) option
@@ -281,7 +282,8 @@ let build name library contents (modules: Map<ModuleId, Module>) (roots: GlobalN
                     let reusable =
                         Map.tryFind id cache.Bound |> Option.filter (fun old ->
                             shapes = cache.Shapes &&
-                            (obj.ReferenceEquals(old.Part, part) || (obj.ReferenceEquals(old.Part.Stamp, part.Stamp) && old.Part.Dependencies = part.Dependencies)))
+                            // Equal public signatures do not guarantee that private aliases and types still exist.
+                            obj.ReferenceEquals(old.Part, part))
                     let found =
                         match reusable with
                         | Some old ->
@@ -350,7 +352,13 @@ let build name library contents (modules: Map<ModuleId, Module>) (roots: GlobalN
             let uses = uses |> Seq.map (|KeyValue|) |> Map.ofSeq
             let key =
                 { Name = name; Roots = roots; Main = main; Eager = eager; Api = parts |> Map.map (fun _ part -> part.Stamp)
-                  Uses = uses |> Map.map (fun _ struct (home, owner, site) -> home.Id, owner, home.Sites[site]) }
+                  Uses = uses |> Map.map (fun _ struct (home, owner, site) -> home.Id, owner, home.Sites[site])
+                  // Alias initialisers are emitted again in the entry image, whose PDB must follow their source too.
+                  AliasSources =
+                    imports |> Map.toSeq |> Seq.choose (fun (_, item) ->
+                        match item.Definition.Value.Body.Form with
+                        | Form.Global _ | Form.External _ | Form.Constructor _ -> Some(item.Home.Id, (item.Home.Path, item.Home.SourceHash))
+                        | _ -> None) |> Map.ofSeq }
             let entry =
                 match cache.Link with
                 | Some(old, bytes) when old = key -> Ok bytes

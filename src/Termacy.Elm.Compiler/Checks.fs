@@ -235,7 +235,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>) =
             let equalScheme = { Variables = [ { Id = 0; Constraint = Constraint.Any; RecordOnly = false } ]; Body = Type.Function(Type.Variable 0, Type.Function(Type.Variable 0, boolType)) }
             let consScheme = { Variables = [ { Id = 0; Constraint = Constraint.Any; RecordOnly = false } ]; Body = Type.Function(Type.Variable 0, Type.Function(Type.Named({ Module = { Package = "elm/core@1.0.5"; Name = [ "List" ] }; Name = "List" }, [ Type.Variable 0 ]), Type.Named({ Module = { Package = "elm/core@1.0.5"; Name = [ "List" ] }; Name = "List" }, [ Type.Variable 0 ]))) }
             let adapter : Module =
-                { Id = bridge; Path = "checks"; Sites = pending |> Seq.map (fun (owner, definition, _, _) -> owner.Sites[definition.Body.Site]) |> Array.ofSeq
+                { Id = bridge; Path = "checks"; SourceHash = [||]; Sites = pending |> Seq.map (fun (owner, definition, _, _) -> owner.Sites[definition.Body.Site]) |> Array.ofSeq
                   Types = []; Definitions = [ false, wrappers ]; Exports = wrappers |> List.map (fun d -> d.Name.Name) |> Set.ofList
                   Externals = Map.ofList [ "Elm.Kernel.Utils.equal", equalScheme; "Elm.Kernel.List.cons", consScheme ] }
             let reached = pending |> Seq.map (fun (_, _, _, reached) -> reached) |> Set.unionMany
