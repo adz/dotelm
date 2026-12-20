@@ -65,7 +65,7 @@ let private body (random: Random) count first =
     let mutable index = 1
     let mutable more = true
     while more do
-        let next = templates[random.Next templates.Length] index (random.Next(1, 100))
+        let next = templates.[random.Next templates.Length] index (random.Next(1, 100))
         if written.Count + next.Length + 4 <= count then
             written.AddRange next
             index <- index + 1
