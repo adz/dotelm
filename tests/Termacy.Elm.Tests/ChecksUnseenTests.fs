@@ -81,3 +81,11 @@ let ``a caller relying on another module's rule is proved by contract`` () =
     ]
     let answer = report.Answers |> List.find (fun a -> a.Property.Name = "twice/notOverfull")
     Assert.Equal(Checks.Verdict.Proved, answer.Verdict)
+
+[<Fact>]
+let ``a refuted value without arguments omits the arguments part`` () =
+    let report = run [ source "Room" ("module Room exposing (Room, bad)\nimport Rule exposing (Rule)\ntype Room = Room Int Int\nnotOverfull : Rule Room\nnotOverfull (Room used size) = used <= size\nbad : Room\nbad = Room 11 10\n") ]
+    let answer = report.Answers |> List.find (fun a -> a.Property.Name = "bad/notOverfull")
+    Assert.Equal(Checks.Verdict.Refuted, answer.Verdict)
+    Assert.DoesNotContain("arguments", answer.Diagnostic.Found)
+    Assert.True(answer.Counterexample.IsNone)

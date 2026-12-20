@@ -112,7 +112,8 @@ let internal confirm (attempt: int64 array -> string option) owner definition pl
     match attempt values with
     | Some failure ->
         let example = show plan values
-        answer owner definition Verdict.Refuted (Some example) $"{failure}; arguments {example}"
+        let reason = if example = "" then failure else $"{failure}; arguments {example}"
+        answer owner definition Verdict.Refuted (if example = "" then None else Some example) reason
     | None -> answer owner definition Verdict.Unknown None "prover bug: the counterexample did not reproduce in compiled code"
 
 let internal wrapper bridge index (owner: Module) (definition: Definition) (plan: Plan) =
