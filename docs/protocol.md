@@ -53,7 +53,7 @@ Removing a module:
 > {"protocol":1,"op":"edit","version":3,"reloadCatalog":false,"edits":[{"op":"remove","package":"app","module":"Main"}]}
 < {"protocol":1,"version":3,"diagnostics":[],"types":[],"work":{"parsed":[],"resolved":[],"inferred":[],"coverage":[]}}
 > {"protocol":1,"op":"status"}
-< {"protocol":1,"version":3,"sources":[{"package":"app","module":"Prices","path":"src/Prices.elm","digest":"53ce5a8f30b3c13dabd60baa4d54e1eb2063cc21bd9bead915bd8c15dc298c9f"}]}
+< {"protocol":1,"version":3,"sources":[{"package":"app","module":"Prices","path":"src/Prices.elm"}]}
 ```
 
 A build checks the sources, makes a development image, loads it and starts it before replying. It takes the same `edits` as

@@ -84,8 +84,8 @@ let private synchronize make (client: Client) (sources: SourceFile list) : strin
         let root = status.RootElement
         let had =
             [ for item in root.GetProperty("sources").EnumerateArray() do
-                let id: ModuleId = { Package = item.GetProperty("package").GetString(); Name = item.GetProperty("module").GetString().Split '.' |> List.ofArray }
-                id, (item.GetProperty("path").GetString(), item.GetProperty("digest").GetString()) ] |> Map.ofList
+                { Package = item.GetProperty("package").GetString(); Name = item.GetProperty("module").GetString().Split '.' |> List.ofArray } ]
+            |> Set.ofList
         let reply = client.Ask(make (root.GetProperty("version").GetInt64() + 1L) had sources)
         // Another client got in between the two questions, so ask again what it left. Each time, some client was answered.
         if remaining > 0 && reply.Contains "\"requestError\":{\"code\":\"S003\"" then attempt (remaining - 1) else reply

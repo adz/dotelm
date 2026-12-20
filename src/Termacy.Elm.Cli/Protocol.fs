@@ -10,14 +10,19 @@ open Termacy.Elm.Compiler
 open Termacy.Elm.Compiler.Checking
 open Termacy.Elm.Compiler.Generate
 
+/// A file's size, last-write time and digest, remembered so a check reads only files that changed.
+type FileStamp = { Size: int64; LastWriteTicks: int64; Digest: string }
+
 type State =
-    { Catalog: unit -> Result<Bootstrap.Catalog, Diagnostic list>
+    { /// The project the compiler was started with, as a full path. It serves this folder and no other.
+      Project: string
+      Catalog: unit -> Result<Bootstrap.Catalog, Diagnostic list>
       Snapshot: Session.Snapshot; Version: int64; Sources: Map<ModuleId, SourceFile>
-      /// The digest of each source, kept so a status request never hashes unchanged files again.
+      /// The digest of each source the compiler has, so a project read can reuse an unchanged file.
       Digests: Map<ModuleId, string>
       /// A file's size, last-write time and digest, so a project check reads only files that changed. Only files at
       /// least two seconds old are remembered, so a just-written file is read again next time.
-      Files: Map<string, struct (int64 * int64 * string)>
+      Files: Map<string, FileStamp>
       CurrentCatalog: Bootstrap.Catalog; Library: Library.Library; BuildCache: Build.Cache; Loaded: Incremental.Loaded option }
 
 type Failure = { Code: string; Message: string }
@@ -29,14 +34,14 @@ let digest (text: string) = Convert.ToHexStringLower(SHA256.HashData(Encoding.UT
 
 /// Reads the application's sources again, reading only files whose size or last-write time changed. A file is remembered
 /// only once it is at least two seconds old, so a just-written file is always read.
-let private projectSources (state: State) (root: string) : SourceFile list * Map<string, struct (int64 * int64 * string)> =
+let private projectSources (state: State) (root: string) : SourceFile list * Map<string, FileStamp> =
     let folder = Path.Combine(root, "src")
     if not (Directory.Exists folder) then [], state.Files
     else
         let mutable files = state.Files
         let remember (path: string) (info: FileInfo) (text: string) =
             if DateTime.UtcNow - info.LastWriteTimeUtc >= TimeSpan.FromSeconds 2. then
-                files <- files.Add(path, struct (info.Length, info.LastWriteTimeUtc.Ticks, digest text))
+                files <- files.Add(path, { Size = info.Length; LastWriteTicks = info.LastWriteTimeUtc.Ticks; Digest = digest text })
             else files <- files.Remove path
         let sources =
             [ for path in Directory.GetFiles(folder, "*.elm", SearchOption.AllDirectories) |> Array.sortWith (fun a b -> String.CompareOrdinal(a, b)) do
@@ -49,12 +54,25 @@ let private projectSources (state: State) (root: string) : SourceFile list * Map
                     remember path info text
                     { Id = id; Path = sourcePath; Text = text }
                 match Map.tryFind path state.Files with
-                | Some(struct (size, stamp, known)) when size = info.Length && stamp = info.LastWriteTimeUtc.Ticks ->
+                | Some stamp when stamp.Size = info.Length && stamp.LastWriteTicks = info.LastWriteTimeUtc.Ticks ->
                     match Map.tryFind id state.Sources with
-                    | Some source when source.Path = sourcePath && state.Digests[id] = known -> source
+                    | Some source when source.Path = sourcePath && state.Digests[id] = stamp.Digest -> source
                     | _ -> read ()
                 | _ -> read () ]
         sources, files
+
+/// Reads the compiler's own project; a request for another folder is refused.
+let private readProject (state: State) (asked: string) : SourceFile list * Map<string, FileStamp> =
+    let asked = Path.GetFullPath asked
+    if asked <> state.Project then
+        refuse "S005" $"This compiler serves {state.Project}; it cannot check {asked}."
+    let sources, files =
+        try projectSources state state.Project
+        with :? UnauthorizedAccessException | :? IOException as problem -> refuse "S005" problem.Message
+    if sources.IsEmpty then
+        let src = Path.Combine(state.Project, "src")
+        refuse "S005" $"There are no Elm files under {src}."
+    sources, files
 
 /// The edits that bring the compiler's sources in line with these files.
 let private editsFor (state: State) (sources: SourceFile list) : Session.Edit list =
@@ -70,6 +88,17 @@ let private applyEdits (sources: Map<ModuleId, SourceFile>) (digests: Map<Module
         | Session.Replace source -> sources.Add(source.Id, source), digests.Add(source.Id, digest source.Text)
         | Session.Remove id -> sources.Remove id, digests.Remove id
         | Session.Reconfigure _ -> sources, digests)
+
+/// Brings the state forward one version with these edits, and an optional reloaded catalog.
+let private step (state: State) (edits: Session.Edit list) (reload: Bootstrap.Catalog option) =
+    let catalog, reloadEdits =
+        match reload with
+        | Some catalog -> catalog, [ Session.Reconfigure catalog ]
+        | None -> state.CurrentCatalog, []
+    let version = state.Version + 1L
+    let snapshot, reply = Session.update version (reloadEdits @ edits) state.Snapshot
+    let sources, digests = applyEdits state.Sources state.Digests edits
+    { state with Snapshot = snapshot; Version = version; Sources = sources; Digests = digests; CurrentCatalog = catalog }, reply, sources, digests
 
 let private write (fill: Utf8JsonWriter -> unit) =
     use stream = new MemoryStream()
@@ -137,7 +166,6 @@ let private status state =
             writer.WriteString("package", id.Package)
             writer.WriteString("module", dotted id.Name)
             writer.WriteString("path", source.Path)
-            writer.WriteString("digest", state.Digests[id])
             writer.WriteEndObject()
         writer.WriteEndArray())
 
@@ -153,16 +181,16 @@ let private identity element : ModuleId =
     if text element "package" <> Project.package then refuse "S001" "Invalid JSON."
     { Package = Project.package; Name = List.ofArray ((text element "module").Split '.') }
 
-/// The state before anything has been asked, with the libraries already checked.
-let startWith (assemblies: Reflection.Assembly list) (catalog: unit -> Result<Bootstrap.Catalog, Diagnostic list>) : Result<State, Diagnostic list> =
+/// The state before anything has been asked, with the libraries already checked. `project` is the one folder it serves.
+let startWith (project: string) (assemblies: Reflection.Assembly list) (catalog: unit -> Result<Bootstrap.Catalog, Diagnostic list>) : Result<State, Diagnostic list> =
     catalog () |> Result.bind (fun found ->
         let snapshot, reply = Session.update 0L [] (Session.empty found)
         if reply.Diagnostics.IsEmpty then
-            Ok { Catalog = catalog; Snapshot = snapshot; Version = 0L; Sources = Map.empty; Digests = Map.empty; Files = Map.empty
+            Ok { Project = Path.GetFullPath project; Catalog = catalog; Snapshot = snapshot; Version = 0L; Sources = Map.empty; Digests = Map.empty; Files = Map.empty
                  CurrentCatalog = found; Library = Library.load assemblies; BuildCache = Build.empty; Loaded = None }
         else Error reply.Diagnostics)
 
-let start catalog = startWith [ typeof<Termacy.Elm.Core.Order>.Assembly ] catalog
+let start project catalog = startWith project [ typeof<Termacy.Elm.Core.Order>.Assembly ] catalog
 
 let private compile (withText: bool) (state: State) (reply: Session.Reply) name main roots =
     let noWork: Build.Work = { Lowered = []; Compiled = [] }
@@ -232,32 +260,16 @@ let handle (state: State) (line: string) : State * string =
         match text root "op" with
         | "status" -> state, status state
         | "check" ->
-            let project = text root "project"
-            let sources, files =
-                try projectSources state project
-                with :? UnauthorizedAccessException | :? IOException as problem -> refuse "S005" problem.Message
-            if sources.IsEmpty then
-                let src = Path.Combine(project, "src")
-                refuse "S005" $"There are no Elm files under {src}."
+            let sources, files = readProject state (text root "project")
             let edits = editsFor state sources
-            let version = state.Version + 1L
-            let snapshot, reply = Session.update version edits state.Snapshot
-            let sources, digests = applyEdits state.Sources state.Digests edits
-            let next = { state with Snapshot = snapshot; Version = version; Sources = sources; Digests = digests; Files = files }
+            let next, reply, sources, _ = step state edits None
+            let next = { next with Files = files }
             next, answer true sources reply None
         | "buildProject" ->
-            let project = text root "project"
-            let sources, files =
-                try projectSources state project
-                with :? UnauthorizedAccessException | :? IOException as problem -> refuse "S005" problem.Message
-            if sources.IsEmpty then
-                let src = Path.Combine(project, "src")
-                refuse "S005" $"There are no Elm files under {src}."
+            let sources, files = readProject state (text root "project")
             let edits = editsFor state sources
-            let version = state.Version + 1L
-            let snapshot, reply = Session.update version edits state.Snapshot
-            let sources, digests = applyEdits state.Sources state.Digests edits
-            let next = { state with Snapshot = snapshot; Version = version; Sources = sources; Digests = digests; Files = files }
+            let next, reply, _, _ = step state edits None
+            let next = { next with Files = files }
             let name, main, roots = buildTargets root
             compile true next reply name main roots
         | "edit" | "build" as operation ->
@@ -272,16 +284,13 @@ let handle (state: State) (line: string) : State * string =
                     | "remove" -> Session.Remove(identity item)
                     | _ -> refuse "S001" "Invalid JSON." ]
             let configuration = if operation = "build" then Some(buildTargets root) else None
-            let catalog, reload =
+            let reload =
                 if (property root "reloadCatalog" [ JsonValueKind.True; JsonValueKind.False ]).GetBoolean() then
                     match state.Catalog() with
-                    | Ok catalog -> catalog, [ Session.Reconfigure catalog ]
+                    | Ok catalog -> Some catalog
                     | Error problems -> refuse "S004" (Diagnostics.text problems)
-                else state.CurrentCatalog, []
-            let version = state.Version + 1L
-            let snapshot, reply = Session.update version (reload @ edits) state.Snapshot
-            let sources, digests = applyEdits state.Sources state.Digests edits
-            let next = { state with Snapshot = snapshot; Version = version; Sources = sources; Digests = digests; CurrentCatalog = catalog }
+                else None
+            let next, reply, sources, _ = step state edits reload
             match configuration with
             | None -> next, answer false sources reply None
             | Some(name, main, roots) -> compile false next reply name main roots
@@ -304,8 +313,8 @@ let diagnostics (items: JsonElement) : Diagnostic list =
             [ for related in item.GetProperty("related").EnumerateArray() ->
                 { Path = text related "path"; Range = range related; Message = text related "message"; Origin = None } ] } ]
 
-/// The request that turns the sources a compiler has, by digest, into these.
-let private request operation (version: int64) (had: Map<ModuleId, string * string>) (sources: SourceFile list) configure : string =
+/// The request that replaces the compiler's modules with these, removing what is not among them.
+let private request operation (version: int64) (had: Set<ModuleId>) (sources: SourceFile list) configure : string =
     let wanted = sources |> List.map _.Id |> Set.ofList
     write (fun writer ->
         writer.WriteString("op", (operation: string))
@@ -319,12 +328,11 @@ let private request operation (version: int64) (had: Map<ModuleId, string * stri
             writer.WriteString("module", dotted id.Name)
             rest ()
             writer.WriteEndObject()
-        for KeyValue(id, _) in had do if not (wanted.Contains id) then item "remove" id ignore
+        for id in had do if not (wanted.Contains id) then item "remove" id ignore
         for source in sources do
-            if Map.tryFind source.Id had <> Some(source.Path, digest source.Text) then
-                item "replace" source.Id (fun () ->
-                    writer.WriteString("path", source.Path)
-                    writer.WriteString("text", source.Text))
+            item "replace" source.Id (fun () ->
+                writer.WriteString("path", source.Path)
+                writer.WriteString("text", source.Text))
         writer.WriteEndArray()
         configure writer)
 

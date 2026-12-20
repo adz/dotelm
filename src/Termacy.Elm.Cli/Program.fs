@@ -150,7 +150,7 @@ let main arguments =
     | command :: rest ->
         match command, options rest with
         | "serve", Some options when options.ContainsKey "--project" && options.ContainsKey "--pipe" ->
-            match Protocol.startWith (assemblies options) (catalog options) with
+            match Protocol.startWith options["--project"] (assemblies options) (catalog options) with
             | Error problems -> problem (Diagnostics.text problems)
             | Ok state ->
                 use stop = new CancellationTokenSource()

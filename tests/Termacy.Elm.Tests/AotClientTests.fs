@@ -3,6 +3,7 @@ module Termacy.Elm.Tests.AotClientTests
 open System
 open System.Diagnostics
 open System.IO
+open Termacy.Elm.Cli
 open Termacy.Elm.Tests.Libraries
 open Xunit
 
@@ -251,3 +252,34 @@ let ``the cache forgets a same-size same-time rewrite`` () =
     finally
         stop server
         Directory.Delete(folder, true)
+
+[<Fact>]
+let ``a client that asks for another project is refused and leaves the compiler's sources`` () =
+    let parent = Path.Combine(Path.GetTempPath(), "termacy-aot-parent-" + Guid.NewGuid().ToString("N"))
+    let serverFolder = Path.Combine(parent, "server")
+    let otherFolder = Path.Combine(parent, "other")
+    Directory.CreateDirectory(Path.Combine(serverFolder, "src")) |> ignore
+    Directory.CreateDirectory(Path.Combine(otherFolder, "src")) |> ignore
+    File.WriteAllText(Path.Combine(serverFolder, "src", "Server.elm"), "module Server exposing (value)\nvalue = 1\n")
+    File.WriteAllText(Path.Combine(otherFolder, "src", "Other.elm"), "module Other exposing (value)\nvalue = 1\n")
+    let pipe = $"aot-test-{Guid.NewGuid():N}"
+    let running = startServer serverFolder pipe
+    try
+        let _, _, prime = runCli [ "check"; "--project"; serverFolder; "--pipe"; pipe; "--format"; "json" ] parent (cacheDir ())
+        Assert.Equal(0, prime)
+        let runOne tool =
+            let output, error, code = tool [ "check"; "--project"; "other"; "--pipe"; pipe; "--format"; "text" ] parent (cacheDir ())
+            Assert.Equal(2, code)
+            Assert.Equal("", output)
+            Assert.Contains("S005", error)
+            Assert.Contains(Path.GetFullPath serverFolder, error)
+            Assert.Contains("other", error)
+        runOne runCli
+        runOne runClient
+        use client = new Service.Client(pipe)
+        let status = client.Ask """{"protocol":1,"op":"status"}"""
+        Assert.Contains("Server", status)
+        Assert.DoesNotContain("Other", status)
+    finally
+        stop running
+        Directory.Delete(parent, true)
