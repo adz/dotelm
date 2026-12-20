@@ -10,3 +10,10 @@ The compiler accepts a language based on Elm 0.19. It is not affiliated with or 
 
 Elm code is formatted by elm-format, BSD-3-Clause licence, downloaded pinned to 0.8.8 by `scripts/restore-elm-format.sh`
 (kept out of git). See https://github.com/avh4/elm-format .
+
+F# is formatted by Fantomas 7.0.5, Apache-2.0, and C# by CSharpier 1.4.3, MIT; both are pinned in
+`.config/dotnet-tools.json` and restored with `dotnet tool restore`. See https://github.com/fsprojects/fantomas
+and https://github.com/belav/csharpier .
+
+Python is formatted by ruff 0.17.8, MIT, and shell by shfmt 3.15.0, BSD-3-Clause; both are pinned in
+`mise.toml`. See https://github.com/astral-sh/ruff and https://github.com/mvdan/sh .

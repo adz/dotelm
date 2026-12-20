@@ -32,3 +32,10 @@ untouched and says why.
 
 Formatting in the language server is the `textDocument/formatting` request, and the MCP `format` tool is the same work with
 a `text` or a `files` argument.
+
+## Formatting the repository
+
+`mise run format` formats every language in the repository with pinned tools, `vendor/` and build output excluded: Elm
+(elm-format, above), F# (Fantomas), C# (CSharpier), Python (ruff) and shell (shfmt). `scripts/format.sh --check` does the
+same without writing and exits 1 when a file is not formatted; `mise run check` runs that check. The tool versions and
+licences are in `THIRD_PARTY_NOTICES.md`.

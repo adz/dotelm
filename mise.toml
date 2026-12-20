@@ -1,5 +1,11 @@
 [tools]
 dotnet = "10.0.403"
+ruff = "0.17.8"
+shfmt = "3.15.0"
+
+[tasks.format]
+description = "Format every language in the repository, vendor/ excluded"
+run = "scripts/format.sh"
 
 [tasks.check]
 description = "Build with warnings as errors, run all tests, and enforce the speed limits"
@@ -8,9 +14,9 @@ dotnet build Termacy.Elm.slnx -v q -m:1 -nr:false -p:UseSharedCompilation=false 
 dotnet test Termacy.Elm.slnx --no-build --no-restore -v q -m:1 -nr:false
 dotnet build tests/Termacy.Elm.Speed -c Release -v q -m:1 -nr:false -p:UseSharedCompilation=false -warnaserror
 dotnet tests/Termacy.Elm.Speed/bin/Release/net10.0/Termacy.Elm.Speed.dll
+scripts/format.sh --check
 """
 
 [tasks.publish-aot-client]
 description = "Publish the native-AOT check --pipe client"
 run = "dotnet publish src/Termacy.Elm.Cli.Client -c Release -v q -m:1 -nr:false"
-
