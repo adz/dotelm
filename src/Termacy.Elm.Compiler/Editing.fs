@@ -197,7 +197,7 @@ type Answers(snapshot: Session.Snapshot, application: string) =
             let documented = declaration symbol |> Option.bind documentation
             let text =
                 match mention.Meaning, symbol with
-                | Meaning.Global(OriginKey.Value name), Symbol.Global(OriginKey.Value _) -> schemeOf name |> Option.map (fun kind -> $"{name.Name} : {kind}")
+                | Meaning.Global(OriginKey.Value name), Symbol.Global(OriginKey.Value _) -> schemeOf name |> Option.map (fun kind -> name.Name.Replace("$invariant/", "") + " : " + kind)
                 | _, Symbol.Global(OriginKey.Operator name) ->
                     view.Found |> Option.bind (fun found ->
                         let functions = [ for KeyValue(_, dependency) in found.Resolved.Context.Dependencies do match dependency with Dependency.Ready contract -> contract.Operators | _ -> () ]
@@ -223,6 +223,7 @@ type Answers(snapshot: Session.Snapshot, application: string) =
         match Session.report snapshot id |> Option.bind _.Tree with
         | None -> []
         | Some tree ->
+            let mutable invariants = Map.empty
             let rec read (items: Located<Declaration> list) =
                 match items with
                 | [] -> []
@@ -238,7 +239,11 @@ type Answers(snapshot: Session.Snapshot, application: string) =
                     | CustomType(name, _, cases), _ ->
                         let cases = cases |> List.map (fun case -> { Name = case.Value.Name.Value; Kind = Kind.Constructor; Whole = case.Range; Range = case.Value.Name.Range; Inside = [] })
                         one name Kind.Type first.Range.Start cases :: read rest
-                    | (InfixDeclaration _ | ValueDeclaration _ | ConditionedValue _ | InvariantDeclaration _), _ -> read rest
+                    | InvariantDeclaration(target, _, _), _ ->
+                        let number = (Map.tryFind target.Value invariants |> Option.defaultValue 0) + 1
+                        invariants <- invariants.Add(target.Value, number)
+                        one { Value = target.Value + ".invariant" + string number; Range = first.Range } Kind.Function first.Range.Start [] :: read rest
+                    | (InfixDeclaration _ | ValueDeclaration _ | ConditionedValue _), _ -> read rest
             read tree.Declarations
 
     /// The application's declarations with these letters in their names.

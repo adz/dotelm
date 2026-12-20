@@ -1,25 +1,27 @@
 module Account exposing (Account, balance, deposit, fromInt)
 
-import Rule exposing (Rule)
+import Validation
 
 
 type Account
     = Account Int
+invariant (Account amount) -> amount >= 0
+invariant (Account amount) -> amount <= 1000
 
 
-nonnegative : Rule Account
+nonnegative : Account -> Bool
 nonnegative (Account amount) =
     amount >= 0
 
 
-capped : Rule Account
+capped : Account -> Bool
 capped (Account amount) =
     amount <= 1000
 
 
 fromInt : Int -> Maybe Account
 fromInt amount =
-    Rule.check [ nonnegative, capped ] (Account amount)
+    Validation.check [ nonnegative, capped ] (Account amount)
 
 
 balance : Account -> Int

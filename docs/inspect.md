@@ -8,7 +8,7 @@ The tools are few, and their descriptions are short, because each costs an agent
 
 | Tool | Arguments | Answers |
 | --- | --- | --- |
-| `look` | `module`, or `query` with `by` `name`/`type`, or none | Modules; one module's declarations with types, docs and which are `Rule` invariants; search by name or type |
+| `look` | `module`, or `query` with `by` `name`/`type`, or none | Modules; one module's declarations with types, docs and which are type invariants; search by name or type |
 | `uses` | `module`, `name` | Who uses a declaration, what its module imports and uses, and what a change to it would affect |
 | `run` | `module`, `expressions` | Each expression evaluated in the module's scope, private names included, shown as Elm shows it |
 | `check` | none | The compiler's errors now |

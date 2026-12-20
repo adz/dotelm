@@ -213,7 +213,11 @@ let build name library contents (modules: Map<ModuleId, Module>) (roots: GlobalN
                         |> List.map (fun id -> id, parts[id].Stamp) |> Map.ofList
                     let part =
                         match Map.tryFind id cache.Parts with
-                        | Some old when obj.ReferenceEquals(old.Core, description.Core) && old.Dependencies = needed -> Ok old
+                        | Some old when old.Dependencies = needed &&
+                                        (obj.ReferenceEquals(old.Core, description.Core) ||
+                                         ((not old.Core.Conditions.IsEmpty || not description.Core.Conditions.IsEmpty || not old.Core.Invariants.IsEmpty || not description.Core.Invariants.IsEmpty) &&
+                                          old.Core.Definitions = description.Core.Definitions && old.Core.Types = description.Core.Types &&
+                                          old.Core.Exports = description.Core.Exports && old.Core.Externals = description.Core.Externals)) -> Ok old
                         | _ ->
                             let imports =
                                 [ for dependency in dependencies do for KeyValue(name, method) in parts[dependency].Methods -> name, method ] |> Map.ofList

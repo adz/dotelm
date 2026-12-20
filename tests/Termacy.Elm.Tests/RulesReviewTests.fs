@@ -8,7 +8,7 @@ open Termacy.Elm.Compiler.Checking
 open Termacy.Elm.Tests.GenerateTests
 open Xunit
 
-let private modules body = lower [ source "Rule" "module Rule exposing (Rule)\ntype alias Rule a = a -> Bool"; source "Counter" ("module Counter exposing (Counter, make)\nimport Rule exposing (Rule)\ntype Counter = Counter Int\nvalid : Rule Counter\nvalid (Counter n) = " + body + "\nmake : Counter\nmake = Counter 1") ]
+let private modules body = lower [ source "Counter" ("module Counter exposing (Counter, make)\ntype Counter = Counter Int\ninvariant (Counter number) -> " + body + "\nmake : Counter\nmake = Counter 1") ]
 let private snapshot body =
     let core = modules body
     let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run core
@@ -16,18 +16,18 @@ let private snapshot body =
 
 [<Fact>]
 let ``review puts changed and removed rules first and preserves Elm before and after`` () =
-    let before = snapshot "n >= 0"
+    let before = snapshot "number >= 0"
     let after = snapshot "True"
     let review = RulesReview.propose before after
     Assert.Contains("potentially weakened", review)
-    Assert.Contains("n >= 0", review)
+    Assert.Contains("number >= 0", review)
     Assert.Contains("True", review)
     Assert.Contains("Counter", review)
     Assert.Contains("removed", RulesReview.propose before [||])
 
 [<Fact>]
 let ``only a separately signed lock is accepted and tampering is rejected`` () =
-    let proposed = RulesReview.payload (snapshot "n >= 0")
+    let proposed = RulesReview.payload (snapshot "number >= 0")
     use person = ECDsa.Create(ECCurve.NamedCurves.nistP256)
     let signature = person.SignData(Encoding.UTF8.GetBytes proposed, HashAlgorithmName.SHA256) |> Convert.ToBase64String
     let approved = RulesReview.readApproved (person.ExportSubjectPublicKeyInfoPem()) proposed signature
@@ -40,14 +40,13 @@ let ``prove writes a review and unsigned proposal without approving either`` () 
     let folder = System.IO.Directory.CreateTempSubdirectory("termacy-rule-review-")
     try
         System.IO.Directory.CreateDirectory(System.IO.Path.Combine(folder.FullName, "src")) |> ignore
-        System.IO.File.WriteAllText(System.IO.Path.Combine(folder.FullName, "src/Rule.elm"), "module Rule exposing (Rule)\ntype alias Rule a = a -> Bool")
-        System.IO.File.WriteAllText(System.IO.Path.Combine(folder.FullName, "src/Counter.elm"), "module Counter exposing (Counter, make)\nimport Rule exposing (Rule)\ntype Counter = Counter Int\nvalid : Rule Counter\nvalid (Counter n) = n >= 0\nmake : Counter\nmake = Counter 1")
+        System.IO.File.WriteAllText(System.IO.Path.Combine(folder.FullName, "src/Counter.elm"), "module Counter exposing (Counter, make)\ntype Counter = Counter Int\ninvariant (Counter number) -> number >= 0\nmake : Counter\nmake = Counter 1")
         let review = System.IO.Path.Combine(folder.FullName, "review.md")
         let proposal = System.IO.Path.Combine(folder.FullName, "rules.proposal.json")
         let code = Termacy.Elm.Cli.Program.main [| "prove"; "--project"; folder.FullName; "--full"; "--review"; review; "--propose-lock"; proposal |]
         Assert.Equal(0, code)
         Assert.Contains("proposal only", System.IO.File.ReadAllText review)
-        Assert.Contains("Counter.valid", System.IO.File.ReadAllText proposal)
+        Assert.Contains("Counter.Counter.invariant1", System.IO.File.ReadAllText proposal)
         Assert.DoesNotContain("signature", System.IO.File.ReadAllText proposal)
     finally System.IO.Directory.Delete(folder.FullName, true)
 
@@ -63,7 +62,7 @@ let ``typed core reports message specific record changes and opaque producers`` 
 
 [<Fact>]
 let ``background audit shows unnoticed comparison replacements as Elm`` () =
-    let core = lower [ source "Rule" "module Rule exposing (Rule)\ntype alias Rule a = a -> Bool"; source "Guarded" "module Guarded exposing (Guarded, make)\nimport Rule exposing (Rule)\ntype Guarded = Guarded Int\nvalid : Rule Guarded\nvalid _ = True\nmake : Int -> Guarded\nmake n = if n >= 0 then Guarded 1 else Guarded 0" ]
+    let core = lower [ source "Guarded" "module Guarded exposing (Guarded, make)\ntype Guarded = Guarded Int\ninvariant _ -> True\nmake : Int -> Guarded\nmake number = if number >= 0 then Guarded 1 else Guarded 0" ]
     let report = RulesReview.background (Checks.Checker(Generated.library, Bootstrap.contents catalog.Value)) core 60000 12
     Assert.Contains(report.Findings, fun f -> f.Contains("no rule notices") && f.Contains(">=") && f.Contains("becomes"))
     Assert.True(report.Attempts <= 12)

@@ -92,6 +92,25 @@ let private bounded owner definition =
     let result = answer owner definition Verdict.Unknown None "proved up to 3 list elements (bounded); not a proof for arbitrary lists"
     { result with Bound = Some 3; Diagnostic = { result.Diagnostic with Code = "Q004"; Id = result.Diagnostic.Id.Replace(":Q003:", ":Q004:") } }
 
+let private quoteCondition (modules: Map<ModuleId, Module>) (answer: Answer) =
+    let condition =
+        modules |> Map.values |> Seq.tryPick (fun owner ->
+            let postcondition = owner.Conditions |> List.tryPick (fun condition ->
+                let name = condition.Function.Name + "/ensures" + string condition.Number
+                if condition.Kind = Ensures && condition.Function.Module = answer.Property.Module && name = answer.Property.Name then
+                    Some(condition.Range, condition.Text)
+                else None)
+            let invariant = owner.Invariants |> List.tryPick (fun invariant ->
+                if answer.Property.Name.EndsWith("/" + invariant.Definition.Name.Name, StringComparison.Ordinal) then
+                    Some(owner.Sites[invariant.Definition.Body.Site], invariant.Text)
+                else None)
+            postcondition |> Option.orElse invariant |> Option.map (fun (range, text) -> owner.Path, range, text))
+    match condition with
+    | Some(path, range, text) ->
+        let quote = "; condition: `" + text + "`"
+        { answer with Diagnostic = { answer.Diagnostic with Path = path; Range = range; Found = if answer.Diagnostic.Found.EndsWith(quote, StringComparison.Ordinal) then answer.Diagnostic.Found else answer.Diagnostic.Found + quote } }
+    | None -> answer
+
 /// The words an answer can carry. Q001 and Q002 keep their meaning; each other
 /// outcome has its own code so a caller never reads a reason to tell them apart.
 let private finish (result: Answer) =
@@ -130,6 +149,12 @@ let internal confirm (attempt: int64 array -> string option) owner definition pl
         let reason = if example = "" then failure else $"{failure}; arguments {example}"
         answer owner definition Verdict.Refuted (if example = "" then None else Some example) reason
     | None -> answer owner definition Verdict.Unknown None "prover bug: the counterexample did not reproduce in compiled code"
+
+let private confirmTrial attempt owner definition plan values =
+    match attempt values with
+    | Unavailable reason -> answer owner definition Verdict.Unknown None reason
+    | Failed text -> confirm (fun _ -> Some text) owner definition plan values
+    | Passed | Discarded -> confirm (fun _ -> None) owner definition plan values
 
 let internal wrapper bridge index (owner: Module) (definition: Definition) (plan: Plan) =
     let expr kind form : Expr = { Type = kind; Site = index; Form = form }
@@ -387,7 +412,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                         let tryAttempt (slot: Slot) values = match slot.Attempt values with Failed text -> Some text | _ -> None
                         let confirmSlot (slot: Slot) values =
                             let smaller = if expired () then values else shrink slot.Plan (tryAttempt slot) values expired
-                            let result = confirm (tryAttempt slot) slot.Owner slot.Definition slot.Plan smaller
+                            let result = confirmTrial slot.Attempt slot.Owner slot.Definition slot.Plan smaller
                             if result.Verdict = Verdict.Refuted then replayed <- replayed + 1
                             result
                         let sample (slot: Slot) (round: int) =
@@ -424,7 +449,8 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                                 | ChecksSymbolic.Counterexample values ->
                                     match slot.Attempt values with
                                     | Failed _ -> slot.Result <- Some(confirmSlot slot values)
-                                    | _ -> slot.Result <- Some(solved slot Verdict.Unknown "prover bug: symbolic counterexample did not reproduce in compiled code")
+                                    | Unavailable reason -> slot.Result <- Some(solved slot Verdict.Unknown reason)
+                                    | Passed | Discarded -> slot.Result <- Some(solved slot Verdict.Unknown "prover bug: symbolic counterexample did not reproduce in compiled code")
                                 | ChecksSymbolic.Incomplete(_, _, reason) when reason.StartsWith("Boolean diagram work", StringComparison.Ordinal) || reason.StartsWith("arbitrary function inputs", StringComparison.Ordinal) -> slot.NeedsZ3 <- true
                                 | ChecksSymbolic.Incomplete(name, site, reason) ->
                                     let at = match Map.tryFind name.Module modules with Some found -> found | None -> slot.Owner
@@ -444,7 +470,8 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                                     | ChecksZ3.Counterexample values ->
                                         match slot.Attempt values with
                                         | Failed _ -> slot.Result <- Some(confirmSlot slot values)
-                                        | _ -> slot.Result <- Some(solved slot Verdict.Unknown "prover bug: symbolic counterexample did not reproduce in compiled code")
+                                        | Unavailable reason -> slot.Result <- Some(solved slot Verdict.Unknown reason)
+                                        | Passed | Discarded -> slot.Result <- Some(solved slot Verdict.Unknown "prover bug: symbolic counterexample did not reproduce in compiled code")
                                     | ChecksZ3.Incomplete(name, site, reason) ->
                                         let at = match Map.tryFind name.Module modules with Some found -> found | None -> slot.Owner
                                         slot.Result <- Some({ answer slot.Owner slot.Definition Verdict.Unknown None reason with Diagnostic = diagnostic at site slot.Definition.Name.Name Verdict.Unknown reason })
@@ -495,7 +522,8 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                                     | ChecksSymbolic.Counterexample values ->
                                         match attempt values with
                                         | Failed text -> found <- Some(values, text)
-                                        | _ -> result <- answer owner definition Verdict.Unknown None "prover bug: symbolic counterexample did not reproduce in compiled code"
+                                        | Unavailable reason -> result <- answer owner definition Verdict.Unknown None reason
+                                        | Passed | Discarded -> result <- answer owner definition Verdict.Unknown None "prover bug: symbolic counterexample did not reproduce in compiled code"
                                     | ChecksSymbolic.Incomplete(_, _, reason) when reason.StartsWith("Boolean diagram work", StringComparison.Ordinal) || reason.StartsWith("arbitrary function inputs", StringComparison.Ordinal) ->
                                         match ChecksZ3.solveWith inputRules Map.empty inputTypes z3 trusted reviewed opaque definitions definition plan with
                                         | ChecksZ3.Valid when not plan.Bounded -> result <- answer owner definition Verdict.Proved None ("all signed 64-bit inputs and all constructors; z3 checked bit-vector overflow" + functionBasis plan)
@@ -503,7 +531,8 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                                         | ChecksZ3.Counterexample values ->
                                             match attempt values with
                                             | Failed text -> found <- Some(values, text)
-                                            | _ -> result <- answer owner definition Verdict.Unknown None "prover bug: symbolic counterexample did not reproduce in compiled code"
+                                            | Unavailable reason -> result <- answer owner definition Verdict.Unknown None reason
+                                            | Passed | Discarded -> result <- answer owner definition Verdict.Unknown None "prover bug: symbolic counterexample did not reproduce in compiled code"
                                         | ChecksZ3.Incomplete(name, site, reason) ->
                                             let at = match Map.tryFind name.Module modules with Some found -> found | None -> owner
                                             result <- { answer owner definition Verdict.Unknown None reason with Diagnostic = diagnostic at site definition.Name.Name Verdict.Unknown reason }
@@ -513,7 +542,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                             match found with
                             | Some(values, _) ->
                                 let smaller = shrink plan attemptOpt values samplingExpired
-                                result <- confirm attemptOpt owner definition plan smaller
+                                result <- confirmTrial attempt owner definition plan smaller
                                 if result.Verdict = Verdict.Refuted then replayed <- replayed + 1
                             | None -> ()
                             let result = { result with Samples = trial }
@@ -671,7 +700,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
             let owner = modules[problem.Definition.Name.Module]
             let result = answer owner problem.Definition Verdict.Unknown None problem.Reason
             { result with Diagnostic = { result.Diagnostic with Hint = problem.Hint } })
-        { report with Answers = (contradictions @ errors @ answers) |> List.map finish }
+        { report with Answers = (contradictions @ errors @ answers) |> List.map (finish >> quoteCondition modules) }
 
     member this.Run(modules: Map<ModuleId, Module>, ?quick: bool) : Report =
         if ChecksContracts.hasContracts modules then
@@ -724,9 +753,9 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                     let found = walk Set.empty (Set.singleton name)
                     closures[name] <- found
                     found
-            let postconditions = prepared.Contracts |> List.map (fun c -> { c.Declaration.Name with Name = c.Function.Name.Name + "/" + c.Declaration.Name.Name }, c.Function.Name) |> Map.ofList
+            let postconditions = prepared.Contracts |> List.map (fun contract -> contract.Declaration.Name, contract.Function.Name) |> Map.ofList
             let callChecks (name: GlobalName) =
-                answers |> List.filter (fun a -> a.Property.Module = name.Module && a.Property.Name.StartsWith(name.Name + "/requires/", StringComparison.Ordinal))
+                answers |> List.filter (fun a -> a.Property.Module = name.Module && a.Property.Name.StartsWith(name.Name + "/requires", StringComparison.Ordinal))
             let state = Dictionary<GlobalName, string option>()
             let rec prerequisite active target =
                 match state.TryGetValue target with
@@ -750,7 +779,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                             match (dependencies |> Seq.collect callChecks |> Seq.tryFind (fun a -> a.Verdict <> Verdict.Proved)) with
                             | Some a -> Some($"{qualified target} must first meet {a.Property.Name}: {a.Diagnostic.Found}")
                             | None ->
-                                let ruleFailure = answers |> List.tryFind (fun a -> a.Property.Module = target.Module && a.Property.Name.StartsWith(target.Name + "/", StringComparison.Ordinal) && not (a.Property.Name.Contains "/requires/") && a.Verdict <> Verdict.Proved)
+                                let ruleFailure = answers |> List.tryFind (fun a -> a.Property.Module = target.Module && a.Property.Name.StartsWith(target.Name + "/", StringComparison.Ordinal) && not (a.Property.Name.Contains "/requires") && a.Verdict <> Verdict.Proved)
                                 match ruleFailure with
                                 | Some a -> Some($"{qualified target} must first keep {a.Property.Name}: {a.Diagnostic.Found}")
                                 | None -> dependencies |> Set.remove target |> Seq.filter prepared.Premises.ContainsKey |> Seq.tryPick (prerequisite active)
@@ -804,7 +833,13 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                             | None -> result
                     | None -> result
                     | Some reason -> { result with Verdict = Verdict.Unknown; Counterexample = None; Diagnostic = { result.Diagnostic with Code = "Q003"; Found = "unknown: " + reason; Hint = "Fix the prerequisite contract or call before relying on its promises." } })
-            { report with Answers = (errors @ answers) |> List.map finish }
+            let quoteCall (answer: Answer) =
+                match Map.tryFind answer.Property prepared.Locations with
+                | None -> answer
+                | Some condition ->
+                    let owner = modules[condition.Function.Module]
+                    { answer with Diagnostic = { answer.Diagnostic with Path = owner.Path; Range = condition.Range; Found = answer.Diagnostic.Found + "; condition: `" + condition.Text + "`" } }
+            { report with Answers = (errors @ answers) |> List.map (finish >> quoteCondition modules >> quoteCall) }
         elif ChecksRules.hasRules modules then this.RunRules(modules, Set.empty, Map.empty, ?quick = quick)
         else this.RunCore(modules, Set.empty, Map.empty, Map.empty, ?quick = quick)
 

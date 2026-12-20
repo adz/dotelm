@@ -15,38 +15,21 @@ type Prepared =
       Obligations: Map<GlobalName, Type * bool>; Rules: Rule list; Problems: Problem list
       Delegates: Map<GlobalName, Set<GlobalName>>; CrossCalls: Set<GlobalName>; Assumptions: Map<GlobalName, Expr> }
 
-let private annotated (annotation: Located<TypeSyntax>) =
-    match annotation.Value with
-    | TypeApplication({ Value = TypeName name }, [ _ ]) -> List.tryLast name.Value = Some "Rule"
-    | _ -> false
-
 let private selected (item: Module) =
     item.Path.Replace('\\', '/').Split('/') |> Array.exists (fun part -> part = "checks" || part = "tests")
 
 let hasRules (modules: Map<ModuleId, Module>) =
-    modules |> Map.exists (fun _ owner -> owner.Annotations |> Map.exists (fun _ annotation -> annotated annotation))
+    modules |> Map.exists (fun _ owner -> not owner.Invariants.IsEmpty)
 
 let prepareWith (forcedProperties: Set<GlobalName>) (preconditions: Map<GlobalName, Expr>) (modules: Map<ModuleId, Module>) =
+    let modules = modules |> Map.map (fun _ owner -> { owner with Definitions = owner.Definitions @ [ false, owner.Invariants |> List.map _.Definition ] })
     let definitions = modules |> Map.values |> Seq.collect Definitions.ofModule |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
     let types = modules |> Map.values |> Seq.collect _.Types |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
     let rules = ResizeArray<Rule>()
     let problems = ResizeArray<Problem>()
     for KeyValue(_, owner) in modules do
-        for KeyValue(name, annotation) in owner.Annotations do
-            if annotated annotation then
-                let definition = definitions[name]
-                let args, result = arrows definition.Body.Type
-                match args, result with
-                | [ Type.Named(target, _) as kind ], result when result = boolType ->
-                    match Map.tryFind target types with
-                    | Some t when target.Module = owner.Id && not t.Cases.IsEmpty && t.Cases |> List.forall (fun (c, _) -> not (owner.Exports.Contains c.Name)) ->
-                        let range = owner.Sites[definition.Body.Site]
-                        let start = owner.SourceText.LastIndexOf('\n', max 0 (annotation.Range.Start.Offset - 1)) + 1
-                        let finish = min owner.SourceText.Length range.End.Offset
-                        let text = if finish >= start then owner.SourceText.Substring(start, finish - start) else ""
-                        rules.Add { Definition = definition; Target = kind; Text = text }
-                    | _ -> problems.Add { Definition = definition; Reason = "Rule must describe an opaque type declared in this module"; Hint = "Declare the rule beside the type and hide its constructors in the exposing list." }
-                | _ -> problems.Add { Definition = definition; Reason = "Rule annotation must resolve to one concrete data argument and Bool"; Hint = "Use type alias Rule a = a -> Bool and annotate a concrete opaque type." }
+        for invariant in owner.Invariants do
+            rules.Add { Definition = invariant.Definition; Target = invariant.Target; Text = invariant.Text }
     let grouped = rules |> Seq.groupBy _.Target |> Seq.map (fun (t, rs) -> t, List.ofSeq rs) |> Map.ofSeq
     let mutable nextLocal = 1000000
     let fresh () = nextLocal <- nextLocal + 1; nextLocal

@@ -11,8 +11,8 @@ The program is found the same way as z3: the `TERMACY_ELM_FORMAT` environment va
 `tools/elm-format/`, the copy a publish places beside the tool, then `PATH`. Missing it says to run
 `scripts/restore-elm-format.sh`.
 
-Two kinds of file are never given to elm-format, and are left as they are: a `foreign module` (our addition, which
-elm-format cannot read), and a file with a comment inside the module header's `exposing (..)` (which elm-format 0.8.8 drops).
+Files with proof conditions, a `foreign module`, or a comment inside the module header's `exposing (..)` are left as they
+are: elm-format cannot read the first two and elm-format 0.8.8 drops the last comment.
 A file that does not parse stays untouched and reports the compiler's own error. elm-format rewrites a file only when it
 changes, so a file already in the layout is not touched.
 

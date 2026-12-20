@@ -43,7 +43,7 @@ let private runElmFormat (input: string option) (arguments: string list) (workin
 
 // ---- Saying what the compiler says
 
-type private Classification = Foreign | CommentInExposing | ParseFailed of Error list | Ready
+type private Classification = Foreign | CommentInExposing | ProofConditions | ParseFailed of Error list | Ready
 
 /// elm-format drops a comment inside `exposing (..)` in the module header, so a file with one is
 /// left as it is rather than lose it.
@@ -59,6 +59,7 @@ let private classify (text: string) =
     match Parser.parseModule text with
     | Ok tree when tree.Header.Value.Kind = ModuleKind.Foreign -> Foreign
     | Ok tree when commentInsideExposeAll text tree -> CommentInExposing
+    | Ok tree when tree.Declarations |> List.exists (fun declaration -> match declaration.Value with ConditionedValue _ | InvariantDeclaration _ -> true | _ -> false) -> ProofConditions
     | Ok _ -> Ready
     | Error errors -> ParseFailed errors
 
@@ -80,6 +81,7 @@ let formatText (text: string) : TextOutcome =
     match classify text with
     | Foreign -> { Text = text; Left = Some "foreign module"; Problem = None }
     | CommentInExposing -> { Text = text; Left = Some "comment inside exposing (..)"; Problem = None }
+    | ProofConditions -> { Text = text; Left = Some "proof conditions require comment conversion"; Problem = None }
     | ParseFailed errors -> { Text = text; Left = None; Problem = Some (errorText None errors) }
     | Ready ->
         // elm-format 0.8.8 needs a second pass on a few old doc comments, so run until it is a
@@ -123,6 +125,7 @@ let formatFiles (baseDir: string) (check: bool) (files: string list) : Result<Fi
             match classify text with
             | Foreign -> { base' with Left = Some "foreign module" }
             | CommentInExposing -> { base' with Left = Some "comment inside exposing (..)" }
+            | ProofConditions -> { base' with Left = Some "proof conditions require comment conversion" }
             | ParseFailed errors -> { base' with Problem = Some (errorText (Some path) errors) }
             | Ready -> base'
     let outcomes = files |> List.map judge

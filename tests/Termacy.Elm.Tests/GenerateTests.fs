@@ -2,6 +2,7 @@ module Termacy.Elm.Tests.GenerateTests
 
 open System
 open System.Diagnostics
+open System.Reflection.Metadata
 open Termacy.Elm
 open Termacy.Elm.Compiler
 open Termacy.Elm.Compiler.Checking
@@ -50,6 +51,19 @@ let internal fault body =
         Assert.Equal(error.Message, incremental.Message)
     finally running.Context.Unload()
     error.Message
+
+[<Fact>]
+let ``conditions leave every emitted instruction byte unchanged`` () =
+    let instructions (image: byte array) =
+        use reader = new System.Reflection.PortableExecutable.PEReader(new IO.MemoryStream(image))
+        let metadata = reader.GetMetadataReader()
+        [ for handle in metadata.MethodDefinitions do
+            let method = metadata.GetMethodDefinition handle
+            if method.RelativeVirtualAddress <> 0 then
+                yield metadata.GetString method.Name, reader.GetMethodBody(method.RelativeVirtualAddress).GetILBytes() |> Array.toList ]
+    let plain = compile [ source "M" "module M exposing (Account, keep)\ntype Account = Account Int\nkeep : Int -> Account\nkeep number = Account number" ]
+    let conditioned = compile [ source "M" "module M exposing (Account, keep)\ntype Account = Account Int\ninvariant (Account number) -> number >= 0\nkeep : Int -> Account\nkeep number =\n    requires number >= 0\n    ensures result == Account number\n    Account number" ]
+    Assert.Equal<(string * byte list) list>(instructions plain, instructions conditioned)
 
 [<Fact>]
 let ``every pure library module becomes a verified assembly`` () =

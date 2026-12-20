@@ -7,6 +7,27 @@ open Termacy.Elm.Tests.GenerateTests
 open Xunit
 
 [<Fact>]
+let ``condition edits rebuild no program code but callers see their new promises`` () =
+    let provider condition = source "Provider" ("module Provider exposing (keep)\nkeep : Int -> Int\nkeep number =\n    ensures " + condition + "\n    number")
+    let caller = { source "Laws" "module Laws exposing (identity)\nimport Provider\nidentity : Int -> Bool\nidentity number = Provider.keep number == number" with Path = "checks/Laws.elm" }
+    let catalog = catalog.Value
+    let roots = [ { Module = caller.Id; Name = "identity" } ]
+    let build snapshot (reply: Session.Reply) cache =
+        match Build.incremental "Conditions" Generated.library catalog snapshot reply.Interfaces roots None cache false with
+        | Ok result -> result
+        | Error problems -> failwith (String.Join("\n", problems))
+    let first, reply = Session.empty catalog |> Session.update 1L [ Session.Replace(provider "result == number"); Session.Replace caller ]
+    let cache, _, _ = build first reply Build.empty
+    let second, reply = Session.update 2L [ Session.Replace(provider "False") ] first
+    let _, _, work = build second reply cache
+    Assert.Empty work.Compiled
+    let resident = Checks.Checker(Generated.library, Bootstrap.contents catalog)
+    let before = resident.Run(lower [ provider "result == number"; caller ])
+    Assert.Contains(before.Answers, fun answer -> answer.Property.Name = "identity" && answer.Verdict = Checks.Verdict.Proved)
+    let after = resident.Run(lower [ provider "False"; caller ])
+    Assert.Contains(after.Answers, fun answer -> answer.Property.Name = "identity" && answer.Verdict = Checks.Verdict.Unknown && answer.Diagnostic.Found.Contains "Provider.keep")
+
+[<Fact>]
 let ``an implementation edit lowers only its module, leaving the old cache usable`` () =
     let a number = source "A" $"module A exposing (f)\nf : Int -> Int\nf x = x + {number}\n"
     let b = source "B" "module B exposing (it)\nimport A\nit = A.f 4\n"

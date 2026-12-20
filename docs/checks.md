@@ -2,7 +2,7 @@
 
 A property is an exposed definition whose result is `Bool`, in a module with a `checks` or `tests` component in its source
 path. Its arguments are universally quantified. Use concrete annotations; a polymorphic property is unknown, not silently
-specialised. Expose only the laws, not Bool-returning helpers. There is no new Elm syntax or comment convention.
+specialised. Expose only the laws, not Bool-returning helpers.
 
 ```elm
 module Arithmetic exposing (increment)
@@ -64,18 +64,16 @@ encoding is for compiled generation only, and admitting it as an unbounded symbo
 
 ## Function contracts
 
-Copy `examples/contracts/src/Contract.elm` into the project. An ordinary top-level value annotated `Contract` declares a
-`Contract.for1` through `for4` application to a concrete top-level function and `{ requires, ensures }` predicates. The
-annotation may be private or live in `checks/`. Several contracts on one function apply together. The checker proves the
-function's result satisfies each postcondition without faulting, assuming all its preconditions and argument type rules.
-It separately checks that preconditions cannot fault on type-valid inputs and are jointly satisfiable. Contradictory or
-unsupported premises cannot produce a vacuous proof. Conditions are ordinary Elm, not a new syntax or comment convention.
+Put `requires CONDITION` and `ensures CONDITION` before a top-level definition's body. Conditions are `Bool` expressions
+seeing the arguments and module names; `ensures` also sees `result`. The checker proves each postcondition without faulting,
+assuming all preconditions and argument invariants. It also checks precondition safety and joint satisfiability; contradictory
+or unsupported premises cannot produce vacuous proofs. See [language.md](language.md) for layout and scope.
 
 Every syntactic use in project definitions, including private definitions and contract predicates, has a precondition
 obligation. Branches, matches and lets retain their context. A function used as a value or partially applied is checked for
 all remaining arguments; an unproved obligation is never silently dropped. A failing condition is replayed in compiled code,
 with arguments and the call's source range. Preconditions also guard result-rule obligations, after the arguments' type rules.
-The answer names the function and contract, or the caller and required contract.
+Answers name `Module.function/ensures1` or `Module.caller/requires1 of Module.function`, in source order, and quote the condition at its source line.
 
 Full checks can abstract a currently proved provider into arbitrary results satisfying its promises, without expanding its
 body. This additional basis uses z3 and supports scalar and nonrecursive data results. Repeated calls obey congruence.
@@ -112,10 +110,9 @@ termination, liveness, environmental assumptions, or that the invariant describe
 
 ## Rules on types
 
-A rule is a top-level function annotated `Rule T`, where `Rule` is an ordinary alias `type alias Rule a = a -> Bool` that
-the project owns. The function's name is the rule's name in errors and the review; any number of rules may guard a type, and
-several types may have rules in one module. Official Elm accepts the same source. A helper annotated `T -> Bool` is not a
-rule.
+Put `invariant PATTERN -> CONDITION` immediately after an opaque custom type, at column one. Several invariants may guard
+a type. They are named `Type.invariant1`, in source order; result obligations are `Module.function/Type.invariant1`.
+Ordinary Bool helpers and application types named `Rule` or `Contract` have no special meaning.
 
 All rules of a type are assumed together of every argument of that type, and each is proved separately of results. A rule
 must guard an opaque type declared in its own module; a transparent or foreign-declared type is an error, never silently

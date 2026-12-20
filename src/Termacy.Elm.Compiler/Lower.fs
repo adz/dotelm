@@ -540,7 +540,7 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
                 let body = functionBody inner binding parameters
                 let name = { binder.Global.Value with Name = binder.Name.Substring("$invariant/".Length) }
                 { Definition = { Name = name; Quantified = quantified; Body = body }; Target = fst (Arrows.split body.Type) |> List.head
-                  Text = source.Source.Text.Substring(binding.Body.Range.Start.Offset, binding.Body.Range.End.Offset - binding.Body.Range.Start.Offset) })
+                  Text = source.Source.Text.Substring(binding.Range.Start.Offset, binding.Range.End.Offset - binding.Range.Start.Offset) })
         { Id = home; Path = source.Source.Path; Document = source.Source.Path; Definitions = definitions; Sites = sites.ToArray()
           Conditions = conditions; Invariants = invariants
           SourceText = source.Source.Text

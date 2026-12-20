@@ -9,6 +9,27 @@ open Termacy.Elm.Compiler.Checking
 open Termacy.Elm.Tests.GenerateTests
 open Xunit
 
+[<Theory>]
+[<InlineData("prove-attacks")>]
+[<InlineData("prove-attacks2")>]
+let ``adversarial laws cannot leak promises or turn nontermination into proofs`` (fixture: string) =
+    let root = Path.Combine(__SOURCE_DIRECTORY__, "fixtures", fixture)
+    let files = [ for name in [ "Score"; "Attacks" ] ->
+                    { GenerateTests.source name (File.ReadAllText(Path.Combine(root, name + ".elm"))) with
+                        Path = (if name = "Attacks" then "checks/" else "src/") + name + ".elm" } ]
+    let report = Checks.Checker(Generated.library, Bootstrap.contents GenerateTests.catalog.Value).Run(GenerateTests.lower files)
+    let falseLaws =
+        if fixture = "prove-attacks" then [ "sameResultOnlyOnOnePath"; "sameScoreOnlyOnOnePath"; "constantSeenOnOnePath"; "risingCallUnderNot"; "roundTrip"; "usesPing" ]
+        else [ "twiceIsOnce"; "orderForgotten"; "guardedByItself"; "negativeStep"; "sameTree"; "promiseLeaks" ]
+    for name in falseLaws do
+        let answer = report.Answers |> List.find (fun answer -> answer.Property.Name = name)
+        Assert.True(answer.Verdict <> Checks.Verdict.Proved, Checks.text report)
+    if fixture = "prove-attacks" then
+        let roundTrip = report.Answers |> List.find (fun answer -> answer.Property.Name = "roundTrip")
+        Assert.Equal("Q004", roundTrip.Diagnostic.Code)
+        Assert.DoesNotContain("prover bug", roundTrip.Diagnostic.Found)
+
+
 let private property body = { source "Safety" ("module Safety exposing (..)\n" + body) with Path = "checks/Safety.elm" }
 let private model text arguments =
     let modules = lower [ property text ]

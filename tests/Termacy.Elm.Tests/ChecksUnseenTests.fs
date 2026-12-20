@@ -6,26 +6,24 @@ open Termacy.Elm.Compiler.Checking
 open Termacy.Elm.Tests.GenerateTests
 open Xunit
 
-let private rule = source "Rule" "module Rule exposing (Rule)\ntype alias Rule a = a -> Bool"
-
 let private run sources =
-    Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run(lower (rule :: sources))
+    Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run(lower sources)
 
 [<Fact>]
 let ``a guarded value handed to a function argument still appears`` () =
-    let report = run [ source "Table" ("module Table exposing (Booking(..), Table, badCallback, goodCallback)\nimport Rule exposing (Rule)\ntype Table = Table Int Int\ntype Booking = Reserved Table | Declined String\nnotOverfull : Rule Table\nnotOverfull (Table used size) = used <= size\ngoodCallback : (Table -> b) -> Table -> b\ngoodCallback use table = use table\nbadCallback : (Table -> b) -> Int -> b\nbadCallback use n = use (Table n 1)\n") ]
+    let report = run [ source "Table" ("module Table exposing (Booking(..), Table, badCallback, goodCallback)\ntype Table = Table Int Int\ninvariant (Table used size) -> used <= size\ntype Booking = Reserved Table | Declined String\ngoodCallback : (Table -> b) -> Table -> b\ngoodCallback use table = use table\nbadCallback : (Table -> b) -> Int -> b\nbadCallback use n = use (Table n 1)\n") ]
     let names = report.Answers |> List.map (fun a -> a.Property.Name)
-    Assert.Contains("badCallback/notOverfull", names)
-    Assert.Contains("goodCallback/notOverfull", names)
-    let bad = report.Answers |> List.find (fun a -> a.Property.Name = "badCallback/notOverfull")
+    Assert.Contains("badCallback/Table.invariant1", names)
+    Assert.Contains("goodCallback/Table.invariant1", names)
+    let bad = report.Answers |> List.find (fun a -> a.Property.Name = "badCallback/Table.invariant1")
     Assert.Equal(Checks.Verdict.Refuted, bad.Verdict)
-    let good = report.Answers |> List.find (fun a -> a.Property.Name = "goodCallback/notOverfull")
+    let good = report.Answers |> List.find (fun a -> a.Property.Name = "goodCallback/Table.invariant1")
     Assert.Equal(Checks.Verdict.Proved, good.Verdict)
 
 [<Fact>]
 let ``laws assume the rules of their guarded arguments`` () =
     let report = run [
-        source "Table" ("module Table exposing (Table, add, taken)\nimport Rule exposing (Rule)\ntype Table = Table Int Int\nnotOverfull : Rule Table\nnotOverfull (Table used size) = used <= size\nsensible : Rule Table\nsensible (Table used size) = used >= 0 && size <= 100\ntaken : Table -> Int\ntaken (Table used _) = used\nadd : Int -> Table -> Table\nadd n ((Table used size) as t) = if n >= 0 && n <= size - used then Table (used + n) size else t\n")
+        source "Table" ("module Table exposing (Table, add, taken)\ntype Table = Table Int Int\ninvariant (Table used size) -> used <= size\ninvariant (Table used size) -> used >= 0 && size <= 100\ntaken : Table -> Int\ntaken (Table used _) = used\nadd : Int -> Table -> Table\nadd n ((Table used size) as t) = if n >= 0 && n <= size - used then Table (used + n) size else t\n")
         { source "Laws" "module Laws exposing (..)\nimport Table exposing (Table)\ntrueFromRule : Table -> Bool\ntrueFromRule t = Table.taken t <= 100\ntrueNeverLoses : Int -> Table -> Bool\ntrueNeverLoses n t = Table.taken (Table.add n t) >= Table.taken t\nfalseAlwaysAdds : Int -> Table -> Bool\nfalseAlwaysAdds n t = Table.taken (Table.add n t) == Table.taken t + n\n" with Path = "checks/Laws.elm" }
     ]
     let answer name = report.Answers |> List.find (fun a -> a.Property.Name = name)
@@ -36,23 +34,22 @@ let ``laws assume the rules of their guarded arguments`` () =
 [<Fact>]
 let ``one contradictory type leaves other types alone`` () =
     let report = run [
-        source "Impossible" ("module Impossible exposing (Thing, make)\nimport Rule\ntype Thing = Thing Int\nabove : Rule.Rule Thing\nabove (Thing n) = n > 5\nbelow : Rule.Rule Thing\nbelow (Thing n) = n < 5\nmake : Thing -> Thing\nmake t = t\n")
-        source "Table" ("module Table exposing (Table, open)\nimport Rule exposing (Rule)\ntype Table = Table Int\nok : Rule Table\nok (Table n) = n >= 0\nopen : Table\nopen = Table 0\n")
+        source "Impossible" ("module Impossible exposing (Thing, make)\ntype Thing = Thing Int\ninvariant (Thing number) -> number > 5\ninvariant (Thing number) -> number < 5\nmake : Thing -> Thing\nmake t = t\n")
+        source "Table" ("module Table exposing (Table, open)\ntype Table = Table Int\ninvariant (Table number) -> number >= 0\nopen : Table\nopen = Table 0\n")
     ]
-    let openAnswer = report.Answers |> List.find (fun a -> a.Property.Name = "open/ok")
+    let openAnswer = report.Answers |> List.find (fun a -> a.Property.Name = "open/Table.invariant1")
     Assert.Equal(Checks.Verdict.Proved, openAnswer.Verdict)
     Assert.DoesNotContain(report.Answers, fun a -> a.Property.Name.StartsWith "open/" && a.Diagnostic.Found.Contains "contradict")
     let makeAnswers = report.Answers |> List.filter (fun a -> a.Property.Name.StartsWith "make/")
     Assert.NotEmpty makeAnswers
     for a in makeAnswers do Assert.Equal(Checks.Verdict.Unknown, a.Verdict)
-    let named = report.Answers |> List.filter (fun a -> a.Diagnostic.Found.Contains "above" && a.Diagnostic.Found.Contains "below")
+    let named = report.Answers |> List.filter (fun a -> a.Diagnostic.Found.Contains "Thing.invariant1" && a.Diagnostic.Found.Contains "Thing.invariant2")
     Assert.Single named
 
 [<Fact>]
 let ``a warm quick tier settles the diagram answers instead of exhausting its budget`` () =
     let sources = [
-        rule
-        source "Room" ("module Room exposing (Booking(..), Room, add, bad, make, taken, wrap)\nimport Rule exposing (Rule)\ntype Room = Room Int Int\ntype Booking = Reserved Room | Refused String\nnotOverfull : Rule Room\nnotOverfull (Room used size) = used <= size\nsensible : Rule Room\nsensible (Room used size) = used >= 0 && size <= 500\ntaken : Room -> Int\ntaken (Room used _) = used\nmake : Int -> Room\nmake n = Room n (n + 1)\nadd : Int -> Room -> Room\nadd n ((Room used size) as r) = if n >= 0 && n <= size - used then Room (used + n) size else r\nbad : Int -> Room\nbad n = Room n 1\nwrap : Room -> Maybe (Room, { value : Room })\nwrap r = Just (r, { value = r })\n")
+        source "Room" ("module Room exposing (Booking(..), Room, add, bad, make, taken, wrap)\ntype Room = Room Int Int\ninvariant (Room used size) -> used <= size\ninvariant (Room used size) -> used >= 0 && size <= 500\ntype Booking = Reserved Room | Refused String\ntaken : Room -> Int\ntaken (Room used _) = used\nmake : Int -> Room\nmake n = Room n (n + 1)\nadd : Int -> Room -> Room\nadd n ((Room used size) as r) = if n >= 0 && n <= size - used then Room (used + n) size else r\nbad : Int -> Room\nbad n = Room n 1\nwrap : Room -> Maybe (Room, { value : Room })\nwrap r = Just (r, { value = r })\n")
         { source "Laws" "module Laws exposing (..)\nimport Room exposing (Room)\nneverLoses : Int -> Room -> Bool\nneverLoses n r = Room.taken (Room.add n r) >= Room.taken r\nfromRule : Room -> Bool\nfromRule r = Room.taken r <= 500\n" with Path = "checks/Laws.elm" }
     ]
     let checker = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value)
@@ -68,27 +65,27 @@ let ``a warm quick tier settles the diagram answers instead of exhausting its bu
 
 [<Fact>]
 let ``string char and float literals a rule does not look at do not stop the proof`` () =
-    let report = run [ source "Room" ("module Room exposing (Booking(..), Room, describe, good)\nimport Rule exposing (Rule)\ntype Room = Room Int Int\ntype Booking = Reserved Room | Declined String\nnotOverfull : Rule Room\nnotOverfull (Room used size) = used <= size\ngood : Room -> Booking\ngood (Room used size) = if used < size then Reserved (Room (used + 1) size) else Declined \"full\"\ndescribe : Room -> { tag : Char, ratio : Float, room : Room }\ndescribe r = { tag = 'x', ratio = 0.5, room = r }\n") ]
+    let report = run [ source "Room" ("module Room exposing (Booking(..), Room, describe, good)\ntype Room = Room Int Int\ninvariant (Room used size) -> used <= size\ntype Booking = Reserved Room | Declined String\ngood : Room -> Booking\ngood (Room used size) = if used < size then Reserved (Room (used + 1) size) else Declined \"full\"\ndescribe : Room -> { tag : Char, ratio : Float, room : Room }\ndescribe r = { tag = 'x', ratio = 0.5, room = r }\n") ]
     let answer name = report.Answers |> List.find (fun a -> a.Property.Name = name)
-    Assert.Equal(Checks.Verdict.Proved, (answer "good/notOverfull").Verdict)
-    Assert.Equal(Checks.Verdict.Proved, (answer "describe/notOverfull").Verdict)
+    Assert.Equal(Checks.Verdict.Proved, (answer "good/Room.invariant1").Verdict)
+    Assert.Equal(Checks.Verdict.Proved, (answer "describe/Room.invariant1").Verdict)
 
 [<Fact>]
 let ``a caller preserving another module's proved rules is proved`` () =
     let report = run [
-        source "Table" ("module Table exposing (Table, add)\nimport Rule exposing (Rule)\ntype Table = Table Int Int\nnotOverfull : Rule Table\nnotOverfull (Table used size) = used <= size\nsensible : Rule Table\nsensible (Table used size) = used >= 0 && size <= 100\nadd : Int -> Table -> Table\nadd n ((Table used size) as t) = if n >= 0 && n <= size - used then Table (used + n) size else t\n")
+        source "Table" ("module Table exposing (Table, add)\ntype Table = Table Int Int\ninvariant (Table used size) -> used <= size\ninvariant (Table used size) -> used >= 0 && size <= 100\nadd : Int -> Table -> Table\nadd n ((Table used size) as t) = if n >= 0 && n <= size - used then Table (used + n) size else t\n")
         source "Desk" ("module Desk exposing (twice)\nimport Table exposing (Table)\ntwice : Int -> Table -> Table\ntwice n t = Table.add n (Table.add n t)\n")
     ]
-    let answer = report.Answers |> List.find (fun a -> a.Property.Name = "twice/notOverfull")
+    let answer = report.Answers |> List.find (fun a -> a.Property.Name = "twice/Table.invariant1")
     Assert.Equal(Checks.Verdict.Proved, answer.Verdict)
 
 [<Fact>]
 let ``uninspected text inputs do not block result rules or their premises`` () =
-    let report = run [ source "Card" "module Card exposing (Card, good, bad)\nimport Rule exposing (Rule)\ntype Card = Card String Int\nnonnegative : Rule Card\nnonnegative (Card _ n) = n >= 0\ngood : String -> Card -> Result String Card\ngood label (Card _ n) = if n >= 0 then Ok (Card label n) else Err \"negative\"\nbad : String -> Int -> Result String Card\nbad label n = Ok (Card label n)\n" ]
+    let report = run [ source "Card" "module Card exposing (Card, good, bad)\ntype Card = Card String Int\ninvariant (Card _ number) -> number >= 0\ngood : String -> Card -> Result String Card\ngood label (Card _ n) = if n >= 0 then Ok (Card label n) else Err \"negative\"\nbad : String -> Int -> Result String Card\nbad label n = Ok (Card label n)\n" ]
     let find name = report.Answers |> List.find (fun a -> a.Property.Name = name)
-    Assert.Equal(Checks.Verdict.Proved, (find "good/nonnegative").Verdict)
-    Assert.Equal(Checks.Verdict.Refuted, (find "bad/nonnegative").Verdict)
-    Assert.Contains("\"", (find "bad/nonnegative").Counterexample.Value)
+    Assert.Equal(Checks.Verdict.Proved, (find "good/Card.invariant1").Verdict)
+    Assert.Equal(Checks.Verdict.Refuted, (find "bad/Card.invariant1").Verdict)
+    Assert.Contains("\"", (find "bad/Card.invariant1").Counterexample.Value)
 
 [<Fact>]
 let ``sampling text cannot prove that its finite vocabulary covers every string`` () =
@@ -175,7 +172,7 @@ let ``recursive scalar samples mix equal keys with different neighbouring payloa
 [<Fact>]
 let ``guarded recursive inputs also use public construction chains`` () =
     let report = run [
-        source "Chain" "module Chain exposing (Chain, seed, grow, length)\nimport Rule exposing (Rule)\ntype Chain = End | Link Int Chain\nvalid : Rule Chain\nvalid value = case value of\n    End -> False\n    Link n _ -> n == 77\nseed : Chain\nseed = Link 77 End\ngrow : Chain -> Chain\ngrow value = Link 77 value\nlength : Chain -> Int\nlength value = case value of\n    End -> 0\n    Link _ rest -> 1 + length rest\n"
+        source "Chain" "module Chain exposing (Chain, seed, grow, length)\ntype Chain = End | Link Int Chain\ninvariant value -> case value of\n    End -> False\n    Link number _ -> number == 77\nseed : Chain\nseed = Link 77 End\ngrow : Chain -> Chain\ngrow value = Link 77 value\nlength : Chain -> Int\nlength value = case value of\n    End -> 0\n    Link _ rest -> 1 + length rest\n"
         { source "Laws" "module Laws exposing (.. )\nimport Chain exposing (Chain)\nbad : Chain -> Bool\nbad value = Chain.length value /= 2\ngood : Chain -> Bool\ngood value = Chain.length value >= 1\n" with Path = "checks/Laws.elm" }
     ]
     let bad = report.Answers |> List.find (fun a -> a.Property.Name = "bad")
@@ -189,7 +186,7 @@ let ``guarded recursive inputs also use public construction chains`` () =
 [<Fact>]
 let ``zero admissible recursive cases is stated plainly rather than counted as passing`` () =
     let report = run [
-        source "Chain" "module Chain exposing (Chain, length)\nimport Rule exposing (Rule)\ntype Chain = End | Link Int Chain\nvalid : Rule Chain\nvalid value = case value of\n    End -> False\n    Link n _ -> n == 456\nlength : Chain -> Int\nlength value = case value of\n    End -> 0\n    Link _ rest -> 1 + length rest\n"
+        source "Chain" "module Chain exposing (Chain, length)\ntype Chain = End | Link Int Chain\ninvariant value -> case value of\n    End -> False\n    Link number _ -> number == 456\nlength : Chain -> Int\nlength value = case value of\n    End -> 0\n    Link _ rest -> 1 + length rest\n"
         { source "Laws" "module Laws exposing (.. )\nimport Chain exposing (Chain)\ngood : Chain -> Bool\ngood value = Chain.length value >= 1\n" with Path = "checks/Laws.elm" }
     ]
     let good = report.Answers |> List.find (fun a -> a.Property.Name = "good")
@@ -197,8 +194,7 @@ let ``zero admissible recursive cases is stated plainly rather than counted as p
     Assert.Contains("none met the assumptions", good.Diagnostic.Found)
 
 let private contractChain implementation relay =
-    [ rule
-      source "Cell" ("module Cell exposing (Cell, make, zero)\nimport Rule exposing (Rule)\ntype Cell = Cell Int\nnonnegative : Rule Cell\nnonnegative (Cell n) = n >= 0\nzero : Cell\nzero = Cell 0\nmake : Int -> Cell\nmake n = " + implementation + "\n")
+    [ source "Cell" ("module Cell exposing (Cell, make, zero)\ntype Cell = Cell Int\ninvariant (Cell number) -> number >= 0\nzero : Cell\nzero = Cell 0\nmake : Int -> Cell\nmake n = " + implementation + "\n")
       source "Relay" ("module Relay exposing (forward)\nimport Cell exposing (Cell)\nforward : Int -> Cell\nforward n = " + relay + "\n")
       source "Client" "module Client exposing (forward)\nimport Cell exposing (Cell)\nimport Relay\nforward : Int -> Cell\nforward n = Relay.forward n\n" ]
 
@@ -206,8 +202,7 @@ let private contractChain implementation relay =
 let ``quick forwarding proofs compose current proved contracts without expanding implementations`` () =
     let body = List.foldBack (fun n rest -> $"if n == {n} then cell else {rest}") [ 1..12 ] "cell"
     let sources = [
-        rule
-        source "Cell" ($"module Cell exposing (Cell, step)\nimport Rule exposing (Rule)\ntype Cell = Cell Int\nnonnegative : Rule Cell\nnonnegative (Cell n) = n >= 0\nstep : Int -> Cell -> Cell\nstep n cell = {body}\n")
+        source "Cell" ($"module Cell exposing (Cell, step)\ntype Cell = Cell Int\ninvariant (Cell number) -> number >= 0\nstep : Int -> Cell -> Cell\nstep n cell = {body}\n")
         source "Relay" "module Relay exposing (forward)\nimport Cell exposing (Cell)\nforward : Int -> Cell -> Cell\nforward n cell = Cell.step n (Cell.step n (Cell.step n (Cell.step n cell)))\n"
         source "Client" "module Client exposing (forward)\nimport Cell exposing (Cell)\nimport Relay\nforward : Int -> Cell -> Cell\nforward n cell = Relay.forward n (Relay.forward n cell)\n"
     ]
@@ -216,8 +211,8 @@ let ``quick forwarding proofs compose current proved contracts without expanding
 
 [<Fact>]
 let ``forwarding contracts do not silently prove unmodelled scalar argument work`` () =
-    let report = run (contractChain "Cell (if n >= 0 then n else 0)" "Cell.make (n // 2)" |> List.tail)
-    let relay = report.Answers |> List.find (fun a -> a.Property.Module.Name = [ "Relay" ] && a.Property.Name = "forward/nonnegative")
+    let report = run (contractChain "Cell (if n >= 0 then n else 0)" "Cell.make (n // 2)")
+    let relay = report.Answers |> List.find (fun a -> a.Property.Module.Name = [ "Relay" ] && a.Property.Name = "forward/Cell.invariant1")
     Assert.Equal(Checks.Verdict.Unknown, relay.Verdict)
     Assert.Contains("not modelled", relay.Diagnostic.Found)
 
@@ -227,7 +222,7 @@ let ``a three module caller replays failing providers and follows resident chang
     let check implementation expected =
         let report = checker.Run(lower (contractChain implementation "Cell.make n"))
         for home in [ "Cell"; "Relay"; "Client" ] do
-            let name = if home = "Cell" then "make/nonnegative" else "forward/nonnegative"
+            let name = if home = "Cell" then "make/Cell.invariant1" else "forward/Cell.invariant1"
             let result = report.Answers |> List.find (fun a -> a.Property.Module.Name = [ home ] && a.Property.Name = name)
             Assert.Equal(expected, result.Verdict)
             if expected = Checks.Verdict.Refuted then
@@ -240,11 +235,11 @@ let ``a three module caller replays failing providers and follows resident chang
 
 [<Fact>]
 let ``unrefuted callers lead with the failing provider through every contract step`` () =
-    let report = run (contractChain "Cell n" "if n >= 0 then Cell.make n else Cell.zero" |> List.tail)
+    let report = run (contractChain "Cell n" "if n >= 0 then Cell.make n else Cell.zero")
     for home in [ "Relay"; "Client" ] do
-        let result = report.Answers |> List.find (fun a -> a.Property.Module.Name = [ home ] && a.Property.Name = "forward/nonnegative")
+        let result = report.Answers |> List.find (fun a -> a.Property.Module.Name = [ home ] && a.Property.Name = "forward/Cell.invariant1")
         Assert.Equal(Checks.Verdict.Unknown, result.Verdict)
-        Assert.StartsWith("tested, not proved: relies on Cell.make, which fails rule nonnegative: fix that first", result.Diagnostic.Found)
+        Assert.StartsWith("tested, not proved: relies on Cell.make, which fails rule Cell.invariant1: fix that first", result.Diagnostic.Found)
 
 [<Fact>]
 let ``unknown providers stay conditional through a three module chain`` () =
@@ -253,15 +248,15 @@ let ``unknown providers stay conditional through a three module chain`` () =
     for sources, expected in [ sources, Checks.Verdict.Unknown; contractChain "Cell 0" "Cell.make 0", Checks.Verdict.Proved; sources, Checks.Verdict.Unknown ] do
         let report = checker.Run(lower sources)
         for home in [ "Relay"; "Client" ] do
-            let result = report.Answers |> List.find (fun a -> a.Property.Module.Name = [ home ] && a.Property.Name = "forward/nonnegative")
+            let result = report.Answers |> List.find (fun a -> a.Property.Module.Name = [ home ] && a.Property.Name = "forward/Cell.invariant1")
             Assert.Equal(expected, result.Verdict)
             if expected = Checks.Verdict.Unknown then
-                Assert.Contains("holds if Cell.make keeps rule nonnegative, which is unknown", result.Diagnostic.Found)
+                Assert.Contains("holds if Cell.make keeps rule Cell.invariant1, which is unknown", result.Diagnostic.Found)
 
 [<Fact>]
 let ``a refuted value without arguments omits the arguments part`` () =
-    let report = run [ source "Room" ("module Room exposing (Room, bad)\nimport Rule exposing (Rule)\ntype Room = Room Int Int\nnotOverfull : Rule Room\nnotOverfull (Room used size) = used <= size\nbad : Room\nbad = Room 11 10\n") ]
-    let answer = report.Answers |> List.find (fun a -> a.Property.Name = "bad/notOverfull")
+    let report = run [ source "Room" ("module Room exposing (Room, bad)\ntype Room = Room Int Int\ninvariant (Room used size) -> used <= size\nbad : Room\nbad = Room 11 10\n") ]
+    let answer = report.Answers |> List.find (fun a -> a.Property.Name = "bad/Room.invariant1")
     Assert.Equal(Checks.Verdict.Refuted, answer.Verdict)
     Assert.DoesNotContain("arguments", answer.Diagnostic.Found)
     Assert.True(answer.Counterexample.IsNone)

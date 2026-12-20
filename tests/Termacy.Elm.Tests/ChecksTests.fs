@@ -11,6 +11,13 @@ let private property text = { source "Properties" ("module Properties exposing (
 let private checker () = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value)
 
 [<Fact>]
+let ``source conditions supply proof obligations with condition names and text`` () =
+    let report = (checker ()).Run(lower [ source "Account" "module Account exposing (Account, make)\ntype Account = Account Int\ninvariant (Account amount) -> amount >= 0\nmake : Int -> Account\nmake amount =\n    requires amount >= 0\n    ensures result == Account amount\n    Account amount\n" ])
+    Assert.Contains(report.Answers, fun answer -> answer.Property.Name = "make/ensures1" && answer.Verdict = Checks.Verdict.Proved)
+    Assert.Contains(report.Answers, fun answer -> answer.Property.Name = "make/Account.invariant1" && answer.Verdict = Checks.Verdict.Proved)
+    Assert.Contains(report.Answers, fun answer -> answer.Diagnostic.Found.Contains "result == Account amount")
+
+[<Fact>]
 let ``overflow refutes a property only after compiled replay`` () =
     let report = (checker ()).Run(lower [ property "safe : Int -> Bool\nsafe n = n + 1 > n" ])
     let answer = Assert.Single report.Answers
