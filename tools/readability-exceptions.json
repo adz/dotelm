@@ -1192,7 +1192,7 @@
   {
     "File": "src/Termacy.Elm.Compiler/ChecksZ3.fs",
     "Name": "\u0022arbitrary-function model admits a failure; no sampled concrete function reproduced it; try a smaller property\u0022",
-    "Size": 135,
+    "Size": 127,
     "Count": 1,
     "Kind": "line"
   },
@@ -1202,13 +1202,6 @@
     "Size": 124,
     "Count": 1,
     "Kind": "line"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/ChecksZ3.fs",
-    "Name": "solveWith",
-    "Size": 210,
-    "Count": 1,
-    "Kind": "function"
   },
   {
     "File": "src/Termacy.Elm.Compiler/Codes.fs",

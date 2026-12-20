@@ -28,11 +28,17 @@ let missingNotice () =
 
 type Z3 = { Path: string; Timeout: int }
 
+// Bound both the generated script and the isolated solver's memory, independently of its deadline.
+let private maximumTermCharacters = 1048576
+let private maximumTerms = 20000
+let private solverMemoryMegabytes = 256
+let private termBudgetReason = "SMT term-size bound exhausted (1 MiB / 20000 terms); simplify the property"
+
 let private runZ3 (configuration: Z3) (script: string) : Result<string, string> =
     try
         let start = ProcessStartInfo(configuration.Path)
         start.ArgumentList.Add "-in"
-        start.ArgumentList.Add "-memory:256"
+        start.ArgumentList.Add $"-memory:{solverMemoryMegabytes}"
         start.RedirectStandardInput <- true
         start.RedirectStandardOutput <- true
         start.RedirectStandardError <- true
@@ -70,146 +76,227 @@ let private runZ3 (configuration: Z3) (script: string) : Result<string, string> 
         Error $"z3 was not found at {configuration.Path}; run scripts/restore-z3.sh or set TERMACY_Z3 to its path"
     | :? IOException as error -> Error("z3 could not run: " + error.Message)
 
-let solveWith
-    inputRules
-    summaries
-    types
-    (configuration: Z3)
-    trusted
-    reviewed
-    opaque
-    definitions
-    (root: Definition)
-    (plan: ChecksInput.Plan)
-    =
-    let alwaysTrue, alwaysFalse = "true", "false"
-    let mutable nextUnknown, termSize = 0, 0
-    let bindings = ResizeArray<string>()
-    let assumptions = ResizeArray<string>()
-    let terms = Dictionary<string * string, string>()
-    let negations = Dictionary<string, string>()
-    let conjuncts = Dictionary<string, Set<string>>()
-    let share sort (text: string) =
-        if not (text.StartsWith "(") then
-            text
-        else
-            match terms.TryGetValue((sort, text)) with
-            | true, name -> name
-            | _ ->
-                termSize <- termSize + text.Length
-                if termSize > 1048576 || bindings.Count >= 20000 then
-                    raise (
-                        ChecksTranslate.Limitation
-                            "SMT term-size bound exhausted (1 MiB / 20000 terms); simplify the property"
-                    )
-                let name = $"s{bindings.Count}"
-                bindings.Add $"(define-fun {name} () {sort} {text})"
-                terms[(sort, text)] <- name
-                name
-    let negate value =
-        if value = alwaysTrue then
+type private Sort =
+    | Boolean
+    | Integer
+let private sortText =
+    function
+    | Boolean -> "Bool"
+    | Integer -> "(_ BitVec 64)"
+let private alwaysTrue, alwaysFalse = "true", "false"
+let private integerConstant (value: int64) = $"(_ bv{uint64 value} 64)"
+let private zero, one = integerConstant 0L, integerConstant 1L
+
+type private Terms =
+    { Bindings: ResizeArray<string>
+      Assumptions: ResizeArray<string>
+      Shared: Dictionary<Sort * string, string>
+      Negations: Dictionary<string, string>
+      Conjuncts: Dictionary<string, Set<string>>
+      mutable Characters: int
+      mutable Unknowns: int }
+
+let private share terms sort (text: string) =
+    if not (text.StartsWith "(") then
+        text
+    else
+        match terms.Shared.TryGetValue((sort, text)) with
+        | true, name -> name
+        | _ ->
+            terms.Characters <- terms.Characters + text.Length
+            if terms.Characters > maximumTermCharacters || terms.Bindings.Count >= maximumTerms then
+                raise (ChecksTranslate.Limitation termBudgetReason)
+            let name = $"s{terms.Bindings.Count}"
+            terms.Bindings.Add $"(define-fun {name} () {sortText sort} {text})"
+            terms.Shared[(sort, text)] <- name
+            name
+
+let private negate terms value =
+    if value = alwaysTrue then
+        alwaysFalse
+    elif value = alwaysFalse then
+        alwaysTrue
+    else
+        match terms.Negations.TryGetValue value with
+        | true, previous -> previous
+        | _ ->
+            let result = share terms Boolean $"(not {value})"
+            terms.Negations[result] <- value
+            terms.Negations[value] <- result
+            result
+
+let private conjoin terms left right =
+    if left = alwaysFalse || right = alwaysFalse then
+        alwaysFalse
+    elif left = alwaysTrue then
+        right
+    elif right = alwaysTrue || left = right then
+        left
+    else
+        let parts value =
+            match terms.Conjuncts.TryGetValue value with
+            | true, found -> found
+            | _ -> Set.singleton value
+        let items = Set.union (parts left) (parts right)
+        let hasContradiction =
+            items
+            |> Set.exists (fun item ->
+                match terms.Negations.TryGetValue item with
+                | true, inverse -> items.Contains inverse
+                | _ -> false)
+        if hasContradiction then
             alwaysFalse
-        elif value = alwaysFalse then
-            alwaysTrue
         else
-            match negations.TryGetValue value with
-            | true, previous -> previous
-            | _ ->
-                let result = share "Bool" $"(not {value})"
-                negations[result] <- value
-                negations[value] <- result
-                result
-    let conjoin left right =
-        if left = alwaysFalse || right = alwaysFalse then
-            alwaysFalse
-        elif left = alwaysTrue then
-            right
-        elif right = alwaysTrue || left = right then
-            left
+            let result = share terms Boolean $"(and {left} {right})"
+            terms.Conjuncts[result] <- items
+            result
+
+let private disjoin terms left right =
+    if left = alwaysTrue || right = alwaysTrue then alwaysTrue
+    elif left = alwaysFalse then right
+    elif right = alwaysFalse || left = right then left
+    else share terms Boolean $"(or {left} {right})"
+
+let private exclusiveOr terms left right =
+    if left = right then alwaysFalse
+    elif left = alwaysTrue then negate terms right
+    elif right = alwaysTrue then negate terms left
+    elif left = alwaysFalse then right
+    elif right = alwaysFalse then left
+    else share terms Boolean $"(xor {left} {right})"
+
+let private choose terms sort condition whenTrue whenFalse =
+    if whenTrue = whenFalse then whenTrue
+    elif condition = alwaysTrue then whenTrue
+    elif condition = alwaysFalse then whenFalse
+    elif sort = Boolean && whenTrue = alwaysTrue && whenFalse = alwaysFalse then condition
+    elif sort = Boolean && whenTrue = alwaysFalse && whenFalse = alwaysTrue then negate terms condition
+    else share terms sort $"(ite {condition} {whenTrue} {whenFalse})"
+
+let private checkedArithmetic terms operation overflow left right =
+    share terms Integer $"({operation} {left} {right})",
+    negate terms (share terms Boolean $"({overflow} {left} {right})")
+
+let private freshUnknown terms prefix () =
+    terms.Unknowns <- terms.Unknowns + 1
+    prefix + string terms.Unknowns
+
+let private scalarAlgebra terms : ChecksTranslate.Algebra<string, string> =
+    { True = alwaysTrue
+      False = alwaysFalse
+      Integer = integerConstant
+      And = conjoin terms
+      Or = disjoin terms
+      Not = negate terms
+      Xor = exclusiveOr terms
+      BooleanChoice = choose terms Boolean
+      IntegerChoice = choose terms Integer
+      Add =
+        fun left right ->
+            if left = zero then right, alwaysTrue
+            elif right = zero then left, alwaysTrue
+            else checkedArithmetic terms "bvadd" "bvsaddo" left right
+      Subtract =
+        fun left right ->
+            if left = right then zero, alwaysTrue
+            elif right = zero then left, alwaysTrue
+            else checkedArithmetic terms "bvsub" "bvssubo" left right
+      Multiply =
+        fun left right ->
+            if left = zero || right = zero then zero, alwaysTrue
+            elif left = one then right, alwaysTrue
+            elif right = one then left, alwaysTrue
+            else checkedArithmetic terms "bvmul" "bvsmulo" left right
+      EqualInteger = fun left right -> if left = right then alwaysTrue else share terms Boolean $"(= {left} {right})"
+      Less = fun left right -> if left = right then alwaysFalse else share terms Boolean $"(bvslt {left} {right})"
+      FreshBoolean = freshUnknown terms "q"
+      FreshInteger = freshUnknown terms "p"
+      InputBoolean = fun slot -> $"v{slot}"
+      InputInteger = fun slot -> $"v{slot}"
+      Certainly =
+        fun pathCondition condition ->
+            if conjoin terms pathCondition condition = alwaysFalse then Some false
+            elif conjoin terms pathCondition (negate terms condition) = alwaysFalse then Some true
+            else None
+      Assume = terms.Assumptions.Add
+      Check = ignore
+      LimitReason = fun _ -> None }
+
+let private scriptPrefix terms (configuration: Z3) (plan: ChecksInput.Plan) violation =
+    let declarations =
+        [ for slot in 0 .. plan.Bits.Length - 1 ->
+              let sort = if plan.Bits[slot] then Boolean else Integer
+              $"(declare-const v{slot} {sortText sort})" ]
+    let unknownDeclarations =
+        [ for slot in 1 .. terms.Unknowns do
+              yield $"(declare-const p{slot} {sortText Integer})"
+              yield $"(declare-const q{slot} {sortText Boolean})" ]
+    String.concat
+        "\n"
+        ([ "(set-option :timeout " + string configuration.Timeout + ")"; "(set-logic QF_BV)" ]
+         @ declarations
+         @ unknownDeclarations
+         @ List.ofSeq terms.Bindings
+         @ [ $"(assert {violation})" ])
+
+type private Status =
+    | Satisfiable
+    | Unsatisfiable
+    | Undecided
+let private status (reply: string) =
+    let matches word = Regex.Match(reply, $@"^\s*{word}\s*$", RegexOptions.Multiline).Success
+    if matches "unsat" then Unsatisfiable
+    elif matches "sat" then Satisfiable
+    else Undecided
+
+let private modelInputs (plan: ChecksInput.Plan) reply =
+    plan.Bits
+    |> Array.mapi (fun slot isBit ->
+        let found = Regex.Match(reply, $@"\((v{slot})\s+(#x[0-9a-fA-F]+|true|false)\)")
+        if not found.Success then raise (ChecksTranslate.Limitation "z3 returned no value for an input")
+        let value = found.Groups[2].Value
+        if isBit then (if value = "true" then 1L else 0L) else int64 (Convert.ToUInt64(value.Substring 2, 16)))
+
+let private query configuration prefix (root: Definition) (plan: ChecksInput.Plan) hasFunctionInputs =
+    let incomplete reason = Incomplete(root.Name, root.Body.Site, reason)
+    match runZ3 configuration (prefix + "\n(check-sat)\n") with
+    | Error reason -> incomplete reason
+    | Ok reply ->
+        match status reply with
+        | Unsatisfiable -> Valid
+        | Undecided -> incomplete "z3 could not decide the query within its time limit"
+        | Satisfiable when hasFunctionInputs ->
+            incomplete
+                "arbitrary-function model admits a failure; no sampled concrete function reproduced it; try a smaller property"
+        | Satisfiable when plan.Bits.Length = 0 -> Counterexample [||]
+        | Satisfiable ->
+            let requested = [ for slot in 0 .. plan.Bits.Length - 1 -> $"v{slot}" ] |> String.concat " "
+            match runZ3 configuration (prefix + $"\n(check-sat)\n(get-value ({requested}))\n") with
+            | Error reason -> incomplete reason
+            | Ok reply -> Counterexample(modelInputs plan reply)
+
+let private checkQuestion context configuration (root: Definition) plan =
+    let terms =
+        { Bindings = ResizeArray()
+          Assumptions = ResizeArray()
+          Shared = Dictionary()
+          Negations = Dictionary()
+          Conjuncts = Dictionary()
+          Characters = 0
+          Unknowns = 0 }
+    try
+        let question = ChecksTranslate.question (scalarAlgebra terms) context root plan
+        let violation = conjoin terms question.Violation (terms.Assumptions |> Seq.fold (conjoin terms) alwaysTrue)
+        if violation = alwaysFalse then
+            Valid
         else
-            let parts value =
-                match conjuncts.TryGetValue value with
-                | true, found -> found
-                | _ -> Set.singleton value
-            let items = Set.union (parts left) (parts right)
-            let hasContradiction =
-                items
-                |> Set.exists (fun item ->
-                    match negations.TryGetValue item with
-                    | true, inverse -> items.Contains inverse
-                    | _ -> false)
-            if hasContradiction then
-                alwaysFalse
-            else
-                let result = share "Bool" $"(and {left} {right})"
-                conjuncts[result] <- items
-                result
-    let disjoin left right =
-        if left = alwaysTrue || right = alwaysTrue then alwaysTrue
-        elif left = alwaysFalse then right
-        elif right = alwaysFalse || left = right then left
-        else share "Bool" $"(or {left} {right})"
-    let exclusiveOr left right =
-        if left = right then alwaysFalse
-        elif left = alwaysTrue then negate right
-        elif right = alwaysTrue then negate left
-        elif left = alwaysFalse then right
-        elif right = alwaysFalse then left
-        else share "Bool" $"(xor {left} {right})"
-    let choose sort condition whenTrue whenFalse =
-        if whenTrue = whenFalse then whenTrue
-        elif condition = alwaysTrue then whenTrue
-        elif condition = alwaysFalse then whenFalse
-        elif sort = "Bool" && whenTrue = alwaysTrue && whenFalse = alwaysFalse then condition
-        elif sort = "Bool" && whenTrue = alwaysFalse && whenFalse = alwaysTrue then negate condition
-        else share sort $"(ite {condition} {whenTrue} {whenFalse})"
-    let integerConstant (value: int64) = $"(_ bv{uint64 value} 64)"
-    let zero, one = integerConstant 0L, integerConstant 1L
-    let checkedArithmetic operation overflow left right =
-        share "(_ BitVec 64)" $"({operation} {left} {right})", negate (share "Bool" $"({overflow} {left} {right})")
-    let freshUnknown prefix () =
-        nextUnknown <- nextUnknown + 1
-        prefix + string nextUnknown
-    let algebra: ChecksTranslate.Algebra<string, string> =
-        { True = alwaysTrue
-          False = alwaysFalse
-          Integer = integerConstant
-          And = conjoin
-          Or = disjoin
-          Not = negate
-          Xor = exclusiveOr
-          BooleanChoice = choose "Bool"
-          IntegerChoice = choose "(_ BitVec 64)"
-          Add =
-            fun left right ->
-                if left = zero then right, alwaysTrue
-                elif right = zero then left, alwaysTrue
-                else checkedArithmetic "bvadd" "bvsaddo" left right
-          Subtract =
-            fun left right ->
-                if left = right then zero, alwaysTrue
-                elif right = zero then left, alwaysTrue
-                else checkedArithmetic "bvsub" "bvssubo" left right
-          Multiply =
-            fun left right ->
-                if left = zero || right = zero then zero, alwaysTrue
-                elif left = one then right, alwaysTrue
-                elif right = one then left, alwaysTrue
-                else checkedArithmetic "bvmul" "bvsmulo" left right
-          EqualInteger = fun left right -> if left = right then alwaysTrue else share "Bool" $"(= {left} {right})"
-          Less = fun left right -> if left = right then alwaysFalse else share "Bool" $"(bvslt {left} {right})"
-          FreshBoolean = freshUnknown "q"
-          FreshInteger = freshUnknown "p"
-          InputBoolean = fun slot -> $"v{slot}"
-          InputInteger = fun slot -> $"v{slot}"
-          Certainly =
-            fun pathCondition condition ->
-                if conjoin pathCondition condition = alwaysFalse then Some false
-                elif conjoin pathCondition (negate condition) = alwaysFalse then Some true
-                else None
-          Assume = assumptions.Add
-          Check = ignore
-          LimitReason = fun _ -> None }
+            query configuration (scriptPrefix terms configuration plan violation) root plan question.HasFunctionInputs
+    with
+    | ChecksTranslate.Unknown(name, site, reason) -> Incomplete(name, site, reason)
+    | ChecksTranslate.Limitation reason -> Incomplete(root.Name, root.Body.Site, reason)
+    | error -> Incomplete(root.Name, root.Body.Site, "prover bug: z3 query failed: " + error.Message)
+
+let solveWith inputRules summaries types configuration trusted reviewed opaque definitions root plan =
     let context: ChecksTranslate.Context =
         { Definitions = definitions
           Types = types
@@ -218,68 +305,7 @@ let solveWith
           Opaque = opaque
           Contracts = summaries
           InputRules = inputRules }
-    try
-        let question = ChecksTranslate.question algebra context root plan
-        let violation = conjoin question.Violation (assumptions |> Seq.fold conjoin alwaysTrue)
-        if violation = alwaysFalse then
-            Valid
-        else
-            let declarations =
-                [ for slot in 0 .. plan.Bits.Length - 1 ->
-                      if plan.Bits[slot] then
-                          $"(declare-const v{slot} Bool)"
-                      else
-                          $"(declare-const v{slot} (_ BitVec 64))" ]
-            let unknownDeclarations =
-                [ for slot in 1..nextUnknown do
-                      yield $"(declare-const p{slot} (_ BitVec 64))"
-                      yield $"(declare-const q{slot} Bool)" ]
-            let prefix =
-                String.concat
-                    "\n"
-                    ([ "(set-option :timeout " + string configuration.Timeout + ")"; "(set-logic QF_BV)" ]
-                     @ declarations
-                     @ unknownDeclarations
-                     @ List.ofSeq bindings
-                     @ [ $"(assert {violation})" ])
-            match runZ3 configuration (prefix + "\n(check-sat)\n") with
-            | Error reason -> Incomplete(root.Name, root.Body.Site, reason)
-            | Ok statusReply ->
-                let isSatisfiable = Regex.Match(statusReply, @"^\s*sat\s*$", RegexOptions.Multiline).Success
-                let isUnsatisfiable = Regex.Match(statusReply, @"^\s*unsat\s*$", RegexOptions.Multiline).Success
-                if isUnsatisfiable then
-                    Valid
-                elif not isSatisfiable then
-                    Incomplete(root.Name, root.Body.Site, "z3 could not decide the query within its time limit")
-                elif question.HasFunctionInputs then
-                    Incomplete(
-                        root.Name,
-                        root.Body.Site,
-                        "arbitrary-function model admits a failure; no sampled concrete function reproduced it; try a smaller property"
-                    )
-                elif plan.Bits.Length = 0 then
-                    Counterexample [||]
-                else
-                    let requested = [ for slot in 0 .. plan.Bits.Length - 1 -> $"v{slot}" ] |> String.concat " "
-                    match runZ3 configuration (prefix + $"\n(check-sat)\n(get-value ({requested}))\n") with
-                    | Error reason -> Incomplete(root.Name, root.Body.Site, reason)
-                    | Ok modelReply ->
-                        let inputs =
-                            plan.Bits
-                            |> Array.mapi (fun slot isBit ->
-                                let found = Regex.Match(modelReply, $@"\((v{slot})\s+(#x[0-9a-fA-F]+|true|false)\)")
-                                if not found.Success then
-                                    raise (ChecksTranslate.Limitation "z3 returned no value for an input")
-                                let value = found.Groups[2].Value
-                                if isBit then
-                                    (if value = "true" then 1L else 0L)
-                                else
-                                    int64 (Convert.ToUInt64(value.Substring 2, 16)))
-                        Counterexample inputs
-    with
-    | ChecksTranslate.Unknown(name, site, reason) -> Incomplete(name, site, reason)
-    | ChecksTranslate.Limitation reason -> Incomplete(root.Name, root.Body.Site, reason)
-    | error -> Incomplete(root.Name, root.Body.Site, "prover bug: z3 query failed: " + error.Message)
+    checkQuestion context configuration root plan
 
 let solve configuration trusted reviewed opaque definitions root plan =
     solveWith Map.empty Map.empty Map.empty configuration trusted reviewed opaque definitions root plan
