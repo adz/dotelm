@@ -561,7 +561,7 @@ type private Writer(name: string, program: Program, library: Library, modules: M
             elif isNumber Primitive.Float kind then il.Emit(OpCodes.Ldc_R8, real value)
             else
                 match value with
-                | Integer number when number >= bigint Int64.MinValue && number <= bigint Int64.MaxValue ->
+                | Integer number when number >= IntRange.min && number <= IntRange.max ->
                     il.Emit(OpCodes.Ldc_I8, int64 number)
                     il.Emit(OpCodes.Ldc_R8, real value)
                     il.Emit(OpCodes.Call, typeof<Number>.GetMethod("Literal").MakeGenericMethod(clr kind))
@@ -1210,15 +1210,11 @@ type private Writer(name: string, program: Program, library: Library, modules: M
         Array.Copy(Security.Cryptography.SHA256.HashData bytes, 0, bytes, identity, 16)
         bytes
 
-let private arrows kind =
-    let rec go count kind = match kind with Type.Function(_, result) -> go (count + 1) result | _ -> count
-    go 0 kind
-
 /// An assembly with what the roots and `main` reach, or what the libraries do not provide. .NET code can use the roots.
 let run (name: string) (library: Library) (contents: Map<GlobalName, GlobalName>) (modules: Map<ModuleId, Module>) (roots: GlobalName list) (main: GlobalName option) : Result<byte array, string list> =
     Deep.run (fun () ->
         let schemes = Map.ofList [ for KeyValue(_, item) in modules do for KeyValue(view, scheme) in item.Externals -> view, scheme ]
-        let arity view = match Map.tryFind view library.Functions with Some found -> Library.arity found schemes[view].Body | None -> arrows schemes[view].Body
+        let arity view = match Map.tryFind view library.Functions with Some found -> Library.arity found schemes[view].Body | None -> Arrows.split schemes[view].Body |> fst |> List.length
         let program = Flat.build modules contents arity (roots @ Option.toList main)
         let used = SortedDictionary<string, struct (Module * string * int)>(StringComparer.Ordinal)
         for item in program.Methods do
@@ -1234,7 +1230,7 @@ let run (name: string) (library: Library) (contents: Map<GlobalName, GlobalName>
 
 let internal linked name library contents modules (schemes: Map<string, Scheme>) imports layouts roots (published: GlobalName list) main links (uses: Map<string, struct (Module * string * int)>) (valueMain: bool) =
     Deep.run (fun () ->
-        let arity view = match Map.tryFind view library.Functions with Some found -> Library.arity found schemes[view].Body | None -> arrows schemes[view].Body
+        let arity view = match Map.tryFind view library.Functions with Some found -> Library.arity found schemes[view].Body | None -> Arrows.split schemes[view].Body |> fst |> List.length
         let program = Flat.linked imports layouts modules contents arity (roots @ Option.toList main)
         let used = SortedDictionary<string, struct (Module * string * int)>(StringComparer.Ordinal)
         for KeyValue(view, place) in uses do used[view] <- place

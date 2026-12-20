@@ -168,8 +168,8 @@ let check (candidate: Candidate) : Diagnostic list =
         | (Type.Named _ | Type.Variable _), Literal.Number(Integer number) ->
             let number = sign * number
             let isInt = match kind with Type.Variable id -> not (chosen.Contains id) | _ -> kind = int
-            if isInt && (number < bigint Int64.MinValue || number > bigint Int64.MaxValue) then
-                report "T004" range $"Int from {Int64.MinValue} to {Int64.MaxValue}" (string number) [] |> ignore
+            if isInt && (number < IntRange.min || number > IntRange.max) then
+                report "T004" range $"Int from {IntRange.min} to {IntRange.max}" (string number) [] |> ignore
         | _ -> ()
     let numbers (pattern: Pattern<Type>) =
         let waiting = Stack<Pattern<Type>>([ pattern ])

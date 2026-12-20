@@ -451,6 +451,11 @@ let private prove (state: State) (arguments: JsonNode) : Outcome =
 
 // ---- format
 
+/// The tool writes files, so it must not reach beyond the project it was started for.
+let private isInside (project: string) (path: string) =
+    let relative = Path.GetRelativePath(project, Path.GetFullPath(path, project))
+    not (Path.IsPathRooted relative) && relative.Split(Path.DirectorySeparatorChar)[0] <> ".."
+
 let private formatTool (state: State) (arguments: JsonNode) : Outcome =
     let givenText = str arguments["text"]
     let files = arguments["files"]
@@ -463,7 +468,11 @@ let private formatTool (state: State) (arguments: JsonNode) : Outcome =
             Good(object' ([ "text", text outcome.Text ] @ left))
     elif not (isNull files) && files :? JsonArray then
         let paths = [ for item in (files :?> JsonArray) do if not (isNull item) then item.GetValue<string>() ]
-        match Format.formatFiles (Path.GetFullPath state.Project) false paths with
+        let project = Path.GetFullPath state.Project
+        match paths |> List.tryFind (isInside project >> not) with
+        | Some path -> Bad $"{path} is outside the project {project}; nothing was formatted."
+        | None ->
+        match Format.formatFiles project false paths with
         | Error problem -> Bad problem
         | Ok outcomes ->
             let problems = outcomes |> List.choose _.Problem

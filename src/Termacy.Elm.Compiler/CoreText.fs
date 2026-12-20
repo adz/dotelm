@@ -9,7 +9,6 @@ open Termacy.Elm.Compiler.Checking
 open Termacy.Elm.Compiler.Core
 
 let private qualified (name: GlobalName) = String.Join(".", name.Module.Name) + "." + name.Name
-let private quoted (text: string) = "\"" + text.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n").Replace("\r", "\\r").Replace("\t", "\\t") + "\""
 
 let rec typeText kind =
     match kind with
@@ -38,8 +37,8 @@ let private constant value =
     | Constant.Number(Integer number) -> number.ToString CultureInfo.InvariantCulture
     | Constant.Number(FloatingPoint(significand, exponent)) -> $"{significand.ToString CultureInfo.InvariantCulture}e{exponent.ToString CultureInfo.InvariantCulture}"
     | Constant.Bool value -> if value then "True" else "False"
-    | Constant.Char rune -> $"'\\u{{%04X{rune.Value}}}'"
-    | Constant.String text -> quoted text
+    | Constant.Char rune -> Printer.characterLiteral rune
+    | Constant.String text -> Printer.stringLiteral text
     | Constant.Unit -> "()"
 
 let private step value =

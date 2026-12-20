@@ -13,7 +13,7 @@ open System.Threading
 open Termacy.Elm
 open Termacy.Elm.Compiler
 
-let private encoding = JsonSerializerOptions(Encoder = Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping)
+let private encoding = Json.serializer
 
 let private write (output: StreamWriter) (fields: (string * JsonNode) list) =
     let node = JsonObject()

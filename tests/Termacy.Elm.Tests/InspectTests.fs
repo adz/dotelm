@@ -131,6 +131,23 @@ let ``format formats text or the project's files`` () =
     Assert.Equal<string list>([ "src/Main.elm" ], changed)
 
 [<Fact>]
+let ``format refuses a file outside the project and changes none`` () =
+    use session = ready [ "Main.elm", "module Main exposing (x)\n\nx=1\n" ]
+    let outside = Directory.CreateTempSubdirectory "termacy-elm-outside-"
+    let outsideFile = Path.Combine(outside.FullName, "Other.elm")
+    let unformatted = "module Other exposing (y)\n\ny=1\n"
+    File.WriteAllText(outsideFile, unformatted)
+    try
+        let answer =
+            session.Ask(2, "tools/call", $$$"""{"name":"format","arguments":{"files":["src/Main.elm","{{{outsideFile}}}"]}}""")
+        Assert.Contains("outside the project", answer.ToString())
+        Assert.Equal(unformatted, File.ReadAllText outsideFile)
+        let formatted = parsed (session.Ask(3, "tools/call", """{"name":"format","arguments":{"files":["src/Main.elm"]}}"""))
+        Assert.Equal(1, (property "changed" formatted).GetArrayLength())
+    finally
+        Directory.Delete(outside.FullName, true)
+
+[<Fact>]
 let ``look lists the rules of a module beside its declarations`` () =
     use session = ready [ "Rule.elm", "module Rule exposing (Rule)\ntype alias Rule a = a -> Bool"
                           "Counter.elm", "module Counter exposing (Counter, make)\nimport Rule exposing (Rule)\ntype Counter = Counter Int\nvalid : Rule Counter\nvalid (Counter n) = n >= 0\nmake : Int -> Counter\nmake n = Counter n" ]

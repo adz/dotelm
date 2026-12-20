@@ -72,15 +72,16 @@ let private forMsBuild (project: string) (problems: string) =
     Regex.Replace(problems, @"^(\S+\.elm):(\d+):(\d+): (\w+): ", (fun found ->
         $"{Path.GetFullPath(found.Groups[1].Value, Path.GetFullPath project)}({found.Groups[2].Value},{found.Groups[3].Value}): error {found.Groups[4].Value}: "), RegexOptions.Multiline)
 
-/// Writes a reply's errors in the form asked for. The running compiler only sends JSON.
+/// Writes a reply's errors in the form asked for. The running compiler sends the finished text too.
 let private show format (reply: string) =
     use document = JsonDocument.Parse reply
-    match document.RootElement.TryGetProperty "requestError" with
+    let root = document.RootElement
+    match root.TryGetProperty "requestError" with
     | true, error -> problem $"""{error.GetProperty("code").GetString()}: {error.GetProperty("message").GetString()}"""
     | _ ->
-        let diagnostics = document.RootElement.GetProperty "diagnostics"
+        let diagnostics = root.GetProperty "diagnostics"
         if format = "json" then printf "%s" $"{{\"version\":1,\"diagnostics\":{diagnostics.GetRawText()}}}\n"
-        else printf "%s" (Diagnostics.text (Protocol.diagnostics diagnostics))
+        else printf "%s" (root.GetProperty("text").GetString())
         if diagnostics.GetArrayLength() = 0 then 0 else 1
 
 let private approvedRules (options: Options) =
@@ -154,7 +155,7 @@ let main arguments =
     | command :: rest ->
         match command, options rest with
         | "serve", Some options when options.ContainsKey "--project" && options.ContainsKey "--pipe" ->
-            match Protocol.startWith (assemblies options) (catalog options) with
+            match Protocol.startWith options["--project"] (assemblies options) (catalog options) with
             | Error problems -> problem (Diagnostics.text problems)
             | Ok state ->
                 use stop = new CancellationTokenSource()
@@ -182,10 +183,9 @@ let main arguments =
             let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
             if format <> "text" && format <> "json" then problem usage
             else
-                let sources = read (fun () -> Project.sources options["--project"])
                 try
                     use client = new Service.Client(options["--pipe"])
-                    Service.build client sources (options |> Map.tryFind "--name" |> Option.defaultValue "Program") (Map.tryFind "--main" options)
+                    Service.buildProject client options["--project"] (options |> Map.tryFind "--name" |> Option.defaultValue "Program") (Map.tryFind "--main" options)
                     |> showBuild format
                 with :? IOException | :? TimeoutException ->
                     problem $"""No compiler is running on the pipe "{options["--pipe"]}". Start one with termacy-elm serve."""
@@ -234,20 +234,21 @@ let main arguments =
                         if report.Answers |> List.forall (fun answer -> answer.Verdict = Checks.Verdict.Proved) then 0 else 1
         | "check", Some options when options.ContainsKey "--project" && options.ContainsKey "--pipe" <> options.ContainsKey "--fresh" ->
             let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
-            let sources = read (fun () -> Project.sources options["--project"])
             if format <> "text" && format <> "json" then problem usage
-            elif sources.IsEmpty then problem $"""There are no Elm files under {Path.Combine(options["--project"], "src")}."""
             elif options.ContainsKey "--fresh" then
-                match catalog options () with
-                | Error problems -> problem (Diagnostics.text problems)
-                | Ok catalog ->
-                    let reply = Session.check sources catalog
-                    printf "%s" (if format = "json" then Diagnostics.json (Diagnostics.lineAt sources) reply.Diagnostics else Diagnostics.text reply.Diagnostics)
-                    if reply.Diagnostics.IsEmpty then 0 else 1
+                let sources = read (fun () -> Project.sources options["--project"])
+                if sources.IsEmpty then problem $"""There are no Elm files under {Path.Combine(options["--project"], "src")}."""
+                else
+                    match catalog options () with
+                    | Error problems -> problem (Diagnostics.text problems)
+                    | Ok catalog ->
+                        let reply = Session.check sources catalog
+                        printf "%s" (if format = "json" then Diagnostics.json (Diagnostics.lineAt sources) reply.Diagnostics else Diagnostics.text reply.Diagnostics)
+                        if reply.Diagnostics.IsEmpty then 0 else 1
             else
                 try
                     use client = new Service.Client(options["--pipe"])
-                    Service.check client sources |> show format
+                    Service.checkProject client options["--project"] |> show format
                 with :? IOException | :? TimeoutException ->
                     problem $"""No compiler is running on the pipe "{options["--pipe"]}". Start one with termacy-elm serve."""
         | _ -> problem usage

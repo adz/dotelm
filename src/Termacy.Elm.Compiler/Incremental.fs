@@ -112,33 +112,18 @@ let private describe (core: Module) =
         let externals = Dictionary<string, int>(StringComparer.Ordinal)
         let rec walk (expr: Expr) =
             kind expr.Type
-            let all = List.iter walk
             match expr.Form with
             | Form.Global(name, types) -> globals.Add name |> ignore; List.iter kind types
             | Form.External(view, types) -> externals.TryAdd(view, expr.Site) |> ignore; List.iter kind types
             | Form.Local(_, types) | Form.Constructor(_, types) -> List.iter kind types
-            | Form.Tuple items | Form.List items -> all items
-            | Form.Record fields -> all (List.map snd fields)
-            | Form.Update(target, fields) -> walk target; all (List.map snd fields)
-            | Form.Part(target, _) | Form.Negate target -> walk target
-            | Form.Lambda(parameters, body) ->
-                for item in parameters do kind item.Type
-                walk body
-            | Form.Apply(head, items) -> walk head; all items
-            | Form.If(a, b, c) -> all [ a; b; c ]
-            | Form.Let(group, body) ->
-                for item in group.Bindings do walk item.Body
-                walk body
-            | Form.Match(subject, _, branches) ->
-                walk subject
-                for branch in branches do
-                    for item in branch.Parameters do kind item.Type
-                    walk branch.Body
-            | Form.Constant _ -> ()
+            | Form.Lambda(parameters, _) -> for item in parameters do kind item.Type
+            | Form.Match(_, _, branches) -> for branch in branches do for item in branch.Parameters do kind item.Type
+            | _ -> ()
+            for child in Exprs.children expr.Form do walk child
         walk definition.Body
         for name in globals do if name.Module <> core.Id then dependencies.Add name.Module |> ignore
         definition.Name, { Globals = Set.ofSeq globals; Externals = externals |> Seq.map (|KeyValue|) |> Map.ofSeq }
-    let found = [ for _, definitions in core.Definitions do for definition in definitions -> references definition ] |> Map.ofList
+    let found = [ for definition in Definitions.ofModule core -> references definition ] |> Map.ofList
     for info in core.Types do for _, fields in info.Cases do List.iter kind fields
     for KeyValue(_, scheme) in core.Externals do kind scheme.Body
     { Core = core; Dependencies = Set.ofSeq dependencies; Labels = Set.ofSeq labels; Records = Set.ofSeq records; References = found }
@@ -237,7 +222,7 @@ let build name library contents (modules: Map<ModuleId, Module>) (roots: GlobalN
                             let methods, classes = bind context library imports layouts
                             let links = { Emit.unlinked with Methods = methods; Classes = classes; Shapes = Some shapeAssembly; Part = true }
                             let own = Map.ofList [ id, description.Core ]
-                            let roots = [ for _, definitions in description.Core.Definitions do for definition in definitions -> definition.Name ]
+                            let roots = [ for definition in Definitions.ofModule description.Core -> definition.Name ]
                             Emit.linked (partName id) library contents own schemes imports layouts roots [] None links Map.empty false
                             |> Result.map (fun (bytes, program) ->
                                 compiled.Add id

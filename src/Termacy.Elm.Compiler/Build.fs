@@ -36,10 +36,7 @@ let prepare catalog (snapshot: Session.Snapshot) interfaces (cache: Cache) =
 let incremental name library catalog snapshot interfaces (roots: GlobalName list) (main: GlobalName option) cache (valueMain: bool) =
     let cache, modules, lowered = prepare catalog snapshot interfaces cache
     let missing =
-        roots @ Option.toList main |> List.filter (fun name ->
-            match Map.tryFind name.Module modules with
-            | Some home -> home.Definitions |> List.exists (fun (_, definitions) -> definitions |> List.exists (fun definition -> definition.Name = name)) |> not
-            | None -> true)
+        roots @ Option.toList main |> List.filter (fun name -> Definitions.tryFindIn modules name |> Option.isNone)
     if not missing.IsEmpty then
         Error [ for name in missing -> $"""There is no definition {String.Join(".", name.Module.Name)}.{name.Name}.""" ]
     else

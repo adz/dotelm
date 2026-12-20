@@ -15,7 +15,7 @@ open Termacy.Elm.Compiler.Checking
 
 exception private Refused of code: int * message: string
 
-let private encoding = JsonSerializerOptions(Encoder = Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping)
+let private encoding = Json.serializer
 let private text (value: string) : JsonNode = JsonValue.Create value
 let private number (value: int) : JsonNode = JsonValue.Create value
 let private truth (value: bool) : JsonNode = JsonValue.Create value

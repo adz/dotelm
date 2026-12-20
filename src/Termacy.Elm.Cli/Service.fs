@@ -6,6 +6,7 @@ open System.IO
 open System.IO.Pipes
 open System.Text
 open System.Text.Json
+open System.Text.Json.Nodes
 open System.Threading
 open System.Threading.Tasks
 open Termacy.Elm.Compiler.Checking
@@ -83,14 +84,29 @@ let private synchronize make (client: Client) (sources: SourceFile list) : strin
         let root = status.RootElement
         let had =
             [ for item in root.GetProperty("sources").EnumerateArray() do
-                let id: ModuleId = { Package = item.GetProperty("package").GetString(); Name = item.GetProperty("module").GetString().Split '.' |> List.ofArray }
-                id, (item.GetProperty("path").GetString(), item.GetProperty("digest").GetString()) ] |> Map.ofList
+                { Package = item.GetProperty("package").GetString(); Name = item.GetProperty("module").GetString().Split '.' |> List.ofArray } ]
+            |> Set.ofList
         let reply = client.Ask(make (root.GetProperty("version").GetInt64() + 1L) had sources)
         // Another client got in between the two questions, so ask again what it left. Each time, some client was answered.
-        if remaining > 0 && reply.Contains "\"requestError\":{\"code\":\"Q003\"" then attempt (remaining - 1) else reply
+        if remaining > 0 && reply.Contains "\"requestError\":{\"code\":\"S003\"" then attempt (remaining - 1) else reply
     attempt 100
 
 let check client sources = synchronize Protocol.edit client sources
 
 let build client sources name main =
     synchronize (fun version had sources -> Protocol.build version had sources name main None) client sources
+
+/// Asks the running compiler to check a project's files as they are on disk, and to write the finished text itself.
+let private projectRequest (op: string) (project: string) (fields: (string * JsonNode) list) =
+    let made = JsonObject()
+    made["protocol"] <- JsonValue.Create 1
+    made["op"] <- JsonValue.Create op
+    made["project"] <- JsonValue.Create (Path.GetFullPath project)
+    for name, value in fields do made.Add(name, value)
+    made.ToJsonString()
+
+let checkProject (client: Client) (project: string) = client.Ask(projectRequest "check" project [])
+
+let buildProject (client: Client) (project: string) (name: string) (main: string option) =
+    let main = match main with Some main -> JsonValue.Create main :> JsonNode | None -> null
+    client.Ask(projectRequest "buildProject" project [ "name", JsonValue.Create name; "main", main; "roots", null ])

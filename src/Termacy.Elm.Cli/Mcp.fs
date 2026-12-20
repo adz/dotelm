@@ -9,7 +9,7 @@ open System.Text.Json
 open System.Text.Json.Nodes
 open Termacy.Elm.Cli.Inspect
 
-let private encoding = JsonSerializerOptions(Encoder = Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping)
+let private encoding = Json.serializer
 
 let private text (value: string) : JsonNode = JsonValue.Create value
 let private number (value: int) : JsonNode = JsonValue.Create value
