@@ -651,6 +651,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
 
         let answers = SortedDictionary<GlobalName, Answer>()
         let pending = ResizeArray<Module * Definition * Plan * Set<GlobalName>>()
+        let workCosts = Dictionary<GlobalName, int>()
         let mutable replayed, reused = 0, 0
 
         let save (homes: Module list) (result: Answer) =
@@ -762,6 +763,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
 
                                         pendingCost <- pendingCost + cost + plan.Bits.Length * 8
                                         pending.Add(owner, definition, plan, reached)
+                                        workCosts[definition.Name] <- cost
                                 with Unsupported(at, site, reason) ->
                                     let result =
                                         { answer owner definition Verdict.Unknown None reason with
@@ -905,9 +907,8 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                             false
                         with :? ElmFault ->
                             true
-                    // One attempt function per property, then the time budget is shared in phases: a few
-                    // generated cases for everyone, a small diagram share for everyone, then z3 for the
-                    // rest with whatever time is left. No single property may spend the whole budget.
+                    // Starting an isolated sampler costs far more than its next few cases. Finish cheap
+                    // properties before starting more workers, then share the remaining time among z3 queries.
                     let disposers = ResizeArray<IDisposable>()
 
                     let attempts =
@@ -1061,32 +1062,33 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                         let solved (slot: Slot) verdict reason =
                             answer slot.Owner slot.Definition verdict None reason
 
-                        // Phase 1: a few generated cases for every property, in rounds, so a refutable law never
-                        // waits behind a hard proof.
-                        let mutable round = 0
+                        let cheapFirst =
+                            slots
+                            |> Array.sortBy (fun slot -> slot.Plan.Bits.Length, workCosts[slot.Definition.Name])
 
-                        while round < 8 && not (expired ()) do
-                            for slot in slots do
-                                if slot.Result.IsNone && not (expired ()) then
-                                    let values = sample slot round
-
-                                    match slot.Attempt values with
-                                    | Failed _ ->
-                                        slot.Accepted <- slot.Accepted + 1
-                                        slot.Result <- Some(confirmSlot slot values)
-                                    | Unavailable reason -> slot.Result <- Some(solved slot Verdict.Unknown reason)
-                                    | Passed -> slot.Accepted <- slot.Accepted + 1
-                                    | Discarded -> ()
-
-                            round <- round + 1
-
-                        // Phase 2: a small diagram share each, so cheap laws are proved before the budget is spent.
+                        // Each property gets only a small sample batch and diagram share, so a hard proof
+                        // cannot consume the request before the next cheap property gets a turn.
                         let remainingDiagram () =
                             slots
                             |> Array.filter (fun s -> s.Result.IsNone && not s.NeedsZ3)
                             |> Array.length
 
-                        for slot in slots do
+                        for slot in cheapFirst do
+                            let mutable round = 0
+
+                            while round < 8 && slot.Result.IsNone && not (expired ()) do
+                                let values = sample slot round
+
+                                match slot.Attempt values with
+                                | Failed _ ->
+                                    slot.Accepted <- slot.Accepted + 1
+                                    slot.Result <- Some(confirmSlot slot values)
+                                | Unavailable reason -> slot.Result <- Some(solved slot Verdict.Unknown reason)
+                                | Passed -> slot.Accepted <- slot.Accepted + 1
+                                | Discarded -> ()
+
+                                round <- round + 1
+
                             if slot.Result.IsNone && not slot.NeedsZ3 && not (expired ()) then
                                 let count = max 1 (remainingDiagram ())
                                 let share = max 100 (6000 / count)

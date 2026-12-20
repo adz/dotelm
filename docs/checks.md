@@ -156,9 +156,12 @@ value faults, replay isolates each property's dependencies in a fresh image. Art
 
 Work bounds are explicit: 128 core nesting and symbolic evaluation levels, 20,000 expanded expressions before compiled sampling and during symbolic execution, 256 input-type expansions (instantiated types, not just type names),
 512 symbolic input bits, 30,000 Boolean nodes and 120,000 memoised decisions per property. Quick requests also have an 850 ms
-aggregate soft deadline and a 15,000-unit compilation-work bound (at most 200 expanded expressions and eight input words per property, plus input
-adapter cost). These prevent obviously expensive work rather than pretending a missed deadline proves anything. Full checks
-omit the aggregate quick limits. Time spent checking/lowering a fresh project is outside the resident core-check boundary.
+aggregate soft deadline and a 15,000-unit compilation-work bound (at most 200 reached expressions and eight input words per property, plus input
+adapter cost). Each reached definition is charged once; repeated references cost one node. Quick checks order properties by
+input-word count, then compilation cost. Each gets up to eight samples and a bounded diagram attempt before another sampler
+starts: worker startup must not spend the deadline before cheap proofs or counterexamples finish. Unsettled diagram queries
+share the remaining time in z3. These limits prevent obviously expensive work rather than pretending a missed deadline proves
+anything. Full checks omit the aggregate quick limits. Time spent checking/lowering a fresh project is outside the resident core-check boundary.
 
 The Microsoft.Z3 NuGet package was rejected: it ships Windows/macOS native libraries but not Linux's `libz3`, and its managed
 context fails here with `DllNotFoundException`. The z3 program is used instead, pinned to 4.16.0 and restored by

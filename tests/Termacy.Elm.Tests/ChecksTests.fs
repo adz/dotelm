@@ -697,6 +697,32 @@ let ``a full request can replace a quick budget unknown`` () =
     Assert.True(full.Answers.Head.Verdict = Checks.Verdict.Proved, full.Answers.Head.Diagnostic.Found)
 
 [<Fact>]
+let ``quick checks settle cheap laws before starting many isolated samplers`` () =
+    let expensive =
+        [ for index in 0..15 ->
+              $"costly{index} : Int -> Int -> Bool\ncostly{index} first second = List.all (\\value -> value >= 0) [ first, second ]\n" ]
+        |> String.concat "\n"
+
+    let modules =
+        lower
+            [ property (
+                  "import List\n"
+                  + expensive
+                  + "zero : Bool\nzero = List.all (\\value -> value >= 0) []\n"
+                  + "small : Int -> Bool\nsmall number = List.all (\\value -> value >= 0) [ number ]\n"
+              ) ]
+
+    let report = (checker ()).Run(modules, quick = true)
+
+    let small =
+        report.Answers |> List.find (fun answer -> answer.Property.Name = "small")
+
+    let zero = report.Answers |> List.find (fun answer -> answer.Property.Name = "zero")
+    Assert.True(small.Verdict = Checks.Verdict.Refuted, small.Diagnostic.Found)
+    Assert.True(zero.Verdict = Checks.Verdict.Proved, zero.Diagnostic.Found)
+    Assert.True(report.Replayed > 0)
+
+[<Fact>]
 let ``resident checked snapshots keep property answers across edits`` () =
     let law = property "p : Int -> Bool\np n = n == n"
 
