@@ -21,3 +21,14 @@ let ``a guarded value handed to a function argument still appears`` () =
     Assert.Equal(Checks.Verdict.Refuted, bad.Verdict)
     let good = report.Answers |> List.find (fun a -> a.Property.Name = "goodCallback/notOverfull")
     Assert.Equal(Checks.Verdict.Proved, good.Verdict)
+
+[<Fact>]
+let ``laws assume the rules of their guarded arguments`` () =
+    let report = run [
+        source "Table" ("module Table exposing (Table, add, taken)\nimport Rule exposing (Rule)\ntype Table = Table Int Int\nnotOverfull : Rule Table\nnotOverfull (Table used size) = used <= size\nsensible : Rule Table\nsensible (Table used size) = used >= 0 && size <= 100\ntaken : Table -> Int\ntaken (Table used _) = used\nadd : Int -> Table -> Table\nadd n ((Table used size) as t) = if n >= 0 && n <= size - used then Table (used + n) size else t\n")
+        { source "Laws" "module Laws exposing (..)\nimport Table exposing (Table)\ntrueFromRule : Table -> Bool\ntrueFromRule t = Table.taken t <= 100\ntrueNeverLoses : Int -> Table -> Bool\ntrueNeverLoses n t = Table.taken (Table.add n t) >= Table.taken t\nfalseAlwaysAdds : Int -> Table -> Bool\nfalseAlwaysAdds n t = Table.taken (Table.add n t) == Table.taken t + n\n" with Path = "checks/Laws.elm" }
+    ]
+    let answer name = report.Answers |> List.find (fun a -> a.Property.Name = name)
+    Assert.Equal(Checks.Verdict.Proved, (answer "trueFromRule").Verdict)
+    Assert.Equal(Checks.Verdict.Proved, (answer "trueNeverLoses").Verdict)
+    Assert.Equal(Checks.Verdict.Refuted, (answer "falseAlwaysAdds").Verdict)

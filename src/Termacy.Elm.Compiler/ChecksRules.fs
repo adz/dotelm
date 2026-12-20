@@ -22,6 +22,9 @@ let private annotated (annotation: Located<TypeSyntax>) =
     | TypeApplication({ Value = TypeName name }, [ _ ]) -> List.tryLast name.Value = Some "Rule"
     | _ -> false
 
+let private selected (item: Module) =
+    item.Path.Replace('\\', '/').Split('/') |> Array.exists (fun part -> part = "checks" || part = "tests")
+
 let hasRules (modules: Map<ModuleId, Module>) =
     modules |> Map.exists (fun _ owner -> owner.Annotations |> Map.exists (fun _ annotation -> annotated annotation))
 
@@ -59,6 +62,9 @@ let prepare (modules: Map<ModuleId, Module>) =
         let owner = made[home]
         made <- made.Add(home, { owner with Definitions = owner.Definitions @ [ false, [ definition ] ]; Exports = owner.Exports.Add definition.Name.Name })
         forced <- forced.Add definition.Name
+    let replace (home: ModuleId) (definition: Definition) =
+        let owner = made[home]
+        made <- made.Add(home, { owner with Definitions = owner.Definitions |> List.map (fun (recursive, members: Definition list) -> recursive, members |> List.map (fun (d: Definition) -> if d.Name = definition.Name then definition else d)) })
     let expr site kind form : Expr = { Type = kind; Site = site; Form = form }
     let truth site = expr site boolType (Form.Constant(Constant.Bool true))
     let conjunction site items =
@@ -231,4 +237,19 @@ let prepare (modules: Map<ModuleId, Module>) =
                                     match direct with
                                     | Some callee when snd (arrows definitions[callee].Body.Type) = result -> delegates <- delegates.Add(name, callee)
                                     | _ -> ()
+    // Ordinary laws under checks/ or tests/ assume every rule of each argument, so an invalid value can never refute them,
+    // and generated cases are valid by construction.
+    for KeyValue(_, owner) in modules do
+        if selected owner then
+            for _, members in owner.Definitions do
+                for definition in members do
+                    if owner.Exports.Contains definition.Name.Name && snd (arrows definition.Body.Type) = boolType && not (rules |> Seq.exists (fun r -> r.Definition.Name = definition.Name)) then
+                        match definition.Body.Form with
+                        | Form.Lambda(parameters, body) ->
+                            let site = definition.Body.Site
+                            let values = parameters |> List.map (fun p -> expr site p.Type (Form.Local(p.Local, [])))
+                            let assumptions = values |> List.map (validate site None Set.empty 3) |> conjunction site
+                            let wrapped = expr site boolType (Form.If(assumptions, body, truth site))
+                            replace owner.Id { definition with Body = expr site definition.Body.Type (Form.Lambda(parameters, wrapped)) }
+                        | _ -> ()
     { Modules = made; Forced = forced; Consistency = consistency; Obligations = obligations; Rules = List.ofSeq rules; Problems = List.ofSeq problems; Delegates = delegates; CrossCalls = crossCalls }
