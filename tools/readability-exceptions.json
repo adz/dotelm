@@ -1197,34 +1197,6 @@
     "Kind": "line"
   },
   {
-    "File": "src/Termacy.Elm.Compiler/Emit.fs",
-    "Name": "/// Leaves a value on the stack. Every so often the value goes through a local, because .NET\u0027s own compiler would",
-    "Size": 121,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Emit.fs",
-    "Name": "this.WriteMethod",
-    "Size": 514,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Emit.fs",
-    "Name": "this.WriteMethod/write",
-    "Size": 385,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Emit.fs",
-    "Name": "this.WriteMethod/write/decide",
-    "Size": 111,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
     "File": "src/Termacy.Elm.Compiler/Flat.fs",
     "Name": "// What each type\u0027s class is generic in: its own parameters, and the open records in it where a parameter is a record\u0027s remainder.",
     "Size": 134,

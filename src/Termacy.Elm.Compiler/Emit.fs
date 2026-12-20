@@ -3,7 +3,6 @@ module Termacy.Elm.Compiler.Generate.Emit
 
 open System
 open System.Collections.Generic
-open System.Globalization
 open System.IO
 open System.Reflection
 open System.Reflection.Emit
@@ -15,84 +14,11 @@ open Termacy.Elm.Compiler.Checking
 open Termacy.Elm.Compiler.Core
 open Termacy.Elm.Compiler.Generate.Flat
 open Termacy.Elm.Compiler.Generate.Library
+open Termacy.Elm.Compiler.Generate.EmitMethod
 
 type private Clr = System.Type
 type private Maker = System.Reflection.ConstructorInfo
 
-/// The classes that functions of one to five arguments extend, and how to call a function value with that many.
-let private functions = [|
-    typedefof<Fn<_, _>>
-    typedefof<Fn2<_, _, _>>
-    typedefof<Fn3<_, _, _, _>>
-    typedefof<Fn4<_, _, _, _, _>>
-    typedefof<Fn5<_, _, _, _, _, _>>
-|]
-let private applies = [| 2..5 |] |> Array.map (fun count -> typeof<Apply>.GetMethod $"Call{count}")
-let private most = functions.Length
-let private starts =
-    typeof<Stack>.GetMethods()
-    |> Array.filter (fun method -> method.Name = "Continue")
-    |> Array.map (fun method -> method.GetParameters().Length - 3, method)
-    |> Map.ofArray
-let private delegates =
-    [
-        typedefof<Func<_>>
-        typedefof<Func<_, _>>
-        typedefof<Func<_, _, _>>
-        typedefof<Func<_, _, _, _>>
-        typedefof<Func<_, _, _, _, _>>
-    ]
-    @ [ for count in 5..16 -> typeof<obj>.Assembly.GetType $"System.Func`{count + 1}" ]
-    |> Array.ofList
-
-let private isReal (kind: Clr) = typeof<obj>.GetType().IsInstanceOfType kind
-// Members of a generic class at given types. .NET has separate ways for classes that exist and classes being made.
-let private fieldOn (owner: Clr) (field: FieldInfo) =
-    if not owner.IsGenericType then field
-    elif isReal owner then owner.GetField(field.Name)
-    else TypeBuilder.GetField(owner, field)
-let private constructorOn (owner: Clr) (made: Maker) =
-    if not owner.IsGenericType then made
-    elif isReal owner then owner.GetConstructors()[0]
-    else TypeBuilder.GetConstructor(owner, made)
-let private methodOn (owner: Clr) (method: MethodInfo) =
-    if not owner.IsGenericType then
-        method
-    elif isReal owner then
-        owner.GetMethod(method.Name, method.GetParameters() |> Array.map (fun _ -> typeof<obj>))
-        |> function
-            | null -> owner.GetMethod method.Name
-            | found -> found
-    else
-        TypeBuilder.GetMethod(owner, method)
-let private definitionOf (owner: Clr) = if owner.IsGenericType then owner.GetGenericTypeDefinition() else owner
-let private at (owner: Clr) (types: Clr array) = if types.Length = 0 then owner else owner.MakeGenericType types
-let private methodAt (method: MethodInfo) (types: Clr array) =
-    if types.Length = 0 then method else method.MakeGenericMethod types
-
-let private packed (range: SourceRange) =
-    let column value = int64 (min value 0xfff)
-    (int64 range.Start.Line <<< 44)
-    ||| (column range.Start.Column <<< 32)
-    ||| (int64 range.End.Line <<< 12)
-    ||| column range.End.Column
-let private sequencePoint (il: ILGenerator) document (range: SourceRange) =
-    // Reflection.Emit's column fields are unsigned 16-bit, even when an Elm source line is much longer.
-    let first = min 65534 range.Start.Column
-    let last = min 65535 range.End.Column
-    let last = if range.Start.Line = range.End.Line then max (first + 1) last else last
-    il.MarkSequencePoint(document, range.Start.Line, first, range.End.Line, last)
-
-let private real value =
-    let text =
-        match value with
-        | Integer number -> string number
-        | FloatingPoint(significand, exponent) -> $"{significand}e{exponent}"
-    Double.Parse(text, CultureInfo.InvariantCulture)
-
-/// One case of a custom type: its class, what makes it, its arguments, and the one value of a case without any.
-type private Case = { Class: Clr; Make: Maker; Items: FieldInfo array; Only: FieldInfo }
-type private RecordClass = { Class: Clr; Make: Maker; Fields: FieldInfo array }
 type private RecordAccessors = {
     Owner: TypeBuilder
     Self: Clr
@@ -109,17 +35,10 @@ type private ClosureInvocation = {
     Remaining: Parameter list
     Result: Clr
 }
-type private Slot =
-    | Argument of int
-    | Variable of LocalBuilder
-
 let private publicCore = "System.Runtime"
 let private attributes = TypeAttributes.Public ||| TypeAttributes.Sealed ||| TypeAttributes.BeforeFieldInit
 let private overriding = MethodAttributes.Public ||| MethodAttributes.Virtual ||| MethodAttributes.HideBySig
 let private object' = typeof<obj>.GetConstructor Clr.EmptyTypes
-let private unsafeAs =
-    typeof<System.Runtime.CompilerServices.Unsafe>.GetMethods()
-    |> Array.find (fun method -> method.Name = "As" && method.GetGenericArguments().Length = 1)
 
 /// Names the parts of a type that has no .NET counterpart yet.
 exception Unbound of string
@@ -629,25 +548,25 @@ type private Writer
             let own = [| for key in called.Keys -> types[key] |]
             let self = at owner own
             let clr (item: Parameter) = this.Clr types item.Type
-            let held = called.Captures @ List.take (level * most) called.Parameters
-            let waiting = List.skip (level * most) called.Parameters
-            let taken, rest = List.splitAt (min most waiting.Length) waiting
+            let held = called.Captures @ List.take (level * maximumCallArguments) called.Parameters
+            let waiting = List.skip (level * maximumCallArguments) called.Parameters
+            let taken, rest = List.splitAt (min maximumCallArguments waiting.Length) waiting
             let result =
                 (rest, called.Result)
                 ||> List.foldBack (fun item result -> Type.Function(item.Type, result))
                 |> this.Clr types
             let parent =
-                functions[taken.Length - 1].MakeGenericType [|
+                functionClasses[taken.Length - 1].MakeGenericType [|
                     for item in taken do
                         clr item
                     result
                 |]
             owner.SetParent parent
             let start =
-                functions[taken.Length - 1]
+                functionClasses[taken.Length - 1]
                     .GetConstructors(BindingFlags.Instance ||| BindingFlags.NonPublic ||| BindingFlags.Public)[0]
             let start =
-                if isReal parent then
+                if isRuntimeType parent then
                     parent.GetConstructors(BindingFlags.Instance ||| BindingFlags.NonPublic ||| BindingFlags.Public)[0]
                 else
                     TypeBuilder.GetConstructor(parent, start)
@@ -704,518 +623,20 @@ type private Writer
 
     member private this.WriteMethod(item: Method) =
         let types = this.Scopes[item.Id]
-        let il = (this.Builders[item.Id] :?> MethodBuilder).GetILGenerator()
-        let locals = Dictionary<Local, Slot>()
-        let arguments = item.Captures @ item.Parameters
-        arguments |> List.iteri (fun index parameter -> locals[parameter.Local] <- Argument index)
-        let place = $"""{item.Home.Path} {String.Join(".", item.Home.Id.Name)}.{item.Owner}"""
-        let clr = this.Clr types
-        let source = document item.Home
-        let mutable lastPoint = -1
-        let mark (code: Code) =
-            let range = item.Home.Sites[code.Site]
-            if range.Start.Line > 0 && il.ILOffset <> lastPoint then
-                sequencePoint il source range
-                lastPoint <- il.ILOffset
-        let site (code: Code) =
-            il.Emit(OpCodes.Ldstr, place)
-            il.Emit(OpCodes.Ldc_I8, packed item.Home.Sites[code.Site])
-        let load local =
-            match locals[local] with
-            | Argument index -> il.Emit(OpCodes.Ldarg, int16 index)
-            | Variable found -> il.Emit(OpCodes.Ldloc, found)
-        let isNumber name kind =
-            match kind with
-            | Type.Named(found, []) -> TypeText.primitive found = Some name
-            | _ -> false
-
-        if item.Guarded then
-            let enough = il.DefineLabel()
-            il.Emit(
-                OpCodes.Call,
-                typeof<System.Runtime.CompilerServices.RuntimeHelpers>.GetMethod "TryEnsureSufficientExecutionStack"
-            )
-            il.Emit(OpCodes.Brtrue, enough)
-            let kinds = [|
-                for argument in arguments do
-                    clr argument.Type
-                clr item.Result
-            |]
-            if arguments.Length < delegates.Length then
-                let kind = delegates[arguments.Length].MakeGenericType kinds
-                il.Emit OpCodes.Ldnull
-                il.Emit(OpCodes.Ldftn, methodAt this.Builders[item.Id] [| for key in item.Keys -> types[key] |])
-                il.Emit(OpCodes.Newobj, constructorOn kind (delegates[arguments.Length].GetConstructors()[0]))
-                arguments |> List.iteri (fun index _ -> il.Emit(OpCodes.Ldarg, int16 index))
-                site item.Body
-                il.Emit(OpCodes.Call, starts[arguments.Length].MakeGenericMethod kinds)
-                il.Emit OpCodes.Ret
-            else
-                site item.Body
-                il.Emit(OpCodes.Call, typeof<Faults>.GetMethod "TooDeep")
-                il.Emit OpCodes.Throw
-            il.MarkLabel enough
-        let start = il.DefineLabel()
-        il.MarkLabel start
-
-        /// Reads a part of the value on the stack.
-        let step (kind: Type) step =
-            match step with
-            | Step.Item index ->
-                let owner = clr kind
-                il.Emit(OpCodes.Ldfld, fieldOn owner ((definitionOf owner).GetField $"Item{index}"))
-            | Step.Head ->
-                let owner = clr kind
-                il.Emit(OpCodes.Ldfld, fieldOn owner (typedefof<ElmList<_>>.GetField "Head"))
-            | Step.Tail ->
-                let owner = clr kind
-                il.Emit(OpCodes.Call, methodOn owner (typedefof<ElmList<_>>.GetMethod "get_Tail"))
-            | Step.Argument(constructor, index) ->
-                let case = this.Case constructor
-                let owner = at case.Class (clr kind).GenericTypeArguments
-                il.Emit(OpCodes.Call, unsafeAs.MakeGenericMethod owner)
-                il.Emit(OpCodes.Ldfld, fieldOn owner case.Items[index])
-            | Step.Label name ->
-                match kind with
-                | Type.Record(fields, None) ->
-                    let names = fields |> Map.toList |> List.map fst
-                    il.Emit(OpCodes.Ldfld, fieldOn (clr kind) (record names).Fields[List.findIndex ((=) name) names])
-                | Type.Record(fields, Some _) ->
-                    let struct (has, get, _) = label name
-                    let self = clr kind
-                    il.Emit(OpCodes.Box, self)
-                    il.Emit(OpCodes.Callvirt, methodOn (has.MakeGenericType(clr fields[name], self)) get)
-                | _ -> invalidOp "only a record has labels"
-
-        let number (code: Code) kind value =
-            if isNumber Primitive.Int kind then
-                match value with
-                | Integer number -> il.Emit(OpCodes.Ldc_I8, int64 number)
-                | FloatingPoint _ -> invalidOp "an Int has no fraction"
-            elif isNumber Primitive.Float kind then
-                il.Emit(OpCodes.Ldc_R8, real value)
-            else
-                match value with
-                | Integer number when number >= IntRange.min && number <= IntRange.max ->
-                    il.Emit(OpCodes.Ldc_I8, int64 number)
-                    il.Emit(OpCodes.Ldc_R8, real value)
-                    il.Emit(OpCodes.Call, typeof<Number>.GetMethod("Literal").MakeGenericMethod(clr kind))
-                | _ ->
-                    il.Emit(
-                        OpCodes.Ldstr,
-                        match value with
-                        | Integer number -> string number
-                        | _ -> "a fraction"
-                    )
-                    il.Emit(OpCodes.Ldc_R8, real value)
-                    site code
-                    il.Emit(OpCodes.Call, typeof<Number>.GetMethod("Large").MakeGenericMethod(clr kind))
-
-        let mutable depth = 0
-        /// Leaves a value on the stack. Every so often the value goes through a local, because .NET's own compiler would
-        /// otherwise see one expression as deep as the source, and it has only an ordinary stack to follow it with.
-        let rec value (code: Code) =
-            depth <- depth + 1
-            write false code
-            if depth % 24 = 0 then
-                let kept = il.DeclareLocal(clr code.Type)
-                il.Emit(OpCodes.Stloc, kept)
-                il.Emit(OpCodes.Ldloc, kept)
-            depth <- depth - 1
-        and keep (code: Code) =
-            let kept = il.DeclareLocal(clr code.Type)
-            value code
-            il.Emit(OpCodes.Stloc, kept)
-            kept
-        and write tail (code: Code) =
-            mark code
-            let finish () = if tail then il.Emit OpCodes.Ret
-            /// Runs one of several pieces of code and goes on after them all.
-            let join () =
-                if tail then
-                    (fun code -> write true code), ignore
-                else
-                    let result = il.DeclareLocal(clr code.Type)
-                    let after = il.DefineLabel()
-                    (fun code ->
-                        value code
-                        il.Emit(OpCodes.Stloc, result)
-                        il.Emit(OpCodes.Br, after)),
-                    (fun () ->
-                        il.MarkLabel after
-                        il.Emit(OpCodes.Ldloc, result))
-            match code.Op with
-            | Op.Constant item ->
-                match item with
-                | Constant.Number item -> number code code.Type item
-                | Constant.Bool item -> il.Emit(if item then OpCodes.Ldc_I4_1 else OpCodes.Ldc_I4_0)
-                | Constant.Char rune ->
-                    il.Emit(OpCodes.Ldc_I4, rune.Value)
-                    il.Emit(OpCodes.Newobj, typeof<System.Text.Rune>.GetConstructor [| typeof<int> |])
-                | Constant.String text -> il.Emit(OpCodes.Ldstr, text)
-                | Constant.Unit -> unit' ()
-                finish ()
-            | Op.Local local ->
-                load local
-                finish ()
-            | Op.Value(item, given) ->
-                match this.Accessors.TryGetValue item.Id with
-                | true, accessor -> il.Emit(OpCodes.Call, methodAt accessor (this.Given types item given))
-                | _ -> il.Emit(OpCodes.Ldsfld, this.Stored[item.Id])
-                finish ()
-            | Op.Call(called, given, items) ->
-                for capture in called.Captures do
-                    load capture.Local
-                List.iter value items
-                mark code
-                il.Emit(OpCodes.Call, methodAt this.Builders[called.Id] (this.Given types called given))
-                finish ()
-            | Op.Closure(called, given) ->
-                let struct (owner, make, only) = this.Closure(called, 0)
-                let self = at owner (this.Given types called given)
-                if isNull only then
-                    for capture in called.Captures do
-                        load capture.Local
-                    il.Emit(OpCodes.Newobj, constructorOn self make)
-                else
-                    il.Emit(OpCodes.Ldsfld, fieldOn self only)
-                finish ()
-            | Op.Again items ->
-                List.iter value items
-                for index in arguments.Length - 1 .. -1 .. item.Captures.Length do
-                    il.Emit(OpCodes.Starg, int16 index)
-                il.Emit(OpCodes.Br, start)
-            | Op.External(view, given, items) ->
-                let binding = library.Functions[view]
-                for item, taken in List.zip items (Flat.arguments items.Length schemes[view].Body) do
-                    value item
-                    match taken with
-                    | Type.Record(fields, None) ->
-                        let record = this.Record(fields |> Map.toList |> List.map fst)
-                        let owner = clr item.Type
-                        let whole = il.DeclareLocal owner
-                        il.Emit(OpCodes.Stloc, whole)
-                        for field in record.Fields do
-                            il.Emit(OpCodes.Ldloc, whole)
-                            il.Emit(OpCodes.Ldfld, fieldOn owner field)
-                    | _ -> ()
-                if binding.Placed then site code
-                mark code
-                il.Emit(
-                    OpCodes.Call,
-                    methodAt binding.Method (this.Order view |> Array.map (fun index -> clr (List.item index given)))
-                )
-                finish ()
-            | Op.Case(constructor, items) ->
-                let case = this.Case constructor
-                let self = at case.Class (clr code.Type).GenericTypeArguments
-                if items.IsEmpty then
-                    il.Emit(OpCodes.Ldsfld, fieldOn self case.Only)
-                else
-                    List.iter value items
-                    il.Emit(OpCodes.Newobj, constructorOn self case.Make)
-                finish ()
-            | Op.Tuple items ->
-                List.iter value items
-                let owner = clr code.Type
-                il.Emit(OpCodes.Newobj, constructorOn owner ((definitionOf owner).GetConstructors()[0]))
-                finish ()
-            | Op.List items ->
-                let owner = clr code.Type
-                let definition = typedefof<ElmList<_>>
-                let empty () = il.Emit(OpCodes.Ldsfld, fieldOn owner (definition.GetField "Empty"))
-                if items.Length <= 16 then
-                    List.iter value items
-                    empty ()
-                    for _ in items do
-                        il.Emit(OpCodes.Newobj, constructorOn owner (definition.GetConstructors()[0]))
-                else
-                    let kind = owner.GenericTypeArguments[0]
-                    il.Emit(OpCodes.Ldc_I4, items.Length)
-                    il.Emit(OpCodes.Newarr, kind)
-                    let array = il.DeclareLocal(kind.MakeArrayType())
-                    il.Emit(OpCodes.Stloc, array)
-                    items
-                    |> List.iteri (fun index item ->
-                        il.Emit(OpCodes.Ldloc, array)
-                        il.Emit(OpCodes.Ldc_I4, index)
-                        value item
-                        il.Emit(OpCodes.Stelem, kind))
-                    il.Emit(OpCodes.Ldloc, array)
-                    il.Emit(OpCodes.Call, methodOn owner (definition.GetMethod "Of"))
-                finish ()
-            | Op.Record fields ->
-                let names = fields |> List.map fst |> List.sortWith (fun a b -> String.CompareOrdinal(a, b))
-                let owner = clr code.Type
-                if names = List.map fst fields then
-                    for _, item in fields do
-                        value item
-                else
-                    let kept = fields |> List.map (fun (name, item) -> name, keep item) |> Map.ofList
-                    for name in names do
-                        il.Emit(OpCodes.Ldloc, kept[name])
-                il.Emit(OpCodes.Newobj, constructorOn owner (record names).Make)
-                finish ()
-            | Op.Update(target, fields) ->
-                let self = clr target.Type
-                let before = keep target
-                let kept = fields |> List.map (fun (name, item) -> name, keep item)
-                match target.Type with
-                | Type.Record(all, None) ->
-                    let names = all |> Map.toList |> List.map fst
-                    let made = record names
-                    names
-                    |> List.iteri (fun index name ->
-                        match List.tryFind (fst >> (=) name) kept with
-                        | Some(_, item) -> il.Emit(OpCodes.Ldloc, item)
-                        | None ->
-                            il.Emit(OpCodes.Ldloc, before)
-                            il.Emit(OpCodes.Ldfld, fieldOn self made.Fields[index]))
-                    il.Emit(OpCodes.Newobj, constructorOn self made.Make)
-                | Type.Record(all, Some _) ->
-                    il.Emit(OpCodes.Ldloc, before)
-                    for name, item in kept do
-                        let struct (has, _, copy) = label name
-                        il.Emit(OpCodes.Box, self)
-                        il.Emit(OpCodes.Ldloc, item)
-                        il.Emit(OpCodes.Callvirt, methodOn (has.MakeGenericType(clr all[name], self)) copy)
-                | _ -> invalidOp "only a record is updated"
-                finish ()
-            | Op.Part(target, part) ->
-                value target
-                step target.Type part
-                finish ()
-            | Op.Apply(head, items) ->
-                value head
-                let rec apply kind (items: (Code * LocalBuilder option) list) =
-                    let now, rest = List.splitAt (min most items.Length) items
-                    for item, kept in now do
-                        match kept with
-                        | Some kept -> il.Emit(OpCodes.Ldloc, kept)
-                        | None -> value item
-                    let result = after now.Length kind
-                    let kinds = [|
-                        for argument in Flat.arguments now.Length kind do
-                            clr argument
-                        clr result
-                    |]
-                    mark code
-                    if now.Length = 1 then
-                        let owner = typedefof<Fn<_, _>>.MakeGenericType kinds
-                        il.Emit(OpCodes.Callvirt, methodOn owner (typedefof<Fn<_, _>>.GetMethod "Call"))
-                    else
-                        il.Emit(OpCodes.Call, applies[now.Length - 2].MakeGenericMethod kinds)
-                    if not rest.IsEmpty then apply result rest
-                // All arguments come before the first call, even when one call cannot take them all.
-                if items.Length <= most then
-                    apply head.Type (items |> List.map (fun item -> item, None))
-                else
-                    apply head.Type (items |> List.map (fun item -> item, Some(keep item)))
-                finish ()
-            | Op.Negate inner ->
-                value inner
-                site code
-                mark code
-                il.Emit(OpCodes.Call, typeof<Number>.GetMethod("Negate").MakeGenericMethod(clr code.Type))
-                finish ()
-            | Op.If(condition, yes, no) ->
-                value condition
-                let branch, finish = join ()
-                // A chain of these is flat, however long.
-                let rec go yes (no: Code) =
-                    let other = il.DefineLabel()
-                    il.Emit(OpCodes.Brfalse, other)
-                    branch yes
-                    il.MarkLabel other
-                    match no.Op with
-                    | Op.If(condition, yes, no) ->
-                        value condition
-                        go yes no
-                    | _ -> branch no
-                go yes no
-                finish ()
-            | Op.Let(parameter, item, body) ->
-                let kept = keep item
-                kept.SetLocalSymInfo parameter.Name
-                locals[parameter.Local] <- Variable kept
-                write tail body
-            | Op.Match(subject, tree, branches) ->
-                let root =
-                    match subject.Op with
-                    | Op.Local local -> locals[local]
-                    | _ -> Variable(keep subject)
-                let branch, finish = join ()
-                let branches = Array.ofList branches
-                let leads = Array.zeroCreate<int> branches.Length
-                let rec count tree =
-                    match tree with
-                    | Tree.Leaf(index, _) -> leads[index] <- leads[index] + 1
-                    | Tree.Switch(_, cases, otherwise) ->
-                        List.iter (snd >> count) cases
-                        Option.iter count otherwise
-                count tree
-                let shared =
-                    branches
-                    |> Array.mapi (fun index (parameters, _) ->
-                        if leads[index] < 2 then
-                            None
-                        else
-                            Some(
-                                il.DefineLabel(),
-                                [ for parameter in parameters -> il.DeclareLocal(clr parameter.Type) ]
-                            ))
-                let kindOf place =
-                    match place with
-                    | Place.Subject -> subject.Type
-                    | Place.Part(_, _, kind) -> kind
-                /// Where a place's value is, reading it first if no test above has.
-                let rec find (known: Map<Place, Slot>) place =
-                    match Map.tryFind place known, place with
-                    | Some slot, _ -> slot, known
-                    | None, Place.Part(inner, part, kind) ->
-                        let from, known = find known inner
-                        (match from with
-                         | Argument index -> il.Emit(OpCodes.Ldarg, int16 index)
-                         | Variable local -> il.Emit(OpCodes.Ldloc, local))
-                        step (kindOf inner) part
-                        let kept = il.DeclareLocal(clr kind)
-                        il.Emit(OpCodes.Stloc, kept)
-                        Variable kept, known.Add(place, Variable kept)
-                    | None, Place.Subject -> root, known
-                let push slot =
-                    match slot with
-                    | Argument index -> il.Emit(OpCodes.Ldarg, int16 index)
-                    | Variable local -> il.Emit(OpCodes.Ldloc, local)
-                let rec decide known tree =
-                    match tree with
-                    | Tree.Leaf(index, places) ->
-                        let parameters, body = branches[index]
-                        let slots, _ =
-                            ((([]: Slot list), known), places)
-                            ||> List.fold (fun (slots, known) place ->
-                                (let slot, known = find known place in slot :: slots, known))
-                        let slots = List.rev slots
-                        match shared[index] with
-                        | None ->
-                            List.iter2
-                                (fun (parameter: Parameter) slot ->
-                                    match slot with
-                                    | Variable local -> local.SetLocalSymInfo parameter.Name
-                                    | Argument _ -> ()
-                                    locals[parameter.Local] <- slot)
-                                parameters
-                                slots
-                            branch body
-                        | Some(label, targets) ->
-                            List.iter2
-                                (fun (target: LocalBuilder) slot ->
-                                    push slot
-                                    il.Emit(OpCodes.Stloc, target))
-                                targets
-                                slots
-                            il.Emit(OpCodes.Br, label)
-                    | Tree.Switch(place, cases, otherwise) ->
-                        let slot, known = find known place
-                        let kind = kindOf place
-                        // Without a default, the last case needs no test.
-                        let tested, last =
-                            match otherwise with
-                            | Some tree -> cases, tree
-                            | None -> List.take (cases.Length - 1) cases, snd (List.last cases)
-                        match tested with
-                        | (Test.Case _, _) :: _ :: _ :: _ ->
-                            let labels =
-                                tested
-                                |> List.map (fun (test, tree) ->
-                                    (match test with
-                                     | Test.Case found -> found.Index
-                                     | _ -> -1),
-                                    il.DefineLabel(),
-                                    tree)
-                            let rest = il.DefineLabel()
-                            push slot
-                            il.Emit(OpCodes.Ldfld, typeof<ElmUnion>.GetField "Tag")
-                            let table =
-                                Array.create ((labels |> List.map (fun (tag, _, _) -> tag) |> List.max) + 1) rest
-                            for tag, label, _ in labels do
-                                table[tag] <- label
-                            il.Emit(OpCodes.Switch, table)
-                            il.MarkLabel rest
-                            decide known last
-                            for _, label, tree in labels do
-                                il.MarkLabel label
-                                decide known tree
-                        | _ ->
-                            for test, tree in tested do
-                                let next = il.DefineLabel()
-                                push slot
-                                match test with
-                                | Test.Case found ->
-                                    il.Emit(OpCodes.Ldfld, typeof<ElmUnion>.GetField "Tag")
-                                    il.Emit(OpCodes.Ldc_I4, found.Index)
-                                    il.Emit(OpCodes.Bne_Un, next)
-                                | Test.Nil
-                                | Test.Cons ->
-                                    il.Emit(
-                                        OpCodes.Call,
-                                        methodOn (clr kind) (typedefof<ElmList<_>>.GetMethod "get_Tail")
-                                    )
-                                    il.Emit((if test.IsNil then OpCodes.Brtrue else OpCodes.Brfalse), next)
-                                | Test.Constant item ->
-                                    match item with
-                                    | Constant.Bool item ->
-                                        il.Emit((if item then OpCodes.Brfalse else OpCodes.Brtrue), next)
-                                    | Constant.String text ->
-                                        il.Emit(OpCodes.Ldstr, text)
-                                        il.Emit(
-                                            OpCodes.Call,
-                                            typeof<string>.GetMethod("Equals", [| typeof<string>; typeof<string> |])
-                                        )
-                                        il.Emit(OpCodes.Brfalse, next)
-                                    | Constant.Char rune ->
-                                        il.Emit(OpCodes.Ldc_I4, rune.Value)
-                                        il.Emit(
-                                            OpCodes.Newobj,
-                                            typeof<System.Text.Rune>.GetConstructor [| typeof<int> |]
-                                        )
-                                        il.Emit(OpCodes.Call, typeof<System.Text.Rune>.GetMethod "op_Equality")
-                                        il.Emit(OpCodes.Brfalse, next)
-                                    | Constant.Number item when
-                                        isNumber Primitive.Int kind || isNumber Primitive.Float kind
-                                        ->
-                                        number code kind item
-                                        il.Emit(OpCodes.Bne_Un, next)
-                                    | Constant.Number(Integer whole) ->
-                                        il.Emit(OpCodes.Ldc_I8, int64 whole)
-                                        il.Emit(OpCodes.Ldc_R8, real (Integer whole))
-                                        il.Emit(
-                                            OpCodes.Call,
-                                            typeof<Number>.GetMethod("Is").MakeGenericMethod(clr kind)
-                                        )
-                                        il.Emit(OpCodes.Brfalse, next)
-                                    | _ -> invalidOp "not something a pattern can hold"
-                                decide known tree
-                                il.MarkLabel next
-                            decide known last
-                decide Map.empty tree
-                branches
-                |> Array.iteri (fun index (parameters, body) ->
-                    match shared[index] with
-                    | Some(label, targets) ->
-                        il.MarkLabel label
-                        List.iter2
-                            (fun (parameter: Parameter) (target: LocalBuilder) ->
-                                target.SetLocalSymInfo parameter.Name
-                                locals[parameter.Local] <- Variable target)
-                            parameters
-                            targets
-                        branch body
-                    | None -> ())
-                finish ()
-        and unit' () =
-            let kept = il.DeclareLocal typeof<Termacy.Elm.Unit>
-            il.Emit(OpCodes.Ldloc, kept)
-        write true item.Body
+        let instructions = (this.Builders[item.Id] :?> MethodBuilder).GetILGenerator()
+        let references = {
+            Clr = this.Clr types
+            Method = fun called given -> methodAt this.Builders[called.Id] (this.Given types called given)
+            Accessors = this.Accessors
+            Stored = this.Stored
+            Given = this.Given types
+            Closure = fun called -> this.Closure(called, 0)
+            Case = this.Case
+            Record = record
+            Label = label
+            External = fun view -> library.Functions[view], schemes[view], this.Order view
+        }
+        EmitMethod.Writer(item, instructions, document item.Home, references).Write()
 
     member private this.AccessorStorage(item: Method, own: Clr array) =
         if own.Length = 0 then
