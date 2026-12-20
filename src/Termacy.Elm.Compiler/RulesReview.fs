@@ -20,6 +20,29 @@ let private hash (text: string) = SHA256.HashData(Encoding.UTF8.GetBytes text) |
 
 let payload (entries: Entry array) = JsonSerializer.Serialize(entries |> Array.sortBy _.Name)
 
+/// Rules found in lowered core modules, before any checking: the declaration, the opaque type it guards, and its Elm text.
+let rules (modules: Map<ModuleId, Module>) : Entry array =
+    (ChecksRules.prepare modules).Rules
+    |> List.map (fun rule ->
+        // A rule guards a type declared beside it, so the type's own name is enough for look; the review lock keeps the
+        // qualified form through snapshot.
+        let guarded =
+            match rule.Target with
+            | Type.Named(target, []) -> target.Name
+            | Type.Named(target, given) -> String.Join(" ", target.Name :: List.map CoreText.typeText given)
+            | _ -> CoreText.typeText rule.Target
+        { Name = name rule.Definition.Name; Kind = "rule"; Type = guarded
+          Elm = rule.Text; Hash = hash rule.Text; Status = "annotation"; Touches = [||] })
+    |> List.sortBy _.Name |> List.toArray
+
+/// Rules found in a checked snapshot, without running the checker. Only application modules can hold rules; the pinned
+/// libraries are never lowered for a look.
+let annotatedRules (catalog: Bootstrap.Catalog) (snapshot: Session.Snapshot) (interfaces: Map<ModuleId, Interface>) : Entry array =
+    Session.modules snapshot
+    |> Map.filter (fun id _ -> id.Package = "app")
+    |> Map.map (fun _ item -> Lower.run (Bootstrap.meanings catalog) interfaces item)
+    |> rules
+
 /// The verifier accepts only a caller-pinned public key; neither project files nor proposals choose one.
 let readApproved (publicKey: string) (text: string) (signature: string) : Result<Entry array, string> =
     try
@@ -186,7 +209,7 @@ let background (checker: Checks.Checker) (modules: Map<ModuleId, Module>) millis
     let findings = ResizeArray<string>()
     let prepared = ChecksRules.prepare modules
     let mutable attempts = 0
-    let baseline = checker.Run(modules, quick = true)
+    let baseline = checker.Run modules
     for answer in baseline.Answers do
         if answer.Diagnostic.Found.Contains "contradictory" then findings.Add answer.Diagnostic.Found
     let rec always = function

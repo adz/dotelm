@@ -50,6 +50,28 @@ A state-machine induction is written as two ordinary laws: the initial state sat
 pair satisfying it preserves it for one step. Proving these establishes finite-step preservation; it does not establish
 termination, liveness, environmental assumptions, or that the invariant describes all reachable states.
 
+## Rules on types
+
+A rule is a top-level function annotated `Rule T`, where `Rule` is an ordinary alias `type alias Rule a = a -> Bool` that
+the project owns. The function's name is the rule's name in errors and the review; any number of rules may guard a type, and
+several types may have rules in one module. Official Elm accepts the same source. A helper annotated `T -> Bool` is not a
+rule.
+
+All rules of a type are assumed together of every argument of that type, and each is proved separately of results. A rule
+must guard an opaque type declared in its own module; a transparent or foreign-declared type is an error, never silently
+ignored. If the rules of a type contradict one another, nothing may be proved for it, because no value satisfies them all.
+
+Every exposed function that can produce the guarded type — directly, or inside Maybe, Result, tuples, records and lists —
+must keep the rule, assuming it of every such argument; lists are checked up to a bound and reported as proved up to 3. A
+value has to keep it too. Callers rely on the rule, not on the guarded function's body: an answer is keyed by the hash of
+the function and the rules it relies on, so a caller stays proved when the provider's body changes but its rule does not.
+
+Step rules may take the message and the before-model and compare the after-model, as ordinary multi-argument Bool laws.
+The review lists each type's rules and each step's touched model fields and effect producers; a weak-rule audit in the
+background flags rules that accept anything and code changes no rule notices. `termacy-elm prove --review FILE
+--propose-lock FILE` writes the review and an unsigned proposal; a lock becomes approved only by a signature from a
+separately held key, and an agent can propose but never approve.
+
 ## Resident API and limits
 
 `Checks.Checker(library, contents).Run(coreModules, quick = true)` returns answers and replay/reuse counts. Keep one checker per

@@ -119,6 +119,25 @@ let ``look uses check and prove answer about the project`` () =
     Assert.Equal("proved", given |> property "verdict" |> text)
 
 [<Fact>]
+let ``look lists the rules of a module beside its declarations`` () =
+    use session = ready [ "Rule.elm", "module Rule exposing (Rule)\ntype alias Rule a = a -> Bool"
+                          "Counter.elm", "module Counter exposing (Counter, make)\nimport Rule exposing (Rule)\ntype Counter = Counter Int\nvalid : Rule Counter\nvalid (Counter n) = n >= 0\nmake : Int -> Counter\nmake n = Counter n" ]
+    let look = parsed (session.Ask(2, "tools/call", """{"name":"look","arguments":{"module":"Counter"}}"""))
+    let items = property "items" look
+    let valid = items.EnumerateArray() |> Seq.find (fun item -> item |> property "name" |> text = "valid")
+    Assert.Equal("Counter", valid |> property "rule" |> text)
+    Assert.Contains("Counter -> Bool", valid |> property "type" |> text)
+
+[<Fact>]
+let ``prove with value mediated recursion answers unknown and the server goes on`` () =
+    use session = ready [ "Main.elm", mainSource ]
+    session.Write("checks/Loop.elm", "module Loop exposing (p)\ntype Again = Again (Again -> Int)\ncall again = case again of\n    Again go -> go again\np : Int -> Bool\np n = n /= 5 || call (Again call) == n\n")
+    let prove = parsed (session.Ask(2, "tools/call", """{"name":"prove","arguments":{}}"""))
+    Assert.Equal("unknown", prove |> property "answers" |> at 0 |> property "verdict" |> text)
+    let look = parsed (session.Ask(3, "tools/call", """{"name":"look","arguments":{"module":"Main"}}"""))
+    Assert.Equal("Main", look |> property "module" |> text)
+
+[<Fact>]
 let ``run evaluates values functions and several at once`` () =
     use session = ready [ "Main.elm", mainSource ]
     let ran = parsed (session.Ask(2, "tools/call", """{"name":"run","arguments":{"module":"Main","expressions":["hidden + 2","total [1,2,3]","double","[double, double]"]}}"""))

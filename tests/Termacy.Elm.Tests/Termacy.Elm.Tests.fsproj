@@ -58,6 +58,7 @@
     <ProjectReference Include="../../src/Termacy.Elm.Cli/Termacy.Elm.Cli.fsproj" />
     <ProjectReference Include="../../src/Termacy.Elm.Cli.Client/Termacy.Elm.Cli.Client.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../src/Termacy.Elm.Core/Termacy.Elm.Core.csproj" />
+    <None Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.ILVerification" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />

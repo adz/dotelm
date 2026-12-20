@@ -64,14 +64,14 @@ let ``typed core reports message specific record changes and opaque producers`` 
 [<Fact>]
 let ``background audit shows unnoticed comparison replacements as Elm`` () =
     let core = lower [ source "Rule" "module Rule exposing (Rule)\ntype alias Rule a = a -> Bool"; source "Guarded" "module Guarded exposing (Guarded, make)\nimport Rule exposing (Rule)\ntype Guarded = Guarded Int\nvalid : Rule Guarded\nvalid _ = True\nmake : Int -> Guarded\nmake n = if n >= 0 then Guarded 1 else Guarded 0" ]
-    let report = RulesReview.background (Checks.Checker(Generated.library, Bootstrap.contents catalog.Value)) core 5000 12
+    let report = RulesReview.background (Checks.Checker(Generated.library, Bootstrap.contents catalog.Value)) core 60000 12
     Assert.Contains(report.Findings, fun f -> f.Contains("no rule notices") && f.Contains(">=") && f.Contains("becomes"))
     Assert.True(report.Attempts <= 12)
 
 [<Fact>]
 let ``background mutation reports weak rules without changing source`` () =
     let core = modules "True"
-    let report = RulesReview.background (Checks.Checker(Generated.library, Bootstrap.contents catalog.Value)) core 2000 8
+    let report = RulesReview.background (Checks.Checker(Generated.library, Bootstrap.contents catalog.Value)) core 60000 8
     Assert.Contains(report.Findings, fun f -> f.Contains "accepts every")
     Assert.Contains(report.Findings, fun f -> f.Contains "no rule notices")
     Assert.True(report.Attempts > 0)

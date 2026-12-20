@@ -25,6 +25,7 @@ type State =
       Sources: Map<ModuleId, SourceFile>
       Version: int64
       Library: Library.Library
+      Interfaces: Map<ModuleId, Interface>
       BuildCache: Build.Cache
       Diagnostics: Diagnostic list }
 
@@ -34,7 +35,7 @@ let start project assemblies (catalog: unit -> Result<Bootstrap.Catalog, Diagnos
         if reply.Diagnostics.IsEmpty then
             Ok { Project = project; Catalog = catalog; CurrentCatalog = found; Assemblies = assemblies
                  Snapshot = snapshot; Sources = Map.empty; Version = 0L
-                 Library = Library.load assemblies; BuildCache = Build.empty; Diagnostics = [] }
+                 Library = Library.load assemblies; Interfaces = reply.Interfaces; BuildCache = Build.empty; Diagnostics = [] }
         else Error reply.Diagnostics)
 
 // ---- Small JSON and text helpers
@@ -72,7 +73,7 @@ let private scan (state: State) : State =
                 | Session.Replace source -> sources.Add(source.Id, source)
                 | Session.Remove id -> sources.Remove id
                 | Session.Reconfigure _ -> sources)
-        { state with Snapshot = snapshot; Version = version; Sources = sources; Diagnostics = reply.Diagnostics }
+        { state with Snapshot = snapshot; Version = version; Sources = sources; Interfaces = reply.Interfaces; Diagnostics = reply.Diagnostics }
 
 let private moduleOf (state: State) (name: string) : ModuleId option =
     let parts = name.Split '.' |> List.ofArray
@@ -92,7 +93,13 @@ let private kindName kind =
 
 // ---- look
 
-let private itemJson (answers: Editing.Answers) id (item: Editing.Outline) : JsonNode =
+let private ruleTargets (state: State) : Map<string, string> =
+    try
+        RulesReview.annotatedRules state.CurrentCatalog state.Snapshot state.Interfaces
+        |> Array.map (fun rule -> rule.Name, rule.Type) |> Map.ofArray
+    with _ -> Map.empty
+
+let private itemJson (rules: Map<string, string>) (answers: Editing.Answers) id (item: Editing.Outline) : JsonNode =
     let hover = answers.Hover(id, item.Range.Start.Offset)
     let typeText, doc =
         match hover with
@@ -102,10 +109,12 @@ let private itemJson (answers: Editing.Answers) id (item: Editing.Outline) : Jso
         [ "name", text item.Name; "kind", text (kindName item.Kind); "line", number item.Range.Start.Line
           if typeText <> "" then "type", text typeText
           match doc with Some found -> "doc", text found | None -> () ]
+        @ (match Map.tryFind (dotted id.Name + "." + item.Name) rules with Some guarded -> [ "rule", text guarded ] | None -> [])
     object' fields
 
 let private look (state: State) (arguments: JsonNode) : Outcome =
     let answers = Editing.Answers(state.Snapshot, Project.package)
+    let rules = ruleTargets state
     let query = str arguments["query"]
     let named = str arguments["module"]
     if not (isNull query) then
@@ -121,9 +130,10 @@ let private look (state: State) (arguments: JsonNode) : Outcome =
                                 if byType then typeText.Contains(query, StringComparison.OrdinalIgnoreCase)
                                 else item.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
                             if matches then
-                                yield object' [ "module", text (dotted id.Name); "name", text item.Name
-                                                "kind", text (kindName item.Kind); "line", number item.Range.Start.Line
-                                                if typeText <> "" then "type", text typeText ] ]
+                                let guarded = match Map.tryFind (dotted id.Name + "." + item.Name) rules with Some target -> [ "rule", text target ] | None -> []
+                                yield object' ([ "module", text (dotted id.Name); "name", text item.Name
+                                                 "kind", text (kindName item.Kind); "line", number item.Range.Start.Line
+                                                 if typeText <> "" then "type", text typeText ] @ guarded) ]
         Good(array' found)
     elif not (isNull named) then
         match moduleOf state named with
@@ -134,8 +144,8 @@ let private look (state: State) (arguments: JsonNode) : Outcome =
             | Some _ ->
                 let items =
                     [ for item in answers.Outline id do
-                        yield itemJson answers id item
-                        for inside in item.Inside do yield itemJson answers id inside ]
+                        yield itemJson rules answers id item
+                        for inside in item.Inside do yield itemJson rules answers id inside ]
                 Good(object' [ "module", text named; "items", array' items ])
     else
         Good(object' [ "modules",

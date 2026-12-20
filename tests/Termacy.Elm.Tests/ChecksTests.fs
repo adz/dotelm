@@ -147,7 +147,7 @@ let ``the CLI proves a src update whose command is opaque`` () =
             "    in\n" +
             "    cmd == cmd\n"))
         Console.SetOut output
-        let code = Termacy.Elm.Cli.Program.main [| "prove"; "--project"; folder.FullName; "--format"; "json" |]
+        let code = Termacy.Elm.Cli.Program.main [| "prove"; "--project"; folder.FullName; "--full"; "--format"; "json" |]
         Assert.Equal(0, code)
         use json = System.Text.Json.JsonDocument.Parse(output.ToString())
         let codes = json.RootElement.GetProperty("diagnostics").EnumerateArray() |> Seq.map (fun d -> d.GetProperty("code").GetString()) |> Seq.toList
