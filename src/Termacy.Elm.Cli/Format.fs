@@ -124,7 +124,7 @@ let rec formatText (text: string) : TextOutcome =
         | None, Error reason -> unchanged reason
         | None, Ok restored ->
             match Parser.parseModule restored with
-            | Ok after when Printer.printModule tree = Printer.printModule after -> { Text = restored; Left = None; Problem = None }
+            | Ok after when SyntaxMeaning.equivalent text tree restored after -> { Text = restored; Left = None; Problem = None }
             | _ -> unchanged "elm-format would change the parsed tree; original left unchanged"
     | ParseFailed errors -> { Text = text; Left = None; Problem = Some (errorText None errors) }
     | Ready ->

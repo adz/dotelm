@@ -6,6 +6,7 @@
     <Compile Include="Parser.fs" />
     <Compile Include="Conditions.fs" />
     <Compile Include="Printer.fs" />
+    <Compile Include="SyntaxMeaning.fs" />
     <Compile Include="CheckingTypes.fs" />
     <Compile Include="Codes.fs" />
     <Compile Include="TypeText.fs" />

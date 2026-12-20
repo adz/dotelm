@@ -26,8 +26,9 @@ one notice per file explaining how to restore checked conditions.
 Formatting protects each condition with a unique line-comment placeholder, runs elm-format, then restores the condition at
 the formatted body's indentation. Its expression text is otherwise unchanged. Tests establish that elm-format 0.8.8 indents
 body comments and inserts blank lines after custom types, so the public comment form is not used as an internal placeholder.
-The restored file must parse to the same printed syntax tree; otherwise formatting leaves the original untouched and says why.
-This conservative comparison can also leave a condition-bearing file alone when elm-format reorders imports or exposing lists.
+The restored file must keep the same meaning, compared with exposing and import order normalised, floating literals by
+value, and each documentation comment still attached to the same definition; otherwise formatting leaves the original
+untouched and says why.
 
 Formatting in the language server is the `textDocument/formatting` request, and the MCP `format` tool is the same work with
 a `text` or a `files` argument.
