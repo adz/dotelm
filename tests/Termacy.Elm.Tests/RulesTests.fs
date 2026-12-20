@@ -38,7 +38,7 @@ wrap a = Just (a, { value = a })
     Assert.True(bad.Counterexample.IsSome)
 
 [<Fact>]
-let ``callers rely on the provider rule rather than its implementation`` () =
+let ``caller proofs follow provider validity and only reuse current answers`` () =
     let sources value = [ source "Rule" "module Rule exposing (Rule)\ntype alias Rule a = a -> Bool"; source "Box" ("module Box exposing (Box, make)\nimport Rule exposing (Rule)\ntype Box = Box Int\nvalid : Rule Box\nvalid (Box n) = n >= 0\nmake : Int -> Box\nmake _ = Box " + value); source "Client" "module Client exposing (relay)\nimport Box exposing (Box)\nrelay : Int -> Box\nrelay n = Box.make n" ]
     let checker = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value)
     let first = checker.Run(lower (sources "1"))
@@ -46,8 +46,13 @@ let ``callers rely on the provider rule rather than its implementation`` () =
     Assert.True((relay first).Verdict = Checks.Verdict.Proved, Checks.text first)
     let second = checker.Run(lower (sources "(-1)"))
     Assert.Equal(Checks.Verdict.Refuted, (second.Answers |> List.find (fun a -> a.Property.Name = "make/valid")).Verdict)
-    Assert.Equal(Checks.Verdict.Proved, (relay second).Verdict)
-    Assert.True(second.Reused > 0)
+    Assert.Equal(Checks.Verdict.Refuted, (relay second).Verdict)
+    Assert.True((relay second).Counterexample.IsSome)
+    let third = checker.Run(lower (sources "1"))
+    Assert.Equal(Checks.Verdict.Proved, (relay third).Verdict)
+    let unchanged = checker.Run(lower (sources "1"))
+    Assert.Equal(Checks.Verdict.Proved, (relay unchanged).Verdict)
+    Assert.True(unchanged.Reused > 0)
 
 [<Fact>]
 let ``several ruled types do not invent unrelated result obligations`` () =

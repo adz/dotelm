@@ -82,6 +82,9 @@ Answers report how many met the assumptions; zero is stated as “none met the a
 Every exposed function that can produce the guarded type — directly, or inside Maybe, Result, tuples, records and lists —
 must keep the rule, assuming it of every such argument; lists are checked up to a bound and reported as proved up to 3. A
 value has to keep it too. Cross-module callers are checked against their real implementations, including compiled replay.
+Pure forwarding expressions may compose currently proved contracts without expanding provider implementations; arguments must
+be assumed-valid parameters, constants, safe data wrappers or other proved forwarding calls, not arbitrary scalar computations
+or freshly constructed guarded values. All rule consistency and coverage checks still apply.
 A caller cannot be proved while any provider contract it relies on is refuted or unknown, transitively. A failing caller gets
 its own compiled counterexample when possible; otherwise the diagnostic leads with the failing provider and rule, or names
 the unknown prerequisite. Provider status is resolved afresh on every resident request, after rule consistency and bounded

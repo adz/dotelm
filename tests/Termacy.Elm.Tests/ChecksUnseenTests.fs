@@ -190,6 +190,25 @@ let private contractChain implementation relay =
       source "Client" "module Client exposing (forward)\nimport Cell exposing (Cell)\nimport Relay\nforward : Int -> Cell\nforward n = Relay.forward n\n" ]
 
 [<Fact>]
+let ``quick forwarding proofs compose current proved contracts without expanding implementations`` () =
+    let body = List.foldBack (fun n rest -> $"if n == {n} then cell else {rest}") [ 1..12 ] "cell"
+    let sources = [
+        rule
+        source "Cell" ($"module Cell exposing (Cell, step)\nimport Rule exposing (Rule)\ntype Cell = Cell Int\nnonnegative : Rule Cell\nnonnegative (Cell n) = n >= 0\nstep : Int -> Cell -> Cell\nstep n cell = {body}\n")
+        source "Relay" "module Relay exposing (forward)\nimport Cell exposing (Cell)\nforward : Int -> Cell -> Cell\nforward n cell = Cell.step n (Cell.step n (Cell.step n (Cell.step n cell)))\n"
+        source "Client" "module Client exposing (forward)\nimport Cell exposing (Cell)\nimport Relay\nforward : Int -> Cell -> Cell\nforward n cell = Relay.forward n (Relay.forward n cell)\n"
+    ]
+    let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run(lower sources, quick = true)
+    Assert.DoesNotContain(report.Answers, fun a -> a.Verdict <> Checks.Verdict.Proved)
+
+[<Fact>]
+let ``forwarding contracts do not silently prove unmodelled scalar argument work`` () =
+    let report = run (contractChain "Cell (if n >= 0 then n else 0)" "Cell.make (n // 2)" |> List.tail)
+    let relay = report.Answers |> List.find (fun a -> a.Property.Module.Name = [ "Relay" ] && a.Property.Name = "forward/nonnegative")
+    Assert.Equal(Checks.Verdict.Unknown, relay.Verdict)
+    Assert.Contains("not modelled", relay.Diagnostic.Found)
+
+[<Fact>]
 let ``a three module caller replays failing providers and follows resident changes both ways`` () =
     let checker = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value)
     let check implementation expected =

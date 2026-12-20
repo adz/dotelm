@@ -46,7 +46,6 @@ let private dependencies (trusted: Set<string>) (reviewed: Set<string>) (opaque:
     let reached = HashSet<GlobalName>()
     let active = HashSet<GlobalName>()
     let costs = Dictionary<GlobalName, int>()
-    let mutable visiting = root.Name
     let rec result = function Type.Function(_, rest) -> result rest | kind -> kind
     let isOpaque = function Type.Named(name, _) -> opaque.Contains name | _ -> false
     let rec kind owner site = function
@@ -63,10 +62,7 @@ let private dependencies (trusted: Set<string>) (reviewed: Set<string>) (opaque:
         | _ ->
             active.Add name |> ignore
             reached.Add name |> ignore
-            let previous = visiting
-            visiting <- name
             let cost = expr modules[name.Module] depth definitions[name].Body
-            visiting <- previous
             costs[name] <- cost
             active.Remove name |> ignore
             cost
@@ -554,6 +550,29 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
         let unknown (result: Answer) reason =
             { result with Verdict = Verdict.Unknown; Counterexample = None
                           Diagnostic = diagnostic prepared.Modules[result.Property.Module] definitions[result.Property].Body.Site result.Property.Name Verdict.Unknown (reason + "; " + result.Diagnostic.Found) }
+        let guarded = prepared.Rules |> List.choose (fun r -> match r.Target with Type.Named(name, _) -> Some name | _ -> None) |> Set.ofList
+        let forwarding (property: GlobalName) providers =
+            let original = { property with Name = property.Name.Split('/')[0] }
+            let functionType = function Type.Function _ -> true | _ -> false
+            let rec safe locals (value: Expr) =
+                let all items = List.forall (safe locals) items
+                match value.Form with
+                | Core.Form.Local(local, _) -> Set.contains local locals && not (functionType value.Type)
+                | Core.Form.Constant _ -> true
+                | Core.Form.Global(name, _) -> providers |> Set.contains name && not (functionType value.Type)
+                | Core.Form.Constructor(c, _) -> c.Arity = 0 && not (Set.contains c.Type guarded)
+                | Core.Form.Apply({ Form = Core.Form.Global(name, _) }, args) ->
+                    providers |> Set.contains name && not (functionType value.Type) && all args
+                | Core.Form.Apply({ Form = Core.Form.Constructor(c, _) }, args) ->
+                    c.Arity = args.Length && not (Set.contains c.Type guarded) && all args
+                | Core.Form.Tuple items | Core.Form.List items -> all items
+                | Core.Form.Record fields -> fields |> List.map snd |> all
+                | Core.Form.If(condition, yes, no) -> all [ condition; yes; no ]
+                | _ -> false
+            match Map.tryFind original definitions with
+            | Some { Quantified = []; Body = { Form = Core.Form.Lambda(parameters, body) } } -> safe (parameters |> List.map _.Local |> Set.ofList) body
+            | Some { Quantified = []; Body = body } -> safe Set.empty body
+            | _ -> false
         let rec resolve active property =
             match resolved.TryGetValue property with
             | true, result -> result
@@ -584,10 +603,15 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                                     if verdict = Verdict.Refuted then $"relies on {qualified provider}, which fails rule {rule}: fix that first"
                                     else $"holds if {qualified provider} keeps rule {rule}, which is unknown"
                                 unknown actual reason, blocker
-                        | None ->
-                            // A provider contract is a prerequisite, not a proof of arbitrary caller code.
-                            // Keep the compiled/symbolic result; forwarding alone needs no new assumption.
-                            actual, None
+                        | None when actual.Verdict = Verdict.Unknown && forwarding property providers ->
+                            // Only pure forwarding composes contracts without inspecting implementations. In
+                            // particular, arbitrary scalar computations and guarded constructors are not forwarding.
+                            let definition = definitions[property]
+                            let names = providers |> Seq.map qualified |> String.concat ", "
+                            let candidate = { answer prepared.Modules[property.Module] definition Verdict.Proved None $"the forwarding expression keeps the type rules by the proved contracts of {names}" with Samples = actual.Samples }
+                            let candidate = normalize candidate |> Option.defaultValue actual
+                            (if candidate.Verdict = Verdict.Proved then candidate else actual), None
+                        | None -> actual, None
                 resolved[property] <- result
                 result
         let answers = current |> Map.keys |> Seq.map (fun property -> resolve Set.empty property |> fst) |> Seq.toList
