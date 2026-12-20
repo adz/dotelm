@@ -2,6 +2,9 @@
 
 Reference: 138bb62. No push; vendor/ and corpus held/ untouched.
 Done: ensures-only polymorphism diagnostic fix (ChecksContracts.fs, CLI regression tests).
+ChecksContracts.fs: named predicate/postcondition/safety/entry/call stages; typed call uses;
+immutable preparation state; named proof-local range. Every function is at most 60 lines.
+Validation after refactor: solution build, 135 affected tests, 19 identical assembly images.
 Cause: empty requires conjunction generated an unnecessary satisfiability obligation;
 unsupported polymorphic input generation then hid the actual postcondition limitation.
 Both CLI regression cases failed before the fix and pass after it. Original
@@ -11,10 +14,11 @@ Validation: warnings-as-errors solution build; 37 affected tests passed;
 Comparison command: scripts/compare-emitted.py OUTPUT --compare REFERENCE [--cases CASES].
 Capture REFERENCE with --cli pointing to a built 138bb62 CLI; use sibling output directories
 so generated source paths (embedded in debug information) stay identical.
-Functions over 60 lines: measurement pending (syntax-tree gate next).
+Syntax-tree measurement (F#/C#, including locals): functions over 60 lines 108 -> 106;
+source lines over 120 columns 491 -> 490. ChecksContracts: 2 -> 0 oversized functions.
 Speed / cases: baseline is readable-1 report; fresh middle/end measurements pending.
 Left: readability pass over Checks, ChecksSymbolic, ChecksZ3, ChecksTranslate,
-ChecksContracts, RulesReview, Emit, Flat, Lower, Parser, Resolve, Bootstrap,
+RulesReview, Emit, Flat, Lower, Parser, Resolve, Bootstrap,
 CoreCheck, Incremental, remaining src, C# client, test helpers; 60/120-line gate.
 Bugs found: empty-requires consistency obligation above. Uncertain names: none yet.
 Temporary validation artifacts: /tmp/readable-2. /home remains above 1.5 GB free.
