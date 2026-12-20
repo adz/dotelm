@@ -10,7 +10,11 @@ type Local = int
 /// Where something came from: an index into the module's `Sites`.
 type Site = int
 
-type Constructor = { Type: GlobalName; Index: int; Name: string; Arity: int }
+type Constructor =
+    { Type: GlobalName
+      Index: int
+      Name: string
+      Arity: int }
 
 [<RequireQualifiedAccess>]
 type Constant =
@@ -32,10 +36,16 @@ type Step =
 
 /// The subject of a match, or a part of it.
 [<RequireQualifiedAccess>]
-type Place = Subject | Part of Place * Step * Type
+type Place =
+    | Subject
+    | Part of Place * Step * Type
 
 [<RequireQualifiedAccess>]
-type Test = Case of Constructor | Nil | Cons | Constant of Constant
+type Test =
+    | Case of Constructor
+    | Nil
+    | Cons
+    | Constant of Constant
 
 /// Which branch a subject belongs to. A place is looked at only below the tests that prove it is there.
 [<RequireQualifiedAccess>]
@@ -45,9 +55,13 @@ type Tree =
     /// Without a default, the checker has shown that one of the tests succeeds.
     | Switch of Place * (Test * Tree) list * otherwise: Tree option
 
-type Parameter = { Local: Local; Name: string; Type: Type }
+type Parameter =
+    { Local: Local
+      Name: string
+      Type: Type }
 
 type Expr = { Type: Type; Site: Site; Form: Form }
+
 and [<RequireQualifiedAccess>] Form =
     | Constant of Constant
     /// Types are given for the definition's own variables, in their order.
@@ -72,41 +86,78 @@ and [<RequireQualifiedAccess>] Form =
     | Let of Group * Expr
     /// The subject is evaluated once.
     | Match of Expr * Tree * Branch list
-and Branch = { Parameters: Parameter list; Body: Expr }
-and Binding = { Local: Local; Name: string; Quantified: TypeVariable list; Body: Expr }
-/// The members of a recursive group inside a definition are all lambdas.
-and Group = { Recursive: bool; Bindings: Binding list }
 
-type Definition = { Name: GlobalName; Quantified: TypeVariable list; Body: Expr }
-type TypeDefinition = { Name: GlobalName; Parameters: TypeVariable list; Cases: (Constructor * Type list) list }
-type Condition = { Function: GlobalName; Kind: ConditionKind; Number: int; Predicate: Expr; Text: string; Range: SourceRange }
-type Invariant = { Definition: Definition; Target: Type; Text: string }
+and Branch =
+    { Parameters: Parameter list
+      Body: Expr }
+
+and Binding =
+    { Local: Local
+      Name: string
+      Quantified: TypeVariable list
+      Body: Expr }
+
+/// The members of a recursive group inside a definition are all lambdas.
+and Group =
+    { Recursive: bool
+      Bindings: Binding list }
+
+type Definition =
+    { Name: GlobalName
+      Quantified: TypeVariable list
+      Body: Expr }
+
+type TypeDefinition =
+    { Name: GlobalName
+      Parameters: TypeVariable list
+      Cases: (Constructor * Type list) list }
+
+type Condition =
+    { Function: GlobalName
+      Kind: ConditionKind
+      Number: int
+      Predicate: Expr
+      Text: string
+      Range: SourceRange }
+
+type Invariant =
+    { Definition: Definition
+      Target: Type
+      Text: string }
 
 type Module =
-    { Id: ModuleId; Path: string
-      SourceText: string
-      Annotations: Map<GlobalName, Located<TypeSyntax>>
-      Conditions: Condition list
-      Invariants: Invariant list
-      /// SHA-256 of the UTF-8 source, retained without rereading a possibly edited file.
-      SourceHash: byte array
-      /// Where a debugger finds the source. The same as Path, unless the files are known to stay where they are.
-      Document: string
-      Types: TypeDefinition list
-      /// Each group after those it needs. Only functions and what waits inside them can need a later one.
-      Definitions: (bool * Definition list) list
-      Exports: Set<string>
-      /// What the module needs from outside Elm.
-      Externals: Map<string, Scheme>
-      Sites: SourceRange array }
+    {
+        Id: ModuleId
+        Path: string
+        SourceText: string
+        Annotations: Map<GlobalName, Located<TypeSyntax>>
+        Conditions: Condition list
+        Invariants: Invariant list
+        /// SHA-256 of the UTF-8 source, retained without rereading a possibly edited file.
+        SourceHash: byte array
+        /// Where a debugger finds the source. The same as Path, unless the files are known to stay where they are.
+        Document: string
+        Types: TypeDefinition list
+        /// Each group after those it needs. Only functions and what waits inside them can need a later one.
+        Definitions: (bool * Definition list) list
+        Exports: Set<string>
+        /// What the module needs from outside Elm.
+        Externals: Map<string, Scheme>
+        Sites: SourceRange array
+    }
 
 /// The expressions a form is directly made of, in the order they are evaluated where there is one. This names every form,
 /// so a new one must say its children here before the build can pass.
 module Exprs =
     let children (form: Form) : Expr list =
         match form with
-        | Form.Constant _ | Form.Local _ | Form.Global _ | Form.External _ | Form.Constructor _ -> []
-        | Form.Tuple items | Form.List items -> items
+        | Form.Constant _
+        | Form.Local _
+        | Form.Global _
+        | Form.External _
+        | Form.Constructor _ -> []
+        | Form.Tuple items
+        | Form.List items -> items
         | Form.Record fields -> fields |> List.map snd
         | Form.Update(target, fields) -> target :: (fields |> List.map snd)
         | Form.Part(target, _) -> [ target ]
@@ -121,11 +172,13 @@ module Exprs =
 module Definitions =
     /// Every definition of a module, flattened out of its groups.
     let ofModule (item: Module) : Definition list =
-        [ for _, members in item.Definitions do yield! members ]
+        [ for _, members in item.Definitions do
+              yield! members ]
 
     /// A module's definition by name.
     let tryFind (item: Module) (name: GlobalName) : Definition option =
-        item.Definitions |> List.tryPick (fun (_, members) -> members |> List.tryFind (fun definition -> definition.Name = name))
+        item.Definitions
+        |> List.tryPick (fun (_, members) -> members |> List.tryFind (fun definition -> definition.Name = name))
 
     /// A definition by name among modules, with the module it belongs to.
     let tryFindIn (modules: Map<ModuleId, Module>) (name: GlobalName) : (Module * Definition) option =
@@ -138,42 +191,74 @@ module Types =
     let rec substitute (replace: int -> Type) kind =
         match kind with
         | Type.Variable id -> replace id
-        | Type.Named(_, []) | Type.Unit | Type.Poison _ -> kind
+        | Type.Named(_, [])
+        | Type.Unit
+        | Type.Poison _ -> kind
         | Type.Named(name, items) -> Type.Named(name, List.map (substitute replace) items)
         | Type.Function(argument, result) -> Type.Function(substitute replace argument, substitute replace result)
         | Type.Tuple items -> Type.Tuple(List.map (substitute replace) items)
         | Type.Record(fields, tail) ->
             let fields = Map.map (fun _ item -> substitute replace item) fields
+
             match Option.map replace tail with
             | None -> Type.Record(fields, None)
-            | Some(Type.Variable id) -> if fields.IsEmpty then Type.Variable id else Type.Record(fields, Some id)
-            | Some(Type.Record(more, tail)) -> Type.Record(Map.fold (fun all name item -> Map.add name item all) more fields, tail)
+            | Some(Type.Variable id) ->
+                if fields.IsEmpty then
+                    Type.Variable id
+                else
+                    Type.Record(fields, Some id)
+            | Some(Type.Record(more, tail)) ->
+                Type.Record(Map.fold (fun all name item -> Map.add name item all) more fields, tail)
             | Some other -> invalidOp $"a record's remainder became {other}"
 
     let instantiate (variables: TypeVariable list) (arguments: Type list) kind =
-        if variables.IsEmpty then kind
+        if variables.IsEmpty then
+            kind
         else
-            let found = List.map2 (fun (variable: TypeVariable) argument -> variable.Id, argument) variables arguments
-            substitute (fun id -> match List.tryFind (fst >> (=) id) found with Some(_, kind) -> kind | None -> Type.Variable id) kind
+            let found =
+                List.map2 (fun (variable: TypeVariable) argument -> variable.Id, argument) variables arguments
+
+            substitute
+                (fun id ->
+                    match List.tryFind (fst >> (=) id) found with
+                    | Some(_, kind) -> kind
+                    | None -> Type.Variable id)
+                kind
 
     let rec mentioned kind =
         match kind with
         | Type.Variable id -> Set.singleton id
-        | Type.Named(_, items) | Type.Tuple items -> items |> List.map mentioned |> Set.unionMany
+        | Type.Named(_, items)
+        | Type.Tuple items -> items |> List.map mentioned |> Set.unionMany
         | Type.Function(argument, result) -> Set.union (mentioned argument) (mentioned result)
         | Type.Record(fields, tail) ->
             let inside = fields |> Map.toList |> List.map (snd >> mentioned) |> Set.unionMany
-            match tail with Some id -> inside.Add id | None -> inside
-        | Type.Unit | Type.Poison _ -> Set.empty
+
+            match tail with
+            | Some id -> inside.Add id
+            | None -> inside
+        | Type.Unit
+        | Type.Poison _ -> Set.empty
 
 /// Runs work that follows a program's nesting. Source can be nested far deeper than an ordinary stack allows.
 module Deep =
     let run (work: unit -> 'a) : 'a =
         let store = ref Unchecked.defaultof<Result<'a, exn>>
+
         let thread =
-            System.Threading.Thread((fun () -> store.Value <- try Ok(work ()) with error -> Error error), 1 <<< 29)
+            System.Threading.Thread(
+                (fun () ->
+                    store.Value <-
+                        try
+                            Ok(work ())
+                        with error ->
+                            Error error),
+                1 <<< 29
+            )
+
         thread.Start()
         thread.Join()
+
         match store.Value with
         | Ok value -> value
         | Error error ->

@@ -3,7 +3,7 @@ module Termacy.Elm.Compiler.Codes
 
 open Termacy.Elm.Compiler.Checking
 
-let all : (string * string) list =
+let all: (string * string) list =
     [ "P001", "The source does not parse."
       "R001", "Define the name or import it explicitly."
       "R002", "Expose the member from its defining module, or use its public API."
@@ -20,9 +20,11 @@ let all : (string * string) list =
       "R013", "Expose the alias name without (..)."
       "R014", "Use a record for more than three values."
       "R015", "Remove the type variable, or use it in the alias."
-      "R016", "Give only a type's name or a signature here, with records only as whole arguments. Elm code goes in an ordinary module beside this one."
+      "R016",
+      "Give only a type's name or a signature here, with records only as whole arguments. Elm code goes in an ordinary module beside this one."
       "R017", "Add the body after the conditions, or define this name as an ordinary Elm function."
-      "R018", "Place requires and ensures before the body of a top-level definition; place invariant immediately after its opaque custom type."
+      "R018",
+      "Place requires and ensures before the body of a top-level definition; place invariant immediately after its opaque custom type."
       "R019", "Use result only inside ensures, not in requires."
       "T001", "Change this expression to match the expected type."
       "T002", "Break the self-application or use a custom recursive type."
@@ -61,5 +63,10 @@ let all : (string * string) list =
 /// The hint a checking diagnostic adds to what was expected and found.
 let hints =
     all
-    |> List.filter (fun (code, _) -> code[0] = 'R' || code[0] = 'T' || code[0] = 'C' || code[0] = 'G' || code[0] = 'K')
+    |> List.filter (fun (code, _) ->
+        code[0] = 'R'
+        || code[0] = 'T'
+        || code[0] = 'C'
+        || code[0] = 'G'
+        || code[0] = 'K')
     |> Map.ofList

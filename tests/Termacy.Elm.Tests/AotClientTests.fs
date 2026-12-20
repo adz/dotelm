@@ -19,10 +19,14 @@ let private clientExe =
 
 let private cliDll = Path.Combine(AppContext.BaseDirectory, "termacy-elm.dll")
 
-let private cacheDir () = "termacy-aot-cache-" + Guid.NewGuid().ToString("N")
+let private cacheDir () =
+    "termacy-aot-cache-" + Guid.NewGuid().ToString("N")
 
 let private removeWhenFinished folder =
-    { new IDisposable with member _.Dispose() = if Directory.Exists folder then Directory.Delete(folder, true) }
+    { new IDisposable with
+        member _.Dispose() =
+            if Directory.Exists folder then
+                Directory.Delete(folder, true) }
 
 let private run (exe: string) (arguments: string list) (workDir: string) (cache: string) =
     let psi = ProcessStartInfo(exe)
@@ -30,9 +34,14 @@ let private run (exe: string) (arguments: string list) (workDir: string) (cache:
     psi.RedirectStandardOutput <- true
     psi.RedirectStandardError <- true
     psi.UseShellExecute <- false
-    for argument in arguments do psi.ArgumentList.Add argument
+
+    for argument in arguments do
+        psi.ArgumentList.Add argument
+
     for name in List.ofSeq psi.Environment.Keys do
-        if name.StartsWith("DOTNET_GC", StringComparison.OrdinalIgnoreCase) then psi.Environment.Remove name |> ignore
+        if name.StartsWith("DOTNET_GC", StringComparison.OrdinalIgnoreCase) then
+            psi.Environment.Remove name |> ignore
+
     psi.Environment["XDG_CACHE_HOME"] <- Path.GetFullPath(cache, workDir)
     let proc = Process.Start psi
     let output = proc.StandardOutput.ReadToEnd()
@@ -40,7 +49,9 @@ let private run (exe: string) (arguments: string list) (workDir: string) (cache:
     proc.WaitForExit()
     output, error, proc.ExitCode
 
-let private runCli arguments workDir cache = run Environment.ProcessPath (cliDll :: arguments) workDir cache
+let private runCli arguments workDir cache =
+    run Environment.ProcessPath (cliDll :: arguments) workDir cache
+
 let private runClient arguments workDir cache = run clientExe arguments workDir cache
 
 let private startServerFrom (workDir: string) (project: string) (pipe: string) : Process =
@@ -49,21 +60,33 @@ let private startServerFrom (workDir: string) (project: string) (pipe: string) :
     psi.RedirectStandardOutput <- true
     psi.RedirectStandardError <- true
     psi.UseShellExecute <- false
-    for argument in [ cliDll; "serve"; "--project"; project; "--pipe"; pipe ] do psi.ArgumentList.Add argument
+
+    for argument in [ cliDll; "serve"; "--project"; project; "--pipe"; pipe ] do
+        psi.ArgumentList.Add argument
+
     for name in List.ofSeq psi.Environment.Keys do
-        if name.StartsWith("DOTNET_GC", StringComparison.OrdinalIgnoreCase) then psi.Environment.Remove name |> ignore
+        if name.StartsWith("DOTNET_GC", StringComparison.OrdinalIgnoreCase) then
+            psi.Environment.Remove name |> ignore
+
     let proc = Process.Start psi
-    if proc.StandardOutput.ReadLine() <> "ready" then failwith "The compiler did not start."
+
+    if proc.StandardOutput.ReadLine() <> "ready" then
+        failwith "The compiler did not start."
+
     proc
 
 let private startServer (project: string) (pipe: string) : Process = startServerFrom project project pipe
 
 let private stop (server: Process) =
-    if not server.HasExited then server.Kill()
+    if not server.HasExited then
+        server.Kill()
+
     server.Dispose()
 
 let private project () =
-    let folder = Path.Combine(Path.GetTempPath(), "termacy-aot-test-" + Guid.NewGuid().ToString("N"))
+    let folder =
+        Path.Combine(Path.GetTempPath(), "termacy-aot-test-" + Guid.NewGuid().ToString("N"))
+
     Directory.CreateDirectory(Path.Combine(folder, "src")) |> ignore
     folder
 
@@ -74,18 +97,43 @@ let private write (folder: string) (name: string) (text: string) =
 let ``a compiler started where the shell turns the server collector off uses it all the same`` () =
     let folder = project ()
     use cleanup = removeWhenFinished folder
-    let start = ProcessStartInfo(Environment.ProcessPath, WorkingDirectory = folder, RedirectStandardOutput = true, UseShellExecute = false)
-    for argument in [ cliDll; "serve"; "--project"; folder; "--pipe"; $"collector {Guid.NewGuid():N}" ] do start.ArgumentList.Add argument
+
+    let start =
+        ProcessStartInfo(
+            Environment.ProcessPath,
+            WorkingDirectory = folder,
+            RedirectStandardOutput = true,
+            UseShellExecute = false
+        )
+
+    for argument in
+        [ cliDll
+          "serve"
+          "--project"
+          folder
+          "--pipe"
+          $"collector {Guid.NewGuid():N}" ] do
+        start.ArgumentList.Add argument
+
     for name in List.ofSeq start.Environment.Keys do
-        if name.StartsWith("DOTNET_GC", StringComparison.OrdinalIgnoreCase) then start.Environment.Remove name |> ignore
+        if name.StartsWith("DOTNET_GC", StringComparison.OrdinalIgnoreCase) then
+            start.Environment.Remove name |> ignore
+
     start.Environment["DOTNET_gcServer"] <- "0"
     start.Environment["TERMACY_KEPT"] <- "an é value"
     let server = Process.Start start
+
     try
         Assert.Equal("ready", server.StandardOutput.ReadLine())
+
         if OperatingSystem.IsLinux() then
             let environment = File.ReadAllText($"/proc/{server.Id}/environ").Split '\000'
-            Assert.DoesNotContain(environment, fun item -> item.StartsWith("DOTNET_gcServer", StringComparison.OrdinalIgnoreCase))
+
+            Assert.DoesNotContain(
+                environment,
+                fun item -> item.StartsWith("DOTNET_gcServer", StringComparison.OrdinalIgnoreCase)
+            )
+
             Assert.Contains("TERMACY_KEPT=an é value", environment)
     finally
         stop server
@@ -96,15 +144,21 @@ let private agree (folder: string) (command: string list -> string list) =
     let runOne (tool: string list -> string -> string -> (string * string * int)) (cache: string) =
         let pipe = $"aot-test-{Guid.NewGuid():N}"
         let server = startServer folder pipe
+
         try
             [ for format in [ "text"; "json" ] do
-                let arguments = command [ "--format"; format ] @ [ "--project"; folder; "--pipe"; pipe ]
-                yield tool arguments folder cache ]
+                  let arguments =
+                      command [ "--format"; format ] @ [ "--project"; folder; "--pipe"; pipe ]
+
+                  yield tool arguments folder cache ]
         finally
             stop server
+
     let cli = runOne runCli (cacheDir ())
     let client = runOne runClient (cacheDir ())
-    for format, (cliOutput, cliError, cliCode), (clientOutput, clientError, clientCode) in List.zip3 [ "text"; "json" ] cli client do
+
+    for format, (cliOutput, cliError, cliCode), (clientOutput, clientError, clientCode) in
+        List.zip3 [ "text"; "json" ] cli client do
         Assert.Equal<string>(cliOutput, clientOutput)
         Assert.Equal<string>(cliError, clientError)
         Assert.Equal(cliCode, clientCode)
@@ -114,8 +168,11 @@ let ``the AOT client answers exactly like the CLI`` () =
     let folder = project ()
     use cleanup = removeWhenFinished folder
     write folder "A.elm" "module A exposing (value)\nvalue : Int\nvalue = 1\n"
-    try agree folder (fun extra -> "check" :: extra)
-    finally Directory.Delete(folder, true)
+
+    try
+        agree folder (fun extra -> "check" :: extra)
+    finally
+        Directory.Delete(folder, true)
 
 [<Fact>]
 let ``related places and odd characters are identical`` () =
@@ -124,8 +181,11 @@ let ``related places and odd characters are identical`` () =
     write folder "A.elm" "module A exposing (x)\nimport B\nx = B.y\n"
     write folder "B.elm" "module B exposing (y)\nimport A\ny = A.x\n"
     write folder "Odd.elm" "module Odd exposing (s)\nimport A\ns = \"tab\there 😀\" + 1\n"
-    try agree folder (fun extra -> "check" :: extra)
-    finally Directory.Delete(folder, true)
+
+    try
+        agree folder (fun extra -> "check" :: extra)
+    finally
+        Directory.Delete(folder, true)
 
 [<Fact>]
 let ``a removed file is removed in both`` () =
@@ -133,21 +193,29 @@ let ``a removed file is removed in both`` () =
     use cleanup = removeWhenFinished folder
     write folder "A.elm" "module A exposing (value)\nvalue : Int\nvalue = 1\n"
     write folder "B.elm" "module B exposing (it)\nimport A\nit = A.value\n"
+
     let runOne (tool: string list -> string -> string -> (string * string * int)) (cache: string) =
         let pipe = $"aot-test-{Guid.NewGuid():N}"
         let server = startServer folder pipe
+
         try
-            let prime = tool [ "check"; "--project"; folder; "--pipe"; pipe; "--format"; "json" ] folder cache
+            let prime =
+                tool [ "check"; "--project"; folder; "--pipe"; pipe; "--format"; "json" ] folder cache
+
             Assert.Equal(0, (fun (_, _, code) -> code) prime)
             File.Delete(Path.Combine(folder, "src", "A.elm"))
+
             [ for format in [ "text"; "json" ] do
-                yield tool [ "check"; "--project"; folder; "--pipe"; pipe; "--format"; format ] folder cache ]
+                  yield tool [ "check"; "--project"; folder; "--pipe"; pipe; "--format"; format ] folder cache ]
         finally
             stop server
+
     let cli = runOne runCli (cacheDir ())
     write folder "A.elm" "module A exposing (value)\nvalue : Int\nvalue = 1\n"
     let client = runOne runClient (cacheDir ())
-    for format, (cliOutput, cliError, cliCode), (clientOutput, clientError, clientCode) in List.zip3 [ "text"; "json" ] cli client do
+
+    for format, (cliOutput, cliError, cliCode), (clientOutput, clientError, clientCode) in
+        List.zip3 [ "text"; "json" ] cli client do
         Assert.Equal<string>(cliOutput, clientOutput)
         Assert.Equal<string>(cliError, clientError)
         Assert.Equal(cliCode, clientCode)
@@ -157,8 +225,11 @@ let ``a file outside ASCII is named the same way`` () =
     let folder = project ()
     use cleanup = removeWhenFinished folder
     write folder "M\u00f3dulo.elm" "module M\u00f3dulo exposing (x)\nx = 1\n"
-    try agree folder (fun extra -> "check" :: extra)
-    finally Directory.Delete(folder, true)
+
+    try
+        agree folder (fun extra -> "check" :: extra)
+    finally
+        Directory.Delete(folder, true)
 
 [<Fact>]
 let ``an unreadable module says which path in both`` () =
@@ -168,12 +239,17 @@ let ``an unreadable module says which path in both`` () =
     write folder "B.elm" "module B exposing (y)\ny = 2\n"
     let unreadable = Path.Combine(folder, "src", "B.elm")
     File.SetUnixFileMode(unreadable, UnixFileMode.None)
+
     try
         let runOne (tool: string list -> string -> string -> (string * string * int)) (cache: string) =
             let pipe = $"aot-test-{Guid.NewGuid():N}"
             let server = startServer folder pipe
-            try tool [ "check"; "--project"; folder; "--pipe"; pipe; "--format"; "text" ] folder cache
-            finally stop server
+
+            try
+                tool [ "check"; "--project"; folder; "--pipe"; pipe; "--format"; "text" ] folder cache
+            finally
+                stop server
+
         let cliOutput, cliError, cliCode = runOne runCli (cacheDir ())
         let clientOutput, clientError, clientCode = runOne runClient (cacheDir ())
         Assert.Equal<string>(cliOutput, clientOutput)
@@ -188,8 +264,10 @@ let ``an unknown pipe says the same thing`` () =
     let folder = project ()
     use cleanup = removeWhenFinished folder
     write folder "A.elm" "module A exposing (x)\nx = 1\n"
+
     let runOne (tool: string list -> string -> string -> (string * string * int)) (cache: string) =
         tool [ "check"; "--project"; folder; "--pipe"; "no-such-pipe"; "--format"; "text" ] folder cache
+
     let cliOutput, cliError, cliCode = runOne runCli (cacheDir ())
     let clientOutput, clientError, clientCode = runOne runClient (cacheDir ())
     Assert.Equal<string>(cliOutput, clientOutput)
@@ -202,13 +280,30 @@ let ``a build with a wrong main reports the same error`` () =
     let folder = project ()
     use cleanup = removeWhenFinished folder
     write folder "A.elm" "module A exposing (value)\nvalue : Int\nvalue = 1\n"
+
     let runOne (tool: string list -> string -> string -> (string * string * int)) (cache: string) =
         let pipe = $"aot-test-{Guid.NewGuid():N}"
         let server = startServer folder pipe
+
         try
-            tool [ "check"; "--project"; folder; "--pipe"; pipe; "--format"; "json" ] folder cache |> ignore
-            tool [ "build"; "--project"; folder; "--pipe"; pipe; "--main"; "Missing.main"; "--format"; "text" ] folder cache
-        finally stop server
+            tool [ "check"; "--project"; folder; "--pipe"; pipe; "--format"; "json" ] folder cache
+            |> ignore
+
+            tool
+                [ "build"
+                  "--project"
+                  folder
+                  "--pipe"
+                  pipe
+                  "--main"
+                  "Missing.main"
+                  "--format"
+                  "text" ]
+                folder
+                cache
+        finally
+            stop server
+
     let cliOutput, cliError, cliCode = runOne runCli (cacheDir ())
     let clientOutput, clientError, clientCode = runOne runClient (cacheDir ())
     Assert.Equal<string>(cliOutput, clientOutput)
@@ -222,19 +317,35 @@ let ``changing elm.json changes nothing for check`` () =
     use cleanup = removeWhenFinished folder
     write folder "A.elm" "module A exposing (x)\nx = 1\n"
     let elmJson = Path.Combine(folder, "elm.json")
-    File.WriteAllText(elmJson, "{\"type\":\"application\",\"source-directories\":[\"src\"],\"elm-version\":\"0.19.1\",\"dependencies\":{\"direct\":{},\"indirect\":{}},\"test-dependencies\":{\"direct\":{},\"indirect\":{}}}")
+
+    File.WriteAllText(
+        elmJson,
+        "{\"type\":\"application\",\"source-directories\":[\"src\"],\"elm-version\":\"0.19.1\",\"dependencies\":{\"direct\":{},\"indirect\":{}},\"test-dependencies\":{\"direct\":{},\"indirect\":{}}}"
+    )
+
     let runOne (tool: string list -> string -> string -> (string * string * int)) (cache: string) =
         let pipe = $"aot-test-{Guid.NewGuid():N}"
         let server = startServer folder pipe
+
         try
-            tool [ "check"; "--project"; folder; "--pipe"; pipe; "--format"; "json" ] folder cache |> ignore
-            File.WriteAllText(elmJson, "{\"type\":\"application\",\"source-directories\":[\"src\"],\"elm-version\":\"0.19.1\",\"dependencies\":{\"direct\":{\"elm/core\":\"1.0.5\"},\"indirect\":{}},\"test-dependencies\":{\"direct\":{},\"indirect\":{}}}")
+            tool [ "check"; "--project"; folder; "--pipe"; pipe; "--format"; "json" ] folder cache
+            |> ignore
+
+            File.WriteAllText(
+                elmJson,
+                "{\"type\":\"application\",\"source-directories\":[\"src\"],\"elm-version\":\"0.19.1\",\"dependencies\":{\"direct\":{\"elm/core\":\"1.0.5\"},\"indirect\":{}},\"test-dependencies\":{\"direct\":{},\"indirect\":{}}}"
+            )
+
             [ for format in [ "text"; "json" ] do
-                yield tool [ "check"; "--project"; folder; "--pipe"; pipe; "--format"; format ] folder cache ]
-        finally stop server
+                  yield tool [ "check"; "--project"; folder; "--pipe"; pipe; "--format"; format ] folder cache ]
+        finally
+            stop server
+
     let cli = runOne runCli (cacheDir ())
     let client = runOne runClient (cacheDir ())
-    for format, (cliOutput, cliError, cliCode), (clientOutput, clientError, clientCode) in List.zip3 [ "text"; "json" ] cli client do
+
+    for format, (cliOutput, cliError, cliCode), (clientOutput, clientError, clientCode) in
+        List.zip3 [ "text"; "json" ] cli client do
         Assert.Equal<string>(cliOutput, clientOutput)
         Assert.Equal<string>(cliError, clientError)
         Assert.Equal(cliCode, clientCode)
@@ -252,14 +363,22 @@ let ``the cache forgets a same-size same-time rewrite`` () =
     let cache = cacheDir ()
     let pipe = $"aot-test-{Guid.NewGuid():N}"
     let server = startServer folder pipe
+
     try
-        let _, _, first = runClient [ "check"; "--project"; folder; "--pipe"; pipe; "--format"; "json" ] folder cache
+        let _, _, first =
+            runClient [ "check"; "--project"; folder; "--pipe"; pipe; "--format"; "json" ] folder cache
+
         Assert.Equal(0, first)
         // Same size, same stamp, different value.
         File.WriteAllText(path, wrong)
         File.SetLastWriteTimeUtc(path, stamp)
-        let clientOutput, clientError, clientCode = runClient [ "check"; "--project"; folder; "--pipe"; pipe; "--format"; "text" ] folder cache
-        let cliOutput, cliError, cliCode = runCli [ "check"; "--project"; folder; "--pipe"; pipe; "--format"; "text" ] folder cache
+
+        let clientOutput, clientError, clientCode =
+            runClient [ "check"; "--project"; folder; "--pipe"; pipe; "--format"; "text" ] folder cache
+
+        let cliOutput, cliError, cliCode =
+            runCli [ "check"; "--project"; folder; "--pipe"; pipe; "--format"; "text" ] folder cache
+
         Assert.Equal<string>(cliOutput, clientOutput)
         Assert.Equal<string>(cliError, clientError)
         Assert.Equal(cliCode, clientCode)
@@ -270,7 +389,9 @@ let ``the cache forgets a same-size same-time rewrite`` () =
 
 [<Fact>]
 let ``a client that asks for another project is refused and leaves the compiler's sources`` () =
-    let parent = Path.Combine(Path.GetTempPath(), "termacy-aot-parent-" + Guid.NewGuid().ToString("N"))
+    let parent =
+        Path.Combine(Path.GetTempPath(), "termacy-aot-parent-" + Guid.NewGuid().ToString("N"))
+
     let serverFolder = Path.Combine(parent, "server")
     let otherFolder = Path.Combine(parent, "other")
     Directory.CreateDirectory(Path.Combine(serverFolder, "src")) |> ignore
@@ -279,16 +400,23 @@ let ``a client that asks for another project is refused and leaves the compiler'
     File.WriteAllText(Path.Combine(otherFolder, "src", "Other.elm"), "module Other exposing (value)\nvalue = 1\n")
     let pipe = $"aot-test-{Guid.NewGuid():N}"
     let running = startServer serverFolder pipe
+
     try
-        let _, _, prime = runCli [ "check"; "--project"; serverFolder; "--pipe"; pipe; "--format"; "json" ] parent (cacheDir ())
+        let _, _, prime =
+            runCli [ "check"; "--project"; serverFolder; "--pipe"; pipe; "--format"; "json" ] parent (cacheDir ())
+
         Assert.Equal(0, prime)
+
         let runOne tool =
-            let output, error, code = tool [ "check"; "--project"; "other"; "--pipe"; pipe; "--format"; "text" ] parent (cacheDir ())
+            let output, error, code =
+                tool [ "check"; "--project"; "other"; "--pipe"; pipe; "--format"; "text" ] parent (cacheDir ())
+
             Assert.Equal(2, code)
             Assert.Equal("", output)
             Assert.Contains("S005", error)
             Assert.Contains(Path.GetFullPath serverFolder, error)
             Assert.Contains("other", error)
+
         runOne runCli
         runOne runClient
         use client = new Service.Client(pipe)
@@ -301,7 +429,9 @@ let ``a client that asks for another project is refused and leaves the compiler'
 
 [<Fact>]
 let ``a relative project does not quietly check the server's folder`` () =
-    let parent = Path.Combine(Path.GetTempPath(), "termacy-aot-parent-" + Guid.NewGuid().ToString("N"))
+    let parent =
+        Path.Combine(Path.GetTempPath(), "termacy-aot-parent-" + Guid.NewGuid().ToString("N"))
+
     let serverFolder = Path.Combine(parent, "server")
     let clientFolder = Path.Combine(parent, "client")
     Directory.CreateDirectory(Path.Combine(serverFolder, "src")) |> ignore
@@ -310,13 +440,17 @@ let ``a relative project does not quietly check the server's folder`` () =
     File.WriteAllText(Path.Combine(clientFolder, "src", "Client.elm"), "module Client exposing (value)\nvalue = 1\n")
     let pipe = $"aot-test-{Guid.NewGuid():N}"
     let running = startServerFrom serverFolder "." pipe
+
     try
         let runOne tool =
-            let output, error, code = tool [ "check"; "--project"; "."; "--pipe"; pipe; "--format"; "text" ] clientFolder (cacheDir ())
+            let output, error, code =
+                tool [ "check"; "--project"; "."; "--pipe"; pipe; "--format"; "text" ] clientFolder (cacheDir ())
+
             Assert.Equal(2, code)
             Assert.Equal("", output)
             Assert.Contains(Path.GetFullPath serverFolder, error)
             Assert.Contains(Path.GetFullPath clientFolder, error)
+
         runOne runCli
         runOne runClient
     finally
@@ -325,7 +459,9 @@ let ``a relative project does not quietly check the server's folder`` () =
 
 [<Fact>]
 let ``a relative project resolves in the client's folder, not the server's`` () =
-    let parent = Path.Combine(Path.GetTempPath(), "termacy-aot-parent-" + Guid.NewGuid().ToString("N"))
+    let parent =
+        Path.Combine(Path.GetTempPath(), "termacy-aot-parent-" + Guid.NewGuid().ToString("N"))
+
     let otherFolder = Path.Combine(parent, "other")
     let projectFolder = Path.Combine(parent, "project")
     Directory.CreateDirectory(Path.Combine(otherFolder, "src")) |> ignore
@@ -334,12 +470,16 @@ let ``a relative project resolves in the client's folder, not the server's`` () 
     let pipe = $"aot-test-{Guid.NewGuid():N}"
     // The server was started from another folder but serves this project, with a trailing slash.
     let running = startServerFrom otherFolder (projectFolder + "/") pipe
+
     try
         let runOne tool =
-            let output, error, code = tool [ "check"; "--project"; "."; "--pipe"; pipe; "--format"; "text" ] projectFolder (cacheDir ())
+            let output, error, code =
+                tool [ "check"; "--project"; "."; "--pipe"; pipe; "--format"; "text" ] projectFolder (cacheDir ())
+
             Assert.Equal(0, code)
             Assert.Equal("", error)
             Assert.Equal("", output)
+
         runOne runCli
         runOne runClient
     finally

@@ -13,6 +13,7 @@ type IStock =
 /// What is left of each product, in memory.
 type Shelf(products: (string * int64) seq) =
     let left = Dictionary<string, int64>(dict products)
+
     interface IStock with
         member _.Take(name, count) =
             lock left (fun () ->

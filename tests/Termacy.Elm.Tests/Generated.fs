@@ -17,39 +17,62 @@ open Termacy.Elm.Compiler.Generate
 let library = Library.load [ typeof<Termacy.Elm.Core.Order>.Assembly ]
 
 let private known = ConcurrentDictionary<string, PEReader>()
+
 let private resolver =
     let find (name: string) =
-        known.GetOrAdd(name, fun name ->
-            let path =
-                [ Path.GetDirectoryName typeof<obj>.Assembly.Location; AppContext.BaseDirectory ]
-                |> List.map (fun folder -> Path.Combine(folder, name + ".dll")) |> List.find File.Exists
-            new PEReader(new MemoryStream(File.ReadAllBytes path)))
+        known.GetOrAdd(
+            name,
+            fun name ->
+                let path =
+                    [ Path.GetDirectoryName typeof<obj>.Assembly.Location
+                      AppContext.BaseDirectory ]
+                    |> List.map (fun folder -> Path.Combine(folder, name + ".dll"))
+                    |> List.find File.Exists
+
+                new PEReader(new MemoryStream(File.ReadAllBytes path))
+        )
+
     { new IResolver with
         member _.ResolveAssembly name = find name.Name
         member _.ResolveModule(_, _) = null }
 
 /// What .NET's verifier says against an assembly. Nothing is let through.
 let verifyReferences (references: Map<string, byte array>) (image: byte array) : string list =
-    let readers = references |> Map.map (fun _ bytes -> new PEReader(new MemoryStream(bytes)))
+    let readers =
+        references |> Map.map (fun _ bytes -> new PEReader(new MemoryStream(bytes)))
+
     let resolver =
         { new IResolver with
             member _.ResolveAssembly name =
-                match Map.tryFind name.Name readers with Some reader -> reader | None -> resolver.ResolveAssembly name
+                match Map.tryFind name.Name readers with
+                | Some reader -> reader
+                | None -> resolver.ResolveAssembly name
+
             member _.ResolveModule(owner, name) = resolver.ResolveModule(owner, name) }
+
     let verifier = Verifier resolver
     verifier.SetSystemModuleName(AssemblyNameInfo "System.Private.CoreLib")
     use reader = new PEReader(new MemoryStream(image))
     let metadata = reader.GetMetadataReader()
+
     [ for problem in verifier.Verify reader ->
-        let where =
-            if problem.Method.IsNil then ""
-            else
-                let method = metadata.GetMethodDefinition problem.Method
-                $"{metadata.GetString (metadata.GetTypeDefinition(method.GetDeclaringType())).Name}.{metadata.GetString method.Name}: "
-        let arguments = match problem.ErrorArguments with null -> "" | items -> String.Join(", ", items |> Array.map (fun item -> $"{item.Name} = {item.Value}"))
-        $"{where}{problem.Code} {problem.Message} {arguments}" ]
+          let where =
+              if problem.Method.IsNil then
+                  ""
+              else
+                  let method = metadata.GetMethodDefinition problem.Method
+                  $"{metadata.GetString (metadata.GetTypeDefinition(method.GetDeclaringType())).Name}.{metadata.GetString method.Name}: "
+
+          let arguments =
+              match problem.ErrorArguments with
+              | null -> ""
+              | items -> String.Join(", ", items |> Array.map (fun item -> $"{item.Name} = {item.Value}"))
+
+          $"{where}{problem.Code} {problem.Message} {arguments}" ]
     |> fun problems ->
-        for KeyValue(_, reader) in readers do reader.Dispose()
+        for KeyValue(_, reader) in readers do
+            reader.Dispose()
+
         problems
 
 let verify image = verifyReferences Map.empty image
@@ -62,22 +85,31 @@ type Running private (loaded: AssemblyLoadContext * Assembly) =
     let context, assembly = loaded
     let program = Activator.CreateInstance(assembly.GetType "Image") :?> ElmImage
     new(image: byte array) = Running(load image)
+
     new(bundle: Incremental.Bundle) =
         let loaded = Incremental.load bundle
         Running((loaded.Context, loaded.Assembly))
+
     member _.Assembly = assembly
     member _.Program = program
     member _.Context = context
     member _.Start() = program.Start()
+
     /// A module's value. One that could be any number is an `Int`.
     member _.Value(home: string, name: string) : obj * System.Type =
         let home = assembly.GetType home
+
         match home.GetProperty name with
         | null ->
             let method = home.GetMethod name
-            let method = method.MakeGenericMethod(method.GetGenericArguments() |> Array.map (fun _ -> typeof<int64>))
+
+            let method =
+                method.MakeGenericMethod(method.GetGenericArguments() |> Array.map (fun _ -> typeof<int64>))
+
             method.Invoke(null, BindingFlags.DoNotWrapExceptions, null, [||], null), method.ReturnType
-        | found -> found.GetGetMethod().Invoke(null, BindingFlags.DoNotWrapExceptions, null, [||], null), found.PropertyType
+        | found ->
+            found.GetGetMethod().Invoke(null, BindingFlags.DoNotWrapExceptions, null, [||], null), found.PropertyType
+
     member this.Show(home, name) =
         let value, kind = this.Value(home, name)
         typeof<Display>.GetMethod("Of").MakeGenericMethod(kind).Invoke(null, [| value |]) :?> string
@@ -95,4 +127,5 @@ let bundle contents modules roots =
             match verifyReferences bundle.Assemblies bytes with
             | [] -> ()
             | problems -> failwith (String.Join("\n", List.truncate 10 problems))
+
         bundle

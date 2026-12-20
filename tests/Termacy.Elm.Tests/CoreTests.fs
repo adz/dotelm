@@ -11,19 +11,41 @@ open Xunit
 /// Every module of a project as core, which must hold together.
 let private lower (application: SourceFile list) =
     let catalog = build (files ())
-    let snapshot, reply = Session.empty catalog |> Session.update 1L (List.map Session.Replace application)
+
+    let snapshot, reply =
+        Session.empty catalog
+        |> Session.update 1L (List.map Session.Replace application)
+
     Assert.Equal("", Diagnostics.text reply.Diagnostics)
-    let modules = Session.modules snapshot |> Map.map (fun _ item -> Lower.run (Bootstrap.meanings catalog) reply.Interfaces item)
+
+    let modules =
+        Session.modules snapshot
+        |> Map.map (fun _ item -> Lower.run (Bootstrap.meanings catalog) reply.Interfaces item)
+
     for KeyValue(_, item) in modules do
         match CoreCheck.run reply.Interfaces item with
         | [] -> ()
         | problems ->
-            let line (problem: CoreCheck.Problem) = $"{problem.Path}:{problem.Range |> Option.map _.Start.Line}: {problem.Message}"
-            failwith $"""{problems.Length} problems: {String.Join("\n", problems |> List.truncate 8 |> List.map (line >> fun text -> text.Substring(0, min 400 text.Length)))}"""
+            let line (problem: CoreCheck.Problem) =
+                $"{problem.Path}:{problem.Range |> Option.map _.Start.Line}: {problem.Message}"
+
+            failwith
+                $"""{problems.Length} problems: {String.Join(
+                                                     "\n",
+                                                     problems
+                                                     |> List.truncate 8
+                                                     |> List.map (line >> fun text -> text.Substring(0, min 400 text.Length))
+                                                 )}"""
+
     modules
+
 let private app = { Package = "app"; Name = [ "M" ] }
-let private inM body = moduleOf ("module M exposing (..)\n" + body)
-let private textOf body = CoreText.write (Map.find app (lower [ inM body ]))
+
+let private inM body =
+    moduleOf ("module M exposing (..)\n" + body)
+
+let private textOf body =
+    CoreText.write (Map.find app (lower [ inM body ]))
 
 /// The value of `it` and what was logged on the way, in order, must be the same from the core itself and from generated code.
 let private gives (expected: Value, log: string) body =
@@ -38,6 +60,7 @@ let private gives (expected: Value, log: string) body =
     let program = Generated.Running image
     program.Start()
     Assert.Equal((show expected, log), (program.Show("M", "it"), String.Join("", heard)))
+
 let private logged = "t name x = Debug.log name x\n"
 
 [<Fact>]
@@ -46,7 +69,14 @@ let ``every library module becomes core that holds together`` () = Assert.Equal(
 [<Fact>]
 let ``a large application becomes core that holds together`` () =
     let workload = Termacy.Elm.Speed.Workload.application |> List.truncate 12
-    let sources = workload |> List.map (fun (name, text) -> { Id = { Package = "app"; Name = [ name ] }; Path = $"src/{name}.elm"; Text = text })
+
+    let sources =
+        workload
+        |> List.map (fun (name, text) ->
+            { Id = { Package = "app"; Name = [ name ] }
+              Path = $"src/{name}.elm"
+              Text = text })
+
     Assert.Equal(46, (lower sources).Count)
 
 [<Fact>]
@@ -54,13 +84,32 @@ let ``what runs, runs once and in order`` () =
     // Arguments, operands, fields and updates go in the order they are written, whatever the fields are called.
     gives (Int 6L, "abc") (logged + "f a b c = a + b + c\nit = f (t \"a\" 1) (t \"b\" 2) (t \"c\" 3)")
     // Also when the function takes fewer, and gives another function.
-    gives (Int 6L, "abcf") (logged + "f a b = t \"f\" (\\c -> a + b + c)\nit = f (t \"a\" 1) (t \"b\" 2) (t \"c\" 3)")
+    gives
+        (Int 6L, "abcf")
+        (logged
+         + "f a b = t \"f\" (\\c -> a + b + c)\nit = f (t \"a\" 1) (t \"b\" 2) (t \"c\" 3)")
+
     gives (Value.Record(Map [ "a", Int 2L; "z", Int 1L ]), "za") (logged + "it = { z = t \"z\" 1, a = t \"a\" 2 }")
-    gives (Value.Record(Map [ "a", Int 2L; "z", Int 1L ]), "za") (logged + "type alias R = { z : Int, a : Int }\nit = R (t \"z\" 1) (t \"a\" 2)")
-    gives (Value.Record(Map [ "a", Int 2L; "z", Int 1L ]), "za") (logged + "type alias R = { z : Int, a : Int }\nit = (t \"z\" 1 |> R) (t \"a\" 2)")
-    gives (Value.Record(Map [ "a", Int 4L; "b", Int 0L; "z", Int 3L ]), "za") (logged + "r = { a = 1, b = 0, z = 2 }\nit = { r | z = t \"z\" 3, a = t \"a\" 4 }")
+
+    gives
+        (Value.Record(Map [ "a", Int 2L; "z", Int 1L ]), "za")
+        (logged + "type alias R = { z : Int, a : Int }\nit = R (t \"z\" 1) (t \"a\" 2)")
+
+    gives
+        (Value.Record(Map [ "a", Int 2L; "z", Int 1L ]), "za")
+        (logged
+         + "type alias R = { z : Int, a : Int }\nit = (t \"z\" 1 |> R) (t \"a\" 2)")
+
+    gives
+        (Value.Record(Map [ "a", Int 4L; "b", Int 0L; "z", Int 3L ]), "za")
+        (logged
+         + "r = { a = 1, b = 0, z = 2 }\nit = { r | z = t \"z\" 3, a = t \"a\" 4 }")
     // A subject is looked at once, and only the branch that applies runs.
-    gives (Int 2L, "sb") (logged + "it = case t \"s\" (Just 2) of\n        Nothing -> t \"a\" 1\n        Just 1 -> t \"c\" 1\n        Just n -> t \"b\" n")
+    gives
+        (Int 2L, "sb")
+        (logged
+         + "it = case t \"s\" (Just 2) of\n        Nothing -> t \"a\" 1\n        Just 1 -> t \"c\" 1\n        Just n -> t \"b\" n")
+
     gives (Int 1L, "ca") (logged + "it = if t \"c\" True then t \"a\" 1 else t \"b\" 2")
 
 [<Fact>]
@@ -73,44 +122,79 @@ let ``only an operator between its sides can skip the right one`` () =
 
 [<Fact>]
 let ``patterns choose the first branch that fits`` () =
-    let rows = "f a b = case (a, b) of\n        (Just 1, _) -> 1\n        (_, [ x, 2 ]) -> x\n        (Nothing, x :: _) -> x + 100\n        (Just n, _) -> n\n        _ -> 0\n"
-    gives (List [ Int 1L; Int 7L; Int 107L; Int 5L; Int 0L; Int 9L ], "")
-        (rows + "it = [ f (Just 1) [ 7, 2 ], f (Just 3) [ 7, 2 ], f Nothing [ 7, 3 ], f (Just 5) [], f Nothing [], f (Just 9) [ 1, 2, 3 ] ]")
-    gives (List [ String "ab"; String "b"; String "?"; String "?" ], "")
+    let rows =
+        "f a b = case (a, b) of\n        (Just 1, _) -> 1\n        (_, [ x, 2 ]) -> x\n        (Nothing, x :: _) -> x + 100\n        (Just n, _) -> n\n        _ -> 0\n"
+
+    gives
+        (List [ Int 1L; Int 7L; Int 107L; Int 5L; Int 0L; Int 9L ], "")
+        (rows
+         + "it = [ f (Just 1) [ 7, 2 ], f (Just 3) [ 7, 2 ], f Nothing [ 7, 3 ], f (Just 5) [], f Nothing [], f (Just 9) [ 1, 2, 3 ] ]")
+
+    gives
+        (List [ String "ab"; String "b"; String "?"; String "?" ], "")
         "f x = case x of\n        ('a', \"x\") -> \"ab\"\n        ('b', _) -> \"b\"\n        _ -> \"?\"\nit = [ f ('a', \"x\"), f ('b', \"x\"), f ('a', \"y\"), f ('c', \"x\") ]"
-    gives (Tuple [ Tuple [ Int 1L; String "x" ]; String "x"; Int 4L ], "")
+
+    gives
+        (Tuple [ Tuple [ Int 1L; String "x" ]; String "x"; Int 4L ], "")
         "type Box a = Box a { n : Int }\nopen (Box ((_, x) as all) { n }) = (all, x, n)\nit = open (Box (1, \"x\") { n = 4 })"
-    gives (Tuple [ Tuple [ Int 1L; String "x" ]; String "x"; Int 4L ], "")
+
+    gives
+        (Tuple [ Tuple [ Int 1L; String "x" ]; String "x"; Int 4L ], "")
         "type Box a = Box a { n : Int }\nit =\n    let\n        (Box ((_, x) as all) { n }) = Box (1, \"x\") { n = 4 }\n    in\n    (all, x, n)"
 
 [<Fact>]
 let ``one definition works at several types`` () =
     gives (Tuple [ Bool true; String "s" ], "") "it =\n    let\n        same x = x\n    in\n    (same True, same \"s\")"
     gives (Tuple [ Int 3L; Float 2.5 ], "") "it =\n    let\n        one = 1\n    in\n    (one + 2, one + 1.5)"
-    gives (Tuple [ Int 1L; Float 1.5; Bool true ], "") "it =\n    let\n        (f, n) = (\\x -> x, 1)\n    in\n    (f n, n + 0.5, f True)"
-    gives (List [ Tuple [ Int 5L; String "a" ]; Tuple [ Int 5L; String "b" ] ], "")
+
+    gives
+        (Tuple [ Int 1L; Float 1.5; Bool true ], "")
+        "it =\n    let\n        (f, n) = (\\x -> x, 1)\n    in\n    (f n, n + 0.5, f True)"
+
+    gives
+        (List [ Tuple [ Int 5L; String "a" ]; Tuple [ Int 5L; String "b" ] ], "")
         "pair x =\n    let\n        with y = (x, y)\n    in\n    [ with \"a\", with \"b\" ]\nit = pair 5"
-    gives (Tuple [ Int 1L; Float 1. ], "") "f x =\n    let\n        n = 1\n        g y = y + n\n    in\n    (g 0, g 0.0)\nit = f ()"
-    gives (Tuple [ Value.Record(Map [ "a", Int 1L; "x", Int 2L ]); Value.Record(Map [ "x", Int 2L; "z", Bool true ]) ], "")
+
+    gives
+        (Tuple [ Int 1L; Float 1. ], "")
+        "f x =\n    let\n        n = 1\n        g y = y + n\n    in\n    (g 0, g 0.0)\nit = f ()"
+
+    gives
+        (Tuple
+            [ Value.Record(Map [ "a", Int 1L; "x", Int 2L ])
+              Value.Record(Map [ "x", Int 2L; "z", Bool true ]) ],
+         "")
         "up r = { r | x = r.x + 1 }\nit = (up { a = 1, x = 1 }, up { x = 1, z = True })"
 
 [<Fact>]
 let ``a value with type variables is worked out once for each type`` () =
-    gives (Tuple [ Int 3L; Int 3L; Float 3. ], "nn") (logged + "it : ( Int, Int, Float )\nit =\n    let\n        n = t \"n\" 3\n    in\n    (n, n, n + 0.0)")
+    gives
+        (Tuple [ Int 3L; Int 3L; Float 3. ], "nn")
+        (logged
+         + "it : ( Int, Int, Float )\nit =\n    let\n        n = t \"n\" 3\n    in\n    (n, n, n + 0.0)")
+
     gives (Int 0L, "n") (logged + "it =\n    let\n        n = t \"n\" 3\n    in\n    0")
     gives (Int 0L, "n") (logged + "it =\n    let\n        _ = t \"n\" []\n    in\n    0")
 
 [<Fact>]
 let ``functions can refer to one another`` () =
-    gives (Tuple [ Bool true; Bool false ], "")
+    gives
+        (Tuple [ Bool true; Bool false ], "")
         "it =\n    let\n        even n = if n == 0 then True else odd (n - 1)\n        odd n = if n == 0 then False else even (n - 1)\n    in\n    (even 10, odd 10)"
-    gives (Int 3L, "") "type Stream = Stream Int (() -> Stream)\nthrees = Stream 3 (\\_ -> threes)\nnext (Stream _ f) = f ()\nhead (Stream n _) = n\nit = head (next (next threes))"
+
+    gives
+        (Int 3L, "")
+        "type Stream = Stream Int (() -> Stream)\nthrees = Stream 3 (\\_ -> threes)\nnext (Stream _ f) = f ()\nhead (Stream n _) = n\nit = head (next (next threes))"
     // Each refers to the other at its own types, which need not be all of the other's.
-    gives (Int 4L, "") "f n x = if n == 0 then 4 else g (n - 1) x []\ng n x y = if n == 0 then f 0 x else f (n - 1) x\nit = f 5 'a' + 0"
+    gives
+        (Int 4L, "")
+        "f n x = if n == 0 then 4 else g (n - 1) x []\ng n x y = if n == 0 then f 0 x else f (n - 1) x\nit = f 5 'a' + 0"
 
 [<Fact>]
 let ``the text does not depend on where the source is`` () =
-    let body = "type T a = A a | B\nf x = case x of\n        A y -> { v = y }\n        B -> { v = 1 }\nit = (f (A 2)).v"
+    let body =
+        "type T a = A a | B\nf x = case x of\n        A y -> { v = y }\n        B -> { v = 1 }\nit = (f (A 2)).v"
+
     Assert.Equal(textOf body, textOf ("-- Elsewhere.\n\n" + body.Replace("A y -> ", "A y ->\n                ")))
     Assert.NotEqual<string>(textOf body, textOf (body.Replace("A 2", "A 3")))
 
@@ -118,8 +202,10 @@ let ``the text does not depend on where the source is`` () =
 let ``core can be read`` () =
     let body =
         "type Shape = Circle Float | Dot\nsize scale shape = case ( scale, shape ) of\n        ( 0, _ ) -> 0.0\n        ( _, Dot ) -> 0\n        ( n, Circle r ) -> toFloat n * r\nnamed : { r | name : String } -> String\nnamed item = if item.name == \"\" || False then \"?\" else item.name"
+
     let written = textOf body
     let at = written.IndexOf "export size"
+
     Assert.Equal(
         "export size : (Basics.Int -> (M.Shape -> Basics.Float))
   function (scale_0: Basics.Int) (shape_1: M.Shape)
@@ -156,48 +242,102 @@ export named<'0 record> : ({'0 | name: String.String} -> String.String)
         else False
       then \"?\"
       else item_4.name
-", written.Substring at)
+",
+        written.Substring at
+    )
 
 [<Fact>]
 let ``core that does not hold together is refused`` () =
     let catalog = build (files ())
+
     let snapshot, reply =
-        Session.empty catalog |> Session.update 1L
-            [ Session.Replace(inM "type Shape = Circle Int | Square Int\nf shape = case shape of\n        Circle n -> n\n        Square n -> n + 1\nsame x = x\nuse = same 'a'") ]
-    let good = Lower.run (Bootstrap.meanings catalog) reply.Interfaces (Map.find app (Session.modules snapshot))
-    let problems item = CoreCheck.run reply.Interfaces item |> List.map _.Message
+        Session.empty catalog
+        |> Session.update
+            1L
+            [ Session.Replace(
+                  inM
+                      "type Shape = Circle Int | Square Int\nf shape = case shape of\n        Circle n -> n\n        Square n -> n + 1\nsame x = x\nuse = same 'a'"
+              ) ]
+
+    let good =
+        Lower.run (Bootstrap.meanings catalog) reply.Interfaces (Map.find app (Session.modules snapshot))
+
+    let problems item =
+        CoreCheck.run reply.Interfaces item |> List.map _.Message
+
     Assert.Empty(problems good)
+
     let change name edit =
         { good with
             Definitions =
-                good.Definitions |> List.map (fun (recursive, members) ->
-                    recursive, members |> List.map (fun item -> if item.Name.Name = name then { item with Body = edit item.Body } else item)) }
+                good.Definitions
+                |> List.map (fun (recursive, members) ->
+                    recursive,
+                    members
+                    |> List.map (fun item ->
+                        if item.Name.Name = name then
+                            { item with Body = edit item.Body }
+                        else
+                            item)) }
+
     let refused (message: string) item =
         let found = problems item
         Assert.True(found |> List.exists _.Contains(message), $"""expected "{message}"; found {found}""")
-    let inMatch edit = change "f" (fun body ->
-        match body.Form with
-        | Form.Lambda(parameters, ({ Form = Form.Match(subject, tree, branches) } as inner)) ->
-            { body with Form = Form.Lambda(parameters, { inner with Form = Form.Match(edit (subject, tree, branches)) }) }
-        | other -> failwith $"{other}")
-    let cases tree = match tree with Tree.Switch(_, cases, _) -> cases | Tree.Leaf _ -> failwith "no tests"
+
+    let inMatch edit =
+        change "f" (fun body ->
+            match body.Form with
+            | Form.Lambda(parameters, ({ Form = Form.Match(subject, tree, branches) } as inner)) ->
+                { body with
+                    Form =
+                        Form.Lambda(
+                            parameters,
+                            { inner with
+                                Form = Form.Match(edit (subject, tree, branches)) }
+                        ) }
+            | other -> failwith $"{other}")
+
+    let cases tree =
+        match tree with
+        | Tree.Switch(_, cases, _) -> cases
+        | Tree.Leaf _ -> failwith "no tests"
     // The payload of a Circle, read before it is known to be one, or once it is known to be a Square.
-    inMatch (fun (subject, tree, branches) -> subject, snd (cases tree).Head, branches) |> refused "is read before a test"
+    inMatch (fun (subject, tree, branches) -> subject, snd (cases tree).Head, branches)
+    |> refused "is read before a test"
+
     inMatch (fun (subject, tree, branches) ->
         match cases tree with
-        | [ circle, first; square, second ] -> subject, Tree.Switch(Place.Subject, [ circle, second; square, first ], None), branches
+        | [ circle, first; square, second ] ->
+            subject, Tree.Switch(Place.Subject, [ circle, second; square, first ], None), branches
         | _ -> failwith "two cases")
     |> refused "is read before a test"
-    inMatch (fun (subject, tree, branches) -> subject, Tree.Switch(Place.Subject, (cases tree).Tail, None), branches) |> refused "branch 0 is never reached"
-    let inUse edit = change "use" (fun body ->
-        match body.Form with
-        | Form.Apply(head, items) -> { body with Form = Form.Apply(edit head, items) }
-        | other -> failwith $"{other}")
-    let sameAt types = inUse (fun head -> { head with Form = Form.Global({ Module = app; Name = "same" }, types) })
+
+    inMatch (fun (subject, tree, branches) -> subject, Tree.Switch(Place.Subject, (cases tree).Tail, None), branches)
+    |> refused "branch 0 is never reached"
+
+    let inUse edit =
+        change "use" (fun body ->
+            match body.Form with
+            | Form.Apply(head, items) ->
+                { body with
+                    Form = Form.Apply(edit head, items) }
+            | other -> failwith $"{other}")
+
+    let sameAt types =
+        inUse (fun head ->
+            { head with
+                Form = Form.Global({ Module = app; Name = "same" }, types) })
+
     sameAt [] |> refused "has 1 type variables and is given 0 types"
     sameAt [ Type.Unit ] |> refused "a use: expected"
-    inUse (fun head -> { head with Form = Form.Local(0, []) }) |> refused "local 0 is not in scope"
-    inUse (fun head -> { head with Form = Form.Global({ Module = app; Name = "gone" }, []) }) |> refused "gone is not visible here"
+
+    inUse (fun head -> { head with Form = Form.Local(0, []) })
+    |> refused "local 0 is not in scope"
+
+    inUse (fun head ->
+        { head with
+            Form = Form.Global({ Module = app; Name = "gone" }, []) })
+    |> refused "gone is not visible here"
 
 [<Fact>]
 let ``nesting can be deeper than a stack`` () =
@@ -206,7 +346,11 @@ let ``nesting can be deeper than a stack`` () =
     gives (Int(int64 count), "") ("it = " + chain)
     // Written out, each level is indented further, so the text of a deep program is far larger than the program.
     let list = String.Join(" :: ", Array.create 2000 "1") + " :: []"
-    let choices = String.Join("", [ for index in 1..2000 -> $"if x == {index} then {index} else " ]) + "0"
+
+    let choices =
+        String.Join("", [ for index in 1..2000 -> $"if x == {index} then {index} else " ])
+        + "0"
+
     gives (Int 2000L, "") ("f x = " + choices + "\nit = f 2000")
     Assert.Contains("apply", textOf ("it = " + list))
 

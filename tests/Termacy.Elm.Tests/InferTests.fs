@@ -12,10 +12,13 @@ let private runIn (context: ModuleContext) =
     let resolved = Resolve.run context (parse context.Source.Text)
     let inferred = Infer.run resolved.Value
     inferred.Value, Diagnostics.arrange (resolved.Diagnostics @ inferred.Diagnostics)
-let private run body = runIn (application [] (inModule body).Text)
+
+let private run body =
+    runIn (application [] (inModule body).Text)
 
 let private schemeOf name (candidate: Candidate) =
-    candidate.Groups |> List.collect _.Bindings
+    candidate.Groups
+    |> List.collect _.Bindings
     |> List.pick (fun binding ->
         match binding.Head with
         | BindingHead.Function(binder, _) when binder.Name = name -> Some(TypeText.scheme candidate.Schemes[binder.Id])
@@ -25,65 +28,121 @@ let private expressions (candidate: Candidate) =
     let found = ResizeArray<Expr<Type>>()
     let patterns = ResizeArray<Pattern<Type>>()
     let binders = ResizeArray<Binder>()
+
     let rec shape (item: Pattern<Type>) =
         patterns.Add item
+
         match item.Form with
         | PatternForm.Bind binder -> binders.Add binder
-        | PatternForm.Alias(inner, binder) -> binders.Add binder; shape inner
-        | PatternForm.Tuple items | PatternForm.Constructor(_, items) -> List.iter shape items
-        | PatternForm.Cons(head, tail) -> shape head; shape tail
-        | PatternForm.Record fields -> for _, binder in fields do binders.Add binder
+        | PatternForm.Alias(inner, binder) ->
+            binders.Add binder
+            shape inner
+        | PatternForm.Tuple items
+        | PatternForm.Constructor(_, items) -> List.iter shape items
+        | PatternForm.Cons(head, tail) ->
+            shape head
+            shape tail
+        | PatternForm.Record fields ->
+            for _, binder in fields do
+                binders.Add binder
         | _ -> ()
+
     let pending = Stack<Expr<Type>>()
+
     let group (item: BindingGroup<Type>) =
         for binding in item.Bindings do
             pending.Push binding.Body
+
             match binding.Head with
-            | BindingHead.Function(binder, arguments) -> binders.Add binder; List.iter shape arguments
+            | BindingHead.Function(binder, arguments) ->
+                binders.Add binder
+                List.iter shape arguments
             | BindingHead.Destructure item -> shape item
+
     List.iter group candidate.Groups
+
     while pending.Count > 0 do
         let expr = pending.Pop()
         found.Add expr
+
         match expr.Form with
-        | ExprForm.Tuple items | ExprForm.List items -> for item in items do pending.Push item
-        | ExprForm.Record fields | ExprForm.Update(_, fields) -> for _, item in fields do pending.Push item
-        | ExprForm.Access(inner, _) | ExprForm.Negate inner -> pending.Push inner
-        | ExprForm.Apply(head, items) -> for item in head :: items do pending.Push item
-        | ExprForm.Infix(_, left, right) -> pending.Push left; pending.Push right
-        | ExprForm.If(condition, yes, no) -> for item in [ condition; yes; no ] do pending.Push item
-        | ExprForm.Lambda(arguments, body) -> List.iter shape arguments; pending.Push body
-        | ExprForm.Let(groups, body) -> List.iter group groups; pending.Push body
+        | ExprForm.Tuple items
+        | ExprForm.List items ->
+            for item in items do
+                pending.Push item
+        | ExprForm.Record fields
+        | ExprForm.Update(_, fields) ->
+            for _, item in fields do
+                pending.Push item
+        | ExprForm.Access(inner, _)
+        | ExprForm.Negate inner -> pending.Push inner
+        | ExprForm.Apply(head, items) ->
+            for item in head :: items do
+                pending.Push item
+        | ExprForm.Infix(_, left, right) ->
+            pending.Push left
+            pending.Push right
+        | ExprForm.If(condition, yes, no) ->
+            for item in [ condition; yes; no ] do
+                pending.Push item
+        | ExprForm.Lambda(arguments, body) ->
+            List.iter shape arguments
+            pending.Push body
+        | ExprForm.Let(groups, body) ->
+            List.iter group groups
+            pending.Push body
         | ExprForm.Case(subject, branches) ->
             pending.Push subject
-            for item, body in branches do shape item; pending.Push body
-        | ExprForm.Value _ | ExprForm.Literal _ | ExprForm.Unit | ExprForm.Accessor _ -> ()
+
+            for item, body in branches do
+                shape item
+                pending.Push body
+        | ExprForm.Value _
+        | ExprForm.Literal _
+        | ExprForm.Unit
+        | ExprForm.Accessor _ -> ()
+
     found, patterns, binders
 
 /// What every later stage relies on once a module has no errors.
 let private complete (candidate: Candidate) =
     let found, patterns, binders = expressions candidate
     let bound = HashSet<int>(candidate.Variables.Keys)
+
     let rec closed extra kind =
         match kind with
         | Type.Variable id -> Assert.True(bound.Contains id || Set.contains id extra, $"variable {id} has no scope")
-        | Type.Named(_, items) | Type.Tuple items -> List.iter (closed extra) items
-        | Type.Function(argument, result) -> closed extra argument; closed extra result
+        | Type.Named(_, items)
+        | Type.Tuple items -> List.iter (closed extra) items
+        | Type.Function(argument, result) ->
+            closed extra argument
+            closed extra result
         | Type.Record(fields, tail) ->
             tail |> Option.iter (Type.Variable >> closed extra)
-            for KeyValue(_, item) in fields do closed extra item
+
+            for KeyValue(_, item) in fields do
+                closed extra item
         | Type.Unit -> ()
         | Type.Poison _ -> failwith "a checked module has an unknown type in it"
-    for expr in found do closed Set.empty expr.Type
-    for item in patterns do closed Set.empty item.Type
+
+    for expr in found do
+        closed Set.empty expr.Type
+
+    for item in patterns do
+        closed Set.empty item.Type
+
     for binder in binders do
         let scheme = candidate.Schemes[binder.Id]
         closed (scheme.Variables |> List.map _.Id |> Set.ofList) scheme.Body
+
         match candidate.Quantifiers.TryGetValue binder.Id with
         | true, ids ->
             Assert.Equal(scheme.Variables.Length, ids.Length)
-            for id, variable in List.zip ids scheme.Variables do Assert.Equal(variable.Constraint, candidate.Variables[id].Constraint)
+
+            for id, variable in List.zip ids scheme.Variables do
+                Assert.Equal(variable.Constraint, candidate.Variables[id].Constraint)
         | _ -> Assert.Empty scheme.Variables
+
     for expr in found do
         match expr.Form with
         | ExprForm.Value(Reference.Global info) when not info.Scheme.Variables.IsEmpty ->
@@ -100,15 +159,29 @@ let private infers body expected =
     Assert.Equal("", Diagnostics.text diagnostics)
     complete candidate
     let text = (inModule body).Text
-    Assert.DoesNotContain((Checker.checkModule (application [] text) (parse text)).Diagnostics, fun item -> not (item.Code.StartsWith 'C'))
-    for name, scheme in expected do Assert.Equal($"{name} : {scheme}", $"{name} : {schemeOf name candidate}")
+
+    Assert.DoesNotContain(
+        (Checker.checkModule (application [] text) (parse text)).Diagnostics,
+        fun item -> not (item.Code.StartsWith 'C')
+    )
+
+    for name, scheme in expected do
+        Assert.Equal($"{name} : {scheme}", $"{name} : {schemeOf name candidate}")
 
 [<Fact>]
 let ``conditions share argument and return types but not body locals`` () =
-    infers "withdraw : Int -> Int\nwithdraw amount =\n    requires amount > 0\n    ensures result == amount\n    amount" [ "withdraw", "Int -> Int" ]
-    let _, wrongType = run "withdraw : Int -> Int\nwithdraw amount =\n    requires amount\n    amount"
+    infers
+        "withdraw : Int -> Int\nwithdraw amount =\n    requires amount > 0\n    ensures result == amount\n    amount"
+        [ "withdraw", "Int -> Int" ]
+
+    let _, wrongType =
+        run "withdraw : Int -> Int\nwithdraw amount =\n    requires amount\n    amount"
+
     Assert.Contains(wrongType, fun diagnostic -> diagnostic.Code = "T001")
-    let _, hiddenLocal = run "withdraw amount =\n    ensures result == hidden\n    let\n        hidden = amount\n    in\n    hidden"
+
+    let _, hiddenLocal =
+        run "withdraw amount =\n    ensures result == hidden\n    let\n        hidden = amount\n    in\n    hidden"
+
     Assert.Contains(hiddenLocal, fun diagnostic -> diagnostic.Found.Contains "hidden")
     let _, shadowed = run "withdraw result =\n    ensures result == result\n    result"
     Assert.Contains(shadowed, fun diagnostic -> diagnostic.Hint.Contains "Rename")
@@ -116,16 +189,24 @@ let ``conditions share argument and return types but not body locals`` () =
 [<Fact>]
 let ``conditions use the annotated definition's own rigid type variables`` () =
     infers "same : a -> a\nsame value =\n    ensures result == value\n    value" [ "same", "a -> a" ]
-    infers "first : List a -> Maybe a\nfirst items =\n    ensures result == Nothing\n    Nothing" [ "first", "List a -> Maybe.Maybe a" ]
+
+    infers
+        "first : List a -> Maybe a\nfirst items =\n    ensures result == Nothing\n    Nothing"
+        [ "first", "List a -> Maybe.Maybe a" ]
 
 [<Fact>]
 let ``invariants guard only their own opaque custom type and return Bool`` () =
-    let valid = "module Example exposing (Account, zero)\ntype Account = Account Int\ninvariant (Account balance) -> balance > 0\nzero = Account 0\n"
+    let valid =
+        "module Example exposing (Account, zero)\ntype Account = Account Int\ninvariant (Account balance) -> balance > 0\nzero = Account 0\n"
+
     let _, diagnostics = runIn (application [] valid)
     Assert.Empty diagnostics
     let _, invalid = runIn (application [] (valid.Replace("balance > 0", "balance")))
     Assert.Contains(invalid, fun diagnostic -> diagnostic.Code = "T001")
-    let _, transparent = runIn (application [] (valid.Replace("(Account, zero)", "(Account(..), zero)")))
+
+    let _, transparent =
+        runIn (application [] (valid.Replace("(Account, zero)", "(Account(..), zero)")))
+
     Assert.Contains(transparent, fun diagnostic -> diagnostic.Expected.Contains "opaque")
 
 let private rejects body expected =
@@ -134,6 +215,7 @@ let private rejects body expected =
     let result = Checker.checkModule (application [] fixture.Text) (parse fixture.Text)
     sameErrors fixture expected (result.Diagnostics |> List.filter (fun item -> not (item.Code.StartsWith 'C')))
     Assert.True result.Checked.IsNone
+
 let private mismatch mark wanted found = error mark "T001" wanted found
 
 [<Fact>]
@@ -165,21 +247,40 @@ let ``the types of small definitions`` () =
           "size x = case x of\n        0 -> \"none\"\n        _ -> \"some\"", "size", "Int -> String"
           "unit () = ()", "unit", "() -> ()"
           "letters = ['a', 'b']", "letters", "List Char"
-          "type alias User = { name : String, age : Int }\nmake = User \"Ann\"", "make", "Int -> { age : Int, name : String }"
+          "type alias User = { name : String, age : Int }\nmake = User \"Ann\"",
+          "make",
+          "Int -> { age : Int, name : String }"
           "type Box a = Box a\nunbox (Box x) = x", "unbox", "M.Box a -> a"
           "bump r = { r | n = r.n + 1 }", "bump", "{ r | n : number } -> { r | n : number }"
-          "use r = (r.x + 1, { r | y = True })", "use", "{ r | x : number, y : Bool } -> (number, { r | x : number, y : Bool })" ] do
+          "use r = (r.x + 1, { r | y = True })",
+          "use",
+          "{ r | x : number, y : Bool } -> (number, { r | x : number, y : Bool })" ] do
         infers body [ name, scheme ]
 
 [<Fact>]
 let ``definitions are general after their own group, and parameters never are`` () =
-    infers "poly =\n    let\n        ident = identity identity\n    in\n    (ident True, ident \"s\")" [ "poly", "(Bool, String)" ]
+    infers
+        "poly =\n    let\n        ident = identity identity\n    in\n    (ident True, ident \"s\")"
+        [ "poly", "(Bool, String)" ]
+
     infers "capture x =\n    let\n        k y = x\n    in\n    (k True, k \"s\")" [ "capture", "a -> (a, a)" ]
-    infers "pair =\n    let\n        (i, j) = (identity, identity)\n    in\n    (i True, j \"s\")" [ "pair", "(Bool, String)" ]
-    infers "project =\n    let\n        get = .x\n    in\n    (get {x=True}, get {x=\"s\", y=False})" [ "project", "(Bool, String)" ]
-    infers "odd n = if n == 0 then False else even (n - 1)\neven n = if n == 0 then True else odd (n - 1)\na = odd 1\nb = odd 1.5"
+
+    infers
+        "pair =\n    let\n        (i, j) = (identity, identity)\n    in\n    (i True, j \"s\")"
+        [ "pair", "(Bool, String)" ]
+
+    infers
+        "project =\n    let\n        get = .x\n    in\n    (get {x=True}, get {x=\"s\", y=False})"
+        [ "project", "(Bool, String)" ]
+
+    infers
+        "odd n = if n == 0 then False else even (n - 1)\neven n = if n == 0 then True else odd (n - 1)\na = odd 1\nb = odd 1.5"
         [ "odd", "number -> Bool"; "even", "number -> Bool"; "a", "Bool"; "b", "Bool" ]
-    infers "both f x =\n    let\n        g y = (f y, x)\n    in\n    (g 1, g 2)" [ "both", "(number -> a) -> b -> ((a, b), (a, b))" ]
+
+    infers
+        "both f x =\n    let\n        g y = (f y, x)\n    in\n    (g 1, g 2)"
+        [ "both", "(number -> a) -> b -> ((a, b), (a, b))" ]
+
     rejects "bad x =\n    let\n        y = x\n    in\n    (y True, y «\"s\"»)" [ mismatch 1 "Bool" "String" ]
     rejects "bad f = (f True, f «\"s\"»)" [ mismatch 1 "Bool" "String" ]
     // Within its own group a definition without a signature has one type.
@@ -197,7 +298,9 @@ let ``the wrong part is what gets reported`` () =
           "bad = List.sort [«{x=True}»]", "comparable", "{ x : Bool }"
           "bad = [identity] ++ «\"s\"»", "List (a -> a)", "String"
           "r = { x = True }\nbad = { r | x = «\"s\"» }", "Bool", "String"
-          "need : { x : Bool } -> Bool\nneed r = r.x\nbad = need «{x=True, y=\"s\"}»", "{ x : Bool }", "{ x : Bool, y : String }"
+          "need : { x : Bool } -> Bool\nneed r = r.x\nbad = need «{x=True, y=\"s\"}»",
+          "{ x : Bool }",
+          "{ x : Bool, y : String }"
           "type Left = Left\ntype Right = Right\nbad : Left\nbad = «Right»", "M.Left", "M.Right"
           "bad = if «1» then 2 else 3", "Bool", "number"
           "bad = if True then 1 else «\"s\"»", "number", "String"
@@ -211,6 +314,7 @@ let ``the wrong part is what gets reported`` () =
           "bad : Int\nbad «x» = 1", "Int", "a -> b"
           "bad = -«\"s\"»", "number", "String" ] do
         rejects body [ mismatch 1 wanted found ]
+
     rejects "bad = «1» 2" [ mismatch 1 "function taking 1 argument" "number" ]
     rejects "bad = «not» True False" [ mismatch 1 "function taking 2 arguments" "Bool -> Bool" ]
     rejects "bad = «1.5» // 2" [ mismatch 1 "Int" "Float" ]
@@ -229,21 +333,46 @@ let ``records say which field is missing`` () =
 
 [<Fact>]
 let ``separate mistakes are all reported, each once`` () =
-    rejects "f : String -> Bool -> Int\nf s b = 1\nbad = f «1:True» «2:\"s\"»\nother : Int\nother = «3:False»"
-        [ mismatch 1 "String" "Bool"; mismatch 2 "Bool" "String"; mismatch 3 "Int" "Bool" ]
-    rejects "other : Int\nother = «3:False»\nbad = f «1:True» «2:\"s\"»\nf : String -> Bool -> Int\nf s b = 1"
-        [ mismatch 3 "Int" "Bool"; mismatch 1 "String" "Bool"; mismatch 2 "Bool" "String" ]
-    rejects "broken = «missing»\nuse = broken True\nother = String.length «2:False»"
-        [ error 1 "R001" "value in scope" "unknown value 'missing'"; mismatch 2 "String" "Bool" ]
-    rejects "a = 1 + «True»\nb = a + \"s\"\nc = b && b\nd = String.length «2:'c'»" [ mismatch 1 "number" "Bool"; mismatch 2 "String" "Char" ]
+    rejects
+        "f : String -> Bool -> Int\nf s b = 1\nbad = f «1:True» «2:\"s\"»\nother : Int\nother = «3:False»"
+        [ mismatch 1 "String" "Bool"
+          mismatch 2 "Bool" "String"
+          mismatch 3 "Int" "Bool" ]
+
+    rejects
+        "other : Int\nother = «3:False»\nbad = f «1:True» «2:\"s\"»\nf : String -> Bool -> Int\nf s b = 1"
+        [ mismatch 3 "Int" "Bool"
+          mismatch 1 "String" "Bool"
+          mismatch 2 "Bool" "String" ]
+
+    rejects
+        "broken = «missing»\nuse = broken True\nother = String.length «2:False»"
+        [ error 1 "R001" "value in scope" "unknown value 'missing'"
+          mismatch 2 "String" "Bool" ]
+
+    rejects
+        "a = 1 + «True»\nb = a + \"s\"\nc = b && b\nd = String.length «2:'c'»"
+        [ mismatch 1 "number" "Bool"; mismatch 2 "String" "Char" ]
     // What was meant by `a` is not known, so its uses are not judged. `outer` does not use what is wrong inside it.
     rejects "a = String.length «2.5»\nb = a ++ \"x\"" [ mismatch 1 "String" "Float" ]
-    rejects "outer =\n    let\n        inner = String.length «2.5»\n    in\n    1\nb = «2:outer» ++ \"x\"" [ mismatch 1 "String" "Float"; mismatch 2 "appendable" "number" ]
+
+    rejects
+        "outer =\n    let\n        inner = String.length «2.5»\n    in\n    1\nb = «2:outer» ++ \"x\""
+        [ mismatch 1 "String" "Float"; mismatch 2 "appendable" "number" ]
     // A signature is trusted even when its definition is wrong.
     rejects "f : Int -> Int\nf x = «\"s\"»\ng = f «2:True»" [ mismatch 1 "Int" "String"; mismatch 2 "Int" "Bool" ]
-    rejects "f x =\n    let\n        y = «missing»\n        z : Int\n        z = «2:True»\n    in\n    (y, String.length «3:z»)"
-        [ error 1 "R001" "value in scope" "unknown value 'missing'"; mismatch 2 "Int" "Bool"; mismatch 3 "String" "Int" ]
-    rejects "f (Just x «y») = x + 1\ng = f True\nh = not «2:1»" [ error 1 "R008" "1 constructor argument" "2 constructor arguments"; mismatch 2 "Bool" "number" ]
+
+    rejects
+        "f x =\n    let\n        y = «missing»\n        z : Int\n        z = «2:True»\n    in\n    (y, String.length «3:z»)"
+        [ error 1 "R001" "value in scope" "unknown value 'missing'"
+          mismatch 2 "Int" "Bool"
+          mismatch 3 "String" "Int" ]
+
+    rejects
+        "f (Just x «y») = x + 1\ng = f True\nh = not «2:1»"
+        [ error 1 "R008" "1 constructor argument" "2 constructor arguments"
+          mismatch 2 "Bool" "number" ]
+
     rejects "f : «Missing» -> Int\nf x = x\ng = f True" [ error 1 "R001" "type in scope" "unknown type 'Missing'" ]
     rejects "pair : (Int, Int)\npair = («True», «2:\"s\"»)" [ mismatch 1 "Int" "Bool"; mismatch 2 "Int" "String" ]
 
@@ -252,62 +381,122 @@ let ``a signature must hold for every type it claims`` () =
     rejects "f : number -> number\nf x = «2:«1:x» / 2»" [ mismatch 1 "Float" "number"; mismatch 2 "number" "Float" ]
     rejects "f : a -> a -> Bool\nf x y = «1:x» < y" [ mismatch 1 "comparable" "a" ]
     rejects "f : { r | x : Int } -> { x : Int }\nf r = «r»" [ mismatch 1 "{ x : Int }" "{ r | x : Int }" ]
-    infers "f : comparable -> comparable -> Bool\nf x y = x < y\ng : Int -> a -> Int\ng x _ = x" [ "f", "comparable -> comparable -> Bool"; "g", "Int -> a -> Int" ]
+
+    infers
+        "f : comparable -> comparable -> Bool\nf x y = x < y\ng : Int -> a -> Int\ng x _ = x"
+        [ "f", "comparable -> comparable -> Bool"; "g", "Int -> a -> Int" ]
     // The variable of one signature is not that of the one around it.
     rejects "f : a -> a\nf x =\n    let\n        g : a -> a\n        g y = «x»\n    in\n    g x" [ mismatch 1 "a" "b" ]
-    infers "f : a -> (a, Int)\nf x =\n    let\n        g : a -> a\n        g y = y\n    in\n    (g x, g 1)" [ "f", "a -> (a, Int)" ]
+
+    infers
+        "f : a -> (a, Int)\nf x =\n    let\n        g : a -> a\n        g y = y\n    in\n    (g x, g 1)"
+        [ "f", "a -> (a, Int)" ]
 
 [<Fact>]
 let ``a signature stays as written, whatever else the module works out`` () =
-    infers "one = identity (identity 1)\ntwo = identity (identity True)\nf : (a -> b) -> a -> b\nf g x = g x\nthree = identity (identity 's')"
+    infers
+        "one = identity (identity 1)\ntwo = identity (identity True)\nf : (a -> b) -> a -> b\nf g x = g x\nthree = identity (identity 's')"
         [ "f", "(a -> b) -> a -> b" ]
 
 [<Fact>]
 let ``order and repetition change nothing`` () =
-    let lines = [ "a = identity"; "b = a 1"; "c = (a True, b)"; "d x = List.map a x"; "e r = r.f (d [ 1 ])" ]
+    let lines =
+        [ "a = identity"
+          "b = a 1"
+          "c = (a True, b)"
+          "d x = List.map a x"
+          "e r = r.f (d [ 1 ])" ]
+
     let names = [ "a"; "b"; "c"; "d"; "e" ]
+
     let schemes order =
         let candidate, diagnostics = run (String.Join("\n", List.permute order lines))
         Assert.Equal("", Diagnostics.text diagnostics)
         names |> List.map (fun name -> schemeOf name candidate)
+
     let expected = schemes id
-    Assert.Equal<string list>([ "a -> a"; "number"; "(Bool, number)"; "List a -> List a"; "{ r | f : List number -> a } -> a" ], expected)
+
+    Assert.Equal<string list>(
+        [ "a -> a"
+          "number"
+          "(Bool, number)"
+          "List a -> List a"
+          "{ r | f : List number -> a } -> a" ],
+        expected
+    )
+
     Assert.Equal<string list>(expected, schemes (fun index -> 4 - index))
     Assert.Equal<string list>(expected, schemes (fun index -> (index + 2) % 5))
     let source = (inModule (String.Join("\n", lines))).Text
+
     let everything (candidate: Candidate, diagnostics: Diagnostic list) =
         (candidate.Resolved, candidate.Groups, candidate.Unknowns, diagnostics),
-        (List.ofSeq candidate.Variables, List.ofSeq candidate.Schemes, List.ofSeq candidate.Quantifiers, List.ofSeq candidate.Instantiations)
+        (List.ofSeq candidate.Variables,
+         List.ofSeq candidate.Schemes,
+         List.ofSeq candidate.Quantifiers,
+         List.ofSeq candidate.Instantiations)
+
     let first = everything (runIn (application [] source))
-    for again in Array.Parallel.init 8 (fun _ -> runIn (application [] source)) do Assert.Equal(first, everything again)
+
+    for again in Array.Parallel.init 8 (fun _ -> runIn (application [] source)) do
+        Assert.Equal(first, everything again)
 
 [<Fact>]
 let ``an error from an imported value's type points to its declaration`` () =
-    let place = { Path = "Other.elm"; Range = { Start = { Offset = 9; Line = 2; Column = 1 }; End = { Offset = 12; Line = 2; Column = 4 } }; Message = "Value declared here."; Origin = Some(OriginKey.Value(global' core "String" "length")) }
+    let place =
+        { Path = "Other.elm"
+          Range =
+            { Start = { Offset = 9; Line = 2; Column = 1 }
+              End = { Offset = 12; Line = 2; Column = 4 } }
+          Message = "Value declared here."
+          Origin = Some(OriginKey.Value(global' core "String" "length")) }
+
     let fixture = inModule "bad = String.length True\nother = String.length (1 + \"s\")"
-    let context = { application [] fixture.Text with Origins = Map.ofList [ moduleId core "String", Map.ofList [ place.Origin.Value, place ] ] }
+
+    let context =
+        { application [] fixture.Text with
+            Origins = Map.ofList [ moduleId core "String", Map.ofList [ place.Origin.Value, place ] ] }
+
     match snd (runIn context) with
-    | [ first; second; _ ] | [ first; second ] ->
+    | [ first; second; _ ]
+    | [ first; second ] ->
         Assert.Equal<Related list>([ place ], first.Related)
         Assert.Empty second.Related
     | other -> failwith (Diagnostics.text other)
 
 [<Fact>]
 let ``an operator must stand for a function of two arguments`` () =
-    let fixture = read "module M exposing (..)\ninfix left 6 («<+>») = not2\nnot2 : Bool -> Bool\nnot2 x = x\n"
-    let context = { application [] fixture.Text with AllowOperators = true }
+    let fixture =
+        read "module M exposing (..)\ninfix left 6 («<+>») = not2\nnot2 : Bool -> Bool\nnot2 x = x\n"
+
+    let context =
+        { application [] fixture.Text with
+            AllowOperators = true }
+
     sameErrors fixture [ mismatch 1 "function taking 2 arguments" "Bool -> Bool" ] (snd (runIn context))
 
 [<Fact>]
 let ``long flat code infers on a small stack`` () =
     let sum = String.Join(" + ", Seq.replicate 20_000 "1")
     let cons = String.Join(" :: ", Seq.replicate 20_000 "1") + " :: []"
-    let elses = String.concat "" [ for index in 1..20_000 -> $"if n == {index} then {index} else " ] + "0"
+
+    let elses =
+        String.concat "" [ for index in 1..20_000 -> $"if n == {index} then {index} else " ]
+        + "0"
+
     let mutable failure: exn = null
+
     let work () =
-        try infers $"a = {sum}\nb = {cons}\nc n = {elses}" [ "a", "number"; "b", "List number"; "c", "number -> number1" ]
-        with error -> failure <- error
+        try
+            infers
+                $"a = {sum}\nb = {cons}\nc n = {elses}"
+                [ "a", "number"; "b", "List number"; "c", "number -> number1" ]
+        with error ->
+            failure <- error
+
     let thread = Threading.Thread(work, 1024 * 1024)
     thread.Start()
     thread.Join()
-    if not (isNull failure) then raise failure
+
+    if not (isNull failure) then
+        raise failure
