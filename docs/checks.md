@@ -34,14 +34,20 @@ functions with direct calls, strict applications, lets, records, constructors, p
 structural equality and checked add/subtract/multiply/negate. Division, remainder, modulus and power can be refuted by compiled
 sampling but do not yet have symbolic models. String, Char and Float literals are modelled as values a rule does not look at:
 equal literals are equal, different String or Char literals are different, and anything else about Float stays unknown. Float,
-text operations/Char, custom equality projections, recursion, and calls through function values can be unknown as
+text operations/Char, custom equality projections, and recursion can be unknown as
 inputs or operations. Recursive data is also sampled in compiled code, in a killable worker. Shapes are ordered by total
 non-nullary constructors and list cells, up to size 3 in full checks and size 1 in quick checks. The shared bound covers the
 whole argument tuple, including mutually recursive/parameterised types and recursion through lists, Maybe, records and tuples.
 Scalar assignments include equal and neighbouring integers. Alongside raw shapes, recursive inputs use exposed concrete
 factories from the defining module: seed values (also in quick mode), then full-mode chains of functions with at most one same-type argument and generated
 data arguments. Their size counts public construction steps; they run under the same killable replay limits. Counterexamples
-print these calls as qualified Elm expressions. The generator does not guess arbitrary function-valued arguments.
+print these calls as qualified Elm expressions. Function-valued inputs use small compiled Elm lambdas (one key tuple and two results). Every generated output must satisfy its
+type's rules; invalid or faulting guards discard the function, including during shrinking. A fault is not a witness that a
+ruled type is inhabited. Symbolically a supplied function can return any type/rule-valid value, with congruence for equal
+inputs. Proofs explicitly assume passed functions are total (terminate and do not fault), as well as pure and extensional;
+this is a basis of the caller proof, not a termination proof of arbitrary supplied code. A sampled lambda never limits a
+symbolic proof to that finite family. Unsupported function domains/recursive results remain unknown, as do symbolic function
+models not reproduced by the sampled concrete functions.
 No finite value, no value within the bound, and enumeration work
 limits are separate unknowns. Recursive sampling is never an induction proof; an unknown names cases run and size reached.
 Enumeration is limited to 512 shapes and 20,000 parts. Recursive inputs rejected before sampling still report zero cases
@@ -158,7 +164,8 @@ speed, which is what lets 1,000 fresh laws still fit the 1 s gate. When it exhau
 to z3 with 64-bit bit-vectors that include overflow; that fallback is what answers the account rules in milestone 9b. z3 is a
 separate process per query with a wall-clock timeout covering input transmission; on expiry the whole process tree is killed and reaped.
 SMT terms are shared with `define-fun`, bounded to 1 MiB of term text and 20,000 terms, and z3 has a 256 MiB allocation limit.
-Function-valued inputs are rejected before compiled execution: no generator for arbitrary functions is established.
+Function inputs are sampled with typed lambdas; the z3 tier models arbitrary total extensional results, constrained by the
+type rules. Counterexamples must still replay in compiled code; an abstract-function candidate alone is not a failure.
 Reached recursive, indirect or function-valued-data computations run in a killable worker, including mutually recursive calls.
 Direct nonrecursive functions passed to higher-order helpers remain supported. Unknowns after sampling state the number of generated cases.
 

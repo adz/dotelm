@@ -24,11 +24,27 @@ and Form =
     | Select of int * Shape * Shape
     | Pick of int * Shape list
     | Call of GlobalName * Shape list
+    | Function of Shape list * Shape * Shape
 
 type Plan = { Arguments: Shape list; Bits: bool array; Bounded: bool; Sizes: int array }
 exception private Unsupported of string
 
 let private texts = [| ""; "a"; "b" |]
+
+let rec private comparable (types: Map<GlobalName, TypeDefinition>) active kind =
+    if Set.contains kind active then true
+    elif Set.count active >= 256 then false
+    else
+        let active = Set.add kind active
+        match kind with
+        | Type.Function _ -> false
+        | Type.Tuple items -> List.forall (comparable types active) items
+        | Type.Record(fields, _) -> fields |> Map.forall (fun _ t -> comparable types active t)
+        | Type.Named(name, given) ->
+            match Map.tryFind name types with
+            | Some d -> d.Cases |> List.forall (fun (_, fields) -> fields |> List.forall (Types.instantiate d.Parameters given >> comparable types active))
+            | None -> List.forall (comparable types active) given
+        | _ -> true
 
 let make (types: Map<GlobalName, TypeDefinition>) (arguments: Type list) =
     let slots = ResizeArray<bool>()
@@ -43,6 +59,11 @@ let make (types: Map<GlobalName, TypeDefinition>) (arguments: Type list) =
             | t when t = intType -> Whole(slot false)
             | t when t = boolType -> Bit(slot true)
             | Type.Unit -> Unit
+            | Type.Function _ ->
+                let rec arrows args = function Type.Function(a, b) -> arrows (a :: args) b | result -> List.rev args, result
+                let args, result = arrows [] kind
+                if not (List.forall (comparable types Set.empty) args) then raise (Unsupported "function domains containing functions are not generated")
+                Function(List.map (build active) args, build active result, build active result)
             | Type.Tuple items -> Tuple(List.map (build active) items)
             | Type.Record(fields, None) -> Record(fields |> Map.toList |> List.map (fun (name, t) -> name, build active t))
             | Type.Named(name, [ element ]) when name = core "List" "List" ->
@@ -92,6 +113,7 @@ let makeSampledUsing (types: Map<GlobalName, TypeDefinition>) (producers: unit -
                     match kind with
                     | t when t = intType || t = boolType || t = Type.Named(core "String" "String", []) -> true
                     | Type.Unit -> true
+                    | Type.Function(a, b) -> finite active a && finite active b
                     | Type.Tuple items -> List.forall (finite active) items
                     | Type.Record(fields, None) -> fields |> Map.forall (fun _ t -> finite active t)
                     | Type.Named(name, _) when name = core "List" "List" -> true
@@ -124,6 +146,11 @@ let makeSampledUsing (types: Map<GlobalName, TypeDefinition>) (producers: unit -
                         | t when t = boolType -> [ shape (Bit -1), 0 ]
                         | t when t = Type.Named(core "String" "String", []) -> [ shape (Text -1), 0 ]
                         | Type.Unit -> [ shape Unit, 0 ]
+                        | Type.Function _ ->
+                            let rec arrows args = function Type.Function(a, b) -> arrows (a :: args) b | result -> List.rev args, result
+                            let args, result = arrows [] kind
+                            if not (List.forall (comparable types Set.empty) args) then raise (Unsupported "function domains containing functions are not generated")
+                            fields fuel (args @ [ result; result ]) |> List.map (fun (items, size) -> shape (Function(List.take args.Length items, items[args.Length], items[args.Length + 1])), size)
                         | Type.Tuple items -> fields fuel items |> List.map (fun (items, size) -> shape (Tuple items), size)
                         | Type.Record(items, None) ->
                             let names, kinds = Map.toList items |> List.unzip
@@ -196,6 +223,7 @@ let makeSampledUsing (types: Map<GlobalName, TypeDefinition>) (producers: unit -
                         | Record items -> Record(items |> List.map (fun (name, item) -> name, assign item))
                         | Case(c, ts, items) -> Case(c, ts, List.map assign items)
                         | Call(name, items) -> Call(name, List.map assign items)
+                        | Function(keys, yes, no) -> Function(List.map assign keys, assign yes, assign no)
                         | Cons(h, t) -> Cons(assign h, assign t)
                         | other -> other
                     { shape with Form = form }
@@ -215,10 +243,39 @@ let globals (plan: Plan) =
         match shape.Form with
         | Call(name, items) -> Set.add name (Set.unionMany (List.map names items))
         | Tuple items | Case(_, _, items) | Pick(_, items) -> Set.unionMany (List.map names items)
+        | Function(keys, yes, no) -> Set.unionMany (List.map names (yes :: no :: keys))
         | Record items -> items |> List.map (snd >> names) |> Set.unionMany
         | Cons(h, t) | Select(_, h, t) -> Set.union (names h) (names t)
         | _ -> Set.empty
     plan.Arguments |> List.map names |> Set.unionMany
+
+let functionRuleOutputs (rules: Map<Type, 'rule list>) (plan: Plan) =
+    let rec parts shape =
+        let children =
+            match shape.Form with
+            | Tuple items | Case(_, _, items) | Pick(_, items) | Call(_, items) -> items
+            | Record fields -> List.map snd fields
+            | Cons(a, b) | Select(_, a, b) -> [ a; b ]
+            | _ -> []
+        (match Map.tryFind shape.Type rules with Some found -> [ shape, found ] | None -> []) @ List.collect parts children
+    let rec collect shape =
+        match shape.Form with
+        | Function(keys, yes, no) -> parts yes @ parts no @ List.collect collect (yes :: no :: keys)
+        | Tuple items | Case(_, _, items) | Pick(_, items) | Call(_, items) -> List.collect collect items
+        | Record fields -> fields |> List.collect (snd >> collect)
+        | Cons(a, b) | Select(_, a, b) -> collect a @ collect b
+        | _ -> []
+    List.collect collect plan.Arguments
+
+let functionResults (plan: Plan) =
+    let rec collect shape =
+        match shape.Form with
+        | Function(keys, yes, no) -> yes.Type :: List.collect collect (yes :: no :: keys)
+        | Tuple items | Case(_, _, items) | Pick(_, items) | Call(_, items) -> List.collect collect items
+        | Record fields -> fields |> List.collect (snd >> collect)
+        | Cons(a, b) | Select(_, a, b) -> collect a @ collect b
+        | _ -> []
+    List.collect collect plan.Arguments
 
 let sample (plan: Plan) round (random: Random) =
     let edge = [| 0L; 1L; -1L; Int64.MinValue; Int64.MaxValue; 2L; -2L |]
@@ -227,6 +284,8 @@ let sample (plan: Plan) round (random: Random) =
             if bit then int64 ((round + b) % 2)
             elif round < 3 then edge[round]
             elif round < edge.Length then edge[(round + b) % edge.Length]
+            elif round = 7 then int64 (b % 2)
+            elif round = 8 then int64 (1 - b % 2)
             else random.NextInt64(Int64.MinValue, Int64.MaxValue))
     else
         let variant = round % plan.Sizes.Length
@@ -246,6 +305,7 @@ let sample (plan: Plan) round (random: Random) =
             | Text index -> result[index] <- int64 (mode % 3)
             | Pick(index, items) -> result[index] <- int64 variant; fill items[variant]
             | Tuple items | Case(_, _, items) | Call(_, items) -> List.iter fill items
+            | Function(keys, yes, no) -> List.iter fill (yes :: no :: keys)
             | Record items -> items |> List.iter (snd >> fill)
             | Cons(h, t) -> fill h; fill t
             | _ -> ()
@@ -263,6 +323,7 @@ let decode (input: Expr) (shape: Shape) =
     let bit index =
         let head = expr (Type.Function(intType, Type.Function(intType, boolType))) (Core.Form.External("Elm.Kernel.Utils.equal", [ intType ]))
         expr boolType (Core.Form.Apply(head, [ word index; expr intType (Core.Form.Constant(Constant.Number(Integer 1I))) ]))
+    let mutable nextLocal = 4000000
     let rec build shape =
         let form =
             match shape.Form with
@@ -276,6 +337,14 @@ let decode (input: Expr) (shape: Shape) =
                 (choose 0).Form
             | Bit index -> (bit index).Form
             | Unit -> Core.Form.Constant Constant.Unit
+            | Function(keys, yes, no) ->
+                let ps = keys |> List.mapi (fun i key -> nextLocal <- nextLocal + 1; { Local = nextLocal; Name = $"arg{i + 1}"; Type = key.Type })
+                let values = ps |> List.map (fun p -> expr p.Type (Core.Form.Local(p.Local, [])))
+                let tuple (values: Expr list) = match values with [ one ] -> one | _ -> expr (Type.Tuple(List.map (fun (value: Expr) -> value.Type) values)) (Core.Form.Tuple values)
+                let actual, expected = tuple values, tuple (List.map build keys)
+                let equal = expr (Type.Function(actual.Type, Type.Function(actual.Type, boolType))) (Core.Form.External("Elm.Kernel.Utils.equal", [ actual.Type ]))
+                let condition = expr boolType (Core.Form.Apply(equal, [ actual; expected ]))
+                Core.Form.Lambda(ps, expr yes.Type (Core.Form.If(condition, build yes, build no)))
             | Tuple items -> Core.Form.Tuple(List.map build items)
             | Record fields -> Core.Form.Record(fields |> List.map (fun (name, item) -> name, build item))
             | Call(name, items) ->
@@ -305,6 +374,10 @@ let show (plan: Plan) (values: int64 array) =
         | Text index -> "\"" + (if values[index] = 0L then texts[0] elif values[index] = 1L then texts[1] else texts[2]) + "\""
         | Bit index -> if values[index] = 1L then "True" else "False"
         | Unit -> "()"
+        | Function(keys, yes, no) ->
+            let args = keys |> List.mapi (fun i _ -> $"arg{i + 1}")
+            let tuple items = match items with [ one ] -> one | _ -> "(" + String.concat ", " items + ")"
+            "(\\" + String.concat " " args + " -> if " + tuple args + " == " + tuple (List.map value keys) + " then " + value yes + " else " + value no + ")"
         | Tuple items -> "(" + String.Join(", ", List.map value items) + ")"
         | Record fields -> "{ " + String.Join(", ", fields |> List.map (fun (name, item) -> name + " = " + value item)) + " }"
         | Call(name, items) ->

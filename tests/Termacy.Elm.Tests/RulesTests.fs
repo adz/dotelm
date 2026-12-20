@@ -173,6 +173,36 @@ four = Contract.for4 Numbers.four { requires = \_ _ _ _ -> True, ensures = \a _ 
         Assert.Contains(report.Answers, fun a -> a.Property.Name = name && a.Verdict = Checks.Verdict.Proved)
     Assert.Contains(report.Answers, fun a -> a.Property.Name.StartsWith("half/requires/two") && a.Verdict = Checks.Verdict.Refuted)
 
+[<Fact>]
+let ``function results range over exactly the type rules rather than invalid generators`` () =
+    let modules = lower [
+        source "Rule" "module Rule exposing (Rule)\ntype alias Rule a = a -> Bool"
+        source "Count" "module Count exposing (Count, value)\nimport Rule exposing (Rule)\ntype Count = Count Int\nnonnegative : Rule Count\nnonnegative (Count n) = n >= 0\nvalue (Count n) = n"
+        { source "Laws" "module Laws exposing (p)\nimport Count exposing (Count)\np : (Int -> Count) -> Int -> Bool\np f n = Count.value (f n) >= 0" with Path = "checks/Laws.elm" } ]
+    let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run modules
+    let answer = report.Answers |> List.find (fun a -> a.Property.Name = "p")
+    Assert.True(answer.Verdict = Checks.Verdict.Proved, Checks.text report)
+
+[<Fact>]
+let ``function generator outputs that fault a type predicate are discarded not program failures`` () =
+    let modules = lower [
+        source "Rule" "module Rule exposing (Rule)\ntype alias Rule a = a -> Bool"
+        source "Count" "module Count exposing (Count, value)\nimport Rule exposing (Rule)\ntype Count = Count Int\nnonnegative : Rule Count\nnonnegative (Count n) = 9223372036854775807 - n >= 0\nvalue (Count n) = n"
+        { source "Laws" "module Laws exposing (p)\nimport Count exposing (Count)\np : (Int -> Count) -> Int -> Bool\np f n = Count.value (f n) >= 0" with Path = "checks/Laws.elm" } ]
+    let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run modules
+    let answer = report.Answers |> List.find (fun a -> a.Property.Name = "p")
+    Assert.True(answer.Verdict = Checks.Verdict.Proved, Checks.text report)
+
+[<Fact>]
+let ``a fault is not an inhabitation witness for a function result type`` () =
+    let modules = lower [
+        source "Rule" "module Rule exposing (Rule)\ntype alias Rule a = a -> Bool"
+        source "Count" "module Count exposing (Count, value)\nimport Rule exposing (Rule)\ntype Count = Count Int\nvalid : Rule Count\nvalid _ = 9223372036854775807 + 1 > 0\nvalue (Count n) = n"
+        { source "Laws" "module Laws exposing (p)\nimport Count exposing (Count)\np : (Int -> Count) -> Int -> Bool\np f n = Count.value (f n) >= 0" with Path = "checks/Laws.elm" } ]
+    let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run modules
+    Assert.DoesNotContain(report.Answers, fun a -> a.Verdict = Checks.Verdict.Proved)
+    Assert.Contains(report.Answers, fun a -> a.Diagnostic.Found.Contains("consistency"))
+
 let private run text =
     let sources = [ source "Rule" "module Rule exposing (Rule)\ntype alias Rule a = a -> Bool"; source "Account" ("module Account exposing (Account, open, good, bad, wrap)\nimport Rule exposing (Rule)\n" + text) ]
     Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run(lower sources)

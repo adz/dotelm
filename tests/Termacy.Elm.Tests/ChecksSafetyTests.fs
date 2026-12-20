@@ -119,6 +119,30 @@ let ``a failed ranking obligation is unknown rather than a false program counter
     Assert.True(answer.Counterexample.IsNone)
 
 [<Fact>]
+let ``function inputs are extensional arbitrary functions and failures show compiled Elm lambdas`` () =
+    let modules = lower [ property """same : (Int -> Int) -> Int -> Bool
+same f n = f n == f n
+congruent : (Int -> Int) -> Int -> Int -> Bool
+congruent f n m = if n == m then f n == f m else True
+notConstant : (Int -> Int) -> Int -> Int -> Bool
+notConstant f n m = f n == f m
+clamped : (Int -> Int) -> Int -> Bool
+clamped f n = max 0 (f n) >= 0
+notAlwaysPositive : (Int -> Int) -> Int -> Bool
+notAlwaysPositive f n = f n > 0
+""" ]
+    let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run modules
+    for name in [ "same"; "congruent"; "clamped" ] do
+        let answer = report.Answers |> List.find (fun a -> a.Property.Name = name)
+        Assert.True(answer.Verdict = Checks.Verdict.Proved, Checks.text report)
+        Assert.Contains("function", answer.Diagnostic.Found)
+    for name in [ "notAlwaysPositive"; "notConstant" ] do
+        let failed = report.Answers |> List.find (fun a -> a.Property.Name = name)
+        Assert.True(failed.Verdict = Checks.Verdict.Refuted, Checks.text report)
+        Assert.Contains("\\", failed.Counterexample.Value)
+        Assert.Contains("compiled", failed.Diagnostic.Found)
+
+[<Fact>]
 let ``an expired quick tier says time and the full tier replaces it`` () =
     let mutable calls = 0
     let clock () = calls <- calls + 1; if calls = 1 then 0L else 851L

@@ -96,7 +96,7 @@ let private runZ3 (z3: Z3) (script: string) : Result<string, string> =
         Error $"z3 was not found at {z3.Path}; run scripts/restore-z3.sh or set TERMACY_Z3 to its path"
     | :? IOException as error -> Error ("z3 could not run: " + error.Message)
 
-let solveWith (summaries: Map<GlobalName, (Expr * Expr) list>) (types: Map<GlobalName, TypeDefinition>) (z3: Z3) (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<GlobalName>) (definitions: Map<GlobalName, Definition>) (root: Definition) (plan: ChecksInput.Plan) =
+let solveWith (inputRules: Map<Type, Expr list>) (summaries: Map<GlobalName, (Expr * Expr) list>) (types: Map<GlobalName, TypeDefinition>) (z3: Z3) (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<GlobalName>) (definitions: Map<GlobalName, Definition>) (root: Definition) (plan: ChecksInput.Plan) =
     let mutable current = root.Name, root.Body.Site
     let mutable opaqueNext = 0
     let mutable freshNext = 0
@@ -287,6 +287,7 @@ let solveWith (summaries: Map<GlobalName, (Expr * Expr) list>) (types: Map<Globa
         match kind with
         | kind when kind = ChecksInput.intType || kind = ChecksInput.boolType -> fresh kind
         | Type.Unit -> ZUnit
+        | Type.Named(name, _) when name.Module.Package = "elm/core@1.0.5" && name.Module.Name = [ "String" ] -> fst (opaqueValue ())
         | Type.Tuple items -> ZProduct(List.map (arbitrary active) items)
         | Type.Record(fields, None) -> ZRecord(Map.map (fun _ -> arbitrary active) fields)
         | Type.Named(name, given) when not (Set.contains kind active) ->
@@ -475,6 +476,27 @@ let solveWith (summaries: Map<GlobalName, (Expr * Expr) list>) (types: Map<Globa
                     alternatives path cases
             let value, more = decide currentPath tree
             value, andT safe more
+    and assumeRules kind value =
+        match value with
+        | ZChoice(condition, yes, no) ->
+            under (andT currentPath condition) (fun () -> assumeRules kind yes)
+            under (andT currentPath (notT condition)) (fun () -> assumeRules kind no)
+        | _ ->
+            for rule in Map.tryFind kind inputRules |> Option.defaultValue [] do
+                let predicate, safe = run root.Name Map.empty rule
+                let result, more = apply predicate [ value ]
+                assumptions.Add(orT (notT currentPath) (andT safe (andT more (boolean result))))
+            match kind, value with
+            | Type.Tuple kinds, ZProduct values -> List.iter2 assumeRules kinds values
+            | Type.Record(kinds, _), ZRecord values -> kinds |> Map.iter (fun label kind -> assumeRules kind values[label])
+            | Type.Named(name, given), ZCase(ctor, values) ->
+                match Map.tryFind name types with
+                | Some definition ->
+                    let kinds = definition.Cases |> List.find (fst >> (=) ctor) |> snd |> List.map (Types.instantiate definition.Parameters given)
+                    List.iter2 assumeRules kinds values
+                | None -> ()
+            | _ -> ()
+    let mutable functionNext = 0
     let rec input (shape: ChecksInput.Shape) : ZValue =
         match shape.Form with
         | ChecksInput.Whole slot -> ZInt $"v{slot}"
@@ -488,6 +510,21 @@ let solveWith (summaries: Map<GlobalName, (Expr * Expr) list>) (types: Map<Globa
         | ChecksInput.Cons(head, tail) -> lift (function ZList rest -> ZList(input head :: rest) | tail -> ZCons(input head, tail)) (input tail)
         | ChecksInput.Select(slot, yes, no) -> choose $"v{slot}" (input no) (input yes)
         | ChecksInput.Pick _ | ChecksInput.Call _ -> unknown "recursive inputs are sampled, not proved by induction"
+        | ChecksInput.Function(keys, result, _) ->
+            functionNext <- functionNext + 1
+            let identity = { root.Name with Name = $"$inputFunction/{functionNext}" }
+            ZFunction(keys.Length, fun values ->
+                let previous = calls |> Seq.filter (fun (name, _, _) -> name = identity) |> Seq.toList
+                match previous |> List.tryPick (fun (_, before, value) -> if List.forall2 same before values then Some value else None) with
+                | Some value -> assumeRules result.Type value; value, t
+                | None ->
+                    let value = arbitrary Set.empty result.Type
+                    assumeRules result.Type value
+                    for _, before, beforeResult in previous do
+                        let sameArguments = List.fold2 (fun condition a b -> andT condition (equal a b)) t before values
+                        assumptions.Add(orT (notT sameArguments) (equal beforeResult value))
+                    calls.Add(identity, values, value)
+                    value, t)
     try
         let values = List.map input plan.Arguments
         let head, safe = run root.Name Map.empty root.Body
@@ -509,6 +546,8 @@ let solveWith (summaries: Map<GlobalName, (Expr * Expr) list>) (types: Map<Globa
             let unsat = Regex.Match(first, @"^\s*unsat\s*$", RegexOptions.Multiline).Success
             if unsat then Valid
             elif not sat then Incomplete(root.Name, root.Body.Site, "z3 could not decide the query within its time limit")
+            elif functionNext > 0 then
+                Incomplete(root.Name, root.Body.Site, "arbitrary-function model admits a failure; no sampled concrete function reproduced it; try a smaller property")
             else
                 match runZ3 z3 (prefix + $"\n(check-sat)\n(get-value ({requested}))\n") with
                 | Error reason -> Incomplete(root.Name, root.Body.Site, reason)
@@ -529,4 +568,4 @@ let solveWith (summaries: Map<GlobalName, (Expr * Expr) list>) (types: Map<Globa
     | error -> Incomplete(root.Name, root.Body.Site, "prover bug: z3 translation failed: " + error.Message)
 
 let solve z3 trusted reviewed opaque definitions root plan =
-    solveWith Map.empty Map.empty z3 trusted reviewed opaque definitions root plan
+    solveWith Map.empty Map.empty Map.empty z3 trusted reviewed opaque definitions root plan

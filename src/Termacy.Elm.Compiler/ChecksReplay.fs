@@ -37,7 +37,8 @@ let worker image home methodName =
                 | None ->
                     try
                         let values = inputs values
-                        if guard |> Option.exists (fun g -> not (g.Invoke values)) then Some discarded
+                        let admissible = try guard |> Option.forall (fun g -> g.Invoke values) with :? ElmFault -> false
+                        if not admissible then Some discarded
                         elif run.Invoke values then None else Some "returned False in compiled code"
                     with :? ElmFault as error -> Some(fault error)
             Console.WriteLine(JsonSerializer.Serialize(failure |> Option.defaultValue ""))

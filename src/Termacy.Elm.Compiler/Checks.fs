@@ -132,13 +132,20 @@ let internal wrapper bridge index (owner: Module) (definition: Definition) (plan
     { Name = { Module = bridge; Name = $"check{index}" }; Quantified = []
       Body = expr (Type.Function(listType, boolType)) (Core.Form.Lambda([ parameter ], body)) }
 
-let private eligibility bridge index owner definition plan premise =
+let private eligibility bridge index owner definition plan premise rules =
     let adapter = wrapper bridge index owner definition plan
     let body =
         match adapter.Body.Form with
         | Core.Form.Lambda(parameters, body) ->
             match body.Form with
-            | Core.Form.Apply(_, arguments) -> { adapter.Body with Form = Core.Form.Lambda(parameters, { body with Form = Core.Form.Apply(premise, arguments) }) }
+            | Core.Form.Apply(_, arguments) ->
+                let truth = { body with Form = Core.Form.Constant(Constant.Bool true) }
+                let input = { Type = listType; Site = index; Form = Core.Form.Local(parameters.Head.Local, []) }
+                let checks =
+                    (premise |> Option.map (fun premise -> { body with Form = Core.Form.Apply(premise, arguments) }) |> Option.toList)
+                    @ (ChecksInput.functionRuleOutputs rules plan |> List.collect (fun (shape, rules) -> rules |> List.map (fun rule -> { body with Form = Core.Form.Apply(rule, [ ChecksInput.decode input shape ]) })))
+                let condition = List.foldBack (fun condition rest -> { body with Form = Core.Form.If(condition, rest, { body with Form = Core.Form.Constant(Constant.Bool false) }) }) checks truth
+                { adapter.Body with Form = Core.Form.Lambda(parameters, condition) }
             | _ -> failwith "input adapter application"
         | _ -> failwith "input adapter lambda"
     { adapter with Name = { adapter.Name with Name = adapter.Name.Name + "_eligible" }; Body = body }
@@ -164,7 +171,8 @@ let private replayImage (image: byte array) home name values =
     try
         program.Start()
         let values = inputs values
-        if guard |> Option.exists (fun g -> not (g.Invoke values)) then Some ChecksReplay.discarded
+        let admissible = try guard |> Option.forall (fun g -> g.Invoke values) with :? ElmFault -> false
+        if not admissible then Some ChecksReplay.discarded
         elif run.Invoke values then None else Some "returned False in compiled code"
     with :? ElmFault as fault -> Some(faultText fault)
 
@@ -202,7 +210,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
         library.Types |> Map.toSeq |> Seq.choose (fun (name, kind) -> if Map.tryFind name native.Value.Types = Some kind then None else Some name) |> Set.ofSeq
         |> Set.union (contents |> Map.keys |> Set.ofSeq)
     let cache = Dictionary<GlobalName, (Module list * Map<ModuleId, TypeDefinition list> * bool) * Answer>()
-    member private _.RunCore(modules: Map<ModuleId, Module>, forced: Set<GlobalName>, assumptions: Map<GlobalName, Expr>, ?quick: bool) : Report =
+    member private _.RunCore(modules: Map<ModuleId, Module>, forced: Set<GlobalName>, assumptions: Map<GlobalName, Expr>, inputRules: Map<Type, Expr list>, ?quick: bool) : Report =
         let quick = defaultArg quick false
         let started = clock ()
         let expired () = quick && clock () - started >= 850L
@@ -222,6 +230,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                     let hidden = t.Cases |> List.forall (fun (ctor, _) -> not (item.Exports.Contains ctor.Name))
                     if hidden && not (primitive t.Name) && (not t.Cases.IsEmpty || library.Types.ContainsKey t.Name || foreignTypes.Contains t.Name) then t.Name ]
             |> Set.ofList |> Set.union foreignTypes
+        let functionBasis plan = if ChecksInput.functionResults plan |> List.isEmpty then "" else "; passed functions are arbitrary total extensional functions"
         let typeMatches = Dictionary<obj, bool>(ReferenceEqualityComparer.Instance)
         let moduleMatches = Dictionary<obj, bool>(ReferenceEqualityComparer.Instance)
         let sameTypes types =
@@ -263,6 +272,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                                             match Map.tryFind definition.Name assumptions with
                                             | Some { Form = Core.Form.Global(name, _) } -> Set.add name (globals plan)
                                             | _ -> globals plan
+                                        let extra = extra + (ChecksInput.functionRuleOutputs inputRules plan |> List.collect snd |> List.map ChecksContracts.references |> Set.unionMany)
                                         let reached, cost =
                                             ((reached, cost), extra) ||> Set.fold (fun (reached, cost) name ->
                                                 let more, expense = dependencies trusted reviewed opaque modules definitions definitions[name] reached
@@ -278,7 +288,10 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
             let mutable bridge = { Package = "app"; Name = [ "TermacyChecks" ] }
             while modules.ContainsKey bridge do bridge <- { bridge with Name = [ bridge.Name.Head + "_" ] }
             let wrappers = pending |> Seq.mapi (fun index (owner, definition, plan, _) -> wrapper bridge index owner definition plan) |> List.ofSeq
-            let guards = pending |> Seq.mapi (fun index (owner, definition, plan, _) -> assumptions |> Map.tryFind definition.Name |> Option.map (eligibility bridge index owner definition plan)) |> Seq.choose id |> List.ofSeq
+            let guards = pending |> Seq.mapi (fun index (owner, definition, plan, _) ->
+                let premise = Map.tryFind definition.Name assumptions
+                if premise.IsNone && (ChecksInput.functionRuleOutputs inputRules plan).IsEmpty then None
+                else Some(eligibility bridge index owner definition plan premise inputRules)) |> Seq.choose id |> List.ofSeq
             let adapters = wrappers @ guards
             let equalScheme = { Variables = [ { Id = 0; Constraint = Constraint.Any; RecordOnly = false } ]; Body = Type.Function(Type.Variable 0, Type.Function(Type.Variable 0, boolType)) }
             let consScheme = { Variables = [ { Id = 0; Constraint = Constraint.Any; RecordOnly = false } ]; Body = Type.Function(Type.Variable 0, Type.Function(Type.Named({ Module = { Package = "elm/core@1.0.5"; Name = [ "List" ] }; Name = "List" }, [ Type.Variable 0 ]), Type.Named({ Module = { Package = "elm/core@1.0.5"; Name = [ "List" ] }; Name = "List" }, [ Type.Variable 0 ]))) }
@@ -351,7 +364,8 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                             else
                                 try
                                     let values = inputs values
-                                    if guard |> Option.exists (fun g -> not (g.Invoke values)) then Discarded
+                                    let admissible = try guard |> Option.forall (fun g -> g.Invoke values) with :? ElmFault -> false
+                                    if not admissible then Discarded
                                     elif run.Invoke values then Passed else Failed "returned False in compiled code"
                                 with :? ElmFault as fault -> Failed(faultText fault))
                     use stopWorkers = { new IDisposable with member _.Dispose() = for d in disposers do d.Dispose() }
@@ -403,7 +417,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                                     match slot.Attempt values with
                                     | Failed _ -> slot.Result <- Some(confirmSlot slot values)
                                     | _ -> slot.Result <- Some(solved slot Verdict.Unknown "prover bug: symbolic counterexample did not reproduce in compiled code")
-                                | ChecksSymbolic.Incomplete(_, _, reason) when reason.StartsWith("Boolean diagram work", StringComparison.Ordinal) -> slot.NeedsZ3 <- true
+                                | ChecksSymbolic.Incomplete(_, _, reason) when reason.StartsWith("Boolean diagram work", StringComparison.Ordinal) || reason.StartsWith("arbitrary function inputs", StringComparison.Ordinal) -> slot.NeedsZ3 <- true
                                 | ChecksSymbolic.Incomplete(name, site, reason) ->
                                     let at = match Map.tryFind name.Module modules with Some found -> found | None -> slot.Owner
                                     slot.Result <- Some({ answer slot.Owner slot.Definition Verdict.Unknown None reason with Diagnostic = diagnostic at site slot.Definition.Name.Name Verdict.Unknown reason })
@@ -413,11 +427,11 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                         let z3Order = slots |> Array.filter (fun s -> s.NeedsZ3 && s.Result.IsNone) |> Array.sortBy (fun s -> s.Plan.Bits.Length)
                         if z3Order.Length > 0 && not (expired ()) then
                             let left = max 50L (850L - (clock () - started))
-                            let outcomes = z3Order |> Array.Parallel.map (fun slot -> slot, ChecksZ3.solve { z3 with Timeout = int (min 150L left) } trusted reviewed opaque definitions slot.Definition slot.Plan)
+                            let outcomes = z3Order |> Array.Parallel.map (fun slot -> slot, ChecksZ3.solveWith inputRules Map.empty inputTypes { z3 with Timeout = int (min 150L left) } trusted reviewed opaque definitions slot.Definition slot.Plan)
                             for slot, outcome in outcomes do
                                 if slot.Result.IsNone then
                                     match outcome with
-                                    | ChecksZ3.Valid when not slot.Plan.Bounded -> slot.Result <- Some(solved slot Verdict.Proved "all signed 64-bit inputs and all constructors; z3 checked bit-vector overflow")
+                                    | ChecksZ3.Valid when not slot.Plan.Bounded -> slot.Result <- Some(solved slot Verdict.Proved ("all signed 64-bit inputs and all constructors; z3 checked bit-vector overflow" + functionBasis slot.Plan))
                                     | ChecksZ3.Valid -> slot.Result <- Some(bounded slot.Owner slot.Definition)
                                     | ChecksZ3.Counterexample values ->
                                         match slot.Attempt values with
@@ -474,9 +488,9 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                                         match attempt values with
                                         | Failed text -> found <- Some(values, text)
                                         | _ -> result <- answer owner definition Verdict.Unknown None "prover bug: symbolic counterexample did not reproduce in compiled code"
-                                    | ChecksSymbolic.Incomplete(_, _, reason) when reason.StartsWith("Boolean diagram work", StringComparison.Ordinal) ->
-                                        match ChecksZ3.solve z3 trusted reviewed opaque definitions definition plan with
-                                        | ChecksZ3.Valid when not plan.Bounded -> result <- answer owner definition Verdict.Proved None "all signed 64-bit inputs and all constructors; z3 checked bit-vector overflow"
+                                    | ChecksSymbolic.Incomplete(_, _, reason) when reason.StartsWith("Boolean diagram work", StringComparison.Ordinal) || reason.StartsWith("arbitrary function inputs", StringComparison.Ordinal) ->
+                                        match ChecksZ3.solveWith inputRules Map.empty inputTypes z3 trusted reviewed opaque definitions definition plan with
+                                        | ChecksZ3.Valid when not plan.Bounded -> result <- answer owner definition Verdict.Proved None ("all signed 64-bit inputs and all constructors; z3 checked bit-vector overflow" + functionBasis plan)
                                         | ChecksZ3.Valid -> result <- bounded owner definition
                                         | ChecksZ3.Counterexample values ->
                                             match attempt values with
@@ -520,10 +534,13 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
         let prepared = ChecksRules.prepareWith forced preconditions modules
         // Replay the real implementation even for contract callers: a failing provider is most useful
         // at the caller's own inputs. Conditional contract answers are resolved afresh below.
-        let report = this.RunCore(prepared.Modules, prepared.Forced + forced, prepared.Assumptions, ?quick = quick)
+        let inputRules = prepared.Rules |> List.groupBy _.Target |> List.map (fun (kind, rs) -> kind, rs |> List.map (fun r -> { Type = r.Definition.Body.Type; Site = r.Definition.Body.Site; Form = Core.Form.Global(r.Definition.Name, []) })) |> Map.ofList
+        let report = this.RunCore(prepared.Modules, prepared.Forced + forced, prepared.Assumptions, inputRules, ?quick = quick)
         let definitions = prepared.Modules |> Map.values |> Seq.collect (fun m -> m.Definitions |> List.collect snd) |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
         let consistency =
-            report.Answers |> List.choose (fun a -> prepared.Consistency |> Map.tryFind a.Property |> Option.map (fun target -> target, a)) |> Map.ofList
+            report.Answers |> List.choose (fun a -> prepared.Consistency |> Map.tryFind a.Property |> Option.map (fun target ->
+                let a = if a.Verdict = Verdict.Refuted && not (a.Diagnostic.Found.Contains "returned False in compiled code") then { a with Verdict = Verdict.Unknown } else a
+                target, a)) |> Map.ofList
         let types = modules |> Map.values |> Seq.collect _.Types |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
         let rec involves (targets: Set<Type>) active kind =
             if Set.contains kind targets then true
@@ -540,6 +557,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                     | None -> given |> List.exists (involves targets active)
                 | _ -> false
         let contradictory = consistency |> Map.toList |> List.choose (fun (target, a) -> if a.Verdict = Verdict.Proved then Some target else None) |> Set.ofList
+        let uncertain = consistency |> Map.toList |> List.choose (fun (target, a) -> if a.Verdict = Verdict.Unknown then Some target else None) |> Set.ofList
         let normalize result =
             if prepared.Consistency.ContainsKey result.Property then None
             else
@@ -558,6 +576,8 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                     match Map.tryFind result.Property definitions with
                     | Some definition when not contradictory.IsEmpty && (fst (arrows definition.Body.Type) |> List.exists (involves contradictory Set.empty)) ->
                         Some { result with Verdict = Verdict.Unknown; Counterexample = None; Diagnostic = { result.Diagnostic with Code = "Q003"; Found = "unknown: an argument type has no values (its rules are contradictory)"; Hint = "Make the rules jointly satisfiable before relying on them." } }
+                    | Some definition when not uncertain.IsEmpty && (fst (arrows definition.Body.Type) |> List.exists (involves uncertain Set.empty)) ->
+                        Some { result with Verdict = Verdict.Unknown; Counterexample = None; Diagnostic = { result.Diagnostic with Code = "Q003"; Found = "unknown: argument type rule consistency has no safe compiled witness; " + result.Diagnostic.Found; Hint = "Make the type rules jointly satisfiable without faulting before relying on their assumptions." } }
                     | _ -> Some result
         let current = report.Answers |> List.choose normalize |> List.map (fun a -> a.Property, a) |> Map.ofList
         let resolved = Dictionary<GlobalName, Answer * (GlobalName * string * Verdict) option>()
@@ -765,7 +785,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                             | Some definition ->
                                 match ChecksInput.make inputTypes (fst (arrows definition.Body.Type)) with
                                 | Ok plan when not plan.Bounded ->
-                                    match ChecksZ3.solveWith known inputTypes { Path = ChecksZ3.findZ3 (); Timeout = 2000 } trusted reviewed opaque modular.Value definition plan with
+                                    match ChecksZ3.solveWith Map.empty known inputTypes { Path = ChecksZ3.findZ3 (); Timeout = 2000 } trusted reviewed opaque modular.Value definition plan with
                                     | ChecksZ3.Valid ->
                                         { result with Verdict = Verdict.Proved; Counterexample = None; Diagnostic = { result.Diagnostic with Code = "Q001"; Found = "proved: signed 64-bit inputs and checked overflow; caller uses proved contracts without expanding their bodies" } }
                                     // Abstract outputs need not be reachable. Only compiled replay of the real
@@ -777,7 +797,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                     | Some reason -> { result with Verdict = Verdict.Unknown; Counterexample = None; Diagnostic = { result.Diagnostic with Code = "Q003"; Found = "unknown: " + reason; Hint = "Fix the prerequisite contract or call before relying on its promises." } })
             { report with Answers = errors @ answers }
         elif ChecksRules.hasRules modules then this.RunRules(modules, Set.empty, Map.empty, ?quick = quick)
-        else this.RunCore(modules, Set.empty, Map.empty, ?quick = quick)
+        else this.RunCore(modules, Set.empty, Map.empty, Map.empty, ?quick = quick)
 
 let text (report: Report) = report.Answers |> List.map _.Diagnostic |> Diagnostics.text
 let json lineAt (report: Report) = report.Answers |> List.map _.Diagnostic |> Diagnostics.json lineAt
