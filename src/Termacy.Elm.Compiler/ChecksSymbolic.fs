@@ -13,7 +13,9 @@ type Outcome =
 
 // Diagram variables interleave the bits of each signed 64-bit Elm integer input.
 let private integerWidth = 64
-let private budgetReason = "Boolean diagram work or quick-time budget exhausted (30000 nodes / 120000 cached decisions)"
+let private budgetReason (diagram: Diagram) =
+    let limits = $"{diagram.MaximumNodes} nodes / {diagram.MaximumDecisions} cached decisions"
+    $"Boolean diagram work or quick-time budget exhausted ({limits})"
 
 let private scalarAlgebra (diagram: Diagram) inputWords expired =
     let mutable assumptions = 1
@@ -48,7 +50,7 @@ let private scalarAlgebra (diagram: Diagram) inputWords expired =
         Check = fun () -> if expired () then raise Limit
         LimitReason =
             function
-            | Limit -> Some budgetReason
+            | Limit -> Some(budgetReason diagram)
             | _ -> None
     }
     algebra, fun () -> assumptions
@@ -77,4 +79,4 @@ let solve context maximum (root: Definition) (plan: ChecksInput.Plan) expired =
         | Some model -> Counterexample(modelInputs plan model)
     with
     | ChecksTranslate.Unknown(name, site, reason) -> Incomplete(name, site, reason)
-    | Limit -> Incomplete(root.Name, root.Body.Site, budgetReason)
+    | Limit -> Incomplete(root.Name, root.Body.Site, budgetReason diagram)

@@ -10,6 +10,8 @@ type Diagram(maximum: int, expired: unit -> bool) =
     let nodes = ResizeArray<struct (int * int * int)>()
     let unique = Dictionary<struct (int * int * int), int>()
     let memo = Dictionary<struct (int * int * int), int>()
+    // Memoized decisions may outnumber nodes, but must stay within the same memory budget.
+    let maximumDecisions = maximum * 4
     do
         nodes.Add(struct (Int32.MaxValue, 0, 0))
         nodes.Add(struct (Int32.MaxValue, 1, 1))
@@ -38,7 +40,7 @@ type Diagram(maximum: int, expired: unit -> bool) =
             match memo.TryGetValue key with
             | true, found -> found
             | _ ->
-                if memo.Count >= maximum * 4 || (memo.Count % 1024 = 0 && expired ()) then raise Limit
+                if memo.Count >= maximumDecisions || (memo.Count % 1024 = 0 && expired ()) then raise Limit
                 let variable node = let struct (v, _, _) = nodes[node] in v
                 let first = min (variable condition) (min (variable yes) (variable no))
                 let split high node =
@@ -49,6 +51,8 @@ type Diagram(maximum: int, expired: unit -> bool) =
                 let found = make first low high
                 memo[key] <- found
                 found
+    member _.MaximumNodes = maximum
+    member _.MaximumDecisions = maximumDecisions
     member _.Variable index = make index 0 1
     member _.If(condition, yes, no) = choose condition yes no
     member _.Not value = choose value 0 1

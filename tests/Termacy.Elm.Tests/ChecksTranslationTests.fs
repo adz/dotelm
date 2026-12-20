@@ -33,6 +33,19 @@ let private results definitions root plan =
     diagram, z3
 
 [<Theory>]
+[<InlineData(12)>]
+[<InlineData(24)>]
+let ``diagram exhaustion reports the limits used by this question`` maximum =
+    let _, definitions, root, plan = model "p : Int -> Bool\np number = number + 1 > number"
+    match ChecksSymbolic.solve (ChecksTranslate.context definitions) maximum root plan (fun () -> false) with
+    | ChecksSymbolic.Incomplete(_, _, reason) ->
+        Assert.Equal(
+            $"Boolean diagram work or quick-time budget exhausted ({maximum} nodes / {maximum * 4} cached decisions)",
+            reason
+        )
+    | outcome -> failwithf "Expected an exhausted diagram, got %A" outcome
+
+[<Theory>]
 [<InlineData("\"float:first\" /= \"float:second\"")>]
 [<InlineData("\"string:full\" == \"string:full\"")>]
 [<InlineData("'😀' == '😀'")>]
