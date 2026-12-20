@@ -27,6 +27,10 @@ only when you cannot tell and the choice matters to your task.
 
 - The compiler is F#. The runtime library that compiled code uses is C#.
 - Comments say what the code cannot: why, or a trap. They do not describe history.
+- Names read without working out what they stand for: say what a thing is or a function answers; Booleans are statements.
+- No single letters or private abbreviations, also in lambdas and patterns, except type parameters and short loop counters.
+- One thing has one name; if a comment only explains a name, improve the name and drop the comment.
+- Not long for its own sake: no types in names, no words that repeat the module.
 - `mise run check` builds and tests everything. It must pass before anything reaches `main`. Its speed limits need the machine to
   itself, so in a worktree beside other agents, commit once the whole test project passes; whoever merges runs the check.
 
