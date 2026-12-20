@@ -494,11 +494,18 @@ let private formatTool (state: State) (arguments: JsonNode) : Outcome =
 let call (state: State) (runner: Evaluate.Runner) (tool: string) (arguments: JsonNode) : State * Outcome =
     let state = scan state
     let arguments : JsonNode = if isNull arguments then JsonObject() :> JsonNode else arguments
-    match tool with
-    | "look" -> state, look state arguments
-    | "uses" -> state, uses state arguments
-    | "run" -> runTool state runner arguments
-    | "check" -> state, check state
-    | "prove" -> state, prove state arguments
-    | "format" -> state, formatTool state arguments
-    | _ -> state, Bad $"There is no tool '{tool}'. Try look, uses, run, check, prove or format."
+    let state, outcome =
+        match tool with
+        | "look" -> state, look state arguments
+        | "uses" -> state, uses state arguments
+        | "run" -> runTool state runner arguments
+        | "check" -> state, check state
+        | "prove" -> state, prove state arguments
+        | "format" -> state, formatTool state arguments
+        | _ -> state, Bad $"There is no tool '{tool}'. Try look, uses, run, check, prove or format."
+    let notices = Conditions.notices (state.Sources.Values |> Seq.map (fun source -> source.Path, source.Text))
+    match outcome with
+    | Good (:? JsonObject as node) when tool <> "prove" && not notices.IsEmpty ->
+        node["notices"] <- array' (notices |> List.map text)
+        state, outcome
+    | _ -> state, outcome

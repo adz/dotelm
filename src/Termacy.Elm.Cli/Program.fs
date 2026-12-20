@@ -33,6 +33,8 @@ termacy-elm format --project DIR [--check] [FILE ...]
     Formats src/, checks/ and tests/, or the given files, with the pinned elm-format.
 termacy-elm format --stdin
     Formats standard input to standard output.
+termacy-elm convert (--to-comments | --from-comments) (--project DIR | FILE ... | --stdin)
+    Converts proof conditions to standard Elm comments, or restores checked syntax.
 """
 
 type private Options = Map<string, string>
@@ -61,8 +63,12 @@ let private problem (message: string) =
     2
 
 /// Reads the application's sources, or reports the file that could not be read.
-let private read (what: unit -> SourceFile list) =
-    try what ()
+let private read includeNotices (what: unit -> SourceFile list) =
+    try
+        let sources = what ()
+        if includeNotices then
+            for notice in Conditions.notices (sources |> Seq.map (fun source -> source.Path, source.Text)) do eprintfn "%s" notice
+        sources
     with :? UnauthorizedAccessException | :? IOException as e ->
         eprintfn "%s" e.Message
         exit 2
@@ -80,7 +86,9 @@ let private show format (reply: string) =
     | true, error -> problem $"""{error.GetProperty("code").GetString()}: {error.GetProperty("message").GetString()}"""
     | _ ->
         let diagnostics = root.GetProperty "diagnostics"
-        if format = "json" then printf "%s" $"{{\"version\":1,\"diagnostics\":{diagnostics.GetRawText()}}}\n"
+        if format = "json" then
+            let notices = match root.TryGetProperty "notices" with true, notices -> ",\"notices\":" + notices.GetRawText() | _ -> ""
+            printf "%s" $"{{\"version\":1,\"diagnostics\":{diagnostics.GetRawText()}{notices}}}\n"
         else printf "%s" (root.GetProperty("text").GetString())
         if diagnostics.GetArrayLength() = 0 then 0 else 1
 
@@ -152,6 +160,7 @@ let main arguments =
     | [ "--internal-check-replay"; image; home; methodName ] -> ChecksReplay.worker image home methodName
     | "inspect" :: rest -> runInspect rest
     | "format" :: rest -> Format.run rest
+    | "convert" :: rest -> Format.convert rest
     | command :: rest ->
         match command, options rest with
         | "serve", Some options when options.ContainsKey "--project" && options.ContainsKey "--pipe" ->
@@ -195,7 +204,7 @@ let main arguments =
             | Ok catalog ->
                 let purpose = match Map.tryFind "--main" options with Some main -> Build.Purpose.Run main | None -> Build.Purpose.Call
                 let place = if options.ContainsKey "--short-paths" then id else Project.place options["--project"]
-                match Build.programAt place (options |> Map.tryFind "--name" |> Option.defaultValue "Program") catalog (assemblies options) (read (fun () -> Project.sources options["--project"])) purpose with
+                match Build.programAt place (options |> Map.tryFind "--name" |> Option.defaultValue "Program") catalog (assemblies options) (read true (fun () -> Project.sources options["--project"])) purpose with
                 | Ok image ->
                     File.WriteAllBytes(options["--out"], image)
                     0
@@ -204,7 +213,7 @@ let main arguments =
                     1
         | "prove", Some options when options.ContainsKey "--project" ->
             let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
-            let sources = read (fun () -> Project.checks options["--project"])
+            let sources = read false (fun () -> Project.checks options["--project"])
             if format <> "text" && format <> "json" then problem usage
             elif options.ContainsKey "--background" && not (options.ContainsKey "--full") then problem "Background analysis requires --full; it never delays a quick answer."
             elif [ "--review"; "--propose-lock" ] |> List.exists (fun output ->
@@ -236,7 +245,7 @@ let main arguments =
             let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
             if format <> "text" && format <> "json" then problem usage
             elif options.ContainsKey "--fresh" then
-                let sources = read (fun () -> Project.sources options["--project"])
+                let sources = read true (fun () -> Project.sources options["--project"])
                 if sources.IsEmpty then problem $"""There are no Elm files under {Path.Combine(options["--project"], "src")}."""
                 else
                     match catalog options () with

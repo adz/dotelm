@@ -11,10 +11,23 @@ The program is found the same way as z3: the `TERMACY_ELM_FORMAT` environment va
 `tools/elm-format/`, the copy a publish places beside the tool, then `PATH`. Missing it says to run
 `scripts/restore-elm-format.sh`.
 
-Files with proof conditions, a `foreign module`, or a comment inside the module header's `exposing (..)` are left as they
-are: elm-format cannot read the first two and elm-format 0.8.8 drops the last comment.
+A `foreign module`, or a file with a comment inside the module header's `exposing (..)`, is left as it is: elm-format cannot
+read the former and elm-format 0.8.8 drops the latter comment.
 A file that does not parse stays untouched and reports the compiler's own error. elm-format rewrites a file only when it
 changes, so a file already in the layout is not touched.
+
+## Conditions and standard Elm
+
+`termacy-elm convert --to-comments` and `--from-comments` take the same files, `--project`, `--stdin` and `--check` arguments.
+Conversion prefixes every physical condition line with `--@ `, including its original indentation and line ending; reversing
+it restores the exact text. The comment form is standard Elm, not checked syntax. Compilation, proving and editor tools give
+one notice per file explaining how to restore checked conditions.
+
+Formatting protects each condition with a unique line-comment placeholder, runs elm-format, then restores the condition at
+the formatted body's indentation. Its expression text is otherwise unchanged. Tests establish that elm-format 0.8.8 indents
+body comments and inserts blank lines after custom types, so the public comment form is not used as an internal placeholder.
+The restored file must parse to the same printed syntax tree; otherwise formatting leaves the original untouched and says why.
+This conservative comparison can also leave a condition-bearing file alone when elm-format reorders imports or exposing lists.
 
 Formatting in the language server is the `textDocument/formatting` request, and the MCP `format` tool is the same work with
 a `text` or a `files` argument.

@@ -4,6 +4,7 @@
     <Compile Include="Syntax.fs" />
     <Compile Include="Lexer.fs" />
     <Compile Include="Parser.fs" />
+    <Compile Include="Conditions.fs" />
     <Compile Include="Printer.fs" />
     <Compile Include="CheckingTypes.fs" />
     <Compile Include="Codes.fs" />

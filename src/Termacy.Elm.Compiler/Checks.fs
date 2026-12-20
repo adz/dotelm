@@ -26,6 +26,11 @@ type private Slot =
       mutable Samples: int; mutable Accepted: int; mutable Result: Answer option; mutable NeedsZ3: bool
       Attempt: int64 array -> Trial; mutable Random: Random }
 
+let private withNotices (modules: Map<ModuleId, Module>) (report: Report) =
+    let notices = Conditions.notices (modules.Values |> Seq.map (fun owner -> owner.Path, owner.SourceText))
+    let notices = (report.Notice |> Option.toList) @ notices
+    { report with Notice = if notices.IsEmpty then None else Some(String.concat "\n" notices) }
+
 let private arrows = Arrows.split
 let private selected (item: Module) =
     item.Path.Replace('\\', '/').Split('/') |> Array.exists (fun part -> part = "checks" || part = "tests")
@@ -839,9 +844,9 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                 | Some condition ->
                     let owner = modules[condition.Function.Module]
                     { answer with Diagnostic = { answer.Diagnostic with Path = owner.Path; Range = condition.Range; Found = answer.Diagnostic.Found + "; condition: `" + condition.Text + "`" } }
-            { report with Answers = (errors @ answers) |> List.map (finish >> quoteCondition modules >> quoteCall) }
-        elif ChecksRules.hasRules modules then this.RunRules(modules, Set.empty, Map.empty, ?quick = quick)
-        else this.RunCore(modules, Set.empty, Map.empty, Map.empty, ?quick = quick)
+            { report with Answers = (errors @ answers) |> List.map (finish >> quoteCondition modules >> quoteCall) } |> withNotices modules
+        elif ChecksRules.hasRules modules then this.RunRules(modules, Set.empty, Map.empty, ?quick = quick) |> withNotices modules
+        else this.RunCore(modules, Set.empty, Map.empty, Map.empty, ?quick = quick) |> withNotices modules
 
 let text (report: Report) =
     let notice = report.Notice |> Option.map (fun n -> n + "\n") |> Option.defaultValue ""

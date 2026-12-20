@@ -75,13 +75,57 @@ let private errorText (path: string option) (errors: Error list) =
 
 type TextOutcome = { Text: string; Left: string option; Problem: string option }
 
+let private protectConditions (text: string) (tree: Module) =
+    let lines = text.Replace("\r\n", "\n").Split '\n'
+    let mutable prefix = "-- TERMACY_PROOF_"
+    while text.Contains(prefix, StringComparison.Ordinal) do prefix <- prefix + "_"
+    let blocks = Conditions.ranges tree |> List.mapi (fun index range ->
+        let original = lines[range.Start.Line - 1 .. range.End.Line - 1]
+        let indentation = range.Start.Column - 1
+        prefix + string index, (range, indentation, original)) |> Map.ofList
+    let starts = blocks |> Map.toList |> List.map (fun (marker, (range, indentation, _)) -> range.Start.Line - 1, (marker, range.End.Line, indentation)) |> Map.ofList
+    let protectedLines = ResizeArray<string>()
+    let mutable index = 0
+    while index < lines.Length do
+        match Map.tryFind index starts with
+        | Some(marker, finish, indentation) -> protectedLines.Add(String(' ', indentation) + marker); index <- finish
+        | None -> protectedLines.Add lines[index]; index <- index + 1
+    let restore (formatted: string) =
+        let seen = Collections.Generic.HashSet<string>()
+        let restored = ResizeArray<string>()
+        for line in formatted.Split '\n' do
+            let marker = line.Trim()
+            match Map.tryFind marker blocks with
+            | None -> restored.Add line
+            | Some(_, previousIndentation, original) ->
+                seen.Add marker |> ignore
+                let indentation = line.Length - line.TrimStart().Length
+                for originalLine in original do
+                    let content = originalLine.TrimStart(' ', '\t')
+                    let before = originalLine.Length - content.Length
+                    restored.Add(if content = "" then "" else String(' ', max 0 (indentation + before - previousIndentation)) + content)
+        if seen.Count <> blocks.Count then Error "elm-format lost a proof placeholder"
+        else Ok(String.concat "\n" restored)
+    String.concat "\n" protectedLines, restore
+
 /// Formats one text with elm-format --stdin. A text that cannot be formatted safely comes back
 /// unchanged with the reason in Left, or the compiler's error in Problem.
-let formatText (text: string) : TextOutcome =
+let rec formatText (text: string) : TextOutcome =
     match classify text with
     | Foreign -> { Text = text; Left = Some "foreign module"; Problem = None }
     | CommentInExposing -> { Text = text; Left = Some "comment inside exposing (..)"; Problem = None }
-    | ProofConditions -> { Text = text; Left = Some "proof conditions require comment conversion"; Problem = None }
+    | ProofConditions ->
+        let tree = Parser.parseModule text |> Result.defaultWith (fun _ -> invalidOp "classified source did not parse")
+        let protectedText, restore = protectConditions text tree
+        let formatted = formatText protectedText
+        let unchanged reason = { Text = text; Left = Some reason; Problem = None }
+        match formatted.Problem, restore formatted.Text with
+        | Some problem, _ -> unchanged problem
+        | None, Error reason -> unchanged reason
+        | None, Ok restored ->
+            match Parser.parseModule restored with
+            | Ok after when Printer.printModule tree = Printer.printModule after -> { Text = restored; Left = None; Problem = None }
+            | _ -> unchanged "elm-format would change the parsed tree; original left unchanged"
     | ParseFailed errors -> { Text = text; Left = None; Problem = Some (errorText None errors) }
     | Ready ->
         // elm-format 0.8.8 needs a second pass on a few old doc comments, so run until it is a
@@ -99,68 +143,19 @@ let formatText (text: string) : TextOutcome =
 
 type FileOutcome = { Path: string; Changed: bool; Left: string option; Problem: string option }
 
-let private differingPaths (output: string) : Result<Set<string>, string> =
-    try
-        use document = JsonDocument.Parse output
-        document.RootElement.EnumerateArray()
-        |> Seq.choose (fun item ->
-            match item.TryGetProperty "path" with
-            | true, path -> Some (path.GetString())
-            | _ -> None)
-        |> Set.ofSeq
-        |> Ok
-    with :? JsonException -> Error ("elm-format --validate gave unreadable output: " + output)
-
-/// Formats or checks several files (paths relative to baseDir) in one elm-format run. A file that
-/// does not parse, cannot be read, or cannot be formatted safely is never given to elm-format.
+/// Each file is replaced only after its complete formatting and safety check succeed.
 let formatFiles (baseDir: string) (check: bool) (files: string list) : Result<FileOutcome list, string> =
-    let read path =
-        try Ok (File.ReadAllText (Path.Combine(baseDir, path)))
-        with :? IOException | :? UnauthorizedAccessException as error -> Error error.Message
-    let judge path =
-        let base' = { Path = path; Changed = false; Left = None; Problem = None }
-        match read path with
-        | Error problem -> { base' with Problem = Some problem }
-        | Ok text ->
-            match classify text with
-            | Foreign -> { base' with Left = Some "foreign module" }
-            | CommentInExposing -> { base' with Left = Some "comment inside exposing (..)" }
-            | ProofConditions -> { base' with Left = Some "proof conditions require comment conversion" }
-            | ParseFailed errors -> { base' with Problem = Some (errorText (Some path) errors) }
-            | Ready -> base'
-    let outcomes = files |> List.map judge
-    let ready = [ for outcome in outcomes do if outcome.Left.IsNone && outcome.Problem.IsNone then outcome.Path ]
-    if List.isEmpty ready then Ok outcomes
-    elif check then
-        match runElmFormat None ([ version; "--validate" ] @ ready) baseDir with
-        | Error problem -> Error problem
-        | Ok(_, output, errors) when not (String.IsNullOrWhiteSpace errors) -> Error (errors.Trim())
-        | Ok(_, output, _) ->
-            differingPaths output |> Result.map (fun changed ->
-                outcomes |> List.map (fun outcome ->
-                    if Set.contains outcome.Path changed then { outcome with Changed = true } else outcome))
-    else
-        let original = ready |> List.map (fun path -> path, File.ReadAllText(Path.Combine(baseDir, path))) |> Map.ofList
-        let rec settle remaining =
-            let before =
-                ready |> List.map (fun path -> path, File.ReadAllText(Path.Combine(baseDir, path))) |> Map.ofList
-            match runElmFormat None ([ version; "--yes" ] @ ready) baseDir with
-            | Error problem -> Error problem
-            | Ok(exit, _, errors) when exit <> 0 -> Error (errors.Trim())
-            | Ok _ ->
-                let changedThisRun =
-                    ready
-                    |> List.filter (fun path -> before[path] <> File.ReadAllText(Path.Combine(baseDir, path)))
-                    |> Set.ofList
-                if remaining > 1 && not (Set.isEmpty changedThisRun) then settle (remaining - 1)
-                else
-                    let changed =
-                        ready
-                        |> List.filter (fun path -> original[path] <> File.ReadAllText(Path.Combine(baseDir, path)))
-                        |> Set.ofList
-                    Ok(outcomes |> List.map (fun outcome ->
-                        if Set.contains outcome.Path changed then { outcome with Changed = true } else outcome))
-        settle 3
+    let one path =
+        let initial = { Path = path; Changed = false; Left = None; Problem = None }
+        try
+            let fullPath = Path.Combine(baseDir, path)
+            let text = File.ReadAllText fullPath
+            let outcome = formatText text
+            let changed = text <> outcome.Text && outcome.Problem.IsNone && outcome.Left.IsNone
+            if changed && not check then File.WriteAllText(fullPath, outcome.Text)
+            { initial with Changed = changed; Left = outcome.Left; Problem = outcome.Problem |> Option.map (fun problem -> path + ": " + problem) }
+        with :? IOException | :? UnauthorizedAccessException as error -> { initial with Problem = Some error.Message }
+    Ok(List.map one files)
 
 // ---- The command line
 
@@ -194,6 +189,38 @@ let private note (outcomes: FileOutcome list) =
 let private writeProblems (outcomes: FileOutcome list) =
     for outcome in outcomes do
         match outcome.Problem with Some problem -> eprintfn "%s" problem | None -> ()
+
+let convert (arguments: string list) : int =
+    let usage = "termacy-elm convert (--to-comments | --from-comments) (--project DIR | FILE ... | --stdin)"
+    let direction =
+        match List.contains "--to-comments" arguments, List.contains "--from-comments" arguments with
+        | true, false -> Some Conditions.toComments
+        | false, true -> Some Conditions.fromComments
+        | _ -> None
+    match direction, request (arguments |> List.filter (fun argument -> argument <> "--to-comments" && argument <> "--from-comments")) with
+    | Some conversion, Some Stdin ->
+        match conversion (Console.In.ReadToEnd()) with
+        | Ok converted -> printf "%s" converted; 0
+        | Error errors -> eprintfn "%s" (errorText None errors); 1
+    | Some conversion, Some(Files(check, project, files)) when not files.IsEmpty || project.IsSome ->
+        let paths = if files.IsEmpty then Project.checks (Path.GetFullPath project.Value) |> List.map (fun source -> Path.Combine(Path.GetFullPath project.Value, source.Path)) else files |> List.map Path.GetFullPath
+        try
+            let prepared = paths |> List.map (fun path ->
+                let original = File.ReadAllText path
+                path, original, conversion original)
+            let errors = prepared |> List.choose (fun (path, _, result) -> match result with Error errors -> Some(errorText (Some path) errors) | Ok _ -> None)
+            if not errors.IsEmpty then eprintfn "%s" (String.concat "\n" errors); 1
+            else
+                let mutable changed = false
+                for path, original, result in prepared do
+                    match result with
+                    | Ok converted when original <> converted ->
+                        changed <- true
+                        if check then printfn "%s" path else File.WriteAllText(path, converted)
+                    | _ -> ()
+                if check && changed then 1 else 0
+        with :? IOException | :? UnauthorizedAccessException as error -> eprintfn "%s" error.Message; 1
+    | _ -> problem usage
 
 let run (arguments: string list) : int =
     match request arguments with

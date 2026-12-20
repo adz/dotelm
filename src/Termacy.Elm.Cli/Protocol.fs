@@ -124,8 +124,13 @@ let private failure (problem: Failure) =
 
 let private answer (withText: bool) (sources: Map<ModuleId, SourceFile>) (reply: Session.Reply) (built: (Build.Work * bool * string list) option) =
     let lineAt = Diagnostics.lineAt (sources |> Map.toList |> List.map snd)
+    let notices = Conditions.notices (sources.Values |> Seq.map (fun source -> source.Path, source.Text))
     write (fun writer ->
         writer.WriteNumber("version", reply.Version)
+        if not notices.IsEmpty then
+            writer.WriteStartArray "notices"
+            for notice in notices do writer.WriteStringValue notice
+            writer.WriteEndArray()
         writer.WritePropertyName "diagnostics"
         writer.WriteRawValue(Diagnostics.jsonArray lineAt reply.Diagnostics, skipInputValidation = true)
         // The application's modules that this edit reached. The others are as they were.
@@ -151,7 +156,7 @@ let private answer (withText: bool) (sources: Map<ModuleId, SourceFile>) (reply:
                 writer.WriteEndArray()
         | None -> ()
         writer.WriteEndObject()
-        if withText then writer.WriteString("text", Diagnostics.text reply.Diagnostics)
+        if withText then writer.WriteString("text", (if notices.IsEmpty then "" else String.concat "\n" notices + "\n") + Diagnostics.text reply.Diagnostics)
         match built with
         | Some(_, loaded, errors) ->
             writer.WriteStartObject "build"

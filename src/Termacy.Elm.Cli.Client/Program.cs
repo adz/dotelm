@@ -93,7 +93,10 @@ if (operation == "build")
     return built.GetProperty("loaded").GetBoolean() ? 0 : 1;
 }
 if (format == "json")
-    Console.WriteLine($"{{\"version\":1,\"diagnostics\":{diags.GetRawText()}}}");
+{
+    var notices = rootEl.TryGetProperty("notices", out var found) ? ",\"notices\":" + found.GetRawText() : "";
+    Console.WriteLine($"{{\"version\":1,\"diagnostics\":{diags.GetRawText()}{notices}}}");
+}
 else
     Console.Write(rootEl.GetProperty("text").GetString());
 return diags.GetArrayLength() == 0 ? 0 : 1;

@@ -119,6 +119,15 @@ let ``look uses check and prove answer about the project`` () =
     Assert.Equal("proved", given |> property "verdict" |> text)
 
 [<Fact>]
+let ``commented conditions are visible notices rather than silent checks`` () =
+    use session = ready [ "Main.elm", "module Main exposing (identity)\nidentity number =\n--@     ensures False\n    number" ]
+    let reply = parsed (session.Ask(2, "tools/call", """{"name":"check","arguments":{}}"""))
+    let notices = property "notices" reply
+    Assert.Equal(1, notices.GetArrayLength())
+    Assert.Contains("convert --from-comments", notices[0].GetString())
+    Assert.Equal(0, (property "diagnostics" reply).GetArrayLength())
+
+[<Fact>]
 let ``format formats text or the project's files`` () =
     use session = ready [ "Main.elm", "module Main exposing (x)\n\nx=1\n" ]
     let formatTextCall =

@@ -7,6 +7,46 @@ open Termacy.Elm.Cli
 open Termacy.Elm.Compiler
 open Xunit
 
+[<Fact>]
+let ``official formatter moves condition comments and adds type separation`` () =
+    let input = "module Account exposing (Account, keep)\ntype Account = Account Int\n--@ invariant (Account number) -> number >= 0\nkeep number =\n--@     requires number > 0\n--@     ensures result == number\n    number\n"
+    let outcome = Format.formatText input
+    Assert.Equal(None, outcome.Problem)
+    Assert.Contains("    --@     requires number > 0", outcome.Text)
+    Assert.Contains("\n\n--@ invariant", outcome.Text)
+
+[<Fact>]
+let ``condition formatting restores multiline conditions at the formatted body column`` () =
+    let input = "module Account exposing (Account, keep)\ntype Account=Account Int\ninvariant (Account number) -> number>=0\nkeep number =\n  requires\n    number>0\n  ensures result==number\n  number\n"
+    let outcome = Format.formatText input
+    Assert.Equal(None, outcome.Problem)
+    Assert.Equal(None, outcome.Left)
+    Assert.Contains("keep number =\n    requires\n      number>0\n    ensures result==number\n    number", outcome.Text)
+    Assert.Equal(outcome.Text, (Format.formatText outcome.Text).Text)
+
+[<Fact>]
+let ``formatting leaves a condition file untouched if its parsed tree would change`` () =
+    let input = "module Account exposing (keep, Account)\ntype Account = Account Int\ninvariant _ -> True\nkeep number =\n    ensures result == number\n    number\n"
+    let outcome = Format.formatText input
+    Assert.Equal(input, outcome.Text)
+    Assert.Contains("parsed tree", outcome.Left.Value)
+    Assert.Equal(None, outcome.Problem)
+
+[<Fact>]
+let ``comment conversion is exactly reversible and leaves standard Elm`` () =
+    let folder = Directory.CreateTempSubdirectory("termacy-conditions-convert-")
+    let path = Path.Combine(folder.FullName, "Account.elm")
+    let input = "module Account exposing (Account, keep)\r\ntype Account = Account Int\r\ninvariant (Account number) -> number >= 0\r\nkeep number =\r\n    requires\r\n        number > 0\r\n    ensures result == number\r\n    number\r\n"
+    try
+        File.WriteAllText(path, input)
+        Assert.Equal(0, Program.main [| "convert"; "--to-comments"; path |])
+        let converted = File.ReadAllText path
+        Assert.Contains("--@     requires\r\n--@         number > 0", converted)
+        Assert.True(Parser.parseModule converted |> Result.isOk)
+        Assert.Equal(0, Program.main [| "convert"; "--from-comments"; path |])
+        Assert.Equal(input, File.ReadAllText path)
+    finally Directory.Delete(folder.FullName, true)
+
 let private parsed text =
     match Parser.parseModule text with
     | Ok tree -> tree

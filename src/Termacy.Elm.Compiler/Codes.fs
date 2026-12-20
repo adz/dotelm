@@ -50,6 +50,7 @@ let all : (string * string) list =
       "Q004", "Tested, not proved"
       "Q005", "Still checking"
       "Q006", "Not checked"
+      "N001", "Commented proof conditions are not checked; convert them with termacy-elm convert --from-comments FILE."
       "S001", "Invalid JSON."
       "S002", "Unsupported protocol version."
       "S003", "Stale version."

@@ -103,6 +103,11 @@ let private textOf (hover: JsonElement) = hover.GetProperty("contents").GetPrope
 let private labels (items: JsonElement) = [ for item in items.EnumerateArray() -> item.GetProperty("label").GetString() ]
 
 [<Fact>]
+let ``commented conditions publish a nonfatal notice at their source line`` () =
+    use session = ready [ "Main.elm", "module Main exposing (identity)\nidentity number =\n--@     ensures False\n    number" ]
+    Assert.Equal<(string * string list) list>([ "Main.elm", [ "2:0 N001" ] ], session.Errors 1)
+
+[<Fact>]
 let ``hover shows types and documentation`` () =
     use session = ready both
     let hover file text part nth inside = textOf (session.Editor.Ask("textDocument/hover", session.At(file, text, part, nth, inside)))

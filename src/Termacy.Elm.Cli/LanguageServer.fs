@@ -159,12 +159,19 @@ type private Server(output: Stream, project: string option, libraries: string, c
                 match byPath.TryGetValue item.Path with
                 | true, source -> Some(object' [ "location", location { Source = source; Range = item.Range }; "message", text item.Message ])
                 | _ -> None
+            let notices =
+                [ for source in known.Values do
+                    match Conditions.notice source.Text with
+                    | Some notice ->
+                        yield { Id = source.Path + ":N001"; Code = "N001"; Path = source.Path; Range = notice.Range
+                                Expected = notice.Expected; Found = notice.Found; Hint = notice.Hint; Related = [] }
+                    | None -> () ]
             let found =
-                reply.Diagnostics |> List.filter (fun item -> byPath.ContainsKey item.Path) |> List.groupBy _.Path |> List.map (fun (path, items) ->
+                (reply.Diagnostics @ notices) |> List.filter (fun item -> byPath.ContainsKey item.Path) |> List.groupBy _.Path |> List.map (fun (path, items) ->
                     let source = byPath[path]
                     uriOf source,
                     items |> Seq.map (fun item ->
-                        object' [ "range", (linesOf source).Range item.Range; "severity", number 1; "code", text item.Code; "source", text "elm"
+                        object' [ "range", (linesOf source).Range item.Range; "severity", number (if item.Code = "N001" then 3 else 1); "code", text item.Code; "source", text "elm"
                                   "message", text (message item); "relatedInformation", array' (item.Related |> List.choose related) ])
                     |> array')
             let now = dict found

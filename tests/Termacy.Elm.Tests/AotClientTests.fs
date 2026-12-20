@@ -19,7 +19,10 @@ let private clientExe =
 
 let private cliDll = Path.Combine(AppContext.BaseDirectory, "termacy-elm.dll")
 
-let private cacheDir () = Path.Combine(Path.GetTempPath(), "termacy-aot-cache-" + Guid.NewGuid().ToString("N"))
+let private cacheDir () = "termacy-aot-cache-" + Guid.NewGuid().ToString("N")
+
+let private removeWhenFinished folder =
+    { new IDisposable with member _.Dispose() = if Directory.Exists folder then Directory.Delete(folder, true) }
 
 let private run (exe: string) (arguments: string list) (workDir: string) (cache: string) =
     let psi = ProcessStartInfo(exe)
@@ -30,7 +33,7 @@ let private run (exe: string) (arguments: string list) (workDir: string) (cache:
     for argument in arguments do psi.ArgumentList.Add argument
     for name in List.ofSeq psi.Environment.Keys do
         if name.StartsWith("DOTNET_GC", StringComparison.OrdinalIgnoreCase) then psi.Environment.Remove name |> ignore
-    psi.Environment["XDG_CACHE_HOME"] <- cache
+    psi.Environment["XDG_CACHE_HOME"] <- Path.GetFullPath(cache, workDir)
     let proc = Process.Start psi
     let output = proc.StandardOutput.ReadToEnd()
     let error = proc.StandardError.ReadToEnd()
@@ -70,6 +73,7 @@ let private write (folder: string) (name: string) (text: string) =
 [<Fact>]
 let ``a compiler started where the shell turns the server collector off uses it all the same`` () =
     let folder = project ()
+    use cleanup = removeWhenFinished folder
     let start = ProcessStartInfo(Environment.ProcessPath, WorkingDirectory = folder, RedirectStandardOutput = true, UseShellExecute = false)
     for argument in [ cliDll; "serve"; "--project"; folder; "--pipe"; $"collector {Guid.NewGuid():N}" ] do start.ArgumentList.Add argument
     for name in List.ofSeq start.Environment.Keys do
@@ -108,6 +112,7 @@ let private agree (folder: string) (command: string list -> string list) =
 [<Fact>]
 let ``the AOT client answers exactly like the CLI`` () =
     let folder = project ()
+    use cleanup = removeWhenFinished folder
     write folder "A.elm" "module A exposing (value)\nvalue : Int\nvalue = 1\n"
     try agree folder (fun extra -> "check" :: extra)
     finally Directory.Delete(folder, true)
@@ -115,6 +120,7 @@ let ``the AOT client answers exactly like the CLI`` () =
 [<Fact>]
 let ``related places and odd characters are identical`` () =
     let folder = project ()
+    use cleanup = removeWhenFinished folder
     write folder "A.elm" "module A exposing (x)\nimport B\nx = B.y\n"
     write folder "B.elm" "module B exposing (y)\nimport A\ny = A.x\n"
     write folder "Odd.elm" "module Odd exposing (s)\nimport A\ns = \"tab\there 😀\" + 1\n"
@@ -124,6 +130,7 @@ let ``related places and odd characters are identical`` () =
 [<Fact>]
 let ``a removed file is removed in both`` () =
     let folder = project ()
+    use cleanup = removeWhenFinished folder
     write folder "A.elm" "module A exposing (value)\nvalue : Int\nvalue = 1\n"
     write folder "B.elm" "module B exposing (it)\nimport A\nit = A.value\n"
     let runOne (tool: string list -> string -> string -> (string * string * int)) (cache: string) =
@@ -148,6 +155,7 @@ let ``a removed file is removed in both`` () =
 [<Fact>]
 let ``a file outside ASCII is named the same way`` () =
     let folder = project ()
+    use cleanup = removeWhenFinished folder
     write folder "M\u00f3dulo.elm" "module M\u00f3dulo exposing (x)\nx = 1\n"
     try agree folder (fun extra -> "check" :: extra)
     finally Directory.Delete(folder, true)
@@ -155,6 +163,7 @@ let ``a file outside ASCII is named the same way`` () =
 [<Fact>]
 let ``an unreadable module says which path in both`` () =
     let folder = project ()
+    use cleanup = removeWhenFinished folder
     write folder "A.elm" "module A exposing (x)\nx = 1\n"
     write folder "B.elm" "module B exposing (y)\ny = 2\n"
     let unreadable = Path.Combine(folder, "src", "B.elm")
@@ -177,6 +186,7 @@ let ``an unreadable module says which path in both`` () =
 [<Fact>]
 let ``an unknown pipe says the same thing`` () =
     let folder = project ()
+    use cleanup = removeWhenFinished folder
     write folder "A.elm" "module A exposing (x)\nx = 1\n"
     let runOne (tool: string list -> string -> string -> (string * string * int)) (cache: string) =
         tool [ "check"; "--project"; folder; "--pipe"; "no-such-pipe"; "--format"; "text" ] folder cache
@@ -190,6 +200,7 @@ let ``an unknown pipe says the same thing`` () =
 [<Fact>]
 let ``a build with a wrong main reports the same error`` () =
     let folder = project ()
+    use cleanup = removeWhenFinished folder
     write folder "A.elm" "module A exposing (value)\nvalue : Int\nvalue = 1\n"
     let runOne (tool: string list -> string -> string -> (string * string * int)) (cache: string) =
         let pipe = $"aot-test-{Guid.NewGuid():N}"
@@ -208,6 +219,7 @@ let ``a build with a wrong main reports the same error`` () =
 [<Fact>]
 let ``changing elm.json changes nothing for check`` () =
     let folder = project ()
+    use cleanup = removeWhenFinished folder
     write folder "A.elm" "module A exposing (x)\nx = 1\n"
     let elmJson = Path.Combine(folder, "elm.json")
     File.WriteAllText(elmJson, "{\"type\":\"application\",\"source-directories\":[\"src\"],\"elm-version\":\"0.19.1\",\"dependencies\":{\"direct\":{},\"indirect\":{}},\"test-dependencies\":{\"direct\":{},\"indirect\":{}}}")
@@ -230,6 +242,7 @@ let ``changing elm.json changes nothing for check`` () =
 [<Fact>]
 let ``the cache forgets a same-size same-time rewrite`` () =
     let folder = project ()
+    use cleanup = removeWhenFinished folder
     let path = Path.Combine(folder, "src", "A.elm")
     let valid = "module A exposing (x)\nx : Int\nx = 1--\n"
     let wrong = "module A exposing (x)\nx : Int\nx = 1.0\n"
