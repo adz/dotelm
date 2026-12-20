@@ -15,6 +15,9 @@ type State =
       Snapshot: Session.Snapshot; Version: int64; Sources: Map<ModuleId, SourceFile>
       /// The digest of each source, kept so a status request never hashes unchanged files again.
       Digests: Map<ModuleId, string>
+      /// A file's size, last-write time and digest, so a project check reads only files that changed. Only files at
+      /// least two seconds old are remembered, so a just-written file is read again next time.
+      Files: Map<string, struct (int64 * int64 * string)>
       CurrentCatalog: Bootstrap.Catalog; Library: Library.Library; BuildCache: Build.Cache; Loaded: Incremental.Loaded option }
 
 type Failure = { Code: string; Message: string }
@@ -23,6 +26,50 @@ exception Refused of Failure
 let private refuse code message = raise (Refused { Code = code; Message = message })
 let private dotted (name: string list) = String.Join(".", name)
 let digest (text: string) = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes text))
+
+/// Reads the application's sources again, reading only files whose size or last-write time changed. A file is remembered
+/// only once it is at least two seconds old, so a just-written file is always read.
+let private projectSources (state: State) (root: string) : SourceFile list * Map<string, struct (int64 * int64 * string)> =
+    let folder = Path.Combine(root, "src")
+    if not (Directory.Exists folder) then [], state.Files
+    else
+        let mutable files = state.Files
+        let remember (path: string) (info: FileInfo) (text: string) =
+            if DateTime.UtcNow - info.LastWriteTimeUtc >= TimeSpan.FromSeconds 2. then
+                files <- files.Add(path, struct (info.Length, info.LastWriteTimeUtc.Ticks, digest text))
+            else files <- files.Remove path
+        let sources =
+            [ for path in Directory.GetFiles(folder, "*.elm", SearchOption.AllDirectories) |> Array.sortWith (fun a b -> String.CompareOrdinal(a, b)) do
+                let relative = Path.GetRelativePath(folder, path).Replace('\\', '/')
+                let sourcePath = "src/" + relative
+                let id = { Package = Project.package; Name = relative.Substring(0, relative.Length - 4).Split '/' |> List.ofArray }
+                let info = FileInfo path
+                let read () =
+                    let text = File.ReadAllText path
+                    remember path info text
+                    { Id = id; Path = sourcePath; Text = text }
+                match Map.tryFind path state.Files with
+                | Some(struct (size, stamp, known)) when size = info.Length && stamp = info.LastWriteTimeUtc.Ticks ->
+                    match Map.tryFind id state.Sources with
+                    | Some source when source.Path = sourcePath && state.Digests[id] = known -> source
+                    | _ -> read ()
+                | _ -> read () ]
+        sources, files
+
+/// The edits that bring the compiler's sources in line with these files.
+let private editsFor (state: State) (sources: SourceFile list) : Session.Edit list =
+    let wanted = sources |> List.map _.Id |> Set.ofList
+    [ for KeyValue(id, _) in state.Sources do if not (wanted.Contains id) then Session.Remove id
+      for source in sources do
+        if Map.tryFind source.Id state.Sources <> Some source then Session.Replace source ]
+
+/// Applies edits to what the compiler keeps by module.
+let private applyEdits (sources: Map<ModuleId, SourceFile>) (digests: Map<ModuleId, string>) (edits: Session.Edit list) =
+    ((sources, digests), edits) ||> List.fold (fun (sources, digests) edit ->
+        match edit with
+        | Session.Replace source -> sources.Add(source.Id, source), digests.Add(source.Id, digest source.Text)
+        | Session.Remove id -> sources.Remove id, digests.Remove id
+        | Session.Reconfigure _ -> sources, digests)
 
 let private write (fill: Utf8JsonWriter -> unit) =
     use stream = new MemoryStream()
@@ -41,7 +88,7 @@ let private failure (problem: Failure) =
         writer.WriteString("message", problem.Message)
         writer.WriteEndObject())
 
-let private answer (sources: Map<ModuleId, SourceFile>) (reply: Session.Reply) (built: (Build.Work * bool * string list) option) =
+let private answer (withText: bool) (sources: Map<ModuleId, SourceFile>) (reply: Session.Reply) (built: (Build.Work * bool * string list) option) =
     let lineAt = Diagnostics.lineAt (sources |> Map.toList |> List.map snd)
     write (fun writer ->
         writer.WriteNumber("version", reply.Version)
@@ -70,6 +117,7 @@ let private answer (sources: Map<ModuleId, SourceFile>) (reply: Session.Reply) (
                 writer.WriteEndArray()
         | None -> ()
         writer.WriteEndObject()
+        if withText then writer.WriteString("text", Diagnostics.text reply.Diagnostics)
         match built with
         | Some(_, loaded, errors) ->
             writer.WriteStartObject "build"
@@ -110,15 +158,15 @@ let startWith (assemblies: Reflection.Assembly list) (catalog: unit -> Result<Bo
     catalog () |> Result.bind (fun found ->
         let snapshot, reply = Session.update 0L [] (Session.empty found)
         if reply.Diagnostics.IsEmpty then
-            Ok { Catalog = catalog; Snapshot = snapshot; Version = 0L; Sources = Map.empty; Digests = Map.empty
+            Ok { Catalog = catalog; Snapshot = snapshot; Version = 0L; Sources = Map.empty; Digests = Map.empty; Files = Map.empty
                  CurrentCatalog = found; Library = Library.load assemblies; BuildCache = Build.empty; Loaded = None }
         else Error reply.Diagnostics)
 
 let start catalog = startWith [ typeof<Termacy.Elm.Core.Order>.Assembly ] catalog
 
-let private compile (state: State) (reply: Session.Reply) name main roots =
+let private compile (withText: bool) (state: State) (reply: Session.Reply) name main roots =
     let noWork: Build.Work = { Lowered = []; Compiled = [] }
-    let answer work loaded errors = state, answer state.Sources reply (Some(work, loaded, errors))
+    let answer work loaded errors = state, answer withText state.Sources reply (Some(work, loaded, errors))
     let find (qualified: string) =
         let at = qualified.LastIndexOf '.'
         if at < 1 || at = qualified.Length - 1 then Error $"There is no definition {qualified}."
@@ -157,6 +205,21 @@ let private compile (state: State) (reply: Session.Reply) name main roots =
                     (loaded :> IDisposable).Dispose()
                     { state with BuildCache = cache }, snd (answer work false [ problem.Message ])
 
+/// The build's name, main and roots, read from a request.
+let private buildTargets (root: JsonElement) : string * string option * string list option =
+    let name = text root "name"
+    if not (Text.RegularExpressions.Regex.IsMatch(name, "^[A-Za-z_][A-Za-z0-9_.-]*$")) || name.StartsWith("Elm.", StringComparison.Ordinal) then
+        refuse "Q001" "Invalid JSON."
+    let main = property root "main" [ JsonValueKind.Null; JsonValueKind.String ]
+    let main = if main.ValueKind = JsonValueKind.Null then None else Some(text root "main")
+    let roots = property root "roots" [ JsonValueKind.Null; JsonValueKind.Array ]
+    let roots =
+        if roots.ValueKind = JsonValueKind.Null then None
+        else Some [ for item in roots.EnumerateArray() do
+                        if item.ValueKind <> JsonValueKind.String then refuse "Q001" "Invalid JSON."
+                        yield item.GetString() ]
+    name, main, roots
+
 /// Answers one request. A request that is refused leaves the state exactly as it was.
 let handle (state: State) (line: string) : State * string =
     try
@@ -168,6 +231,35 @@ let handle (state: State) (line: string) : State * string =
         | _ -> refuse "Q002" "Unsupported protocol version."
         match text root "op" with
         | "status" -> state, status state
+        | "check" ->
+            let project = text root "project"
+            let sources, files =
+                try projectSources state project
+                with :? UnauthorizedAccessException | :? IOException as problem -> refuse "Q005" problem.Message
+            if sources.IsEmpty then
+                let src = Path.Combine(project, "src")
+                refuse "Q005" $"There are no Elm files under {src}."
+            let edits = editsFor state sources
+            let version = state.Version + 1L
+            let snapshot, reply = Session.update version edits state.Snapshot
+            let sources, digests = applyEdits state.Sources state.Digests edits
+            let next = { state with Snapshot = snapshot; Version = version; Sources = sources; Digests = digests; Files = files }
+            next, answer true sources reply None
+        | "buildProject" ->
+            let project = text root "project"
+            let sources, files =
+                try projectSources state project
+                with :? UnauthorizedAccessException | :? IOException as problem -> refuse "Q005" problem.Message
+            if sources.IsEmpty then
+                let src = Path.Combine(project, "src")
+                refuse "Q005" $"There are no Elm files under {src}."
+            let edits = editsFor state sources
+            let version = state.Version + 1L
+            let snapshot, reply = Session.update version edits state.Snapshot
+            let sources, digests = applyEdits state.Sources state.Digests edits
+            let next = { state with Snapshot = snapshot; Version = version; Sources = sources; Digests = digests; Files = files }
+            let name, main, roots = buildTargets root
+            compile true next reply name main roots
         | "edit" | "build" as operation ->
             match (property root "version" [ JsonValueKind.Number ]).TryGetInt64() with
             | true, version when version = state.Version + 1L -> ()
@@ -179,21 +271,7 @@ let handle (state: State) (line: string) : State * string =
                     | "replace" -> Session.Replace { Id = identity item; Path = text item "path"; Text = text item "text" }
                     | "remove" -> Session.Remove(identity item)
                     | _ -> refuse "Q001" "Invalid JSON." ]
-            let configuration =
-                if operation = "build" then
-                    let name = text root "name"
-                    if not (Text.RegularExpressions.Regex.IsMatch(name, "^[A-Za-z_][A-Za-z0-9_.-]*$")) || name.StartsWith("Elm.", StringComparison.Ordinal) then
-                        refuse "Q001" "Invalid JSON."
-                    let main = property root "main" [ JsonValueKind.Null; JsonValueKind.String ]
-                    let main = if main.ValueKind = JsonValueKind.Null then None else Some(text root "main")
-                    let roots = property root "roots" [ JsonValueKind.Null; JsonValueKind.Array ]
-                    let roots =
-                        if roots.ValueKind = JsonValueKind.Null then None
-                        else Some [ for item in roots.EnumerateArray() do
-                                        if item.ValueKind <> JsonValueKind.String then refuse "Q001" "Invalid JSON."
-                                        yield item.GetString() ]
-                    Some(name, main, roots)
-                else None
+            let configuration = if operation = "build" then Some(buildTargets root) else None
             let catalog, reload =
                 if (property root "reloadCatalog" [ JsonValueKind.True; JsonValueKind.False ]).GetBoolean() then
                     match state.Catalog() with
@@ -202,16 +280,11 @@ let handle (state: State) (line: string) : State * string =
                 else state.CurrentCatalog, []
             let version = state.Version + 1L
             let snapshot, reply = Session.update version (reload @ edits) state.Snapshot
-            let sources, digests =
-                ((state.Sources, state.Digests), edits) ||> List.fold (fun (sources, digests) edit ->
-                    match edit with
-                    | Session.Replace source -> sources.Add(source.Id, source), digests.Add(source.Id, digest source.Text)
-                    | Session.Remove id -> sources.Remove id, digests.Remove id
-                    | Session.Reconfigure _ -> sources, digests)
+            let sources, digests = applyEdits state.Sources state.Digests edits
             let next = { state with Snapshot = snapshot; Version = version; Sources = sources; Digests = digests; CurrentCatalog = catalog }
             match configuration with
-            | None -> next, answer sources reply None
-            | Some(name, main, roots) -> compile next reply name main roots
+            | None -> next, answer false sources reply None
+            | Some(name, main, roots) -> compile false next reply name main roots
         | _ -> refuse "Q001" "Invalid JSON."
     with Refused problem -> state, failure problem
 
