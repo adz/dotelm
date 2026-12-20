@@ -93,6 +93,22 @@ let private real value =
 /// One case of a custom type: its class, what makes it, its arguments, and the one value of a case without any.
 type private Case = { Class: Clr; Make: Maker; Items: FieldInfo array; Only: FieldInfo }
 type private RecordClass = { Class: Clr; Make: Maker; Fields: FieldInfo array }
+type private RecordAccessors = {
+    Owner: TypeBuilder
+    Self: Clr
+    Arguments: Clr array
+    Constructor: ConstructorBuilder
+    Fields: FieldInfo array
+}
+type private ClosureInvocation = {
+    Owner: TypeBuilder
+    Types: Dictionary<Type, Clr>
+    TypeArguments: Clr array
+    CapturedFields: FieldInfo array
+    Parameters: Parameter list
+    Remaining: Parameter list
+    Result: Clr
+}
 type private Slot =
     | Argument of int
     | Variable of LocalBuilder
@@ -280,20 +296,43 @@ type private Writer
         il.Emit OpCodes.Ret
         field
 
+    let writeRecordLabel (layout: RecordAccessors) index name =
+        let struct (contract, getterMethod, copyMethod) = label name
+        let contractType = contract.MakeGenericType(layout.Arguments[index], layout.Self)
+        layout.Owner.AddInterfaceImplementation contractType
+        let flags = overriding ||| MethodAttributes.Final ||| MethodAttributes.NewSlot
+        let getter = layout.Owner.DefineMethod($"get_{name}", flags, layout.Arguments[index], [||])
+        let instructions = getter.GetILGenerator()
+        instructions.Emit OpCodes.Ldarg_0
+        instructions.Emit(OpCodes.Ldfld, layout.Fields[index])
+        instructions.Emit OpCodes.Ret
+        layout.Owner.DefineMethodOverride(getter, methodOn contractType getterMethod)
+        let copier = layout.Owner.DefineMethod($"with_{name}", flags, layout.Self, [| layout.Arguments[index] |])
+        let instructions = copier.GetILGenerator()
+        layout.Fields
+        |> Array.iteri (fun other field ->
+            if other = index then
+                instructions.Emit OpCodes.Ldarg_1
+            else
+                instructions.Emit OpCodes.Ldarg_0
+                instructions.Emit(OpCodes.Ldfld, field))
+        instructions.Emit(OpCodes.Newobj, constructorOn layout.Self layout.Constructor)
+        instructions.Emit OpCodes.Ret
+        layout.Owner.DefineMethodOverride(copier, methodOn contractType copyMethod)
+
+    let importedRecord names =
+        let owner =
+            links.Shapes.Value.GetType("Record" + String.Join("", names |> List.map (fun name -> "_" + name)), true)
+        { Class = owner; Make = owner.GetConstructors()[0]; Fields = [| for name in names -> owner.GetField name |] }
+
     let records = Dictionary<string list, RecordClass>()
     let record (names: string list) =
         match records.TryGetValue names with
         | true, found -> found
         | _ when links.Shapes.IsSome ->
-            let owner =
-                links.Shapes.Value.GetType("Record" + String.Join("", names |> List.map (fun name -> "_" + name)), true)
-            let made = {
-                Class = owner
-                Make = owner.GetConstructors()[0]
-                Fields = [| for name in names -> owner.GetField name |]
-            }
-            records[names] <- made
-            made
+            let imported = importedRecord names
+            records[names] <- imported
+            imported
         | _ ->
             let owner =
                 define
@@ -327,30 +366,14 @@ type private Writer
                     il.Emit(OpCodes.Call, typeof<Display>.GetMethod("Field").MakeGenericMethod parameters[index]))
                 show il " }"
             il.Emit OpCodes.Ret
-            names
-            |> List.iteri (fun index name ->
-                let struct (has, get, copy) = label name
-                let has' = has.MakeGenericType(parameters[index], self)
-                owner.AddInterfaceImplementation has'
-                let flags = overriding ||| MethodAttributes.Final ||| MethodAttributes.NewSlot
-                let getter = owner.DefineMethod($"get_{name}", flags, parameters[index], [||])
-                let il = getter.GetILGenerator()
-                il.Emit OpCodes.Ldarg_0
-                il.Emit(OpCodes.Ldfld, on[index])
-                il.Emit OpCodes.Ret
-                owner.DefineMethodOverride(getter, methodOn has' get)
-                let copier = owner.DefineMethod($"with_{name}", flags, self, [| parameters[index] |])
-                let il = copier.GetILGenerator()
-                on
-                |> Array.iteri (fun other field ->
-                    if other = index then
-                        il.Emit OpCodes.Ldarg_1
-                    else
-                        il.Emit OpCodes.Ldarg_0
-                        il.Emit(OpCodes.Ldfld, field))
-                il.Emit(OpCodes.Newobj, constructorOn self constructor)
-                il.Emit OpCodes.Ret
-                owner.DefineMethodOverride(copier, methodOn has' copy))
+            let accessors = {
+                Owner = owner
+                Self = self
+                Arguments = parameters
+                Constructor = constructor
+                Fields = on
+            }
+            names |> List.iteri (writeRecordLabel accessors)
             let made = {
                 Class = owner
                 Make = constructor
@@ -468,48 +491,53 @@ type private Writer
             il.Emit OpCodes.Ret
             if contents then later.Enqueue(fun () -> this.WriteContents(owner, self, types, layout))
             for case, kinds in info.Cases do
-                let nested =
-                    owner.DefineNestedType(
-                        case.Name,
-                        TypeAttributes.NestedPublic ||| TypeAttributes.Sealed ||| TypeAttributes.BeforeFieldInit
-                    )
-                finished.Add nested
-                let types = this.Generic(layout.Keys, fun names -> nested.DefineGenericParameters names)
-                this.Constrain types
-                let own = [| for key in layout.Keys -> types[key] |]
-                let self = at nested own
-                let parent = at owner own
-                nested.SetParent parent
-                later.Enqueue(fun () ->
-                    let fields = kinds |> List.mapi (fun index kind -> $"Item{index}", this.Clr types kind)
-                    let make, items, on =
-                        writeFields nested self fields (fun il ->
-                            il.Emit OpCodes.Ldarg_0
-                            il.Emit(OpCodes.Ldc_I4, case.Index)
-                            il.Emit(OpCodes.Call, constructorOn parent constructor))
-                    let only = if kinds.IsEmpty then writeOnly nested self "Value" make else null
-                    cases[struct (info.Name, case.Index)] <- {
-                        Class = nested
-                        Make = make
-                        Items = items |> Array.map (fun field -> field :> FieldInfo)
-                        Only = only
-                    }
-                    if not contents then
-                        writeSame self (Array.zip on (fields |> List.map snd |> Array.ofList)) (sameMethod nested)
-                        let il = (showMethod nested).GetILGenerator()
-                        show il case.Name
-                        for field, (_, kind) in Seq.zip on fields do
-                            il.Emit OpCodes.Ldarg_1
-                            il.Emit OpCodes.Ldarg_0
-                            il.Emit(OpCodes.Ldfld, field)
-                            il.Emit(OpCodes.Call, typeof<Display>.GetMethod("Argument").MakeGenericMethod kind)
-                        il.Emit OpCodes.Ret
-                        if kinds.IsEmpty then
-                            let il =
-                                nested.DefineMethod("get_IsWordy", overriding, typeof<bool>, [||]).GetILGenerator()
-                            il.Emit OpCodes.Ldc_I4_0
-                            il.Emit OpCodes.Ret))
+                this.DefineCase(layout, owner, constructor, case, kinds))
         owner
+
+    member private this.DefineCase
+        (layout: TypeLayout, owner: TypeBuilder, constructor: ConstructorBuilder, case: Constructor, kinds: Type list)
+        =
+        let nested =
+            owner.DefineNestedType(
+                case.Name,
+                TypeAttributes.NestedPublic ||| TypeAttributes.Sealed ||| TypeAttributes.BeforeFieldInit
+            )
+        finished.Add nested
+        let types = this.Generic(layout.Keys, fun names -> nested.DefineGenericParameters names)
+        this.Constrain types
+        let own = [| for key in layout.Keys -> types[key] |]
+        let self = at nested own
+        let parent = at owner own
+        nested.SetParent parent
+        later.Enqueue(fun () ->
+            let fields = kinds |> List.mapi (fun index kind -> $"Item{index}", this.Clr types kind)
+            let make, items, on =
+                writeFields nested self fields (fun instructions ->
+                    instructions.Emit OpCodes.Ldarg_0
+                    instructions.Emit(OpCodes.Ldc_I4, case.Index)
+                    instructions.Emit(OpCodes.Call, constructorOn parent constructor))
+            let only = if kinds.IsEmpty then writeOnly nested self "Value" make else null
+            cases[struct (layout.Info.Name, case.Index)] <- {
+                Class = nested
+                Make = make
+                Items = items |> Array.map (fun field -> field :> FieldInfo)
+                Only = only
+            }
+            if not (program.Contents.ContainsKey layout.Info.Name) then
+                writeSame self (Array.zip on (fields |> List.map snd |> Array.ofList)) (sameMethod nested)
+                let instructions = (showMethod nested).GetILGenerator()
+                show instructions case.Name
+                for field, (_, kind) in Seq.zip on fields do
+                    instructions.Emit OpCodes.Ldarg_1
+                    instructions.Emit OpCodes.Ldarg_0
+                    instructions.Emit(OpCodes.Ldfld, field)
+                    instructions.Emit(OpCodes.Call, typeof<Display>.GetMethod("Argument").MakeGenericMethod kind)
+                instructions.Emit OpCodes.Ret
+                if kinds.IsEmpty then
+                    let instructions =
+                        nested.DefineMethod("get_IsWordy", overriding, typeof<bool>, [||]).GetILGenerator()
+                    instructions.Emit OpCodes.Ldc_I4_0
+                    instructions.Emit OpCodes.Ret)
 
     /// A collection is equal, and shown, by what its own function lists.
     member private this.WriteContents(owner: TypeBuilder, self: Clr, types: Dictionary<Type, Clr>, layout: TypeLayout) =
@@ -630,26 +658,49 @@ type private Writer
             let only = if held.IsEmpty then writeOnly owner self "Instance" make else null
             let made = struct (owner :> Clr, make, only)
             this.Closures[struct (called.Id, level)] <- made
-            let invoke = owner.DefineMethod("Call", overriding, result, [| for item in taken -> clr item |])
-            if not called.Imported then
-                taken
-                |> List.iteri (fun index item ->
-                    invoke.DefineParameter(index + 1, ParameterAttributes.None, item.Name) |> ignore)
-            let il = invoke.GetILGenerator()
-            let range = called.Home.Sites[called.Body.Site]
-            if not called.Imported && range.Start.Line > 0 then sequencePoint il (document called.Home) range
-            for field in on do
-                il.Emit OpCodes.Ldarg_0
-                il.Emit(OpCodes.Ldfld, field)
-            for index in 1 .. taken.Length do
-                il.Emit(OpCodes.Ldarg, int16 index)
-            if rest.IsEmpty then
-                il.Emit(OpCodes.Call, methodAt this.Builders[called.Id] own)
-            else
-                let struct (next, make, _) = this.Closure(called, level + 1)
-                il.Emit(OpCodes.Newobj, constructorOn (at next own) make)
-            il.Emit OpCodes.Ret
+            this.WriteClosureCall(
+                called,
+                level,
+                {
+                    Owner = owner
+                    Types = types
+                    TypeArguments = own
+                    CapturedFields = on
+                    Parameters = taken
+                    Remaining = rest
+                    Result = result
+                }
+            )
             made
+
+    member private this.WriteClosureCall(called: Method, level, invocation: ClosureInvocation) =
+        let parameters = invocation.Parameters
+        let parameterType (parameter: Parameter) = this.Clr invocation.Types parameter.Type
+        let invoke =
+            invocation.Owner.DefineMethod(
+                "Call",
+                overriding,
+                invocation.Result,
+                [| for parameter in parameters -> parameterType parameter |]
+            )
+        if not called.Imported then
+            parameters
+            |> List.iteri (fun index parameter ->
+                invoke.DefineParameter(index + 1, ParameterAttributes.None, parameter.Name) |> ignore)
+        let instructions = invoke.GetILGenerator()
+        let range = called.Home.Sites[called.Body.Site]
+        if not called.Imported && range.Start.Line > 0 then sequencePoint instructions (document called.Home) range
+        for field in invocation.CapturedFields do
+            instructions.Emit OpCodes.Ldarg_0
+            instructions.Emit(OpCodes.Ldfld, field)
+        for index in 1 .. parameters.Length do
+            instructions.Emit(OpCodes.Ldarg, int16 index)
+        if invocation.Remaining.IsEmpty then
+            instructions.Emit(OpCodes.Call, methodAt this.Builders[called.Id] invocation.TypeArguments)
+        else
+            let struct (next, constructor, _) = this.Closure(called, level + 1)
+            instructions.Emit(OpCodes.Newobj, constructorOn (at next invocation.TypeArguments) constructor)
+        instructions.Emit OpCodes.Ret
 
     member private this.WriteMethod(item: Method) =
         let types = this.Scopes[item.Id]
@@ -1166,6 +1217,33 @@ type private Writer
             il.Emit(OpCodes.Ldloc, kept)
         write true item.Body
 
+    member private this.AccessorStorage(item: Method, own: Clr array) =
+        if own.Length = 0 then
+            let owner = home item.Home.Id
+            owner.DefineField($"{item.Name}.state", typeof<int>, FieldAttributes.Assembly ||| FieldAttributes.Static)
+            :> FieldInfo,
+            this.Stored[item.Id] :> FieldInfo
+        else
+            let owner =
+                define
+                    $"{homeName item.Home.Id}/{item.Name}"
+                    (TypeAttributes.NotPublic
+                     ||| TypeAttributes.Abstract
+                     ||| TypeAttributes.Sealed
+                     ||| TypeAttributes.BeforeFieldInit)
+                    typeof<obj>
+            let inside = this.Generic(item.Keys, fun names -> owner.DefineGenericParameters names)
+            this.Constrain inside
+            let state = owner.DefineField("State", typeof<int>, FieldAttributes.Public ||| FieldAttributes.Static)
+            let kept =
+                owner.DefineField(
+                    "Value",
+                    this.Clr inside item.Result,
+                    FieldAttributes.Public ||| FieldAttributes.Static
+                )
+            let self = owner.MakeGenericType own
+            TypeBuilder.GetField(self, state), TypeBuilder.GetField(self, kept)
+
     /// A value that is worked out when first asked for.
     member private this.WriteAccessor(item: Method) =
         let types = this.Scopes[item.Id]
@@ -1173,36 +1251,7 @@ type private Writer
         let own = [| for key in item.Keys -> types[key] |]
         let ready = il.DefineLabel()
         let work () = il.Emit(OpCodes.Call, methodAt this.Builders[item.Id] own)
-        let state, kept =
-            if own.Length = 0 then
-                let owner = home item.Home.Id
-                owner.DefineField(
-                    $"{item.Name}.state",
-                    typeof<int>,
-                    FieldAttributes.Assembly ||| FieldAttributes.Static
-                )
-                :> FieldInfo,
-                this.Stored[item.Id] :> FieldInfo
-            else
-                let owner =
-                    define
-                        $"{homeName item.Home.Id}/{item.Name}"
-                        (TypeAttributes.NotPublic
-                         ||| TypeAttributes.Abstract
-                         ||| TypeAttributes.Sealed
-                         ||| TypeAttributes.BeforeFieldInit)
-                        typeof<obj>
-                let inside = this.Generic(item.Keys, fun names -> owner.DefineGenericParameters names)
-                this.Constrain inside
-                let state = owner.DefineField("State", typeof<int>, FieldAttributes.Public ||| FieldAttributes.Static)
-                let kept =
-                    owner.DefineField(
-                        "Value",
-                        this.Clr inside item.Result,
-                        FieldAttributes.Public ||| FieldAttributes.Static
-                    )
-                let self = owner.MakeGenericType own
-                TypeBuilder.GetField(self, state), TypeBuilder.GetField(self, kept)
+        let state, kept = this.AccessorStorage(item, own)
         let set (value: int) =
             il.Emit(OpCodes.Ldc_I4, value)
             il.Emit OpCodes.Volatile
@@ -1398,7 +1447,20 @@ type private Writer
         il.Emit OpCodes.Ret
         if asProperty then home.DefineProperty(item.Name, PropertyAttributes.None, result, null).SetGetMethod made
 
-    member this.Run() : byte array =
+    member private this.DefineMethod(item: Method, owner: TypeBuilder, name, visibility) =
+        let flags = MethodAttributes.Static ||| MethodAttributes.HideBySig
+        let method = owner.DefineMethod(name, flags ||| visibility)
+        let types = this.Generic(item.Keys, fun names -> method.DefineGenericParameters names)
+        this.Constrain types
+        method.SetReturnType(this.Clr types item.Result)
+        let arguments = item.Captures @ item.Parameters
+        method.SetParameters([| for argument in arguments -> this.Clr types argument.Type |])
+        arguments
+        |> List.iteri (fun index argument ->
+            method.DefineParameter(index + 1, ParameterAttributes.None, argument.Name) |> ignore)
+        method, types
+
+    member private this.DeclareMethods() =
         if links.Part then
             for KeyValue(_, home) in modules do
                 for info in home.Types do
@@ -1419,18 +1481,7 @@ type private Writer
             let own = if isPublic then $"{item.Name}.own" else item.Name
             let stored = item.Definition.IsSome && item.IsValue
             let owner = home item.Home.Id
-            let flags = MethodAttributes.Static ||| MethodAttributes.HideBySig
-            let define name visible =
-                let made = owner.DefineMethod(name, flags ||| visible)
-                let types = this.Generic(item.Keys, fun names -> made.DefineGenericParameters names)
-                this.Constrain types
-                made.SetReturnType(this.Clr types item.Result)
-                let arguments = item.Captures @ item.Parameters
-                made.SetParameters([| for argument in arguments -> this.Clr types argument.Type |])
-                arguments
-                |> List.iteri (fun index argument ->
-                    made.DefineParameter(index + 1, ParameterAttributes.None, argument.Name) |> ignore)
-                made, types
+            let define name visibility = this.DefineMethod(item, owner, name, visibility)
             let made, types = define (if stored then $"{item.Name}.make" else own) visible
             this.Builders[item.Id] <- made
             this.Scopes[item.Id] <- types
@@ -1452,6 +1503,8 @@ type private Writer
                     this.Scopes[item.Id] <- types
         for KeyValue(kind, listed) in program.Contents do
             contentsOf[kind] <- struct (this.Builders[listed.Id], listed)
+
+    member private this.WriteBodies() =
         // A value's accessor and its own method are each generic by themselves.
         for item in program.Methods |> List.filter (fun item -> not item.Imported) do
             match this.Accessors.TryGetValue item.Id with
@@ -1468,6 +1521,8 @@ type private Writer
             | _ -> ()
             this.WriteMethod item
         this.Drain()
+
+    member private this.WriteImage() =
         let owner = define "Image" attributes typeof<ElmImage>
         let create = owner.DefineDefaultConstructor MethodAttributes.Public
         owner.DefineField(publicCore, typeof<int>, FieldAttributes.Private ||| FieldAttributes.Static) |> ignore
@@ -1479,11 +1534,19 @@ type private Writer
                 && published.Contains { Module = item.Home.Id; Name = item.Name }
             then
                 this.Publish(item, create, state)
+        this.WriteStart(owner, state)
+        this.WriteFill owner
+        this.WriteNeeds owner
+        this.WriteMain owner
+
+    member private _.WriteStart(owner: TypeBuilder, state: FieldBuilder) =
         let il = owner.DefineMethod("Start", overriding, typeof<Void>, [||]).GetILGenerator()
         il.Emit OpCodes.Ldarg_0
         il.Emit(OpCodes.Ldsflda, state)
         il.Emit(OpCodes.Call, typeof<Host>.GetMethod "Start")
         il.Emit OpCodes.Ret
+
+    member private this.WriteFill(owner: TypeBuilder) =
         let il = owner.DefineMethod("Fill", overriding, typeof<Void>, [||]).GetILGenerator()
         for item in (if links.Part then [] else program.Values) do
             match this.Accessors.TryGetValue item.Id with
@@ -1494,6 +1557,8 @@ type private Writer
                 il.Emit(OpCodes.Call, this.Builders[item.Id])
                 il.Emit(OpCodes.Stsfld, this.Stored[item.Id])
         il.Emit OpCodes.Ret
+
+    member private _.WriteNeeds(owner: TypeBuilder) =
         let il = owner.DefineMethod("get_Needs", overriding, typeof<Need array>, [||]).GetILGenerator()
         let needs = [
             for KeyValue(view, struct (home: Module, owner: string, place)) in uses do
@@ -1514,6 +1579,8 @@ type private Writer
             il.Emit(OpCodes.Newobj, typeof<Need>.GetConstructors()[0])
             il.Emit(OpCodes.Stelem, typeof<Need>))
         il.Emit OpCodes.Ret
+
+    member private this.WriteMain(owner: TypeBuilder) =
         let il = owner.DefineMethod("get_Main", overriding, typeof<obj>, [||]).GetILGenerator()
         (match main with
          | None -> il.Emit OpCodes.Ldnull
@@ -1543,10 +1610,14 @@ type private Writer
              | _ -> il.Emit(OpCodes.Ldsfld, this.Stored[item.Id])
              if result.IsValueType then il.Emit(OpCodes.Box, result))
         il.Emit OpCodes.Ret
+
+    member private _.FinishTypes() =
         for item in finished do
             if item.IsInterface then item.CreateType() |> ignore
         for item in finished do
             if not item.IsInterface then item.CreateType() |> ignore
+
+    member private _.Serialize() =
         use stream = new MemoryStream()
         let mutable il = Unchecked.defaultof<BlobBuilder>
         let mutable fields = Unchecked.defaultof<BlobBuilder>
@@ -1579,7 +1650,9 @@ type private Writer
         let serialized = BlobBuilder()
         pe.Serialize serialized |> ignore
         serialized.WriteContentTo stream
-        let bytes = stream.ToArray()
+        Writer.NormalizeImage(stream.ToArray())
+
+    static member private NormalizeImage(bytes: byte array) =
         // .NET gives every assembly a new random identity and the time. These come from the contents instead.
         use reader = new PortableExecutable.PEReader(new MemoryStream(bytes))
         let metadata = reader.GetMetadataReader()
@@ -1591,6 +1664,13 @@ type private Writer
         Array.Clear(bytes, reader.PEHeaders.CoffHeaderStartOffset + 4, 4)
         Array.Copy(Security.Cryptography.SHA256.HashData bytes, 0, bytes, identity, 16)
         bytes
+
+    member this.Run() : byte array =
+        this.DeclareMethods()
+        this.WriteBodies()
+        this.WriteImage()
+        this.FinishTypes()
+        this.Serialize()
 
 /// An assembly with what the roots and `main` reach, or what the libraries do not provide. .NET code can use the roots.
 let run

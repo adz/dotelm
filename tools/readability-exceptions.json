@@ -1205,41 +1205,6 @@
   },
   {
     "File": "src/Termacy.Elm.Compiler/Emit.fs",
-    "Name": "record",
-    "Size": 77,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Emit.fs",
-    "Name": "this.Closure",
-    "Size": 65,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Emit.fs",
-    "Name": "this.DefineClass",
-    "Size": 71,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Emit.fs",
-    "Name": "this.Run",
-    "Size": 193,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Emit.fs",
-    "Name": "this.WriteAccessor",
-    "Size": 62,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Emit.fs",
     "Name": "this.WriteMethod",
     "Size": 514,
     "Count": 1,
