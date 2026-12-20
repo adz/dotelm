@@ -1161,7 +1161,8 @@ let internal linked
             match Map.tryFind view library.Functions with
             | Some found -> Library.arity found schemes[view].Body
             | None -> Arrows.split schemes[view].Body |> fst |> List.length
-        let program = Flat.linked imports layouts modules contents arity (roots @ Option.toList main)
+        let program =
+            Flat.linked { Methods = imports; Types = layouts } modules contents arity (roots @ Option.toList main)
         let used = SortedDictionary<string, struct (Module * string * int)>(StringComparer.Ordinal)
         for KeyValue(view, place) in uses do
             used[view] <- place

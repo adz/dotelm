@@ -1197,48 +1197,6 @@
     "Kind": "line"
   },
   {
-    "File": "src/Termacy.Elm.Compiler/Flat.fs",
-    "Name": "// What each type\u0027s class is generic in: its own parameters, and the open records in it where a parameter is a record\u0027s remainder.",
-    "Size": 134,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Flat.fs",
-    "Name": "/// A program as plain methods: no function inside another, and for each one what it captures and which types it is generic in.",
-    "Size": 127,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Flat.fs",
-    "Name": "/// A root, or a collection\u0027s function, is needed as a method of its own even when its definition only names another.",
-    "Size": 121,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Flat.fs",
-    "Name": "linked",
-    "Size": 572,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Flat.fs",
-    "Name": "linked/bindings",
-    "Size": 64,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Flat.fs",
-    "Name": "linked/useOf",
-    "Size": 126,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
     "File": "src/Termacy.Elm.Compiler/Graph.fs",
     "Name": "/// Groups of nodes that depend on one another, each after every group it depends on. Nodes in a group are in number order.",
     "Size": 123,
