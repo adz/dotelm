@@ -19,6 +19,28 @@ let prove z3 trusted reviewed opaque (types: Map<GlobalName, TypeDefinition>) (d
         | Type.Named(name, _) when Language.primitive name = Some Primitive.List -> true
         | Type.Named(name, _) -> types |> Map.tryFind name |> Option.exists (fun t -> not t.Cases.IsEmpty)
         | _ -> false
+    let references (item: Expr) =
+        let names = HashSet<GlobalName>()
+        let rec walk (item: Expr) =
+            match item.Form with
+            | Form.Global(name, _) -> names.Add name |> ignore
+            | _ -> ()
+            Exprs.children item.Form |> List.iter walk
+        walk item
+        names
+    // A helper that calls the root again would receive the rewritten root, whose own
+    // recursive call is already assumed; refuse induction rather than trust that cycle.
+    let reachable =
+        let seen = HashSet<GlobalName>()
+        let rec collect name =
+            if seen.Add name then
+                match Map.tryFind name definitions with
+                | Some definition -> for reference in references definition.Body do collect reference
+                | None -> ()
+        collect root.Name
+        seen
+    if reachable |> Seq.exists (fun name -> name <> root.Name && (references definitions[name].Body).Contains root.Name) then None
+    else
     match root.Body.Form with
     | Form.Lambda(parameters, body) when body.Type = ChecksInput.boolType && not parameters.IsEmpty ->
         parameters |> List.indexed |> List.truncate 8 |> List.tryPick (fun (index, parameter) ->
@@ -36,6 +58,14 @@ let prove z3 trusted reviewed opaque (types: Map<GlobalName, TypeDefinition>) (d
                         | Form.Local(local, _) -> Map.tryFind local env
                         | Form.Part(target, _) -> descendant env target |> Option.map ((+) 1)
                         | _ -> None
+                    // The only decreasing Int call the induction can vouch for is
+                    // "parameter minus a positive literal"; anything else may not be smaller.
+                    let numericDescent env (next: Expr) =
+                        match next.Form with
+                        | Form.Apply({ Form = Form.Global(name, _) }, [ before; step ]) when name.Module.Name = [ "Basics" ] && name.Name = "sub" ->
+                            (match descendant env before with Some 0 -> true | _ -> false)
+                            && (match step.Form with Form.Constant(Constant.Number(Integer n)) -> n > bigint.Zero | _ -> false)
+                        | _ -> false
                     let rec rewrite depth env (item: Expr) =
                         work <- work + 1
                         if depth > 128 || work > 20000 then raise Unsupported
@@ -44,7 +74,10 @@ let prove z3 trusted reviewed opaque (types: Map<GlobalName, TypeDefinition>) (d
                             match item.Form with
                             | Form.Apply({ Form = Form.Global(name, _) }, args) when name = root.Name && args.Length = parameters.Length ->
                                 let next = args[index]
-                                if not numeric && not (descendant env next |> Option.exists (fun d -> d > 0)) then
+                                let smaller =
+                                    if numeric then numericDescent env next
+                                    else descendant env next |> Option.exists (fun d -> d > 0)
+                                if not smaller then
                                     unresolved <- true
                                     item.Form
                                 else

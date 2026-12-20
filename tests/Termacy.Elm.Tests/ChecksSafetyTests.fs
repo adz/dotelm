@@ -118,6 +118,27 @@ let ``a failed ranking obligation is unknown rather than a false program counter
     Assert.Equal(Checks.Verdict.Unknown, answer.Verdict)
     Assert.True(answer.Counterexample.IsNone)
 
+let private proveInduction text =
+    let modules = lower [ property text ]
+    let definitions = modules |> Map.values |> Seq.collect (fun m -> m.Definitions |> List.collect snd) |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
+    let types = modules |> Map.values |> Seq.collect _.Types |> Seq.map (fun t -> t.Name, t) |> Map.ofSeq
+    let root = definitions[{ Module = appModule "Safety"; Name = "p" }]
+    let z3 = { ChecksZ3.Z3.Path = ChecksZ3.findZ3 (); ChecksZ3.Z3.Timeout = 2000 }
+    ChecksInduction.prove z3 Set.empty Set.empty Set.empty types definitions None root
+
+[<Fact>]
+let ``a recursive call that is not smaller makes the step fail rather than count as true under not`` () =
+    Assert.Equal(None, proveInduction "p : Int -> Bool\np n = n >= 987655613 || n < 987655612 || not (p (n + 1))")
+
+[<Fact>]
+let ``induction is refused when a reachable helper calls the root again`` () =
+    let result = proveInduction """p : Int -> Bool
+p n = n <= 0 || (p (n - 1) && back n)
+back : Int -> Bool
+back n = n /= 5 || p 6
+    """
+    Assert.True(result.IsNone, sprintf "result=%A" result)
+
 [<Fact>]
 let ``function inputs are extensional arbitrary functions and failures show compiled Elm lambdas`` () =
     let modules = lower [ property """same : (Int -> Int) -> Int -> Bool

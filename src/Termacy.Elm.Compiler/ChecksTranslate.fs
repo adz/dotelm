@@ -233,8 +233,12 @@ let question (solver: Algebra<'boolean, 'integer>) (context: Context) (root: Def
             let result = evaluate ()
             for previousName, previousArguments, previousResult in evaluatedCalls do
                 if previousName = name then
-                    let argumentsEqual = List.fold2 (fun holds left right -> solver.And holds (equalValues left right)) alwaysTrue previousArguments arguments
-                    solver.Assume(solver.Or (solver.Not argumentsEqual) (equalValues previousResult result))
+                    // Congruence is a global property of the function, so compare the
+                    // arguments and results without narrowing them by the path that
+                    // happened to reach this call.
+                    let argumentsEqual = under alwaysTrue (fun () -> List.fold2 (fun holds left right -> solver.And holds (equalValues left right)) alwaysTrue previousArguments arguments)
+                    let resultsEqual = under alwaysTrue (fun () -> equalValues previousResult result)
+                    solver.Assume(solver.Or (solver.Not argumentsEqual) resultsEqual)
             evaluatedCalls.Add(name, arguments, result)
             result
     let bindArguments (environment: Map<Local, Value<'boolean, 'integer>>) (parameters: Parameter list) arguments =
@@ -279,7 +283,9 @@ let question (solver: Algebra<'boolean, 'integer>) (context: Context) (root: Def
             match globalValues.TryGetValue((callee, instantiation)) with
             | true, value -> value
             | _ ->
-                let value = evaluate callee Map.empty context.Definitions[callee].Body
+                // A top-level value does not depend on the inputs, so it must be
+                // worked out under the unconditional path and kept for every path.
+                let value = under alwaysTrue (fun () -> evaluate callee Map.empty context.Definitions[callee].Body)
                 globalValues[(callee, instantiation)] <- value
                 value
         | Form.External(view, _) ->

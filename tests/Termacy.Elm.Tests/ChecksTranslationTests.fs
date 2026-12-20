@@ -101,3 +101,24 @@ p flag =
     let diagram, z3 = results definitions root plan
     Assert.True((diagram = ChecksSymbolic.Valid), $"diagram: {diagram}")
     Assert.True((z3 = ChecksZ3.Valid), $"z3: {z3}")
+
+[<Fact>]
+let ``a function result worked out on one path is not assumed equal on another`` () =
+    let _, definitions, root, plan = model """type Colour = Red | Green
+p : (Colour -> Int) -> Bool -> Int -> Bool
+p f b x =
+    let
+        colour =
+            if b then Red else Green
+
+        first =
+            f Red
+
+        inner =
+            if b then f colour else 0
+    in
+    inner == inner && (f colour == first || x /= 987655613)
+    """
+    let diagram, z3 = results definitions root plan
+    Assert.True((diagram <> ChecksSymbolic.Valid), $"diagram must not prove: {diagram}")
+    Assert.True((z3 <> ChecksZ3.Valid), $"z3 must not prove: {z3}")
