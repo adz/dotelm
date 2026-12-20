@@ -8,13 +8,15 @@ bump n =
     n + 1
 
 
-{-| BROKEN: the first call gets -1; the second gets 0 and is fine. -}
+{-| BROKEN: the first call gets -1; the second gets 0 and is fine.
+-}
 hidden : Int
 hidden =
     bump -1 |> bump
 
 
-{-| BROKEN for n = -1 in the first call only. -}
+{-| BROKEN for n = -1 in the first call only.
+-}
 hiddenFrom : Int -> Int
 hiddenFrom n =
     requires n >= -1 && n < 50

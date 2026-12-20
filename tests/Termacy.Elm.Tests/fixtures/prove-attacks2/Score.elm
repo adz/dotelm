@@ -1,5 +1,6 @@
 module Score exposing (Colour(..), limit, ping, pong, score)
 
+
 type Colour
     = Red
     | Green
@@ -25,7 +26,8 @@ limit =
         2
 
 
-{-| Never ends: each promise may only be proved from the other one. -}
+{-| Never ends: each promise may only be proved from the other one.
+-}
 ping : Int -> Int
 ping number =
     ensures result == 7

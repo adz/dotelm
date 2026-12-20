@@ -1,7 +1,9 @@
 module Bump exposing (Contract(..), Even, Rule, bump, chained, halves, later, make, nested, partial, plain, requiresOnly, twice, weak, wrongFirst)
 
+{-| An app's own names, nothing to do with proofs.
+-}
 
-{-| An app's own names, nothing to do with proofs. -}
+
 type Contract
     = Signed Int
     | Draft
@@ -19,32 +21,37 @@ bump n =
     n + 1
 
 
-{-| BROKEN: the second call gets 10. Both calls start at the same place. -}
+{-| BROKEN: the second call gets 10. Both calls start at the same place.
+-}
 twice : Int
 twice =
     bump 9 |> bump
 
 
-{-| BROKEN in the last call only. -}
+{-| BROKEN in the last call only.
+-}
 chained : Int -> Int
 chained n =
     requires n == 7
     n |> bump |> bump |> bump |> bump
 
 
-{-| BROKEN: the outer call gets 10. -}
+{-| BROKEN: the outer call gets 10.
+-}
 nested : Int
 nested =
     bump (bump 9)
 
 
-{-| BROKEN: handed on as a value, so any number can arrive. -}
+{-| BROKEN: handed on as a value, so any number can arrive.
+-}
 partial : List Int -> List Int
 partial numbers =
     List.map bump numbers
 
 
-{-| Fine: the branch guarantees it. -}
+{-| Fine: the branch guarantees it.
+-}
 plain : Int -> Int
 plain n =
     if n >= 0 && n < 10 then
@@ -54,7 +61,8 @@ plain n =
         0
 
 
-{-| BROKEN: the first ensures is true, the second is not. -}
+{-| BROKEN: the first ensures is true, the second is not.
+-}
 weak : Int -> Int
 weak n =
     requires n > 0 && n < 100
@@ -63,7 +71,8 @@ weak n =
     n
 
 
-{-| BROKEN: polymorphic and plainly false. -}
+{-| BROKEN: polymorphic and plainly false.
+-}
 wrongFirst : a -> a -> Bool
 wrongFirst left right =
     ensures result
@@ -76,7 +85,8 @@ requiresOnly n =
     n
 
 
-{-| BROKEN: the call inside ensures breaks requiresOnly's condition. -}
+{-| BROKEN: the call inside ensures breaks requiresOnly's condition.
+-}
 later : Int -> Int
 later n =
     requires n > 0 && n < 100
@@ -86,11 +96,15 @@ later n =
 
 type Even
     = Even Int
+
+
+
 invariant (Even n) -> n /= 3
 invariant (Even n) -> n >= 0
 
 
-{-| BROKEN: negative numbers. -}
+{-| BROKEN: negative numbers.
+-}
 make : Int -> Even
 make n =
     if n == 3 then
@@ -100,7 +114,8 @@ make n =
         Even n
 
 
-{-| BROKEN for 1: conditions that no input can meet must not prove everything. -}
+{-| BROKEN for 1: conditions that no input can meet must not prove everything.
+-}
 halves : Int -> Int
 halves n =
     requires n > 5

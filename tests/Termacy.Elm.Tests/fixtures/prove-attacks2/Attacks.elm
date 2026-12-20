@@ -8,13 +8,15 @@ type Tree
     | Node Tree Int Tree
 
 
-{-| False when f swaps Red and Green. -}
+{-| False when f swaps Red and Green.
+-}
 twiceIsOnce : (Colour -> Colour) -> Colour -> Int -> Bool
 twiceIsOnce f c x =
     f (f c) == f c || x /= rare
 
 
-{-| False: g may tell the two orders apart. -}
+{-| False: g may tell the two orders apart.
+-}
 orderForgotten : (Colour -> Colour -> Int) -> Bool -> Int -> Bool
 orderForgotten g b x =
     let
@@ -42,7 +44,8 @@ orderForgotten g b x =
     seen == g Red Green && (g left right == g Red Green || x /= rare)
 
 
-{-| False: p decides the path on which p was called. -}
+{-| False: p decides the path on which p was called.
+-}
 guardedByItself : (Colour -> Bool) -> Colour -> Int -> Bool
 guardedByItself p c x =
     if p c then
@@ -52,19 +55,22 @@ guardedByItself p c x =
         not (p c)
 
 
-{-| True: equal arguments give equal results on the path where they are equal. -}
+{-| True: equal arguments give equal results on the path where they are equal.
+-}
 trueOnPath : (Colour -> Int) -> Colour -> Bool
 trueOnPath f c =
     c /= Red || f c == f Red
 
 
-{-| False below zero or at the rare number; the step is a negative literal. -}
+{-| False below zero or at the rare number; the step is a negative literal.
+-}
 negativeStep : Int -> Bool
 negativeStep n =
     n /= rare && (n <= 0 || n > rare + 3 || not (negativeStep (n - -1)) || negativeStep (n - 1))
 
 
-{-| False for a rare number anywhere; the recursive call is on the whole tree again. -}
+{-| False for a rare number anywhere; the recursive call is on the whole tree again.
+-}
 sameTree : Tree -> Bool
 sameTree tree =
     case tree of
@@ -75,7 +81,8 @@ sameTree tree =
             n /= rare || not (sameTree left) || sameTree (Node left (n - 1) right) && n == 0
 
 
-{-| True: plain tree induction. -}
+{-| True: plain tree induction.
+-}
 treeTrue : Tree -> Bool
 treeTrue tree =
     case tree of
@@ -97,7 +104,8 @@ positive number =
         0 - 1
 
 
-{-| The promise holds only where requires holds: false for b = False. -}
+{-| The promise holds only where requires holds: false for b = False.
+-}
 promiseLeaks : Bool -> Int -> Bool
 promiseLeaks b n =
     let

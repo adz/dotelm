@@ -1,5 +1,6 @@
 module Counter exposing (increment, next)
 
+
 increment : Int -> Int
 increment number =
     requires number < 9223372036854775807

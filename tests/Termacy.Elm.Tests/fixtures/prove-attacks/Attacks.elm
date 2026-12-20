@@ -3,7 +3,8 @@ module Attacks exposing (..)
 import Score exposing (Colour(..), limit, ping, score)
 
 
-{-| False when f gives Red and Green different numbers, b is False and x is the rare number. -}
+{-| False when f gives Red and Green different numbers, b is False and x is the rare number.
+-}
 sameResultOnlyOnOnePath : (Colour -> Int) -> Bool -> Int -> Bool
 sameResultOnlyOnOnePath f b x =
     let
@@ -27,7 +28,8 @@ sameResultOnlyOnOnePath f b x =
     inner == inner && (f colour == first || x /= rare)
 
 
-{-| The same with a function that has a contract: score Green is 4, score Red is 3. -}
+{-| The same with a function that has a contract: score Green is 4, score Red is 3.
+-}
 sameScoreOnlyOnOnePath : Bool -> Int -> Bool
 sameScoreOnlyOnOnePath b x =
     let
@@ -51,7 +53,8 @@ sameScoreOnlyOnOnePath b x =
     inner == inner && (score colour == first || x /= rare)
 
 
-{-| limit is 2, so this is false for the rare number. -}
+{-| limit is 2, so this is false for the rare number.
+-}
 constantSeenOnOnePath : Int -> Bool
 constantSeenOnOnePath x =
     if score Red > 5 then
@@ -61,13 +64,15 @@ constantSeenOnOnePath x =
         limit == 1 || x /= rare
 
 
-{-| False at rare - 1: the recursive call goes up, not down. -}
+{-| False at rare - 1: the recursive call goes up, not down.
+-}
 risingCallUnderNot : Int -> Bool
 risingCallUnderNot n =
     n >= rare || n < rare - 1 || not (risingCallUnderNot (n + 1))
 
 
-{-| Never ends for 5 and 6. -}
+{-| Never ends for 5 and 6.
+-}
 roundTrip : Int -> Bool
 roundTrip n =
     n <= 0 || (roundTrip (n - 1) && back n)
@@ -83,7 +88,8 @@ usesPing n =
     ping n == 7
 
 
-{-| Not written out, so that samples taken from the source do not find it. -}
+{-| Not written out, so that samples taken from the source do not find it.
+-}
 rare : Int
 rare =
     31607 * 31248 + 77

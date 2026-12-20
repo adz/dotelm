@@ -5,6 +5,9 @@ import Validation
 
 type Account
     = Account Int
+
+
+
 invariant (Account amount) -> amount >= 0
 invariant (Account amount) -> amount <= 1000
 
