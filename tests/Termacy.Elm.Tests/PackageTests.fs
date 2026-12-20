@@ -22,17 +22,14 @@ let private catalog =
     lazy
         (let things =
             """{ "type": "package", "name": "demo/things", "version": "1.0.0", "exposed-modules": [ "Things" ], "elm-version": "0.19.0 <= v < 0.20.0", "dependencies": { "elm/core": "1.0.0 <= v < 2.0.0" } }"""
-
          let source =
              "foreign module Things exposing (note)\n\nimport Task exposing (Task)\n\nnote : String -> Task x ()\n"
-
          match
              Libraries.build (Libraries.files ())
              |> Bootstrap.extend "things" (Map.ofList [ "elm.json", things; "src/Things.elm", source ])
          with
          | Ok found -> found
          | Error problems -> failwith (Diagnostics.text problems))
-
 let private header =
     """module Main exposing (..)
 import Array
@@ -56,19 +53,11 @@ import Url.Builder
 import Url.Parser as P exposing ((</>), (<?>))
 import Url.Parser.Query as Q
 """
-
 let private make text roots main =
-    let source =
-        { Id = { Package = "app"; Name = [ "Main" ] }
-          Path = "src/Main.elm"
-          Text = header + text }
-
-    let snapshot, reply =
-        Session.empty catalog.Value |> Session.update 1L [ Session.Replace source ]
-
+    let source = { Id = { Package = "app"; Name = [ "Main" ] }; Path = "src/Main.elm"; Text = header + text }
+    let snapshot, reply = Session.empty catalog.Value |> Session.update 1L [ Session.Replace source ]
     Assert.Equal("", Diagnostics.text reply.Diagnostics)
     let library = Library.load [ typeof<Order>.Assembly; typeof<Meter>.Assembly ]
-
     match
         Build.run
             "Program"
@@ -83,26 +72,16 @@ let private make text roots main =
     | Ok image ->
         Assert.Equal<string list>([], Generated.verify image)
         Generated.Running image
-
 /// Works out every expression in one program, and compares all of them.
 let private shows definitions (wanted: (string * string) list) =
     let text =
-        wanted
-        |> List.mapi (fun index (expression, _) -> $"\nit{index} =\n    {expression}\n")
-        |> String.concat ""
-
-    let program =
-        make (definitions + "\n" + text) (wanted |> List.mapi (fun index _ -> $"it{index}")) None
-
+        wanted |> List.mapi (fun index (expression, _) -> $"\nit{index} =\n    {expression}\n") |> String.concat ""
+    let program = make (definitions + "\n" + text) (wanted |> List.mapi (fun index _ -> $"it{index}")) None
     program.Start()
-
     let wrong =
         [ for index, (expression, expected) in List.indexed wanted do
               let found = program.Show("Main", $"it{index}")
-
-              if found <> expected then
-                  $"{expression}\n   wanted {expected}\n   found  {found}" ]
-
+              if found <> expected then $"{expression}\n   wanted {expected}\n   found  {found}" ]
     Assert.True(wrong.IsEmpty, String.Join("\n", wrong))
 
 [<Fact>]
@@ -159,10 +138,7 @@ let ``JSON made by a library keeps the last of two equal fields`` () =
     Assert.Equal(
         "{\"b\":3,\"a\":1}",
         string (
-            Json.Object
-                [ KeyValuePair("b", Json.Of 2L)
-                  KeyValuePair("a", Json.Of 1L)
-                  KeyValuePair("b", Json.Of 3L) ]
+            Json.Object [ KeyValuePair("b", Json.Of 2L); KeyValuePair("a", Json.Of 1L); KeyValuePair("b", Json.Of 3L) ]
         )
     )
 
@@ -200,7 +176,6 @@ problem decoder text =
         Ok _ -> "no problem"
         Err error -> D.errorToString error
 """
-
     shows
         definitions
         [ "D.decodeString D.int \" 42 \"", "Ok 42"
@@ -261,7 +236,6 @@ numbers all =
 there : BE.Encoder -> BD.Decoder a -> Maybe a
 there encoder decoder = BD.decode decoder (BE.encode encoder)
 """
-
     shows
         definitions
         [ "numbers (bytes [ BE.unsignedInt8 7, BE.signedInt8 -1, BE.unsignedInt16 BE 258, BE.unsignedInt16 LE 258, BE.signedInt32 BE -2, BE.unsignedInt32 LE 16909060 ])",
@@ -303,7 +277,6 @@ route =
 find : String -> Maybe Route
 find text = Url.fromString ("https://example.com" ++ text) |> Maybe.andThen (P.parse route)
 """
-
     shows
         definitions
         [ "Url.fromString \"https://example.com:443/a/b?q=1#top\"",
@@ -325,7 +298,6 @@ let private notes text (add: Services -> Services) =
     let program = make text [] (Some "main")
     let notes = Notes()
     use stop = new CancellationTokenSource(TimeSpan.FromSeconds 60.)
-
     Assert.Equal(
         0,
         Host
@@ -333,13 +305,11 @@ let private notes text (add: Services -> Services) =
             .GetAwaiter()
             .GetResult()
     )
-
     List.ofSeq notes.Lines
 
 [<Fact>]
 let ``files come from and go to whoever runs the program`` () =
     let saved = List<string>()
-
     let file name (text: string) =
         File(
             name,
@@ -347,25 +317,20 @@ let ``files come from and go to whoever runs the program`` () =
             ReadOnlyMemory(Encoding.UTF8.GetBytes text),
             DateTimeOffset.FromUnixTimeMilliseconds 1234L
         )
-
     let files =
         { new IFiles with
             member _.Choose(mimes, several, _) =
                 Task.FromResult(
                     [| file "a.txt" "\uFEFFhé"
-                       if several then
-                           file "b.txt" (String.Join(",", mimes)) |]
+                       if several then file "b.txt" (String.Join(",", mimes)) |]
                     :> IReadOnlyList<File>
                 )
-
             member _.Save(name, mime, content, _) =
                 saved.Add $"{name} {mime} {Encoding.UTF8.GetString content.Span}"
                 Task.CompletedTask
-
             member _.SaveFrom(url, _) =
                 saved.Add url
                 Task.CompletedTask }
-
     let text =
         """
 type Msg = One File | Many File (List File) | Read String | Done
@@ -387,18 +352,11 @@ main =
         , subscriptions = \_ -> Sub.none
         }
 """
-
     let found = notes text (fun services -> services.With<IFiles> files)
-
     Assert.Equal<string list>(
-        [ "6"
-          "a.txt text/plain 6 1234"
-          "hé data:text/plain;base64,77u/aMOp"
-          "hé+image/*,x/y" ]
-        |> List.sort,
+        [ "6"; "a.txt text/plain 6 1234"; "hé data:text/plain;base64,77u/aMOp"; "hé+image/*,x/y" ] |> List.sort,
         List.sort found
     )
-
     Assert.Equal<string list>([ "/there"; "c.txt text/plain cé"; "d  dd" ], List.sort (List.ofSeq saved))
 
 /// A server on this machine that says what it was sent.
@@ -407,63 +365,52 @@ let private served (work: string -> 'a) : 'a =
         use probe = new Sockets.TcpListener(IPAddress.Loopback, 0)
         probe.Start()
         (probe.LocalEndpoint :?> IPEndPoint).Port
-
     use listener = new HttpListener()
     listener.Prefixes.Add $"http://127.0.0.1:{port}/"
     listener.Start()
-
-    let answer (context: HttpListenerContext) =
-        task {
+    let answer (context: HttpListenerContext) = task {
+        try
+            let request, response = context.Request, context.Response
+            use reader = new StreamReader(request.InputStream, Encoding.UTF8)
+            let! body = reader.ReadToEndAsync()
+            let text =
+                match request.Url.AbsolutePath with
+                | "/json" -> "\uFEFF{\"n\":[1,2,3]}"
+                | "/missing" ->
+                    response.StatusCode <- 404
+                    "not here"
+                | "/big" -> String('x', 200_000)
+                | "/moved" ->
+                    response.Redirect "/json"
+                    ""
+                | _ ->
+                    $"""{request.HttpMethod} {request.RawUrl} [{request.ContentType}] [{request.Headers["X-A"]}] {body}"""
+            if request.Url.AbsolutePath = "/slow" then do! Task.Delay 30_000
+            response.AddHeader("X-Two", "b")
+            let bytes = Encoding.UTF8.GetBytes text
+            response.ContentLength64 <- bytes.LongLength
+            do! response.OutputStream.WriteAsync bytes
+            response.Close()
+        with _ ->
+            ()
+    }
+    Task.Run(
+        Func<Task>(fun () -> task {
             try
-                let request, response = context.Request, context.Response
-                use reader = new StreamReader(request.InputStream, Encoding.UTF8)
-                let! body = reader.ReadToEndAsync()
-
-                let text =
-                    match request.Url.AbsolutePath with
-                    | "/json" -> "\uFEFF{\"n\":[1,2,3]}"
-                    | "/missing" ->
-                        response.StatusCode <- 404
-                        "not here"
-                    | "/big" -> String('x', 200_000)
-                    | "/moved" ->
-                        response.Redirect "/json"
-                        ""
-                    | _ ->
-                        $"""{request.HttpMethod} {request.RawUrl} [{request.ContentType}] [{request.Headers["X-A"]}] {body}"""
-
-                if request.Url.AbsolutePath = "/slow" then
-                    do! Task.Delay 30_000
-
-                response.AddHeader("X-Two", "b")
-                let bytes = Encoding.UTF8.GetBytes text
-                response.ContentLength64 <- bytes.LongLength
-                do! response.OutputStream.WriteAsync bytes
-                response.Close()
+                while true do
+                    let! context = listener.GetContextAsync()
+                    answer context |> ignore
             with _ ->
                 ()
-        }
-
-    Task.Run(
-        Func<Task>(fun () ->
-            task {
-                try
-                    while true do
-                        let! context = listener.GetContextAsync()
-                        answer context |> ignore
-                with _ ->
-                    ()
-            })
+        })
     )
     |> ignore
-
     work $"http://127.0.0.1:{port}"
 
 [<Fact>]
 let ``requests go to a real server and their answers come back`` () =
     served (fun address ->
         use client = new HttpClient()
-
         let text =
             "\nroot = \""
             + address
@@ -500,10 +447,8 @@ said show response =
         Http.BadStatus_ meta body -> Err (String.fromInt meta.statusCode ++ " " ++ show body)
         Http.GoodStatus_ meta body -> Ok (String.dropLeft (String.length root) meta.url ++ " " ++ String.fromInt meta.statusCode ++ meta.statusText ++ " " ++ Maybe.withDefault "?" (Dict.get "x-two" meta.headers) ++ " " ++ show body)
 """
-
         let found = notes text (fun services -> services.With<IHttp>(SystemHttp client))
         let boundary = "----ElmFormBoundary0000000000000000"
-
         let expected =
             [ "/echo?q=a%20b 200OK b GET /echo?q=a%20b [] [1] "
               "/echo 200OK b POST /echo [application/json] [] {\"a\":\"é\"}"
@@ -516,14 +461,12 @@ said show response =
               "timeout"
               "network"
               "bad not a url" ]
-
         Assert.Equal<string list>(expected, found))
 
 [<Fact>]
 let ``a program follows its requests, and can cancel one`` () =
     served (fun address ->
         use client = new HttpClient()
-
         let text =
             "\nroot = \""
             + address
@@ -561,22 +504,19 @@ main =
 
 finish model text = ( { model | done = model.done + 1 }, Task.perform (always Noted) (Things.note text) )
 """
-
         let found = notes text (fun services -> services.With<IHttp>(SystemHttp client))
         Assert.Equal<string list>([ "Err (BadStatus 404)"; "Ok [1,2,3]"; "big 200000 200000 200000" ], List.sort found))
 
 /// Reports progress as soon as its request was cancelled, which is when a real connection may still have some to tell.
 type private LateHttp() =
     interface IHttp with
-        member _.Send(_, _, received, stop) =
-            task {
-                try
-                    do! Task.Delay(Timeout.Infinite, stop)
-                with :? OperationCanceledException ->
-                    received.Invoke(7L, Nullable())
-
-                return HttpResult.NetworkError() :> HttpResult
-            }
+        member _.Send(_, _, received, stop) = task {
+            try
+                do! Task.Delay(Timeout.Infinite, stop)
+            with :? OperationCanceledException ->
+                received.Invoke(7L, Nullable())
+            return HttpResult.NetworkError() :> HttpResult
+        }
 
 [<Fact>]
 let ``nothing is heard of a request after it was cancelled`` () =
@@ -606,5 +546,4 @@ main =
 
 note text = Task.perform (always Noted) (Things.note text)
 """
-
     Assert.Equal<string list>([ "end" ], notes text (fun services -> services.With<IHttp>(LateHttp())))

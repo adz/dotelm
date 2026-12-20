@@ -39,7 +39,6 @@ let ``omitted module header defaults to Main exposing everything`` source =
     Assert.Equal(ExposeAll, tree.Header.Value.Exposing.Value)
     Assert.Single(tree.Declarations) |> ignore
     Assert.Equal(tree.Header.Range.Start, tree.Header.Range.End)
-
     Assert.True(
         SyntaxAssertions.withoutPositions tree =
             (tree |> Printer.printModule |> parsed |> SyntaxAssertions.withoutPositions)
@@ -52,9 +51,7 @@ let ``omitted module header defaults to Main exposing everything`` source =
 [<InlineData("r.{- gap -}field", 16)>]
 [<InlineData("A. field", 8)>]
 let ``field names must touch their dot even across comments`` expression column =
-    let diagnostic =
-        errors ("module A exposing (..)\nx = " + expression) |> Assert.Single
-
+    let diagnostic = errors ("module A exposing (..)\nx = " + expression) |> Assert.Single
     Assert.Equal(2, diagnostic.Range.Start.Line)
     Assert.Equal(column, diagnostic.Range.Start.Column)
     Assert.Equal("field name immediately after '.'", diagnostic.Expected)
@@ -98,9 +95,7 @@ let ``decimal leading zeroes and non ASCII hexadecimal digits are rejected`` num
 [<InlineData("x = [1\n,2]", 3)>]
 [<InlineData("type X = A\n| B", 3)>]
 let ``column one cannot continue a top level declaration`` declaration line =
-    let diagnostic =
-        errors ("module A exposing (..)\n" + declaration + "\ny = 2\n") |> Assert.Single
-
+    let diagnostic = errors ("module A exposing (..)\n" + declaration + "\ny = 2\n") |> Assert.Single
     Assert.Equal(line, diagnostic.Range.Start.Line)
     Assert.Equal(1, diagnostic.Range.Start.Column)
     Assert.Equal("indented continuation", diagnostic.Expected)
@@ -116,9 +111,7 @@ let ``column one cannot close an exposing list`` () =
 let ``indented continuations remain valid in every grammar family`` () =
     let source =
         "module A exposing\n    (f, x, T(..))\ntype T = A\n    | B\nf : A\n    -> B\nf (Just a\n    )\n    =\n    case a\n    of\n        A\n            ->\n            if True\n            then 1\n            else 2\nx =\n    let\n        a = [1\n            , 2\n            ]\n    in\n    (\\b\n        -> { field = b\n           }\n    ) a\n"
-
     let tree = parsed source
-
     Assert.True(
         SyntaxAssertions.withoutPositions tree =
             (tree |> Printer.printModule |> parsed |> SyntaxAssertions.withoutPositions)
@@ -128,26 +121,19 @@ let ``indented continuations remain valid in every grammar family`` () =
 [<InlineData("3", 1)>]
 [<InlineData("@", 2)>]
 let ``a misindented binding is recovered with its enclosing let`` last errorsExpected =
-    let source =
-        "module A exposing (..)\nx =\n    let\n        a = 1\nb = 2\n    in\n    b\ny = "
-        + last
-        + "\n"
-
+    let source = "module A exposing (..)\nx =\n    let\n        a = 1\nb = 2\n    in\n    b\ny = " + last + "\n"
     let diagnostics = errors source
     Assert.Equal(errorsExpected, diagnostics.Length)
     Assert.Equal(5, diagnostics.Head.Range.Start.Line)
     Assert.Equal(1, diagnostics.Head.Range.Start.Column)
     Assert.Equal("in", diagnostics.Head.Expected)
-
-    if errorsExpected = 2 then
-        Assert.Equal(8, diagnostics[1].Range.Start.Line)
+    if errorsExpected = 2 then Assert.Equal(8, diagnostics[1].Range.Start.Line)
 
 [<Fact>]
 let ``recovery does not hide later errors when in is genuinely missing`` () =
     let diagnostics =
         errors
             "module A exposing (..)\nx = let\n        a = 1\ny = @\nz = let\n        b = 2\n    in\n    @\nlast = 3\n"
-
     Assert.True(diagnostics |> List.map (fun error -> error.Range.Start.Line) = [ 4; 4; 8 ])
 
 let private countConditionals (tree: Module) =
@@ -155,17 +141,14 @@ let private countConditionals (tree: Module) =
         match tree.Declarations.Head.Value with
         | ValueDeclaration(_, body) -> body
         | _ -> failwith "Expected a value"
-
     let mutable count = 0
     let mutable running = true
-
     while running do
         match current.Value with
         | IfExpression(_, _, tail) ->
             count <- count + 1
             current <- tail
         | _ -> running <- false
-
     count
 
 [<Fact>]
@@ -174,7 +157,6 @@ let ``one thousand else if alternatives are flat for parsing and printing`` () =
         "module A exposing (..)\nx n = "
         + ([ for i in 1..1000 -> $"if n == {i} then {i} else " ] |> String.concat "")
         + "0\n"
-
     let tree = parsed source
     Assert.Equal(1000, countConditionals tree)
     let again = tree |> Printer.printModule |> parsed
@@ -185,22 +167,12 @@ let ``one thousand else if alternatives are flat for parsing and printing`` () =
 let ``printing a constructed thousand alternative tree does not introduce deep nesting`` () =
     let tree = parsed "module A exposing (..)\nx = 0\n"
     let declaration = tree.Declarations.Head
-
     match declaration.Value with
     | ValueDeclaration(head, seed) ->
         let mutable body = seed
-
         for _ in 1..1000 do
-            body <-
-                { seed with
-                    Value = IfExpression(seed, seed, body) }
-
-        let changed =
-            { tree with
-                Declarations =
-                    [ { declaration with
-                          Value = ValueDeclaration(head, body) } ] }
-
+            body <- { seed with Value = IfExpression(seed, seed, body) }
+        let changed = { tree with Declarations = [ { declaration with Value = ValueDeclaration(head, body) } ] }
         Assert.Equal(1000, changed |> Printer.printModule |> parsed |> countConditionals)
     | _ -> failwith "Expected a value"
 
@@ -212,13 +184,11 @@ let ``printing a constructed thousand alternative tree does not introduce deep n
 [<InlineData("x1_")>]
 let ``Unicode cased initials and alphanumeric name tails are recognized by scalar`` (name: string) =
     let tree = parsed ($"module A exposing (..)\n{name} = 1\nx = {name}\n")
-
     match tree.Declarations.Head.Value with
     | ValueDeclaration(Named(identifier, []), _) ->
         Assert.Equal(name, identifier.Value)
         Assert.Equal(1 + System.Linq.Enumerable.Count(name.EnumerateRunes()), identifier.Range.End.Column)
     | _ -> failwith "Expected a Unicode name"
-
     Assert.True(
         SyntaxAssertions.withoutPositions tree =
             (tree |> Printer.printModule |> parsed |> SyntaxAssertions.withoutPositions)
@@ -244,9 +214,7 @@ let ``Unicode categories do not widen Elm initials digits or operators`` express
 let ``isolated UTF16 surrogates give errors rather than Rune exceptions`` code =
     for delimiters in [ "'"; "\"" ] do
         let diagnostic =
-            errors ("module A exposing (..)\nx = " + delimiters + string (char code) + delimiters)
-            |> Assert.Single
-
+            errors ("module A exposing (..)\nx = " + delimiters + string (char code) + delimiters) |> Assert.Single
         Assert.Equal(2, diagnostic.Range.Start.Line)
         Assert.Equal(6, diagnostic.Range.Start.Column)
         Assert.Equal("Unicode scalar value", diagnostic.Expected)
@@ -280,12 +248,10 @@ let ``names within declarations and patterns cannot continue at column one`` sou
 let ``space before a dot can introduce an accessor argument`` () =
     let tree =
         parsed "module A exposing (..)\nx = map .field [{ field = 1 }]\ny r = r.field\nz = [0, 0.1, 0e3, 0x00FF]\n"
-
     match tree.Declarations.Head.Value with
     | ValueDeclaration(_, { Value = Application(_, [ { Value = Accessor _ }; { Value = ListExpression [ _ ] } ]) }) ->
         ()
     | _ -> failwith "Expected application to an accessor"
-
     Assert.True(
         SyntaxAssertions.withoutPositions tree =
             (tree |> Printer.printModule |> parsed |> SyntaxAssertions.withoutPositions)

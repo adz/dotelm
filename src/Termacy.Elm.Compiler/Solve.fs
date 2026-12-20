@@ -5,29 +5,17 @@ module internal Termacy.Elm.Compiler.Checking.Solve
 type Rigidity =
     | Flexible
     | Rigid
-
 [<RequireQualifiedAccess>]
 type FailureKind =
     | Mismatch of Type * Type
     | Infinite of int * Type
-
-type Failure =
-    { Kind: FailureKind
-      Variables: Map<int, TypeVariable> }
-
-type Generalisation =
-    { Scheme: Scheme
-      Parameters: Type list }
+type Failure = { Kind: FailureKind; Variables: Map<int, TypeVariable> }
+type Generalisation = { Scheme: Scheme; Parameters: Type list }
 
 /// `Link` is set once the variable stands for something else; the other fields then no longer matter.
 [<Struct>]
 type private Cell =
-    { Link: Type voption
-      Level: int
-      Rank: int
-      Constraint: Constraint
-      RecordOnly: bool
-      Rigidity: Rigidity }
+    { Link: Type voption; Level: int; Rank: int; Constraint: Constraint; RecordOnly: bool; Rigidity: Rigidity }
 
 /// Cells are replaced, never changed, so undoing a write is putting the old one back.
 type Arena =
@@ -38,14 +26,9 @@ type Arena =
             /// How many checkpoints a caller may still go back to. Without any, only one attempt ever needs undoing.
             mutable Held: int
         }
+type Mark = private { Allocated: int; Written: int }
 
-type Mark =
-    private { Allocated: int; Written: int }
-
-let create () =
-    { Cells = ResizeArray()
-      Trail = ResizeArray()
-      Held = 0 }
+let create () = { Cells = ResizeArray(); Trail = ResizeArray(); Held = 0 }
 
 let private write id cell arena =
     arena.Trail.Add(struct (id, arena.Cells[id]))
@@ -59,18 +42,14 @@ let fresh level constraint' recordOnly rigidity arena =
           Constraint = constraint'
           RecordOnly = recordOnly
           Rigidity = rigidity }
-
     Type.Variable(arena.Cells.Count - 1)
 
-let private here arena =
-    { Allocated = arena.Cells.Count
-      Written = arena.Trail.Count }
+let private here arena = { Allocated = arena.Cells.Count; Written = arena.Trail.Count }
 
 let private undo mark arena =
     for index in arena.Trail.Count - 1 .. -1 .. mark.Written do
         let struct (id, cell) = arena.Trail[index]
         arena.Cells[id] <- cell
-
     arena.Trail.RemoveRange(mark.Written, arena.Trail.Count - mark.Written)
     arena.Cells.RemoveRange(mark.Allocated, arena.Cells.Count - mark.Allocated)
 
@@ -109,7 +88,6 @@ let private flatten arena fields tail =
             | Type.Record(inner, next) -> go (Map.fold (fun all name kind -> Map.add name kind all) inner fields) next
             | Type.Poison origins -> fields, Tail.Broken origins
             | other -> invalidOp $"a record's remainder became {other}"
-
     go fields tail
 
 let rec freeze kind arena =
@@ -120,7 +98,6 @@ let rec freeze kind arena =
     | Type.Record(fields, tail) ->
         let fields, tail = flatten arena fields tail
         let frozen = fields |> Map.map (fun _ item -> freeze item arena)
-
         match tail with
         | Tail.Closed -> Type.Record(frozen, None)
         | Tail.Open id -> Type.Record(frozen, Some id)
@@ -132,7 +109,6 @@ let rec freeze kind arena =
 /// Freezes types once nothing more will be learned. Whatever shares a variable then shares one copy of its type.
 let finish arena : Type -> Type =
     let known = Array.zeroCreate<Type voption> arena.Cells.Count
-
     let rec go kind =
         match kind with
         | Type.Variable id ->
@@ -143,7 +119,6 @@ let finish arena : Type -> Type =
                     match arena.Cells[id].Link with
                     | ValueSome target -> go target
                     | ValueNone -> kind
-
                 known[id] <- ValueSome settled
                 settled
         | Type.Named(_, [])
@@ -160,7 +135,6 @@ let finish arena : Type -> Type =
                 | fields, Tail.Closed -> Type.Record(Map.map (fun _ item -> go item) fields, None)
                 | fields, Tail.Open id -> Type.Record(Map.map (fun _ item -> go item) fields, Some id)
             | other -> go other
-
     go
 
 /// The outermost part of a type, followed through what is known so far.
@@ -178,36 +152,22 @@ let record fields tail arena =
     match flatten arena fields tail with
     | known, Tail.Closed -> known, Rest.None
     | known, Tail.Broken _ -> known, Rest.Broken
-    | known, Tail.Open id ->
-        known,
-        (if arena.Cells[id].Rigidity = Rigidity.Rigid then
-             Rest.Fixed
-         else
-             Rest.Extendable)
+    | known, Tail.Open id -> known, (if arena.Cells[id].Rigidity = Rigidity.Rigid then Rest.Fixed else Rest.Extendable)
 
 let private describe id (cell: Cell) : TypeVariable =
-    { Id = id
-      Constraint = cell.Constraint
-      RecordOnly = cell.RecordOnly }
+    { Id = id; Constraint = cell.Constraint; RecordOnly = cell.RecordOnly }
 
 let variables arena : System.Collections.Generic.IReadOnlyDictionary<int, TypeVariable> =
     let found = System.Collections.Generic.Dictionary<int, TypeVariable>()
-
     for id in 0 .. arena.Cells.Count - 1 do
-        if arena.Cells[id].Link.IsNone then
-            found[id] <- describe id arena.Cells[id]
-
+        if arena.Cells[id].Link.IsNone then found[id] <- describe id arena.Cells[id]
     found
 
 /// The variables of a frozen type in the order a reader meets them.
 let private variablesOf frozen =
     let seen = System.Collections.Generic.HashSet<int>()
     let found = ResizeArray<int>()
-
-    let add id =
-        if seen.Add id then
-            found.Add id
-
+    let add id = if seen.Add id then found.Add id
     let rec go kind =
         match kind with
         | Type.Variable id -> add id
@@ -218,21 +178,15 @@ let private variablesOf frozen =
             go result
         | Type.Record(fields, tail) ->
             Option.iter add tail
-
             for KeyValue(_, item) in fields do
                 go item
         | Type.Unit
         | Type.Poison _ -> ()
-
     List.iter go frozen
     List.ofSeq found
 
 let private failure kind shown arena =
-    { Kind = kind
-      Variables =
-        variablesOf shown
-        |> List.map (fun id -> id, describe id arena.Cells[id])
-        |> Map.ofList }
+    { Kind = kind; Variables = variablesOf shown |> List.map (fun id -> id, describe id arena.Cells[id]) |> Map.ofList }
 
 /// The constraint that means both, if anything could satisfy it.
 let private meet left right =
@@ -263,8 +217,7 @@ let rec private all step items =
     | [] -> Outcome.Agreed
     | item :: rest -> both (step item) (fun () -> all step rest)
 
-let private clashUnless condition =
-    if condition then Outcome.Agreed else Outcome.Clash
+let private clashUnless condition = if condition then Outcome.Agreed else Outcome.Clash
 
 /// Requires that a type satisfies a constraint, passing it on to the parts it depends on.
 let rec private constrain needed kind arena =
@@ -275,7 +228,6 @@ let rec private constrain needed kind arena =
         | Type.Poison _ -> Outcome.Agreed
         | Type.Variable id ->
             let cell = arena.Cells[id]
-
             match meet cell.Constraint needed with
             | Some met when met = cell.Constraint -> Outcome.Agreed
             | Some met when cell.Rigidity = Rigidity.Flexible && not cell.RecordOnly ->
@@ -305,7 +257,6 @@ let private admit id level kind arena =
         | Type.Variable other when other = id -> Outcome.Loop(id, kind)
         | Type.Variable other ->
             let cell = arena.Cells[other]
-
             if cell.Level <= level then
                 Outcome.Agreed
             elif cell.Rigidity = Rigidity.Rigid then
@@ -324,22 +275,15 @@ let private admit id level kind arena =
                 (fun () -> fields |> Map.toList |> all (fun (_, item) -> go item))
         | Type.Unit
         | Type.Poison _ -> Outcome.Agreed
-
     match go kind with
     | Outcome.Loop _ -> Outcome.Loop(id, kind)
     | other -> other
 
-let private link id target arena =
-    write
-        id
-        { arena.Cells[id] with
-            Link = ValueSome target }
-        arena
+let private link id target arena = write id { arena.Cells[id] with Link = ValueSome target } arena
 
 /// Gives a flexible variable a type that is not a variable.
 let private assign id kind arena =
     let cell = arena.Cells[id]
-
     match cell.Rigidity, kind with
     | _, Type.Poison _ when cell.Rigidity = Rigidity.Rigid -> Outcome.Agreed
     | _, Type.Poison _ ->
@@ -357,45 +301,26 @@ let private assign id kind arena =
 let private join left right arena =
     let a, b = arena.Cells[left], arena.Cells[right]
     let recordOnly = a.RecordOnly || b.RecordOnly
-
     match a.Rigidity, b.Rigidity with
     | Rigidity.Rigid, Rigidity.Rigid -> Outcome.Clash
     | Rigidity.Flexible, Rigidity.Flexible ->
         match meet a.Constraint b.Constraint with
         | Some met when not (recordOnly && met <> Constraint.Any) ->
             // The higher of the two trees stays the root, which keeps chains of links short.
-            let root, other, rootCell =
-                if a.Rank >= b.Rank then left, right, a else right, left, b
-
+            let root, other, rootCell = if a.Rank >= b.Rank then left, right, a else right, left, b
             let rank = if a.Rank = b.Rank then a.Rank + 1 else rootCell.Rank
-
             write
                 root
-                { rootCell with
-                    Constraint = met
-                    RecordOnly = recordOnly
-                    Level = min a.Level b.Level
-                    Rank = rank }
+                { rootCell with Constraint = met; RecordOnly = recordOnly; Level = min a.Level b.Level; Rank = rank }
                 arena
-
             link other (Type.Variable root) arena
             Outcome.Agreed
         | _ -> Outcome.Clash
     | _ ->
-        let flexible, rigid, rigidId =
-            if a.Rigidity = Rigidity.Rigid then
-                b, a, left
-            else
-                a, b, right
-
+        let flexible, rigid, rigidId = if a.Rigidity = Rigidity.Rigid then b, a, left else a, b, right
         let flexibleId = if rigidId = left then right else left
         let general = meet rigid.Constraint flexible.Constraint = Some rigid.Constraint
-
-        if
-            general
-            && (rigid.RecordOnly || not flexible.RecordOnly)
-            && rigid.Level <= flexible.Level
-        then
+        if general && (rigid.RecordOnly || not flexible.RecordOnly) && rigid.Level <= flexible.Level then
             link flexibleId (Type.Variable rigidId) arena
             Outcome.Agreed
         else
@@ -419,49 +344,33 @@ let rec private agree expected actual arena =
     | _ -> Outcome.Clash
 
 and private pairwise these those arena =
-    List.zip these those
-    |> all (fun (expected, actual) -> agree expected actual arena)
+    List.zip these those |> all (fun (expected, actual) -> agree expected actual arena)
 
 and private records expected actual arena =
-    let current () =
-        flatten arena (fst expected) (snd expected), flatten arena (fst actual) (snd actual)
+    let current () = flatten arena (fst expected) (snd expected), flatten arena (fst actual) (snd actual)
     // Agreeing on one shared field can reveal more of either remainder, and so more shared fields.
     let rec shared compared =
         let (fields, _), (fields', _) = current ()
-
         let found =
             [ for KeyValue(name, _) in fields do
-                  if Map.containsKey name fields' && not (Set.contains name compared) then
-                      name ]
-
+                  if Map.containsKey name fields' && not (Set.contains name compared) then name ]
         if found.IsEmpty then
             Outcome.Agreed
         else
             both (found |> all (fun name -> agree fields[name] fields'[name] arena)) (fun () ->
                 shared (Set.union compared (Set.ofList found)))
-
     both (shared Set.empty) (fun () ->
         let (fields, tail), (fields', tail') = current ()
-
-        let without (others: Map<string, Type>) =
-            Map.filter (fun name _ -> not (Map.containsKey name others))
-
+        let without (others: Map<string, Type>) = Map.filter (fun name _ -> not (Map.containsKey name others))
         let extra, extra' = without fields' fields, without fields fields'
-
         match tail, tail' with
         | Tail.Broken _, _
         | _, Tail.Broken _ -> Outcome.Agreed
         | Tail.Closed, Tail.Closed -> clashUnless (extra.IsEmpty && extra'.IsEmpty)
         | Tail.Open id, Tail.Closed ->
-            if extra.IsEmpty then
-                agree (Type.Variable id) (Type.Record(extra', None)) arena
-            else
-                Outcome.Clash
+            if extra.IsEmpty then agree (Type.Variable id) (Type.Record(extra', None)) arena else Outcome.Clash
         | Tail.Closed, Tail.Open id ->
-            if extra'.IsEmpty then
-                agree (Type.Variable id) (Type.Record(extra, None)) arena
-            else
-                Outcome.Clash
+            if extra'.IsEmpty then agree (Type.Variable id) (Type.Record(extra, None)) arena else Outcome.Clash
         | Tail.Open id, Tail.Open id' when id = id' ->
             if extra.IsEmpty && extra'.IsEmpty then
                 Outcome.Agreed
@@ -474,7 +383,6 @@ and private records expected actual arena =
             agree (Type.Variable id') (Type.Record(extra, Some id)) arena
         | Tail.Open id, Tail.Open id' ->
             let level = min arena.Cells[id].Level arena.Cells[id'].Level
-
             match fresh level Constraint.Any true Rigidity.Flexible arena with
             | Type.Variable rest ->
                 both (agree (Type.Variable id) (Type.Record(extra', Some rest)) arena) (fun () ->
@@ -483,20 +391,14 @@ and private records expected actual arena =
 
 /// Makes two types equal, or changes nothing. A mismatch shows both types as they were before the attempt.
 let unify expected actual arena =
-    if arena.Held = 0 then
-        arena.Trail.Clear()
-
+    if arena.Held = 0 then arena.Trail.Clear()
     let mark = here arena
-
     match agree expected actual arena with
     | Outcome.Agreed -> Ok()
     | Outcome.Loop(id, kind) ->
         // The equation can depend on what this attempt learned, so it is copied before that is undone.
         let frozen = freeze kind arena
-
-        let failed =
-            failure (FailureKind.Infinite(id, frozen)) [ Type.Variable id; frozen ] arena
-
+        let failed = failure (FailureKind.Infinite(id, frozen)) [ Type.Variable id; frozen ] arena
         undo mark arena
         Error failed
     | Outcome.Clash ->
@@ -518,11 +420,9 @@ let private substitute (replacements: Map<int, Type>) body =
                     match Map.tryFind id replacements with
                     | Some(Type.Variable replaced) -> replaced
                     | _ -> id)
-
             Type.Record(Map.map (fun _ item -> go item) fields, tail)
         | Type.Unit
         | Type.Poison _ -> kind
-
     go body
 
 let private open' rigidity level (scheme: Scheme) arena =
@@ -533,33 +433,21 @@ let private open' rigidity level (scheme: Scheme) arena =
         let arguments =
             scheme.Variables
             |> List.map (fun variable -> fresh level variable.Constraint variable.RecordOnly rigidity arena)
-
-        let replacements =
-            List.zip (scheme.Variables |> List.map _.Id) arguments |> Map.ofList
-
+        let replacements = List.zip (scheme.Variables |> List.map _.Id) arguments |> Map.ofList
         substitute replacements scheme.Body, arguments
 
-let instantiate level scheme arena =
-    open' Rigidity.Flexible level scheme arena
-
+let instantiate level scheme arena = open' Rigidity.Flexible level scheme arena
 let skolemise level scheme arena = open' Rigidity.Rigid level scheme arena
 
 /// Quantifies what belongs to scopes inside `outerLevel`. The scheme keeps the arena's numbers for its own variables, so
 /// they can never be confused with those of an enclosing function that the body still mentions.
 let generalise outerLevel kind arena =
     let body = freeze kind arena
-
-    let own =
-        variablesOf [ body ]
-        |> List.filter (fun id -> arena.Cells[id].Level > outerLevel)
-
-    { Scheme =
-        { Variables = own |> List.map (fun id -> describe id arena.Cells[id])
-          Body = body }
+    let own = variablesOf [ body ] |> List.filter (fun id -> arena.Cells[id].Level > outerLevel)
+    { Scheme = { Variables = own |> List.map (fun id -> describe id arena.Cells[id]); Body = body }
       Parameters = own |> List.map Type.Variable }
 
 /// Gives up on every part of a type that is not yet known, so that one error is not reported again through them.
 let poison origins kind arena =
     for id in variablesOf [ freeze kind arena ] do
-        if arena.Cells[id].Rigidity = Rigidity.Flexible then
-            link id (Type.Poison origins) arena
+        if arena.Cells[id].Rigidity = Rigidity.Flexible then link id (Type.Poison origins) arena

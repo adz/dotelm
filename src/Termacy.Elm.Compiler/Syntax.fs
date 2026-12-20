@@ -4,10 +4,8 @@ namespace Termacy.Elm.Compiler
 /// word of source, so they are kept inside what they belong to and not as objects of their own.
 [<Struct>]
 type Position = { Offset: int; Line: int; Column: int }
-
 [<Struct>]
 type SourceRange = { Start: Position; End: Position }
-
 type Located<'a> = { Value: 'a; Range: SourceRange }
 type Identifier = Located<string>
 type QualifiedName = Located<string list>
@@ -16,7 +14,6 @@ type CommentKind =
     | LineComment
     | BlockComment
     | DocumentationComment
-
 type Comment = { Kind: CommentKind; Text: string }
 
 /// Exact decimal values avoid imposing the target's numeric limits during parsing.
@@ -33,10 +30,7 @@ type TypeSyntax =
     | UnitType
     | TupleType of Located<TypeSyntax> list
     | RecordType of Identifier option * Located<TypeField> list
-
-and TypeField =
-    { Name: Identifier
-      Type: Located<TypeSyntax> }
+and TypeField = { Name: Identifier; Type: Located<TypeSyntax> }
 
 type Pattern =
     | VariablePattern of Identifier
@@ -76,19 +70,11 @@ type Expression =
     | Lambda of Located<Pattern> list * Located<Expression>
     | LetExpression of Located<Declaration> list * Located<Expression>
     | CaseExpression of Located<Expression> * Located<CaseBranch> list
-
-and RecordField =
-    { Name: Identifier
-      Expression: Located<Expression> }
-
-and CaseBranch =
-    { Pattern: Located<Pattern>
-      Body: Located<Expression> }
-
+and RecordField = { Name: Identifier; Expression: Located<Expression> }
+and CaseBranch = { Pattern: Located<Pattern>; Body: Located<Expression> }
 and BindingHead =
     | Named of Identifier * Located<Pattern> list
     | Destructuring of Located<Pattern>
-
 and Declaration =
     | ValueDeclaration of BindingHead * Located<Expression>
     | ConditionedValue of BindingHead * Located<Condition> list * Located<Expression>
@@ -99,15 +85,8 @@ and Declaration =
     | CustomType of Identifier * Identifier list * Located<Constructor> list
     | PortDeclaration of Identifier * Located<TypeSyntax>
     | InfixDeclaration of Associativity * int * Identifier * Identifier
-
-and Condition =
-    { Kind: ConditionKind
-      Body: Located<Expression> }
-
-and Constructor =
-    { Name: Identifier
-      Arguments: Located<TypeSyntax> list }
-
+and Condition = { Kind: ConditionKind; Body: Located<Expression> }
+and Constructor = { Name: Identifier; Arguments: Located<TypeSyntax> list }
 and Associativity =
     | Left
     | Right
@@ -117,29 +96,17 @@ type Exposed =
     | ExposedValue of Identifier
     | ExposedType of Identifier * openConstructors: bool
     | ExposedOperator of Identifier
-
 type Exposing =
     | ExposeAll
     | Explicit of Located<Exposed> list
-
 type ModuleKind =
     | Ordinary
     | Port
     | Foreign
     | Effect of Located<ManagerEntry> list
-
 and ManagerEntry = { Name: Identifier; Type: Identifier }
-
-type ModuleHeader =
-    { Kind: ModuleKind
-      Name: QualifiedName
-      Exposing: Located<Exposing> }
-
-type Import =
-    { Name: QualifiedName
-      Alias: Identifier option
-      Exposing: Located<Exposing> option }
-
+type ModuleHeader = { Kind: ModuleKind; Name: QualifiedName; Exposing: Located<Exposing> }
+type Import = { Name: QualifiedName; Alias: Identifier option; Exposing: Located<Exposing> option }
 type Module =
     { Range: SourceRange
       Header: Located<ModuleHeader>
@@ -165,8 +132,4 @@ type ParseDamage =
       Operators: Set<string>
       UnknownBindings: bool
       Imports: bool }
-
-type ParseReport =
-    { Tree: Module option
-      Errors: Error list
-      Damage: ParseDamage list }
+type ParseReport = { Tree: Module option; Errors: Error list; Damage: ParseDamage list }

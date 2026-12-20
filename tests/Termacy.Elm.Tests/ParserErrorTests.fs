@@ -75,7 +75,6 @@ let ``broken programs report exact locations and actionable text`` source line c
 let ``lexical and grammar errors recover without hiding later declarations`` () =
     let source =
         "module Example exposing (..)\ngood = 0\na = \"open\ngoodAgain = 1\nb = (1]\nstillGood = 2\nc =\t3\nlast = 4\n"
-
     match Parser.parseModule source with
     | Ok _ -> failwith "Expected errors"
     | Error errors ->
@@ -88,11 +87,7 @@ let ``lexical and grammar errors recover without hiding later declarations`` () 
 [<InlineData("{ x = ", " }")>]
 let ``deep delimiter families cannot overflow the process stack`` opening closing =
     let source =
-        "module Example exposing (..)\nx = "
-        + String.replicate 10000 opening
-        + "0"
-        + String.replicate 10000 closing
-
+        "module Example exposing (..)\nx = " + String.replicate 10000 opening + "0" + String.replicate 10000 closing
     match Parser.parseModule source with
     | Error [ error ] -> Assert.Contains("nesting", error.Expected)
     | Error _ -> failwith "Expected one diagnostic"

@@ -17,10 +17,7 @@ type Operation =
     | Cons
     | SamplingOnly
 
-type Entry =
-    { View: string
-      Operation: Operation
-      Spelling: string option }
+type Entry = { View: string; Operation: Operation; Spelling: string option }
 
 let entries =
     [ "Elm.Kernel.Basics.add", Operation.Add, None
@@ -41,14 +38,9 @@ let entries =
       "Elm.Kernel.Utils.le", Operation.Compare(true, true), Some "<="
       "Elm.Kernel.Utils.ge", Operation.Compare(false, true), Some ">="
       "Elm.Kernel.List.cons", Operation.Cons, None ]
-    |> List.map (fun (view, operation, spelling) ->
-        { View = view
-          Operation = operation
-          Spelling = spelling })
+    |> List.map (fun (view, operation, spelling) -> { View = view; Operation = operation; Spelling = spelling })
 
-let byView =
-    entries |> List.map (fun entry -> entry.View, entry.Operation) |> Map.ofList
-
+let byView = entries |> List.map (fun entry -> entry.View, entry.Operation) |> Map.ofList
 let views = byView |> Map.keys |> Set.ofSeq
 
 let comparisonMutations =
@@ -59,8 +51,7 @@ let comparisonMutations =
             entries
             |> List.tryPick (fun other ->
                 if other.Operation = Operation.Compare(not reverse, not inclusive) then
-                    other.Spelling
-                    |> Option.map (fun replacement -> entry.View, other.View, spelling, replacement)
+                    other.Spelling |> Option.map (fun replacement -> entry.View, other.View, spelling, replacement)
                 else
                     None)
         | Operation.Add, _

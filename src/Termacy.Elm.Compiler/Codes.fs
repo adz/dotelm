@@ -63,10 +63,5 @@ let all: (string * string) list =
 /// The hint a checking diagnostic adds to what was expected and found.
 let hints =
     all
-    |> List.filter (fun (code, _) ->
-        code[0] = 'R'
-        || code[0] = 'T'
-        || code[0] = 'C'
-        || code[0] = 'G'
-        || code[0] = 'K')
+    |> List.filter (fun (code, _) -> code[0] = 'R' || code[0] = 'T' || code[0] = 'C' || code[0] = 'G' || code[0] = 'K')
     |> Map.ofList

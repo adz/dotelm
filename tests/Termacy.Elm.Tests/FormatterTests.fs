@@ -11,7 +11,6 @@ open Xunit
 let ``official formatter moves condition comments and adds type separation`` () =
     let input =
         "module Account exposing (Account, keep)\ntype Account = Account Int\n--@ invariant (Account number) -> number >= 0\nkeep number =\n--@     requires number > 0\n--@     ensures result == number\n    number\n"
-
     let outcome = Format.formatText input
     Assert.Equal(None, outcome.Problem)
     Assert.Contains("    --@     requires number > 0", outcome.Text)
@@ -21,7 +20,6 @@ let ``official formatter moves condition comments and adds type separation`` () 
 let ``condition formatting restores multiline conditions at the formatted body column`` () =
     let input =
         "module Account exposing (Account, keep)\ntype Account=Account Int\ninvariant (Account number) -> number>=0\nkeep number =\n  requires\n    number>0\n  ensures result==number\n  number\n"
-
     let outcome = Format.formatText input
     Assert.Equal(None, outcome.Problem)
     Assert.Equal(None, outcome.Left)
@@ -32,7 +30,6 @@ let ``condition formatting restores multiline conditions at the formatted body c
 let ``condition formatting permits the same exposing sort as ordinary Elm`` () =
     let input =
         "module Account exposing (keep, Account)\ntype Account = Account Int\ninvariant _ -> True\nkeep number =\n    ensures result == number\n    number\n"
-
     let outcome = Format.formatText input
     Assert.Equal(None, outcome.Left)
     Assert.Equal(None, outcome.Problem)
@@ -43,29 +40,24 @@ let ``condition formatting permits the same exposing sort as ordinary Elm`` () =
 let ``formatting an invariant keeps the following definition's documentation attached`` () =
     let input =
         "module Account exposing (Account, make)\ntype Account=Account Int\ninvariant (Account number) -> number >= 0\n\n{-| Make an account. -}\nmake : Int -> Account\nmake number =\n    requires number >= 0\n    Account number\n"
-
     let outcome = Format.formatText input
     Assert.Equal(None, outcome.Problem)
     Assert.Equal(None, outcome.Left)
     Assert.Contains("{-| Make an account.\n-}\nmake : Int -> Account", outcome.Text)
-
     Assert.True(
         outcome.Text.IndexOf("invariant", StringComparison.Ordinal) < outcome.Text.IndexOf(
             "{-| Make",
             StringComparison.Ordinal
         )
     )
-
     Assert.Equal(outcome.Text, (Format.formatText outcome.Text).Text)
 
 [<Fact>]
 let ``comment conversion is exactly reversible and leaves standard Elm`` () =
     let folder = Directory.CreateTempSubdirectory("termacy-conditions-convert-")
     let path = Path.Combine(folder.FullName, "Account.elm")
-
     let input =
         "module Account exposing (Account, keep)\r\ntype Account = Account Int\r\ninvariant (Account number) -> number >= 0\r\nkeep number =\r\n    requires\r\n        number > 0\r\n    ensures result == number\r\n    number\r\n"
-
     try
         File.WriteAllText(path, input)
         Assert.Equal(0, Program.main [| "convert"; "--to-comments"; path |])
@@ -86,7 +78,6 @@ let private parsed text =
 /// belongs to; a second run must change nothing.
 let private assertSafe text =
     let outcome = Format.formatText text
-
     match outcome.Problem with
     | Some problem -> failwith problem
     | None ->
@@ -95,12 +86,10 @@ let private assertSafe text =
         | None ->
             let before = parsed text
             let after = parsed outcome.Text
-
             Assert.True(
                 SyntaxMeaning.equivalent text before outcome.Text after,
                 $"formatting changed the meaning of:\n{text}"
             )
-
             let again = Format.formatText outcome.Text
             Assert.Equal(None, again.Problem)
             Assert.Equal(outcome.Text, again.Text)
@@ -132,14 +121,11 @@ let ``formatText reports the compiler's error and leaves text that does not pars
 [<Fact>]
 let ``formatting every repo Elm file keeps its tree and comments and is idempotent`` () =
     let root = Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, "../.."))
-
     let files =
         [ for folder in [ "vendor"; "examples"; "tests" ] do
               let path = Path.Combine(root, folder)
-
               if Directory.Exists path then
                   let separator = string Path.DirectorySeparatorChar
-
                   yield!
                       Directory.GetFiles(path, "*.elm", SearchOption.AllDirectories)
                       |> Array.filter (fun file ->
@@ -148,9 +134,7 @@ let ``formatting every repo Elm file keeps its tree and comments and is idempote
                               || file.Contains(separator + "obj" + separator)
                           )) ]
         |> List.sort
-
     Assert.NotEmpty files
-
     for file in files do
         assertSafe (File.ReadAllText file)
 
@@ -158,14 +142,11 @@ let ``formatting every repo Elm file keeps its tree and comments and is idempote
 let ``formatting every corpus case keeps its tree and comments and is idempotent`` () =
     let root = "/home/adam/projects/scratch/termacy-corpus/cases"
     Assert.True(Directory.Exists root, $"The corpus is missing at {root}")
-
     let files =
         Directory.GetFiles(root, "*.elm", SearchOption.AllDirectories)
         |> Array.filter (fun path -> not (path.Contains("held", StringComparison.Ordinal)))
         |> Array.sort
-
     Assert.NotEmpty files
-
     for file in files do
         assertSafe (File.ReadAllText file)
 
@@ -253,22 +234,14 @@ let private basePrograms =
 /// original line structure so the result still parses.
 let private scrambleAndComment (rng: Random) (source: string) =
     let tokens, _ = Lexer.scan source
-
     let tokens =
         [| for token in tokens do
-               if token.Kind <> Lexer.Kind.End then
-                   token |]
-
+               if token.Kind <> Lexer.Kind.End then token |]
     let extra = rng.Next(0, 5)
     let builder = StringBuilder()
-
-    let indent column =
-        builder.Append(String(' ', if column <= 1 then 0 else column - 1 + extra))
-        |> ignore
-
+    let indent column = builder.Append(String(' ', if column <= 1 then 0 else column - 1 + extra)) |> ignore
     for index in 0 .. tokens.Length - 1 do
         let token = tokens[index]
-
         if index = 0 then
             indent token.Range.Start.Column
         else
@@ -276,7 +249,6 @@ let private scrambleAndComment (rng: Random) (source: string) =
             // A qualified name or field access has no space around its dot, and our grammar
             // allows no comment between the dot and the name after it.
             let touchesDot = previous.Text = "." || token.Text = "."
-
             if touchesDot then
                 ()
             elif token.Range.Start.Line = previous.Range.Start.Line then
@@ -284,26 +256,19 @@ let private scrambleAndComment (rng: Random) (source: string) =
             else
                 for _ in 1 .. (token.Range.Start.Line - previous.Range.Start.Line) do
                     builder.Append('\n') |> ignore
-
                 indent token.Range.Start.Column
-
         builder.Append(token.Text) |> ignore
-
         if index < tokens.Length - 1 then
             // Our grammar forbids a comment between a dot and the name after it, so those gaps stay empty.
             let next = tokens[index + 1]
-
-            if token.Text <> "." && next.Text <> "." then
-                builder.Append(" {- c -}") |> ignore
+            if token.Text <> "." && next.Text <> "." then builder.Append(" {- c -}") |> ignore
         else
             builder.Append(" {- c -}") |> ignore
-
     builder.ToString()
 
 [<Fact>]
 let ``comments in every place and scrambled layout keep the tree and comments`` () =
     let rng = Random(0x10F0)
-
     for baseProgram in basePrograms do
         let scrambled = scrambleAndComment rng baseProgram
         Assert.NotEqual<string>(baseProgram, scrambled)

@@ -14,21 +14,15 @@ let private encoding = Json.serializer
 let private text (value: string) : JsonNode = JsonValue.Create value
 let private number (value: int) : JsonNode = JsonValue.Create value
 let private truth (value: bool) : JsonNode = JsonValue.Create value
-
 let private object' (fields: (string * JsonNode) list) : JsonNode =
     let made = JsonObject()
-
     for name, value in fields do
         made.Add(name, value)
-
     made
-
 let private array' (items: JsonNode seq) : JsonNode = JsonArray(Array.ofSeq items)
 
 let private schema properties =
-    object'
-        [ "type", text "object"
-          "properties", object' (properties |> List.map (fun (name, shape) -> name, shape)) ]
+    object' [ "type", text "object"; "properties", object' (properties |> List.map (fun (name, shape) -> name, shape)) ]
 
 let private tools () =
     array'
@@ -48,9 +42,7 @@ let private tools () =
                 text
                     "For one declaration: who uses it, what its module imports and uses, and what a change to it would affect."
                 "inputSchema",
-                schema
-                    [ "module", object' [ "type", text "string" ]
-                      "name", object' [ "type", text "string" ] ] ]
+                schema [ "module", object' [ "type", text "string" ]; "name", object' [ "type", text "string" ] ] ]
           object'
               [ "name", text "run"
                 "description",
@@ -69,9 +61,7 @@ let private tools () =
                 "description",
                 text "Prove one Bool rule given as text, or all exposed Bool rules under checks/ and tests/."
                 "inputSchema",
-                schema
-                    [ "rule", object' [ "type", text "string" ]
-                      "full", object' [ "type", text "boolean" ] ] ]
+                schema [ "rule", object' [ "type", text "string" ]; "full", object' [ "type", text "boolean" ] ] ]
           object'
               [ "name", text "format"
                 "description", text "Format Elm text, or the project's files, with the pinned elm-format."
@@ -82,7 +72,6 @@ let private tools () =
 
 let private reply (id: JsonNode) (result: JsonNode) =
     object' [ "jsonrpc", text "2.0"; "id", id.DeepClone(); "result", result ]
-
 let private fail (id: JsonNode) code message =
     object'
         [ "jsonrpc", text "2.0"
@@ -91,19 +80,13 @@ let private fail (id: JsonNode) code message =
 
 /// Serves one MCP client until its input ends. Nothing but JSON-RPC messages are written to the output.
 let run (input: Stream) (output: Stream) (state: Inspect.State) (runner: Evaluate.Runner) : int =
-    use reader =
-        new StreamReader(input, UTF8Encoding false, false, 65536, leaveOpen = true)
-
-    use writer =
-        new StreamWriter(output, UTF8Encoding false, 65536, leaveOpen = true, NewLine = "\n")
-
+    use reader = new StreamReader(input, UTF8Encoding false, false, 65536, leaveOpen = true)
+    use writer = new StreamWriter(output, UTF8Encoding false, 65536, leaveOpen = true, NewLine = "\n")
     let send (message: JsonNode) =
         writer.WriteLine(message.ToJsonString encoding)
         writer.Flush()
-
     let mutable more = true
     let mutable stopped = false
-
     while more && not stopped do
         match reader.ReadLine() with
         | null -> more <- false
@@ -112,12 +95,10 @@ let run (input: Stream) (output: Stream) (state: Inspect.State) (runner: Evaluat
                 let message = JsonNode.Parse line
                 let id = message["id"]
                 let method = message["method"]
-
                 if isNull method then
                     () // An answer to nothing we asked.
                 else
                     let name = method.GetValue<string>()
-
                     if isNull id then
                         // A notification. Only initialized matters, and only to be acknowledged by doing nothing.
                         ()
@@ -129,7 +110,6 @@ let run (input: Stream) (output: Stream) (state: Inspect.State) (runner: Evaluat
                                 match message["params"].["protocolVersion"] with
                                 | null -> "2024-11-05"
                                 | found -> found.GetValue<string>()
-
                         send (
                             reply
                                 id
@@ -147,7 +127,6 @@ let run (input: Stream) (output: Stream) (state: Inspect.State) (runner: Evaluat
                         let toolName = parameters.["name"].GetValue<string>()
                         let arguments = parameters.["arguments"]
                         let _, outcome = Inspect.call state runner toolName arguments
-
                         match outcome with
                         | Inspect.Outcome.Good found ->
                             send (
@@ -175,9 +154,7 @@ let run (input: Stream) (output: Stream) (state: Inspect.State) (runner: Evaluat
                 try
                     let message = JsonNode.Parse line
                     let id = message["id"]
-
-                    if not (isNull id) then
-                        send (fail id -32602 problem.Message)
+                    if not (isNull id) then send (fail id -32602 problem.Message)
                 with _ ->
                     // Not a JSON object, so there is no id to answer to; the protocol asks for null.
                     send (
@@ -185,9 +162,6 @@ let run (input: Stream) (output: Stream) (state: Inspect.State) (runner: Evaluat
                             [ "jsonrpc", text "2.0"
                               "id", null
                               "error",
-                              object'
-                                  [ "code", number -32700
-                                    "message", text "This line is not a JSON-RPC message." ] ]
+                              object' [ "code", number -32700; "message", text "This line is not a JSON-RPC message." ] ]
                     )
-
     0

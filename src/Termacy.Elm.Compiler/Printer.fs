@@ -10,15 +10,11 @@ module Printer =
     let private join separator values = String.concat separator values
     let private parens text = "(" + text + ")"
     let private qualified (name: QualifiedName) = join "." name.Value
-
     let private numeric =
         function
         | Integer value -> value.ToString(CultureInfo.InvariantCulture)
         | FloatingPoint(significand, exponent) ->
-            significand.ToString(CultureInfo.InvariantCulture)
-            + "e"
-            + exponent.ToString(CultureInfo.InvariantCulture)
-
+            significand.ToString(CultureInfo.InvariantCulture) + "e" + exponent.ToString(CultureInfo.InvariantCulture)
     let private escaped (text: string) =
         text
         |> Seq.map (function
@@ -31,7 +27,6 @@ module Printer =
             | c when Char.IsControl c -> "\\u{" + (int c).ToString("X4", CultureInfo.InvariantCulture) + "}"
             | c -> string c)
         |> String.concat ""
-
     /// A string literal exactly as Elm source writes it.
     let stringLiteral (text: string) = "\"" + escaped text + "\""
     /// A character literal exactly as Elm source writes it.
@@ -46,14 +41,10 @@ module Printer =
         | UnitType -> "()"
         | TupleType items -> parens (items |> List.map typeText |> join ", ")
         | RecordType(extension, fields) ->
-            let prefix =
-                extension |> Option.map (fun id -> id.Value + " | ") |> Option.defaultValue ""
-
+            let prefix = extension |> Option.map (fun id -> id.Value + " | ") |> Option.defaultValue ""
             "{ "
             + prefix
-            + (fields
-               |> List.map (fun field -> field.Value.Name.Value + " : " + typeText field.Value.Type)
-               |> join ", ")
+            + (fields |> List.map (fun field -> field.Value.Name.Value + " : " + typeText field.Value.Type) |> join ", ")
             + " }"
 
     let rec private patternText (pattern: Located<Pattern>) =
@@ -74,7 +65,6 @@ module Printer =
 
     let rec private expressionText indent (expression: Located<Expression>) =
         let expr = expressionText indent
-
         match expression.Value with
         | Reference id -> qualified id
         | NumberLiteral value -> numeric value
@@ -90,12 +80,7 @@ module Printer =
         | OperatorFunction op -> parens op.Value
         | Application(head, arguments) -> parens (join " " (expr head :: List.map expr arguments))
         | OperatorChain(first, rest) ->
-            parens (
-                expr first
-                + (rest
-                   |> List.map (fun (op, value) -> " " + op.Value + " " + expr value)
-                   |> join "")
-            )
+            parens (expr first + (rest |> List.map (fun (op, value) -> " " + op.Value + " " + expr value) |> join ""))
         | Negation value -> "(-" + parens (expr value) + ")"
         | IfExpression _ -> conditionalText indent expression
         | Lambda(arguments, body) ->
@@ -128,12 +113,10 @@ module Printer =
             + "\n"
             + pad indent
             + ")"
-
     and private conditionalText indent (expression: Located<Expression>) =
         let text = Text.StringBuilder("(")
         let mutable remaining = expression
         let mutable running = true
-
         while running do
             match remaining.Value with
             | IfExpression(condition, yes, no) ->
@@ -144,19 +127,15 @@ module Printer =
                     .Append(expressionText indent yes)
                     .Append(" else ")
                 |> ignore
-
                 remaining <- no
             | _ ->
                 text.Append(expressionText indent remaining).Append(')') |> ignore
                 running <- false
-
         text.ToString()
-
     and private recordFields indent (fields: Located<RecordField> list) =
         fields
         |> List.map (fun field -> field.Value.Name.Value + " = " + expressionText indent field.Value.Expression)
         |> join ", "
-
     and private declarationText indent (declaration: Located<Declaration>) =
         let value =
             match declaration.Value with
@@ -165,23 +144,18 @@ module Printer =
                     match head with
                     | Named(id, arguments) -> join " " (id.Value :: List.map patternText arguments)
                     | Destructuring pattern -> patternText pattern
-
                 head + " =\n" + pad (indent + 4) + expressionText (indent + 4) body
             | ConditionedValue(head, conditions, body) ->
                 let head =
                     match head with
                     | Named(name, arguments) -> join " " (name.Value :: List.map patternText arguments)
                     | Destructuring argument -> patternText argument
-
                 head
                 + " =\n"
                 + (conditions
                    |> List.map (fun condition ->
                        pad (indent + 4)
-                       + (if condition.Value.Kind = Requires then
-                              "requires "
-                          else
-                              "ensures ")
+                       + (if condition.Value.Kind = Requires then "requires " else "ensures ")
                        + expressionText (indent + 4) condition.Value.Body)
                    |> join "\n")
                 + "\n"
@@ -191,10 +165,7 @@ module Printer =
                 "invariant " + patternText argument + " -> " + expressionText indent body
             | TypeAnnotation(id, syntax) -> id.Value + " : " + typeText syntax
             | TypeAlias(id, variables, syntax) ->
-                "type alias "
-                + join " " (id.Value :: List.map (fun id -> id.Value) variables)
-                + " = "
-                + typeText syntax
+                "type alias " + join " " (id.Value :: List.map (fun id -> id.Value) variables) + " = " + typeText syntax
             | CustomType(id, variables, []) -> "type " + join " " (id.Value :: List.map (fun id -> id.Value) variables)
             | CustomType(id, variables, constructors) ->
                 "type "
@@ -211,9 +182,7 @@ module Printer =
                     | Left -> "left"
                     | Right -> "right"
                     | Non -> "non"
-
                 $"infix {associativity} {precedence} ({op.Value}) = {id.Value}"
-
         pad indent + value
 
     let private exposing (syntax: Located<Exposing>) =
@@ -232,7 +201,6 @@ module Printer =
 
     let printModule (tree: Module) =
         let header = tree.Header.Value
-
         let prefix, suffix =
             match header.Kind with
             | Ordinary -> "module ", ""
@@ -245,22 +213,16 @@ module Printer =
                    |> List.map (fun entry -> entry.Value.Name.Value + " = " + entry.Value.Type.Value)
                    |> join ", ")
                 + " }"
-
         let imports =
             tree.Imports
             |> List.map (fun import ->
                 "import "
                 + qualified import.Value.Name
-                + (import.Value.Alias
-                   |> Option.map (fun id -> " as " + id.Value)
-                   |> Option.defaultValue "")
-                + (import.Value.Exposing
-                   |> Option.map (fun syntax -> " " + exposing syntax)
-                   |> Option.defaultValue ""))
+                + (import.Value.Alias |> Option.map (fun id -> " as " + id.Value) |> Option.defaultValue "")
+                + (import.Value.Exposing |> Option.map (fun syntax -> " " + exposing syntax) |> Option.defaultValue ""))
         // Comment positions remain available to real formatters; the test printer
         // puts comments before the header so they cannot interfere with layout.
         let comments = tree.Comments |> List.map (fun comment -> comment.Value.Text)
-
         join
             "\n\n"
             (comments

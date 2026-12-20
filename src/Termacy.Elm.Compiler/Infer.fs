@@ -31,28 +31,17 @@ type private Inference(resolved: ResolvedModule) =
     /// The errors that make the definition being worked out unreliable, whether found in it or inherited.
     let mutable taint = HashSet<DiagnosticId>()
 
-    let primitive kind =
-        Type.Named(context.Primitives[kind], [])
-
-    let int, float, bool =
-        primitive Primitive.Int, primitive Primitive.Float, primitive Primitive.Bool
-
+    let primitive kind = Type.Named(context.Primitives[kind], [])
+    let int, float, bool = primitive Primitive.Int, primitive Primitive.Float, primitive Primitive.Bool
     let char, string = primitive Primitive.Char, primitive Primitive.String
+    let list item = Type.Named(context.Primitives[Primitive.List], [ item ])
 
-    let list item =
-        Type.Named(context.Primitives[Primitive.List], [ item ])
-
-    let fresh level =
-        Solve.fresh level Constraint.Any false Solve.Rigidity.Flexible arena
-
-    let number level =
-        Solve.fresh level Constraint.Number false Solve.Rigidity.Flexible arena
-
+    let fresh level = Solve.fresh level Constraint.Any false Solve.Rigidity.Flexible arena
+    let number level = Solve.fresh level Constraint.Number false Solve.Rigidity.Flexible arena
     let openRecord level fields =
         match Solve.fresh level Constraint.Any true Solve.Rigidity.Flexible arena with
         | Type.Variable rest -> Type.Record(Map.ofList fields, Some rest)
         | other -> other
-
     let root kind = Solve.root kind arena
 
     // ---- Errors
@@ -80,17 +69,14 @@ type private Inference(resolved: ResolvedModule) =
                 | Solve.FailureKind.Infinite(id, kind) ->
                     let sides = TypeText.monoAll variables [ Type.Variable id; kind ]
                     report "T002" range "finite type" (String.Join(" = ", sides)) related
-
             Solve.poison [ id ] expected arena
             false
 
     let unknowns = HashSet<DiagnosticId>()
-
     let inherit' ids =
         for id in ids do
             taint.Add id |> ignore
             unknowns.Add id |> ignore
-
     let broken ids =
         inherit' ids
         Type.Poison ids
@@ -99,19 +85,13 @@ type private Inference(resolved: ResolvedModule) =
         if fields.IsEmpty then
             "no fields"
         else
-            "fields "
-            + String.Join(", ", fields |> Map.keys |> Seq.map (fun name -> $"'{name}'"))
+            "fields " + String.Join(", ", fields |> Map.keys |> Seq.map (fun name -> $"'{name}'"))
 
     /// The type of one field, learning that the record has it where that is still open.
     let field level (target: SourceRange) (name: string) (range: SourceRange) kind =
         let extend () =
             let item = fresh level
-
-            if require target [] (openRecord level [ name, item ]) kind then
-                item
-            else
-                Type.Poison(List.ofSeq taint)
-
+            if require target [] (openRecord level [ name, item ]) kind then item else Type.Poison(List.ofSeq taint)
         match root kind with
         | Type.Poison ids -> broken ids
         | Type.Record(fields, tail) ->
@@ -127,10 +107,7 @@ type private Inference(resolved: ResolvedModule) =
 
     let instantiate level id (scheme: Scheme) =
         let kind, arguments = Solve.instantiate level scheme arena
-
-        if not arguments.IsEmpty then
-            instantiations[id] <- arguments
-
+        if not arguments.IsEmpty then instantiations[id] <- arguments
         match kind with
         | Type.Poison ids -> broken ids
         | _ -> kind
@@ -169,13 +146,9 @@ type private Inference(resolved: ResolvedModule) =
 
     let rec pattern level (item: Pattern<unit>) expected =
         types[item.Id] <- expected
-
         let fits kind =
-            if not (require item.Range [] expected kind) then
-                types[item.Id] <- Type.Poison(List.ofSeq taint)
-
+            if not (require item.Range [] expected kind) then types[item.Id] <- Type.Poison(List.ofSeq taint)
         let bind (binder: Binder) kind = entries[binder.Id] <- Entry.Single kind
-
         match item.Form with
         | PatternForm.Bind binder -> bind binder expected
         | PatternForm.Wildcard -> ()
@@ -185,7 +158,6 @@ type private Inference(resolved: ResolvedModule) =
                 match value with
                 | Literal.Number(Integer _) -> int
                 | _ -> literal level value
-
             fits kind
         | PatternForm.Unit -> fits Type.Unit
         | PatternForm.Tuple items ->
@@ -211,7 +183,6 @@ type private Inference(resolved: ResolvedModule) =
                     let arguments, result = split (count - 1) rest
                     argument :: arguments, result
                 | _ -> [], kind
-
             let kinds, result = split arguments.Length (instantiate level item.Id info.Scheme)
             fits result
             List.iter2 (pattern level) arguments kinds
@@ -230,7 +201,6 @@ type private Inference(resolved: ResolvedModule) =
     and chain level expr expected =
         // Long chains of operators and of `else if` nest deeply on one side, so they wait here and not on the stack.
         let waiting = Stack<Work>([ Work.Check(expr, expected) ])
-
         while waiting.Count > 0 do
             match waiting.Pop() with
             | Work.Settle(expr, expected, actual) ->
@@ -261,13 +231,11 @@ type private Inference(resolved: ResolvedModule) =
         let parameters = ResizeArray<Type>()
         let mutable current = kind
         let mutable index = 0
-
         let notFunction () =
             let plural = if count = 1 then "1 argument" else $"{count} arguments"
             let id = report "T001" range $"function taking {plural}" (text kind) []
             parameters.Add(fresh level)
             current <- Type.Poison [ id ]
-
         while index < count do
             match root current with
             | Type.Function(argument, rest) ->
@@ -279,23 +247,19 @@ type private Inference(resolved: ResolvedModule) =
                 current <- poison
             | Type.Variable _ as variable ->
                 let argument, rest = fresh level, fresh level
-
                 match Solve.unify variable (Type.Function(argument, rest)) arena with
                 | Ok() ->
                     parameters.Add argument
                     current <- rest
                 | Error _ -> notFunction ()
             | _ -> notFunction ()
-
             index <- index + 1
-
         List.ofSeq parameters, current
 
     and single level expr expected =
         let settle actual =
             types[expr.Id] <- actual
             require expr.Range [] expected actual |> ignore
-
         match expr.Form with
         | ExprForm.Value target -> settle (reference level expr.Id target)
         | ExprForm.Literal value -> settle (literal level value)
@@ -310,19 +274,15 @@ type private Inference(resolved: ResolvedModule) =
             match root expected with
             | Type.Named(name, [ item ]) when name = context.Primitives[Primitive.List] ->
                 types[expr.Id] <- expected
-
                 for part in items do
                     check level part item
             | _ ->
                 let item = fresh level
-
                 for part in items do
                     check level part item
-
                 settle (list item)
         | ExprForm.Record fields ->
             let labels = fields |> List.map (fun (name, _) -> name.Value) |> Set.ofList
-
             let known =
                 match root expected with
                 | Type.Record(fields, tail) ->
@@ -330,29 +290,23 @@ type private Inference(resolved: ResolvedModule) =
                     | known, Solve.Rest.None when Set.ofSeq known.Keys = labels -> Some known
                     | _ -> None
                 | _ -> None
-
             match known with
             | Some known ->
                 types[expr.Id] <- expected
-
                 for name, value in fields do
                     check level value known[name.Value]
             | None ->
                 settle (
                     Type.Record(
-                        fields
-                        |> List.map (fun (name, value) -> name.Value, infer level value)
-                        |> Map.ofList,
+                        fields |> List.map (fun (name, value) -> name.Value, infer level value) |> Map.ofList,
                         None
                     )
                 )
         | ExprForm.Update(target, fields) ->
             // The target is written right after the opening brace, and its own range is not kept.
             let kind = reference level expr.Id target
-
             for name, value in fields do
                 check level value (field level expr.Range name.Value name.Range kind)
-
             settle kind
         | ExprForm.Access(target, name) ->
             let kind = infer level target
@@ -367,12 +321,10 @@ type private Inference(resolved: ResolvedModule) =
         | ExprForm.Apply(head, arguments) ->
             let kind = infer level head
             let parameters, result = split level head.Range arguments.Length kind
-
             let related =
                 match head.Form with
                 | ExprForm.Value target -> declaredAt target
                 | _ -> []
-
             List.iter2 (fun argument parameter -> argument' level related argument parameter) arguments parameters
             settle result
         | ExprForm.Lambda(arguments, body) ->
@@ -380,13 +332,11 @@ type private Inference(resolved: ResolvedModule) =
         | ExprForm.Let(groups, body) ->
             for item in groups do
                 group level item
-
             types[expr.Id] <- expected
             check level body expected
         | ExprForm.Case(subject, branches) ->
             let kind = infer level subject
             types[expr.Id] <- expected
-
             for shape, body in branches do
                 pattern level shape kind
                 check level body expected
@@ -397,15 +347,8 @@ type private Inference(resolved: ResolvedModule) =
     and argument' level related (argument: Expr<unit>) expected =
         let before = diagnostics.Count
         check level argument expected
-
         if not (List.isEmpty related) then
-            diagnostics.Amend(
-                before,
-                argument.Range,
-                fun found ->
-                    { found with
-                        Related = found.Related @ related }
-            )
+            diagnostics.Amend(before, argument.Range, fun found -> { found with Related = found.Related @ related })
 
     and lambda level range arguments body expected record =
         // As many parameters as the expected type has are read from it, so that their uses are checked against it.
@@ -417,12 +360,10 @@ type private Inference(resolved: ResolvedModule) =
                 | Type.Function(argument, result) -> take rest result (argument :: taken)
                 | Type.Variable _ ->
                     let argument, result = fresh level, fresh level
-
                     match Solve.unify kind (Type.Function(argument, result)) arena with
                     | Ok() -> take rest result (argument :: taken)
                     | Error _ -> None
                 | _ -> None
-
         match take arguments expected [] with
         | Some(kinds, result) ->
             record expected
@@ -441,18 +382,11 @@ type private Inference(resolved: ResolvedModule) =
         let enclosing = taint
         taint <- HashSet()
         let level = outer + 1
-
-        let usable (binding: Binding<unit>) =
-            if binding.AnnotationProblems.IsEmpty then
-                binding.Annotation
-            else
-                None
-
+        let usable (binding: Binding<unit>) = if binding.AnnotationProblems.IsEmpty then binding.Annotation else None
         let kinds =
             item.Bindings
             |> List.map (fun binding ->
                 inherit' binding.AnnotationProblems
-
                 match binding.Head, usable binding with
                 | BindingHead.Function(binder, _), Some scheme ->
                     entries[binder.Id] <- Entry.Declared scheme
@@ -465,33 +399,25 @@ type private Inference(resolved: ResolvedModule) =
                     let kind = fresh level
                     pattern level shape kind
                     kind)
-
         for binding, kind in List.zip item.Bindings kinds do
             match binding.Head, usable binding with
             | BindingHead.Function(binder, arguments), Some scheme ->
                 // Its variables live one scope further in, so they cannot become part of any other definition.
                 let expected, variables = Solve.skolemise (level + 1) scheme arena
-
                 quantifiers[binder.Id] <-
                     variables
                     |> List.choose (function
                         | Type.Variable id -> Some id
                         | _ -> None)
-
                 define (level + 1) arguments binding.Body expected
             | BindingHead.Function(_, arguments), None -> define level arguments binding.Body kind
             | BindingHead.Destructure _, _ -> check level binding.Body kind
-
             let conditionLevel = if (usable binding).IsSome then level + 1 else level
-
             for condition in binding.Conditions do
                 condition.Result
                 |> Option.iter (fun result -> entries[result.Id] <- Entry.Single types[binding.Body.Id])
-
                 check conditionLevel condition.Body bool
-
         let problems = List.ofSeq taint
-
         for binding in item.Bindings do
             let settle (binder: Binder) =
                 match entries[binder.Id] with
@@ -502,7 +428,6 @@ type private Inference(resolved: ResolvedModule) =
                     let general = Solve.generalise outer kind arena
                     entries[binder.Id] <- Entry.General general.Scheme
                     quantifiers[binder.Id] <- general.Scheme.Variables |> List.map _.Id
-
             match binding.Head with
             | BindingHead.Function(binder, _) -> settle binder
             | BindingHead.Destructure shape ->
@@ -525,15 +450,12 @@ type private Inference(resolved: ResolvedModule) =
                         | Type.Poison _ as poison -> fresh level, poison
                         | _ ->
                             let parameter, result = fresh level, fresh level
-
                             if require argument.Range [] kind (Type.Function(parameter, result)) then
                                 parameter, result
                             else
                                 fresh level, Type.Poison(List.ofSeq taint)
-
                     pattern level argument parameter
                     walk rest result
-
             walk arguments expected
 
     and binders shape : Binder list =
@@ -560,7 +482,6 @@ type private Inference(resolved: ResolvedModule) =
                     | Entry.General scheme
                     | Entry.Declared scheme -> fst (Solve.instantiate 1 scheme arena)
                     | Entry.Single kind -> kind
-
                 match root kind with
                 | Type.Poison _ -> ()
                 | Type.Function(_, rest) when
@@ -579,7 +500,6 @@ type private Inference(resolved: ResolvedModule) =
     // ---- Writing the answer into the tree
 
     let mutable final = id
-
     let typeOf id =
         match types.TryGetValue id with
         | true, kind -> final kind
@@ -599,29 +519,19 @@ type private Inference(resolved: ResolvedModule) =
             | PatternForm.Record fields -> PatternForm.Record fields
             | PatternForm.Alias(inner, binder) -> PatternForm.Alias(finishPattern inner, binder)
             | PatternForm.Broken ids -> PatternForm.Broken ids
-
-        { Id = item.Id
-          Range = item.Range
-          Type = typeOf item.Id
-          Form = form }
+        { Id = item.Id; Range = item.Range; Type = typeOf item.Id; Form = form }
 
     let rec finish (expr: Expr<unit>) : Expr<Type> =
         let make (source: Expr<unit>) form : Expr<Type> =
-            { Id = source.Id
-              Range = source.Range
-              Type = typeOf source.Id
-              Form = form }
-
+            { Id = source.Id; Range = source.Range; Type = typeOf source.Id; Form = form }
         match expr.Form with
         | ExprForm.Infix _
         | ExprForm.If _ ->
             // Down the tree into a list, then back along it, so that depth costs no stack.
             let visited = ResizeArray<struct (Expr<unit> * Expr<Type> voption)>()
             let pending = Stack<Expr<unit>>([ expr ])
-
             while pending.Count > 0 do
                 let item = pending.Pop()
-
                 match item.Form with
                 | ExprForm.Infix(_, left, right) ->
                     visited.Add(struct (item, ValueNone))
@@ -633,12 +543,9 @@ type private Inference(resolved: ResolvedModule) =
                     pending.Push yes
                     pending.Push condition
                 | _ -> visited.Add(struct (item, ValueSome(finish item)))
-
             let built = Stack<Expr<Type>>()
-
             for index in visited.Count - 1 .. -1 .. 0 do
                 let struct (item, leaf) = visited[index]
-
                 match leaf, item.Form with
                 | ValueSome leaf, _ -> built.Push leaf
                 | ValueNone, ExprForm.Infix(operator, _, _) ->
@@ -648,7 +555,6 @@ type private Inference(resolved: ResolvedModule) =
                     let condition = built.Pop()
                     let yes = built.Pop()
                     built.Push(make item (ExprForm.If(condition, yes, built.Pop())))
-
             built.Pop()
         | ExprForm.Value target -> make expr (ExprForm.Value target)
         | ExprForm.Literal value -> make expr (ExprForm.Literal value)
@@ -700,21 +606,17 @@ type private Inference(resolved: ResolvedModule) =
     member _.Run() : StageResult<Candidate> =
         for item in resolved.Groups do
             group 0 item
-
         operatorTargets ()
         final <- Solve.finish arena
         let schemes = Dictionary<BindingId, Scheme>(entries.Count)
-
         for KeyValue(id, entry) in entries do
             schemes[id] <-
                 match entry with
                 | Entry.Declared scheme -> scheme
                 | Entry.General scheme -> { scheme with Body = final scheme.Body }
                 | Entry.Single kind -> { Variables = []; Body = final kind }
-
         for id in Array.ofSeq instantiations.Keys do
             instantiations[id] <- List.map final instantiations[id]
-
         { Value =
             { Resolved = resolved
               Groups = List.map finishGroup resolved.Groups

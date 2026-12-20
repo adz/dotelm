@@ -61,7 +61,6 @@ type Value =
              | Record b -> Map.toList a = Map.toList b
              | _ -> false)
         | _ -> false
-
     override _.GetHashCode() = 0
 
 /// As `Debug.toString` writes it.
@@ -77,9 +76,7 @@ let rec show value =
                 | '\r' -> "\\r"
                 | _ when string unit = quote -> "\\" + quote
                 | _ -> string unit)
-
         quote + inside + quote
-
     match value with
     | Int number -> string number
     | Float number -> Termacy.Elm.Display.Real number
@@ -101,9 +98,7 @@ let rec show value =
         )
     | Record fields when fields.IsEmpty -> "{}"
     | Record fields ->
-        "{ "
-        + String.Join(", ", [ for KeyValue(name, item) in fields -> $"{name} = {show item}" ])
-        + " }"
+        "{ " + String.Join(", ", [ for KeyValue(name, item) in fields -> $"{name} = {show item}" ]) + " }"
     | Function _ -> "<function>"
 
 exception Fault of string
@@ -118,7 +113,6 @@ let rec call head arguments =
     | other, _ -> failwith $"{other} is applied"
 
 let private curried arity body = Function(arity, body)
-
 let rec private order left right =
     match left, right with
     | Int a, Int b -> compare a b
@@ -143,13 +137,11 @@ let private externals (log: string -> unit) : Map<string, Value> =
         curried 2 (function
             | [ a; b ] -> work a b
             | _ -> failwith name)
-
     let one name work =
         name,
         curried 1 (function
             | [ a ] -> work a
             | _ -> failwith name)
-
     let number name ints floats =
         two name (fun a b ->
             match a, b with
@@ -160,7 +152,6 @@ let private externals (log: string -> unit) : Map<string, Value> =
                      raise (Fault "overflow"))
             | Float a, Float b -> Float(floats a b)
             | _ -> failwith name)
-
     Map.ofList
         [ number "Elm.Kernel.Basics.add" (fun a b -> Checked.(+) a b) (+)
           number "Elm.Kernel.Basics.sub" (fun a b -> Checked.(-) a b) (-)
@@ -201,7 +192,6 @@ let private externals (log: string -> unit) : Map<string, Value> =
               (match a with
                | String a -> log a
                | _ -> ())
-
               b)
           one "Elm.Kernel.Debug.todo" (function
               | String a -> raise (Fault a)
@@ -212,16 +202,13 @@ let private externals (log: string -> unit) : Map<string, Value> =
 
 type Evaluator(modules: Module seq, log: string -> unit) =
     let definitions = Dictionary<GlobalName, Definition>()
-
     do
         for item in modules do
             for _, members in item.Definitions do
                 for definition in members do
                     definitions[definition.Name] <- definition
-
     let externals = externals log
     let values = Dictionary<struct (GlobalName * Type list), Value>()
-
     let isFloat kind =
         match kind with
         | Type.Named(name, []) -> name.Name = "Float"
@@ -235,12 +222,10 @@ type Evaluator(modules: Module seq, log: string -> unit) =
         | Case(name, items), Step.Argument(constructor, index) when name = constructor.Name -> items[index]
         | Record fields, Step.Label name -> fields[name]
         | other -> failwith $"{other} has no such part"
-
     let rec place subject at =
         match at with
         | Place.Subject -> subject
         | Place.Part(inner, step, _) -> part (place subject inner) step
-
     let constant kind value =
         match value with
         | Constant.Number(Integer number) when isFloat kind -> Float(float number)
@@ -258,13 +243,10 @@ type Evaluator(modules: Module seq, log: string -> unit) =
                 match Map.tryFind id types with
                 | Some kind -> kind
                 | None -> Type.Variable id)
-
         let inner = run locals types
-
         let bind (parameters: Parameter list) values =
             (locals, List.zip parameters values)
             ||> List.fold (fun locals (parameter, value) -> locals.Add(parameter.Local, fun _ -> value))
-
         match expr.Form with
         | Form.Constant value -> constant (kind expr.Type) value
         | Form.Local(local, given) -> locals[local](List.map kind given)
@@ -284,10 +266,7 @@ type Evaluator(modules: Module seq, log: string -> unit) =
                 Record(
                     (known, fields)
                     ||> List.fold (fun known (name, item) ->
-                        if known.ContainsKey name then
-                            known.Add(name, inner item)
-                        else
-                            failwith name)
+                        if known.ContainsKey name then known.Add(name, inner item) else failwith name)
                 )
             | other -> failwith $"{other} is updated"
         | Form.Part(target, step) -> part (inner target) step
@@ -310,14 +289,11 @@ type Evaluator(modules: Module seq, log: string -> unit) =
             let with' (binding: Binding) given =
                 (types, binding.Quantified, given)
                 |||> List.fold2 (fun types variable kind -> types.Add(variable.Id, kind))
-
             if group.Recursive then
                 let after = ref locals
-
                 for binding in group.Bindings do
                     after.Value <-
                         after.Value.Add(binding.Local, fun given -> run after.Value (with' binding given) binding.Body)
-
                 run after.Value types body
             else
                 let after =
@@ -328,18 +304,15 @@ type Evaluator(modules: Module seq, log: string -> unit) =
                             after.Add(binding.Local, fun _ -> value)
                         else
                             after.Add(binding.Local, fun given -> run locals (with' binding given) binding.Body))
-
                 run after types body
         | Form.Match(subject, tree, branches) ->
             let subject = inner subject
-
             let rec decide tree =
                 match tree with
                 | Tree.Leaf(branch, places) ->
                     run (bind branches[branch].Parameters (List.map (place subject) places)) types branches[branch].Body
                 | Tree.Switch(at, cases, otherwise) ->
                     let value = place subject at
-
                     let fits test =
                         match test, value with
                         | Test.Case constructor, Case(name, _) -> constructor.Name = name
@@ -352,12 +325,10 @@ type Evaluator(modules: Module seq, log: string -> unit) =
                                  | _ -> Type.Unit)
                                 item = value
                         | _ -> failwith "a test of another type"
-
                     match cases |> List.tryFind (fst >> fits), otherwise with
                     | Some(_, rest), _
                     | None, Some rest -> decide rest
                     | None, None -> failwith "no branch applies"
-
             decide tree
 
     and top name given =
@@ -372,13 +343,5 @@ type Evaluator(modules: Module seq, log: string -> unit) =
 
     /// A definition's value. One that could be any number is an `Int`.
     member _.Value(name: GlobalName) =
-        let int =
-            Type.Named(
-                { Module =
-                    { Package = "elm/core@1.0.5"
-                      Name = [ "Basics" ] }
-                  Name = "Int" },
-                []
-            )
-
+        let int = Type.Named({ Module = { Package = "elm/core@1.0.5"; Name = [ "Basics" ] }; Name = "Int" }, [])
         Deep.run (fun () -> top name (definitions[name].Quantified |> List.map (fun _ -> int)))

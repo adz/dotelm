@@ -15,7 +15,6 @@ open Xunit
 let private manifest =
     """{ "type": "package", "name": "demo/things", "version": "1.0.0", "exposed-modules": [ "Things", "Cycle", "Wrong" ],
     "elm-version": "0.19.0 <= v < 0.20.0", "dependencies": { "elm/core": "1.0.0 <= v < 2.0.0" } }"""
-
 let private things =
     """foreign module Things exposing (Meter, meter, read, note, area, apply, slowly, refuse)
 
@@ -31,7 +30,6 @@ apply : (a -> b) -> a -> b
 slowly : a -> Task x a
 refuse : x -> Task x a
 """
-
 let private cycle =
     """foreign module Cycle exposing (Cycle, controller)
 
@@ -39,40 +37,22 @@ type Cycle state
 
 controller : { initial : state, step : Float -> state -> state, period : Float, show : state -> String } -> Cycle state
 """
-
 let private wrong =
     "foreign module Wrong exposing (number, missing, limited, placed)\n\nnumber : Int -> Int\n\nlimited : a -> a\n\nplaced : Int -> Int\n\nmissing : Int -> Int\n"
-
 let private library =
-    Map.ofList
-        [ "elm.json", manifest
-          "src/Things.elm", things
-          "src/Cycle.elm", cycle
-          "src/Wrong.elm", wrong ]
-
-let private assemblies =
-    lazy Library.load [ typeof<Order>.Assembly; typeof<Meter>.Assembly ]
-
-let private extended files =
-    build (Libraries.files ()) |> Bootstrap.extend "things" files
-
+    Map.ofList [ "elm.json", manifest; "src/Things.elm", things; "src/Cycle.elm", cycle; "src/Wrong.elm", wrong ]
+let private assemblies = lazy Library.load [ typeof<Order>.Assembly; typeof<Meter>.Assembly ]
+let private extended files = build (Libraries.files ()) |> Bootstrap.extend "things" files
 let private catalog =
     lazy
         (match extended library with
          | Ok found -> found
          | Error problems -> failwith (Diagnostics.text problems))
 
-let private app text =
-    { Id = { Package = "app"; Name = [ "Main" ] }
-      Path = "src/Main.elm"
-      Text = text }
-
+let private app text = { Id = { Package = "app"; Name = [ "Main" ] }; Path = "src/Main.elm"; Text = text }
 let private make text =
-    let snapshot, reply =
-        Session.empty catalog.Value |> Session.update 1L [ Session.Replace(app text) ]
-
+    let snapshot, reply = Session.empty catalog.Value |> Session.update 1L [ Session.Replace(app text) ]
     Assert.Equal("", Diagnostics.text reply.Diagnostics)
-
     Build.run
         "Program"
         assemblies.Value
@@ -81,7 +61,6 @@ let private make text =
         reply.Interfaces
         []
         (Some { Module = (app "").Id; Name = "main" })
-
 let private load text =
     match make text with
     | Error problems -> failwith (String.Join("\n", problems))
@@ -89,25 +68,19 @@ let private load text =
         match Generated.verify image with
         | [] -> ()
         | problems -> failwith (String.Join("\n", problems))
-
         Generated.Running(image).Program
-
 let private run (image: ElmImage) (services: Services) =
     use stop = new CancellationTokenSource(TimeSpan.FromSeconds 60.)
     Host.Run(image, services, stop.Token).GetAwaiter().GetResult()
-
 let private start = 1_700_000_000_000.
-
 /// What a program notes down, with a clock that skips the waiting.
 let private notes text =
     let image = load text
     let notes = Notes()
     Assert.Equal(0, run image (Services.None.With<IClock>(SimulatedClock start).With<INotes> notes))
     List.ofSeq notes.Lines
-
 let private header =
     "module Main exposing (main)\nimport Task exposing (Task)\nimport Things\nimport Time\nimport Process\n"
-
 let private problems (files: Map<string, string>) text =
     match extended files with
     | Error problems -> problems
@@ -121,25 +94,17 @@ let private problems (files: Map<string, string>) text =
 let ``a fault inside an Elm task callback retains its Elm line`` development =
     let text =
         "module Main exposing (main)\nimport Task\nmain : Task.Task Never Int\nmain = Task.succeed 7 |> Task.map (\\n -> modBy 0 n)\n"
-
     let check image =
         let error = Assert.Throws<ElmFault>(fun () -> run image Services.None |> ignore)
         Assert.True(error.StackTrace.Contains("src/Main.elm:line 4"), error.StackTrace)
         let frames = System.Diagnostics.StackTrace(error, true).GetFrames()
-
         Assert.Contains(
             frames,
-            fun frame ->
-                frame.GetFileName() = "vendor/elm-core/src/Task.elm"
-                && frame.GetFileLineNumber() > 0
+            fun frame -> frame.GetFileName() = "vendor/elm-core/src/Task.elm" && frame.GetFileLineNumber() > 0
         )
-
     if development then
-        let snapshot, reply =
-            Session.empty catalog.Value |> Session.update 1L [ Session.Replace(app text) ]
-
+        let snapshot, reply = Session.empty catalog.Value |> Session.update 1L [ Session.Replace(app text) ]
         Assert.Empty reply.Diagnostics
-
         match
             Build.incremental
                 "Program"
@@ -156,7 +121,6 @@ let ``a fault inside an Elm task callback retains its Elm line`` development =
         | Ok(_, bundle, _) ->
             for KeyValue(_, bytes) in bundle.Assemblies do
                 Assert.Empty(Generated.verifyReferences bundle.Assemblies bytes)
-
             use loaded = Incremental.load bundle
             check loaded.Image
     else
@@ -171,17 +135,13 @@ let ``a foreign module has types and signatures only`` () =
                 (library.Add("src/Wrong.elm", "foreign module Wrong exposing (..)\n" + text))
                 "module Main exposing (..)\nx = 1\n"
         )
-
     says [] "type Handle a\ntype alias Pair = ( Int, Int )\nopen : Pair -> Handle a\n"
-
     says
         [ "things/src/Wrong.elm:3:1 R016 type or signature without a definition / definition" ]
         "f : Int -> Int\nf x = x\n"
-
     says
         [ "things/src/Wrong.elm:2:15 R016 type or signature without a definition / constructor 'Closed'" ]
         "type Handle = Closed | Open Int\n"
-
     says [ "things/src/Wrong.elm:2:5 R016 type with a .NET form / { x : Int }" ] "f : List { x : Int } -> Int\n"
     says [ "things/src/Wrong.elm:2:5 R016 type with a .NET form / { x : Int }" ] "f : Int -> { x : Int }\n"
     says [ "things/src/Wrong.elm:3:1 R004 unique top-level name / duplicate 'f'" ] "f : Int\nf : Int\n"
@@ -193,7 +153,6 @@ let ``an application cannot have one, and can still use the word`` () =
         [ "src/Main.elm:1:1 R010 ordinary application module / foreign module" ],
         problems library "foreign module Main exposing (x)\nx : Int\n"
     )
-
     Assert.Equal<string list>([], problems library "module Main exposing (..)\nforeign = 1\nuse = foreign + 1\n")
     // Only a foreign module has types without constructors.
     Assert.Equal<string list>(
@@ -207,7 +166,6 @@ let ``a foreign module prints as it was written`` () =
         match Parser.parseModule text with
         | Ok tree -> tree
         | Error errors -> failwith (string errors.Head)
-
     let printed = Printer.printModule (tree things)
     Assert.Contains("foreign module Things", printed)
     Assert.Equal(printed, Printer.printModule (tree printed))
@@ -216,15 +174,12 @@ let ``a foreign module prints as it was written`` () =
 let ``what a library depends on and exposes must be there`` () =
     let says (expected: string) files =
         Assert.Contains(expected, String.Join("\n", problems files "module Main exposing (..)\nx = 1\n"))
-
     says
         "elm/core 2.0.0 <= v < 3.0.0 / 1.0.5"
         (library.Add("elm.json", manifest.Replace("1.0.0 <= v < 2.0.0", "2.0.0 <= v < 3.0.0")))
-
     says
         "demo/other 1.0.0 <= v < 2.0.0 / no such package"
         (library.Add("elm.json", manifest.Replace("elm/core", "demo/other")))
-
     says "source for exposed module Cycle / no such file" (library.Remove "src/Cycle.elm")
     says "a package's elm.json / no such file" (library.Remove "elm.json")
     says "a package's elm.json" (library.Add("elm.json", "{"))
@@ -326,34 +281,20 @@ main =
     first
         |> Task.andThen (\_ -> if False then Process.sleep 10 else Task.succeed ())
 """
-
     let image = load text
     let notes = Notes()
-
-    let error =
-        Assert.Throws<MissingServices>(fun () -> run image (Services.None.With<INotes> notes) |> ignore)
-
+    let error = Assert.Throws<MissingServices>(fun () -> run image (Services.None.With<INotes> notes) |> ignore)
     Assert.Empty notes.Lines
-
     Assert.Equal(
         "src/Main.elm:13:46: B001: expected a service of type Termacy.Elm.Core.IClock for Elm.Kernel.Process.sleep; found none. Add one with services.With<IClock>(...).",
         error.Message
     )
-
-    let both =
-        Assert.Throws<MissingServices>(fun () -> run image Services.None |> ignore)
-
+    let both = Assert.Throws<MissingServices>(fun () -> run image Services.None |> ignore)
     Assert.Equal(2, both.Needs.Count)
     Assert.Contains("\nsrc/Main.elm:8:", both.Message)
     Assert.Contains("for Things.note; found none.", both.Message)
     // What the program cannot reach is not asked for.
-    Assert.Empty(
-        (load (
-            header
-            + "main : Task x ()\nmain = Task.succeed ()\n\nunused = Things.note \"x\"\n"
-        ))
-            .Needs
-    )
+    Assert.Empty((load (header + "main : Task x ()\nmain = Task.succeed ()\n\nunused = Things.note \"x\"\n")).Needs)
 
 [<Fact>]
 let ``a library's code must have the type its signature says`` () =
@@ -361,24 +302,17 @@ let ``a library's code must have the type its signature says`` () =
         match make text with
         | Ok _ -> failwith "this should not have been made"
         | Error problems -> Assert.Equal<string list>(expected, problems)
-
-    let use' name =
-        $"module Main exposing (main)\nimport Wrong\nimport Task\nmain = Task.succeed (Wrong.{name} 1)\n"
-
+    let use' name = $"module Main exposing (main)\nimport Wrong\nimport Task\nmain = Task.succeed (Wrong.{name} 1)\n"
     says
         [ "demo/things@1.0.0 Wrong.number needs (System.Int64) -> System.Int64, and Things.Number is (System.String) -> System.Int64." ]
         (use' "number")
-
     says
         [ "demo/things@1.0.0 Wrong.limited takes any type, and Things.Limited limits T with a constraint." ]
         (use' "limited")
-
     says
         [ "demo/things@1.0.0 Wrong.placed needs (System.Int64) -> System.Int64, and Things.Placed is (System.Int64, System.Int32, System.Int32) -> System.Int64." ]
         (use' "placed")
-
     says [ "No library provides demo/things@1.0.0 Wrong.missing." ] (use' "missing")
-
     says
         [ "Main.main is not something that runs. Give it a type that a library can run, such as a program or a task." ]
         "module Main exposing (main)\nmain = 1\n"
@@ -431,13 +365,9 @@ let ``a program gets its messages in order, and ends when nothing more can happe
     Assert.Equal<string list>(expected, notes counter)
     // The same image, again: a run leaves nothing behind.
     let image = load counter
-
     for _ in 1..2 do
         let notes = Notes()
-
-        run image (Services.None.With<IClock>(SimulatedClock start).With<INotes> notes)
-        |> ignore
-
+        run image (Services.None.With<IClock>(SimulatedClock start).With<INotes> notes) |> ignore
         Assert.Equal<string list>(expected, List.ofSeq notes.Lines)
 
 [<Fact>]
@@ -479,7 +409,6 @@ main =
 
 after name task = Task.perform identity (task |> Task.andThen (\_ -> Things.note name))
 """
-
     Assert.Equal<string list>([ "real work"; "sooner"; "first"; "second"; "third" ], notes text)
 
 [<Fact>]
@@ -498,14 +427,11 @@ main =
         , subscriptions = \_ -> Sub.none
         }
 """
-
     let image = load text
-
     let from time =
         let notes = Notes()
         Assert.Equal(0, run image (Services.None.With<IClock>(SimulatedClock time).With<INotes> notes))
         List.ofSeq notes.Lines
-
     let first = from start
     Assert.Equal(2, (List.distinct first).Length)
     Assert.Equal<string list>(first, from start)
@@ -515,10 +441,8 @@ main =
 let ``a program can be stopped while it waits`` () =
     let image = load (header + "main : Task x ()\nmain = Process.sleep 100000\n")
     use stop = new CancellationTokenSource(50)
-
     Assert.ThrowsAny<OperationCanceledException>(fun () ->
-        Host.Run(image, Services.None.With<IClock>(SystemClock()), stop.Token).GetAwaiter().GetResult()
-        |> ignore)
+        Host.Run(image, Services.None.With<IClock>(SystemClock()), stop.Token).GetAwaiter().GetResult() |> ignore)
     |> ignore
 
 [<Fact>]

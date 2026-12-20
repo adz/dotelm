@@ -11,7 +11,6 @@ open Termacy.Elm.Compiler.Core
 type Given = Map<int, Type>
 
 type Code = { Type: Type; Site: Site; Op: Op }
-
 and [<RequireQualifiedAccess>] Op =
     | Constant of Constant
     | Local of Local
@@ -75,7 +74,6 @@ type Program =
 
 let given (variables: TypeVariable list) (types: Type list) : Given =
     List.zip (variables |> List.map _.Id) types |> Map.ofList
-
 let substitute (given: Given) kind =
     if given.IsEmpty then
         kind
@@ -90,7 +88,6 @@ let substitute (given: Given) kind =
 let rec iterate f code =
     f code
     let all = List.iter (iterate f)
-
     match code.Op with
     | Op.Constant _
     | Op.Local _
@@ -125,7 +122,6 @@ let rec after count kind =
     | _ when count = 0 -> kind
     | Type.Function(_, result) -> after (count - 1) result
     | _ -> invalidOp "a function has fewer arguments than it is given"
-
 let rec arguments count kind =
     match kind with
     | _ when count = 0 -> []
@@ -159,50 +155,39 @@ let linked
     let definitions = Dictionary<GlobalName, struct (Module * Definition)>()
     let typeDefinitions = Dictionary<GlobalName, TypeDefinition>()
     let schemes = Dictionary<string, struct (Module * Scheme)>()
-
     for KeyValue(_, item) in modules do
         for definition in Definitions.ofModule item do
             definitions[definition.Name] <- struct (item, definition)
-
         for info in item.Types do
             typeDefinitions[info.Name] <- info
-
         for KeyValue(view, scheme) in item.Externals do
             schemes[view] <- struct (item, scheme)
 
     for KeyValue(name, item) in imports do
         definitions[name] <- struct (item.Home, item.Definition.Value)
-
         for KeyValue(view, scheme) in item.Home.Externals do
             schemes[view] <- struct (item.Home, scheme)
-
     for KeyValue(name, layout) in importedTypes do
         typeDefinitions[name] <- layout.Info
 
     let methods = ResizeArray<Method>()
     let pending = Queue<unit -> unit>()
     let fresh = ref 0
-
     let newLocal () =
         fresh.Value <- fresh.Value - 1
         fresh.Value
-
     let create home name owner parameters result =
         let made = Method(methods.Count, home, name, owner, parameters, result)
         methods.Add made
         made
-
     let numbers = Dictionary<struct (ModuleId * string), int>()
-
     /// A name for a function inside a definition, which no other in the module has.
     let innerName (home: Module) owner (name: string) =
         let full = $"{owner}.{name}"
-
         let count =
             match numbers.TryGetValue(struct (home.Id, full)) with
             | true, count -> count + 1
             | _ -> 1
-
         numbers[struct (home.Id, full)] <- count
         if count = 1 then full else $"{full}.{count}"
 
@@ -227,32 +212,21 @@ let linked
             found
         | _ when imports.ContainsKey name ->
             let original = imports[name]
-
-            let made =
-                create original.Home original.Name original.Owner original.Parameters original.Result
-
+            let made = create original.Home original.Name original.Owner original.Parameters original.Result
             made.Definition <- original.Definition
             made.Keys <- original.Keys
             made.Imported <- true
             made.Body <- code original.Result 0 (Op.Constant Constant.Unit)
-
-            let found =
-                if made.IsValue then
-                    Target.Value made
-                else
-                    Target.Method made
-
+            let found = if made.IsValue then Target.Value made else Target.Method made
             targets[name] <- found
             found
         | _ ->
             let struct (home, definition) = definitions[name]
-
             let made parameters (body: Expr) =
                 let made = create home name.Name name.Name parameters body.Type
                 made.Definition <- Some definition
                 pending.Enqueue(fun () -> made.Body <- convert home name.Name Map.empty body)
                 made
-
             let found =
                 match definition.Body.Form with
                 | Form.Lambda(parameters, body) -> Target.Method(made parameters body)
@@ -260,28 +234,19 @@ let linked
                 | Form.External _
                 | Form.Constructor _ -> Target.Same definition.Body
                 | _ -> Target.Value(made [] definition.Body)
-
             targets[name] <- found
             found
 
     /// A use of something, applied to what is there. `kind` is the type of the use itself.
     and useOf home owner (env: Map<Local, Inner>) kind site (form: Form) (items: Code list) : Code =
         let count = items.Length
-
-        let applied made =
-            if items.IsEmpty then
-                made
-            else
-                code (after count kind) site (Op.Apply(made, items))
-
+        let applied made = if items.IsEmpty then made else code (after count kind) site (Op.Apply(made, items))
         /// Calls with all the arguments it takes, and applies what that gives to the rest.
         let call takes full (whole: unit -> Code) =
             if count < takes then
                 applied (whole ())
             else
-                let made items =
-                    code (after takes kind) site (full (List.take takes items))
-
+                let made items = code (after takes kind) site (full (List.take takes items))
                 if count = takes then
                     made items
                 else
@@ -292,20 +257,14 @@ let linked
                         | Op.Constant _
                         | Op.Closure _ -> true
                         | _ -> false
-
                     let waiting = items |> List.skip takes |> List.exists (isReady >> not)
-
                     let kept =
                         items
                         |> List.map (fun item ->
                             if not waiting || isReady item then
                                 None
                             else
-                                Some
-                                    { Local = newLocal ()
-                                      Name = "argument"
-                                      Type = item.Type })
-
+                                Some { Local = newLocal (); Name = "argument"; Type = item.Type })
                     let items' =
                         List.map2
                             (fun item kept ->
@@ -314,25 +273,19 @@ let linked
                                 | None -> item)
                             items
                             kept
-
-                    let result =
-                        code (after count kind) site (Op.Apply(made items', List.skip takes items'))
-
+                    let result = code (after count kind) site (Op.Apply(made items', List.skip takes items'))
                     (List.zip items kept, result)
                     ||> List.foldBack (fun (item, kept) rest ->
                         match kept with
                         | Some kept -> code rest.Type rest.Site (Op.Let(kept, item, rest))
                         | None -> rest)
-
         let callMethod (called: Method) given =
             call called.Parameters.Length (fun items -> Op.Call(called, given, items)) (fun () ->
                 code kind site (Op.Closure(called, given)))
-
         match form with
         | Form.Global(name, types) ->
             let struct (_, definition) = definitions[name]
             let given = given definition.Quantified types
-
             match target name with
             | Target.Method called -> callMethod called given
             | Target.Value value -> applied (code kind site (Op.Value(value, given)))
@@ -344,30 +297,20 @@ let linked
                     | Form.Constructor(constructor, types) ->
                         Form.Constructor(constructor, List.map (substitute given) types)
                     | other -> other
-
                 useOf home owner env kind site form items
         | Form.External(view, types) ->
             let takes = arity view
-
             let whole () =
                 let struct (_, scheme) = schemes[view]
-
                 let wrapper =
                     match externals.TryGetValue view with
                     | true, found -> found
                     | _ ->
                         let parameters =
                             arguments takes scheme.Body
-                            |> List.mapi (fun index kind ->
-                                { Local = newLocal ()
-                                  Name = $"item{index}"
-                                  Type = kind })
-
-                        let made =
-                            create home (innerName home owner view) owner parameters (after takes scheme.Body)
-
+                            |> List.mapi (fun index kind -> { Local = newLocal (); Name = $"item{index}"; Type = kind })
+                        let made = create home (innerName home owner view) owner parameters (after takes scheme.Body)
                         let own = scheme.Variables |> List.map (fun variable -> Type.Variable variable.Id)
-
                         made.Body <-
                             code
                                 made.Result
@@ -377,17 +320,13 @@ let linked
                                     own,
                                     parameters |> List.map (fun item -> code item.Type site (Op.Local item.Local))
                                 ))
-
                         externals[view] <- made
                         made
-
                 code kind site (Op.Closure(wrapper, given scheme.Variables types))
-
             call takes (fun items -> Op.External(view, types, items)) whole
         | Form.Constructor(constructor, types) ->
             let whole () =
                 let info = typeDefinitions[constructor.Type]
-
                 let wrapper =
                     match constructors.TryGetValue((constructor.Type, constructor.Index)) with
                     | true, found -> found
@@ -396,20 +335,13 @@ let linked
                             info.Cases
                             |> List.item constructor.Index
                             |> snd
-                            |> List.mapi (fun index kind ->
-                                { Local = newLocal ()
-                                  Name = $"item{index}"
-                                  Type = kind })
-
+                            |> List.mapi (fun index kind -> { Local = newLocal (); Name = $"item{index}"; Type = kind })
                         let result =
                             Type.Named(
                                 constructor.Type,
                                 info.Parameters |> List.map (fun variable -> Type.Variable variable.Id)
                             )
-
-                        let made =
-                            create home (innerName home owner constructor.Name) owner parameters result
-
+                        let made = create home (innerName home owner constructor.Name) owner parameters result
                         made.Body <-
                             code
                                 result
@@ -418,16 +350,12 @@ let linked
                                     constructor,
                                     parameters |> List.map (fun item -> code item.Type site (Op.Local item.Local))
                                 ))
-
                         constructors[(constructor.Type, constructor.Index)] <- made
                         made
-
                 code kind site (Op.Closure(wrapper, given info.Parameters types))
-
             call constructor.Arity (fun items -> Op.Case(constructor, items)) whole
         | Form.Local(local, types) when env.ContainsKey local ->
             let inner = env[local]
-
             match inner.Value with
             | Some value when count < inner.Method.Parameters.Length ->
                 inner.Used.Value <- true
@@ -439,7 +367,6 @@ let linked
     and convert (home: Module) owner (env: Map<Local, Inner>) (expr: Expr) : Code =
         let go = convert home owner env
         let make op = code expr.Type expr.Site op
-
         match expr.Form with
         | Form.Global _
         | Form.External _
@@ -474,19 +401,13 @@ let linked
 
     and bindings home owner env group body : Code =
         let quantifies (binding: Binding) = not binding.Quantified.IsEmpty
-
         let method (binding: Binding) =
             match binding.Body.Form with
             | Form.Lambda(parameters, body) ->
                 create home (innerName home owner binding.Name) owner parameters body.Type, body
             | _ -> create home (innerName home owner binding.Name) owner [] binding.Body.Type, binding.Body
-
         let inner (binding: Binding) method value =
-            { Method = method
-              Quantified = binding.Quantified
-              Value = value
-              Used = ref false }
-
+            { Method = method; Quantified = binding.Quantified; Value = value; Used = ref false }
         /// Adds the function values that the rest turned out to need.
         let withValues (made: (Binding * Inner) list) rest =
             (made, rest)
@@ -495,39 +416,21 @@ let linked
                 | Some local when inner.Used.Value ->
                     let kind = binding.Body.Type
                     let closure = code kind binding.Body.Site (Op.Closure(inner.Method, Map.empty))
-
                     code
                         rest.Type
                         rest.Site
-                        (Op.Let(
-                            { Local = local
-                              Name = binding.Name
-                              Type = kind },
-                            closure,
-                            rest
-                        ))
+                        (Op.Let({ Local = local; Name = binding.Name; Type = kind }, closure, rest))
                 | _ -> rest)
-
-        let outside binding method =
-            inner binding method (if quantifies binding then None else Some(newLocal ()))
-
+        let outside binding method = inner binding method (if quantifies binding then None else Some(newLocal ()))
         if group.Recursive then
             let made = group.Bindings |> List.map (fun binding -> binding, method binding)
-
             let within =
                 (env, made)
                 ||> List.fold (fun env (binding, (method, _)) -> env.Add(binding.Local, inner binding method None))
-
             for _, (method, body) in made do
                 method.Body <- convert home owner within body
-
-            let outer =
-                made |> List.map (fun (binding, (method, _)) -> binding, outside binding method)
-
-            let env =
-                (env, outer)
-                ||> List.fold (fun env (binding, inner) -> env.Add(binding.Local, inner))
-
+            let outer = made |> List.map (fun (binding, (method, _)) -> binding, outside binding method)
+            let env = (env, outer) ||> List.fold (fun env (binding, inner) -> env.Add(binding.Local, inner))
             withValues outer (convert home owner env body)
         else
             let rec go env remaining =
@@ -547,18 +450,14 @@ let linked
                     | _ ->
                         let value = convert home owner env binding.Body
                         let rest = go env rest
-
                         code
                             rest.Type
                             rest.Site
                             (Op.Let(
-                                { Local = binding.Local
-                                  Name = binding.Name
-                                  Type = binding.Body.Type },
+                                { Local = binding.Local; Name = binding.Name; Type = binding.Body.Type },
                                 value,
                                 rest
                             ))
-
             go env group.Bindings
 
     /// A root, or a collection's function, is needed as a method of its own even when its definition only names another.
@@ -568,22 +467,14 @@ let linked
         | Target.Value found -> found
         | Target.Same body ->
             let struct (home, definition) = definitions[name]
-
             let takes =
                 match body.Type with
                 | Type.Function _ -> 1
                 | _ -> 0
-
             let parameters =
-                arguments takes body.Type
-                |> List.map (fun kind ->
-                    { Local = newLocal ()
-                      Name = "item"
-                      Type = kind })
-
+                arguments takes body.Type |> List.map (fun kind -> { Local = newLocal (); Name = "item"; Type = kind })
             let made = create home name.Name name.Name parameters (after takes body.Type)
             made.Definition <- Some definition
-
             made.Body <-
                 useOf
                     home
@@ -592,20 +483,15 @@ let linked
                     body.Type
                     body.Site
                     body.Form
-                    (parameters
-                     |> List.map (fun item -> code item.Type body.Site (Op.Local item.Local)))
-
+                    (parameters |> List.map (fun item -> code item.Type body.Site (Op.Local item.Local)))
             targets[name] <- if takes = 0 then Target.Value made else Target.Method made
             made
-
     for root in roots do
         methodFor root |> ignore
-
     let contents =
         contents
         |> Map.filter (fun kind listed -> typeDefinitions.ContainsKey kind && definitions.ContainsKey listed)
         |> Map.map (fun _ listed -> methodFor listed)
-
     while pending.Count > 0 do
         pending.Dequeue () ()
 
@@ -613,22 +499,15 @@ let linked
     let bound = Dictionary<int, HashSet<Local>>()
     let kinds = Dictionary<struct (ModuleId * Local), Parameter>()
     let captures = Array.init methods.Count (fun _ -> HashSet<Local>())
-
-    let callers =
-        Array.init methods.Count (fun _ -> ResizeArray<struct (Method * Given)>())
-
+    let callers = Array.init methods.Count (fun _ -> ResizeArray<struct (Method * Given)>())
     let waiting = Queue<Method>(methods)
-
     for item in methods do
         let own = HashSet<Local>()
         bound[item.Id] <- own
-
         let bind (parameter: Parameter) =
             own.Add parameter.Local |> ignore
             kinds[struct (item.Home.Id, parameter.Local)] <- parameter
-
         List.iter bind item.Parameters
-
         item.Body
         |> iterate (fun code ->
             match code.Op with
@@ -640,55 +519,37 @@ let linked
             | Op.Closure(called, given)
             | Op.Value(called, given) -> callers[called.Id].Add(struct (item, given))
             | _ -> ())
-
         item.Body
         |> iterate (fun code ->
             match code.Op with
             | Op.Local local when not (own.Contains local) -> captures[item.Id].Add local |> ignore
             | _ -> ())
-
     let rec spread (queue: Queue<Method>) (step: Method -> Method -> Given -> bool) =
         while queue.Count > 0 do
             let called = queue.Dequeue()
-
             for struct (caller, given) in callers[called.Id] do
-                if step called caller given then
-                    queue.Enqueue caller
-
+                if step called caller given then queue.Enqueue caller
     spread waiting (fun called caller _ ->
         let mutable changed = false
-
         for local in captures[called.Id] do
-            if not (bound[caller.Id].Contains local) && captures[caller.Id].Add local then
-                changed <- true
-
+            if not (bound[caller.Id].Contains local) && captures[caller.Id].Add local then changed <- true
         changed)
-
     for item in methods do
         item.Captures <-
-            captures[item.Id]
-            |> Seq.sort
-            |> Seq.map (fun local -> kinds[struct (item.Home.Id, local)])
-            |> List.ofSeq
-
+            captures[item.Id] |> Seq.sort |> Seq.map (fun local -> kinds[struct (item.Home.Id, local)]) |> List.ofSeq
         if item.Definition.IsSome && not item.Captures.IsEmpty then
             invalidOp $"{item.Name} uses something from outside itself"
 
     // What each type's class is generic in: its own parameters, and the open records in it where a parameter is a record's remainder.
     // A declaration does not say which parameters are remainders. How it uses them does, directly or in another type.
     let remainders = Dictionary<GlobalName, HashSet<int>>()
-
     for name in typeDefinitions.Keys do
         remainders[name] <- HashSet()
-
     let mutable learning = true
-
     while learning do
         learning <- false
-
         for info in typeDefinitions.Values do
             let found = remainders[info.Name]
-
             let rec go kind =
                 match kind with
                 | Type.Variable _
@@ -699,34 +560,26 @@ let linked
                     go result
                 | Type.Tuple items -> List.iter go items
                 | Type.Record(fields, tail) ->
-                    if tail.IsSome && found.Add tail.Value then
-                        learning <- true
-
+                    if tail.IsSome && found.Add tail.Value then learning <- true
                     for KeyValue(_, item) in fields do
                         go item
                 | Type.Named(name, items) ->
                     List.iter go items
-
                     match typeDefinitions.TryGetValue name with
                     | true, other ->
                         for variable, item in List.zip other.Parameters items do
                             match item with
                             | Type.Variable id when remainders[name].Contains variable.Id ->
-                                if found.Add id then
-                                    learning <- true
+                                if found.Add id then learning <- true
                             | _ -> ()
                     | _ -> ()
-
             for _, kinds in info.Cases do
                 List.iter go kinds
-
     let isOpen name =
         match remainders.TryGetValue name with
         | true, found -> found.Count > 0
         | _ -> false
-
     let layouts = Dictionary<GlobalName, TypeLayout>()
-
     let rec walk (found: ResizeArray<Type>) (seen: HashSet<Type>) kind =
         if seen.Add kind then
             match kind with
@@ -738,7 +591,6 @@ let linked
                 match layouts.TryGetValue name with
                 | true, layout when isOpen name ->
                     let given = given layout.Info.Parameters items
-
                     for key in layout.Keys do
                         walk found seen (substitute given key)
                 | _ -> List.iter (walk found seen) items
@@ -747,12 +599,9 @@ let linked
                 walk found seen result
             | Type.Tuple items -> List.iter (walk found seen) items
             | Type.Record(fields, tail) ->
-                if tail.IsSome then
-                    found.Add kind
-
+                if tail.IsSome then found.Add kind
                 for KeyValue(_, item) in fields do
                     walk found seen item
-
     for KeyValue(name, info) in typeDefinitions do
         layouts[name] <-
             { Info = info
@@ -760,52 +609,35 @@ let linked
                 info.Parameters
                 |> List.filter (fun variable -> not (remainders[name].Contains variable.Id))
                 |> List.map (fun variable -> Type.Variable variable.Id) }
-
-    let open' =
-        typeDefinitions.Values
-        |> Seq.filter (fun info -> isOpen info.Name)
-        |> List.ofSeq
-
+    let open' = typeDefinitions.Values |> Seq.filter (fun info -> isOpen info.Name) |> List.ofSeq
     let mutable changed = true
-
     while changed do
         changed <- false
-
         for info in open' do
             let found = ResizeArray<Type>()
             let seen = HashSet<Type>()
-
             for key in layouts[info.Name].Keys do
                 walk found seen key
-
             for _, kinds in info.Cases do
                 List.iter (walk found seen) kinds
-
             if found.Count > layouts[info.Name].Keys.Length then
                 layouts[info.Name] <- { Info = info; Keys = List.ofSeq found }
                 changed <- true
 
     // What each method is generic in: the type variables and open records in it, and what those it uses need.
-    let keys =
-        Array.init methods.Count (fun _ -> struct (ResizeArray<Type>(), HashSet<Type>()))
-
+    let keys = Array.init methods.Count (fun _ -> struct (ResizeArray<Type>(), HashSet<Type>()))
     for item in methods do
         let struct (found, seen) = keys[item.Id]
         let see = walk found seen
-
         if item.Imported then
             for key in item.Keys do
                 see key
-
         for parameter in item.Captures @ item.Parameters do
             see parameter.Type
-
         see item.Result
-
         item.Body
         |> iterate (fun code ->
             see code.Type
-
             match code.Op with
             | Op.External(_, types, _) -> List.iter see types
             | Op.Match(_, _, branches) ->
@@ -813,17 +645,13 @@ let linked
                     for parameter in parameters do
                         see parameter.Type
             | _ -> ())
-
     spread (Queue<Method>(methods)) (fun called caller given ->
         let struct (needed, _) = keys[called.Id]
         let struct (found, seen) = keys[caller.Id]
         let before = found.Count
-
         for key in List.ofSeq needed do
             walk found seen (substitute given key)
-
         found.Count > before)
-
     for item in methods do
         let struct (found, _) = keys[item.Id]
         item.Keys <- List.ofSeq found
@@ -843,15 +671,12 @@ let linked
             | Op.Match(subject, tree, branches) ->
                 Op.Match(subject, tree, branches |> List.map (fun (parameters, body) -> parameters, loops item body))
             | other -> other
-
         { code with Op = op }
-
     for item in methods do
         item.Body <- loops item item.Body
 
     let calls = Array.init methods.Count (fun _ -> HashSet<int>())
     let uses = Array.init methods.Count (fun _ -> HashSet<int>())
-
     for item in methods do
         item.Body
         |> iterate (fun code ->
@@ -864,10 +689,8 @@ let linked
             // Anything can be behind a function value, this method included.
             | Op.Apply _ -> item.Guarded <- true
             | Op.External(_, _, items) ->
-                if items |> List.exists (fun item -> item.Type.IsFunction) then
-                    item.Guarded <- true
+                if items |> List.exists (fun item -> item.Type.IsFunction) then item.Guarded <- true
             | _ -> ())
-
     let recursive (edges: HashSet<int> array) =
         Graph.components methods.Count (fun id -> List.ofSeq edges[id])
         |> List.map (fun group ->
@@ -875,27 +698,17 @@ let linked
             (match group with
              | [ only ] -> edges[only].Contains only
              | _ -> true))
-
     for group, recursive in recursive calls do
         if recursive then
             for id in group do
                 methods[id].Guarded <- true
-
     let values =
         [ for group, recursive in recursive uses do
               for id in group do
                   let item = methods[id]
-
                   if item.Definition.IsSome && item.IsValue then
                       item.Delayed <- recursive
+                      if item.Keys.IsEmpty then item ]
+    { Methods = List.ofSeq methods; Values = values; Types = layouts; Contents = contents }
 
-                      if item.Keys.IsEmpty then
-                          item ]
-
-    { Methods = List.ofSeq methods
-      Values = values
-      Types = layouts
-      Contents = contents }
-
-let build modules contents arity roots =
-    linked Map.empty Map.empty modules contents arity roots
+let build modules contents arity roots = linked Map.empty Map.empty modules contents arity roots

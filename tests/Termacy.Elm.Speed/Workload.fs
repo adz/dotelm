@@ -8,9 +8,7 @@ let lines = 1000
 
 /// Kinds of code, each with the value it makes from the one before it, so that nothing is left unused.
 let private templates: (int -> int -> string list) array =
-    let value index body =
-        [ $"v{index} : Int"; $"v{index} ="; $"    {body}" ]
-
+    let value index body = [ $"v{index} : Int"; $"v{index} ="; $"    {body}" ]
     [| // A union of its own, taken apart by a recursive function without a signature.
        fun i k ->
            [ $"type Shape{i}"
@@ -117,28 +115,21 @@ let private body (random: Random) count first =
     let written = ResizeArray<string>([ "v0 : Int"; "v0 ="; $"    {first}" ])
     let mutable index = 1
     let mutable more = true
-
     while more do
         let next = templates.[random.Next templates.Length] index (random.Next(1, 100))
-
         if written.Count + next.Length + 4 <= count then
             written.AddRange next
             index <- index + 1
         else
             more <- false
-
     while written.Count < count - 1 do
         written.Add $"u{index} = v{index - 1} + {index}"
         written.Add $"v{index} = u{index} * 2"
         index <- index + 1
-
-    if written.Count < count then
-        written.Add $"last = v{index - 1}"
-
+    if written.Count < count then written.Add $"last = v{index - 1}"
     List.ofSeq written
 
-let private whole head random first =
-    String.Join("\n", head @ body random (lines - List.length head) first) + "\n"
+let private whole head random first = String.Join("\n", head @ body random (lines - List.length head) first) + "\n"
 
 /// What `Root` offers, in each of the versions the scenarios switch between.
 type Root =
@@ -152,7 +143,6 @@ let root version =
         | Plain -> "value : Int, name : String", "value = n, name = \"root\""
         | WithReady -> "value : Int, name : String, ready : Bool", "value = n, name = \"root\", ready = True"
         | TextValue -> "value : String, name : String", "value = String.fromInt n, name = \"root\""
-
     whole
         [ "module Root exposing (Payload, make)"
           "import Dict exposing (Dict)"
@@ -168,7 +158,6 @@ let private leafName index = $"Leaf%03d{index}"
 
 /// The line of a branch that uses Root's value as a number.
 let branchUse = 8
-
 let private branch index =
     whole
         [ $"module {branchName index} exposing (forward, made)"
@@ -187,16 +176,13 @@ type Leaf =
     | One
     | Two
     | Wrong
-
 let leaf version index =
     let change =
         match version with
         | One -> "    1"
         | Two -> "    2"
         | Wrong -> "    True"
-
     let home = branchName (index / 10)
-
     whole
         [ $"module {leafName index} exposing (payload, again)"
           "import Dict exposing (Dict)"

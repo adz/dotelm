@@ -3,14 +3,8 @@ module Termacy.Elm.Compiler.SyntaxMeaning
 
 open System
 
-let private nowhere =
-    { Start = { Offset = 0; Line = 0; Column = 0 }
-      End = { Offset = 0; Line = 0; Column = 0 } }
-
-let private clean transform (syntax: Located<'a>) =
-    { Value = transform syntax.Value
-      Range = nowhere }
-
+let private nowhere = { Start = { Offset = 0; Line = 0; Column = 0 }; End = { Offset = 0; Line = 0; Column = 0 } }
+let private clean transform (syntax: Located<'a>) = { Value = transform syntax.Value; Range = nowhere }
 let private name syntax = clean id syntax
 
 let private number =
@@ -22,7 +16,6 @@ let private number =
                 FloatingPoint(significand, exponent)
             else
                 strip (significand / 10I) (exponent + 1I)
-
         strip significand exponent
 
 let rec private kind syntax =
@@ -37,12 +30,7 @@ let rec private kind syntax =
         | RecordType(extension, fields) ->
             RecordType(
                 Option.map name extension,
-                fields
-                |> List.map (
-                    clean (fun field ->
-                        { Name = name field.Name
-                          Type = kind field.Type })
-                )
+                fields |> List.map (clean (fun field -> { Name = name field.Name; Type = kind field.Type }))
             ))
         syntax
 
@@ -87,8 +75,7 @@ let rec private expression syntax =
         | OperatorChain(head, rest) ->
             OperatorChain(
                 expression head,
-                rest
-                |> List.map (fun (operator, argument) -> name operator, expression argument)
+                rest |> List.map (fun (operator, argument) -> name operator, expression argument)
             )
         | Negation inner -> Negation(expression inner)
         | IfExpression(condition, whenTrue, whenFalse) ->
@@ -99,21 +86,11 @@ let rec private expression syntax =
             CaseExpression(
                 expression subject,
                 branches
-                |> List.map (
-                    clean (fun branch ->
-                        { Pattern = pattern branch.Pattern
-                          Body = expression branch.Body })
-                )
+                |> List.map (clean (fun branch -> { Pattern = pattern branch.Pattern; Body = expression branch.Body }))
             ))
         syntax
-
 and private field syntax =
-    clean
-        (fun (field: RecordField) ->
-            { Name = name field.Name
-              Expression = expression field.Expression })
-        syntax
-
+    clean (fun (field: RecordField) -> { Name = name field.Name; Expression = expression field.Expression }) syntax
 and private declaration syntax =
     clean
         (function
@@ -122,11 +99,7 @@ and private declaration syntax =
             ConditionedValue(
                 binding head,
                 conditions
-                |> List.map (
-                    clean (fun condition ->
-                        { Kind = condition.Kind
-                          Body = expression condition.Body })
-                ),
+                |> List.map (clean (fun condition -> { Kind = condition.Kind; Body = expression condition.Body })),
                 expression body
             )
         | InvariantDeclaration(target, argument, body) ->
@@ -140,8 +113,7 @@ and private declaration syntax =
                 constructors
                 |> List.map (
                     clean (fun constructor ->
-                        { Name = name constructor.Name
-                          Arguments = List.map kind constructor.Arguments })
+                        { Name = name constructor.Name; Arguments = List.map kind constructor.Arguments })
                 )
             )
         | PortDeclaration(identifier, annotation) -> PortDeclaration(name identifier, kind annotation)
@@ -176,7 +148,6 @@ let private imports (items: Located<Import> list) =
     |> List.sortBy fst
     |> List.map (fun (_, group) ->
         let exposures = group |> List.choose _.Value.Exposing
-
         let exposedItems =
             exposures
             |> List.collect (fun exposure ->
@@ -185,17 +156,13 @@ let private imports (items: Located<Import> list) =
                 | ExposeAll -> [])
             |> List.distinctBy (fun item -> exposedKey item.Value)
             |> List.sortBy (fun item -> exposedKey item.Value)
-
         let selection =
             if exposures |> List.exists (fun exposure -> exposure.Value = ExposeAll) then
                 Some { Value = ExposeAll; Range = nowhere }
             elif exposedItems.IsEmpty then
                 None
             else
-                Some
-                    { Value = Explicit exposedItems
-                      Range = nowhere }
-
+                Some { Value = Explicit exposedItems; Range = nowhere }
         { Value =
             { Name = name group.Head.Value.Name
               Alias = group |> List.tryPick _.Value.Alias |> Option.map name
@@ -211,12 +178,7 @@ let private tree (source: Module) =
                 match header.Kind with
                 | Effect entries ->
                     Effect(
-                        entries
-                        |> List.map (
-                            clean (fun entry ->
-                                { Name = name entry.Name
-                                  Type = name entry.Type })
-                        )
+                        entries |> List.map (clean (fun entry -> { Name = name entry.Name; Type = name entry.Type }))
                     )
                 | other -> other
               Name = name header.Name
@@ -241,7 +203,6 @@ let private documentation (text: string) (source: Module) =
                             declaration.Range.Start.Offset - comment.Range.End.Offset
                         )
                     ))
-
             let identity =
                 owner
                 |> Option.map (fun index ->
@@ -256,22 +217,15 @@ let private documentation (text: string) (source: Module) =
                     | InvariantDeclaration _
                     | ValueDeclaration _
                     | ConditionedValue _ -> "declaration:" + string index)
-
             Some identity)
 
 /// Documentation may change layout, but never which definition it belongs to. Other comments retain the existing formatter guarantees.
 let equivalent (beforeText: string) (before: Module) (afterText: string) (after: Module) =
-    let kinds source =
-        source.Comments |> List.map _.Value.Kind
-
+    let kinds source = source.Comments |> List.map _.Value.Kind
     let lines source =
         source.Comments
         |> List.choose (fun comment ->
-            if comment.Value.Kind = LineComment then
-                Some(comment.Value.Text.TrimEnd())
-            else
-                None)
-
+            if comment.Value.Kind = LineComment then Some(comment.Value.Text.TrimEnd()) else None)
     tree before = tree after
     && kinds before = kinds after
     && lines before = lines after

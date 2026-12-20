@@ -4,11 +4,7 @@ open Termacy.Elm.Compiler
 
 let private origin = { Offset = 0; Line = 0; Column = 0 }
 let private nowhere = { Start = origin; End = origin }
-
-let private clean f (node: Located<'a>) =
-    { Value = f node.Value
-      Range = nowhere }
-
+let private clean f (node: Located<'a>) = { Value = f node.Value; Range = nowhere }
 let private id node = clean (fun value -> value) node
 
 let rec private typeSyntax syntax =
@@ -23,12 +19,7 @@ let rec private typeSyntax syntax =
         | RecordType(row, fields) ->
             RecordType(
                 Option.map id row,
-                fields
-                |> List.map (
-                    clean (fun field ->
-                        { Name = id field.Name
-                          Type = typeSyntax field.Type })
-                )
+                fields |> List.map (clean (fun field -> { Name = id field.Name; Type = typeSyntax field.Type }))
             ))
         syntax
 
@@ -75,21 +66,11 @@ let rec private expression syntax =
             CaseExpression(
                 expression subject,
                 branches
-                |> List.map (
-                    clean (fun branch ->
-                        { Pattern = pattern branch.Pattern
-                          Body = expression branch.Body })
-                )
+                |> List.map (clean (fun branch -> { Pattern = pattern branch.Pattern; Body = expression branch.Body }))
             ))
         syntax
-
 and private field syntax =
-    clean
-        (fun (field: RecordField) ->
-            { Name = id field.Name
-              Expression = expression field.Expression })
-        syntax
-
+    clean (fun (field: RecordField) -> { Name = id field.Name; Expression = expression field.Expression }) syntax
 and private declaration syntax =
     clean
         (function
@@ -98,22 +79,16 @@ and private declaration syntax =
                 match head with
                 | Named(name, args) -> Named(id name, List.map pattern args)
                 | Destructuring inner -> Destructuring(pattern inner)
-
             ValueDeclaration(head, expression body)
         | ConditionedValue(head, conditions, body) ->
             let head =
                 match head with
                 | Named(name, arguments) -> Named(id name, List.map pattern arguments)
                 | Destructuring argument -> Destructuring(pattern argument)
-
             ConditionedValue(
                 head,
                 conditions
-                |> List.map (
-                    clean (fun condition ->
-                        { Kind = condition.Kind
-                          Body = expression condition.Body })
-                ),
+                |> List.map (clean (fun condition -> { Kind = condition.Kind; Body = expression condition.Body })),
                 expression body
             )
         | InvariantDeclaration(target, argument, body) ->
@@ -127,8 +102,7 @@ and private declaration syntax =
                 constructors
                 |> List.map (
                     clean (fun constructor ->
-                        { Name = id constructor.Name
-                          Arguments = List.map typeSyntax constructor.Arguments })
+                        { Name = id constructor.Name; Arguments = List.map typeSyntax constructor.Arguments })
                 )
             )
         | PortDeclaration(name, inner) -> PortDeclaration(id name, typeSyntax inner)
@@ -162,14 +136,7 @@ let withoutPositions (tree: Module) =
                 | Port -> Port
                 | Foreign -> Foreign
                 | Effect entries ->
-                    Effect(
-                        entries
-                        |> List.map (
-                            clean (fun entry ->
-                                { Name = id entry.Name
-                                  Type = id entry.Type })
-                        )
-                    )
+                    Effect(entries |> List.map (clean (fun entry -> { Name = id entry.Name; Type = id entry.Type })))
               Name = id header.Name
               Exposing = exports header.Exposing })
       Imports =

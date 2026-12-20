@@ -19,27 +19,21 @@ let private encoding = Json.serializer
 let private text (value: string) : JsonNode = JsonValue.Create value
 let private number (value: int) : JsonNode = JsonValue.Create value
 let private truth (value: bool) : JsonNode = JsonValue.Create value
-
 let private object' (fields: (string * JsonNode) list) : JsonNode =
     let made = JsonObject()
-
     for name, value in fields do
         made.Add(name, value)
-
     made
-
 let private array' (items: JsonNode seq) : JsonNode = JsonArray(Array.ofSeq items)
 
 /// One message, or nothing at the end of the input.
 let private read (input: Stream) : JsonNode option =
     let header = StringBuilder()
     let mutable ended = false
-
     while not ended && not (header.ToString().EndsWith "\r\n\r\n") do
         match input.ReadByte() with
         | -1 -> ended <- true
         | found -> header.Append(char found) |> ignore
-
     if ended then
         None
     else
@@ -50,7 +44,6 @@ let private read (input: Stream) : JsonNode option =
                     Some(int (line.Substring(15).Trim()))
                 else
                     None)
-
         let body = Array.zeroCreate<byte> length
         input.ReadExactly body
         Some(JsonNode.Parse body)
@@ -62,21 +55,14 @@ type private Lines(content: string) =
            for index in 0 .. content.Length - 1 do
                if
                    content[index] = '\n'
-                   || (content[index] = '\r'
-                       && not (index + 1 < content.Length && content[index + 1] = '\n'))
+                   || (content[index] = '\r' && not (index + 1 < content.Length && content[index + 1] = '\n'))
                then
                    index + 1 |]
-
     member _.Offset(line: int, character: int) =
         if line >= starts.Length then
             content.Length
         else
-            let stop =
-                if line + 1 < starts.Length then
-                    starts[line + 1] - 1
-                else
-                    content.Length
-
+            let stop = if line + 1 < starts.Length then starts[line + 1] - 1 else content.Length
             let stop =
                 if
                     stop > starts[line]
@@ -88,14 +74,11 @@ type private Lines(content: string) =
                     stop - 1
                 else
                     stop
-
             min (starts[line] + max 0 character) stop
-
     member _.Place(offset: int) =
         let found = Array.BinarySearch(starts, offset)
         let line = if found >= 0 then found else ~~~found - 1
         object' [ "line", number line; "character", number (offset - starts[line]) ]
-
     member this.Range(range: SourceRange) =
         object' [ "start", this.Place range.Start.Offset; "end", this.Place range.End.Offset ]
 
@@ -124,25 +107,17 @@ type private Server
         output.Write(Encoding.ASCII.GetBytes $"Content-Length: {body.Length}\r\n\r\n")
         output.Write body
         output.Flush()
+    let notify method (parameters: JsonNode) = send (object' [ "method", text method; "params", parameters ])
+    let say (message: string) = notify "window/showMessage" (object' [ "type", number 1; "message", text message ])
 
-    let notify method (parameters: JsonNode) =
-        send (object' [ "method", text method; "params", parameters ])
-
-    let say (message: string) =
-        notify "window/showMessage" (object' [ "type", number 1; "message", text message ])
-
-    let linesOf (source: SourceFile) =
-        lines.GetOrAdd(source.Text, fun content -> Lines content)
-
+    let linesOf (source: SourceFile) = lines.GetOrAdd(source.Text, fun content -> Lines content)
     let folder () = Path.Combine(root.Value, "src")
-
     let moduleOf (uri: string) : ModuleId option =
         match root with
         | None -> None
         | Some _ ->
             let path = Uri(uri).LocalPath
             let relative = Path.GetRelativePath(folder (), path).Replace('\\', '/')
-
             if
                 relative.StartsWith ".."
                 || Path.IsPathRooted relative
@@ -153,7 +128,6 @@ type private Server
                 Some
                     { Package = Project.package
                       Name = relative.Substring(0, relative.Length - 4).Split '/' |> List.ofArray }
-
     /// A library's file is beside the compiler, or in the library's own folder.
     let uriOf (source: SourceFile) =
         match opened.TryGetValue source.Id with
@@ -164,18 +138,10 @@ type private Server
                     Path.Combine(root.Value, source.Path)
                 else
                     let beside = Path.GetFullPath(Path.Combine(libraries, source.Path))
-
-                    if File.Exists beside then
-                        beside
-                    else
-                        Path.GetFullPath source.Path
-
+                    if File.Exists beside then beside else Path.GetFullPath source.Path
             Uri(path).AbsoluteUri
-
     let location (place: Editing.Place) =
-        object'
-            [ "uri", text (uriOf place.Source)
-              "range", (linesOf place.Source).Range place.Range ]
+        object' [ "uri", text (uriOf place.Source); "range", (linesOf place.Source).Range place.Range ]
 
     let take (source: SourceFile) =
         match known.TryGetValue source.Id with
@@ -183,18 +149,13 @@ type private Server
         | _ ->
             known[source.Id] <- source
             changed.Add source.Id |> ignore
-
     /// Reads the project's files again. What is open stays as the editor has it.
     let scan () =
         if root.IsSome then
             let files = Project.sources root.Value
-
             for source in files do
-                if not (opened.ContainsKey source.Id) then
-                    take source
-
+                if not (opened.ContainsKey source.Id) then take source
             let present = files |> List.map _.Id |> HashSet
-
             for id in List.ofSeq known.Keys do
                 if not (present.Contains id || opened.ContainsKey id) then
                     known.Remove id |> ignore
@@ -203,16 +164,10 @@ type private Server
     let start from =
         // The nearest folder around a path that has an elm.json.
         let rec find (path: string) =
-            if isNull path then
-                None
-            elif File.Exists(Path.Combine(path, "elm.json")) then
-                Some path
-            else
-                find (Path.GetDirectoryName path)
-
-        if root.IsNone then
-            root <- find from
-
+            if isNull path then None
+            elif File.Exists(Path.Combine(path, "elm.json")) then Some path
+            else find (Path.GetDirectoryName path)
+        if root.IsNone then root <- find from
         if root.IsSome && snapshot.IsNone then
             match catalog () with
             | Ok catalog ->
@@ -222,28 +177,23 @@ type private Server
                 root <- None
                 say (Diagnostics.text problems)
 
-    let message (item: Diagnostic) =
-        $"expected {item.Expected}; found {item.Found}. {item.Hint}"
-
+    let message (item: Diagnostic) = $"expected {item.Expected}; found {item.Found}. {item.Hint}"
     /// Checks what has changed, and sends the errors of every file whose errors are not what they were.
     let settle () =
         match snapshot with
         | Some before when changed.Count > 0 || version = 0L ->
             version <- version + 1L
-
             let edits =
                 [ for id in changed do
                       match known.TryGetValue id with
                       | true, source -> Session.Replace source
                       | _ -> Session.Remove id ]
-
             changed.Clear()
             let after, reply = Session.update version edits before
             snapshot <- Some after
             answers <- Some(Editing.Answers(after, Project.package))
             lines.Clear()
             let byPath = known.Values |> Seq.map (fun source -> source.Path, source) |> dict
-
             let related (item: Related) =
                 match byPath.TryGetValue item.Path with
                 | true, source ->
@@ -253,7 +203,6 @@ type private Server
                               "message", text item.Message ]
                     )
                 | _ -> None
-
             let notices =
                 [ for source in known.Values do
                       match Conditions.notice source.Text with
@@ -268,14 +217,12 @@ type private Server
                                 Hint = notice.Hint
                                 Related = [] }
                       | None -> () ]
-
             let found =
                 (reply.Diagnostics @ notices)
                 |> List.filter (fun item -> byPath.ContainsKey item.Path)
                 |> List.groupBy _.Path
                 |> List.map (fun (path, items) ->
                     let source = byPath[path]
-
                     uriOf source,
                     items
                     |> Seq.map (fun item ->
@@ -287,17 +234,13 @@ type private Server
                               "message", text (message item)
                               "relatedInformation", array' (item.Related |> List.choose related) ])
                     |> array')
-
             let now = dict found
-
             for uri in List.ofSeq published.Keys do
                 if not (now.ContainsKey uri) then
                     published.Remove uri |> ignore
                     notify "textDocument/publishDiagnostics" (object' [ "uri", text uri; "diagnostics", array' [] ])
-
             for uri, items in found do
                 let written = items.ToJsonString()
-
                 match published.TryGetValue uri with
                 | true, before when before = written -> ()
                 | _ ->
@@ -305,29 +248,23 @@ type private Server
                     notify "textDocument/publishDiagnostics" (object' [ "uri", text uri; "diagnostics", items ])
         | _ -> ()
 
-    let uriIn (parameters: JsonNode) =
-        parameters["textDocument"].["uri"].GetValue<string>()
-
+    let uriIn (parameters: JsonNode) = parameters["textDocument"].["uri"].GetValue<string>()
     /// The module and offset a request is about.
     let place (parameters: JsonNode) =
         let uri = uriIn parameters
-
         match answers, moduleOf uri with
         | Some answers, Some id ->
             answers.Source id
             |> Option.map (fun source ->
                 let position = parameters["position"]
-
                 answers,
                 source,
                 (linesOf source).Offset(position["line"].GetValue<int>(), position["character"].GetValue<int>()))
         | _ -> None
-
     let about parameters answer =
         match place parameters with
         | Some found -> answer found
         | None -> null
-
     let symbolKind kind =
         match kind with
         | Editing.Kind.Value -> 13
@@ -336,7 +273,6 @@ type private Server
         | Editing.Kind.Constructor -> 22
         | Editing.Kind.Field -> 8
         | Editing.Kind.Module -> 2
-
     let completionKind kind =
         match kind with
         | Editing.Kind.Value -> 6
@@ -345,34 +281,24 @@ type private Server
         | Editing.Kind.Constructor -> 20
         | Editing.Kind.Field -> 5
         | Editing.Kind.Module -> 9
-
     let refuse message = raise (Refused(-32803, message))
 
     member _.Answer(method: string, parameters: JsonNode) : JsonNode =
         match method with
         | "initialize" ->
             let folders = parameters["workspaceFolders"]
-
             let uri =
-                if not (isNull folders) && folders.AsArray().Count > 0 then
-                    folders[0].["uri"].GetValue<string>()
-                elif not (isNull parameters["rootUri"]) then
-                    parameters["rootUri"].GetValue<string>()
-                else
-                    null
-
+                if not (isNull folders) && folders.AsArray().Count > 0 then folders[0].["uri"].GetValue<string>()
+                elif not (isNull parameters["rootUri"]) then parameters["rootUri"].GetValue<string>()
+                else null
             watches <-
                 (try
                     parameters["capabilities"]
                         .["workspace"].["didChangeWatchedFiles"].["dynamicRegistration"].GetValue<bool>()
                  with :? NullReferenceException ->
                      false)
-
-            if not (isNull uri) then
-                start (Uri(uri).LocalPath)
-            elif root.IsSome then
-                start root.Value
-
+            if not (isNull uri) then start (Uri(uri).LocalPath)
+            elif root.IsSome then start root.Value
             object'
                 [ "capabilities",
                   object'
@@ -397,7 +323,6 @@ type private Server
                         + (match documentation with
                            | Some found -> "\n\n" + found
                            | None -> "")
-
                     object'
                         [ "contents", object' [ "kind", text "markdown"; "value", text written ]
                           "range", (linesOf source).Range range ])
@@ -415,7 +340,6 @@ type private Server
             match answers, moduleOf (uriIn parameters) with
             | Some answers, Some id when (answers.Source id).IsSome ->
                 let lines = linesOf (answers.Source id).Value
-
                 let rec write (item: Editing.Outline) =
                     object'
                         [ "name", text item.Name
@@ -423,7 +347,6 @@ type private Server
                           "range", lines.Range item.Whole
                           "selectionRange", lines.Range item.Range
                           "children", array' (item.Inside |> List.map write) ]
-
                 array' (answers.Outline id |> List.map write)
             | _ -> null
         | "workspace/symbol" ->
@@ -445,8 +368,7 @@ type private Server
                     object'
                         [ "label", text item.Name
                           "kind", number (completionKind item.Kind)
-                          if item.Detail <> "" then
-                              "detail", text item.Detail ])
+                          if item.Detail <> "" then "detail", text item.Detail ])
                 |> array')
         | "textDocument/prepareRename" ->
             about parameters (fun (answers, source, offset) ->
@@ -456,7 +378,6 @@ type private Server
         | "textDocument/rename" ->
             about parameters (fun (answers, source, offset) ->
                 let name = parameters["newName"].GetValue<string>()
-
                 match answers.Rename(source.Id, offset, name) with
                 | Error problem -> refuse problem
                 | Ok places ->
@@ -480,12 +401,10 @@ type private Server
             | None -> null
             | Some content ->
                 let outcome = Format.formatText content
-
                 if outcome.Problem.IsSome || outcome.Left.IsSome || outcome.Text = content then
                     null
                 else
                     let lines = Lines content
-
                     array'
                         [ object'
                               [ "range", object' [ "start", lines.Place 0; "end", lines.Place content.Length ]
@@ -497,7 +416,6 @@ type private Server
         | "initialized" ->
             if watches then
                 let watcher = object' [ "globPattern", text "**/*.elm" ]
-
                 send (
                     object'
                         [ "id", text "watch"
@@ -514,10 +432,7 @@ type private Server
         | "textDocument/didOpen"
         | "textDocument/didChange" ->
             let uri = uriIn parameters
-
-            if method = "textDocument/didOpen" then
-                start (Path.GetDirectoryName(Uri(uri).LocalPath))
-
+            if method = "textDocument/didOpen" then start (Path.GetDirectoryName(Uri(uri).LocalPath))
             match moduleOf uri with
             | None -> ()
             | Some id ->
@@ -527,43 +442,27 @@ type private Server
                     else
                         let changes = parameters["contentChanges"].AsArray() in
                         changes[changes.Count - 1].["text"].GetValue<string>()
-
                 opened[id] <- (uri, content)
-
-                take
-                    { Id = id
-                      Path = "src/" + String.Join("/", id.Name) + ".elm"
-                      Text = content }
+                take { Id = id; Path = "src/" + String.Join("/", id.Name) + ".elm"; Text = content }
         | "textDocument/didClose" ->
-            moduleOf (uriIn parameters)
-            |> Option.iter (fun id -> opened.Remove id |> ignore)
-
+            moduleOf (uriIn parameters) |> Option.iter (fun id -> opened.Remove id |> ignore)
             scan ()
         | "textDocument/didSave"
         | "workspace/didChangeWatchedFiles" -> scan ()
         | _ -> ()
 
     member _.Settle() = settle ()
-
-    member _.Reply(id: JsonNode, result: JsonNode) =
-        send (object' [ "id", id.DeepClone(); "result", result ])
-
+    member _.Reply(id: JsonNode, result: JsonNode) = send (object' [ "id", id.DeepClone(); "result", result ])
     member _.Fail(id: JsonNode, code: int, message: string) =
-        send (
-            object'
-                [ "id", id.DeepClone()
-                  "error", object' [ "code", number code; "message", text message ] ]
-        )
+        send (object' [ "id", id.DeepClone(); "error", object' [ "code", number code; "message", text message ] ])
 
 /// Serves one editor until it says to stop, and gives the exit code.
 let run (input: Stream) (output: Stream) (project: string option) (libraries: string) catalog : int =
     let server = Server(output, project, libraries, catalog)
     let waiting = new BlockingCollection<JsonNode option>()
     let cancelled = ConcurrentDictionary<string, bool>()
-
     let listen () =
         let mutable more = true
-
         while more do
             let found =
                 try
@@ -572,21 +471,16 @@ let run (input: Stream) (output: Stream) (project: string option) (libraries: st
                 | :? IOException
                 | :? JsonException
                 | :? KeyNotFoundException -> None
-
             match found with
             | Some message when
-                not (isNull message["method"])
-                && message["method"].GetValue<string>() = "$/cancelRequest"
+                not (isNull message["method"]) && message["method"].GetValue<string>() = "$/cancelRequest"
                 ->
                 cancelled[message["params"].["id"].ToJsonString()] <- true
             | _ -> waiting.Add found
-
             more <- found.IsSome
-
     Thread(listen, IsBackground = true).Start()
     let mutable exit = None
     let mutable stopping = false
-
     while exit.IsNone do
         // Nothing is checked while more is waiting, so fast typing costs one check and not one for each letter.
         let next =
@@ -595,12 +489,10 @@ let run (input: Stream) (output: Stream) (project: string option) (libraries: st
             | _ ->
                 server.Settle()
                 waiting.Take()
-
         match next with
         | None -> exit <- Some 1
         | Some message ->
             let id, method = message["id"], message["method"]
-
             if isNull method then
                 () // An answer to something this server asked.
             elif method.GetValue<string>() = "exit" then
@@ -616,15 +508,11 @@ let run (input: Stream) (output: Stream) (project: string option) (libraries: st
                 try
                     server.Settle()
                     let result = server.Answer(method.GetValue<string>(), message["params"])
-
-                    if method.GetValue<string>() = "shutdown" then
-                        stopping <- true
-
+                    if method.GetValue<string>() = "shutdown" then stopping <- true
                     server.Reply(id, result)
                 with
                 | Refused(code, problem) -> server.Fail(id, code, problem)
                 | problem ->
                     eprintfn "%s: %O" (method.GetValue<string>()) problem
                     server.Fail(id, -32603, problem.Message)
-
     exit.Value

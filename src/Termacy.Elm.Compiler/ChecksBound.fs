@@ -23,18 +23,14 @@ let safeToSample (types: Map<GlobalName, TypeDefinition>) (definitions: Map<Glob
                 | Some d when not d.Cases.IsEmpty ->
                     d.Cases
                     |> List.forall (fun (_, fields) ->
-                        fields
-                        |> List.forall (Types.instantiate d.Parameters given >> data (Set.add name active)))
+                        fields |> List.forall (Types.instantiate d.Parameters given >> data (Set.add name active)))
                 | _ -> true
         | _ -> false
-
     let kind kind =
         let arguments, result = Arrows.split kind
         List.forall (data Set.empty) (result :: arguments)
-
     let memo = System.Collections.Generic.Dictionary<GlobalName, bool>()
     let mutable active = Set.empty
-
     let rec top name =
         if Set.contains name active then
             false
@@ -47,10 +43,8 @@ let safeToSample (types: Map<GlobalName, TypeDefinition>) (definitions: Map<Glob
                 active <- Set.remove name active
                 memo[name] <- result
                 result
-
     and safe current (expr: Expr) =
         let all items = items |> List.forall (safe current)
-
         kind expr.Type
         && match expr.Form with
            | Form.Global(name, _) -> name <> current && top name
@@ -67,5 +61,4 @@ let safeToSample (types: Map<GlobalName, TypeDefinition>) (definitions: Map<Glob
                && all (Exprs.children expr.Form)
            | Form.Let(group, _) -> not group.Recursive && all (Exprs.children expr.Form)
            | _ -> all (Exprs.children expr.Form)
-
     reached |> Set.forall top

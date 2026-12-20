@@ -13,14 +13,8 @@ let parse source =
     | Error errors -> failwith $"the fixture does not parse: {errors.Head}"
 
 let core = "elm/core@1.0.5"
-
-let moduleId package (name: string) =
-    { Package = package
-      Name = List.ofArray (name.Split '.') }
-
-let global' package home name =
-    { Module = moduleId package home
-      Name = name }
+let moduleId package (name: string) = { Package = package; Name = List.ofArray (name.Split '.') }
+let global' package home name = { Module = moduleId package home; Name = name }
 
 let private primitives =
     [ Primitive.Int, "Basics", "Int"
@@ -31,18 +25,8 @@ let private primitives =
       Primitive.List, "List", "List" ]
 
 let private intrinsic (_, home, name) =
-    let parameters =
-        if name = "List" then
-            [ { Id = 0
-                Constraint = Constraint.Any
-                RecordOnly = false } ]
-        else
-            []
-
-    global' core home name,
-    { Name = global' core home name
-      Parameters = parameters
-      Shape = TypeShape.Intrinsic }
+    let parameters = if name = "List" then [ { Id = 0; Constraint = Constraint.Any; RecordOnly = false } ] else []
+    global' core home name, { Name = global' core home name; Parameters = parameters; Shape = TypeShape.Intrinsic }
 
 let private defaults =
     (parse
@@ -58,13 +42,8 @@ let private emptyContext id path source =
       Dependencies = Map.empty
       Origins = Map.empty
       Primitives =
-        primitives
-        |> List.map (fun (primitive, home, name) -> primitive, global' core home name)
-        |> Map.ofList
-      PrimitiveScope =
-        primitives
-        |> List.map (fun (_, home, name) -> name, global' core home name)
-        |> Map.ofList
+        primitives |> List.map (fun (primitive, home, name) -> primitive, global' core home name) |> Map.ofList
+      PrimitiveScope = primitives |> List.map (fun (_, home, name) -> name, global' core home name) |> Map.ofList
       Defaults = []
       AddedValues = Map.empty
       TypeHeaders = primitives |> List.map intrinsic |> Map.ofList
@@ -74,38 +53,22 @@ let private emptyContext id path source =
       AllowPorts = false
       AllowForeign = false
       PortRules = []
-      PortPayload =
-        { Atoms = Set.empty
-          Containers = Set.empty
-          Unit = false
-          Tuples = false
-          Records = false } }
+      PortPayload = { Atoms = Set.empty; Containers = Set.empty; Unit = false; Tuples = false; Records = false } }
 
 let private withDependencies (dependencies: Interface list) (context: ModuleContext) =
     { context with
-        VisibleModules =
-            dependencies
-            |> List.map (fun contract -> contract.Module.Name, contract.Module)
-            |> Map.ofList
+        VisibleModules = dependencies |> List.map (fun contract -> contract.Module.Name, contract.Module) |> Map.ofList
         Dependencies =
-            dependencies
-            |> List.map (fun contract -> contract.Module, Dependency.Ready contract)
-            |> Map.ofList }
+            dependencies |> List.map (fun contract -> contract.Module, Dependency.Ready contract) |> Map.ofList }
 
 /// An interface from a module of signatures. Definitions have the body `()`, which nothing here ever checks.
 let signatures package name (dependencies: Interface list) source : Interface =
     let context =
-        { (emptyContext (moduleId package name) (name + ".elm") source
-           |> withDependencies dependencies) with
+        { (emptyContext (moduleId package name) (name + ".elm") source |> withDependencies dependencies) with
             AllowOperators = true }
-
     let resolved = Resolve.run context (parse source)
-
-    if not resolved.Diagnostics.IsEmpty then
-        failwith (Diagnostics.text resolved.Diagnostics)
-
+    if not resolved.Diagnostics.IsEmpty then failwith (Diagnostics.text resolved.Diagnostics)
     let resolved = resolved.Value
-
     let annotated =
         Map.ofList
             [ for group in resolved.Groups do
@@ -113,25 +76,18 @@ let signatures package name (dependencies: Interface list) source : Interface =
                       match binding.Head, binding.Annotation with
                       | BindingHead.Function(binder, _), Some scheme ->
                           binder.Id,
-                          { ValueInfo.Name = binder.Global.Value
-                            Scheme = scheme
-                            Kind = ValueKind.Definition }
+                          { ValueInfo.Name = binder.Global.Value; Scheme = scheme; Kind = ValueKind.Definition }
                       | head, _ -> failwith $"{head} has no signature" ]
-
     let values =
         (resolved.StaticValues |> Map.toList)
         @ (annotated |> Map.toList |> List.map (fun (_, info) -> info.Name.Name, info))
         |> Map.ofList
-
-    let isPrimitive =
-        fun name -> primitives |> List.exists (fun (_, home, text) -> name = global' core home text)
-
+    let isPrimitive = fun name -> primitives |> List.exists (fun (_, home, text) -> name = global' core home text)
     { Module = context.Source.Id
       Values =
         values
         |> Map.filter (fun name info ->
-            resolved.Exports.Values.Contains name
-            && (name = "True" || name = "False" || not (isPrimitive info.Name)))
+            resolved.Exports.Values.Contains name && (name = "True" || name = "False" || not (isPrimitive info.Name)))
       Types =
         resolved.Types
         |> Map.toList
@@ -143,7 +99,6 @@ let signatures package name (dependencies: Interface list) source : Interface =
                     | TypeShape.Union _ when isPrimitive name && name.Name <> "Bool" -> TypeShape.Intrinsic
                     | TypeShape.Union _ when not visible -> TypeShape.Opaque
                     | shape -> shape
-
                 name.Name, { info with Shape = shape }))
         |> Map.ofList
       Operators =
@@ -164,11 +119,7 @@ let signatures package name (dependencies: Interface list) source : Interface =
       ReferencedTypes = Map.empty }
 
 let private sign (lines: string) =
-    lines.Split(
-        '\n',
-        System.StringSplitOptions.RemoveEmptyEntries
-        ||| System.StringSplitOptions.TrimEntries
-    )
+    lines.Split('\n', System.StringSplitOptions.RemoveEmptyEntries ||| System.StringSplitOptions.TrimEntries)
     |> Array.map (fun line -> $"{line}\n{line.Substring(0, line.IndexOf ' ')} =\n    ()\n")
     |> String.concat "\n"
 
@@ -219,14 +170,12 @@ let private list =
 
 let coreModules =
     [ basics
-      { list with
-          Types = Map.ofList [ "List", snd (intrinsic (Primitive.List, "List", "List")) ] }
+      { list with Types = Map.ofList [ "List", snd (intrinsic (Primitive.List, "List", "List")) ] }
       signatures
           core
           "Maybe"
           [ basics ]
-          ("module Maybe exposing (..)\ntype Maybe a = Just a | Nothing\n"
-           + sign "withDefault : a -> Maybe a -> a")
+          ("module Maybe exposing (..)\ntype Maybe a = Just a | Nothing\n" + sign "withDefault : a -> Maybe a -> a")
       signatures
           core
           "Result"
@@ -244,8 +193,7 @@ let coreModules =
 
 /// A context as an ordinary application module gets it, with more modules beside the core ones.
 let application (dependencies: Interface list) source =
-    { (emptyContext (moduleId "app" "M") "M.elm" source
-       |> withDependencies (coreModules @ dependencies)) with
+    { (emptyContext (moduleId "app" "M") "M.elm" source |> withDependencies (coreModules @ dependencies)) with
         Defaults = defaults }
 
 let app name source =
@@ -253,27 +201,12 @@ let app name source =
         "app"
         name
         coreModules
-        ($"module {name} exposing (..)\nimport Basics exposing (..)\nimport Maybe exposing (Maybe(..))\n"
-         + source)
+        ($"module {name} exposing (..)\nimport Basics exposing (..)\nimport Maybe exposing (Maybe(..))\n" + source)
 
 /// One expected error: the number of its mark, its code, what was expected, what was found, and any related places.
-type Expected =
-    { Mark: int
-      Code: string
-      Wanted: string
-      Found: string
-      Near: (int * string) list }
-
-let error mark code wanted found =
-    { Mark = mark
-      Code = code
-      Wanted = wanted
-      Found = found
-      Near = [] }
-
-let near mark message expected =
-    { expected with
-        Near = expected.Near @ [ mark, message ] }
+type Expected = { Mark: int; Code: string; Wanted: string; Found: string; Near: (int * string) list }
+let error mark code wanted found = { Mark = mark; Code = code; Wanted = wanted; Found = found; Near = [] }
+let near mark message expected = { expected with Near = expected.Near @ [ mark, message ] }
 
 /// Compares every field of every error with what the marks in the source say.
 let sameErrorsIn path (fixture: Marked) (expected: Expected list) (actual: Diagnostic list) =
@@ -287,19 +220,12 @@ let sameErrorsIn path (fixture: Marked) (expected: Expected list) (actual: Diagn
                 |> List.take position
                 |> List.filter (fun other -> other.Code = item.Code && fixture.Marks[other.Mark].Start = range.Start)
                 |> List.length
-
             let related =
                 item.Near
                 |> List.map (fun (mark, message) ->
-                    { Path = path
-                      Range = fixture.Marks[mark]
-                      Message = message
-                      Origin = None })
-
+                    { Path = path; Range = fixture.Marks[mark]; Message = message; Origin = None })
             Diagnostics.create item.Code path range index item.Wanted item.Found related)
-
     Assert.Equal(Diagnostics.text expected, Diagnostics.text actual)
     Assert.Equal(Diagnostics.json (fun _ _ -> None) expected, Diagnostics.json (fun _ _ -> None) actual)
 
-let sameErrors fixture expected actual =
-    sameErrorsIn "M.elm" fixture expected actual
+let sameErrors fixture expected actual = sameErrorsIn "M.elm" fixture expected actual

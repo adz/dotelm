@@ -10,16 +10,13 @@ module IntRange =
 
 [<StructuralEquality; StructuralComparison>]
 type ModuleId = { Package: string; Name: string list }
-
 [<StructuralEquality; StructuralComparison>]
 type GlobalName = { Module: ModuleId; Name: string }
-
 [<RequireQualifiedAccess>]
 type OriginKey =
     | Value of GlobalName
     | Type of GlobalName
     | Operator of GlobalName
-
 type DiagnosticId = string
 type NodeId = int
 type BindingId = int
@@ -30,27 +27,13 @@ type Meaning =
     | Local of BindingId
     | Global of OriginKey
     | Home of ModuleId
-
 /// A place in the source with a name whose meaning is known. `Range` is the name alone, without the module before it.
 /// `IsField` is a pattern like `{ name }`, where one word is both a field and a new name.
 [<Struct>]
-type Mention =
-    { Range: SourceRange
-      Meaning: Meaning
-      Declares: bool
-      IsField: bool }
+type Mention = { Range: SourceRange; Meaning: Meaning; Declares: bool; IsField: bool }
 
-type SourceFile =
-    { Id: ModuleId
-      Path: string
-      Text: string }
-
-type Related =
-    { Path: string
-      Range: SourceRange
-      Message: string
-      Origin: OriginKey option }
-
+type SourceFile = { Id: ModuleId; Path: string; Text: string }
+type Related = { Path: string; Range: SourceRange; Message: string; Origin: OriginKey option }
 type Diagnostic =
     { Id: DiagnosticId
       Code: string
@@ -60,10 +43,7 @@ type Diagnostic =
       Found: string
       Hint: string
       Related: Related list }
-
-type StageResult<'a> =
-    { Value: 'a
-      Diagnostics: Diagnostic list }
+type StageResult<'a> = { Value: 'a; Diagnostics: Diagnostic list }
 
 [<RequireQualifiedAccess>]
 type Constraint =
@@ -72,12 +52,7 @@ type Constraint =
     | Comparable
     | Appendable
     | CompAppend
-
-type TypeVariable =
-    { Id: int
-      Constraint: Constraint
-      RecordOnly: bool }
-
+type TypeVariable = { Id: int; Constraint: Constraint; RecordOnly: bool }
 [<RequireQualifiedAccess>]
 type Type =
     | Variable of int
@@ -102,16 +77,8 @@ module Arrows =
     let make (arguments: Type list) (result: Type) : Type =
         List.foldBack (fun argument rest -> Type.Function(argument, rest)) arguments result
 
-type Scheme =
-    { Variables: TypeVariable list
-      Body: Type }
-
-type ConstructorInfo =
-    { Name: GlobalName
-      Index: int
-      Arguments: Type list
-      Scheme: Scheme }
-
+type Scheme = { Variables: TypeVariable list; Body: Type }
+type ConstructorInfo = { Name: GlobalName; Index: int; Arguments: Type list; Scheme: Scheme }
 [<RequireQualifiedAccess>]
 type TypeShape =
     | Union of ConstructorInfo list
@@ -119,11 +86,7 @@ type TypeShape =
     | Opaque
     | Intrinsic
 
-type TypeInfo =
-    { Name: GlobalName
-      Parameters: TypeVariable list
-      Shape: TypeShape }
-
+type TypeInfo = { Name: GlobalName; Parameters: TypeVariable list; Shape: TypeShape }
 [<RequireQualifiedAccess>]
 type ValueKind =
     | Definition
@@ -131,30 +94,15 @@ type ValueKind =
     | RecordConstructor of fieldsInSourceOrder: string list
     | External of viewId: string
 
-type ValueInfo =
-    { Name: GlobalName
-      Scheme: Scheme
-      Kind: ValueKind }
-
-type OperatorInfo =
-    { Name: GlobalName
-      Function: ValueInfo
-      Precedence: int
-      Associativity: Associativity }
-
+type ValueInfo = { Name: GlobalName; Scheme: Scheme; Kind: ValueKind }
+type OperatorInfo = { Name: GlobalName; Function: ValueInfo; Precedence: int; Associativity: Associativity }
 type Interface =
     { Module: ModuleId
       Values: Map<string, ValueInfo>
       Types: Map<string, TypeInfo>
       Operators: Map<string, OperatorInfo>
       ReferencedTypes: Map<GlobalName, TypeInfo> }
-
-type Surface =
-    { Module: ModuleId
-      Values: Set<string>
-      Types: Map<string, int>
-      Operators: Set<string> }
-
+type Surface = { Module: ModuleId; Values: Set<string>; Types: Map<string, int>; Operators: Set<string> }
 [<RequireQualifiedAccess>]
 type Dependency =
     | Ready of Interface
@@ -176,8 +124,7 @@ module Language =
     let corePackage = "elm/core"
 
     /// Whether a package id names elm/core, whatever pinned version follows.
-    let isCorePackage (package: string) =
-        package.StartsWith(corePackage + "@", System.StringComparison.Ordinal)
+    let isCorePackage (package: string) = package.StartsWith(corePackage + "@", System.StringComparison.Ordinal)
 
     /// Each primitive, the module of elm/core that declares it, and its name there.
     let primitives: (Primitive * string list * string) list =
@@ -193,24 +140,12 @@ module Language =
         if isCorePackage name.Module.Package then
             primitives
             |> List.tryPick (fun (primitive, moduleName, typeName) ->
-                if name.Module.Name = moduleName && name.Name = typeName then
-                    Some primitive
-                else
-                    None)
+                if name.Module.Name = moduleName && name.Name = typeName then Some primitive else None)
         else
             None
 
-type PortRule =
-    { Shape: Scheme
-      PayloadVariable: int
-      MessageVariable: int }
-
-type PayloadPolicy =
-    { Atoms: Set<GlobalName>
-      Containers: Set<GlobalName>
-      Unit: bool
-      Tuples: bool
-      Records: bool }
+type PortRule = { Shape: Scheme; PayloadVariable: int; MessageVariable: int }
+type PayloadPolicy = { Atoms: Set<GlobalName>; Containers: Set<GlobalName>; Unit: bool; Tuples: bool; Records: bool }
 
 /// What an infix use of an operator's function means, where that is more than a call.
 [<RequireQualifiedAccess>]
@@ -230,7 +165,6 @@ type Gift =
         /// Whether the module's name comes first of all.
         Named: bool
     }
-
 /// What the library catalog says about meaning, for making core.
 type Meanings =
     {
@@ -269,30 +203,15 @@ type Reference =
     | Global of ValueInfo
     | Broken of DiagnosticId list
 
-type ResolvedOperator =
-    { Name: GlobalName
-      Function: Reference
-      Precedence: int
-      Associativity: Associativity }
-
-type Binder =
-    { Id: BindingId
-      Name: string
-      Range: SourceRange
-      Global: GlobalName option }
-
+type ResolvedOperator = { Name: GlobalName; Function: Reference; Precedence: int; Associativity: Associativity }
+type Binder = { Id: BindingId; Name: string; Range: SourceRange; Global: GlobalName option }
 [<RequireQualifiedAccess>]
 type Literal =
     | Number of NumericLiteral
     | String of string
     | Character of System.Text.Rune
 
-type Pattern<'t> =
-    { Id: NodeId
-      Range: SourceRange
-      Type: 't
-      Form: PatternForm<'t> }
-
+type Pattern<'t> = { Id: NodeId; Range: SourceRange; Type: 't; Form: PatternForm<'t> }
 and [<RequireQualifiedAccess>] PatternForm<'t> =
     | Bind of Binder
     | Wildcard
@@ -306,12 +225,7 @@ and [<RequireQualifiedAccess>] PatternForm<'t> =
     | Alias of Pattern<'t> * Binder
     | Broken of DiagnosticId list
 
-type Expr<'t> =
-    { Id: NodeId
-      Range: SourceRange
-      Type: 't
-      Form: ExprForm<'t> }
-
+type Expr<'t> = { Id: NodeId; Range: SourceRange; Type: 't; Form: ExprForm<'t> }
 and [<RequireQualifiedAccess>] ExprForm<'t> =
     | Value of Reference
     | Literal of Literal
@@ -329,11 +243,9 @@ and [<RequireQualifiedAccess>] ExprForm<'t> =
     | Lambda of Pattern<'t> list * Expr<'t>
     | Let of BindingGroup<'t> list * Expr<'t>
     | Case of Expr<'t> * (Pattern<'t> * Expr<'t>) list
-
 and [<RequireQualifiedAccess>] BindingHead<'t> =
     | Function of Binder * Pattern<'t> list
     | Destructure of Pattern<'t>
-
 and Binding<'t> =
     { Id: BindingId
       Range: SourceRange
@@ -343,22 +255,10 @@ and Binding<'t> =
       AnnotationProblems: DiagnosticId list
       SourceAnnotation: Located<TypeSyntax> option
       Conditions: BindingCondition<'t> list }
+and BindingCondition<'t> = { Kind: ConditionKind; Range: SourceRange; Body: Expr<'t>; Result: Binder option }
+and BindingGroup<'t> = { Recursive: bool; Bindings: Binding<'t> list }
 
-and BindingCondition<'t> =
-    { Kind: ConditionKind
-      Range: SourceRange
-      Body: Expr<'t>
-      Result: Binder option }
-
-and BindingGroup<'t> =
-    { Recursive: bool
-      Bindings: Binding<'t> list }
-
-type ExportSelection =
-    { Values: Set<string>
-      Types: Map<string, bool>
-      Operators: Set<string> }
-
+type ExportSelection = { Values: Set<string>; Types: Map<string, bool>; Operators: Set<string> }
 type ResolvedModule =
     { Context: ModuleContext
       Surface: Surface
@@ -370,7 +270,6 @@ type ResolvedModule =
       Origins: Map<OriginKey, Related>
       Groups: BindingGroup<unit> list
       Mentions: Mention array }
-
 type Candidate =
     { Resolved: ResolvedModule
       Groups: BindingGroup<Type> list
@@ -381,7 +280,6 @@ type Candidate =
       Instantiations: IReadOnlyDictionary<NodeId, Type list>
       // Every error that leaves something here without a type, including errors in other modules.
       Unknowns: Set<DiagnosticId> }
-
 type CheckedModule =
     internal
         { Source: SourceFile
@@ -393,7 +291,6 @@ type CheckedModule =
           Instantiations: IReadOnlyDictionary<NodeId, Type list>
           Interface: Interface
           Types: Map<GlobalName, TypeInfo> }
-
 type CheckResult =
     { Checked: CheckedModule option
       Dependency: Dependency

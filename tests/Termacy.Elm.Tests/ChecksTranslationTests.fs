@@ -8,54 +8,27 @@ open Xunit
 
 let private model text =
     let sources =
-        [ { source "Translation" ("module Translation exposing (p)\n" + text) with
-              Path = "checks/Translation.elm" } ]
-
+        [ { source "Translation" ("module Translation exposing (p)\n" + text) with Path = "checks/Translation.elm" } ]
     let modules = lower sources
-
     let definitions =
         modules
         |> Map.values
         |> Seq.collect (fun m -> m.Definitions |> List.collect snd)
         |> Seq.map (fun d -> d.Name, d)
         |> Map.ofSeq
-
-    let types =
-        modules
-        |> Map.values
-        |> Seq.collect _.Types
-        |> Seq.map (fun d -> d.Name, d)
-        |> Map.ofSeq
-
-    let root =
-        definitions[{ Module = appModule "Translation"
-                      Name = "p" }]
-
+    let types = modules |> Map.values |> Seq.collect _.Types |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
+    let root = definitions[{ Module = appModule "Translation"; Name = "p" }]
     let rec arguments =
         function
         | Type.Function(a, b) -> a :: arguments b
         | _ -> []
-
-    let plan =
-        ChecksInput.make types (arguments root.Body.Type) |> Result.defaultWith failwith
-
+    let plan = ChecksInput.make types (arguments root.Body.Type) |> Result.defaultWith failwith
     modules, definitions, root, plan
 
 let private results definitions root plan =
-    let diagram =
-        ChecksSymbolic.solve 30000 Set.empty Set.empty Set.empty definitions root plan (fun () -> false)
-
+    let diagram = ChecksSymbolic.solve 30000 Set.empty Set.empty Set.empty definitions root plan (fun () -> false)
     let z3 =
-        ChecksZ3.solve
-            { Path = ChecksZ3.findZ3 ()
-              Timeout = 2000 }
-            Set.empty
-            Set.empty
-            Set.empty
-            definitions
-            root
-            plan
-
+        ChecksZ3.solve { Path = ChecksZ3.findZ3 (); Timeout = 2000 } Set.empty Set.empty Set.empty definitions root plan
     diagram, z3
 
 [<Theory>]
@@ -63,11 +36,7 @@ let private results definitions root plan =
 [<InlineData(true)>]
 let ``branch paths narrow nested choices before matching and projecting`` nested =
     let choice =
-        if nested then
-            "if a then (if b then Just 1 else Nothing) else Just 1"
-        else
-            "if b then Just 1 else Nothing"
-
+        if nested then "if a then (if b then Just 1 else Nothing) else Just 1" else "if b then Just 1 else Nothing"
     let modules, definitions, root, plan =
         model (
             $"""p : Bool -> Bool -> Bool
@@ -83,32 +52,22 @@ p a b =
         True
     """
         )
-
     let diagram, z3 = results definitions root plan
     Assert.True((diagram = ChecksSymbolic.Valid), $"diagram: {diagram}")
     Assert.True((z3 = ChecksZ3.Valid), $"z3: {z3}")
-
-    let report =
-        Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run modules
-
+    let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run modules
     Assert.All(report.Answers, fun answer -> Assert.True(answer.Verdict = Checks.Verdict.Proved, Checks.text report))
 
 [<Fact>]
 let ``identical structured branches share one value rather than doubling the translation`` () =
     let flags = [ for index in 1..16 -> $"flag{index}" ]
-
     let bindings =
         [ for index in 1..16 -> $"        value{index} = if flag{index} then value{index - 1} else value{index - 1}" ]
         |> String.concat "\n"
-
-    let signature =
-        String.concat " -> " ((flags |> List.map (fun _ -> "Bool")) @ [ "Int"; "Bool" ])
-
+    let signature = String.concat " -> " ((flags |> List.map (fun _ -> "Bool")) @ [ "Int"; "Bool" ])
     let arguments = String.concat " " flags
-
     let source =
         $"p : {signature}\np {arguments} number =\n    let\n        value0 = Just (number, {{ value = number }})\n{bindings}\n    in\n    value16 == Just (number, {{ value = number }})"
-
     let _, definitions, root, plan = model source
     let diagram, z3 = results definitions root plan
     Assert.True((diagram = ChecksSymbolic.Valid), $"diagram: {diagram}")
@@ -118,38 +77,19 @@ let ``identical structured branches share one value rather than doubling the tra
 let ``a reachable impossible projection is unknown rather than an unconstrained safe result`` () =
     let _, definitions, root, plan = model "p : Bool\np = True"
     let site = root.Body.Site
-
-    let value: Expr =
-        { Site = site
-          Type = ChecksInput.intType
-          Form = Form.Constant(Constant.Number(Integer 0I)) }
-
+    let value: Expr = { Site = site; Type = ChecksInput.intType; Form = Form.Constant(Constant.Number(Integer 0I)) }
     let bad: Expr =
         { value with
-            Form =
-                Form.Part(
-                    { value with
-                        Type = Type.Tuple [ value.Type ]
-                        Form = Form.Tuple [ value ] },
-                    Step.Item 1
-                ) }
-
+            Form = Form.Part({ value with Type = Type.Tuple [ value.Type ]; Form = Form.Tuple [ value ] }, Step.Item 1) }
     let body =
         { root.Body with
             Form =
                 Form.Let(
-                    { Recursive = false
-                      Bindings =
-                        [ { Local = 12
-                            Name = "bad"
-                            Quantified = []
-                            Body = bad } ] },
+                    { Recursive = false; Bindings = [ { Local = 12; Name = "bad"; Quantified = []; Body = bad } ] },
                     root.Body
                 ) }
-
     let root = { root with Body = body }
     let diagram, z3 = results (definitions.Add(root.Name, root)) root plan
-
     match diagram, z3 with
     | ChecksSymbolic.Incomplete(_, _, a), ChecksZ3.Incomplete(_, _, b) ->
         Assert.Contains("projection", a)
@@ -160,17 +100,8 @@ let ``a reachable impossible projection is unknown rather than an unconstrained 
 let ``an exhaustive switch with no reachable case reports an invalid model not a program counterexample`` () =
     let _, definitions, root, plan = model "p : Bool\np = True"
     let site = root.Body.Site
-
-    let subject: Expr =
-        { Site = site
-          Type = ChecksInput.boolType
-          Form = Form.Constant(Constant.Bool false) }
-
-    let unit: Expr =
-        { Site = site
-          Type = Type.Unit
-          Form = Form.Constant Constant.Unit }
-
+    let subject: Expr = { Site = site; Type = ChecksInput.boolType; Form = Form.Constant(Constant.Bool false) }
+    let unit: Expr = { Site = site; Type = Type.Unit; Form = Form.Constant Constant.Unit }
     let bad =
         { unit with
             Form =
@@ -179,7 +110,6 @@ let ``an exhaustive switch with no reachable case reports an invalid model not a
                     Tree.Switch(Place.Subject, [ Test.Constant(Constant.Bool true), Tree.Leaf(0, []) ], None),
                     [ { Parameters = []; Body = unit } ]
                 ) }
-
     let root =
         { root with
             Body =
@@ -187,16 +117,10 @@ let ``an exhaustive switch with no reachable case reports an invalid model not a
                     Form =
                         Form.Let(
                             { Recursive = false
-                              Bindings =
-                                [ { Local = 12
-                                    Name = "bad"
-                                    Quantified = []
-                                    Body = bad } ] },
+                              Bindings = [ { Local = 12; Name = "bad"; Quantified = []; Body = bad } ] },
                             root.Body
                         ) } }
-
     let diagram, z3 = results (definitions.Add(root.Name, root)) root plan
-
     match diagram, z3 with
     | ChecksSymbolic.Incomplete(_, _, a), ChecksZ3.Incomplete(_, _, b) ->
         Assert.Contains("reachable case", a)
@@ -217,7 +141,6 @@ p flag =
         Ok n -> n >= 0
         Err message -> True
     """
-
     let diagram, z3 = results definitions root plan
     Assert.True((diagram = ChecksSymbolic.Valid), $"diagram: {diagram}")
     Assert.True((z3 = ChecksZ3.Valid), $"z3: {z3}")
@@ -241,7 +164,6 @@ p f b x =
     in
     inner == inner && (f colour == first || x /= 987655613)
     """
-
     let diagram, z3 = results definitions root plan
     Assert.True((diagram <> ChecksSymbolic.Valid), $"diagram must not prove: {diagram}")
     Assert.True((z3 <> ChecksZ3.Valid), $"z3 must not prove: {z3}")

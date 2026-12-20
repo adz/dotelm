@@ -7,9 +7,7 @@ open Xunit
 
 /// Runs one program that lists many answers.
 let private answers imports (cases: (string * string) list) =
-    let body =
-        String.Join("\n    , ", [ for expression, _ in cases -> $"Debug.toString ({expression})" ])
-
+    let body = String.Join("\n    , ", [ for expression, _ in cases -> $"Debug.toString ({expression})" ])
     let running =
         Generated.Running(
             compile
@@ -17,16 +15,12 @@ let private answers imports (cases: (string * string) list) =
                       "M"
                       $"module M exposing (it)\n{imports}\nbig = 9223372036854775807\nsmall = -9223372036854775808\nnan = 0 / 0\nit =\n    [ {body}\n    ]" ]
         )
-
     running.Start()
     let value, _ = running.Value("M", "it")
     let found = (value :?> Termacy.Elm.ElmList<string>).ToArray() |> List.ofArray
-
     let wrong =
         [ for (expression, expected), found in List.zip cases found do
-              if expected <> found then
-                  $"{expression}: expected {expected}; found {found}" ]
-
+              if expected <> found then $"{expression}: expected {expected}; found {found}" ]
     Assert.True(wrong.IsEmpty, String.Join("\n", wrong))
 
 [<Fact>]
@@ -112,7 +106,6 @@ let ``whole numbers that do not fit are faults`` () =
               with :? Termacy.Elm.ElmFault as fault when
                   fault.Code.StartsWith "F00" && fault.Calls |> Seq.contains "M.it" ->
                   () ]
-
     Assert.Equal("", String.Join("\n", wrong))
 
 [<Fact>]
@@ -264,14 +257,8 @@ let ``collections are what they hold`` () =
 
 [<Fact>]
 let ``deep values are compared and shown`` () =
-    let deep =
-        "type Deep = End | Deep Deep\nmake n inner = if n == 0 then inner else make (n - 1) (Deep inner)\n"
-
-    shows
-        "(True,False)"
-        (deep
-         + "it = ( make 1000000 End == make 1000000 End, make 1000000 End == make 999999 End )")
-
+    let deep = "type Deep = End | Deep Deep\nmake n inner = if n == 0 then inner else make (n - 1) (Deep inner)\n"
+    shows "(True,False)" (deep + "it = ( make 1000000 End == make 1000000 End, make 1000000 End == make 999999 End )")
     shows "2333332" (deep + "it = String.length (Debug.toString (make 333333 End))")
     // A difference that comes first hides the functions after it, and one that comes later does not.
     shows "False" "it = ( 1, \\x -> x ) == ( 2, \\x -> x )"

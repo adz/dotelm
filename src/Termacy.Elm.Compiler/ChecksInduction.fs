@@ -17,53 +17,35 @@ let prove
     (eligibility: Expr option)
     (root: Definition)
     =
-    let truth site : Expr =
-        { Site = site
-          Type = ChecksInput.boolType
-          Form = Form.Constant(Constant.Bool true) }
-
-    let expr site kind form : Expr =
-        { Site = site
-          Type = kind
-          Form = form }
-
+    let truth site : Expr = { Site = site; Type = ChecksInput.boolType; Form = Form.Constant(Constant.Bool true) }
+    let expr site kind form : Expr = { Site = site; Type = kind; Form = form }
     let conjunction site a b =
         expr
             site
             ChecksInput.boolType
             (Form.If(a, b, expr site ChecksInput.boolType (Form.Constant(Constant.Bool false))))
-
     let apply site (head: Expr) args =
         let kinds, result = Arrows.split head.Type
-
-        if List.length args > kinds.Length then
-            raise Unsupported
-
+        if List.length args > kinds.Length then raise Unsupported
         expr site (Arrows.make (List.skip (List.length args) kinds) result) (Form.Apply(head, args))
-
     let primary =
         function
         | Type.Named(name, _) when Language.primitive name = Some Primitive.List -> true
         | Type.Named(name, _) -> types |> Map.tryFind name |> Option.exists (fun t -> not t.Cases.IsEmpty)
         | _ -> false
-
     let references (item: Expr) =
         let names = HashSet<GlobalName>()
-
         let rec walk (item: Expr) =
             match item.Form with
             | Form.Global(name, _) -> names.Add name |> ignore
             | _ -> ()
-
             Exprs.children item.Form |> List.iter walk
-
         walk item
         names
     // A helper that calls the root again would receive the rewritten root, whose own
     // recursive call is already assumed; refuse induction rather than trust that cycle.
     let reachable =
         let seen = HashSet<GlobalName>()
-
         let rec collect name =
             if seen.Add name then
                 match Map.tryFind name definitions with
@@ -71,10 +53,8 @@ let prove
                     for reference in references definition.Body do
                         collect reference
                 | None -> ()
-
         collect root.Name
         seen
-
     if
         reachable
         |> Seq.exists (fun name -> name <> root.Name && (references definitions[name].Body).Contains root.Name)
@@ -96,11 +76,9 @@ let prove
                         let mutable replaced = 0
                         let mutable unresolved = false
                         let mutable work = 0
-
                         let freshLocal () =
                             fresh <- fresh + 1
                             fresh
-
                         let rec descendant env (value: Expr) =
                             match value.Form with
                             | Form.Local(local, _) -> Map.tryFind local env
@@ -120,34 +98,26 @@ let prove
                                     | Form.Constant(Constant.Number(Integer n)) -> n > bigint.Zero
                                     | _ -> false)
                             | _ -> false
-
                         let rec rewrite depth env (item: Expr) =
                             work <- work + 1
-
-                            if depth > 128 || work > 20000 then
-                                raise Unsupported
-
+                            if depth > 128 || work > 20000 then raise Unsupported
                             let go = rewrite (depth + 1) env
-
                             let form =
                                 match item.Form with
                                 | Form.Apply({ Form = Form.Global(name, _) }, args) when
                                     name = root.Name && args.Length = parameters.Length
                                     ->
                                     let next = args[index]
-
                                     let smaller =
                                         if numeric then
                                             numericDescent env next
                                         else
                                             descendant env next |> Option.exists (fun d -> d > 0)
-
                                     if not smaller then
                                         unresolved <- true
                                         item.Form
                                     else
                                         replaced <- replaced + 1
-
                                         let bindings =
                                             args
                                             |> List.map (fun arg ->
@@ -155,16 +125,13 @@ let prove
                                                   Name = "smaller"
                                                   Quantified = []
                                                   Body = go arg })
-
                                         let values =
                                             bindings
                                             |> List.map (fun b -> expr item.Site b.Body.Type (Form.Local(b.Local, [])))
-
                                         let allowed =
                                             eligibility
                                             |> Option.map (fun guard -> apply item.Site guard values)
                                             |> Option.defaultValue (truth item.Site)
-
                                         let check =
                                             if not numeric then
                                                 allowed
@@ -175,21 +142,17 @@ let prove
                                                             ChecksInput.intType,
                                                             Type.Function(ChecksInput.intType, ChecksInput.boolType)
                                                         )
-
                                                     apply
                                                         item.Site
                                                         (expr item.Site kind (Form.External(view, [])))
                                                         [ a; b ]
-
                                                 let zero =
                                                     expr
                                                         item.Site
                                                         ChecksInput.intType
                                                         (Form.Constant(Constant.Number(Integer 0I)))
-
                                                 let before =
                                                     expr item.Site parameter.Type (Form.Local(parameter.Local, []))
-
                                                 conjunction
                                                     item.Site
                                                     (compare "Elm.Kernel.Utils.ge" values[index] zero)
@@ -197,12 +160,7 @@ let prove
                                                         item.Site
                                                         (compare "Elm.Kernel.Utils.lt" values[index] before)
                                                         allowed)
-
-                                        Form.Let(
-                                            { Recursive = false
-                                              Bindings = bindings },
-                                            check
-                                        )
+                                        Form.Let({ Recursive = false; Bindings = bindings }, check)
                                 | Form.Global(name, _) when name = root.Name ->
                                     unresolved <- true
                                     item.Form
@@ -219,35 +177,28 @@ let prove
                                 | Form.Negate target -> Form.Negate(go target)
                                 | Form.Let(group, value) ->
                                     let mutable scope = env
-
                                     let bindings =
                                         group.Bindings
                                         |> List.map (fun binding ->
                                             let body = rewrite (depth + 1) scope binding.Body
-
                                             match descendant scope binding.Body with
                                             | Some d when binding.Body.Type = parameter.Type ->
                                                 scope <- scope.Add(binding.Local, d)
                                             | _ -> ()
-
                                             { binding with Body = body })
-
                                     Form.Let({ group with Bindings = bindings }, rewrite (depth + 1) scope value)
                                 | Form.Match(subject, tree, branches) ->
                                     let bound = Dictionary<Local, int option>()
-
                                     let rec at =
                                         function
                                         | Place.Subject -> descendant env subject
                                         | Place.Part(parent, _, _) -> at parent |> Option.map ((+) 1)
-
                                     let rec leaves =
                                         function
                                         | Tree.Leaf(i, places) ->
                                             for p, place in List.zip branches[i].Parameters places do
                                                 if p.Type = parameter.Type then
                                                     let depth = at place
-
                                                     bound[p.Local] <-
                                                         match bound.TryGetValue p.Local with
                                                         | true, Some before when depth.IsSome ->
@@ -257,9 +208,7 @@ let prove
                                         | Tree.Switch(_, cases, otherwise) ->
                                             List.iter (snd >> leaves) cases
                                             Option.iter leaves otherwise
-
                                     leaves tree
-
                                     let branches =
                                         branches
                                         |> List.map (fun branch ->
@@ -269,26 +218,20 @@ let prove
                                                     match bound.TryGetValue p.Local with
                                                     | true, Some d -> Map.add p.Local d scope
                                                     | _ -> Map.remove p.Local scope)
-
-                                            { branch with
-                                                Body = rewrite (depth + 1) scope branch.Body })
-
+                                            { branch with Body = rewrite (depth + 1) scope branch.Body })
                                     Form.Match(go subject, tree, branches)
                                 | Form.Constant _
                                 | Form.Local _
                                 | Form.Global _
                                 | Form.External _
                                 | Form.Constructor _ -> item.Form
-
                             { item with Form = form }
-
                         let rewritten =
                             { root with
                                 Body =
                                     { root.Body with
                                         Form =
                                             Form.Lambda(parameters, rewrite 0 (Map.ofList [ parameter.Local, 0 ]) body) } }
-
                         if replaced = 0 || unresolved then
                             None
                         else
@@ -302,28 +245,19 @@ let prove
                                     | Type.Named(name, _) ->
                                         types[name].Cases |> List.map (fun case -> Some(Some(Some case)))
                                     | _ -> raise Unsupported
-
-                            if alternatives.Length > 16 then
-                                raise Unsupported
-
+                            if alternatives.Length > 16 then raise Unsupported
                             let plans =
                                 alternatives
                                 |> List.map (fun alternative ->
                                     let slots = ResizeArray<bool>()
                                     let mutable parts = 0
-
                                     let slot bit =
                                         slots.Add bit
                                         slots.Count - 1
-
                                     let shape kind form : ChecksInput.Shape = { Type = kind; Form = form }
-
                                     let rec input active kind =
                                         parts <- parts + 1
-
-                                        if parts > 256 then
-                                            raise Unsupported
-
+                                        if parts > 256 then raise Unsupported
                                         let form =
                                             if kind = ChecksInput.intType then
                                                 ChecksInput.Whole(slot false)
@@ -333,7 +267,6 @@ let prove
                                                 ChecksInput.Text(slot false)
                                             else
                                                 let active = Set.add kind active
-
                                                 match kind with
                                                 | Type.Unit -> ChecksInput.Unit
                                                 | Type.Tuple items -> ChecksInput.Tuple(List.map (input active) items)
@@ -367,7 +300,6 @@ let prove
                                                                              >> input active)
                                                                             fields
                                                                     )))
-
                                                         let rec choose (choices: ChecksInput.Shape list) =
                                                             match choices with
                                                             | [ one ] -> one.Form
@@ -378,13 +310,10 @@ let prove
                                                                     shape kind (choose rest)
                                                                 )
                                                             | _ -> raise Unsupported
-
                                                         choose choices
                                                     | _ -> raise Unsupported
                                                 | _ -> raise Unsupported
-
                                         shape kind form
-
                                     let arguments =
                                         parameters
                                         |> List.mapi (fun i p ->
@@ -412,32 +341,23 @@ let prove
                                                                 fields
                                                         ))
                                                 | _ -> raise Unsupported)
-
-                                    ({ Arguments = arguments
-                                       Bits = slots.ToArray()
-                                       Bounded = false
-                                       Sizes = [||] }
+                                    ({ Arguments = arguments; Bits = slots.ToArray(); Bounded = false; Sizes = [||] }
                                     : ChecksInput.Plan))
-
                             let definitions = definitions.Add(root.Name, rewritten)
                             let started = System.Environment.TickCount64
-
                             let valid =
                                 plans
                                 |> List.forall (fun plan ->
                                     let remaining = 2000L - (System.Environment.TickCount64 - started)
-
                                     remaining > 0L
                                     && ChecksZ3.solve
-                                        { z3 with
-                                            Timeout = min z3.Timeout (max 1 (int remaining / 2)) }
+                                        { z3 with Timeout = min z3.Timeout (max 1 (int remaining / 2)) }
                                         trusted
                                         reviewed
                                         opaque
                                         definitions
                                         rewritten
                                         plan = ChecksZ3.Valid)
-
                             if valid then
                                 Some(
                                     if numeric then

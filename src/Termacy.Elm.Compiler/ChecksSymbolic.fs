@@ -24,10 +24,7 @@ let solveWith
     =
     let diagram = Diagram(maximum, expired)
     let mutable assumptions = 1
-
-    let unavailable () =
-        raise (ChecksTranslate.Limitation "arbitrary function inputs require the extensional z3 model")
-
+    let unavailable () = raise (ChecksTranslate.Limitation "arbitrary function inputs require the extensional z3 model")
     let algebra: ChecksTranslate.Algebra<int, int array> =
         { True = 1
           False = 0
@@ -51,23 +48,16 @@ let solveWith
           InputInteger = fun slot -> Array.init 64 (fun bit -> diagram.Variable(bit * plan.Bits.Length + slot))
           Certainly =
             fun pathCondition condition ->
-                if diagram.And(pathCondition, condition) = 0 then
-                    Some false
-                elif diagram.And(pathCondition, diagram.Not condition) = 0 then
-                    Some true
-                else
-                    None
+                if diagram.And(pathCondition, condition) = 0 then Some false
+                elif diagram.And(pathCondition, diagram.Not condition) = 0 then Some true
+                else None
           Assume = fun condition -> assumptions <- diagram.And(assumptions, condition)
-          Check =
-            fun () ->
-                if expired () then
-                    raise Limit
+          Check = fun () -> if expired () then raise Limit
           LimitReason =
             function
             | Limit ->
                 Some "Boolean diagram work or quick-time budget exhausted (30000 nodes / 120000 cached decisions)"
             | _ -> None }
-
     let context: ChecksTranslate.Context =
         { Definitions = definitions
           Types = types
@@ -76,10 +66,8 @@ let solveWith
           Opaque = opaque
           Contracts = Map.empty
           InputRules = inputRules }
-
     try
         let question = ChecksTranslate.question algebra context root plan
-
         match diagram.Model(diagram.And(assumptions, question.Violation)) with
         | None -> Valid
         | Some model ->
@@ -90,7 +78,6 @@ let solveWith
                         match model.TryGetValue index with
                         | true, true -> 1UL
                         | _ -> 0UL
-
                     if isBit then
                         int64 (bit slot)
                     else
@@ -99,7 +86,6 @@ let solveWith
                             (fun value index -> value ||| (bit (index * plan.Bits.Length + slot) <<< index))
                             0UL
                         |> int64)
-
             Counterexample inputs
     with
     | ChecksTranslate.Unknown(name, site, reason) -> Incomplete(name, site, reason)

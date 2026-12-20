@@ -10,11 +10,7 @@ type Local = int
 /// Where something came from: an index into the module's `Sites`.
 type Site = int
 
-type Constructor =
-    { Type: GlobalName
-      Index: int
-      Name: string
-      Arity: int }
+type Constructor = { Type: GlobalName; Index: int; Name: string; Arity: int }
 
 [<RequireQualifiedAccess>]
 type Constant =
@@ -55,13 +51,9 @@ type Tree =
     /// Without a default, the checker has shown that one of the tests succeeds.
     | Switch of Place * (Test * Tree) list * otherwise: Tree option
 
-type Parameter =
-    { Local: Local
-      Name: string
-      Type: Type }
+type Parameter = { Local: Local; Name: string; Type: Type }
 
 type Expr = { Type: Type; Site: Site; Form: Form }
-
 and [<RequireQualifiedAccess>] Form =
     | Constant of Constant
     /// Types are given for the definition's own variables, in their order.
@@ -86,44 +78,16 @@ and [<RequireQualifiedAccess>] Form =
     | Let of Group * Expr
     /// The subject is evaluated once.
     | Match of Expr * Tree * Branch list
-
-and Branch =
-    { Parameters: Parameter list
-      Body: Expr }
-
-and Binding =
-    { Local: Local
-      Name: string
-      Quantified: TypeVariable list
-      Body: Expr }
-
+and Branch = { Parameters: Parameter list; Body: Expr }
+and Binding = { Local: Local; Name: string; Quantified: TypeVariable list; Body: Expr }
 /// The members of a recursive group inside a definition are all lambdas.
-and Group =
-    { Recursive: bool
-      Bindings: Binding list }
+and Group = { Recursive: bool; Bindings: Binding list }
 
-type Definition =
-    { Name: GlobalName
-      Quantified: TypeVariable list
-      Body: Expr }
-
-type TypeDefinition =
-    { Name: GlobalName
-      Parameters: TypeVariable list
-      Cases: (Constructor * Type list) list }
-
+type Definition = { Name: GlobalName; Quantified: TypeVariable list; Body: Expr }
+type TypeDefinition = { Name: GlobalName; Parameters: TypeVariable list; Cases: (Constructor * Type list) list }
 type Condition =
-    { Function: GlobalName
-      Kind: ConditionKind
-      Number: int
-      Predicate: Expr
-      Text: string
-      Range: SourceRange }
-
-type Invariant =
-    { Definition: Definition
-      Target: Type
-      Text: string }
+    { Function: GlobalName; Kind: ConditionKind; Number: int; Predicate: Expr; Text: string; Range: SourceRange }
+type Invariant = { Definition: Definition; Target: Type; Text: string }
 
 type Module =
     {
@@ -199,14 +163,9 @@ module Types =
         | Type.Tuple items -> Type.Tuple(List.map (substitute replace) items)
         | Type.Record(fields, tail) ->
             let fields = Map.map (fun _ item -> substitute replace item) fields
-
             match Option.map replace tail with
             | None -> Type.Record(fields, None)
-            | Some(Type.Variable id) ->
-                if fields.IsEmpty then
-                    Type.Variable id
-                else
-                    Type.Record(fields, Some id)
+            | Some(Type.Variable id) -> if fields.IsEmpty then Type.Variable id else Type.Record(fields, Some id)
             | Some(Type.Record(more, tail)) ->
                 Type.Record(Map.fold (fun all name item -> Map.add name item all) more fields, tail)
             | Some other -> invalidOp $"a record's remainder became {other}"
@@ -215,9 +174,7 @@ module Types =
         if variables.IsEmpty then
             kind
         else
-            let found =
-                List.map2 (fun (variable: TypeVariable) argument -> variable.Id, argument) variables arguments
-
+            let found = List.map2 (fun (variable: TypeVariable) argument -> variable.Id, argument) variables arguments
             substitute
                 (fun id ->
                     match List.tryFind (fst >> (=) id) found with
@@ -233,7 +190,6 @@ module Types =
         | Type.Function(argument, result) -> Set.union (mentioned argument) (mentioned result)
         | Type.Record(fields, tail) ->
             let inside = fields |> Map.toList |> List.map (snd >> mentioned) |> Set.unionMany
-
             match tail with
             | Some id -> inside.Add id
             | None -> inside
@@ -244,7 +200,6 @@ module Types =
 module Deep =
     let run (work: unit -> 'a) : 'a =
         let store = ref Unchecked.defaultof<Result<'a, exn>>
-
         let thread =
             System.Threading.Thread(
                 (fun () ->
@@ -255,10 +210,8 @@ module Deep =
                             Error error),
                 1 <<< 29
             )
-
         thread.Start()
         thread.Join()
-
         match store.Value with
         | Ok value -> value
         | Error error ->

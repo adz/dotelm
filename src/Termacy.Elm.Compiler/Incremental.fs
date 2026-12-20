@@ -14,14 +14,10 @@ open Termacy.Elm.Compiler.Generate
 type private ElmType = Termacy.Elm.Compiler.Checking.Type
 
 /// All files of a linked program. Assembly names, not file paths, are the keys.
-type Bundle =
-    { Entry: string
-      Assemblies: Map<string, byte array>
-      References: Map<string, string list> }
+type Bundle = { Entry: string; Assemblies: Map<string, byte array>; References: Map<string, string list> }
 
 type private Context(files: Dictionary<string, byte array>, shared: string -> Assembly option) =
     inherit AssemblyLoadContext("Elm", true)
-
     override this.Load(name) =
         match shared name.Name, files.TryGetValue name.Name with
         | Some assembly, _ -> assembly
@@ -29,7 +25,6 @@ type private Context(files: Dictionary<string, byte array>, shared: string -> As
             use stream = new MemoryStream(bytes, false)
             this.LoadFromStream stream
         | _ -> null
-
     interface IDisposable with
         member this.Dispose() = this.Unload()
 
@@ -40,43 +35,32 @@ type Loaded internal (bundle: Bundle, previous: Loaded option) =
         | None -> Map.empty
         | Some previous ->
             let changed = HashSet<string>()
-
             for KeyValue(name, bytes) in bundle.Assemblies do
                 match Map.tryFind name previous.Bundle.Assemblies with
                 | Some old when obj.ReferenceEquals(bytes, old) || bytes.AsSpan().SequenceEqual(old.AsSpan()) -> ()
                 | _ -> changed.Add name |> ignore
-
             let mutable more = true
-
             while more do
                 more <- false
-
                 for KeyValue(name, references) in bundle.References do
                     if not (changed.Contains name) && references |> List.exists changed.Contains then
                         changed.Add name |> ignore
                         more <- true
-
             previous.Assemblies
             |> Map.filter (fun name _ -> bundle.Assemblies.ContainsKey name && not (changed.Contains name))
-
     let context =
         new Context(
             Dictionary(bundle.Assemblies |> Seq.map (fun pair -> KeyValuePair(pair.Key, pair.Value))),
             (fun name -> Map.tryFind name shared)
         )
-
     let assembly = context.LoadFromAssemblyName(AssemblyName bundle.Entry)
     let image = Activator.CreateInstance(assembly.GetType("Image", true)) :?> ElmImage
     member internal _.Bundle = bundle
-
     member internal _.Assemblies =
-        (shared, context.Assemblies)
-        ||> Seq.fold (fun all assembly -> all.Add(assembly.GetName().Name, assembly))
-
+        (shared, context.Assemblies) ||> Seq.fold (fun all assembly -> all.Add(assembly.GetName().Name, assembly))
     member _.Assembly = assembly
     member _.Image = image
     member _.Context = context :> AssemblyLoadContext
-
     interface IDisposable with
         member _.Dispose() = context.Unload()
 
@@ -85,17 +69,13 @@ let load bundle = new Loaded(bundle, None)
 /// Unchanged assemblies outside the reverse dependency cone keep their JIT code and pure cached values.
 let replace (previous: Loaded) bundle = new Loaded(bundle, Some previous)
 
-type private References =
-    { Globals: Set<GlobalName>
-      Externals: Map<string, int> }
-
+type private References = { Globals: Set<GlobalName>; Externals: Map<string, int> }
 type private Description =
     { Core: Module
       Dependencies: Set<ModuleId>
       Labels: Set<string>
       Records: Set<string list>
       References: Map<GlobalName, References> }
-
 type private Signature =
     {
         Quantified: TypeVariable list
@@ -107,7 +87,6 @@ type private Signature =
         /// same module, and otherwise on the stamp of its own.
         Behind: Signature option * obj
     }
-
 type private Part =
     { Core: Module
       Bytes: byte array
@@ -117,13 +96,8 @@ type private Part =
       Stamp: obj
       Uses: Map<GlobalName, Map<string, Site>>
       Dependencies: Map<ModuleId, obj> }
-
 type private Bound =
-    { Part: Part
-      Assembly: Assembly
-      Methods: Map<string, MethodInfo>
-      Classes: Map<GlobalName, System.Type> }
-
+    { Part: Part; Assembly: Assembly; Methods: Map<string, MethodInfo>; Classes: Map<GlobalName, System.Type> }
 type private LinkKey =
     { Name: string
       Roots: GlobalName list
@@ -132,7 +106,6 @@ type private LinkKey =
       Api: Map<ModuleId, obj>
       Uses: Map<string, ModuleId * string * SourceRange>
       AliasSources: Map<ModuleId, string * byte array> }
-
 type Cache =
     private
         { Descriptions: Map<ModuleId, Description>
@@ -154,12 +127,7 @@ let empty =
 
 let private homeName (id: ModuleId) =
     let name = String.Join(".", id.Name)
-
-    if id.Package = "app" then
-        name
-    else
-        id.Package.Split('@').[0].Replace('/', '_').Replace('-', '_') + "." + name
-
+    if id.Package = "app" then name else id.Package.Split('@').[0].Replace('/', '_').Replace('-', '_') + "." + name
 let private partName id = "Elm.Module." + homeName id
 let private shapeName = "Elm.Shapes"
 
@@ -167,13 +135,10 @@ let private describe (core: Module) =
     let dependencies = HashSet<ModuleId>()
     let labels = HashSet<string>()
     let records = HashSet<string list>()
-
     let rec kind =
         function
         | ElmType.Named(name, items) ->
-            if (TypeText.primitive name).IsNone && name.Module <> core.Id then
-                dependencies.Add name.Module |> ignore
-
+            if (TypeText.primitive name).IsNone && name.Module <> core.Id then dependencies.Add name.Module |> ignore
             List.iter kind items
         | ElmType.Function(argument, result) ->
             kind argument
@@ -183,18 +148,13 @@ let private describe (core: Module) =
             for KeyValue(name, field) in fields do
                 labels.Add name |> ignore
                 kind field
-
-            if tail.IsNone then
-                records.Add(List.ofSeq fields.Keys) |> ignore
+            if tail.IsNone then records.Add(List.ofSeq fields.Keys) |> ignore
         | _ -> ()
-
     let references (definition: Definition) =
         let globals = HashSet<GlobalName>()
         let externals = Dictionary<string, int>(StringComparer.Ordinal)
-
         let rec walk (expr: Expr) =
             kind expr.Type
-
             match expr.Form with
             | Form.Global(name, types) ->
                 globals.Add name |> ignore
@@ -212,31 +172,18 @@ let private describe (core: Module) =
                     for item in branch.Parameters do
                         kind item.Type
             | _ -> ()
-
             for child in Exprs.children expr.Form do
                 walk child
-
         walk definition.Body
-
         for name in globals do
-            if name.Module <> core.Id then
-                dependencies.Add name.Module |> ignore
-
-        definition.Name,
-        { Globals = Set.ofSeq globals
-          Externals = externals |> Seq.map (|KeyValue|) |> Map.ofSeq }
-
-    let found =
-        [ for definition in Definitions.ofModule core -> references definition ]
-        |> Map.ofList
-
+            if name.Module <> core.Id then dependencies.Add name.Module |> ignore
+        definition.Name, { Globals = Set.ofSeq globals; Externals = externals |> Seq.map (|KeyValue|) |> Map.ofSeq }
+    let found = [ for definition in Definitions.ofModule core -> references definition ] |> Map.ofList
     for info in core.Types do
         for _, fields in info.Cases do
             List.iter kind fields
-
     for KeyValue(_, scheme) in core.Externals do
         kind scheme.Body
-
     { Core = core
       Dependencies = Set.ofSeq dependencies
       Labels = Set.ofSeq labels
@@ -246,28 +193,21 @@ let private describe (core: Module) =
 let private signatures (stamp: ModuleId -> obj) (methods: Map<GlobalName, Flat.Method>) =
     // Type variables are numbered per lowering, so private edits can shift them. Compare by position, not by number.
     let canonical quantified =
-        let ids =
-            quantified
-            |> List.mapi (fun index (variable: TypeVariable) -> variable.Id, index)
-
+        let ids = quantified |> List.mapi (fun index (variable: TypeVariable) -> variable.Id, index)
         let kind =
             Types.substitute (fun id ->
                 match List.tryFind (fst >> (=) id) ids with
                 | Some(_, index) -> ElmType.Variable index
                 | None -> ElmType.Variable id)
-
         let form =
             function
             | Form.Global(name, types) -> Form.Global(name, List.map kind types)
             | Form.External(view, types) -> Form.External(view, List.map kind types)
             | Form.Constructor(constructor, types) -> Form.Constructor(constructor, List.map kind types)
             | other -> other
-
         quantified |> List.mapi (fun index variable -> { variable with Id = index }), kind, form
-
     let rec signature (item: Flat.Method) =
         let quantified, kind, form = canonical item.Definition.Value.Quantified
-
         { Quantified = quantified
           Keys = List.map kind item.Keys
           Arguments = List.map (fun (item: Parameter) -> kind item.Type) item.Parameters
@@ -283,7 +223,6 @@ let private signatures (stamp: ModuleId -> obj) (methods: Map<GlobalName, Flat.M
                 | Some own -> Some(signature own), null
                 | None -> None, stamp target.Module
             | _ -> None, null }
-
     methods |> Map.map (fun _ item -> signature item)
 
 /// The module ids returned are those whose IL was generated, not those whose cached bytes were loaded again.
@@ -305,34 +244,23 @@ let build
                 match Map.tryFind id cache.Descriptions with
                 | Some old when obj.ReferenceEquals(old.Core, core) -> old
                 | _ -> describe core)
-
         let required = HashSet<ModuleId>()
-
         let rec require id =
             if descriptions.ContainsKey id && required.Add id then
                 for dependency in descriptions[id].Dependencies do
                     require dependency
-
         for root in roots @ Option.toList main do
             require root.Module
-
-        let labels =
-            required |> Seq.collect (fun id -> descriptions[id].Labels) |> Set.ofSeq
-
-        let records =
-            required |> Seq.collect (fun id -> descriptions[id].Records) |> Set.ofSeq
-
+        let labels = required |> Seq.collect (fun id -> descriptions[id].Labels) |> Set.ofSeq
+        let records = required |> Seq.collect (fun id -> descriptions[id].Records) |> Set.ofSeq
         let shapes = labels, records
-
         let shapeBytes =
             match cache.ShapeBytes with
             | Some bytes when shapes = cache.Shapes -> bytes
             | _ -> Emit.shapes shapeName library labels records
-
         let files = Dictionary<string, byte array>()
         files[shapeName] <- shapeBytes
         let shared = Dictionary<string, Assembly>()
-
         let context =
             new Context(
                 files,
@@ -341,47 +269,37 @@ let build
                     | true, assembly -> Some assembly
                     | _ -> None
             )
-
         let mutable bound = Map.empty
-
         let shapeAssembly =
             match cache.ShapeAssembly with
             | Some assembly when shapes = cache.Shapes ->
                 shared[shapeName] <- assembly
                 assembly
             | _ -> context.LoadFromAssemblyName(AssemblyName shapeName)
-
         let mutable parts = Map.empty
         let compiled = ResizeArray<ModuleId>()
-
         let schemes =
             [ for KeyValue(_, home) in modules do
                   for KeyValue(view, scheme) in home.Externals -> view, scheme ]
             |> Map.ofList
-
         let rec make id : Result<unit, string list> =
             if parts.ContainsKey id then
                 Ok()
             else
                 let description = descriptions[id]
                 let transitive = HashSet<ModuleId>()
-
                 let rec dependency id =
                     if required.Contains id && transitive.Add id then
                         for other in descriptions[id].Dependencies do
                             dependency other
-
                 for other in description.Dependencies do
                     dependency other
-
                 let dependencies = transitive |> Seq.sort |> List.ofSeq
                 let mutable failure = None
-
                 for dependency in dependencies do
                     match make dependency with
                     | Error problems -> failure <- Some problems
                     | _ -> ()
-
                 match failure with
                 | Some problems -> Error problems
                 | None ->
@@ -393,7 +311,6 @@ let build
                         |> List.filter required.Contains
                         |> List.map (fun id -> id, parts[id].Stamp)
                         |> Map.ofList
-
                     let part =
                         match Map.tryFind id cache.Parts with
                         | Some old when
@@ -414,26 +331,19 @@ let build
                                 [ for dependency in dependencies do
                                       for KeyValue(name, method) in parts[dependency].Methods -> name, method ]
                                 |> Map.ofList
-
                             let layouts =
                                 [ for dependency in dependencies do
                                       for KeyValue(name, layout) in parts[dependency].Layouts -> name, layout ]
                                 |> Map.ofList
-
                             let methods, classes = bind context library imports layouts
-
                             let links =
                                 { Emit.unlinked with
                                     Methods = methods
                                     Classes = classes
                                     Shapes = Some shapeAssembly
                                     Part = true }
-
                             let own = Map.ofList [ id, description.Core ]
-
-                            let roots =
-                                [ for definition in Definitions.ofModule description.Core -> definition.Name ]
-
+                            let roots = [ for definition in Definitions.ofModule description.Core -> definition.Name ]
                             Emit.linked
                                 (partName id)
                                 library
@@ -450,36 +360,27 @@ let build
                                 false
                             |> Result.map (fun (bytes, program) ->
                                 compiled.Add id
-
                                 let methods =
                                     [ for method in program.Methods do
                                           if not method.Imported && method.Definition.IsSome then
                                               { Module = id; Name = method.Name }, method ]
                                     |> Map.ofList
-
                                 let layouts =
                                     [ for KeyValue(name, layout) in program.Types do
-                                          if name.Module = id then
-                                              name, layout ]
+                                          if name.Module = id then name, layout ]
                                     |> Map.ofList
                                 // Only the surface an importer can name invalidates it; private code and private types do not.
                                 let publicSignatures =
                                     signatures (fun id -> parts[id].Stamp) methods
                                     |> Map.filter (fun name _ -> description.Core.Exports.Contains name.Name)
-
                                 let publicLayouts =
                                     match Map.tryFind id publicTypes with
                                     | Some names -> layouts |> Map.filter (fun name _ -> names.Contains name.Name)
                                     | None -> layouts
-
                                 let uses = Dictionary<GlobalName, Map<string, Site>>()
-
                                 for method in program.Methods do
                                     if not method.Imported then
-                                        let name =
-                                            { Module = method.Home.Id
-                                              Name = method.Owner }
-
+                                        let name = { Module = method.Home.Id; Name = method.Owner }
                                         method.Body
                                         |> Flat.iterate (fun code ->
                                             match code.Op with
@@ -488,17 +389,14 @@ let build
                                                     match uses.TryGetValue name with
                                                     | true, had -> had
                                                     | _ -> Map.empty
-
                                                 if not (had.ContainsKey view) then
                                                     uses[name] <- had.Add(view, code.Site)
                                             | _ -> ())
-
                                 let stamp =
                                     match Map.tryFind id cache.Parts with
                                     | Some old when old.Signatures = publicSignatures && old.Layouts = publicLayouts ->
                                         old.Stamp
                                     | _ -> obj ()
-
                                 { Core = description.Core
                                   Bytes = bytes
                                   Dependencies = needed
@@ -507,12 +405,10 @@ let build
                                   Layouts = publicLayouts
                                   Stamp = stamp
                                   Uses = uses |> Seq.map (|KeyValue|) |> Map.ofSeq })
-
                     part
                     |> Result.map (fun part ->
                         parts <- parts.Add(id, part)
                         files[partName id] <- part.Bytes)
-
         and bind
             (context: Context)
             (library: Library.Library)
@@ -524,7 +420,6 @@ let build
                 | Some found -> found
                 | None ->
                     let part = parts[id]
-
                     let reusable =
                         Map.tryFind id cache.Bound
                         |> Option.filter (fun old ->
@@ -532,7 +427,6 @@ let build
                             &&
                             // Equal public signatures do not guarantee that private aliases and types still exist.
                             obj.ReferenceEquals(old.Part, part))
-
                     let found =
                         match reusable with
                         | Some old ->
@@ -540,7 +434,6 @@ let build
                             { old with Part = part }
                         | None ->
                             let assembly = context.LoadFromAssemblyName(AssemblyName(partName id))
-
                             let methods =
                                 assembly
                                     .GetType(homeName id, true)
@@ -549,7 +442,6 @@ let build
                                     )
                                 |> Array.map (fun method -> method.Name, method)
                                 |> Map.ofArray
-
                             let classes =
                                 part.Layouts
                                 |> Map.toList
@@ -559,15 +451,9 @@ let build
                                     else
                                         Some(name, assembly.GetType($"{homeName id}+{name.Name}", true)))
                                 |> Map.ofList
-
-                            { Part = part
-                              Assembly = assembly
-                              Methods = methods
-                              Classes = classes }
-
+                            { Part = part; Assembly = assembly; Methods = methods; Classes = classes }
                     bound <- bound.Add(id, found)
                     found
-
             let methods =
                 imports
                 |> Map.map (fun name (item: Flat.Method) ->
@@ -576,9 +462,7 @@ let build
                             (if item.Keys.IsEmpty then $"{item.Name}.get" else item.Name)
                         else
                             item.Name
-
                     (home name.Module).Methods[methodName])
-
             let classes =
                 layouts
                 |> Map.toList
@@ -588,64 +472,42 @@ let build
                     else
                         Some(name, (home name.Module).Classes[name]))
                 |> Map.ofList
-
             methods, classes
-
         let mutable failure = None
-
         for id in required |> Seq.sort do
             match make id with
             | Error problems -> failure <- Some problems
             | _ -> ()
-
         match failure with
         | Some problems -> Error problems
         | None ->
             let method (name: GlobalName) = parts[name.Module].Methods[name]
             let reached = HashSet<GlobalName>()
-
-            let uses =
-                Dictionary<string, struct (Module * string * int)>(StringComparer.Ordinal)
-
+            let uses = Dictionary<string, struct (Module * string * int)>(StringComparer.Ordinal)
             let rec reach name =
                 if reached.Add name then
                     let home = descriptions[name.Module]
                     let references = home.References[name]
-
                     for KeyValue(view, site) in
                         (Map.tryFind name parts[name.Module].Uses |> Option.defaultValue Map.empty) do
                         uses.TryAdd(view, struct (home.Core, name.Name, site)) |> ignore
-
                     for target in references.Globals do
                         reach target
-
             for root in roots @ Option.toList main do
                 reach root
             // Collection visitors call their listing even when no source expression names it.
             for KeyValue(_, listed) in contents do
-                if
-                    parts.ContainsKey listed.Module
-                    && parts[listed.Module].Methods.ContainsKey listed
-                then
-                    reach listed
-
+                if parts.ContainsKey listed.Module && parts[listed.Module].Methods.ContainsKey listed then reach listed
             let eager =
                 [ for name in reached |> Seq.sort do
-                      if (method name).IsValue && (method name).Keys.IsEmpty then
-                          name ]
-
+                      if (method name).IsValue && (method name).Keys.IsEmpty then name ]
             let imports = reached |> Seq.map (fun name -> name, method name) |> Map.ofSeq
             let layouts = Dictionary<GlobalName, Flat.TypeLayout>()
-
             let rec needType =
                 function
                 | ElmType.Named(name, items) ->
                     List.iter needType items
-
-                    match
-                        Map.tryFind name.Module parts
-                        |> Option.bind (fun part -> Map.tryFind name part.Layouts)
-                    with
+                    match Map.tryFind name.Module parts |> Option.bind (fun part -> Map.tryFind name part.Layouts) with
                     | Some layout when layouts.TryAdd(name, layout) ->
                         for _, fields in layout.Info.Cases do
                             List.iter needType fields
@@ -658,27 +520,20 @@ let build
                     for KeyValue(_, kind) in fields do
                         needType kind
                 | _ -> ()
-
             for KeyValue(_, method) in imports do
                 List.iter needType method.Keys
-
                 for parameter in method.Parameters do
                     needType parameter.Type
-
                 needType method.Result
-
             let layouts = layouts |> Seq.map (|KeyValue|) |> Map.ofSeq
             let uses = uses |> Seq.map (|KeyValue|) |> Map.ofSeq
-
             let key =
                 { Name = name
                   Roots = roots
                   Main = main
                   Eager = eager
                   Api = parts |> Map.map (fun _ part -> part.Stamp)
-                  Uses =
-                    uses
-                    |> Map.map (fun _ struct (home, owner, site) -> home.Id, owner, home.Sites[site])
+                  Uses = uses |> Map.map (fun _ struct (home, owner, site) -> home.Id, owner, home.Sites[site])
                   // Alias initialisers are emitted again in the entry image, whose PDB must follow their source too.
                   AliasSources =
                     imports
@@ -690,19 +545,13 @@ let build
                         | Form.Constructor _ -> Some(item.Home.Id, (item.Home.Path, item.Home.SourceHash))
                         | _ -> None)
                     |> Map.ofSeq }
-
             let entry =
                 match cache.Link with
                 | Some(old, bytes) when old = key -> Ok bytes
                 | _ ->
                     let methods, classes = bind context library imports layouts
-
                     let links =
-                        { Emit.unlinked with
-                            Methods = methods
-                            Classes = classes
-                            Shapes = Some shapeAssembly }
-
+                        { Emit.unlinked with Methods = methods; Classes = classes; Shapes = Some shapeAssembly }
                     Emit.linked
                         name
                         library
@@ -718,7 +567,6 @@ let build
                         uses
                         valueMain
                     |> Result.map fst
-
             entry
             |> Result.map (fun entry ->
                 let assemblies =
@@ -727,22 +575,15 @@ let build
                           for KeyValue(id, part) in parts do
                               yield partName id, part.Bytes
                           yield name, entry ]
-
                 let references =
                     assemblies
                     |> Map.map (fun _ bytes ->
                         use stream = new MemoryStream(bytes, false)
                         use reader = new System.Reflection.PortableExecutable.PEReader(stream)
-
-                        let metadata =
-                            System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader reader
-
+                        let metadata = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader reader
                         [ for handle in metadata.AssemblyReferences do
                               let target = metadata.GetString(metadata.GetAssemblyReference(handle).Name)
-
-                              if assemblies.ContainsKey target then
-                                  target ])
-
+                              if assemblies.ContainsKey target then target ])
                 { Descriptions = descriptions
                   Parts = parts
                   Bound = bound
@@ -750,7 +591,5 @@ let build
                   Shapes = shapes
                   ShapeBytes = Some shapeBytes
                   ShapeAssembly = Some shapeAssembly },
-                { Entry = name
-                  Assemblies = assemblies
-                  References = references },
+                { Entry = name; Assemblies = assemblies; References = references },
                 List.ofSeq compiled))

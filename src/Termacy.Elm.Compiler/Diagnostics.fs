@@ -7,8 +7,7 @@ open System.Globalization
 open System.Text
 open Termacy.Elm.Compiler
 
-let private invariant (number: int) =
-    number.ToString CultureInfo.InvariantCulture
+let private invariant (number: int) = number.ToString CultureInfo.InvariantCulture
 
 /// `index` counts earlier diagnostics with the same code at the same start. The hint belongs to the code.
 let internal create code path (range: SourceRange) index expected found related =
@@ -24,17 +23,13 @@ let internal create code path (range: SourceRange) index expected found related 
 /// Syntax errors as diagnostics, in the parser's own words.
 let internal syntax path (errors: Error list) : Diagnostic list =
     let counts = Dictionary<int, int>()
-
     [ for error in errors do
           let offset = error.Range.Start.Offset
-
           let index =
               match counts.TryGetValue offset with
               | true, count -> count
               | _ -> 0
-
           counts[offset] <- index + 1
-
           { Id = $"{path}:{invariant offset}:P001:{invariant index}"
             Code = "P001"
             Path = path
@@ -69,11 +64,9 @@ let lineAt (sources: SourceFile seq) (path: string) (line: int) : string option 
             else
                 let text = source.Text
                 let mutable start = 0
-
                 for _ in 2..line do
                     let next = text.IndexOf('\n', start)
                     if next < 0 then start <- -1 else start <- next + 1
-
                 if start < 0 then
                     None
                 else
@@ -98,22 +91,17 @@ let private escapeControl (builder: StringBuilder) (character: char) =
 // Each error is one line, whatever its parts contain.
 let private oneLine (text: string) =
     let builder = StringBuilder()
-
     for character in text do
         (if Char.IsControl character || character = '\u2028' || character = '\u2029' then
              escapeControl builder character
          else
              builder.Append character)
         |> ignore
-
     builder.ToString()
 
 let text diagnostics =
     let builder = StringBuilder()
-
-    let place path (position: Position) =
-        $"{oneLine path}:{invariant position.Line}:{invariant position.Column}"
-
+    let place path (position: Position) = $"{oneLine path}:{invariant position.Line}:{invariant position.Column}"
     for diagnostic in arrange diagnostics do
         builder
             .Append(place diagnostic.Path diagnostic.Range.Start)
@@ -121,7 +109,6 @@ let text diagnostics =
             .Append(oneLine diagnostic.Hint)
             .Append('\n')
         |> ignore
-
         for related in relatedInOrder diagnostic do
             builder
                 .Append("  ")
@@ -130,63 +117,46 @@ let text diagnostics =
                 .Append(oneLine related.Message)
                 .Append('\n')
             |> ignore
-
     builder.ToString()
 
 /// The diagnostics as one JSON array, for use inside a larger document.
 let jsonArray (sourceLine: string -> int -> string option) diagnostics =
     let builder = StringBuilder()
     let raw (value: string) = builder.Append value |> ignore
-
     let quoted (value: string) =
         raw "\""
-
         value
         |> Seq.iteri (fun index character ->
             // A lone half of a surrogate pair has no UTF-8 form.
             let paired =
-                (Char.IsHighSurrogate character
-                 && index + 1 < value.Length
-                 && Char.IsLowSurrogate value[index + 1])
-                || (Char.IsLowSurrogate character
-                    && index > 0
-                    && Char.IsHighSurrogate value[index - 1])
-
+                (Char.IsHighSurrogate character && index + 1 < value.Length && Char.IsLowSurrogate value[index + 1])
+                || (Char.IsLowSurrogate character && index > 0 && Char.IsHighSurrogate value[index - 1])
             (match character with
              | '"' -> builder.Append "\\\""
              | '\\' -> builder.Append "\\\\"
              | _ when character < ' ' || (Char.IsSurrogate character && not paired) -> escapeControl builder character
              | _ -> builder.Append character)
             |> ignore)
-
         raw "\""
-
     let field name value =
         quoted name
         raw ":"
         quoted value
-
     let position (position: Position) =
         raw
             $"{{\"offset\":{invariant position.Offset},\"line\":{invariant position.Line},\"column\":{invariant position.Column}}}"
-
     let range (range: SourceRange) =
         raw "\"range\":{\"start\":"
         position range.Start
         raw ",\"end\":"
         position range.End
         raw "}"
-
     let separated write items =
         items
         |> List.iteri (fun index item ->
-            (if index > 0 then
-                 raw ",")
-
+            (if index > 0 then raw ",")
             write item)
-
     raw "["
-
     arrange diagnostics
     |> separated (fun diagnostic ->
         raw "{"
@@ -204,7 +174,6 @@ let jsonArray (sourceLine: string -> int -> string option) diagnostics =
         raw ","
         field "hint" diagnostic.Hint
         raw ",\"related\":["
-
         relatedInOrder diagnostic
         |> separated (fun related ->
             raw "{"
@@ -214,55 +183,40 @@ let jsonArray (sourceLine: string -> int -> string option) diagnostics =
             raw ","
             field "message" related.Message
             raw "}")
-
         raw "]"
-
         match sourceLine diagnostic.Path diagnostic.Range.Start.Line with
         | Some line ->
             raw ","
             field "source" line
         | None -> ()
-
         raw "}")
-
     raw "]"
     builder.ToString()
 
-let json sourceLine diagnostics =
-    $"{{\"version\":1,\"diagnostics\":{jsonArray sourceLine diagnostics}}}\n"
+let json sourceLine diagnostics = $"{{\"version\":1,\"diagnostics\":{jsonArray sourceLine diagnostics}}}\n"
 
 /// Gathers what one stage finds wrong in one file, numbering errors that share a place and a code.
 type internal Collector(path: string, inherited: Diagnostic list) =
     let found = ResizeArray<Diagnostic>(inherited)
     let counts = Dictionary<struct (string * int), int>()
-
     let next code (range: SourceRange) =
         let key = struct (code, range.Start.Offset)
-
         let index =
             match counts.TryGetValue key with
             | true, count -> count
             | _ -> 0
-
         counts[key] <- index + 1
         index
-
     do
         for diagnostic in inherited do
-            if diagnostic.Path = path then
-                next diagnostic.Code diagnostic.Range |> ignore
-
+            if diagnostic.Path = path then next diagnostic.Code diagnostic.Range |> ignore
     member _.Report code range expected actual related =
         let diagnostic = create code path range (next code range) expected actual related
         found.Add diagnostic
         diagnostic.Id
-
     member _.Count = found.Count
-
     /// Changes the errors reported since `start` that cover exactly `range`.
     member _.Amend(start, range: SourceRange, change) =
         for index in start .. found.Count - 1 do
-            if found[index].Range = range then
-                found[index] <- change found[index]
-
+            if found[index].Range = range then found[index] <- change found[index]
     member _.All = arrange (List.ofSeq found)

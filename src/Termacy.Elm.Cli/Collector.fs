@@ -20,7 +20,6 @@ let ensure () =
     let variables =
         [ for item in Environment.GetEnvironmentVariables() |> Seq.cast<DictionaryEntry> ->
               string item.Key, string item.Value ]
-
     if
         not GCSettings.IsServerGC
         && Environment.ProcessorCount > 1
@@ -30,17 +29,8 @@ let ensure () =
         let path = Environment.ProcessPath
         // The first of these is the assembly. `dotnet` needs it, and the program's own executable does not.
         let given = Environment.GetCommandLineArgs() |> List.ofArray
-
-        let given =
-            if IO.Path.GetFileNameWithoutExtension path = "dotnet" then
-                given
-            else
-                given.Tail
-
+        let given = if IO.Path.GetFileNameWithoutExtension path = "dotnet" then given else given.Tail
         let kept =
             [| for name, value in variables do
-                   if not (chooses name) then
-                       $"{name}={value}" |]
-
-        execve (path, Array.ofList (path :: given @ [ null ]), Array.append kept [| null |])
-        |> ignore
+                   if not (chooses name) then $"{name}={value}" |]
+        execve (path, Array.ofList (path :: given @ [ null ]), Array.append kept [| null |]) |> ignore

@@ -36,68 +36,45 @@ type private Profile =
       Contents: Map<GlobalName, GlobalName>
       Text: string }
 
-type Catalog =
-    private
-        { Profile: Profile
-          Packages: Map<string, Package> }
+type Catalog = private { Profile: Profile; Packages: Map<string, Package> }
 
 let private dotted (parts: string list) = String.Join(".", parts)
 let private names (text: string) = List.ofArray (text.Split '.')
-
 let private words (text: string) =
     List.ofArray (text.Split(' ', StringSplitOptions.RemoveEmptyEntries ||| StringSplitOptions.TrimEntries))
 
 // ---- The files themselves
 
 /// One entry: a line that starts at the margin, and the indented lines after it.
-type private Entry =
-    { Range: SourceRange
-      Text: string
-      Owners: string list
-      Given: string }
+type private Entry = { Range: SourceRange; Text: string; Owners: string list; Given: string }
 
 let private entries (text: string) : Entry list =
     let found = ResizeArray<Entry>()
     let mutable offset = 0
-
     text.Split '\n'
     |> Array.iteri (fun index line ->
         let trimmed = line.Trim()
-
         if trimmed = "" || trimmed.StartsWith("--", StringComparison.Ordinal) then
             ()
         elif line[0] = ' ' && found.Count > 0 then
             let last = found[found.Count - 1]
-
             found[found.Count - 1] <-
                 if trimmed.StartsWith("in ", StringComparison.Ordinal) then
-                    { last with
-                        Owners = last.Owners @ words (trimmed.Substring 3) }
+                    { last with Owners = last.Owners @ words (trimmed.Substring 3) }
                 elif trimmed.StartsWith("given ", StringComparison.Ordinal) then
-                    { last with
-                        Given = trimmed.Substring 5 }
+                    { last with Given = trimmed.Substring 5 }
                 elif last.Given <> "" && last.Owners.IsEmpty then
-                    { last with
-                        Given = last.Given + " " + trimmed }
+                    { last with Given = last.Given + " " + trimmed }
                 else
-                    { last with
-                        Text = last.Text + " " + trimmed }
+                    { last with Text = last.Text + " " + trimmed }
         else
-            let place column =
-                { Offset = offset + column
-                  Line = index + 1
-                  Column = column + 1 }
-
+            let place column = { Offset = offset + column; Line = index + 1; Column = column + 1 }
             found.Add
-                { Range =
-                    { Start = place 0
-                      End = place (line.TrimEnd().Length) }
+                { Range = { Start = place 0; End = place (line.TrimEnd().Length) }
                   Text = trimmed
                   Owners = []
                   Given = "" }
-
         offset <- offset + line.Length + 1)
-
     List.ofSeq found
 
 /// Splits `head : rest`.
@@ -117,34 +94,22 @@ let private scheme (types: Map<string list, TypeInfo>) (text: string) : Result<S
     parseText $"entry : {text}\nentry = ()\n"
     |> Result.bind (fun tree ->
         let mutable problem = None
-
         let report _ _ expected found _ =
-            if problem.IsNone then
-                problem <- Some $"{found}, where {expected} should be"
-
+            if problem.IsNone then problem <- Some $"{found}, where {expected} should be"
             "catalog"
-
-        let source =
-            { Id = { Package = ""; Name = [ "Catalog" ] }
-              Path = ""
-              Text = text }
-
+        let source = { Id = { Package = ""; Name = [ "Catalog" ] }; Path = ""; Text = text }
         let imported (name: QualifiedName) =
             match Map.tryFind name.Value types with
             | Some info -> Ok info
             | None -> Error [ report "" name.Range "a declared type" $"unknown type '{dotted name.Value}'" [] ]
-
         let declared = ResolveTypes.declare source tree report imported (fun _ _ -> ())
-
         let written =
             tree.Declarations
             |> List.pick (fun item ->
                 match item.Value with
                 | TypeAnnotation(_, kind) -> Some kind
                 | _ -> None)
-
         let found, _ = declared.Annotation written
-
         match problem with
         | Some problem -> Error problem
         | None -> Ok found)
@@ -152,16 +117,13 @@ let private scheme (types: Map<string list, TypeInfo>) (text: string) : Result<S
 /// Every kernel name used inside each top-level declaration.
 let private kernelUses (tree: Module) : Set<string * string list> =
     let found = HashSet<string * string list>()
-
     for declaration in tree.Declarations do
         match declaration.Value with
         | ValueDeclaration(Named(owner, _), body) ->
             let waiting = Stack<Expression>([ body.Value ])
-
             let wait (items: Located<Expression> list) =
                 for item in items do
                     waiting.Push item.Value
-
             while waiting.Count > 0 do
                 match waiting.Pop() with
                 | Reference { Value = "Elm" :: "Kernel" :: _ as name } -> found.Add(owner.Value, name) |> ignore
@@ -184,39 +146,26 @@ let private kernelUses (tree: Module) : Set<string * string list> =
                 | IfExpression(condition, yes, no) -> wait [ condition; yes; no ]
                 | LetExpression(declarations, inner) ->
                     wait [ inner ]
-
                     for item in declarations do
                         match item.Value with
                         | ValueDeclaration(_, inner) -> wait [ inner ]
                         | _ -> ()
                 | CaseExpression(subject, branches) -> wait (subject :: (branches |> List.map _.Value.Body))
         | _ -> ()
-
     Set.ofSeq found
 
 let private variables count =
-    [ for id in 0 .. count - 1 ->
-          { Id = id
-            Constraint = Constraint.Any
-            RecordOnly = false } ]
+    [ for id in 0 .. count - 1 -> { Id = id; Constraint = Constraint.Any; RecordOnly = false } ]
 
 // ---- Building the catalog
 
-type private Manifest =
-    { Name: string
-      Version: string
-      Exposed: string list
-      Dependencies: (string * string) list }
+type private Manifest = { Name: string; Version: string; Exposed: string list; Dependencies: (string * string) list }
 
 let private manifest (text: string) =
     use document = JsonDocument.Parse text
     let root = document.RootElement
-
-    let strings (element: JsonElement) =
-        [ for item in element.EnumerateArray() -> item.GetString() ]
-
+    let strings (element: JsonElement) = [ for item in element.EnumerateArray() -> item.GetString() ]
     let exposed = root.GetProperty "exposed-modules"
-
     { Name = root.GetProperty("name").GetString()
       Version = root.GetProperty("version").GetString()
       Exposed =
@@ -250,12 +199,8 @@ let private profileName = "library-signatures/profile.txt"
 
 /// Builds a catalog from file contents by path. Paths are relative to the project and use `/`.
 let internal create (files: Map<string, string>) : Result<Catalog, Diagnostic list> =
-    let none =
-        { Start = { Offset = 0; Line = 1; Column = 1 }
-          End = { Offset = 0; Line = 1; Column = 1 } }
-
+    let none = { Start = { Offset = 0; Line = 1; Column = 1 }; End = { Offset = 0; Line = 1; Column = 1 } }
     let collectors = ResizeArray<Diagnostics.Collector>()
-
     let collect path =
         let created = Diagnostics.Collector(path, [])
         collectors.Add created
@@ -263,7 +208,6 @@ let internal create (files: Map<string, string>) : Result<Catalog, Diagnostic li
 
     let draft path text : Draft option =
         let collector, report = collect path
-
         match entries text with
         | { Text = first; Range = place } :: rest when first.StartsWith("package ", StringComparison.Ordinal) ->
             match words first with
@@ -275,24 +219,20 @@ let internal create (files: Map<string, string>) : Result<Catalog, Diagnostic li
                 | Some text ->
                     let manifest = manifest text
                     let id = $"{name}@{version}"
-
                     if manifest.Name <> name || manifest.Version <> version then
                         report place $"{name} {version}" $"{manifest.Name} {manifest.Version}"
-
                     let sources =
                         rest
                         |> List.choose (fun entry ->
                             match words entry.Text with
                             | [ "module"; name; pinned ] ->
                                 let path = folder + "/src/" + name.Replace('.', '/') + ".elm"
-
                                 match Map.tryFind path files with
                                 | None ->
                                     report entry.Range $"source file {path}" "no such file"
                                     None
                                 | Some text ->
                                     let actual = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes text))
-
                                     if actual <> pinned then
                                         report entry.Range $"source with SHA-256 {pinned}" actual
                                         None
@@ -303,27 +243,22 @@ let internal create (files: Map<string, string>) : Result<Catalog, Diagnostic li
                                             None
                                         | Ok tree ->
                                             let id = { Package = id; Name = names name }
-
                                             if tree.Header.Value.Name.Value <> id.Name then
                                                 report
                                                     entry.Range
                                                     $"module {name}"
                                                     $"module {dotted tree.Header.Value.Name.Value}"
-
                                             Some(id, ({ Id = id; Path = path; Text = text }, tree))
                             | _ -> None)
                         |> Map.ofList
-
                     let listed =
                         [ for entry in rest do
                               match words entry.Text with
                               | "module" :: name :: _ -> name
                               | _ -> () ]
-
                     for name in manifest.Exposed do
                         if not (List.contains name listed) then
                             report place $"source for exposed module {name}" "no entry"
-
                     Some
                         { Path = path
                           Id = id
@@ -346,26 +281,20 @@ let internal create (files: Map<string, string>) : Result<Catalog, Diagnostic li
         files
         |> Map.toList
         |> List.choose (fun (path, text) ->
-            if
-                path.StartsWith("library-signatures/", StringComparison.Ordinal)
-                && path <> profileName
-            then
+            if path.StartsWith("library-signatures/", StringComparison.Ordinal) && path <> profileName then
                 draft path text
             else
                 None)
     // With a file missing or changed, everything that mentions it would look wrong too.
     let damaged = collectors |> Seq.collect _.All |> List.ofSeq
-
     if not damaged.IsEmpty then
         Error(Diagnostics.arrange damaged)
     else
 
-        let byName =
-            drafts |> List.map (fun draft -> draft.Manifest.Name, draft) |> Map.ofList
+        let byName = drafts |> List.map (fun draft -> draft.Manifest.Name, draft) |> Map.ofList
 
         // Types first: a signature may mention one declared in any package, even a private one.
         let types = Dictionary<string list, TypeInfo>()
-
         for draft in drafts do
             for KeyValue(id, (_, tree)) in draft.Sources do
                 for declaration in tree.Declarations do
@@ -376,102 +305,73 @@ let internal create (files: Map<string, string>) : Result<Catalog, Diagnostic li
                               Parameters = variables parameters.Length
                               Shape = TypeShape.Opaque }
                     | _ -> ()
-
             for entry in draft.Entries do
                 match words entry.Text with
                 | "carrier" :: name :: parameters ->
                     let parts = names name
-
-                    let home =
-                        { Package = draft.Id
-                          Name = List.take (parts.Length - 1) parts }
-
+                    let home = { Package = draft.Id; Name = List.take (parts.Length - 1) parts }
                     types[parts] <-
-                        { Name =
-                            { Module = home
-                              Name = List.last parts }
+                        { Name = { Module = home; Name = List.last parts }
                           Parameters = variables parameters.Length
                           Shape = TypeShape.Opaque }
                 | _ -> ()
 
         // ---- The profile
 
-        let profilePath, profileReport =
-            collect profileName |> fun (_, report) -> profileName, report
-
+        let profilePath, profileReport = collect profileName |> fun (_, report) -> profileName, report
         let profileText = Map.tryFind profilePath files |> Option.defaultValue ""
-
-        if profileText = "" then
-            profileReport none "profile" "no such file"
-
+        if profileText = "" then profileReport none "profile" "no such file"
         let profileEntries = entries profileText
         let kinds = [ for primitive, _, name in Language.primitives -> name, primitive ]
-
         let owner parts =
             drafts
             |> List.tryPick (fun draft ->
-                draft.Sources
-                |> Map.tryPick (fun id _ -> if id.Name = parts then Some id else None))
-
+                draft.Sources |> Map.tryPick (fun id _ -> if id.Name = parts then Some id else None))
         let primitives =
             [ for entry in profileEntries do
                   match words entry.Text with
                   | "primitive" :: kind :: "=" :: name :: parameters ->
                       let parts = names name
-
                       match List.tryFind (fst >> (=) kind) kinds, owner (List.take (parts.Length - 1) parts) with
                       | Some(_, kind), Some home ->
                           let info =
-                              { Name =
-                                  { Module = home
-                                    Name = List.last parts }
+                              { Name = { Module = home; Name = List.last parts }
                                 Parameters = variables parameters.Length
                                 Shape = TypeShape.Intrinsic }
-
                           types[parts] <- info
                           kind, info
                       | None, _ -> profileReport entry.Range "primitive type" $"'{kind}'"
                       | _, None -> profileReport entry.Range "pinned module" $"'{name}'"
                   | _ -> () ]
-
         for text, kind in kinds do
             if not (primitives |> List.exists (fst >> (=) kind)) && profileText <> "" then
                 profileReport none $"primitive {text}" "no entry"
-
         let known = types |> Seq.map (fun entry -> entry.Key, entry.Value) |> Map.ofSeq
-
         let defaults =
             [ for entry in profileEntries do
                   if entry.Text.StartsWith("import ", StringComparison.Ordinal) then
                       match parseText (entry.Text + "\n") with
                       | Ok tree -> yield! tree.Imports |> List.map _.Value
                       | Error problem -> profileReport entry.Range "import" problem ]
-
         let slots =
             [ for entry in profileEntries do
                   match words entry.Text with
                   | "slot" :: name :: ":" :: _ -> name, (entry, snd (parted entry.Text))
                   | _ -> () ]
             |> Map.ofList
-
         let ports =
             [ for entry in profileEntries do
                   if entry.Text.StartsWith("port ", StringComparison.Ordinal) then
                       let text = entry.Text.Substring 5
-
                       match scheme known text, scheme known $"(payload, msg) -> ({text})" with
                       | Ok shape,
                         Ok { Body = Type.Function(Type.Tuple [ Type.Variable payload; Type.Variable message ], body) } ->
-                          { Shape =
-                              { shape with
-                                  Body = body
-                                  Variables = variables 2 }
+                          { Shape = { shape with Body = body; Variables = variables 2 }
                             PayloadVariable = payload
                             MessageVariable = message }
                       | Error problem, _
                       | _, Error problem -> profileReport entry.Range "fully qualified type" problem
                       | _ -> invalidOp "the pair is written above" ]
-
         let payload kind =
             [ for entry in profileEntries do
                   match words entry.Text with
@@ -479,28 +379,20 @@ let internal create (files: Map<string, string>) : Result<Catalog, Diagnostic li
                       for item in items do
                           entry, item
                   | _ -> () ]
-
         let payloadTypes kind =
             Set.ofList
                 [ for entry, name in payload kind do
                       match Map.tryFind (names name) known with
                       | Some info -> info.Name
                       | None -> profileReport entry.Range "declared type" $"'{name}'" ]
-
         let shapes = payload "shapes" |> List.map snd
-
         let pinned (entry: Entry) (name: string) =
             let parts = names name
-
             match owner (List.take (parts.Length - 1) parts) with
-            | Some home ->
-                Some
-                    { Module = home
-                      Name = List.last parts }
+            | Some home -> Some { Module = home; Name = List.last parts }
             | None ->
                 profileReport entry.Range "pinned module" $"'{name}'"
                 None
-
         let contents =
             [ for entry in profileEntries do
                   match words entry.Text with
@@ -510,12 +402,9 @@ let internal create (files: Map<string, string>) : Result<Catalog, Diagnostic li
                       | _ -> ()
                   | _ -> () ]
             |> Map.ofList
-
         let operators =
             [ for entry in profileEntries do
-                  let add (name: string) meaning =
-                      pinned entry name |> Option.map (fun name -> name, meaning)
-
+                  let add (name: string) meaning = pinned entry name |> Option.map (fun name -> name, meaning)
                   match words entry.Text with
                   | [ "shortcut"; name; ("True" | "False" as answer) ] ->
                       yield! Option.toList (add name (OperatorMeaning.StopsAt(answer = "True")))
@@ -523,7 +412,6 @@ let internal create (files: Map<string, string>) : Result<Catalog, Diagnostic li
                   | [ "application"; name; "right" ] -> yield! Option.toList (add name OperatorMeaning.AppliesRight)
                   | _ -> () ]
             |> Map.ofList
-
         let managers =
             [ for entry in profileEntries do
                   match words (parted entry.Text |> fst) with
@@ -531,13 +419,10 @@ let internal create (files: Map<string, string>) : Result<Catalog, Diagnostic li
                       match scheme known (snd (parted entry.Text)) with
                       | Ok found ->
                           $"manager:{slot} of {slots}",
-                          { Scheme = found
-                            Functions = functions |> List.map (fun name -> None, name)
-                            Named = true }
+                          { Scheme = found; Functions = functions |> List.map (fun name -> None, name); Named = true }
                       | Error problem -> profileReport entry.Range "fully qualified type" problem
                   | _ -> () ]
             |> Map.ofList
-
         for entry in profileEntries do
             match words entry.Text with
             | "manager" :: _ :: "of" :: _ :: "=" :: _
@@ -546,15 +431,12 @@ let internal create (files: Map<string, string>) : Result<Catalog, Diagnostic li
             | [ "application"; _; ("left" | "right") ]
             | [ "contents"; _; _ ] -> ()
             | _ -> profileReport entry.Range "profile entry" entry.Text
-
         let profile =
             { Primitives = primitives |> List.map (fun (kind, info) -> kind, info.Name) |> Map.ofList
               Headers = primitives |> List.map (fun (_, info) -> info.Name, info) |> Map.ofList
               Defaults = defaults
               PortRules = ports
-              Meanings =
-                { Operators = operators
-                  Gifts = managers }
+              Meanings = { Operators = operators; Gifts = managers }
               Contents = contents
               Text = profileText
               PortPayload =
@@ -567,77 +449,53 @@ let internal create (files: Map<string, string>) : Result<Catalog, Diagnostic li
         // ---- Packages
 
         let package (draft: Draft) : Package =
-            let report range expected found =
-                draft.Collector.Report "K002" range expected found [] |> ignore
-
+            let report range expected found = draft.Collector.Report "K002" range expected found [] |> ignore
             let needs =
                 [ for name, range in draft.Manifest.Dependencies do
                       match Map.tryFind name byName with
                       | Some found when satisfies range found.Manifest.Version -> found.Id
                       | Some found -> report draft.Place $"{name} {range}" found.Manifest.Version
                       | None -> report draft.Place $"{name} {range}" "no such package" ]
-
             let find (text: string) =
                 let parts = names text
-
-                let id =
-                    { Package = draft.Id
-                      Name = List.take (parts.Length - 1) parts }
-
-                draft.Sources
-                |> Map.tryFind id
-                |> Option.map (fun (_, tree) -> id, tree, List.last parts)
-
+                let id = { Package = draft.Id; Name = List.take (parts.Length - 1) parts }
+                draft.Sources |> Map.tryFind id |> Option.map (fun (_, tree) -> id, tree, List.last parts)
             let uses = draft.Sources |> Map.map (fun _ (_, tree) -> kernelUses tree)
             let views = Dictionary<struct (ModuleId * string), Map<string list, ValueInfo>>()
-
             for entry in draft.Entries do
                 match words entry.Text with
                 | ("module" | "carrier" | "manager") :: _ -> ()
                 | first :: _ when first.StartsWith("Elm.Kernel.", StringComparison.Ordinal) ->
                     let head, written = parted entry.Text
                     let spelling = names (head.Split('#')[0])
-
                     match scheme known written with
                     | Error problem -> report entry.Range "fully qualified type" problem
                     | Ok found ->
-                        let home =
-                            { Package = draft.Id
-                              Name = List.take (spelling.Length - 1) spelling }
-
+                        let home = { Package = draft.Id; Name = List.take (spelling.Length - 1) spelling }
                         let view =
-                            { ValueInfo.Name =
-                                { Module = home
-                                  Name = List.last spelling }
+                            { ValueInfo.Name = { Module = home; Name = List.last spelling }
                               Scheme = found
                               Kind = ValueKind.External head }
-
-                        if entry.Owners.IsEmpty then
-                            report entry.Range $"declarations that use {head}" "none"
-
+                        if entry.Owners.IsEmpty then report entry.Range $"declarations that use {head}" "none"
                         for owner in entry.Owners do
                             match find owner with
                             | Some(id, _, name) when uses[id].Contains(name, spelling) ->
                                 let key = struct (id, name)
-
                                 let others =
                                     match views.TryGetValue key with
                                     | true, others -> others
                                     | _ -> Map.empty
-
                                 if others.ContainsKey spelling then
                                     report entry.Range $"one signature for {dotted spelling} in {owner}" "2 signatures"
                                 else
                                     views[key] <- others.Add(spelling, view)
                             | _ -> report entry.Range $"declaration that uses {dotted spelling}" $"'{owner}'"
                 | _ -> report entry.Range "package entry" entry.Text
-
             let gifts =
                 Map.ofList
                     [ for entry in draft.Entries do
                           if entry.Given <> "" then
                               let functions, written = parted entry.Given
-
                               let functions =
                                   [ for name in words functions do
                                         match List.rev (names name) with
@@ -647,15 +505,10 @@ let internal create (files: Map<string, string>) : Result<Catalog, Diagnostic li
                                             | Some id -> Some id, last
                                             | None -> report entry.Range "function of a pinned module" $"'{name}'"
                                         | [] -> () ]
-
                               match scheme known written with
                               | Ok found ->
-                                  fst (parted entry.Text),
-                                  { Scheme = found
-                                    Functions = functions
-                                    Named = false }
+                                  fst (parted entry.Text), { Scheme = found; Functions = functions; Named = false }
                               | Error problem -> report entry.Range "fully qualified type" problem ]
-
             let added =
                 [ for entry in draft.Entries do
                       match words entry.Text with
@@ -669,19 +522,14 @@ let internal create (files: Map<string, string>) : Result<Catalog, Diagnostic li
                                       | CustomType(found, parameters, _) when found.Value = name ->
                                           Some parameters.Length
                                       | _ -> None)
-
-                              let together =
-                                  String.Join("+", slotsUsed |> List.map _.Value.Name.Value |> List.sort)
-
+                              let together = String.Join("+", slotsUsed |> List.map _.Value.Name.Value |> List.sort)
                               let values =
                                   [ for slot in slotsUsed do
                                         let slotName, local = slot.Value.Name.Value, slot.Value.Type.Value
-
                                         match Map.tryFind slotName slots, arity local with
                                         | None, _ -> report entry.Range "known effect slot" $"'{slotName}'"
                                         | Some _, Some 1 ->
                                             let template, text = slots[slotName]
-
                                             match scheme (known.Add([ "Local" ], known[id.Name @ [ local ]])) text with
                                             | Ok found ->
                                                 slotName,
@@ -693,22 +541,17 @@ let internal create (files: Map<string, string>) : Result<Catalog, Diagnostic li
                                         | Some _, Some count ->
                                             report entry.Range $"type '{local}' with 1 parameter" $"{count} parameters"
                                         | Some _, None -> report entry.Range $"type '{local}' declared in {name}" "none" ]
-
                               for slotName, uses in values |> List.countBy fst do
-                                  if uses > 1 then
-                                      report entry.Range $"one '{slotName}' slot" $"{uses} slots"
-
+                                  if uses > 1 then report entry.Range $"one '{slotName}' slot" $"{uses} slots"
                               id, Map.ofList values
                           | _ -> report entry.Range "effect module" $"'{name}'"
                       | _ -> () ]
                 |> Map.ofList
-
             for KeyValue(id, (_, tree)) in draft.Sources do
                 match tree.Header.Value.Kind with
                 | ModuleKind.Effect _ when not (added.ContainsKey id) ->
                     report draft.Place $"manager {dotted id.Name}" "no entry"
                 | _ -> ()
-
             { Pinned = true
               Exposed = draft.Manifest.Exposed |> List.map names |> Set.ofList
               Needs = Set.ofList needs
@@ -726,30 +569,17 @@ let internal create (files: Map<string, string>) : Result<Catalog, Diagnostic li
               Gifts = gifts
               Text = files[draft.Path] }
 
-        let packages =
-            drafts |> List.map (fun draft -> draft.Id, package draft) |> Map.ofList
-
+        let packages = drafts |> List.map (fun draft -> draft.Id, package draft) |> Map.ofList
         match collectors |> Seq.collect _.All |> List.ofSeq with
-        | [] ->
-            Ok
-                { Profile = profile
-                  Packages = packages }
+        | [] -> Ok { Profile = profile; Packages = packages }
         | problems -> Error(Diagnostics.arrange problems)
 
 /// The files a catalog is built from.
 let internal read (projectRoot: string) : Map<string, string> =
     let under folder pattern =
         let path = Path.Combine(projectRoot, folder)
-
-        if Directory.Exists path then
-            Directory.GetFiles(path, pattern, SearchOption.AllDirectories)
-        else
-            [||]
-
-    Array.concat
-        [ under "library-signatures" "*.txt"
-          under "vendor" "elm.json"
-          under "vendor" "*.elm" ]
+        if Directory.Exists path then Directory.GetFiles(path, pattern, SearchOption.AllDirectories) else [||]
+    Array.concat [ under "library-signatures" "*.txt"; under "vendor" "elm.json"; under "vendor" "*.elm" ]
     |> Array.map (fun path -> Path.GetRelativePath(projectRoot, path).Replace('\\', '/'), File.ReadAllText path)
     |> Map.ofArray
 
@@ -763,16 +593,9 @@ let internal extend
     (catalog: Catalog)
     : Result<Catalog, Diagnostic list> =
     let path = folder + "/elm.json"
-
-    let none =
-        { Start = { Offset = 0; Line = 1; Column = 1 }
-          End = { Offset = 0; Line = 1; Column = 1 } }
-
+    let none = { Start = { Offset = 0; Line = 1; Column = 1 }; End = { Offset = 0; Line = 1; Column = 1 } }
     let collector = Diagnostics.Collector(path, [])
-
-    let report expected found =
-        collector.Report "K002" none expected found [] |> ignore
-
+    let report expected found = collector.Report "K002" none expected found [] |> ignore
     let read =
         match Map.tryFind "elm.json" files with
         | None ->
@@ -787,27 +610,19 @@ let internal extend
             | :? KeyNotFoundException as problem ->
                 report "a package's elm.json, with name, version, exposed-modules and dependencies" problem.Message
                 None
-
     match read with
     | None -> Error collector.All
     | Some manifest ->
         let id = $"{manifest.Name}@{manifest.Version}"
-
         let needs =
             [ for name, range in manifest.Dependencies do
                   match catalog.Packages.Keys |> Seq.tryFind (fun id -> id.Split('@')[0] = name) with
                   | Some found when satisfies range (found.Split('@')[1]) -> found
                   | Some found -> report $"{name} {range}" (found.Split('@')[1])
                   | None -> report $"{name} {range}" "no such package" ]
-
-        if
-            catalog.Packages.Keys
-            |> Seq.exists (fun other -> other.Split('@')[0] = manifest.Name)
-        then
+        if catalog.Packages.Keys |> Seq.exists (fun other -> other.Split('@')[0] = manifest.Name) then
             report "a new package name" manifest.Name
-
         let problems = ResizeArray<Diagnostic>()
-
         let sources =
             Map.ofList
                 [ for KeyValue(file, text) in files do
@@ -815,23 +630,13 @@ let internal extend
                           file.StartsWith("src/", StringComparison.Ordinal)
                           && file.EndsWith(".elm", StringComparison.Ordinal)
                       then
-                          let id =
-                              { Package = id
-                                Name = file.Substring(4, file.Length - 8).Split '/' |> List.ofArray }
-
+                          let id = { Package = id; Name = file.Substring(4, file.Length - 8).Split '/' |> List.ofArray }
                           match Parser.parseModule text with
                           | Error errors -> problems.AddRange(Diagnostics.syntax $"{folder}/{file}" errors)
-                          | Ok tree ->
-                              id,
-                              ({ Id = id
-                                 Path = $"{folder}/{file}"
-                                 Text = text },
-                               tree) ]
-
+                          | Ok tree -> id, ({ Id = id; Path = $"{folder}/{file}"; Text = text }, tree) ]
         for name in manifest.Exposed do
             if not (files.ContainsKey $"""src/{name.Replace('.', '/')}.elm""") then
                 report $"source for exposed module {name}" "no such file"
-
         match collector.All @ List.ofSeq problems with
         | [] ->
             let package =
@@ -843,21 +648,15 @@ let internal extend
                   Added = Map.empty
                   Gifts = Map.empty
                   Text = files["elm.json"] }
-
-            Ok
-                { catalog with
-                    Packages = catalog.Packages.Add(id, package) }
+            Ok { catalog with Packages = catalog.Packages.Add(id, package) }
         | problems -> Error(Diagnostics.arrange problems)
 
 /// Adds the library in a folder.
 let add (folder: string) (catalog: Catalog) : Result<Catalog, Diagnostic list> =
     let name = Path.GetFileName(Path.GetFullPath folder)
     let modules = Path.Combine(folder, "src")
-
-    [ if File.Exists(Path.Combine(folder, "elm.json")) then
-          Path.Combine(folder, "elm.json")
-      if Directory.Exists modules then
-          yield! Directory.GetFiles(modules, "*.elm", SearchOption.AllDirectories) ]
+    [ if File.Exists(Path.Combine(folder, "elm.json")) then Path.Combine(folder, "elm.json")
+      if Directory.Exists modules then yield! Directory.GetFiles(modules, "*.elm", SearchOption.AllDirectories) ]
     |> List.map (fun path -> Path.GetRelativePath(folder, path).Replace('\\', '/'), File.ReadAllText path)
     |> Map.ofList
     |> fun files -> extend name files catalog
@@ -872,33 +671,21 @@ let internal trees catalog : (SourceFile * Module) list =
 
 let internal sources catalog : SourceFile list = trees catalog |> List.map fst
 
-let private corePackage catalog =
-    catalog.Profile.Primitives[Primitive.Int].Module.Package
+let private corePackage catalog = catalog.Profile.Primitives[Primitive.Int].Module.Package
 
 let private visible catalog (modules: Set<ModuleId>) (package: string) : Map<string list, ModuleId list> =
-    let exposedBy id =
-        [ for name in catalog.Packages[id].Exposed -> { Package = id; Name = name } ]
-
+    let exposedBy id = [ for name in catalog.Packages[id].Exposed -> { Package = id; Name = name } ]
     let found =
         match Map.tryFind package catalog.Packages with
-        | Some own ->
-            [ for KeyValue(id, _) in own.Sources -> id ]
-            @ (own.Needs |> Seq.collect exposedBy |> List.ofSeq)
+        | Some own -> [ for KeyValue(id, _) in own.Sources -> id ] @ (own.Needs |> Seq.collect exposedBy |> List.ofSeq)
         | None ->
             [ for id in modules do
-                  if id.Package = package then
-                      id ]
+                  if id.Package = package then id ]
             @ (catalog.Packages |> Map.toList |> List.collect (fst >> exposedBy))
-
     found |> List.groupBy _.Name |> Map.ofList
 
 let private imports catalog (source: SourceFile) (tree: Module) =
-    let defaults =
-        if source.Id.Package = corePackage catalog then
-            []
-        else
-            catalog.Profile.Defaults
-
+    let defaults = if source.Id.Package = corePackage catalog then [] else catalog.Profile.Defaults
     defaults, (defaults |> List.map _.Name) @ (tree.Imports |> List.map _.Value.Name)
 
 let private isKernel (name: string list) =
@@ -909,7 +696,6 @@ let private isKernel (name: string list) =
 let private edges catalog modules (source: SourceFile) tree =
     let collector = Diagnostics.Collector(source.Path, [])
     let visible = visible catalog modules source.Id.Package
-
     let found =
         snd (imports catalog source tree)
         |> List.filter (fun name -> not (isKernel name.Value))
@@ -918,7 +704,6 @@ let private edges catalog modules (source: SourceFile) tree =
             | Some [ id ] -> Some id
             | Some several ->
                 let homes = several |> List.map _.Package |> List.sort
-
                 collector.Report
                     "R003"
                     name.Range
@@ -926,23 +711,16 @@ let private edges catalog modules (source: SourceFile) tree =
                     $"""'{dotted name.Value}' in {String.Join(", ", homes)}"""
                     []
                 |> ignore
-
                 None
             | None ->
                 let isHidden =
                     catalog.Packages
                     |> Map.exists (fun id package -> package.Sources.ContainsKey { Package = id; Name = name.Value })
-
                 let found = if isHidden then "unexposed" else "unknown"
-
                 collector.Report "R001" name.Range "visible module" $"{found} module '{dotted name.Value}'" []
                 |> ignore
-
                 None)
-
-    visible,
-    { Value = List.distinct found
-      Diagnostics = collector.All }
+    visible, { Value = List.distinct found; Diagnostics = collector.All }
 
 /// The modules one depends on, given every module there is.
 let internal dependencies
@@ -967,7 +745,6 @@ let internal context
     let isPinned = library |> Option.exists _.Pinned
     let profile = catalog.Profile
     let isCore = source.Id.Package = corePackage catalog
-
     { Diagnostics = edges.Diagnostics
       Value =
         { Source = source
@@ -987,20 +764,13 @@ let internal context
           Origins = origins
           Primitives = profile.Primitives
           PrimitiveScope =
-            if isCore then
-                Map.ofList [ for KeyValue(_, name) in profile.Primitives -> name.Name, name ]
-            else
-                Map.empty
+            if isCore then Map.ofList [ for KeyValue(_, name) in profile.Primitives -> name.Name, name ] else Map.empty
           Defaults = fst (imports catalog source tree)
           AddedValues =
-            library
-            |> Option.bind (fun package -> Map.tryFind source.Id package.Added)
-            |> Option.defaultValue Map.empty
+            library |> Option.bind (fun package -> Map.tryFind source.Id package.Added) |> Option.defaultValue Map.empty
           TypeHeaders = profile.Headers
           KernelViews =
-            library
-            |> Option.bind (fun package -> Map.tryFind source.Id package.Views)
-            |> Option.defaultValue Map.empty
+            library |> Option.bind (fun package -> Map.tryFind source.Id package.Views) |> Option.defaultValue Map.empty
           AllowOperators = isPinned
           AllowKernel = isPinned
           AllowPorts = library.IsNone
@@ -1013,12 +783,8 @@ let internal meanings catalog =
         [ for KeyValue(_, package) in catalog.Packages do
               for KeyValue(view, gift) in package.Gifts do
                   view, gift ]
-
     { catalog.Profile.Meanings with
-        Gifts =
-            (catalog.Profile.Meanings.Gifts, gifts)
-            ||> List.fold (fun all (view, gift) -> all.Add(view, gift)) }
-
+        Gifts = (catalog.Profile.Meanings.Gifts, gifts) ||> List.fold (fun all (view, gift) -> all.Add(view, gift)) }
 /// Types that are equal, and shown, by what one of their own functions lists.
 let internal contents catalog = catalog.Profile.Contents
 
@@ -1032,9 +798,7 @@ let internal policyKey catalog (id: ModuleId) : byte array =
                 "\n",
                 [ for KeyValue(id, package) in catalog.Packages do
                       id
-
                       for name in package.Exposed do
                           dotted name ]
             )
-
     SHA256.HashData(Encoding.UTF8.GetBytes(catalog.Profile.Text + "\000" + text))

@@ -13,17 +13,14 @@ let main arguments =
     match arguments with
     | [| program; database; port |] ->
         use stop = new CancellationTokenSource()
-
         Console.CancelKeyPress.Add(fun pressed ->
             pressed.Cancel <- true
             stop.Cancel())
-
         let services =
             Services.None
                 .With<IClock>(SystemClock())
                 .With<IDatabase>(SqliteDatabase database)
                 .With<IWebServer>(LocalServer(int port, fun address -> printfn $"Listening on {address}"))
-
         use file = File.OpenRead program
         Host.Run(Host.Load file, services, stop.Token).GetAwaiter().GetResult()
     | _ ->

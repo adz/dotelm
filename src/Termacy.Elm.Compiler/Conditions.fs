@@ -17,7 +17,6 @@ let toComments (text: string) =
     |> Result.bind (fun tree ->
         let ranges = ranges tree
         let lines = text.Split '\n'
-
         match
             ranges
             |> List.tryFind (fun range ->
@@ -30,11 +29,7 @@ let toComments (text: string) =
                     Found = "code before the condition"
                     Hint = "Put the condition on a separate indented line before converting it." } ]
         | None ->
-            let marked =
-                ranges
-                |> List.collect (fun range -> [ range.Start.Line .. range.End.Line ])
-                |> Set.ofList
-
+            let marked = ranges |> List.collect (fun range -> [ range.Start.Line .. range.End.Line ]) |> Set.ofList
             lines
             |> Array.mapi (fun index line -> if marked.Contains(index + 1) then "--@ " + line else line)
             |> String.concat "\n"
@@ -45,13 +40,8 @@ let fromComments (text: string) =
         text.Split '\n'
         |> Array.map (fun line ->
             let content = line.TrimStart(' ', '\t')
-
-            if content.StartsWith("--@ ", StringComparison.Ordinal) then
-                content.Substring 4
-            else
-                line)
+            if content.StartsWith("--@ ", StringComparison.Ordinal) then content.Substring 4 else line)
         |> String.concat "\n"
-
     Parser.parseModule restored |> Result.map (fun _ -> restored)
 
 /// One notice per file, even for several commented conditions. Looking at lexer comments avoids notices inside strings.
@@ -60,7 +50,6 @@ let notice (text: string) : Error option =
         None
     else
         let _, comments = Lexer.scan text
-
         comments
         |> List.tryPick (fun comment ->
             if

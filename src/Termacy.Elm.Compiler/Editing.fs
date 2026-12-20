@@ -9,10 +9,7 @@ open Termacy.Elm.Compiler
 open Termacy.Elm.Compiler.Checking
 open Termacy.Elm.Compiler.Core
 
-type Place =
-    { Source: SourceFile
-      Range: SourceRange }
-
+type Place = { Source: SourceFile; Range: SourceRange }
 [<RequireQualifiedAccess>]
 type Kind =
     | Value
@@ -21,19 +18,9 @@ type Kind =
     | Constructor
     | Field
     | Module
-
-type Item =
-    { Name: string
-      Kind: Kind
-      Detail: string }
-
+type Item = { Name: string; Kind: Kind; Detail: string }
 /// `Whole` is the declaration, and `Range` its name.
-type Outline =
-    { Name: string
-      Kind: Kind
-      Whole: SourceRange
-      Range: SourceRange
-      Inside: Outline list }
+type Outline = { Name: string; Kind: Kind; Whole: SourceRange; Range: SourceRange; Inside: Outline list }
 
 /// A thing that names stand for, in the whole project. A record alias and its constructor are one thing.
 [<RequireQualifiedAccess>]
@@ -42,25 +29,16 @@ type private Symbol =
     | Global of OriginKey
     | Home of ModuleId
 
-type private View =
-    { Source: SourceFile
-      Report: ParseReport
-      Found: Candidate option
-      Mentions: Mention array }
+type private View = { Source: SourceFile; Report: ParseReport; Found: Candidate option; Mentions: Mention array }
 
 let private dotted (parts: string list) = String.Join(".", parts)
-
 let private nameOf key =
     match key with
     | OriginKey.Value name
     | OriginKey.Type name
     | OriginKey.Operator name -> name
-
-let private has offset (range: SourceRange) =
-    range.Start.Offset <= offset && offset <= range.End.Offset
-
+let private has offset (range: SourceRange) = range.Start.Offset <= offset && offset <= range.End.Offset
 let private isUpper (name: string) = name <> "" && Char.IsUpper name[0]
-
 let private isFunction kind =
     match kind with
     | Type.Function _ -> true
@@ -93,7 +71,6 @@ let private around offset (groups: BindingGroup<Type> list) : Expr<Type> option 
                 match pattern.Type with
                 | Type.Record(kinds, _) -> kinds
                 | _ -> Map.empty
-
             [ for name, binder in fields -> binder, Map.tryFind name kinds |> Option.defaultValue (Type.Poison []) ]
         | PatternForm.Alias(inner, binder) -> (binder, pattern.Type) :: bound inner
         | PatternForm.Wildcard
@@ -101,19 +78,15 @@ let private around offset (groups: BindingGroup<Type> list) : Expr<Type> option 
         | PatternForm.Unit
         | PatternForm.Nil
         | PatternForm.Broken _ -> []
-
     let headNames (binding: Binding<Type>) =
         match binding.Head with
         | BindingHead.Function(binder, arguments) ->
             [ binder,
-              (arguments, binding.Body.Type)
-              ||> List.foldBack (fun argument rest -> Type.Function(argument.Type, rest)) ]
+              (arguments, binding.Body.Type) ||> List.foldBack (fun argument rest -> Type.Function(argument.Type, rest)) ]
         | BindingHead.Destructure pattern -> bound pattern
-
     let definitions (groups: BindingGroup<Type> list) names =
         let all = groups |> List.collect _.Bindings
         let names = List.collect headNames all @ names
-
         names,
         all
         |> List.tryPick (fun binding ->
@@ -124,18 +97,13 @@ let private around offset (groups: BindingGroup<Type> list) : Expr<Type> option 
                     match binding.Head with
                     | BindingHead.Function(_, arguments) -> arguments
                     | _ -> []
-
                 if has offset binding.Body.Range || not arguments.IsEmpty then
                     Some(binding.Body, List.collect bound arguments @ names)
                 else
                     None)
-
     let rec go (code: Expr<Type>) names =
         let inside names (items: Expr<Type> list) =
-            items
-            |> List.tryFind (fun item -> has offset item.Range)
-            |> Option.map (fun item -> item, names)
-
+            items |> List.tryFind (fun item -> has offset item.Range) |> Option.map (fun item -> item, names)
         let next =
             match code.Form with
             | ExprForm.Tuple items
@@ -150,25 +118,20 @@ let private around offset (groups: BindingGroup<Type> list) : Expr<Type> option 
             | ExprForm.Lambda(arguments, body) -> inside (List.collect bound arguments @ names) [ body ]
             | ExprForm.Let(groups, body) ->
                 let names, found = definitions groups names
-
                 match found with
                 | Some(body, names) when has offset body.Range -> Some(body, names)
                 | _ -> inside names [ body ]
             | ExprForm.Case(subject, branches) ->
                 match inside names [ subject ] with
                 | Some found -> Some found
-                | None ->
-                    branches
-                    |> List.tryPick (fun (pattern, body) -> inside (bound pattern @ names) [ body ])
+                | None -> branches |> List.tryPick (fun (pattern, body) -> inside (bound pattern @ names) [ body ])
             | ExprForm.Value _
             | ExprForm.Literal _
             | ExprForm.Unit
             | ExprForm.Accessor _ -> None
-
         match next with
         | Some(next, names) -> go next names
         | None -> Some code, names
-
     match definitions groups [] with
     | names, Some(body, inner) -> if has offset body.Range then go body inner else None, inner
     | names, None -> None, names
@@ -177,26 +140,15 @@ let private around offset (groups: BindingGroup<Type> list) : Expr<Type> option 
 let private variableOf (found: Candidate) id =
     match found.Variables.TryGetValue id with
     | true, variable -> variable
-    | _ ->
-        { Id = id
-          Constraint = Constraint.Any
-          RecordOnly = false }
-
+    | _ -> { Id = id; Constraint = Constraint.Any; RecordOnly = false }
 let private writtenAll found kinds =
     TypeText.monoAll
-        (kinds
-         |> List.map Types.mentioned
-         |> Set.unionMany
-         |> Seq.map (fun id -> id, variableOf found id)
-         |> Map.ofSeq)
+        (kinds |> List.map Types.mentioned |> Set.unionMany |> Seq.map (fun id -> id, variableOf found id) |> Map.ofSeq)
         kinds
-
 let private written found kind = writtenAll found [ kind ] |> List.head
-
 /// A local definition's type can also have variables of what is around it.
 let private writtenScheme found (scheme: Scheme) =
     let own = scheme.Variables |> List.map (fun item -> item.Id, item) |> Map.ofList
-
     let all =
         Types.mentioned scheme.Body
         |> Seq.map (fun id ->
@@ -204,20 +156,17 @@ let private writtenScheme found (scheme: Scheme) =
             (match Map.tryFind id own with
              | Some item -> item
              | None -> variableOf found id))
-
     TypeText.mono (Map.ofSeq all) scheme.Body
 
 /// Answers about one state of a project. What it works out for one question, it keeps for the next.
 type Answers(snapshot: Session.Snapshot, application: string) =
     let sources = Session.sources snapshot
     let views = ConcurrentDictionary<ModuleId, Lazy<View>>()
-
     let view id =
         match Map.tryFind id sources with
         | None -> None
         | Some source ->
             Some (views.GetOrAdd(id, fun _ -> lazy (viewOf source (Session.examine snapshot source)))).Value
-
     let origin key = Session.origin snapshot key
 
     let symbolOf home meaning =
@@ -236,12 +185,10 @@ type Answers(snapshot: Session.Snapshot, application: string) =
         |> Array.filter (fun item -> has offset item.Range)
         |> Array.sortBy (fun item -> item.Range.End.Offset = offset)
         |> Array.tryHead
-
     let at id offset =
         view id
         |> Option.bind (fun view ->
-            mentionAt view offset
-            |> Option.map (fun mention -> view, mention, symbolOf id mention.Meaning))
+            mentionAt view offset |> Option.map (fun mention -> view, mention, symbolOf id mention.Meaning))
 
     /// The application's modules that can name something, and always its own.
     let places symbol =
@@ -249,23 +196,15 @@ type Answers(snapshot: Session.Snapshot, application: string) =
         | Symbol.Local(id, _) -> [ id ]
         | Symbol.Global key ->
             let home = (nameOf key).Module in
-
-            home
-            :: (Session.importers snapshot home
-                |> List.filter (fun id -> id.Package = application && id <> home))
+            home :: (Session.importers snapshot home |> List.filter (fun id -> id.Package = application && id <> home))
         | Symbol.Home home ->
-            home
-            :: (Session.importers snapshot home
-                |> List.filter (fun id -> id.Package = application && id <> home))
-
+            home :: (Session.importers snapshot home |> List.filter (fun id -> id.Package = application && id <> home))
     let mentionsOf symbol =
         places symbol
         |> Array.ofList
         |> Array.Parallel.choose view
         |> Array.map (fun view ->
-            view,
-            view.Mentions
-            |> Array.filter (fun item -> symbolOf view.Source.Id item.Meaning = symbol))
+            view, view.Mentions |> Array.filter (fun item -> symbolOf view.Source.Id item.Meaning = symbol))
 
     let declaration symbol : Place option =
         match symbol with
@@ -280,9 +219,7 @@ type Answers(snapshot: Session.Snapshot, application: string) =
             |> Option.bind (fun view ->
                 view.Mentions
                 |> Array.tryFind (fun item -> item.Declares && symbolOf id item.Meaning = symbol)
-                |> Option.map (fun item ->
-                    { Source = view.Source
-                      Range = item.Range }))
+                |> Option.map (fun item -> { Source = view.Source; Range = item.Range }))
 
     let schemeOf (name: GlobalName) =
         view name.Module
@@ -328,11 +265,9 @@ type Answers(snapshot: Session.Snapshot, application: string) =
         |> Option.bind (fun tree ->
             let text = place.Source.Text
             let line = text.LastIndexOf('\n', max 0 (place.Range.Start.Offset - 1)) + 1
-
             tree.Comments
             |> List.tryPick (fun comment ->
                 let stop = comment.Range.End.Offset
-
                 if
                     comment.Value.Kind = DocumentationComment
                     && stop <= line
@@ -354,16 +289,12 @@ type Answers(snapshot: Session.Snapshot, application: string) =
         |> Option.bind _.Found
         |> Option.bind (fun found -> Map.tryFind name found.Resolved.Types)
         |> Option.map (fun info ->
-            let variables =
-                info.Parameters |> List.map (fun item -> item.Id, item) |> Map.ofList
-
+            let variables = info.Parameters |> List.map (fun item -> item.Id, item) |> Map.ofList
             let parameters = info.Parameters |> List.map (fun item -> Type.Variable item.Id)
-
             let write rest =
                 let all = TypeText.monoAll variables (parameters @ rest)
                 let head = String.Join(" ", name.Name :: List.truncate parameters.Length all)
                 head, List.skip parameters.Length all
-
             match info.Shape with
             | TypeShape.Alias body ->
                 let head, rest = write [ body ]
@@ -386,23 +317,19 @@ type Answers(snapshot: Session.Snapshot, application: string) =
         | Some(_, _, symbol) ->
             [ for view, found in mentionsOf symbol do
                   for item in found do
-                      if withDeclaration || not item.Declares then
-                          { Source = view.Source
-                            Range = item.Range } ]
+                      if withDeclaration || not item.Declares then { Source = view.Source; Range = item.Range } ]
 
     /// What is at an offset: Elm code that shows its type, what documents it, and the place this is about.
     member _.Hover(id, offset) : (string * string option * SourceRange) option =
         match at id offset with
         | Some(view, mention, symbol) ->
             let documented = declaration symbol |> Option.bind documentation
-
             let text =
                 match mention.Meaning, symbol with
                 | Meaning.Global(OriginKey.Value name), Symbol.Global(OriginKey.Value _) ->
                     schemeOf name
                     |> Option.map (fun kind ->
                         let conditions = conditionsOf name
-
                         name.Name.Replace("$invariant/", "")
                         + " : "
                         + kind
@@ -415,9 +342,7 @@ type Answers(snapshot: Session.Snapshot, application: string) =
                                   match dependency with
                                   | Dependency.Ready contract -> contract.Operators
                                   | _ -> () ]
-
-                        functions
-                        |> List.tryPick (fun all -> all.Values |> Seq.tryFind (fun item -> item.Name = name)))
+                        functions |> List.tryPick (fun all -> all.Values |> Seq.tryFind (fun item -> item.Name = name)))
                     |> Option.map (fun info -> $"({name.Name}) : {TypeText.scheme info.Function.Scheme}")
                 | _, Symbol.Global(OriginKey.Type name)
                 | _, Symbol.Global(OriginKey.Value name) -> typeText name
@@ -429,16 +354,11 @@ type Answers(snapshot: Session.Snapshot, application: string) =
                         | true, scheme -> Some(writtenScheme found scheme)
                         | _ ->
                             let names = snd (Deep.run (fun () -> around offset found.Groups))
-
                             names
                             |> List.tryPick (fun (binder, kind) ->
-                                if binder.Id = binding then
-                                    Some(written found kind)
-                                else
-                                    None))
+                                if binder.Id = binding then Some(written found kind) else None))
                     |> Option.map (fun kind ->
                         $"{view.Source.Text.Substring(mention.Range.Start.Offset, mention.Range.End.Offset - mention.Range.Start.Offset)} : {kind}")
-
             text |> Option.map (fun text -> text, documented, mention.Range)
         | None ->
             view id
@@ -453,7 +373,6 @@ type Answers(snapshot: Session.Snapshot, application: string) =
         | None -> []
         | Some tree ->
             let mutable invariants = Map.empty
-
             let rec read (items: Located<Declaration> list) =
                 match items with
                 | [] -> []
@@ -464,7 +383,6 @@ type Answers(snapshot: Session.Snapshot, application: string) =
                           Whole = { Start = start; End = first.Range.End }
                           Range = name.Range
                           Inside = inside }
-
                     match first.Value, rest with
                     | TypeAnnotation(name, _),
                       ({ Value = ValueDeclaration(Named(defined, arguments), _) } as next) :: rest when
@@ -472,9 +390,7 @@ type Answers(snapshot: Session.Snapshot, application: string) =
                         ->
                         { Name = name.Value
                           Kind = (if arguments.IsEmpty then Kind.Value else Kind.Function)
-                          Whole =
-                            { Start = first.Range.Start
-                              End = next.Range.End }
+                          Whole = { Start = first.Range.Start; End = next.Range.End }
                           Range = defined.Range
                           Inside = [] }
                         :: read rest
@@ -494,21 +410,17 @@ type Answers(snapshot: Session.Snapshot, application: string) =
                                   Whole = case.Range
                                   Range = case.Value.Name.Range
                                   Inside = [] })
-
                         one name Kind.Type first.Range.Start cases :: read rest
                     | InvariantDeclaration(target, _, _), _ ->
                         let number = (Map.tryFind target.Value invariants |> Option.defaultValue 0) + 1
                         invariants <- invariants.Add(target.Value, number)
-
                         one
-                            { Value = target.Value + ".invariant" + string number
-                              Range = first.Range }
+                            { Value = target.Value + ".invariant" + string number; Range = first.Range }
                             Kind.Function
                             first.Range.Start
                             []
                         :: read rest
                     | (InfixDeclaration _ | ValueDeclaration _ | ConditionedValue _), _ -> read rest
-
             read tree.Declarations
 
     /// The application's declarations with these letters in their names.
@@ -517,8 +429,7 @@ type Answers(snapshot: Session.Snapshot, application: string) =
               if id.Package = application then
                   for item in this.Outline id do
                       for item in item :: item.Inside do
-                          if item.Name.Contains(text, StringComparison.OrdinalIgnoreCase) then
-                              source, item ]
+                          if item.Name.Contains(text, StringComparison.OrdinalIgnoreCase) then source, item ]
 
     /// The modules this one imports, in order, by their full names.
     member _.Imports id : string list =
@@ -554,12 +465,8 @@ type Answers(snapshot: Session.Snapshot, application: string) =
                     next
                     |> List.collect (Session.importers snapshot)
                     |> List.filter (fun item -> not (Set.contains item seen))
-
                 grow (Set.union seen (Set.ofList more)) more
-
-        grow (Set.ofList [ id ]) [ id ]
-        |> Set.toList
-        |> List.sortBy (fun (item: ModuleId) -> dotted item.Name)
+        grow (Set.ofList [ id ]) [ id ] |> Set.toList |> List.sortBy (fun (item: ModuleId) -> dotted item.Name)
 
     /// What can be written at an offset. The file may be in the middle of a change: the unfinished word is taken to be a
     /// name, so that all around it can be read.
@@ -568,69 +475,47 @@ type Answers(snapshot: Session.Snapshot, application: string) =
         | None -> []
         | Some source ->
             let text = source.Text
-
-            let isWord letter =
-                Char.IsLetterOrDigit letter || letter = '_'
-
+            let isWord letter = Char.IsLetterOrDigit letter || letter = '_'
             let mutable start = offset
-
             while start > 0 && isWord text[start - 1] do
                 start <- start - 1
-
             let mutable stop = offset
-
             while stop < text.Length && isWord text[stop] do
                 stop <- stop + 1
-
             let line =
                 text.Substring(
                     text.LastIndexOf('\n', max 0 (start - 1)) + 1 |> min start,
                     start - (text.LastIndexOf('\n', max 0 (start - 1)) + 1 |> min start)
                 )
-
             let examined =
                 lazy
                     (snd (
                         Session.examine
                             snapshot
-                            { source with
-                                Text = text.Substring(0, start) + "completion" + text.Substring stop }
+                            { source with Text = text.Substring(0, start) + "completion" + text.Substring stop }
                     ))
-
             let valueItem (info: ValueInfo) =
                 let kind =
                     if isUpper info.Name.Name then Kind.Constructor
                     elif isFunction info.Scheme.Body then Kind.Function
                     else Kind.Value
-
-                { Name = info.Name.Name
-                  Kind = kind
-                  Detail = TypeText.scheme info.Scheme }
-
-            let typeItem name =
-                { Item.Name = name
-                  Kind = Kind.Type
-                  Detail = "" }
-
+                { Name = info.Name.Name; Kind = kind; Detail = TypeText.scheme info.Scheme }
+            let typeItem name = { Item.Name = name; Kind = Kind.Type; Detail = "" }
             let contract id =
                 match Session.dependency snapshot id with
                 | Some(Dependency.Ready contract) -> Some contract
                 | _ -> None
-
             let all (contract: Interface) =
                 [ for item in contract.Values.Values do
                       valueItem item ]
                 @ [ for name in contract.Types.Keys do
                         typeItem name ]
-
             let imports (found: Candidate) =
                 let context = found.Resolved.Context
-
                 let written =
                     match (Session.report snapshot id |> Option.bind _.Tree) with
                     | Some tree -> tree.Imports |> List.map _.Value
                     | None -> []
-
                 [ for item in context.Defaults @ written do
                       match Map.tryFind item.Name.Value context.VisibleModules |> Option.bind contract with
                       | Some contract ->
@@ -640,22 +525,14 @@ type Answers(snapshot: Session.Snapshot, application: string) =
                           item.Exposing,
                           contract
                       | None -> () ]
-
             let modules () =
                 match examined.Value with
                 | Some found ->
                     [ for name in found.Resolved.Context.VisibleModules.Keys do
-                          { Item.Name = dotted name
-                            Kind = Kind.Module
-                            Detail = "" } ]
+                          { Item.Name = dotted name; Kind = Kind.Module; Detail = "" } ]
                 | None -> []
-
-            let exposing =
-                Regex.Match(line, @"^import\s+([\w.]+)(\s+as\s+\w+)?\s+exposing\s*\(")
-
-            let distinct items =
-                items |> List.distinctBy (fun (item: Item) -> item.Name)
-
+            let exposing = Regex.Match(line, @"^import\s+([\w.]+)(\s+as\s+\w+)?\s+exposing\s*\(")
+            let distinct items = items |> List.distinctBy (fun (item: Item) -> item.Name)
             if exposing.Success then
                 examined.Value
                 |> Option.bind (fun found ->
@@ -667,44 +544,31 @@ type Answers(snapshot: Session.Snapshot, application: string) =
                 |> Option.defaultValue []
             elif Regex.IsMatch(line, @"^import\s+[\w.]*$") then
                 let before = line.Substring(line.LastIndexOf ' ' + 1)
-
                 modules ()
                 |> List.filter _.Name.StartsWith(before, StringComparison.Ordinal)
-                |> List.map (fun item ->
-                    { item with
-                        Name = item.Name.Substring before.Length })
+                |> List.map (fun item -> { item with Name = item.Name.Substring before.Length })
             else
                 match examined.Value with
                 | None -> []
                 | Some found when start > 0 && text[start - 1] = '.' ->
                     let qualifier = Regex.Match(line, @"(?<![\w.])(\p{Lu}\w*(?:\.\p{Lu}\w*)*)\.$")
-
                     if qualifier.Success then
                         let before = qualifier.Groups[1].Value + "."
-
                         [ for name, _, contract in imports found do
                               if name + "." = before then
                                   yield! all contract
                               elif name.StartsWith(before, StringComparison.Ordinal) then
-                                  { Name = name.Substring before.Length
-                                    Kind = Kind.Module
-                                    Detail = "" } ]
+                                  { Name = name.Substring before.Length; Kind = Kind.Module; Detail = "" } ]
                         |> distinct
                     else
                         match fst (Deep.run (fun () -> around start found.Groups)) with
                         | Some { Form = ExprForm.Access({ Type = Type.Record(fields, _) }, _) } ->
                             let kinds = writtenAll found (List.ofSeq fields.Values)
-
                             List.zip (List.ofSeq fields.Keys) kinds
-                            |> List.map (fun (name, kind) ->
-                                { Name = name
-                                  Kind = Kind.Field
-                                  Detail = kind })
+                            |> List.map (fun (name, kind) -> { Name = name; Kind = Kind.Field; Detail = kind })
                         | _ -> []
                 | Some found ->
-                    let names: (Binder * Type) list =
-                        snd (Deep.run (fun () -> around start found.Groups))
-
+                    let names: (Binder * Type) list = snd (Deep.run (fun () -> around start found.Groups))
                     [ for binder, kind in names do
                           if binder.Name <> "completion" then
                               { Item.Name = binder.Name
@@ -718,10 +582,7 @@ type Answers(snapshot: Session.Snapshot, application: string) =
                       for KeyValue(name, _) in found.Resolved.Types do
                           typeItem name.Name
                       for name, exposing, contract in imports found do
-                          { Item.Name = name
-                            Kind = Kind.Module
-                            Detail = "" }
-
+                          { Item.Name = name; Kind = Kind.Module; Detail = "" }
                           match exposing |> Option.map _.Value with
                           | None -> ()
                           | Some ExposeAll -> yield! all contract
@@ -735,7 +596,6 @@ type Answers(snapshot: Session.Snapshot, application: string) =
                                   | ExposedOperator _ -> ()
                                   | ExposedType(name, constructors) ->
                                       typeItem name.Value
-
                                       match Map.tryFind name.Value contract.Types |> Option.map _.Shape with
                                       | Some(TypeShape.Union cases) when constructors ->
                                           for case in cases do
@@ -767,24 +627,15 @@ type Answers(snapshot: Session.Snapshot, application: string) =
         |> Result.bind (fun _ ->
             let _, _, symbol = (at id offset).Value
             let found = mentionsOf symbol
-
             let old =
                 let view, items = found |> Array.find (fun (_, items) -> items.Length > 0) in
-
                 view.Source.Text.Substring(
                     items[0].Range.Start.Offset,
                     items[0].Range.End.Offset - items[0].Range.Start.Offset
                 )
-
-            let damaged =
-                found |> Array.tryFind (fun (view, _) -> not view.Report.Errors.IsEmpty)
-
-            if
-                not (Regex.IsMatch(name, @"^\p{L}[\p{L}\p{Nd}_]*$"))
-                || isUpper name <> isUpper old
-            then
+            let damaged = found |> Array.tryFind (fun (view, _) -> not view.Report.Errors.IsEmpty)
+            if not (Regex.IsMatch(name, @"^\p{L}[\p{L}\p{Nd}_]*$")) || isUpper name <> isUpper old then
                 let first = if isUpper old then "a capital" else "a small"
-
                 Error
                     $"'{name}' cannot replace '{old}': a name here is letters, digits and _, starting with {first} letter."
             elif damaged.IsSome then
@@ -794,22 +645,16 @@ type Answers(snapshot: Session.Snapshot, application: string) =
             else
                 let places =
                     [ for view, items in found do
-                          for item in items ->
-                              { Source = view.Source
-                                Range = item.Range } ]
-
+                          for item in items -> { Source = view.Source; Range = item.Range } ]
                 let changed =
                     places
                     |> List.groupBy _.Source
                     |> List.map (fun (source, places) ->
                         let text = Text.StringBuilder source.Text
-
                         for place in places |> List.sortByDescending _.Range.Start.Offset do
                             text.Remove(place.Range.Start.Offset, old.Length).Insert(place.Range.Start.Offset, name)
                             |> ignore
-
                         { source with Text = text.ToString() })
-
                 let after, reply = Session.update 0L (changed |> List.map Session.Replace) snapshot
                 let answers = Answers(after, application)
                 // Every name must still stand for what it did. Otherwise the new one hides something, or is hidden.
@@ -817,7 +662,6 @@ type Answers(snapshot: Session.Snapshot, application: string) =
                     match symbol', symbol with
                     | Symbol.Global key, _ when symbol' = symbol ->
                         let moved = { nameOf key with Name = name }
-
                         Symbol.Global(
                             match key with
                             | OriginKey.Value _ -> OriginKey.Value moved
@@ -825,14 +669,12 @@ type Answers(snapshot: Session.Snapshot, application: string) =
                             | OriginKey.Operator _ -> OriginKey.Operator moved
                         )
                     | _ -> symbol'
-
                 let same =
                     found
                     |> Array.forall (fun (view, _) ->
                         answers.Meanings view.Source.Id = (view.Mentions
                                                            |> Array.map (fun item ->
                                                                renamed (symbolOf view.Source.Id item.Meaning))))
-
                 if not same then
                     Error $"'{name}' already means something where '{old}' is used."
                 elif reply.Diagnostics.Length > (Session.diagnostics snapshot).Length then
