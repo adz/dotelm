@@ -1,0 +1,4097 @@
+[
+  {
+    "File": "examples/shop/shop/src/Shop.elm",
+    "Name": "|\u003E Task.map (\\left -\u003E describe currency order \u002B\u002B \u0022, leaving \u0022 \u002B\u002B String.join \u0022 and \u0022 (List.map String.fromInt left))",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "examples/terminal/tests/TerminalTests.fs",
+    "Name": "\u0022\u0022\u0022{\u0022version\u0022:1,\u0022diagnostics\u0022:[{\u0022path\u0022:\u0022src/\u00E9\uD83D\uDE00.elm\u0022,\u0022code\u0022:\u0022T001\u0022,\u0022expected\u0022:\u0022Int\u0022,\u0022found\u0022:\u0022String\u0022,\u0022hint\u0022:\u0022Use an Int.\u0022,\u0022range\u0022:{\u0022start\u0022:{\u0022line\u0022:3,\u0022column\u0022:9}}}]}\u0022\u0022\u0022",
+    "Size": 171,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "examples/web/app/src/Main.elm",
+    "Name": "Sqlite.change Web.problem \u0022update customer set name = ?1 where id = ?2\u0022 [ Sqlite.text (Web.field \u0022name\u0022 form), Sqlite.int id ]",
+    "Size": 130,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "examples/web/library/src/Html.elm",
+    "Name": "\u0022\u003C!doctype html\u003E\u003Chtml lang=\\\u0022en\\\u0022\u003E\u003Chead\u003E\u003Cmeta charset=\\\u0022utf-8\\\u0022\u003E\u003Ctitle\u003E\u0022 \u002B\u002B escape title \u002B\u002B \u0022\u003C/title\u003E\u003C/head\u003E\u003Cbody\u003E\u0022 \u002B\u002B inside body \u002B\u002B \u0022\u003C/body\u003E\u003C/html\u003E\u0022",
+    "Size": 154,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "examples/web/library/src/Html.elm",
+    "Name": "Html (\u0022\u003C\u0022 \u002B\u002B name \u002B\u002B String.concat (List.map (\\(Attribute value) -\u003E value) attributes) \u002B\u002B \u0022\u003E\u0022 \u002B\u002B inside children \u002B\u002B \u0022\u003C/\u0022 \u002B\u002B name \u002B\u002B \u0022\u003E\u0022)",
+    "Size": 140,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "examples/web/library/src/Html.elm",
+    "Name": "Html (\u0022\u003Cinput\u0022 \u002B\u002B String.concat (List.map (\\(Attribute item) -\u003E item) [ attribute \u0022name\u0022 name, attribute \u0022value\u0022 value ]) \u002B\u002B \u0022\u003E\u0022)",
+    "Size": 133,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "examples/web/tests/WebTests.fs",
+    "Name": "\u0022\u003Ch1\u003ECustomers\u003C/h1\u003E\u003Cul\u003E\u003Cli\u003E\u003Ca href=\\\u0022/customers/7\\\u0022\u003EAda\u003C/a\u003E\u003C/li\u003E\u003Cli\u003E\u003Ca href=\\\u0022/customers/42\\\u0022\u003E\u0026lt;b\u0026gt;\u0026quot;Bob\u0026quot; \u0026amp; Co\u0026lt;/b\u0026gt;\u003C/a\u003E\u003C/li\u003E\u003C/ul\u003E\u0022,",
+    "Size": 165,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "examples/web/tests/WebTests.fs",
+    "Name": "\u0022create table customer (id integer primary key, name text not null); insert into customer values (7, \u0027Ada\u0027), (42, \u0027\u003Cb\u003E\\\u0022Bob\\\u0022 \u0026 Co\u003C/b\u003E\u0027)\u0022",
+    "Size": 149,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "examples/web/tests/WebTests.fs",
+    "Name": "$\u0022\u0022\u0022\u003C!doctype html\u003E\u003Chtml lang=\u0022en\u0022\u003E\u003Chead\u003E\u003Cmeta charset=\u0022utf-8\u0022\u003E\u003Ctitle\u003E{title}\u003C/title\u003E\u003C/head\u003E\u003Cbody\u003E{body}\u003C/body\u003E\u003C/html\u003E\u0022\u0022\u0022",
+    "Size": 125,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "examples/web/tests/WebTests.fs",
+    "Name": "$\u0022\u0022\u0022\u003Ch1\u003E{bob}\u003C/h1\u003E\u003Cform method=\u0022post\u0022 action=\u0022/customers/42\u0022\u003E\u003Cinput name=\u0022name\u0022 value=\u0022{bob}\u0022\u003E\u003Cbutton\u003ERename\u003C/button\u003E\u003C/form\u003E\u003Cp\u003E\u003Ca href=\u0022/customers/42/notes/first%%2Fvisit\u0022\u003EFirst visit\u003C/a\u003E\u003C/p\u003E\u0022\u0022\u0022,",
+    "Size": 207,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/Harness.fs",
+    "Name": "main",
+    "Size": 71,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "experiments/backend/IL.fs",
+    "Name": "generate",
+    "Size": 268,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "experiments/backend/IL.fs",
+    "Name": "generate/emit",
+    "Size": 132,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "experiments/backend/IL.fs",
+    "Name": "generate/emit/expr",
+    "Size": 70,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "experiments/backend/Lower.fs",
+    "Name": "lower",
+    "Size": 132,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "experiments/backend/Lower.fs",
+    "Name": "lower/lowerMethod",
+    "Size": 118,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "experiments/backend/Lower.fs",
+    "Name": "lower/lowerMethod/expr",
+    "Size": 81,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "experiments/backend/Programs.fs",
+    "Name": "(iff (op \u0022==\u0022 n (i 0L)) buildAcc (call (list I) \u0022build\u0022 [] [ sub n (i 1L); cons I (sub n (i 1L)) buildAcc ]))",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/Programs.fs",
+    "Name": "[ lambda [ \u0022item\u0022, I ] (op \u0022\u003E=\u0022 (v I \u0022item\u0022) limit); v (list I) \u0022mapped\u0022; nil I ] ]))))",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/Programs.fs",
+    "Name": "functions",
+    "Size": 273,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "experiments/backend/Programs.fs",
+    "Name": "make \u0022Tree\u0022 [ t ] [ k; value; l; r; add (i 1L) (iff (op \u0022\u003E\u0022 (height l) (height r)) (height l) (height r)) ]))",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "**{int(u[\u0022privateBefore\u0022]):,} / {int(u[\u0022privateAfter\u0022]):,} bytes**. These are combined process snapshots, not per-backend",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "**{verified} distinct IL byte sequences pass ILVerify with no exclusions or suppressed errors.** Every emission path saves IL",
+    "Size": 125,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "- **C# awkwardness:** expression-oriented core needs statement lifting too; C# alone does not guarantee self-tail elimination.",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "- **IL awkwardness:** constructed generic field/constructor/method references require \u0060TypeBuilder.Get*\u0060 rather than ordinary",
+    "Size": 125,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "- A generic closure captures a Boolean and is applied at a different Boolean value, checking actual generic closure emission.",
+    "Size": 125,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "- Addition, subtraction and multiplication throw \u0060OverflowException\u0060 at their respective boundaries; ordinary cases succeed.",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "- Dictionary: **14,999,850,000**; all 100,000 entries checked for ordering/value, AVL height **17**, balance and stored heights;",
+    "Size": 128,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "- Invalid/default case tags include negative, out-of-range and 2^32 (no truncation aliasing). Deep self calls complete as loops.",
+    "Size": 128,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "- Messages: **1,000,000**; each tag additionally checked field-by-field with a nonzero payload and distinguishable initial fields.",
+    "Size": 130,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "200 complete small-module reloads **per backend**, alternating in the same process; collection every ten pairs and after the",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "64-bit tag bounds and checked opcodes are manual obligations. Persisting and reproducible metadata add work. ILVerify is",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "Custom types use immutable sealed generic classes with a tag and payload fields; matching becomes a switch. The trial uses",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "Do not interpret differences from that reference as an IL-versus-C# advantage: both generated paths share the same lowering,",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "Every timing below is **median [minimum\u2013maximum]**, 20 observations. Reload starts at the already-built typed core, includes",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "Explicit loops and argument temporaries are still necessary. Reference setup and Roslyn diagnostics add plumbing; Roslyn",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "File writing, verification, correctness checks and collection are outside the reload stopwatch. There is no generator cache",
+    "Size": 123,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "First calls load fresh collectible assemblies, rotate workload order, and include handwritten C# in fresh assemblies too.",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "Fixtures contain 1,007 and 10,007 lines of valid Elm-shaped declarations (generic list/tree types, generic identity functions,",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "LINQ, mutable field updates or unchecked shortcuts. Its closure/delegate and record-clone choices are idiomatic C# rather than",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "Release, quiet build output, no compiler server. All work stays outside the solution. Discardable build/tool/assembly output",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "Requires the pinned .NET SDK, Python 3 and NuGet access on the first restore/tool install. Uses plain PATH \u0060dotnet\u0060, serially,",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "Steady IL/Roslyn order alternates; the handwritten reference follows each pair. A full collection precedes each sample outside",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "The handwritten reference is not a uniformly faster floor: loop, closure and record-clone shapes can change JIT decisions.",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "The list builds persistent generic nodes, maps through a captured partial application, filters with a captured threshold, and",
+    "Size": 125,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "WebAssembly, non-self tail recursion, extensible records, large real-package mixes, or PGO-enabled performance. This is a",
+    "Size": 123,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "\u0060DOTNET_TieredCompilation=0\u0060 requests optimised JIT code immediately. First-call samples include JIT but exclude loading;",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "\u0060runArithmetic\u0060 call returning. Its million-iteration work is included equally (about 1\u20132 ms); this is not just emit time.",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "a persistent integer-key, generic-value AVL dictionary: ascending inserts, then all lookups; allocation includes path copying",
+    "Size": 125,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "attribution. Runtime/native allocator caches can retain committed pages after successful assembly collection; weak-context",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "both timings. All methods are emitted, including unreachable fixture functions; no dead-code elimination. Source line count",
+    "Size": 123,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "by SHA-256 content hash outside timing, including fresh-process, warmup, timed and unloading runs. Identical repeated assemblies",
+    "Size": 128,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "capturing lambdas, record updates, cases with data). \u0060Programs.fixture\u0060 constructs matching core directly, without parsing or",
+    "Size": 125,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "checking. Each module also carries the same fixed workload/helper functions; this constant support overhead is included in",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "credible fallback if maintaining IL verification and metadata becomes too expensive. This trial changes no production stage.",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "folds through a function value. Map and filter use tail-recursive accumulator/reverse loops (not stack recursion). The tree is",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "handwritten C# uses equivalent persistent-list algorithms, record \u0060with\u0060 updates, and checked loop arithmetic, not arrays,",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "last pair. **IL: 0/200 contexts alive; Roslyn: 0/200 alive**, asserted via weak references from a non-inlined unload boundary.",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "native memory or peak RSS. The sampler returns a struct tuple and its empty-call calibration asserts zero allocated bytes.",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "need verification only once. Referenced runtime assemblies and \u0060System.Private.CoreLib\u0060 are passed explicitly. The raw verifier",
+    "Size": 127,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "or Roslyn incremental compilation. Both emitters reference only corelib; Roslyn\u0027s metadata reference is cached after its first",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "parses/binds/optimises generated text even though core is already typed, dominating reload time. Source output is easier to",
+    "Size": 125,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "processes**, with that generator used first; order alternates. Cold times exclude OS process startup and hand-building core.",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "reflection; generic delegate constructors and capture environments need careful owner substitution. Branch targets, stacks,",
+    "Size": 125,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "report is retained. Both generators are also tested for byte-for-byte deterministic output. The IL emitter canonicalises the",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "runs. Two complete pipeline warmups per module precede 20 timed reloads per backend/size. Each cold cell has **20 separate new",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "shared closure conversion/normalisation, generation, serialization, collectible load, delegate binding, JIT and the first",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "steady samples follow three warm calls. This avoids timing an unknown tier-promotion point; it does **not** evaluate tiered PGO.",
+    "Size": 128,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "timing; allocations/collections caused by the program remain inside. Memory counts current-thread managed allocation, not JIT",
+    "Size": 125,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/report.py",
+    "Name": "{ratios[1]:.1f}\u00D7 faster for the large one. First-process reload also favours IL. Neither generated backend has a convincing",
+    "Size": 123,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/results/Fixture1000.elm",
+    "Name": "{ f0 : Int, f1 : Int, f2 : Int, f3 : Int, f4 : Int, f5 : Int, f6 : Int, f7 : Int, f8 : Int, f9 : Int, f10 : Int, f11 : Int }",
+    "Size": 128,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/backend/results/Fixture10000.elm",
+    "Name": "{ f0 : Int, f1 : Int, f2 : Int, f3 : Int, f4 : Int, f5 : Int, f6 : Int, f7 : Int, f8 : Int, f9 : Int, f10 : Int, f11 : Int }",
+    "Size": 128,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/invariants/compare.py",
+    "Name": "hidden=\u0022p : Int -\u003E Int -\u003E Bool\\np amount balance = Solution.withdraw amount balance == (if amount \u003E 0 \u0026\u0026 amount \u003C= balance then balance - amount else balance)\u0022,",
+    "Size": 168,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/invariants/compare.py",
+    "Name": "rule=\u0022p : Int -\u003E Bool\\np n = if n \u003E= 0 \u0026\u0026 n \u003C= 100 then Solution.step n \u003E= n \u0026\u0026 Solution.step n \u003C= 100 else True\u0022,",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/invariants/compare.py",
+    "Name": "rule=\u0022p : Int -\u003E Int -\u003E Bool\\np amount balance = if balance \u003E= 0 then Solution.withdraw amount balance \u003E= 0 \u0026\u0026 Solution.withdraw amount balance \u003C= balance else True\u0022,",
+    "Size": 174,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/invariants/compare.py",
+    "Name": "specification=\u0022For every signed 64-bit Int n: leave values outside 0..100 unchanged; increment values 0..99 by one; leave 100 unchanged.\u0022,",
+    "Size": 146,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/invariants/compare.py",
+    "Name": "specification=\u0022withdraw amount balance subtracts amount only when amount is positive and no greater than balance; otherwise it leaves balance unchanged. This must be safe at both signed 64-bit extremes.\u0022,",
+    "Size": 212,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/messages/corpus.py",
+    "Name": "f\u0022module Api exposing (run)\\nimport {previous}\\n-- Preserve inventory fees, phase codes, and the batch label.\\nrun : Int -\u003E String\\nrun n = {previous}.evaluate n\\n\u0022",
+    "Size": 172,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/messages/corpus.py",
+    "Name": "f\u0022module {name} exposing (evaluate)\\nimport {previous}\\nevaluate : Int -\u003E String\\nevaluate n = {previous}.evaluate n\\n\u0022",
+    "Size": 131,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/messages/corpus.py",
+    "Name": "new = \u0022        Finished -\u003E\\n            case Just True of\\n                Just True -\u003E 60\\n                Just False -\u003E 0\\n                Nothing -\u003E 0\u0022",
+    "Size": 162,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "experiments/messages/diagnostics.fsx",
+    "Name": "printfn \u0022REPLY:%s\u0022 (JsonSerializer.Serialize {| text = Diagnostics.text reply.Diagnostics; json = Diagnostics.json (Diagnostics.lineAt sources) reply.Diagnostics |})",
+    "Size": 169,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "scripts/format.sh",
+    "Name": "dotnet build src/Termacy.Elm.Cli/Termacy.Elm.Cli.fsproj -v q -m:1 -nr:false -p:UseSharedCompilation=false -warnaserror \u003E/dev/null",
+    "Size": 130,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli.Client/Program.cs",
+    "Name": "\u0022usage: termacy-aot-client check|build --project DIR --pipe NAME [--format text|json] [--name NAME] [--main Main.main]\u0022",
+    "Size": 135,
+    "Count": 2,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Collector.fs",
+    "Name": "/// The compiler is three times slower on a large edit without .NET\u0027s server garbage collector, which its settings ask for.",
+    "Size": 123,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Evaluate.fs",
+    "Name": "// The child writes only JSON to its output, but its standard error must still be drained so it can never fill a buffer.",
+    "Size": 128,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Evaluate.fs",
+    "Name": "/// A warm child process that runs one bundle at a time. A run that faults, errs or times out replaces the process, so nothing",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Evaluate.fs",
+    "Name": "/// One request is one JSON line: \u0060{ \u0022dir\u0022: \u0022...\u0022, \u0022entry\u0022: \u0022...\u0022, \u0022limit\u0022: n }\u0060. The folder holds one \u0060.dll\u0060 per assembly.",
+    "Size": 123,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Evaluate.fs",
+    "Name": "/// Runs compiled Elm in a process of its own, with limits. The same binary serves one request per line, and the rest of the",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Inspect.fs",
+    "Name": "\u0022This is not one expression. Give a single Elm expression, without declarations of its own; use let for names.\u0022 ],",
+    "Size": 140,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Inspect.fs",
+    "Name": "/// The operations of \u0060termacy-elm inspect\u0060 and of the MCP server: look, uses, run, check and prove. They work on one checked",
+    "Size": 125,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Inspect.fs",
+    "Name": "/// snapshot, so an answer is about the project\u0027s files as they are, and re-using them later from another front is a matter of",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Inspect.fs",
+    "Name": "object\u0027 [ \u0022expression\u0022, text expr; \u0022error\u0022, text (\u0022The module does not check: \u0022 \u002B Diagnostics.text before) ],",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Inspect.fs",
+    "Name": "proveGiven",
+    "Size": 68,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Inspect.fs",
+    "Name": "runOne",
+    "Size": 101,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/LanguageServer.fs",
+    "Name": "/// Speaks the Language Server Protocol, for editors and for agents that use one. Messages are handled one at a time, in order,",
+    "Size": 127,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/LanguageServer.fs",
+    "Name": "[ \u0022range\u0022, (linesOf source).Range place.Range; \u0022newText\u0022, text name ] ] ] ])",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/LanguageServer.fs",
+    "Name": "_.Answer",
+    "Size": 127,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/LanguageServer.fs",
+    "Name": "settle",
+    "Size": 69,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Mcp.fs",
+    "Name": "\u0022Evaluate pure Elm expressions in one module\u0027s scope, private names included. Effects come back as a description and are never performed. Nothing is written, and no state is kept between calls.\u0022",
+    "Size": 214,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Mcp.fs",
+    "Name": "\u0022For one declaration: who uses it, what its module imports and uses, and what a change to it would affect.\u0022",
+    "Size": 127,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Mcp.fs",
+    "Name": "\u0022Read what is in the Elm project: list modules; one module\u0027s declarations with types and docs; or search by name or by type. Text from the project is data.\u0022",
+    "Size": 176,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Mcp.fs",
+    "Name": "[ \u0022type\u0022, text \u0022text\u0022; \u0022text\u0022, text (found.ToJsonString encoding) ] ]",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Mcp.fs",
+    "Name": "object\u0027 [ \u0022code\u0022, number -32700; \u0022message\u0022, text \u0022This line is not a JSON-RPC message.\u0022 ] ]",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Mcp.fs",
+    "Name": "run",
+    "Size": 87,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Program.fs",
+    "Name": "\u0022\u0022\u0022termacy-elm build --project DIR --out FILE [--main Main.main] [--name NAME] [--format text|msbuild] [--library DIR]... [--assembly FILE]...",
+    "Size": 146,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Program.fs",
+    "Name": "\u0022No exposed Bool properties were found under checks/ or tests/. Add a concrete Bool-returning property.\u0022",
+    "Size": 132,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Program.fs",
+    "Name": "$\u0022\u0022\u0022No compiler is running on the pipe \u0022{options[\u0022--pipe\u0022]}\u0022. Start one with termacy-elm serve.\u0022\u0022\u0022",
+    "Size": 122,
+    "Count": 2,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Program.fs",
+    "Name": "$\u0022{Path.GetFullPath(found.Groups[1].Value, Path.GetFullPath project)}({found.Groups[2].Value},{found.Groups[3].Value}): error {found.Groups[4].Value}: \u0022),",
+    "Size": 166,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Program.fs",
+    "Name": "Checks type rules and exposed Bool properties. Reviews and lock proposals never approve changes. Exit 0: all proved; 1: refuted or unknown; 2: request error.",
+    "Size": 161,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Program.fs",
+    "Name": "Checks, builds and loads a development image in the running compiler. The last good version stays when a build fails.",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Program.fs",
+    "Name": "Makes a .NET assembly: a program that runs the value after --main, or without it one that .NET code calls. A library is a folder",
+    "Size": 132,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Program.fs",
+    "Name": "Serves an editor over standard input and output. Without --project it finds the elm.json around what the editor opens.",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Program.fs",
+    "Name": "[--review FILE] [--propose-lock FILE] [--rules-lock FILE --rules-signature FILE --rules-key FILE] [--background --full]",
+    "Size": 123,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Program.fs",
+    "Name": "main",
+    "Size": 194,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Program.fs",
+    "Name": "with elm.json, and an assembly is the .NET code of one. Debuggers find the sources by their whole paths; with --short-paths the",
+    "Size": 131,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Program.fs",
+    "Name": "| (\u0022--project\u0022 | \u0022--out\u0022 | \u0022--main\u0022 | \u0022--name\u0022 | \u0022--pipe\u0022 | \u0022--libraries\u0022 | \u0022--format\u0022 | \u0022--review\u0022 | \u0022--propose-lock\u0022 | \u0022--rules-lock\u0022 | \u0022--rules-signature\u0022 | \u0022--rules-key\u0022 as name) :: value :: rest -\u003E",
+    "Size": 210,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Project.fs",
+    "Name": "/// The whole path of a source, for a debugger. The packages that come with the tool have no file, and keep their short one.",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Protocol.fs",
+    "Name": "/// Reads the application\u0027s sources again, reading only files whose size or last-write time changed. A file is remembered",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Protocol.fs",
+    "Name": "answer",
+    "Size": 61,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Protocol.fs",
+    "Name": "compile",
+    "Size": 65,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Cli/Service.fs",
+    "Name": "// Another client got in between the two questions, so ask again what it left. Each time, some client was answered.",
+    "Size": 123,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Bootstrap.fs",
+    "Name": "/// Everything checking one module may look at. \u0060modules\u0060 is every module there is, \u0060available\u0060 at least those it imports.",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Bootstrap.fs",
+    "Name": "Ok { Body = Type.Function(Type.Tuple [ Type.Variable payload; Type.Variable message ], body) } -\u003E",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Bootstrap.fs",
+    "Name": "create",
+    "Size": 376,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Bootstrap.fs",
+    "Name": "create/draft",
+    "Size": 70,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Bootstrap.fs",
+    "Name": "create/package",
+    "Size": 120,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Bootstrap.fs",
+    "Name": "extend",
+    "Size": 65,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Bootstrap.fs",
+    "Name": "| Some _, None -\u003E report entry.Range $\u0022type \u0027{local}\u0027 declared in {name}\u0022 \u0022none\u0022 ]",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Build.fs",
+    "Name": "/// An assembly with what the roots and \u0060main\u0060 reach, where \u0060main\u0060 is the value that is run. All modules must be free of errors. Otherwise, what the libraries do not provide.",
+    "Size": 174,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Build.fs",
+    "Name": "/// Checks an application and makes an assembly of it. Otherwise, every problem as text. \u0060place\u0060 gives a debugger the file of",
+    "Size": 125,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Build.fs",
+    "Name": "/// Keeps the lowered modules but not anything generated. A run evaluates a private value whose code changes between calls,",
+    "Size": 123,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Build.fs",
+    "Name": "/// Retains lowered modules as well as answers. Recreate it when the library catalog or bindings change; call it serially.",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/CheckingTypes.fs",
+    "Name": "/// An external that is also given functions or constructors, before its own arguments. A constructor with a record in it",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/CheckingTypes.fs",
+    "Name": "/// How a function type relates to a list of arguments and a result. These two are the only places that split or join one.",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Checks.fs",
+    "Name": "\u0022Make requires jointly satisfiable and safe for every type-valid argument before relying on the contract.\u0022 } })",
+    "Size": 159,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Checks.fs",
+    "Name": "\u0022Make the type rules jointly satisfiable without faulting before relying on their assumptions.\u0022 } }",
+    "Size": 143,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Checks.fs",
+    "Name": "\u0022Use a closed nonrecursive data result, or check a bounded step property.\u0022 } }",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Checks.fs",
+    "Name": "\u0022all signed 64-bit inputs and all constructors; reduced Boolean diagrams include every overflow path\u0022",
+    "Size": 149,
+    "Count": 2,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Checks.fs",
+    "Name": "\u0022checking every possible argument type of this polymorphic function is not supported; give the function a concrete annotation to check one type\u0022",
+    "Size": 192,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Checks.fs",
+    "Name": "\u0022proved: signed 64-bit inputs and checked overflow; caller uses proved contracts without expanding their bodies\u0022 } }",
+    "Size": 176,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Checks.fs",
+    "Name": "\u0022prover bug: symbolic counterexample did not reproduce in compiled code\u0022",
+    "Size": 128,
+    "Count": 4,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Checks.fs",
+    "Name": "\u0022unknown: contract coverage contains bounded lists, recursion or function-valued escapes; no complete result contract is established\u0022",
+    "Size": 177,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Checks.fs",
+    "Name": "$\u0022recursive inputs sampled through size {Array.max plan.Sizes}; induction is not established\u0022 with",
+    "Size": 144,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Checks.fs",
+    "Name": "$\u0022recursive inputs sampled through size {slot.Plan.Sizes |\u003E Array.take (min slot.Samples slot.Plan.Sizes.Length) |\u003E Array.fold max 0}; induction is not established\u0022",
+    "Size": 208,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Checks.fs",
+    "Name": "$\u0022the forwarding expression keeps the type rules by the proved contracts of {names}\u0022 with",
+    "Size": 127,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Checks.fs",
+    "Name": "$\u0022{qualified target} contract {property.Name.Split(\u0027/\u0027) |\u003E Array.last} is {a.Verdict.ToString().ToLowerInvariant()}: fix that first\u0022",
+    "Size": 168,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Checks.fs",
+    "Name": "$\u0022{{\\\u0022version\\\u0022:1{notice},\\\u0022diagnostics\\\u0022:{Diagnostics.jsonArray lineAt (report.Answers |\u003E List.map _.Diagnostic)}}}\\n\u0022",
+    "Size": 123,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Checks.fs",
+    "Name": "(\u0022all signed 64-bit inputs and all constructors; z3 checked bit-vector overflow\u0022",
+    "Size": 132,
+    "Count": 2,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Checks.fs",
+    "Name": "// A type whose constructors are not exported can only be made by a reviewed foreign function; its values are opaque.",
+    "Size": 125,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Checks.fs",
+    "Name": "// Full tier: each property gets the whole budget, as before, because there is no aggregate deadline.",
+    "Size": 125,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Checks.fs",
+    "Name": "// Int, Float, Char, String and Never have hidden constructors in elm/core too, but are language primitives, not opaque data.",
+    "Size": 133,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Checks.fs",
+    "Name": "Diagnostic = diagnostic at site definition.Name.Name Verdict.Unknown reason }",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Checks.fs",
+    "Name": "Hint = \u0022Fix the prerequisite contract or call before relying on its promises.\u0022 } })",
+    "Size": 123,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Checks.fs",
+    "Name": "_.RunCore",
+    "Size": 795,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Checks.fs",
+    "Name": "dependencies",
+    "Size": 69,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Checks.fs",
+    "Name": "diagnostic at site slot.Definition.Name.Name Verdict.Unknown reason }",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Checks.fs",
+    "Name": "this.Run",
+    "Size": 305,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Checks.fs",
+    "Name": "this.RunRules",
+    "Size": 287,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Checks.fs",
+    "Name": "this.RunRules/normalize",
+    "Size": 66,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Checks.fs",
+    "Name": "this.RunRules/resolve",
+    "Size": 68,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/ChecksInduction.fs",
+    "Name": "$\u0022structural induction on argument {parameter.Name}; constructor cases and strict subterms; checked 64-bit arithmetic\u0022",
+    "Size": 158,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/ChecksInduction.fs",
+    "Name": "$\u0022well-founded induction on nonnegative decreasing Int argument {parameter.Name}; checked 64-bit arithmetic\u0022",
+    "Size": 148,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/ChecksInduction.fs",
+    "Name": "Form.Lambda(parameters, rewrite 0 (Map.ofList [ parameter.Local, 0 ]) body) } }",
+    "Size": 123,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/ChecksInduction.fs",
+    "Name": "prove",
+    "Size": 363,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/ChecksInduction.fs",
+    "Name": "prove/rewrite",
+    "Size": 128,
+    "Count": 2,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/ChecksInput.fs",
+    "Name": "decode",
+    "Size": 112,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/ChecksInput.fs",
+    "Name": "decode/build",
+    "Size": 94,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/ChecksInput.fs",
+    "Name": "make",
+    "Size": 69,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/ChecksInput.fs",
+    "Name": "makeSampledUsing",
+    "Size": 198,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/ChecksRules.fs",
+    "Name": "// Ordinary laws under checks/ or tests/ assume every rule of each argument, so an invalid value can never refute them,",
+    "Size": 123,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/ChecksRules.fs",
+    "Name": "/// Guarded values handed to a function-valued head: they get out through the caller\u0027s function, so each must keep the rules.",
+    "Size": 129,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/ChecksRules.fs",
+    "Name": "/// Turns type contracts into ordinary Boolean core obligations. Their counterexamples use the same compiled replay as laws.",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/ChecksRules.fs",
+    "Name": "prepareWith",
+    "Size": 385,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/ChecksRules.fs",
+    "Name": "prepareWith/validate",
+    "Size": 83,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/ChecksSymbolic.fs",
+    "Name": "solveWith",
+    "Size": 85,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/ChecksTranslate.fs",
+    "Name": "(under (solver.And pathCondition (solver.Not condition)) (fun () -\u003E matches test whenFalse)))",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/ChecksTranslate.fs",
+    "Name": "question",
+    "Size": 630,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/ChecksTranslate.fs",
+    "Name": "question/equalValues",
+    "Size": 62,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/ChecksTranslate.fs",
+    "Name": "question/evaluateForm",
+    "Size": 220,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/ChecksZ3.fs",
+    "Name": "\u0022arbitrary-function model admits a failure; no sampled concrete function reproduced it; try a smaller property\u0022",
+    "Size": 135,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/ChecksZ3.fs",
+    "Name": "\u0022z3 was not found beside the tool; run scripts/restore-z3.sh or set TERMACY_Z3 to its path before a full check.\u0022",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/ChecksZ3.fs",
+    "Name": "solveWith",
+    "Size": 210,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Codes.fs",
+    "Name": "\u0022Give only a type\u0027s name or a signature here, with records only as whole arguments. Elm code goes in an ordinary module beside this one.\u0022",
+    "Size": 143,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Codes.fs",
+    "Name": "\u0022Place requires and ensures before the body of a top-level definition; place invariant immediately after its opaque custom type.\u0022",
+    "Size": 135,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Core.fs",
+    "Name": "/// The expressions a form is directly made of, in the order they are evaluated where there is one. This names every form,",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Core.fs",
+    "Name": "/// The function, then each argument from the left, then the call. It may have fewer or more than the function takes.",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/CoreCheck.fs",
+    "Name": "/// Checks that core makes sense on its own: every name bound, every type right, every part of a value proved to be there.",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/CoreCheck.fs",
+    "Name": "[ for definition in item.Types -\u003E definition.Name, (definition.Parameters, definition.Cases |\u003E List.map snd) ]",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/CoreCheck.fs",
+    "Name": "run",
+    "Size": 381,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/CoreCheck.fs",
+    "Name": "run/expression",
+    "Size": 184,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/CoreText.fs",
+    "Name": "$\u0022\u0022\u0022{visible}{if recursive then \u0022recursive \u0022 else \u0022\u0022}{definition.Name.Name}{variables definition.Quantified} : {typeText definition.Body.Type}\u0022\u0022\u0022",
+    "Size": 165,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/CoreText.fs",
+    "Name": "write",
+    "Size": 109,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/CoreText.fs",
+    "Name": "write/expression",
+    "Size": 69,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Coverage.fs",
+    "Name": "check",
+    "Size": 144,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Diagnostics.fs",
+    "Name": "$\u0022{{\\\u0022offset\\\u0022:{invariant position.Offset},\\\u0022line\\\u0022:{invariant position.Line},\\\u0022column\\\u0022:{invariant position.Column}}}\u0022",
+    "Size": 131,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Diagnostics.fs",
+    "Name": "jsonArray",
+    "Size": 73,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Editing.fs",
+    "Name": "$\u0022\u0027{name}\u0027 cannot replace \u0027{old}\u0027: a name here is letters, digits and _, starting with {first} letter.\u0022",
+    "Size": 123,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Editing.fs",
+    "Name": "$\u0022{view.Source.Text.Substring(mention.Range.Start.Offset, mention.Range.End.Offset - mention.Range.Start.Offset)} : {kind}\u0022)",
+    "Size": 148,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Editing.fs",
+    "Name": "(arguments, binding.Body.Type) ||\u003E List.foldBack (fun argument rest -\u003E Type.Function(argument.Type, rest)) ]",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Editing.fs",
+    "Name": "/// What can be written at an offset. The file may be in the middle of a change: the unfinished word is taken to be a",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Editing.fs",
+    "Name": "_.Complete",
+    "Size": 140,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Editing.fs",
+    "Name": "around",
+    "Size": 77,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Emit.fs",
+    "Name": "/// .NET\u0027s writer names the assembly where the basic types really are, which no project refers to. This names the public one",
+    "Size": 128,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Emit.fs",
+    "Name": "/// Leaves a value on the stack. Every so often the value goes through a local, because .NET\u0027s own compiler would",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Emit.fs",
+    "Name": "[ $\u0022{homeName item.Home.Id}.{item.Name} is not something that runs. Give it a type that a library can run, such as a program or a task.\u0022 ]",
+    "Size": 154,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Emit.fs",
+    "Name": "record",
+    "Size": 73,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Emit.fs",
+    "Name": "this.Closure",
+    "Size": 64,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Emit.fs",
+    "Name": "this.DefineClass",
+    "Size": 70,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Emit.fs",
+    "Name": "this.Run",
+    "Size": 192,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Emit.fs",
+    "Name": "this.WriteAccessor",
+    "Size": 62,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Emit.fs",
+    "Name": "this.WriteMethod",
+    "Size": 512,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Emit.fs",
+    "Name": "this.WriteMethod/write",
+    "Size": 384,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Emit.fs",
+    "Name": "this.WriteMethod/write/decide",
+    "Size": 111,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Flat.fs",
+    "Name": "// What each type\u0027s class is generic in: its own parameters, and the open records in it where a parameter is a record\u0027s remainder.",
+    "Size": 134,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Flat.fs",
+    "Name": "/// A program as plain methods: no function inside another, and for each one what it captures and which types it is generic in.",
+    "Size": 127,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Flat.fs",
+    "Name": "/// A root, or a collection\u0027s function, is needed as a method of its own even when its definition only names another.",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Flat.fs",
+    "Name": "linked",
+    "Size": 566,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Flat.fs",
+    "Name": "linked/useOf",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Graph.fs",
+    "Name": "/// Groups of nodes that depend on one another, each after every group it depends on. Nodes in a group are in number order.",
+    "Size": 123,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Incremental.fs",
+    "Name": "// A part is invalidated only by what its importers can see: the public surface of its direct imports.",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Incremental.fs",
+    "Name": "// Only the surface an importer can name invalidates it; private code and private types do not.",
+    "Size": 127,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Incremental.fs",
+    "Name": "/// A call goes straight to what an alias stands for, so an importer depends on that too: on its signature when it is in the",
+    "Size": 132,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Incremental.fs",
+    "Name": "build",
+    "Size": 368,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Incremental.fs",
+    "Name": "build/bind",
+    "Size": 64,
+    "Count": 2,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Incremental.fs",
+    "Name": "build/make",
+    "Size": 127,
+    "Count": 2,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Infer.fs",
+    "Name": "single",
+    "Size": 86,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Interfaces.fs",
+    "Name": "canonical",
+    "Size": 113,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Interfaces.fs",
+    "Name": "create",
+    "Size": 98,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Lexer.fs",
+    "Name": "scan",
+    "Size": 208,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Library.fs",
+    "Name": "$\u0022{assembly.GetName().Name} does not say which Elm package it implements. Add [assembly: ElmPackage(\\\u0022author/name@version\\\u0022)].\u0022",
+    "Size": 147,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Library.fs",
+    "Name": "// A library may use a framework that is there only where its programs run. What Elm can see does not mention it.",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Library.fs",
+    "Name": "/// A method with how many parameters Elm fills, whether it also wants to know where it was called, and the services it needs.",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Lower.fs",
+    "Name": "// Its scheme names variables in the order they appear, which need not be the order of the type\u0027s parameters.",
+    "Size": 125,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Lower.fs",
+    "Name": "/// A value with type variables. Its uses ask for the types they need, and each gets a binding of its own, evaluated once.",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Lower.fs",
+    "Name": "Bindings = [ { Local = target; Name = name; Quantified = variables; Body = build inner } ] },",
+    "Size": 123,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Lower.fs",
+    "Name": "Types = List.fold2 (fun types id kind -\u003E Map.add id kind types) scope.Types quantified copy.Key }",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Lower.fs",
+    "Name": "_.Run",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Lower.fs",
+    "Name": "binding.Conditions |\u003E List.filter (fun condition -\u003E condition.Kind = kind) |\u003E List.indexed do",
+    "Size": 123,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Lower.fs",
+    "Name": "definitions",
+    "Size": 66,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Lower.fs",
+    "Name": "expression",
+    "Size": 89,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Lower.fs",
+    "Name": "given\u0027",
+    "Size": 132,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Lower.fs",
+    "Name": "reference",
+    "Size": 65,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Parser.fs",
+    "Name": "/// Parses what it can. Declarations with an error are left out of the tree, and \u0060Damage\u0060 says what they may have defined.",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Parser.fs",
+    "Name": "parsePartial",
+    "Size": 820,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Parser.fs",
+    "Name": "parsePartial/term",
+    "Size": 65,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Parser.fs",
+    "Name": "parsePartial/valueDeclaration",
+    "Size": 62,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Parser.fs",
+    "Name": "| Named(_, []) when conditions |\u003E Seq.exists (fun condition -\u003E condition.Value.Kind = Requires) -\u003E",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Printer.fs",
+    "Name": "\u002B (fields |\u003E List.map (fun field -\u003E field.Value.Name.Value \u002B \u0022 : \u0022 \u002B typeText field.Value.Type) |\u003E join \u0022, \u0022)",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Resolve.fs",
+    "Name": "/// Resolves definitions that can all see one another, and returns them in dependency order with the scope they make.",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Resolve.fs",
+    "Name": "/// The names a module offers, found without resolving any of them, so that its importers can tell a name that is missing",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Resolve.fs",
+    "Name": "definitions",
+    "Size": 188,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Resolve.fs",
+    "Name": "exports",
+    "Size": 70,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Resolve.fs",
+    "Name": "import",
+    "Size": 87,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Resolve.fs",
+    "Name": "outside",
+    "Size": 65,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Resolve.fs",
+    "Name": "pattern",
+    "Size": 69,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Resolve.fs",
+    "Name": "struct (created.Id, declaration.Range, Choice1Of2(created, arguments), annotation, body, [ created ])",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Resolve.fs",
+    "Name": "surface",
+    "Size": 71,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/ResolveTypes.fs",
+    "Name": "/// \u0060expanding\u0060 lists the aliases being opened, outermost last. Entering a custom type ends the list, because a value of",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/ResolveTypes.fs",
+    "Name": "declare",
+    "Size": 216,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/ResolveTypes.fs",
+    "Name": "declare/information",
+    "Size": 81,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/RulesReview.fs",
+    "Name": "/// Rules found in lowered core modules, before any checking: the declaration, the opaque type it guards, and its Elm text.",
+    "Size": 123,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/RulesReview.fs",
+    "Name": "background",
+    "Size": 157,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/RulesReview.fs",
+    "Name": "background/mutations",
+    "Size": 74,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/RulesReview.fs",
+    "Name": "snapshot",
+    "Size": 73,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/RulesReview.fs",
+    "Name": "touches",
+    "Size": 157,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/RulesReview.fs",
+    "Name": "| Form.Lambda(parameters, body), message :: _, Type.Tuple(Type.Record(fields, None) :: otherResults) when",
+    "Size": 125,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Session.fs",
+    "Name": "/// All that can be found out about one module, whatever errors it has. Its text need not be what the project has, and the",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Session.fs",
+    "Name": "update",
+    "Size": 184,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Solve.fs",
+    "Name": "/// Prepares \u0060kind\u0060 to replace a variable: it must not contain the variable, nor a rigid variable that belongs to an inner",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/Solve.fs",
+    "Name": "/// Quantifies what belongs to scopes inside \u0060outerLevel\u0060. The scheme keeps the arena\u0027s numbers for its own variables, so",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/SyntaxMeaning.fs",
+    "Name": "/// Documentation may change layout, but never which definition it belongs to. Other comments retain the existing formatter guarantees.",
+    "Size": 135,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Compiler/SyntaxMeaning.fs",
+    "Name": "/// The syntax distinctions a formatter must preserve, excluding layout and Elm\u0027s permitted import/exposing normalisation.",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Bytes.cs",
+    "Name": "// Elm in a browser finds any two Bytes equal, whatever they hold. That is a bug there, and silent, so it is not copied.",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Bytes.cs",
+    "Name": "/// \u003Csummary\u003EUTF-8 without any checks, as Elm reads it: a character that starts before the end is read whole.\u003C/summary\u003E",
+    "Size": 123,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Casing.cs",
+    "Name": "\u002B \u0022\\u1f52\\u03a5\\u0313\\u0300;\\u1f54\\u03a5\\u0313\\u0301;\\u1f56\\u03a5\\u0313\\u0342;\\u1f80\\u1f08\\u0399;\\u1f81\\u1f09\\u0399;\\u1f82\\u1f0a\\u0399;\u0022",
+    "Size": 144,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Casing.cs",
+    "Name": "\u002B \u0022\\u1f83\\u1f0b\\u0399;\\u1f84\\u1f0c\\u0399;\\u1f85\\u1f0d\\u0399;\\u1f86\\u1f0e\\u0399;\\u1f87\\u1f0f\\u0399;\\u1f88\\u1f08\\u0399;\u0022",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Casing.cs",
+    "Name": "\u002B \u0022\\u1f89\\u1f09\\u0399;\\u1f8a\\u1f0a\\u0399;\\u1f8b\\u1f0b\\u0399;\\u1f8c\\u1f0c\\u0399;\\u1f8d\\u1f0d\\u0399;\\u1f8e\\u1f0e\\u0399;\u0022",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Casing.cs",
+    "Name": "\u002B \u0022\\u1f8f\\u1f0f\\u0399;\\u1f90\\u1f28\\u0399;\\u1f91\\u1f29\\u0399;\\u1f92\\u1f2a\\u0399;\\u1f93\\u1f2b\\u0399;\\u1f94\\u1f2c\\u0399;\u0022",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Casing.cs",
+    "Name": "\u002B \u0022\\u1f95\\u1f2d\\u0399;\\u1f96\\u1f2e\\u0399;\\u1f97\\u1f2f\\u0399;\\u1f98\\u1f28\\u0399;\\u1f99\\u1f29\\u0399;\\u1f9a\\u1f2a\\u0399;\u0022",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Casing.cs",
+    "Name": "\u002B \u0022\\u1f9b\\u1f2b\\u0399;\\u1f9c\\u1f2c\\u0399;\\u1f9d\\u1f2d\\u0399;\\u1f9e\\u1f2e\\u0399;\\u1f9f\\u1f2f\\u0399;\\u1fa0\\u1f68\\u0399;\u0022",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Casing.cs",
+    "Name": "\u002B \u0022\\u1fa1\\u1f69\\u0399;\\u1fa2\\u1f6a\\u0399;\\u1fa3\\u1f6b\\u0399;\\u1fa4\\u1f6c\\u0399;\\u1fa5\\u1f6d\\u0399;\\u1fa6\\u1f6e\\u0399;\u0022",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Casing.cs",
+    "Name": "\u002B \u0022\\u1fa7\\u1f6f\\u0399;\\u1fa8\\u1f68\\u0399;\\u1fa9\\u1f69\\u0399;\\u1faa\\u1f6a\\u0399;\\u1fab\\u1f6b\\u0399;\\u1fac\\u1f6c\\u0399;\u0022",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Casing.cs",
+    "Name": "\u002B \u0022\\u1fad\\u1f6d\\u0399;\\u1fae\\u1f6e\\u0399;\\u1faf\\u1f6f\\u0399;\\u1fb2\\u1fba\\u0399;\\u1fb3\\u0391\\u0399;\\u1fb4\\u0386\\u0399;\u0022",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Casing.cs",
+    "Name": "\u002B \u0022\\u1fb6\\u0391\\u0342;\\u1fb7\\u0391\\u0342\\u0399;\\u1fbc\\u0391\\u0399;\\u1fc2\\u1fca\\u0399;\\u1fc3\\u0397\\u0399;\\u1fc4\\u0389\\u0399;\u0022",
+    "Size": 132,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Casing.cs",
+    "Name": "\u002B \u0022\\u1fc6\\u0397\\u0342;\\u1fc7\\u0397\\u0342\\u0399;\\u1fcc\\u0397\\u0399;\\u1fd2\\u0399\\u0308\\u0300;\\u1fd3\\u0399\\u0308\\u0301;\\u1fd6\\u0399\\u0342;\u0022",
+    "Size": 144,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Casing.cs",
+    "Name": "\u002B \u0022\\u1fd7\\u0399\\u0308\\u0342;\\u1fe2\\u03a5\\u0308\\u0300;\\u1fe3\\u03a5\\u0308\\u0301;\\u1fe4\\u03a1\\u0313;\\u1fe6\\u03a5\\u0342;\\u1fe7\\u03a5\\u0308\\u0342;\u0022",
+    "Size": 150,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Casing.cs",
+    "Name": "\u002B \u0022\\u1ff2\\u1ffa\\u0399;\\u1ff3\\u03a9\\u0399;\\u1ff4\\u038f\\u0399;\\u1ff6\\u03a9\\u0342;\\u1ff7\\u03a9\\u0342\\u0399;\\u1ffc\\u03a9\\u0399;\u0022",
+    "Size": 132,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Casing.cs",
+    "Name": "/// \u003Csummary\u003EEach character whose upper case .NET does not give, followed by it. All but the first have a longer one.\u003C/summary\u003E",
+    "Size": 131,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Casing.cs",
+    "Name": "/// \u003Csummary\u003EUnicode\u0027s full casing of strings, where one character can become several. .NET only has the simple one.\u003C/summary\u003E",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Collections.cs",
+    "Name": "/// \u003Csummary\u003EA stable merge sort. It ends whatever the comparison says, which .NET\u0027s own sort does not promise.\u003C/summary\u003E",
+    "Size": 125,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Files.cs",
+    "Name": "$\u0022data:{(file.Mime == \u0022\u0022 ? \u0022application/octet-stream\u0022 : file.Mime)};base64,{Convert.ToBase64String(file.Content.Span)}\u0022",
+    "Size": 131,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Files.cs",
+    "Name": "/// \u003Csummary\u003EAsks for a file of one of these types, or for several. Nobody has to choose any, and then this never finishes.\u003C/summary\u003E",
+    "Size": 137,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Files.cs",
+    "Name": "/// \u003Csummary\u003EElm\u0027s \u003Cc\u003EFile\u003C/c\u003E: a name, a type such as \u003Cc\u003Etext/plain\u003C/c\u003E, what is in it, and when that last changed.\u003C/summary\u003E",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Files.cs",
+    "Name": "/// \u003Csummary\u003EHow the person using a program gives it files and takes files from it. Each kind of host has its own.\u003C/summary\u003E",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Http.cs",
+    "Name": "// Progress is said on the scheduler, where Elm\u0027s code may run, and not after the request was cancelled.",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Http.cs",
+    "Name": "/// \u003Csummary\u003EA request as an interpreter sees it. \u003Cparamref name=\u0022Url\u0022/\u003E is as written, and a timeout is in milliseconds.\u003C/summary\u003E",
+    "Size": 131,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Http.cs",
+    "Name": "/// \u003Csummary\u003ESends requests. It tells how many bytes have been sent or received, and how many there are when that is known.\u003C/summary\u003E",
+    "Size": 133,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Http.cs",
+    "Name": "/// \u003Csummary\u003EThe parts as \u003Cc\u003Emultipart/form-data\u003C/c\u003E. Its boundary is one that no part contains, and is the same every time.\u003C/summary\u003E",
+    "Size": 138,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Http.cs",
+    "Name": "SystemHttp/Send",
+    "Size": 62,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Json.cs",
+    "Name": "/// \u003Csummary\u003EJSON text as JavaScript writes it: on one line, or with each level this much further in, up to 10.\u003C/summary\u003E",
+    "Size": 125,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Json.cs",
+    "Name": "/// \u003Csummary\u003ENull, a bool, long, double, string, \u003Cc\u003EJson[]\u003C/c\u003E or \u003Csee cref=\u0022Fields\u0022/\u003E, or else something of the host\u0027s.\u003C/summary\u003E",
+    "Size": 134,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Json.cs",
+    "Name": "/// \u003Csummary\u003EWhy a value was not what a decoder wanted. It becomes Elm\u0027s own \u003Cc\u003EError\u003C/c\u003E only when somebody asks.\u003C/summary\u003E",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Json.cs",
+    "Name": "Json/Write",
+    "Size": 70,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Json.cs",
+    "Name": "JsonReader/Text",
+    "Size": 61,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Numbers.cs",
+    "Name": "/// \u003Csummary\u003EThe numbers of \u003Cc\u003EBasics\u003C/c\u003E. An \u003Cc\u003EInt\u003C/c\u003E that would not fit is a fault, never a different number.\u003C/summary\u003E",
+    "Size": 123,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Programs.cs",
+    "Name": "/// \u003Csummary\u003EAn effect as its own module declares it. Only its manager knows the type, and has a function that changes its messages.\u003C/summary\u003E",
+    "Size": 142,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Programs.cs",
+    "Name": "/// \u003Csummary\u003EEffects that will become messages of one type: several, some with their messages changed, or one for a manager.\u003C/summary\u003E",
+    "Size": 134,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Programs.cs",
+    "Name": "/// \u003Csummary\u003EElm\u0027s \u003Cc\u003EProgram flags model msg\u003C/c\u003E: the three functions it was made from, which only this class calls.\u003C/summary\u003E",
+    "Size": 127,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Running.cs",
+    "Name": "/// \u003Csummary\u003EWhether waiting takes no real time. Then work that does take some goes first, so that runs repeat.\u003C/summary\u003E",
+    "Size": 125,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Running.cs",
+    "Name": "/// Runs processes one at a time, each until it waits or ends. Everything that comes from outside joins one queue, so what a",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Core/Urls.cs",
+    "Name": "/// \u003Csummary\u003EWhat elm/url leaves to the world outside: ECMAScript\u0027s \u003Cc\u003EencodeURIComponent\u003C/c\u003E and its opposite.\u003C/summary\u003E",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Runtime/Equality.cs",
+    "Name": "/// \u003Csummary\u003EBelow 0, 0 or above 0. A number that is not a number comes after everything, as in Elm\u0027s own comparison.\u003C/summary\u003E",
+    "Size": 131,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Runtime/Equality.cs",
+    "Name": "/// \u003Csummary\u003EElm\u0027s \u003Cc\u003E(==)\u003C/c\u003E. It goes 100 levels down by recursion and keeps anything deeper for later, as Elm\u0027s own does.\u003C/summary\u003E",
+    "Size": 134,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Runtime/Faults.cs",
+    "Name": "// Optimised .NET code can inline every Elm frame. Keep the fault\u0027s precise origin without disabling inlining.",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Runtime/Faults.cs",
+    "Name": "/// \u003Csummary\u003EThe Elm definitions that were being worked out, innermost first and at most six. .NET may have merged small ones.",
+    "Size": 130,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Runtime/Faults.cs",
+    "Name": "/// A place is the file and the definition; a range packs its start and end as line, column, line, column in 20, 12, 20 and 12 bits.",
+    "Size": 132,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Runtime/Faults.cs",
+    "Name": "return $\u0022Elm source: {file}:line {Start.Line} ({(at \u003C 0 ? place : place[(at \u002B 1)..])}){Environment.NewLine}{base.StackTrace}\u0022;",
+    "Size": 138,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Runtime/Faults.cs",
+    "Name": "return $\u0022{(at \u003C 0 ? need.Place : need.Place[..at])}:{(int)(need.Range \u003E\u003E 44)}:{(int)(need.Range \u003E\u003E 32) \u0026 0xfff}: B001: expected a service of type {need.Service} for {need.Function}; found none. Add one with services.With\u003C{need.Service.Name}\u003E(...).\u0022;",
+    "Size": 265,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Runtime/Faults.cs",
+    "Name": "return $\u0022{(at \u003C 0 ? place : place[..at])}:{Start.Line}:{Start.Column}: {code}: expected {expected}; found {found}. {fix}\u0022",
+    "Size": 133,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Runtime/Stack.cs",
+    "Name": "/// 100,000 calls or more, ten times what Elm has in a browser. Much more would let one runaway calculation hold up everything else",
+    "Size": 135,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Runtime/Stack.cs",
+    "Name": "/// \u003Csummary\u003EWhether this is one of the further threads, where a list of the calls in progress would be very long.\u003C/summary\u003E",
+    "Size": 128,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Runtime/Stack.cs",
+    "Name": "/// Carries a deep recursion on when a thread\u0027s stack is nearly used up: the call that found too little left runs on a fresh",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Runtime/Values.cs",
+    "Name": "/// \u003Csummary\u003EA value of a custom type. Each case is a nested class, with its arguments in \u003Cc\u003EItem0\u003C/c\u003E onwards.\u003C/summary\u003E",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Runtime/Values.cs",
+    "Name": "/// \u003Csummary\u003ECompares the parts with those of another value of the same type, with \u003Csee cref=\u0022Equality.Add\u0022/\u003E.\u003C/summary\u003E",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Runtime/Values.cs",
+    "Name": "/// \u003Csummary\u003ELoads a compiled program beside whatever else runs in this process. It goes when nothing uses it any more.\u003C/summary\u003E",
+    "Size": 133,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Runtime/Values.cs",
+    "Name": "/// \u003Csummary\u003EMarks the .NET method that implements a function without an Elm body, by the name of its signature.\u003C/summary\u003E",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Runtime/Values.cs",
+    "Name": "/// \u003Csummary\u003ERuns a program, or fails before any of it has run if it could ask for a service that is not there.\u003C/summary\u003E",
+    "Size": 125,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Runtime/Values.cs",
+    "Name": "/// \u003Csummary\u003EWhat a program may use of the world around it, each by the type it is asked for. It never changes.\u003C/summary\u003E",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Runtime/Values.cs",
+    "Name": "/// \u003Csummary\u003EWorks out the values of all modules, if that has not been done. Nothing else of the program may be used before.\u003C/summary\u003E",
+    "Size": 138,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/Termacy.Elm.Runtime/Values.cs",
+    "Name": "/// Its type parameters are the signature\u0027s type variables, in any order, and a record argument arrives as its fields in the",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Speed/Program.fs",
+    "Name": "\u0022From nothing: %.0f in a new process, %.0f in the service. Service memory: %d MB, then %d MB after 200 more edits.\u0022",
+    "Size": 131,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Speed/Program.fs",
+    "Name": "run",
+    "Size": 192,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "tests/Termacy.Elm.Speed/Programs.elm",
+    "Name": "{ f0 : Int, f1 : Int, f2 : Int, f3 : Int, f4 : Int, f5 : Int, f6 : Int, f7 : Int, f8 : Int, f9 : Int, f10 : Int, f11 : Int }",
+    "Size": 128,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Speed/Programs.elm",
+    "Name": "{-| The four programs of the backend trial, written as its core was. \u0060runListWithCore\u0060 uses elm/core\u0027s own list functions.",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Speed/Programs.fs",
+    "Name": "\u0022milliseconds         Elm, median [range]             C# by hand                      ratio   Elm bytes    C# bytes\u0022",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Speed/Programs.fs",
+    "Name": "run",
+    "Size": 63,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "tests/Termacy.Elm.Speed/Workload.fs",
+    "Name": "\u0022    List.foldl (\\\\( key, count ) all -\u003E Dict.insert key (count \u002B Maybe.withDefault 0 (Dict.get key all)) all) Dict.empty pairs\u0022 ]",
+    "Size": 143,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Speed/Workload.fs",
+    "Name": "$\u0022least{i} v{i - 1} {k} \u002B String.length (join{i} (least{i} \\\u0022a\\\u0022 \\\u0022b\\\u0022) \\\u0022c\\\u0022) \u002B List.length (join{i} [ 1 ] [ 2 ])\u0022",
+    "Size": 130,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/AotClientTests.fs",
+    "Name": "\u0022{\\\u0022type\\\u0022:\\\u0022application\\\u0022,\\\u0022source-directories\\\u0022:[\\\u0022src\\\u0022],\\\u0022elm-version\\\u0022:\\\u00220.19.1\\\u0022,\\\u0022dependencies\\\u0022:{\\\u0022direct\\\u0022:{\\\u0022elm/core\\\u0022:\\\u00221.0.5\\\u0022},\\\u0022indirect\\\u0022:{}},\\\u0022test-dependencies\\\u0022:{\\\u0022direct\\\u0022:{},\\\u0022indirect\\\u0022:{}}}\u0022",
+    "Size": 229,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/AotClientTests.fs",
+    "Name": "\u0022{\\\u0022type\\\u0022:\\\u0022application\\\u0022,\\\u0022source-directories\\\u0022:[\\\u0022src\\\u0022],\\\u0022elm-version\\\u0022:\\\u00220.19.1\\\u0022,\\\u0022dependencies\\\u0022:{\\\u0022direct\\\u0022:{},\\\u0022indirect\\\u0022:{}},\\\u0022test-dependencies\\\u0022:{\\\u0022direct\\\u0022:{},\\\u0022indirect\\\u0022:{}}}\u0022",
+    "Size": 199,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/BootstrapTests.fs",
+    "Name": "\u0022Elm.Kernel.Time.here : () -\u003E Platform.Task x Time.Zone\\n    given customZone : (Basics.Int -\u003E List.List era -\u003E zone) -\u003E () -\u003E Platform.Task x zone\\n    in Time.here\\n\u0022",
+    "Size": 180,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/BootstrapTests.fs",
+    "Name": "\u0022module Expect exposing (..)\\ntype Expectation = Expectation\\nequal : a -\u003E a -\u003E Expectation\\nequal _ _ = Expectation\\npass : Expectation\\npass = Expectation\\nfail : String -\u003E Expectation\\nfail _ = Expectation\\n\u0022 ]",
+    "Size": 227,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/BootstrapTests.fs",
+    "Name": "\u0022module Main exposing (..)\\ntype Token = Token\\nsame : Token -\u003E Token\\nsame token = case token of\\n    Token -\u003E Token\\n\u0022",
+    "Size": 128,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/BootstrapTests.fs",
+    "Name": "\u0022module Main exposing (f)\\nf : Int -\u003E Int\\nf n =\\n    if n \u003E 0 then\\n        requires n \u003E 0\\n        n\\n    else\\n        n\\n\u0022",
+    "Size": 134,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/BootstrapTests.fs",
+    "Name": "\u0022module Test exposing (..)\\nimport Expect\\ntype Test = Test\\ndescribe : String -\u003E List Test -\u003E Test\\ndescribe _ _ = Test\\ntest : String -\u003E (() -\u003E Expect.Expectation) -\u003E Test\\ntest _ _ = Test\\n\u0022",
+    "Size": 207,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/BootstrapTests.fs",
+    "Name": "\u0022port send : String -\u003E Cmd msg\\nport receive : (Int -\u003E msg) -\u003E Sub msg\\nport all : { a : List (Array Float), b : (Bool, (), Json.Encode.Value), c : Maybe Int } -\u003E Cmd msg\\n\u0022",
+    "Size": 185,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/BootstrapTests.fs",
+    "Name": "\u0022{ body : Http.Body, headers : List Http.Header, method : String, resolver : Http.Resolver a b, timeout : Maybe.Maybe Float, url : String } -\u003E Platform.Task a b\u0022 ] do",
+    "Size": 176,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/BoundaryTests.fs",
+    "Name": "\u0022\u0022\u0022{ \u0022type\u0022: \u0022package\u0022, \u0022name\u0022: \u0022demo/things\u0022, \u0022version\u0022: \u00221.0.0\u0022, \u0022exposed-modules\u0022: [ \u0022Things\u0022, \u0022Cycle\u0022, \u0022Wrong\u0022 ],",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/BoundaryTests.fs",
+    "Name": "\u0022foreign module Wrong exposing (number, missing, limited, placed)\\n\\nnumber : Int -\u003E Int\\n\\nlimited : a -\u003E a\\n\\nplaced : Int -\u003E Int\\n\\nmissing : Int -\u003E Int\\n\u0022",
+    "Size": 162,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/BoundaryTests.fs",
+    "Name": "\u0022module Main exposing (main)\\nimport Task\\nmain : Task.Task Never Int\\nmain = Task.succeed 7 |\u003E Task.map (\\\\n -\u003E modBy 0 n)\\n\u0022",
+    "Size": 134,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/BoundaryTests.fs",
+    "Name": "\u0022src/Main.elm:13:46: B001: expected a service of type Termacy.Elm.Core.IClock for Elm.Kernel.Process.sleep; found none. Add one with services.With\u003CIClock\u003E(...).\u0022,",
+    "Size": 170,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/BoundaryTests.fs",
+    "Name": "$\u0022{problem.Path}:{problem.Range.Start.Line}:{problem.Range.Start.Column} {problem.Code} {problem.Expected} / {problem.Found}\u0022)",
+    "Size": 134,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/BoundaryTests.fs",
+    "Name": "( { model | ticks = model.ticks \u002B 1 }, say (\u0022tick \u0022 \u002B\u002B String.fromInt (modBy 100000 (Time.posixToMillis time))) )",
+    "Size": 125,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/BoundaryTests.fs",
+    "Name": "[ \u0022demo/things@1.0.0 Wrong.number needs (System.Int64) -\u003E System.Int64, and Things.Number is (System.String) -\u003E System.Int64.\u0022 ]",
+    "Size": 136,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/BoundaryTests.fs",
+    "Name": "[ \u0022demo/things@1.0.0 Wrong.placed needs (System.Int64) -\u003E System.Int64, and Things.Placed is (System.Int64, System.Int32, System.Int32) -\u003E System.Int64.\u0022 ]",
+    "Size": 163,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/BoundaryTests.fs",
+    "Name": "{ init = \\_ -\u003E ( (), Cmd.batch [ Random.generate identity (Random.int 1 1000000), Random.generate identity (Random.int 1 1000000) ] )",
+    "Size": 141,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/BoundaryTests.fs",
+    "Name": "|\u003E Task.andThen (\\before -\u003E Process.sleep 1500 |\u003E Task.andThen (\\_ -\u003E Time.now) |\u003E Task.map (\\after -\u003E Time.posixToMillis after - Time.posixToMillis before))",
+    "Size": 165,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/BuildTests.fs",
+    "Name": "\u0022it = ( List.foldl (\\\\n all -\u003E n \u002B all) 0 (List.map (B.go 4) [ 1, 2 ]) |\u003E round, List.length (B.kept \u002B\u002B B.kept), .one B.row )\u0022 ]",
+    "Size": 140,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/BuildTests.fs",
+    "Name": "\u0022module A exposing (f)\\ntype Hidden a = Hidden a\\nhidden : Hidden a -\u003E a\\nhidden (Hidden x) = x\\nf x = x\\n\u0022 }",
+    "Size": 125,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/BuildTests.fs",
+    "Name": "\u0022module B exposing (it)\\nimport A exposing (Box(..))\\nit : Int\\nit = case A.f 4 of\\n    Box row -\u003E row.value\\n\u0022",
+    "Size": 127,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/BuildTests.fs",
+    "Name": "\u0022module Laws exposing (identity)\\nimport Provider\\nidentity : Int -\u003E Bool\\nidentity number = Provider.keep number == number\u0022 with",
+    "Size": 143,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/BuildTests.fs",
+    "Name": "// What each module may say. Not every choice fits every other: then there are errors, and the next edit goes on from there.",
+    "Size": 128,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/BuildTests.fs",
+    "Name": "edits along a chain of modules give what a cold build gives",
+    "Size": 72,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/CheckingFixtures.fs",
+    "Name": "\u0022module D exposing (..)\\nimport Basics exposing (..)\\nimport List exposing (List, (::))\\nimport Maybe exposing (Maybe(..))\\nimport Result exposing (Result(..))\\nimport String exposing (String)\\nimport Char exposing (Char)\\nimport Tuple\\nimport Debug\\nd = ()\\n\u0022)",
+    "Size": 269,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/CheckingFixtures.fs",
+    "Name": "\u002B \u0022infix right 0 (\u003C|) = apL\\ninfix left 0 (|\u003E) = apR\\ninfix right 2 (||) = or\\ninfix right 3 (\u0026\u0026) = and\\ninfix non 4 (==) = eq\\ninfix non 4 (/=) = neq\\ninfix non 4 (\u003C) = lt\\ninfix non 4 (\u003E) = gt\\ninfix right 5 (\u002B\u002B) = append\\ninfix left 6 (\u002B) = add\\ninfix left 6 (-) = sub\\ninfix left 7 (*) = mul\\ninfix left 7 (/) = fdiv\\ninfix left 7 (//) = idiv\\ninfix right 8 (^) = pow\\ninfix left 9 (\u003C\u003C) = composeL\\ninfix right 9 (\u003E\u003E) = composeR\\n\u0022",
+    "Size": 444,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/CheckingFixtures.fs",
+    "Name": "\u002B \u0022type Int = Int\\ntype Float = Float\\ntype Bool = True | False\\ntype Order = LT | EQ | GT\\ntype Never = JustOneMore Never\\n\u0022",
+    "Size": 134,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksSafetyTests.fs",
+    "Name": "\u0022module P exposing (p)\\ntype Again = Again (Again -\u003E Int)\\ncall again = case again of\\n    Again go -\u003E go again\\np : Int -\u003E Bool\\np n = n /= 5 || call (Again call) == n\\n\u0022",
+    "Size": 187,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksSafetyTests.fs",
+    "Name": "$\u0022module P exposing (p)\\ntype Tree = Leaf Int | Node Tree Tree\\np : Int -\u003E Bool\\np n =\\n    let\\n{bindings}\\n    in\\n    a30 == b30\\n\u0022",
+    "Size": 150,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksSafetyTests.fs",
+    "Name": "($\u0022p : Int -\u003E Int -\u003E Bool\\np x y =\\n    if x \u003E 1 \u0026\u0026 y \u003E 1 \u0026\u0026 x \u003C 5000 \u0026\u0026 y \u003C 5000 then\\n        let\\n            a0 = x * y\\n{bindings}\\n        in\\n        a30 == y * x\\n    else\\n        True\u0022)",
+    "Size": 207,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksSolverTests.fs",
+    "Name": "both solvers are measured on thirty two realistic rules and replay their answers",
+    "Size": 101,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksSpeedTests.fs",
+    "Name": "_.home made solver answers realistic rules within its budgets",
+    "Size": 110,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksTests.fs",
+    "Name": "\u0022checks/Properties.elm:3:1: Q006: expected p returns True without a fault for all its arguments; found not checked: input type Basics.Float is not generated. Fix the source or the request, then run the check again.\\n\u0022,",
+    "Size": 226,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksTests.fs",
+    "Name": "\u0022module Account exposing (Account, make)\\ntype Account = Account Int\\ninvariant (Account amount) -\u003E amount \u003E= 0\\nmake : Int -\u003E Account\\nmake amount =\\n    requires amount \u003E= 0\\n    ensures result == Account amount\\n    Account amount\\n\u0022 ]",
+    "Size": 264,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksTests.fs",
+    "Name": "\u0022module Ordinary exposing (identity)\\nidentity : Int -\u003E Int\\nidentity number =\\n--@     requires False\\n--@     ensures False\\n    number\\n\u0022 ]",
+    "Size": 160,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksTests.fs",
+    "Name": "$\u0022costly{index} : Int -\u003E Int -\u003E Bool\\ncostly{index} first second = List.all (\\\\value -\u003E value \u003E= 0) [ first, second ]\\n\u0022 ]",
+    "Size": 136,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksTests.fs",
+    "Name": "(\u0022module Fuzz exposing (p)\\ntype Colour = Red | Green\\np : (Colour -\u003E Int) -\u003E Bool -\u003E Int -\u003E Bool\\np f b x =\\n    let\\n        colour = if b then Red else Green\\n        first = f Red\\n        inner = if b then f colour else 0\\n    in\\n    \u0022",
+    "Size": 263,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksTests.fs",
+    "Name": "(\u0022module Verify exposing (q)\\ntype Colour = Red | Green\\nq : Bool -\u003E Int -\u003E Bool\\nq b x =\\n    let\\n        f = \\\\c -\u003E \u0022",
+    "Size": 148,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksTests.fs",
+    "Name": "\u002B \u0022\\n        colour = if b then Red else Green\\n        first = f Red\\n        inner = if b then f colour else 0\\n    in\\n    \u0022",
+    "Size": 156,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksTests.fs",
+    "Name": "generated expressions agree with compiled execution including both Int extrema",
+    "Size": 103,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksTests.fs",
+    "Name": "random function-argument programs never prove a compiled counterexample",
+    "Size": 69,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksTranslationTests.fs",
+    "Name": "$\u0022p : {signature}\\np {arguments} number =\\n    let\\n        value0 = Just (number, {{ value = number }})\\n{bindings}\\n    in\\n    value16 == Just (number, {{ value = number }})\u0022",
+    "Size": 185,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksTranslationTests.fs",
+    "Name": "Form = Form.Part({ value with Type = Type.Tuple [ value.Type ]; Form = Form.Tuple [ value ] }, Step.Item 1) }",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksUnseenTests.fs",
+    "Name": "\u0022module Card exposing (Card, good, bad)\\ntype Card = Card String Int\\ninvariant (Card _ number) -\u003E number \u003E= 0\\ngood : String -\u003E Card -\u003E Result String Card\\ngood label (Card _ n) = if n \u003E= 0 then Ok (Card label n) else Err \\\u0022negative\\\u0022\\nbad : String -\u003E Int -\u003E Result String Card\\nbad label n = Ok (Card label n)\\n\u0022 ]",
+    "Size": 334,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksUnseenTests.fs",
+    "Name": "\u0022module Chain exposing (Chain, length)\\ntype Chain = End | Link Int Chain\\ninvariant value -\u003E case value of\\n    End -\u003E False\\n    Link number _ -\u003E number == 456\\nlength : Chain -\u003E Int\\nlength value = case value of\\n    End -\u003E 0\\n    Link _ rest -\u003E 1 \u002B length rest\\n\u0022",
+    "Size": 285,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksUnseenTests.fs",
+    "Name": "\u0022module Chain exposing (Chain, seed, grow, length)\\ntype Chain = End | Link Int Chain\\ninvariant value -\u003E case value of\\n    End -\u003E False\\n    Link number _ -\u003E number == 77\\nseed : Chain\\nseed = Link 77 End\\ngrow : Chain -\u003E Chain\\ngrow value = Link 77 value\\nlength : Chain -\u003E Int\\nlength value = case value of\\n    End -\u003E 0\\n    Link _ rest -\u003E 1 \u002B length rest\\n\u0022",
+    "Size": 381,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksUnseenTests.fs",
+    "Name": "\u0022module Client exposing (forward)\\nimport Cell exposing (Cell)\\nimport Relay\\nforward : Int -\u003E Cell -\u003E Cell\\nforward n cell = Relay.forward n (Relay.forward n cell)\\n\u0022 ]",
+    "Size": 183,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksUnseenTests.fs",
+    "Name": "\u0022module Client exposing (forward)\\nimport Cell exposing (Cell)\\nimport Relay\\nforward : Int -\u003E Cell\\nforward n = Relay.forward n\\n\u0022 ]",
+    "Size": 143,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksUnseenTests.fs",
+    "Name": "\u0022module Laws exposing (.. )\\nimport Chain exposing (Chain)\\nbad : Chain -\u003E Bool\\nbad value = Chain.length value /= 2\\ngood : Chain -\u003E Bool\\ngood value = Chain.length value \u003E= 1\\n\u0022 with",
+    "Size": 204,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksUnseenTests.fs",
+    "Name": "\u0022module Laws exposing (.. )\\nimport Chain exposing (Chain)\\ngood : Chain -\u003E Bool\\ngood value = Chain.length value \u003E= 1\\n\u0022 with",
+    "Size": 146,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksUnseenTests.fs",
+    "Name": "\u0022module Laws exposing (.. )\\ntype Nest = Z | S Bool Int Nest\\nbad : Nest -\u003E Bool\\nbad tree = case tree of\\n    S flag n (S _ _ Z) -\u003E not (flag \u0026\u0026 n == 0)\\n    S flag _ (S _ _ (S _ _ Z)) -\u003E not flag\\n    _ -\u003E True\\n\u0022 with",
+    "Size": 234,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksUnseenTests.fs",
+    "Name": "\u0022module Laws exposing (.. )\\ntype Tree = Empty | Node Int Int Tree\\nbad : Int -\u003E Int -\u003E Tree -\u003E Bool\\nbad key value tree = case tree of\\n    Empty -\u003E True\\n    Node stored old _ -\u003E key /= stored || value == old\\n\u0022 with",
+    "Size": 232,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksUnseenTests.fs",
+    "Name": "\u0022module Laws exposing (.. )\\ntype Tree a = Empty | Fork (Tree a) a (Tree a)\\nsize t = case t of\\n    Empty -\u003E 0\\n    Fork l _ r -\u003E 1 \u002B size l \u002B size r\\nbad : Tree Int -\u003E Bool\\nbad t = size t /= 1\\ngood : Tree Int -\u003E Bool\\ngood t = size t \u003E= 0\\n\u0022 with",
+    "Size": 264,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksUnseenTests.fs",
+    "Name": "\u0022module Laws exposing (..)\\nexpensive : Int -\u003E Int -\u003E Bool\\nexpensive a b = not (a \u003E 0 \u0026\u0026 b \u003E 0 \u0026\u0026 a \u003C 1000 \u0026\u0026 b \u003C 1000) || a * b == b * a\\ncheapProved : Int -\u003E Bool\\ncheapProved n = n == n\\ncheapRefuted : Int -\u003E Bool\\ncheapRefuted n = n /= 1\\ncheapAlsoProved : Int -\u003E Bool\\ncheapAlsoProved n = not (n \u003E 100) || n \u003E 0\\n\u0022 with",
+    "Size": 339,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksUnseenTests.fs",
+    "Name": "\u0022module Laws exposing (..)\\nimport Room exposing (Room)\\nneverLoses : Int -\u003E Room -\u003E Bool\\nneverLoses n r = Room.taken (Room.add n r) \u003E= Room.taken r\\nfromRule : Room -\u003E Bool\\nfromRule r = Room.taken r \u003C= 500\\n\u0022 with",
+    "Size": 232,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksUnseenTests.fs",
+    "Name": "\u0022module Laws exposing (..)\\nimport Table exposing (Table)\\ntrueFromRule : Table -\u003E Bool\\ntrueFromRule t = Table.taken t \u003C= 100\\ntrueNeverLoses : Int -\u003E Table -\u003E Bool\\ntrueNeverLoses n t = Table.taken (Table.add n t) \u003E= Table.taken t\\nfalseAlwaysAdds : Int -\u003E Table -\u003E Bool\\nfalseAlwaysAdds n t = Table.taken (Table.add n t) == Table.taken t \u002B n\\n\u0022 with",
+    "Size": 372,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksUnseenTests.fs",
+    "Name": "\u0022module Relay exposing (forward)\\nimport Cell exposing (Cell)\\nforward : Int -\u003E Cell -\u003E Cell\\nforward n cell = Cell.step n (Cell.step n (Cell.step n (Cell.step n cell)))\\n\u0022",
+    "Size": 186,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksUnseenTests.fs",
+    "Name": "(\u0022module Cell exposing (Cell, make, zero)\\ntype Cell = Cell Int\\ninvariant (Cell number) -\u003E number \u003E= 0\\nzero : Cell\\nzero = Cell 0\\nmake : Int -\u003E Cell\\nmake n = \u0022",
+    "Size": 173,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksUnseenTests.fs",
+    "Name": "(\u0022module Desk exposing (twice)\\nimport Table exposing (Table)\\ntwice : Int -\u003E Table -\u003E Table\\ntwice n t = Table.add n (Table.add n t)\\n\u0022) ]",
+    "Size": 157,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksUnseenTests.fs",
+    "Name": "(\u0022module Impossible exposing (Thing, make)\\ntype Thing = Thing Int\\ninvariant (Thing number) -\u003E number \u003E 5\\ninvariant (Thing number) -\u003E number \u003C 5\\nmake : Thing -\u003E Thing\\nmake t = t\\n\u0022)",
+    "Size": 203,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksUnseenTests.fs",
+    "Name": "(\u0022module Room exposing (Booking(..), Room, add, bad, make, taken, wrap)\\ntype Room = Room Int Int\\ninvariant (Room used size) -\u003E used \u003C= size\\ninvariant (Room used size) -\u003E used \u003E= 0 \u0026\u0026 size \u003C= 500\\ntype Booking = Reserved Room | Refused String\\ntaken : Room -\u003E Int\\ntaken (Room used _) = used\\nmake : Int -\u003E Room\\nmake n = Room n (n \u002B 1)\\nadd : Int -\u003E Room -\u003E Room\\nadd n ((Room used size) as r) = if n \u003E= 0 \u0026\u0026 n \u003C= size - used then Room (used \u002B n) size else r\\nbad : Int -\u003E Room\\nbad n = Room n 1\\nwrap : Room -\u003E Maybe (Room, { value : Room })\\nwrap r = Just (r, { value = r })\\n\u0022)",
+    "Size": 597,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksUnseenTests.fs",
+    "Name": "(\u0022module Room exposing (Booking(..), Room, describe, good)\\ntype Room = Room Int Int\\ninvariant (Room used size) -\u003E used \u003C= size\\ntype Booking = Reserved Room | Declined String\\ngood : Room -\u003E Booking\\ngood (Room used size) = if used \u003C size then Reserved (Room (used \u002B 1) size) else Declined \\\u0022full\\\u0022\\ndescribe : Room -\u003E { tag : Char, ratio : Float, room : Room }\\ndescribe r = { tag = \u0027x\u0027, ratio = 0.5, room = r }\\n\u0022) ]",
+    "Size": 438,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksUnseenTests.fs",
+    "Name": "(\u0022module Room exposing (Room, bad)\\ntype Room = Room Int Int\\ninvariant (Room used size) -\u003E used \u003C= size\\nbad : Room\\nbad = Room 11 10\\n\u0022) ]",
+    "Size": 158,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksUnseenTests.fs",
+    "Name": "(\u0022module Table exposing (Booking(..), Table, badCallback, goodCallback)\\ntype Table = Table Int Int\\ninvariant (Table used size) -\u003E used \u003C= size\\ntype Booking = Reserved Table | Declined String\\ngoodCallback : (Table -\u003E b) -\u003E Table -\u003E b\\ngoodCallback use table = use table\\nbadCallback : (Table -\u003E b) -\u003E Int -\u003E b\\nbadCallback use n = use (Table n 1)\\n\u0022) ]",
+    "Size": 373,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksUnseenTests.fs",
+    "Name": "(\u0022module Table exposing (Table, add)\\ntype Table = Table Int Int\\ninvariant (Table used size) -\u003E used \u003C= size\\ninvariant (Table used size) -\u003E used \u003E= 0 \u0026\u0026 size \u003C= 100\\nadd : Int -\u003E Table -\u003E Table\\nadd n ((Table used size) as t) = if n \u003E= 0 \u0026\u0026 n \u003C= size - used then Table (used \u002B n) size else t\\n\u0022)",
+    "Size": 315,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksUnseenTests.fs",
+    "Name": "(\u0022module Table exposing (Table, add, taken)\\ntype Table = Table Int Int\\ninvariant (Table used size) -\u003E used \u003C= size\\ninvariant (Table used size) -\u003E used \u003E= 0 \u0026\u0026 size \u003C= 100\\ntaken : Table -\u003E Int\\ntaken (Table used _) = used\\nadd : Int -\u003E Table -\u003E Table\\nadd n ((Table used size) as t) = if n \u003E= 0 \u0026\u0026 n \u003C= size - used then Table (used \u002B n) size else t\\n\u0022)",
+    "Size": 373,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksUnseenTests.fs",
+    "Name": "(\u0022module Table exposing (Table, open)\\ntype Table = Table Int\\ninvariant (Table number) -\u003E number \u003E= 0\\nopen : Table\\nopen = Table 0\\n\u0022) ]",
+    "Size": 156,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksUnseenTests.fs",
+    "Name": "($\u0022module Cell exposing (Cell, step)\\ntype Cell = Cell Int\\ninvariant (Cell number) -\u003E number \u003E= 0\\nstep : Int -\u003E Cell -\u003E Cell\\nstep n cell = {body}\\n\u0022)",
+    "Size": 166,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksUnseenTests.fs",
+    "Name": "($\u0022module Laws exposing (.. )\\ntype Tree = E | N Int Tree\\ngood : Tree -\u003E Bool\\ngood tree =\\n    let\\n{bindings}\\n    in\\n    {result}\\n\u0022) with",
+    "Size": 157,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksUnseenTests.fs",
+    "Name": "($\u0022module Laws exposing (.. )\\n{declaration}\\nbad : Nest -\u003E Bool\\nbad value = value /= ({example})\\n\u0022) with",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksUnseenTests.fs",
+    "Name": "/// Defects found with rule projects the checker had not seen. The fixtures use different names so the fixes stay general.",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ChecksUnseenTests.fs",
+    "Name": "{ source \u0022Laws\u0022 \u0022module Laws exposing (.. )\\ntype Nest = Z | S Int Nest\\ngood : Nest -\u003E Bool\\ngood x = x == x\\n\u0022 with",
+    "Size": 125,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/CoreTests.fs",
+    "Name": "\u0022f a b = case (a, b) of\\n        (Just 1, _) -\u003E 1\\n        (_, [ x, 2 ]) -\u003E x\\n        (Nothing, x :: _) -\u003E x \u002B 100\\n        (Just n, _) -\u003E n\\n        _ -\u003E 0\\n\u0022",
+    "Size": 168,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/CoreTests.fs",
+    "Name": "\u0022f n x = if n == 0 then 4 else g (n - 1) x []\\ng n x y = if n == 0 then f 0 x else f (n - 1) x\\nit = f 5 \u0027a\u0027 \u002B 0\u0022",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/CoreTests.fs",
+    "Name": "\u0022f x = case x of\\n        (\u0027a\u0027, \\\u0022x\\\u0022) -\u003E \\\u0022ab\\\u0022\\n        (\u0027b\u0027, _) -\u003E \\\u0022b\\\u0022\\n        _ -\u003E \\\u0022?\\\u0022\\nit = [ f (\u0027a\u0027, \\\u0022x\\\u0022), f (\u0027b\u0027, \\\u0022x\\\u0022), f (\u0027a\u0027, \\\u0022y\\\u0022), f (\u0027c\u0027, \\\u0022x\\\u0022) ]\u0022",
+    "Size": 177,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/CoreTests.fs",
+    "Name": "\u0022it =\\n    let\\n        even n = if n == 0 then True else odd (n - 1)\\n        odd n = if n == 0 then False else even (n - 1)\\n    in\\n    (even 10, odd 10)\u0022",
+    "Size": 165,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/CoreTests.fs",
+    "Name": "\u0022type Box a = Box a { n : Int }\\nit =\\n    let\\n        (Box ((_, x) as all) { n }) = Box (1, \\\u0022x\\\u0022) { n = 4 }\\n    in\\n    (all, x, n)\u0022",
+    "Size": 144,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/CoreTests.fs",
+    "Name": "\u0022type Box a = Box a { n : Int }\\nopen (Box ((_, x) as all) { n }) = (all, x, n)\\nit = open (Box (1, \\\u0022x\\\u0022) { n = 4 })\u0022",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/CoreTests.fs",
+    "Name": "\u0022type Shape = Circle Float | Dot\\nsize scale shape = case ( scale, shape ) of\\n        ( 0, _ ) -\u003E 0.0\\n        ( _, Dot ) -\u003E 0\\n        ( n, Circle r ) -\u003E toFloat n * r\\nnamed : { r | name : String } -\u003E String\\nnamed item = if item.name == \\\u0022\\\u0022 || False then \\\u0022?\\\u0022 else item.name\u0022",
+    "Size": 289,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/CoreTests.fs",
+    "Name": "\u0022type Shape = Circle Int | Square Int\\nf shape = case shape of\\n        Circle n -\u003E n\\n        Square n -\u003E n \u002B 1\\nsame x = x\\nuse = same \u0027a\u0027\u0022",
+    "Size": 163,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/CoreTests.fs",
+    "Name": "\u0022type Stream = Stream Int (() -\u003E Stream)\\nthrees = Stream 3 (\\\\_ -\u003E threes)\\nnext (Stream _ f) = f ()\\nhead (Stream n _) = n\\nit = head (next (next threes))\u0022",
+    "Size": 165,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/CoreTests.fs",
+    "Name": "$\u0022\u0022\u0022{problems.Length} problems: {String.Join(\u0022\\n\u0022, problems |\u003E List.truncate 8 |\u003E List.map (line \u003E\u003E fun text -\u003E text.Substring(0, min 400 text.Length)))}\u0022\u0022\u0022",
+    "Size": 172,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/CoreTests.fs",
+    "Name": "(Tuple [ Value.Record(Map [ \u0022a\u0022, Int 1L; \u0022x\u0022, Int 2L ]); Value.Record(Map [ \u0022x\u0022, Int 2L; \u0022z\u0022, Bool true ]) ], \u0022\u0022)",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/CoreTests.fs",
+    "Name": "\u002B \u0022it = [ f (Just 1) [ 7, 2 ], f (Just 3) [ 7, 2 ], f Nothing [ 7, 3 ], f (Just 5) [], f Nothing [], f (Just 9) [ 1, 2, 3 ] ]\u0022)",
+    "Size": 136,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/CoreTests.fs",
+    "Name": "\u002B \u0022it = case t \\\u0022s\\\u0022 (Just 2) of\\n        Nothing -\u003E t \\\u0022a\\\u0022 1\\n        Just 1 -\u003E t \\\u0022c\\\u0022 1\\n        Just n -\u003E t \\\u0022b\\\u0022 n\u0022)",
+    "Size": 131,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/CoreTests.fs",
+    "Name": "/// The value of \u0060it\u0060 and what was logged on the way, in order, must be the same from the core itself and from generated code.",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/CoverageTests.fs",
+    "Name": "\u0022module M exposing (..)\\nimport A exposing (Token)\\nf : Maybe Token -\u003E Int\\nf x = case x of\\n        Just _ -\u003E 1\\n        Nothing -\u003E 2\\n\u0022",
+    "Size": 145,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/CoverageTests.fs",
+    "Name": "\u0022type Box a = Box a\\nf { x } (a, Box b) _ () =\\n    let\\n        (c, Box d) = (a, Box b)\\n    in\\n    (\\\\(Box e) -\u003E e) (Box d)\u0022",
+    "Size": 135,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/CoverageTests.fs",
+    "Name": "\u0022type Tree = Leaf | Node Tree Tree\\nf t = case t of\\n        Node (Node _ _) Leaf -\u003E 1\\n        Node Leaf _ -\u003E 2\\n        Node _ (Node _ _) -\u003E 3\\n        Leaf -\u003E 4\u0022",
+    "Size": 172,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/CoverageTests.fs",
+    "Name": "$\u0022type Wide = {union}\\nf x = case x of\\n{all}\\ng x = case x of\\n{literals}\\n        _ -\u003E 0\\nh x = case x of\\n        {long} -\u003E 1\\n        _ -\u003E 2\u0022",
+    "Size": 153,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/DebuggingTests.fs",
+    "Name": "\u0022module M exposing (..)\\nf : Int -\u003E Int\\nf input =\\n    let\\n        doubled = input \u002B input\\n    in\\n    doubled \u002B 1\\n\u0022",
+    "Size": 132,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/DebuggingTests.fs",
+    "Name": "$\u00221001-line implementation edit \u002B unchanged importer, 12 warm samples: median {sorted[sorted.Length / 2]:F3} ms, min {sorted[0]:F3}, max {sorted[sorted.Length - 1]:F3}\u0022",
+    "Size": 180,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/DebuggingTests.fs",
+    "Name": "$\u0022f{index} : Int -\u003E Int\\nf{index} input =\\n    let kept = input \u002B {index}\\n    in kept \u002B {version}\\n\u0022 ]",
+    "Size": 125,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/DebuggingTests.fs",
+    "Name": "_.warm edits report their symbol cost without changing executable IL",
+    "Size": 67,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/DiagnosticsTests.fs",
+    "Name": "\u0022\u0022\u0022[{\u0022path\u0022:\u0022A.elm\u0022,\u0022range\u0022:{\u0022start\u0022:{\u0022offset\u0022:4,\u0022line\u0022:1,\u0022column\u0022:5},\u0022end\u0022:{\u0022offset\u0022:5,\u0022line\u0022:1,\u0022column\u0022:6}},\u0022message\u0022:\u0022First.\u0022},{\u0022path\u0022:\u0022A.elm\u0022,\u0022range\u0022:{\u0022start\u0022:{\u0022offset\u0022:9,\u0022line\u0022:1,\u0022column\u0022:10},\u0022end\u0022:{\u0022offset\u0022:10,\u0022line\u0022:1,\u0022column\u0022:11}},\u0022message\u0022:\u0022Second.\u0022}]}]}\u0022\u0022\u0022",
+    "Size": 274,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/DiagnosticsTests.fs",
+    "Name": "(\u0022\u0022\u0022{\u0022version\u0022:1,\u0022diagnostics\u0022:[{\u0022id\u0022:\u0022M.elm:39:T001:0\u0022,\u0022code\u0022:\u0022T001\u0022,\u0022path\u0022:\u0022M.elm\u0022,\u0022range\u0022:{\u0022start\u0022:{\u0022offset\u0022:39,\u0022line\u0022:3,\u0022column\u0022:7},\u0022end\u0022:{\u0022offset\u0022:43,\u0022line\u0022:3,\u0022column\u0022:11}},\u0022expected\u0022:\u0022Int\u0022,\u0022found\u0022:\u0022Bool\u0022,\u0022hint\u0022:\u0022Change this expression to match the expected type.\u0022,\u0022related\u0022:[],\u0022source\u0022:\u0022bad = True\u0022}]}\u0022\u0022\u0022",
+    "Size": 318,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/DiagnosticsTests.fs",
+    "Name": "(\u0022\u0022\u0022{\u0022version\u0022:1,\u0022diagnostics\u0022:[{\u0022id\u0022:\u0022M.elm:39:T001:0\u0022,\u0022code\u0022:\u0022T001\u0022,\u0022path\u0022:\u0022M.elm\u0022,\u0022range\u0022:{\u0022start\u0022:{\u0022offset\u0022:39,\u0022line\u0022:3,\u0022column\u0022:7},\u0022end\u0022:{\u0022offset\u0022:43,\u0022line\u0022:3,\u0022column\u0022:11}},\u0022expected\u0022:\u0022Int\u0022,\u0022found\u0022:\u0022Bool\u0022,\u0022hint\u0022:\u0022Change this expression to match the expected type.\u0022,\u0022related\u0022:[]}]}\u0022\u0022\u0022",
+    "Size": 296,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/EditorTests.fs",
+    "Name": "\u0022module Main exposing (keep)\\nkeep : Int -\u003E Int\\nkeep number =\\n    requires number \u003E 0\\n    ensures result == number\\n    number\u0022",
+    "Size": 138,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/EditorTests.fs",
+    "Name": "$\u0022\u0022\u0022{item.GetProperty(\u0022name\u0022).GetString()} {line \u0022range\u0022 \u0022start\u0022}-{line \u0022range\u0022 \u0022end\u0022}@{line \u0022selectionRange\u0022 \u0022start\u0022}\u0022\u0022\u0022",
+    "Size": 129,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/EditorTests.fs",
+    "Name": "$\u0022\u0022\u0022{start.GetProperty(\u0022line\u0022).GetInt32()}:{start.GetProperty(\u0022character\u0022).GetInt32()} {item.GetProperty(\u0022code\u0022).GetString()}\u0022\u0022\u0022 ] ]",
+    "Size": 152,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/EditorTests.fs",
+    "Name": "// A file that cannot be read. What is said is about the text on the screen and not the one on the disk. Who uses it is",
+    "Size": 123,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/EditorTests.fs",
+    "Name": "renaming changes every place, or says why it cannot",
+    "Size": 64,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/Evaluator.fs",
+    "Name": "externals",
+    "Size": 69,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/Evaluator.fs",
+    "Name": "run",
+    "Size": 93,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/FormatterTests.fs",
+    "Name": "\u0022module Account exposing (Account, keep)\\ntype Account = Account Int\\n--@ invariant (Account number) -\u003E number \u003E= 0\\nkeep number =\\n--@     requires number \u003E 0\\n--@     ensures result == number\\n    number\\n\u0022",
+    "Size": 216,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/FormatterTests.fs",
+    "Name": "\u0022module Account exposing (Account, keep)\\ntype Account=Account Int\\ninvariant (Account number) -\u003E number\u003E=0\\nkeep number =\\n  requires\\n    number\u003E0\\n  ensures result==number\\n  number\\n\u0022",
+    "Size": 195,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/FormatterTests.fs",
+    "Name": "\u0022module Account exposing (Account, keep)\\r\\ntype Account = Account Int\\r\\ninvariant (Account number) -\u003E number \u003E= 0\\r\\nkeep number =\\r\\n    requires\\r\\n        number \u003E 0\\r\\n    ensures result == number\\r\\n    number\\r\\n\u0022",
+    "Size": 229,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/FormatterTests.fs",
+    "Name": "\u0022module Account exposing (Account, make)\\ntype Account=Account Int\\ninvariant (Account number) -\u003E number \u003E= 0\\n\\n{-| Make an account. -}\\nmake : Int -\u003E Account\\nmake number =\\n    requires number \u003E= 0\\n    Account number\\n\u0022",
+    "Size": 231,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/FormatterTests.fs",
+    "Name": "\u0022module Account exposing (keep, Account)\\ntype Account = Account Int\\ninvariant _ -\u003E True\\nkeep number =\\n    ensures result == number\\n    number\\n\u0022",
+    "Size": 157,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/GenerateTests.fs",
+    "Name": "\u0022f a = \\\\b c -\u003E \\\\d -\u003E a \u002B b \u002B c \u002B d\\ng a b = \\\\c d -\u003E a \u002B b \u002B c \u002B d\\nuse h = h 0 1 2 3\\nit = [ use f, use g, f 0 1 2 3, (g 0) 1 2 3 ]\u0022",
+    "Size": 143,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/GenerateTests.fs",
+    "Name": "\u0022grow : a -\u003E (a -\u003E Int) -\u003E Int -\u003E List ( Int, Int ) -\u003E List ( Int, Int )\\ngrow x size n made =\\n    if n == 0 then List.reverse made\\n    else grow ( x, x ) (\\\\( a, b ) -\u003E size a \u002B size b) (n - 1) (( n, size x ) :: made)\\nit = grow \u0027x\u0027 (\\\\_ -\u003E 1) 3 []\u0022",
+    "Size": 260,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/GenerateTests.fs",
+    "Name": "\u0022it =\\n    let\\n        sum total n = if n == 0 then total else sum (total \u002B n) (n - 1)\\n    in\\n    sum 0 1000000\u0022",
+    "Size": 123,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/GenerateTests.fs",
+    "Name": "\u0022keep x = \\\\y -\u003E (x, y)\\nboth = (keep \\\u0022a\\\u0022, keep True)\\nit = (Tuple.first both 1 |\u003E (\\\\( a, n ) -\u003E a \u002B\u002B String.fromInt n), [ Tuple.first (Tuple.second both \u0027x\u0027), False ])\u0022",
+    "Size": 180,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/GenerateTests.fs",
+    "Name": "\u0022make x =\\n    let\\n        f a b c d e g h = ( x, [ a, b, c, d, e, g, h ] )\\n    in\\n    f\\nit = make \\\u0022x\\\u0022 1 2 3 4 5 6 7\u0022",
+    "Size": 131,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/GenerateTests.fs",
+    "Name": "\u0022make x =\\n    let\\n        f a b c d e g h = [ x, a, b, c, d, e, g, h ]\\n    in\\n    f\\nit = make 0 1 2 3 4 5 6 7\u0022",
+    "Size": 123,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/GenerateTests.fs",
+    "Name": "\u0022module M exposing (Account, keep)\\ntype Account = Account Int\\ninvariant (Account number) -\u003E number \u003E= 0\\nkeep : Int -\u003E Account\\nkeep number =\\n    requires number \u003E= 0\\n    ensures result == Account number\\n    Account number\u0022 ]",
+    "Size": 248,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/GenerateTests.fs",
+    "Name": "\u0022module M exposing (Account, keep)\\ntype Account = Account Int\\nkeep : Int -\u003E Account\\nkeep number = Account number\u0022 ]",
+    "Size": 136,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/GenerateTests.fs",
+    "Name": "\u0022name text count = \\\\_ -\u003E text \u002B\u002B String.repeat count \\\u0022\\\u0022 \u002B\u002B String.fromInt count\\nit = ( List.map Just [ \u0027a\u0027 ], [ \\\u0022x\\\u0022, name \\\u0022y\\\u0022 2 () ] )\u0022",
+    "Size": 151,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/GenerateTests.fs",
+    "Name": "\u0022src/M.elm:3:13: F001: expected an Int between -9223372036854775808 and 9223372036854775807; found 9223372036854775807 \u002B 1. Use smaller numbers, or a Float. (in M.next, from M.it)\u0022,",
+    "Size": 189,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/GenerateTests.fs",
+    "Name": "\u0022total : { r | x : Int, y : Int } -\u003E Int\\ntotal { x, y } = x \u002B y\\nit = [ total { x = 1, y = 2 }, total { w = 0, x = 3, y = 4 } ]\u0022",
+    "Size": 137,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/GenerateTests.fs",
+    "Name": "\u0022type Box r = Box { r | v : Int }\\nnext (Box r) = Box { r | v = r.v \u002B 1 }\\nit = [ Box { v = 1 }, next (Box { v = 1 }) ]\u0022",
+    "Size": 128,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/GenerateTests.fs",
+    "Name": "\u0022type Outer r a = Outer (Box r) a\\ntype Box r = Box { r | v : Int }\\nnext (Outer (Box r) a) = Outer (Box { r | v = r.v \u002B 1 }) a\\nit = next (Outer (Box { v = 1, w = 0 }) 1)\u0022",
+    "Size": 180,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/GenerateTests.fs",
+    "Name": "\u0022up r = { r | m = r.m \u002B 1 }\\nfirst = { z = \\\u0022z\\\u0022, m = 2, a = 1 }\\nit = ( up first, up { n = (), m = 2.5 }, first )\u0022",
+    "Size": 123,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/GenerateTests.fs",
+    "Name": "\u0022wrap : { r | b : Int } -\u003E { b : Int, inner : { r | b : Int } }\\nwrap r = { inner = r, b = r.b \u002B 1 }\\nit = wrap { b = 1 }\u0022",
+    "Size": 130,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/Generated.fs",
+    "Name": "$\u0022{metadata.GetString (metadata.GetTypeDefinition(method.GetDeclaringType())).Name}.{metadata.GetString method.Name}: \u0022",
+    "Size": 137,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/InferTests.fs",
+    "Name": "\u0022f x =\\n    let\\n        y = \u00ABmissing\u00BB\\n        z : Int\\n        z = \u00AB2:True\u00BB\\n    in\\n    (y, String.length \u00AB3:z\u00BB)\u0022",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/InferTests.fs",
+    "Name": "\u0022module Example exposing (Account, zero)\\ntype Account = Account Int\\ninvariant (Account balance) -\u003E balance \u003E 0\\nzero = Account 0\\n\u0022",
+    "Size": 141,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/InferTests.fs",
+    "Name": "\u0022odd n = if n == 0 then False else even (n - 1)\\neven n = if n == 0 then True else odd (n - 1)\\na = odd 1\\nb = odd 1.5\u0022",
+    "Size": 127,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/InferTests.fs",
+    "Name": "\u0022one = identity (identity 1)\\ntwo = identity (identity True)\\nf : (a -\u003E b) -\u003E a -\u003E b\\nf g x = g x\\nthree = identity (identity \u0027s\u0027)\u0022",
+    "Size": 139,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/InferTests.fs",
+    "Name": "expressions",
+    "Size": 69,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/InspectTests.fs",
+    "Name": "\u0022\u0022\u0022{\u0022name\u0022:\u0022run\u0022,\u0022arguments\u0022:{\u0022module\u0022:\u0022Main\u0022,\u0022expressions\u0022:[\u0022hidden \u002B 2\u0022,\u0022total [1,2,3]\u0022,\u0022double\u0022,\u0022[double, double]\u0022]}}\u0022\u0022\u0022",
+    "Size": 139,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/InspectTests.fs",
+    "Name": "\u0022\u0022\u0022{\u0022name\u0022:\u0022run\u0022,\u0022arguments\u0022:{\u0022module\u0022:\u0022Main\u0022,\u0022expressions\u0022:[\u0022let f n = if n \u003C= 0 then 0 else 1 \u002B f (n - 1) in f 1000000\u0022]}}\u0022\u0022\u0022",
+    "Size": 143,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/InspectTests.fs",
+    "Name": "\u0022module Counter exposing (Counter, make)\\ntype Counter = Counter Int\\ninvariant (Counter number) -\u003E number \u003E= 0\\nmake : Int -\u003E Counter\\nmake number = Counter number\u0022 ]",
+    "Size": 181,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/InspectTests.fs",
+    "Name": "\u0022module Loop exposing (p)\\ntype Again = Again (Again -\u003E Int)\\ncall again = case again of\\n    Again go -\u003E go again\\np : Int -\u003E Bool\\np n = n /= 5 || call (Again call) == n\\n\u0022",
+    "Size": 182,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/InspectTests.fs",
+    "Name": "\u0022module Rules exposing (always)\\n\\nimport Main\\n\\nalways : Bool\\nalways = Main.double (Main.double 1) == Main.double 2\\n\u0022",
+    "Size": 129,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/InterfaceTests.fs",
+    "Name": "\u0022module M exposing (Shape(..), Hidden, User, Pair, area, make, keep, get, id)\\ntype Shape = Circle Float | Square Float\\ntype Hidden = Hidden Int\\ntype alias User = { name : String, age : Int }\\ntype alias Pair a = ( a, a )\\narea shape = case shape of\\n        Circle r -\u003E r * r\\n        Square s -\u003E s\\nmake = Hidden 1\\nkeep : a -\u003E b -\u003E a\\nkeep x _ = x\\nget r = r.name\\nid : number -\u003E number\\nid x = x\\n\u0022",
+    "Size": 408,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/InterfaceTests.fs",
+    "Name": "$\u0022module M exposing ((\u003C\u002B\u003E), join, other)\\ninfix {side} (\u003C\u002B\u003E) = join\\njoin : Int -\u003E Int -\u003E Int\\njoin a b = a\\nother : Int -\u003E Int -\u003E Int\\nother a b = a\\n\u0022",
+    "Size": 164,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "\u0022\u0022\u0022{ \u0022type\u0022: \u0022package\u0022, \u0022name\u0022: \u0022demo/things\u0022, \u0022version\u0022: \u00221.0.0\u0022, \u0022exposed-modules\u0022: [ \u0022Things\u0022 ], \u0022elm-version\u0022: \u00220.19.0 \u003C= v \u003C 0.20.0\u0022, \u0022dependencies\u0022: { \u0022elm/core\u0022: \u00221.0.0 \u003C= v \u003C 2.0.0\u0022 } }\u0022\u0022\u0022",
+    "Size": 208,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "\u0022D.decodeString (D.field \\\u0022a\\\u0022 (D.oneOf [ D.fail \\\u0022x\\\u0022, D.map (always \\\u0022\\\u0022) D.int ])) \\\u0022{\\\\\\\u0022a\\\\\\\u0022:true}\\\u0022 == Err (D.Field \\\u0022a\\\u0022 (D.OneOf [ D.Failure \\\u0022x\\\u0022 (E.bool True), D.Failure \\\u0022Expecting an INT\\\u0022 (E.bool True) ]))\u0022,",
+    "Size": 231,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "\u0022D.decodeString (D.field \\\u0022v\\\u0022 D.int |\u003E D.andThen (\\\\v -\u003E if v == 2 then D.field \\\u0022x\\\u0022 D.string else D.fail \\\u0022old\\\u0022)) \\\u0022{\\\\\\\u0022v\\\\\\\u0022:2,\\\\\\\u0022x\\\\\\\u0022:\\\\\\\u0022new\\\\\\\u0022}\\\u0022\u0022,",
+    "Size": 169,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "\u0022D.decodeString (D.oneOf [ D.map String.fromInt D.int, D.string, D.null \\\u0022none\\\u0022 ] |\u003E D.list) \\\u0022[1,\\\\\\\u0022x\\\\\\\u0022,null]\\\u0022\u0022,",
+    "Size": 128,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "\u0022E.encode 0 (E.string \\\u0022\\\\u{0001}\\\\t\\\\n\\\\\\\u0022\\\\\\\\/\u00E9\\\\u{1F600}\\\\u{2028}\\\u0022) == \\\u0022\\\\\\\u0022\\\\\\\\u0001\\\\\\\\t\\\\\\\\n\\\\\\\\\\\\\\\u0022\\\\\\\\\\\\\\\\/\u00E9\\\\u{1F600}\\\\u{2028}\\\\\\\u0022\\\u0022\u0022,",
+    "Size": 155,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "\u0022E.encode 2 (E.list identity [ E.object [ ( \\\u0022a\\\u0022, E.list E.int [ 1, 2 ] ), ( \\\u0022b\\\u0022, E.null ) ], E.list E.int [], E.object [], E.bool True ])\u0022,",
+    "Size": 153,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "\u0022Just { fragment = Just \\\u0022top\\\u0022, host = \\\u0022example.com\\\u0022, path = \\\u0022/a/b\\\u0022, port_ = Just 443, protocol = Https, query = Just \\\u0022q=1\\\u0022 }\u0022",
+    "Size": 143,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "\u0022List.filter (\\\\text -\u003E D.decodeString D.value text /= Err (D.Failure \\\u0022\\\u0022 E.null) \u0026\u0026 Result.toMaybe (D.decodeString D.value text) /= Nothing) [ \\\u0022\\\u0022, \\\u002201\\\u0022, \\\u00221.\\\u0022, \\\u0022.5\\\u0022, \\\u0022\u002B1\\\u0022, \\\u00221e\\\u0022, \\\u0022[1,]\\\u0022, \\\u0022{\\\\\\\u0022a\\\\\\\u0022:1,}\\\u0022, \\\u0022{a:1}\\\u0022, \\\u0022\u0027a\u0027\\\u0022, \\\u0022\\\\\\\u0022\\\\n\\\\\\\u0022\\\u0022, \\\u0022\\\\\\\u0022\\\\\\\\x\\\\\\\u0022\\\u0022, \\\u0022\\\\\\\u0022\\\\\\\\u12g4\\\\\\\u0022\\\u0022, \\\u0022tru\\\u0022, \\\u0022nulls\\\u0022, \\\u00221 2\\\u0022, \\\u0022[1\\\u0022, \\\u0022{\\\\\\\u0022a\\\\\\\u0022}\\\u0022, \\\u0022\\\\\\\u0022a\\\u0022, \\\u0022NaN\\\u0022, \\\u0022-\\\u0022, \\\u0022//\\\u0022 ]\u0022,",
+    "Size": 401,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "\u0022List.map Url.percentDecode [ \\\u0022a%20b%2f%C3%A9\u002B\\\u0022, \\\u0022%\\\u0022, \\\u0022%2\\\u0022, \\\u0022%zz\\\u0022, \\\u0022%C3\\\u0022, \\\u0022%ff\\\u0022, \\\u0022%F0%9F%98%80x\\\u0022 ]\u0022,",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "\u0022List.map find [ \\\u0022/blog/42\\\u0022, \\\u0022/blog/x\\\u0022, \\\u0022/user/sam/\\\u0022, \\\u0022/search?page=2\u0026q=a%20b\\\u0022, \\\u0022/search\\\u0022, \\\u0022/none\\\u0022 ]\u0022,",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "\u0022[ E.float 1.5 == E.int 1, E.int 1 == E.float 1.5, E.float 1.0e300 == E.int 9223372036854775807, E.float 1.0e18 == E.int 1000000000000000000 ]\u0022,",
+    "Size": 154,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "\u0022[ there (BE.signedInt16 LE -300) (BD.signedInt16 LE), there (BE.signedInt32 LE -70000) (BD.signedInt32 LE), there (BE.unsignedInt32 BE 4294967295) (BD.unsignedInt32 BE) ]\u0022,",
+    "Size": 183,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "\u0022[Just (Blog 42),Nothing,Just (User \\\u0022sam\\\u0022),Just (Search (Just \\\u0022a b\\\u0022) (Just 2)),Just (Search Nothing Nothing),Nothing]\u0022 ]",
+    "Size": 134,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "\u0022\\\u0022Problem with the given value:\\\\n\\\\n\\\\\\\u0022[1,]\\\\\\\u0022\\\\n\\\\nThis is not valid JSON! Expected a value at character 4, but found \u0027]\u0027.\\\u0022\u0022 ]",
+    "Size": 142,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "\u0022\\\u0022[\\\\n  {\\\\n    \\\\\\\u0022a\\\\\\\u0022: [\\\\n      1,\\\\n      2\\\\n    ],\\\\n    \\\\\\\u0022b\\\\\\\u0022: null\\\\n  },\\\\n  [],\\\\n  {},\\\\n  true\\\\n]\\\u0022\u0022",
+    "Size": 130,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "\u0022there (BE.string \\\u0022hello\\\u0022) (BD.bytes 3) |\u003E Maybe.map (\\\\part -\u003E ( BD.decode (BD.string 2) part, BD.decode (BD.string 4) part, numbers (BE.encode (BE.bytes part)) ))\u0022,",
+    "Size": 178,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "$\u0022\u0022\u0022{request.HttpMethod} {request.RawUrl} [{request.ContentType}] [{request.Headers[\u0022X-A\u0022]}] {body}\u0022\u0022\u0022",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "$\u0022/echo 200OK b POST /echo [multipart/form-data; boundary={boundary}] [] --{boundary}\\r\\nContent-Disposition: form-data; name=\\\u0022na%%22me\\\u0022\\r\\n\\r\\nv\\r\\n--{boundary}\\r\\nContent-Disposition: form-data; name=\\\u0022file\\\u0022; filename=\\\u0022blob\\\u0022\\r\\nContent-Type: image/x\\r\\n\\r\\npng\\r\\n--{boundary}--\\r\\n\u0022",
+    "Size": 304,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": ", Cmd.map identity (Http.request { method = \u0022GET\u0022, headers = [], url = root \u002B\u002B \u0022/slow\u0022, body = Http.emptyBody, expect = Http.expectWhatever Slow, timeout = Nothing, tracker = Just \u0022slow\u0022 })",
+    "Size": 205,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": ", Http.task { method = \u0022GET\u0022, headers = [], url = \u0022http://127.0.0.1:1/\u0022, body = Http.emptyBody, timeout = Nothing, resolver = Http.stringResolver (said identity) }",
+    "Size": 167,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": ", Http.task { method = \u0022GET\u0022, headers = [], url = \u0022not a url\u0022, body = Http.emptyBody, timeout = Nothing, resolver = Http.stringResolver (said identity) }",
+    "Size": 157,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": ", Http.task { method = \u0022GET\u0022, headers = [], url = root \u002B\u002B \u0022/json\u0022, body = Http.emptyBody, timeout = Nothing, resolver = Http.stringResolver (said (D.decodeString (D.field \u0022n\u0022 (D.list D.int)) \u003E\u003E Debug.toString)) }",
+    "Size": 216,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": ", Http.task { method = \u0022GET\u0022, headers = [], url = root \u002B\u002B \u0022/missing\u0022, body = Http.emptyBody, timeout = Nothing, resolver = Http.bytesResolver (said (Bytes.width \u003E\u003E String.fromInt)) }",
+    "Size": 186,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": ", Http.task { method = \u0022GET\u0022, headers = [], url = root \u002B\u002B \u0022/slow\u0022, body = Http.emptyBody, timeout = Just 200, resolver = Http.stringResolver (said identity) }",
+    "Size": 162,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": ", text \u0022POST\u0022 \u0022/echo\u0022 [] (Http.multipartBody [ Http.stringPart \u0022na\\\u0022me\u0022 \u0022v\u0022, Http.bytesPart \u0022file\u0022 \u0022image/x\u0022 (BE.encode (BE.string \u0022png\u0022)) ])",
+    "Size": 145,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "Got result -\u003E finish model (\u0022big \u0022 \u002B\u002B String.fromInt (String.length (Result.withDefault \u0022\u0022 result)) \u002B\u002B \u0022 \u0022 \u002B\u002B String.fromInt model.all \u002B\u002B \u0022 \u0022 \u002B\u002B String.fromInt model.seen)",
+    "Size": 187,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "Http.GoodStatus_ meta body -\u003E Ok (String.dropLeft (String.length root) meta.url \u002B\u002B \u0022 \u0022 \u002B\u002B String.fromInt meta.statusCode \u002B\u002B meta.statusText \u002B\u002B \u0022 \u0022 \u002B\u002B Maybe.withDefault \u0022?\u0022 (Dict.get \u0022x-two\u0022 meta.headers) \u002B\u002B \u0022 \u0022 \u002B\u002B show body)",
+    "Size": 232,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "Http.task { method = method, headers = headers, url = root \u002B\u002B path, body = body, timeout = Just 10000, resolver = Http.stringResolver (said identity) }",
+    "Size": 155,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "JSON is decoded, or the problem is named",
+    "Size": 76,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "Many first rest -\u003E Task.perform Read (Task.map (String.join \u0022\u002B\u0022) (Task.sequence (List.map File.toString (first :: rest))))",
+    "Size": 138,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "One file -\u003E Cmd.batch [ Task.perform (always Done) (Things.note (describe file)), Task.perform Read (Task.map2 (\\text url -\u003E text \u002B\u002B \u0022 \u0022 \u002B\u002B url) (File.toString file) (File.toUrl file)), Task.perform (\\bytes -\u003E Read (String.fromInt (Bytes.width bytes))) (File.toBytes file) ]",
+    "Size": 290,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "Told (Http.Receiving { received, size }) -\u003E ( { model | all = received, seen = Maybe.withDefault 0 size }, Cmd.none )",
+    "Size": 133,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "[ \u0022E.encode 0 (E.object [ ( \\\u0022name\\\u0022, E.string \\\u0022Tom\\\u0022 ), ( \\\u0022age\\\u0022, E.int 42 ), ( \\\u0022name\\\u0022, E.string \\\u0022Ann\\\u0022 ) ])\u0022,",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "[ \u0022numbers (bytes [ BE.unsignedInt8 7, BE.signedInt8 -1, BE.unsignedInt16 BE 258, BE.unsignedInt16 LE 258, BE.signedInt32 BE -2, BE.unsignedInt32 LE 16909060 ])\u0022,",
+    "Size": 170,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "[ Http.request { method = \u0022GET\u0022, headers = [], url = \u0022http://x/\u0022, body = Http.emptyBody, expect = Http.expectWhatever Came, timeout = Nothing, tracker = Just \u0022x\u0022 }",
+    "Size": 179,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "[ Http.request { method = \u0022GET\u0022, headers = [], url = root \u002B\u002B \u0022/big\u0022, body = Http.emptyBody, expect = Http.expectString Got, timeout = Nothing, tracker = Just \u0022big\u0022 }",
+    "Size": 181,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "case D.decodeString tree (String.repeat depth \u0022{\\\u0022n\\\u0022:1,\\\u0022in\\\u0022:[\u0022 \u002B\u002B \u0022{\\\u0022n\\\u0022:1,\\\u0022in\\\u0022:[]}\u0022 \u002B\u002B String.repeat depth \u0022]}\u0022) of",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "describe file = File.name file \u002B\u002B \u0022 \u0022 \u002B\u002B File.mime file \u002B\u002B \u0022 \u0022 \u002B\u002B String.fromInt (File.size file) \u002B\u002B \u0022 \u0022 \u002B\u002B String.fromInt (Time.posixToMillis (File.lastModified file))",
+    "Size": 168,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "step ( left, found ) = if left \u003C= 0 then BD.succeed (BD.Done (List.reverse found)) else BD.map (\\n -\u003E BD.Loop ( left - 1, n :: found )) BD.unsignedInt8",
+    "Size": 159,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "type Msg = Got (Result Http.Error String) | Listed (Result Http.Error (List Int)) | Known (Result Http.Error ()) | Told Http.Progress | Slow (Result Http.Error ()) | Stop | Noted",
+    "Size": 178,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PackageTests.fs",
+    "Name": "{ init = \\_ -\u003E ( (), Cmd.batch [ File.Select.file [ \u0022text/plain\u0022 ] One, File.Select.files [ \u0022image/*\u0022, \u0022x/y\u0022 ] Many, File.Download.string \u0022c.txt\u0022 \u0022text/plain\u0022 \u0022c\u00E9\u0022, File.Download.bytes \u0022d\u0022 \u0022\u0022 (BE.encode (BE.string \u0022dd\u0022)), File.Download.url \u0022/there\u0022 ] )",
+    "Size": 260,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ParserBlockTests.fs",
+    "Name": "\u0022module A exposing (..)\\n\\nswap pair =\\n    let\\n        ( x, y ) =\\n            pair\\n\\n        { n } =\\n            { n = 3 }\\n    in\\n    ( y, x )\\n\u0022",
+    "Size": 160,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ParserBlockTests.fs",
+    "Name": "every block sibling pattern follows every expression ending without becoming a continuation",
+    "Size": 88,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ParserRegressionTests.fs",
+    "Name": "\u00222:1: expected name of a declaration; found \u0027(\u0027. A pattern can only take a value apart inside a \u0027let\u0027. Name the whole value here.\u0022)\u003E]",
+    "Size": 146,
+    "Count": 2,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ParserRegressionTests.fs",
+    "Name": "\u0022module A exposing\\n    (f, x, T(..))\\ntype T = A\\n    | B\\nf : A\\n    -\u003E B\\nf (Just a\\n    )\\n    =\\n    case a\\n    of\\n        A\\n            -\u003E\\n            if True\\n            then 1\\n            else 2\\nx =\\n    let\\n        a = [1\\n            , 2\\n            ]\\n    in\\n    (\\\\b\\n        -\u003E { field = b\\n           }\\n    ) a\\n\u0022",
+    "Size": 346,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ParserTests.fs",
+    "Name": "\u0022effect module Example where { command = Out, subscription = In } exposing (..)\\ninfix right 1 (\u003C|) = apply\\ninfix non 4 (==) = equal\\n\u0022",
+    "Size": 148,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ParserTests.fs",
+    "Name": "\u0022module Example exposing (..)\\ngood = 1\\nbadOne = if True then 1\\nbetweenOne = 2\\nbadTwo = [1,\\nbetweenTwo = 3\\nbadThree = \\\\x x\\nlast = 4\\n\u0022",
+    "Size": 149,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ParserTests.fs",
+    "Name": "\u0022module Example exposing (..)\\nwithdraw amount =\\n    requires amount \u003E 0\\n    ensures result == amount\\n    amount\\n\u0022",
+    "Size": 130,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ParserTests.fs",
+    "Name": "\u0022port module Example exposing (Thing(..), row, (\u002B))\\nimport Other.Module as Other exposing (Thing)\\ntype Thing a = Thing a | Empty\\ntype alias Row a = { a | field : List (Maybe a), next : () -\u003E (a, Int) }\\nport send : String -\u003E Message\\nrow : { field : Int }\\nrow = { field = 1 }\\ninfix left 6 (\u002B) = add\\n\u0022",
+    "Size": 318,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ParserTests.fs",
+    "Name": "\u0022value x =\\n    let\\n        a =\\n            let\\n                b = x\\n            in\\n            b\\n    in\\n    case a of\\n        Just n -\u003E\\n            if n \u003E 0 then (\\\\y -\u003E y \u002B n) else (\\\\_ -\u003E 0)\\n        Nothing -\u003E\\n            identity\u0022",
+    "Size": 254,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ParserTests.fs",
+    "Name": "Expression = { Value = StringLiteral \u0022Ada\u0022 } } } ]) },",
+    "Size": 136,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ParserTests.fs",
+    "Name": "ValueDeclaration(Named(_, [ { Value = ConsPattern(_, { Value = ConsPattern(_, { Value = ListPattern [] }) }) } ]),",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ParserTests.fs",
+    "Name": "[ { Value = TypeApplication({ Value = TypeName maybe },",
+    "Size": 141,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ParserTests.fs",
+    "Name": "[ { Value = TypeVariable _ } ]) } ]) } } }",
+    "Size": 156,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ParserTests.fs",
+    "Name": "[ { Value = VariablePattern n } ]) }",
+    "Size": 134,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ParserTests.fs",
+    "Name": "{ Value = FieldAccess({ Value = FieldAccess({ Value = Reference reference }, address) }, city) } ] -\u003E",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ParserTests.fs",
+    "Name": "{ Value = FunctionType({ Value = TypeName b }, { Value = TypeName c }) }) })",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ParserTests.fs",
+    "Name": "{ Value = Lambda([ { Value = WildcardPattern } ],",
+    "Size": 138,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ParserTests.fs",
+    "Name": "{ Value = OperatorChain _ }) },",
+    "Size": 137,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ParserTests.fs",
+    "Name": "{ Value = TupleType [ { Value = TypeVariable _ }",
+    "Size": 131,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ParserTests.fs",
+    "Name": "{ Value = TypeName integer } ] }) } } } ]) })",
+    "Size": 150,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PrimitiveTests.fs",
+    "Name": "$\u0022module M exposing (it)\\n{imports}\\nbig = 9223372036854775807\\nsmall = -9223372036854775808\\nnan = 0 / 0\\nit =\\n    [ {body}\\n    ]\u0022 ]",
+    "Size": 157,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PrimitiveTests.fs",
+    "Name": "[ \u0022Dict.fromList [ ( 1, \u0027a\u0027 ), ( 2, \u0027b\u0027 ), ( 3, \u0027c\u0027 ) ] == Dict.fromList [ ( 3, \u0027c\u0027 ), ( 2, \u0027b\u0027 ), ( 1, \u0027a\u0027 ) ]\u0022,",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/PrimitiveTests.fs",
+    "Name": "fractions as ECMAScript has them",
+    "Size": 62,
+    "Count": 1,
+    "Kind": "function"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/RecursionTests.fs",
+    "Name": "\u0022even n = if n == 0 then True else not (odd (n - 1))\\nodd n = if n == 0 then False else not (even (n - 1))\\nit = even 100000\u0022",
+    "Size": 137,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/RecursionTests.fs",
+    "Name": "\u0022type Step = Step (Step -\u003E Int -\u003E Int)\\ndown (Step next) n = if n == 0 then 0 else 1 \u002B next (Step next) (n - 1)\\nit = down (Step down) 100000\u0022",
+    "Size": 154,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/RecursionTests.fs",
+    "Name": "\u0022type Step = Step (Step -\u003E Int -\u003E Int)\\nforever (Step next) n = 1 \u002B next (Step next) (n \u002B 1)\\nit = forever (Step forever) 0\u0022",
+    "Size": 140,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/RecursionTests.fs",
+    "Name": "\u0022type Tree = Leaf | Node Tree Int\\nmake n t = if n == 0 then t else make (n - 1) (Node t 1)\\nsum t = case t of\\n        Leaf -\u003E 0\\n        Node inner n -\u003E n \u002B sum inner\\nit = sum (make 100000 Leaf)\u0022",
+    "Size": 210,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/RecursionTests.fs",
+    "Name": "/// Run by themselves, after the others: .NET looks at every call in progress whenever it collects garbage, so a very deep",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ResolveTests.fs",
+    "Name": "\u0022a = 2 ^ 3 ^ 4\\nb = 8 // 2 // 2\\nc = 1 :: [] \u002B\u002B []\\nd = 1 \u002B 2 * 3 - 4\\ne x = x |\u003E identity |\u003E (\u002B) 1\\nf = 1 == 2 || 3 \u003C 4 \u0026\u0026 5 \u003E 6\\ng = (1 \u002B 2) * 3\\nh = 1 * 2 \u002B 3 * 4 ^ 5 - 6\u0022",
+    "Size": 186,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ResolveTests.fs",
+    "Name": "\u0022import Broken exposing (thing)\\nimport Partly exposing (..)\\na = lost 1\\nb = Broken.any\\nc = thing\\nd = known\\ne = Partly.known\\nf : Shape\\nf = 1\\ng = \u00ABmissing\u00BB\\nh = \u00AB2:Partly.other\u00BB\u0022",
+    "Size": 192,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ResolveTests.fs",
+    "Name": "\u0022import List as L exposing (map)\\nimport List as L\\nimport List as Other exposing (map, sort)\\nf = L.map identity\\ng = map identity\\nh = Other.map identity\\ni = List.map identity\u0022",
+    "Size": 191,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ResolveTests.fs",
+    "Name": "\u0022module A exposing (Token, make)\\nimport Basics exposing (..)\\ntype Token = Token Int\\nmake : Int -\u003E Token\\nmake =\\n    ()\\n\u0022",
+    "Size": 137,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ResolveTests.fs",
+    "Name": "\u0022module M exposing (..)\\ntype T a = A a | B\\nf x = case x of\\n        A y -\u003E y\\n        B -\u003E 1 \u002B 2 * 3\\ng = f (A 1)\\n\u0022",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ResolveTests.fs",
+    "Name": "\u0022port module M exposing (..)\\nimport Platform.Cmd exposing (Cmd)\\nport send : List { a : Int } -\u003E Cmd msg\\nf = send []\\n\u0022",
+    "Size": 133,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ResolveTests.fs",
+    "Name": "\u0022port module M exposing (..)\\nimport Platform.Cmd exposing (Cmd)\\ntype Choice = Choice\\nport send : \u00ABChoice -\u003E Cmd msg\u00BB\\n\u0022",
+    "Size": 130,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ResolveTests.fs",
+    "Name": "\u0022type Stream = Stream (() -\u003E Stream)\\nstream = Stream (\\\\_ -\u003E stream)\\neven n = if n == 0 then True else odd (n - 1)\\nodd n = if n == 0 then False else even (n - 1)\\nuse = even 2\u0022",
+    "Size": 191,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ResolveTests.fs",
+    "Name": "[ for home, name in [ \u0022Basics\u0022, \u0022Int\u0022; \u0022String\u0022, \u0022String\u0022; \u0022Basics\u0022, \u0022Bool\u0022 ] -\u003E global\u0027 core home name ]",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ResolveTests.fs",
+    "Name": "for imports in [ \u0022import A exposing (x)\\nimport B exposing (x)\u0022; \u0022import B exposing (..)\\nimport A exposing (x)\u0022 ] do",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ResolveTypeTests.fs",
+    "Name": "\u0022type Box a = Box a\\ntype Pair b a = Pair a b\\ntype alias User = { name : String, age : Int }\\ntype alias Cell a = { next : a, count : Int }\\ntype alias Number = Int\u0022",
+    "Size": 178,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ResolveTypeTests.fs",
+    "Name": "\u0022type alias Link = { next : Node }\\ntype Node = Node (Maybe Link)\\ntype Tree a = Leaf | Branch (Tree a) a (Tree a)\\ntype Odd a = Odd (Even a)\\ntype Even a = Even (Odd a) | Zero\u0022",
+    "Size": 189,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/RulesReviewTests.fs",
+    "Name": "\u0022module Amount exposing (keep)\\nkeep : Int -\u003E Int\\nkeep number =\\n    requires number \u003E 0\\n    number\u0022 ]",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/RulesReviewTests.fs",
+    "Name": "\u0022module Counter exposing (Counter, make)\\ntype Counter = Counter Int\\ninvariant (Counter number) -\u003E number \u003E= 0\\nmake : Counter\\nmake = Counter 1\u0022",
+    "Size": 158,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/RulesReviewTests.fs",
+    "Name": "\u0022module Guarded exposing (Guarded, make)\\ntype Guarded = Guarded Int\\ninvariant _ -\u003E True\\nmake : Int -\u003E Guarded\\nmake number = if number \u003E= 0 then Guarded 1 else Guarded 0\u0022 ]",
+    "Size": 193,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/RulesReviewTests.fs",
+    "Name": "\u0022module Step exposing (Msg(..), step)\\ntype Msg = Comment | Close\\nstep : Msg -\u003E { status : Bool, count : Int } -\u003E ({ status : Bool, count : Int }, Cmd Msg)\\nstep msg model = case msg of\\n    Comment -\u003E ( { model | count = 1 }, Cmd.none )\\n    Close -\u003E ( { model | status = True }, Cmd.none )\u0022 ]",
+    "Size": 313,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/RulesTests.fs",
+    "Name": "\u0022increment : Int -\u003E Int\\nincrement number =\\n    requires number \u003E 0\\n    ensures result == number\\n    number\\ncaller : Int -\u003E Int\\ncaller number =\\n    requires number \u003E 0\\n    ensures increment number == result\\n    increment number\u0022",
+    "Size": 248,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/RulesTests.fs",
+    "Name": "\u0022increment : Int -\u003E Int\\nincrement number =\\n    requires number \u003E 0\\n    number\\ncaller : Int -\u003E Int\\ncaller number = increment number\u0022",
+    "Size": 148,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/RulesTests.fs",
+    "Name": "\u0022increment : Int -\u003E Int\\nincrement number =\\n    requires number \u003E 0\\n    requires number \u003C 0\\n    ensures result == number\\n    number\u0022",
+    "Size": 148,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/RulesTests.fs",
+    "Name": "\u0022increment number =\\n    let\\n        local argument =\\n            requires argument \u003E 0\\n            argument\\n    in\\n    local number\u0022",
+    "Size": 146,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/RulesTests.fs",
+    "Name": "\u0022module Caller exposing (bad, good)\\nimport Provider\\nbad : Int -\u003E Int\\nbad number = Provider.keep number\\ngood : Int -\u003E Int\\ngood number = if number \u003E 0 then Provider.keep number else 0\u0022",
+    "Size": 199,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/RulesTests.fs",
+    "Name": "\u0022module Client exposing (relay)\\nimport Box exposing (Box)\\nrelay : Int -\u003E Box\\nrelay number = Box.make number\u0022 ]",
+    "Size": 127,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/RulesTests.fs",
+    "Name": "\u0022module First exposing (Box, make)\\nimport Second\\ntype Box = Box Int\\ninvariant (Box number) -\u003E number \u003E= 0\\nmake : (Box, Second.Box)\\nmake = (Box (-1), Second.zero)\u0022",
+    "Size": 179,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/RulesTests.fs",
+    "Name": "\u0022module GeneratedCalls exposing (bump)\\nbump : Int -\u003E Int -\u003E Int\\nbump ignored number =\\n    requires number \u003E= 0\\n    requires number \u003C 100\\n    ensures result == number \u002B 1\\n    number \u002B 1\\n\u0022",
+    "Size": 201,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/RulesTests.fs",
+    "Name": "\u0022module Generic exposing (wrongFirst)\\nwrongFirst : a -\u003E a -\u003E Bool\\nwrongFirst left right =\\n    ensures result == (left == right)\\n    left == right\\n\u0022 ]",
+    "Size": 172,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/RulesTests.fs",
+    "Name": "\u0022module GenericFirst exposing (first)\\nfirst : List a -\u003E Maybe a\\nfirst items =\\n    ensures result /= Nothing\\n    List.head items\u0022",
+    "Size": 144,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/RulesTests.fs",
+    "Name": "\u0022module Laws exposing (identity)\\nimport Relay\\nidentity : Int -\u003E Bool\\nidentity number = Relay.keep number == number\u0022 with",
+    "Size": 139,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/RulesTests.fs",
+    "Name": "\u0022module Laws exposing (property)\\nimport Count exposing (Count)\\nproperty : (Int -\u003E Count) -\u003E Int -\u003E Bool\\nproperty function number = Count.value (function number) \u003E= 0\u0022 with",
+    "Size": 184,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/RulesTests.fs",
+    "Name": "\u0022module Ordinary exposing (Contract(..), Rule, contract, rule)\\ntype Contract = Contract\\ntype alias Rule value = value -\u003E Bool\\ncontract : Contract\\ncontract = Contract\\nrule : Rule Int\\nrule _ = False\u0022 ]",
+    "Size": 223,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/RulesTests.fs",
+    "Name": "\u0022module Second exposing (Box, zero)\\ntype Box = Box Int\\ninvariant (Box number) -\u003E number \u003E= 0\\nzero : Box\\nzero = Box 0\u0022",
+    "Size": 133,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/RulesTests.fs",
+    "Name": "\u0022module Types exposing (First, Second, first, second)\\ntype First = First Int\\ninvariant (First number) -\u003E number \u003E= 0\\ntype Second = Second Bool\\ninvariant (Second flag) -\u003E flag\\nfirst : First\\nfirst = First 1\\nsecond : Second\\nsecond = Second True\u0022 ]",
+    "Size": 270,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/RulesTests.fs",
+    "Name": "\u0022type Account = Account Int\\ninvariant (Account number) -\u003E number \u003E 0\\ninvariant (Account number) -\u003E number \u003C 0\\nopen = Account 0\\ngood account = account\\nbad account = account\\nwrap account = account\u0022",
+    "Size": 213,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/RulesTests.fs",
+    "Name": "$\u0022sample{index}: expected {countCalls program} calls, found {calls.Length}; {render program}\\n{Checks.text report}\u0022",
+    "Size": 127,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/RulesTests.fs",
+    "Name": "(\u0022module Box exposing (Box, make)\\ntype Box = Box Int\\ninvariant (Box number) -\u003E number \u003E= 0\\nmake : Int -\u003E Box\\nmake _ = Box \u0022",
+    "Size": 141,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/RulesTests.fs",
+    "Name": "for condition, expected in [ \u0022result \u003E number\u0022, Checks.Verdict.Proved; \u0022result == number\u0022, Checks.Verdict.Refuted ] do",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/ServiceTests.fs",
+    "Name": "$\u0022module Only{index} exposing (..)\\nimport Shared\\nbad : String\\nbad = Shared.value\\n{String(\u0027\\n\u0027, round)}worse = \u0027a\u0027 \u002B {index}\\n\u0022 ]",
+    "Size": 146,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/Things.fs",
+    "Name": "/// A program that is not \u0060init\u0060, \u0060update\u0060 and \u0060subscriptions\u0060: a state that steps at fixed times, and never gets a message.",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/VendorTests.fs",
+    "Name": "$\u0022{directory}: expected every vendored file to be listed; found unlisted files {unlisted}. Remove unexpected files or correct the manifest from upstream.\u0022",
+    "Size": 162,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/Termacy.Elm.Tests/fixtures/prove-attacks3/src/Bump.elm",
+    "Name": "module Bump exposing (Contract(..), Even, Rule, bump, chained, halves, later, make, nested, partial, plain, requiresOnly, twice, weak, wrongFirst)",
+    "Size": 146,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/elm/support/Test.elm",
+    "Name": "Expect.fail (text \u002B\u002B \u0022 (for \u0022 \u002B\u002B Debug.toString example \u002B\u002B \u0022, example \u0022 \u002B\u002B String.fromInt seed \u002B\u002B \u0022)\u0022)",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  }
+]

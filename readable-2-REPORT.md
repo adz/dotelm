@@ -16,9 +16,15 @@ Capture REFERENCE with --cli pointing to a built 138bb62 CLI; use sibling output
 so generated source paths (embedded in debug information) stay identical.
 Syntax-tree measurement (F#/C#, including locals): functions over 60 lines 108 -> 106;
 source lines over 120 columns 491 -> 490. ChecksContracts: 2 -> 0 oversized functions.
+Gate: tools/Readability uses SDK F# and C# syntax trees; checks local functions too.
+Line widths cover F#, C#, Python, shell and Elm outside vendor/build outputs.
+One exception list, tools/readability-exceptions.json; --tighten can only reduce budgets
+and occurrence counts. New/longer/duplicated exceptions fail. No packages downloaded.
+mise run check includes the gate and self-tests (not invoked as a combined command here).
+Measured gate 3.68 s. Oversized-function/line fixture failed; corrected fixture passed.
 Speed / cases: baseline is readable-1 report; fresh middle/end measurements pending.
 Left: readability pass over Checks, ChecksSymbolic, ChecksZ3, ChecksTranslate,
 RulesReview, Emit, Flat, Lower, Parser, Resolve, Bootstrap,
-CoreCheck, Incremental, remaining src, C# client, test helpers; 60/120-line gate.
+CoreCheck, Incremental, remaining src, C# client, test helpers.
 Bugs found: empty-requires consistency obligation above. Uncertain names: none yet.
 Temporary validation artifacts: /tmp/readable-2. /home remains above 1.5 GB free.

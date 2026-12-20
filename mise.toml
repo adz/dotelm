@@ -15,6 +15,8 @@ dotnet test Termacy.Elm.slnx --no-build --no-restore -v q -m:1 -nr:false
 dotnet build tests/Termacy.Elm.Speed -c Release -v q -m:1 -nr:false -p:UseSharedCompilation=false -warnaserror
 dotnet tests/Termacy.Elm.Speed/bin/Release/net10.0/Termacy.Elm.Speed.dll
 scripts/format.sh --check
+dotnet tools/Readability/bin/Debug/net10.0/Readability.dll --self-test
+dotnet tools/Readability/bin/Debug/net10.0/Readability.dll --check . tools/readability-exceptions.json
 """
 
 [tasks.publish-aot-client]
