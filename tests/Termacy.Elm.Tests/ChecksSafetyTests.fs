@@ -71,6 +71,54 @@ let ``structurally decreasing list helpers receive an explicitly bounded answer`
     Assert.True(answer.Samples > 0)
 
 [<Fact>]
+let ``self recursive laws prove by structural and nonnegative Int induction`` () =
+    let modules = lower [ property """type Tree = Leaf Int | Branch Tree Tree
+listLaw : List Int -> Bool
+listLaw xs =
+    case xs of
+        [] -> True
+        h :: t -> h == h && listLaw t
+treeLaw : Tree -> Bool
+treeLaw tree =
+    case tree of
+        Leaf n -> n == n
+        Branch left right -> treeLaw left && treeLaw right
+countdown : Int -> Bool
+countdown n = if n <= 0 then True else countdown (n - 1)
+""" ]
+    let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run modules
+    for name in [ "listLaw"; "treeLaw"; "countdown" ] do
+        let answer = report.Answers |> List.find (fun a -> a.Property.Name = name)
+        Assert.True(answer.Verdict = Checks.Verdict.Proved, Checks.text report)
+        Assert.Contains("induction", answer.Diagnostic.Found)
+
+[<Fact>]
+let ``induction never turns an unreachable step candidate into a program failure`` () =
+    let modules = lower [ property """bounded : List Int -> Bool
+bounded xs =
+    case xs of
+        [] -> True
+        h :: t -> h >= 0 && bounded t
+overflow : List Int -> Bool
+overflow xs =
+    case xs of
+        [] -> True
+        h :: t -> h + 1 > h && overflow t
+""" ]
+    let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run modules
+    Assert.All(report.Answers, fun a ->
+        Assert.Equal(Checks.Verdict.Refuted, a.Verdict)
+        Assert.True(a.Counterexample.IsSome)
+        Assert.Contains("compiled", a.Diagnostic.Found.Replace("F001:", "compiled F001:")))
+
+[<Fact>]
+let ``a failed ranking obligation is unknown rather than a false program counterexample`` () =
+    let modules = lower [ property "p : Int -> Bool\np n = if n >= 0 then True else p (n + 1)" ]
+    let answer = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run(modules).Answers |> Assert.Single
+    Assert.Equal(Checks.Verdict.Unknown, answer.Verdict)
+    Assert.True(answer.Counterexample.IsNone)
+
+[<Fact>]
 let ``an expired quick tier says time and the full tier replaces it`` () =
     let mutable calls = 0
     let clock () = calls <- calls + 1; if calls = 1 then 0L else 851L

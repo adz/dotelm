@@ -31,6 +31,7 @@
     <Compile Include="ChecksSymbolic.fs" />
     <Compile Include="ChecksZ3.fs" />
     <Compile Include="ChecksBound.fs" />
+    <Compile Include="ChecksInduction.fs" />
     <Compile Include="ChecksRules.fs" />
     <Compile Include="ChecksContracts.fs" />
     <Compile Include="ChecksReplay.fs" />

@@ -25,6 +25,7 @@ type private ZValue =
     | ZRecord of Map<string, ZValue>
     | ZCase of Constructor * ZValue list
     | ZList of ZValue list
+    | ZCons of ZValue * ZValue
     | ZChoice of string * ZValue * ZValue
     | ZOpaque of int
     | ZLiteral of string
@@ -157,6 +158,7 @@ let solveWith (summaries: Map<GlobalName, (Expr * Expr) list>) (types: Map<Globa
         | ZRecord fields -> ZRecord(Map.map (fun _ value -> compact value) fields)
         | ZCase(ctor, items) -> ZCase(ctor, List.map compact items)
         | ZList items -> ZList(List.map compact items)
+        | ZCons(head, tail) -> ZCons(compact head, compact tail)
         | ZChoice(condition, yes, no) -> ZChoice(share "Bool" condition, compact yes, compact no)
         | value -> value
     // Structural sameness, so that a conditional whose two sides are already the same value does
@@ -169,6 +171,7 @@ let solveWith (summaries: Map<GlobalName, (Expr * Expr) list>) (types: Map<Globa
         | ZBool a, ZBool b -> a = b
         | ZUnit, ZUnit -> true
         | ZProduct a, ZProduct b | ZList a, ZList b -> a.Length = b.Length && List.forall2 same a b
+        | ZCons(a, b), ZCons(c, d) -> same a c && same b d
         | ZRecord a, ZRecord b ->
             Map.keys a = Map.keys b && Map.forall (fun key value -> same value a[key]) b
         | ZCase(a, these), ZCase(b, those) -> a.Type = b.Type && a.Index = b.Index && List.forall2 same these those
@@ -200,6 +203,9 @@ let solveWith (summaries: Map<GlobalName, (Expr * Expr) list>) (types: Map<Globa
         | ZBool a, ZBool b -> notT (xorT a b)
         | ZUnit, ZUnit -> t
         | ZInvalid, _ | _, ZInvalid -> freshBit ()
+        | ZCons(a, b), ZCons(c, d) -> andT (equal a c) (equal b d)
+        | ZCons(a, b), ZList(h :: tail) | ZList(h :: tail), ZCons(a, b) -> andT (equal a h) (equal b (ZList tail))
+        | ZCons _, ZList [] | ZList [], ZCons _ -> f
         | ZProduct a, ZProduct b | ZList a, ZList b ->
             if a.Length <> b.Length then f else List.fold2 (fun found a b -> andT found (equal a b)) t a b
         | ZRecord a, ZRecord b ->
@@ -247,7 +253,7 @@ let solveWith (summaries: Map<GlobalName, (Expr * Expr) list>) (types: Map<Globa
             | "Elm.Kernel.Utils.gt", [ a; b ] -> ZBool $"(bvsgt {number a} {number b})", t
             | "Elm.Kernel.Utils.le", [ a; b ] -> ZBool $"(bvsle {number a} {number b})", t
             | "Elm.Kernel.Utils.ge", [ a; b ] -> ZBool $"(bvsge {number a} {number b})", t
-            | "Elm.Kernel.List.cons", [ head; tail ] -> (match tail with ZList rest -> ZList(head :: rest) | _ -> unknown "list cons tail is not modelled"), t
+            | "Elm.Kernel.List.cons", [ head; tail ] -> (match tail with ZList rest -> ZList(head :: rest) | _ -> ZCons(head, tail)), t
             | _ -> unknown $"symbolic operation {view} is not modelled"
     let rec apply head (values: ZValue list) =
         match head with
@@ -310,6 +316,8 @@ let solveWith (summaries: Map<GlobalName, (Expr * Expr) list>) (types: Map<Globa
             | ZCase(ctor, values), Step.Argument(wanted, index) when ctor.Type = wanted.Type && ctor.Index = wanted.Index && index < values.Length -> values[index]
             | ZList(head :: _), Step.Head -> head
             | ZList(_ :: rest), Step.Tail -> ZList rest
+            | ZCons(head, _), Step.Head -> head
+            | ZCons(_, tail), Step.Tail -> tail
             | _ -> fresh target) (narrow currentPath value)
     let rec place subject = function
         | Place.Subject -> subject
@@ -437,6 +445,7 @@ let solveWith (summaries: Map<GlobalName, (Expr * Expr) list>) (types: Map<Globa
                     | ZChoice(c, a, b) -> iteT c (testValue a) (testValue b)
                     | ZCase(constructor, _) -> (match test with Test.Case other when constructor.Type = other.Type && constructor.Index = other.Index -> t | _ -> f)
                     | ZList items -> (match test with Test.Nil when items.IsEmpty -> t | Test.Cons when not items.IsEmpty -> t | _ -> f)
+                    | ZCons _ -> (match test with Test.Cons -> t | _ -> f)
                     | ZInvalid -> freshBit ()
                     | value -> (match test with Test.Constant c -> equal (constant c) value | _ -> unknown "pattern test is not modelled")
                 testValue value
@@ -476,7 +485,7 @@ let solveWith (summaries: Map<GlobalName, (Expr * Expr) list>) (types: Map<Globa
         | ChecksInput.Record fields -> ZRecord(fields |> List.map (fun (name, shape) -> name, input shape) |> Map.ofList)
         | ChecksInput.Case(constructor, _, items) -> ZCase(constructor, List.map input items)
         | ChecksInput.Nil -> ZList []
-        | ChecksInput.Cons(head, tail) -> lift (function ZList rest -> ZList(input head :: rest) | _ -> unknown "list input") (input tail)
+        | ChecksInput.Cons(head, tail) -> lift (function ZList rest -> ZList(input head :: rest) | tail -> ZCons(input head, tail)) (input tail)
         | ChecksInput.Select(slot, yes, no) -> choose $"v{slot}" (input no) (input yes)
         | ChecksInput.Pick _ | ChecksInput.Call _ -> unknown "recursive inputs are sampled, not proved by induction"
     try

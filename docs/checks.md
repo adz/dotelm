@@ -70,7 +70,7 @@ Full checks can abstract a currently proved provider into arbitrary results sati
 body. This additional basis uses z3 and supports scalar and nonrecursive data results. Repeated calls obey congruence.
 Abstract counterexamples are not program failures: only real compiled replay can report those. A provider's contracts,
 result rules and reached precondition obligations must be proved first, transitively; changes invalidate conditional answers.
-Recursive/list-valued summaries and induction are not established by this abstraction and remain explicitly unknown.
+Recursive/list-valued summaries are not established by this abstraction and remain explicitly unknown.
 
 ## Opaque values
 
@@ -86,6 +86,15 @@ generated as inputs; hidden-constructor Elm data can be generated and checked ag
 Lists are generated to length 3. Even a successful symbolic check of every encoded list is **unknown: bounded**, not proved
 for arbitrary lists. Pattern-based laws and bounded recursive library traversals can be checked this way; evaluation and
 Boolean-diagram work limits may still leave a traversal unknown.
+Full checks additionally prove directly self-recursive Bool laws by structural induction on one list/custom-type argument,
+or by a nonnegative strictly decreasing Int argument. Every recursive call must qualify; arguments are still evaluated,
+with overflow checked, and must meet the same entry assumptions. Constructor cases use arbitrary opaque subterms, not a
+bounded list masquerading as an unbounded input. Only valid base/step obligations add a proof; step models never become
+program counterexamples. Induction tries at most eight arguments and sixteen constructor cases, with the existing expression
+and solver limits and a two-second step-query budget. It does not yet infer contracts for recursive data-producing functions,
+mutual recursion, increasing counters, or the library traversal lemmas needed for general map/filter/fold laws. These stay
+unknown. No unbounded-memory or unbounded-Int assumption is added.
+
 A state-machine induction is written as two ordinary laws: the initial state satisfies the invariant, and every input/state
 pair satisfying it preserves it for one step. Proving these establishes finite-step preservation; it does not establish
 termination, liveness, environmental assumptions, or that the invariant describes all reachable states.

@@ -506,7 +506,15 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                 | Error reason when reason.Contains "recursive input" ->
                     { result with Diagnostic = { result.Diagnostic with Found = result.Diagnostic.Found + "; 0 generated cases ran; none met the assumptions; size reached 0" } }
                 | _ -> result
-        { Answers = answers.Values |> Seq.map complete |> List.ofSeq; Replayed = replayed; Reused = reused }
+        let induct result =
+            if quick || result.Verdict <> Verdict.Unknown || result.Samples = 0 then result
+            else
+                let definition = definitions[result.Property]
+                match ChecksInduction.prove z3 trusted reviewed opaque inputTypes definitions (Map.tryFind result.Property assumptions) definition with
+                | Some basis ->
+                    { result with Verdict = Verdict.Proved; Bound = None; Diagnostic = diagnostic modules[result.Property.Module] definition.Body.Site result.Property.Name Verdict.Proved basis }
+                | None -> result
+        { Answers = answers.Values |> Seq.map complete |> Seq.map induct |> List.ofSeq; Replayed = replayed; Reused = reused }
 
     member private this.RunRules(modules: Map<ModuleId, Module>, forced: Set<GlobalName>, preconditions: Map<GlobalName, Expr>, ?quick: bool) : Report =
         let prepared = ChecksRules.prepareWith forced preconditions modules
