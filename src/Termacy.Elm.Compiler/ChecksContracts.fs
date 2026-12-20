@@ -221,8 +221,10 @@ let prepare (modules: Map<ModuleId, Module>) =
                 site
                 ChecksInput.boolType
                 (Form.If(premise, expr site ChecksInput.boolType (Form.Constant(Constant.Bool false)), truth site))
-        emit true { Name = name; Quantified = first.Function.Quantified; Body = lambda site parameters negated }
-        consistency <- consistency.Add(name, target)
+        // An empty conjunction is inhabited for every argument type, even those we cannot generate.
+        if not first.Preconditions.IsEmpty then
+            emit true { Name = name; Quantified = first.Function.Quantified; Body = lambda site parameters negated }
+            consistency <- consistency.Add(name, target)
         let premiseName = { target with Name = "$requiresAll/" + target.Name }
         let targetSite = first.Function.Body.Site
         let targetArgs = args |> List.map (fun arg -> { arg with Site = targetSite })

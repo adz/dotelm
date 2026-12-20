@@ -73,6 +73,19 @@ let private project () =
 let private write (folder: string) (name: string) (text: string) =
     File.WriteAllText(Path.Combine(folder, "src", name), text)
 
+[<Theory>]
+[<InlineData("same : a -> a\nsame value =\n    ensures result == value\n    value\n")>]
+[<InlineData("wrongFirst : a -> a -> Bool\nwrongFirst left right =\n    ensures result == True\n    left == right\n")>]
+let ``full prove explains ensures-only polymorphism without inventing requires`` declaration =
+    let folder = project ()
+    use cleanup = removeWhenFinished folder
+    write folder "Generic.elm" ("module Generic exposing (..)\n" + declaration)
+    let output, error, code = runCli [ "prove"; "--full"; "--project"; folder ] folder (cacheDir ())
+    Assert.Equal(1, code)
+    Assert.Equal("", error)
+    Assert.Contains("every possible argument type", output)
+    Assert.DoesNotContain("requires", output)
+
 [<Fact>]
 let ``a compiler started where the shell turns the server collector off uses it all the same`` () =
     let folder = project ()
