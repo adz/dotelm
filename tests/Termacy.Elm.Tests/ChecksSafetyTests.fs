@@ -118,7 +118,7 @@ let ``z3 shares repeated arithmetic rather than exponentially expanding text`` (
             ($"p : Int -> Int -> Bool\np x y =\n    if x > 1 && y > 1 && x < 5000 && y < 5000 then\n        let\n            a0 = x * y\n{bindings}\n        in\n        a30 == y * x\n    else\n        True")
             [ ChecksInput.intType; ChecksInput.intType ]
     let result =
-        ChecksZ3.solve { Path = ChecksZ3.findZ3 (); Timeout = 2000 } Set.empty Set.empty Set.empty definitions root plan
+        ChecksZ3.solve (ChecksTranslate.context definitions) { Path = ChecksZ3.findZ3 (); Timeout = 2000 } root plan
     Assert.True((result = ChecksZ3.Valid), $"{result}")
 
 [<Fact>]
@@ -205,7 +205,8 @@ let private proveInduction text =
     let types = modules |> Map.values |> Seq.collect _.Types |> Seq.map (fun t -> t.Name, t) |> Map.ofSeq
     let root = definitions[{ Module = appModule "Safety"; Name = "p" }]
     let z3 = { ChecksZ3.Z3.Path = ChecksZ3.findZ3 (); ChecksZ3.Z3.Timeout = 2000 }
-    ChecksInduction.prove z3 Set.empty Set.empty Set.empty types definitions None root
+    let context = { ChecksTranslate.context definitions with Types = types }
+    ChecksInduction.prove context z3 None root
 
 [<Fact>]
 let ``a recursive call that is not smaller makes the step fail rather than count as true under not`` () =
@@ -302,11 +303,10 @@ let ``different opaque evaluations do not prove disequality in either solver`` (
         ]
     let opaque = Set.singleton { Module = { Package = "elm/core@1.0.5"; Name = [ "Platform"; "Cmd" ] }; Name = "Cmd" }
     let reviewed = Generated.library.Functions |> Map.keys |> Set.ofSeq
-    match ChecksSymbolic.solve 30000 Set.empty reviewed opaque definitions root plan (fun () -> false) with
+    let context = { ChecksTranslate.context definitions with Reviewed = reviewed; Opaque = opaque }
+    match ChecksSymbolic.solve context 30000 root plan (fun () -> false) with
     | ChecksSymbolic.Incomplete(_, _, reason) -> Assert.Contains("opaque", reason)
     | other -> failwithf "different opaque values have unestablished equality: %A" other
-    match
-        ChecksZ3.solve { Path = ChecksZ3.findZ3 (); Timeout = 2000 } Set.empty reviewed opaque definitions root plan
-    with
+    match ChecksZ3.solve context { Path = ChecksZ3.findZ3 (); Timeout = 2000 } root plan with
     | ChecksZ3.Incomplete(_, _, reason) -> Assert.Contains("opaque", reason)
     | other -> failwithf "different opaque values have unestablished equality: %A" other

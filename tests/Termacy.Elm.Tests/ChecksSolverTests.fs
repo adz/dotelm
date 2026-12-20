@@ -75,15 +75,12 @@ let ``both solvers are measured on thirty two realistic rules and replay their a
                         false
                 let outcome =
                     if solver = "diagram" then
-                        ChecksSymbolic.solve 30000 Set.empty Set.empty Set.empty definitions root plan (fun () -> false)
+                        ChecksSymbolic.solve (ChecksTranslate.context definitions) 30000 root plan (fun () -> false)
                     else
                         match
                             ChecksZ3.solve
+                                (ChecksTranslate.context definitions)
                                 { Path = ChecksZ3.findZ3 (); Timeout = 2000 }
-                                Set.empty
-                                Set.empty
-                                Set.empty
-                                definitions
                                 root
                                 plan
                         with

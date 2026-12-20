@@ -67,7 +67,7 @@ let private modelInputs (plan: ChecksInput.Plan) (model: Dictionary<int, bool>) 
             |> List.fold (fun value index -> value ||| (bit (index * plan.Bits.Length + slot) <<< index)) 0UL
             |> int64)
 
-let private checkQuestion maximum expired context (root: Definition) (plan: ChecksInput.Plan) =
+let solve context maximum (root: Definition) (plan: ChecksInput.Plan) expired =
     let diagram = Diagram(maximum, expired)
     let algebra, assumptions = scalarAlgebra diagram plan.Bits.Length expired
     try
@@ -78,18 +78,3 @@ let private checkQuestion maximum expired context (root: Definition) (plan: Chec
     with
     | ChecksTranslate.Unknown(name, site, reason) -> Incomplete(name, site, reason)
     | Limit -> Incomplete(root.Name, root.Body.Site, budgetReason)
-
-let solveWith inputRules types maximum trusted reviewed opaque definitions root plan expired =
-    let context: ChecksTranslate.Context = {
-        Definitions = definitions
-        Types = types
-        Trusted = trusted
-        Reviewed = reviewed
-        Opaque = opaque
-        Contracts = Map.empty
-        InputRules = inputRules
-    }
-    checkQuestion maximum expired context root plan
-
-let solve maximum trusted reviewed opaque definitions root plan expired =
-    solveWith Map.empty Map.empty maximum trusted reviewed opaque definitions root plan expired

@@ -968,7 +968,7 @@
   {
     "File": "src/Termacy.Elm.Compiler/ChecksInduction.fs",
     "Name": "prove",
-    "Size": 368,
+    "Size": 364,
     "Count": 1,
     "Kind": "function"
   },
@@ -2382,14 +2382,14 @@
   {
     "File": "tests/Termacy.Elm.Tests/ChecksSolverTests.fs",
     "Name": "both solvers are measured on thirty two realistic rules and replay their answers",
-    "Size": 102,
+    "Size": 99,
     "Count": 1,
     "Kind": "function"
   },
   {
     "File": "tests/Termacy.Elm.Tests/ChecksSpeedTests.fs",
     "Name": "_.home made solver answers realistic rules within its budgets",
-    "Size": 111,
+    "Size": 110,
     "Count": 1,
     "Kind": "function"
   },
@@ -2445,14 +2445,14 @@
   {
     "File": "tests/Termacy.Elm.Tests/ChecksTests.fs",
     "Name": "generated expressions agree with compiled execution including both Int extrema",
-    "Size": 106,
+    "Size": 96,
     "Count": 1,
     "Kind": "function"
   },
   {
     "File": "tests/Termacy.Elm.Tests/ChecksTests.fs",
     "Name": "random function-argument programs never prove a compiled counterexample",
-    "Size": 72,
+    "Size": 68,
     "Count": 1,
     "Kind": "function"
   },

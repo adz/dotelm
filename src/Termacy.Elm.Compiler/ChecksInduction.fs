@@ -7,16 +7,9 @@ open Termacy.Elm.Compiler.Core
 
 exception private Unsupported
 
-let prove
-    z3
-    trusted
-    reviewed
-    opaque
-    (types: Map<GlobalName, TypeDefinition>)
-    (definitions: Map<GlobalName, Definition>)
-    (eligibility: Expr option)
-    (root: Definition)
-    =
+let prove (context: ChecksTranslate.Context) z3 (eligibility: Expr option) (root: Definition) =
+    let types = context.Types
+    let definitions = context.Definitions
     let truth site : Expr = { Site = site; Type = ChecksInput.boolType; Form = Form.Constant(Constant.Bool true) }
     let expr site kind form : Expr = { Site = site; Type = kind; Form = form }
     let conjunction site a b =
@@ -348,7 +341,13 @@ let prove
                                                 | _ -> raise Unsupported)
                                     ({ Arguments = arguments; Bits = slots.ToArray(); Bounded = false; Sizes = [||] }
                                     : ChecksInput.Plan))
-                            let definitions = definitions.Add(root.Name, rewritten)
+                            let context = {
+                                context with
+                                    Definitions = definitions.Add(root.Name, rewritten)
+                                    Types = Map.empty
+                                    InputRules = Map.empty
+                                    Contracts = Map.empty
+                            }
                             let started = System.Environment.TickCount64
                             let valid =
                                 plans
@@ -356,11 +355,8 @@ let prove
                                     let remaining = 2000L - (System.Environment.TickCount64 - started)
                                     remaining > 0L
                                     && ChecksZ3.solve
+                                        context
                                         { z3 with Timeout = min z3.Timeout (max 1 (int remaining / 2)) }
-                                        trusted
-                                        reviewed
-                                        opaque
-                                        definitions
                                         rewritten
                                         plan = ChecksZ3.Valid)
                             if valid then

@@ -148,8 +148,7 @@ pRecord r = r.enabled == r.enabled
             | Ok plan ->
                 let watch = System.Diagnostics.Stopwatch.StartNew()
                 let outcome =
-                    ChecksSymbolic.solve 30000 Set.empty Set.empty Set.empty definitions definition plan (fun () ->
-                        false)
+                    ChecksSymbolic.solve (ChecksTranslate.context definitions) 30000 definition plan (fun () -> false)
                 watch.Stop()
                 let label =
                     match outcome with

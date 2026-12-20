@@ -27,9 +27,9 @@ let private model text =
     modules, definitions, root, plan
 
 let private results definitions root plan =
-    let diagram = ChecksSymbolic.solve 30000 Set.empty Set.empty Set.empty definitions root plan (fun () -> false)
-    let z3 =
-        ChecksZ3.solve { Path = ChecksZ3.findZ3 (); Timeout = 2000 } Set.empty Set.empty Set.empty definitions root plan
+    let context = ChecksTranslate.context definitions
+    let diagram = ChecksSymbolic.solve context 30000 root plan (fun () -> false)
+    let z3 = ChecksZ3.solve context { Path = ChecksZ3.findZ3 (); Timeout = 2000 } root plan
     diagram, z3
 
 [<Theory>]

@@ -44,6 +44,16 @@ type Context = {
     InputRules: Map<Type, Expr list>
 }
 
+let context definitions : Context = {
+    Definitions = definitions
+    Types = Map.empty
+    Trusted = Set.empty
+    Reviewed = Set.empty
+    Opaque = Set.empty
+    Contracts = Map.empty
+    InputRules = Map.empty
+}
+
 [<RequireQualifiedAccess>]
 type private LiteralValue =
     | Float of significand: bigint * exponent: bigint

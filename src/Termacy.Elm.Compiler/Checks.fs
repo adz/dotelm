@@ -344,8 +344,7 @@ let internal wrapper bridge index (owner: Module) (definition: Definition) (plan
         Body = expr (Type.Function(listType, boolType)) (Core.Form.Lambda([ parameter ], body))
     }
 
-let private eligibility bridge index owner definition plan premise rules =
-    let adapter = wrapper bridge index owner definition plan
+let private eligibility index (adapter: Definition) plan premise rules =
     let body =
         match adapter.Body.Form with
         | Core.Form.Lambda(parameters, body) ->
@@ -566,21 +565,19 @@ let private functionBasis plan =
     else
         "; passed functions are arbitrary total extensional functions"
 
+let private translationContext (inputs: ProofInputs) : ChecksTranslate.Context = {
+    Definitions = inputs.Definitions
+    Types = inputs.Types
+    Trusted = inputs.Trusted
+    Reviewed = inputs.Reviewed
+    Opaque = inputs.Opaque
+    Contracts = Map.empty
+    InputRules = inputs.Rules
+}
+
 let private solveDiagram request maximum (slot: Slot) =
-    let inputs = request.Inputs
-    match
-        ChecksSymbolic.solveWith
-            Map.empty
-            inputs.Types
-            maximum
-            inputs.Trusted
-            inputs.Reviewed
-            inputs.Opaque
-            inputs.Definitions
-            slot.Definition
-            slot.Plan
-            request.Expired
-    with
+    let context = { translationContext request.Inputs with InputRules = Map.empty }
+    match ChecksSymbolic.solve context maximum slot.Definition slot.Plan request.Expired with
     | ChecksSymbolic.Valid ->
         Established
             "all signed 64-bit inputs and all constructors; reduced Boolean diagrams include every overflow path"
@@ -593,20 +590,8 @@ let private solveDiagram request maximum (slot: Slot) =
     | ChecksSymbolic.Incomplete(name, site, reason) -> Limited(name, site, reason)
 
 let private solveZ3 request configuration (slot: Slot) =
-    let inputs = request.Inputs
-    match
-        ChecksZ3.solveWith
-            inputs.Rules
-            Map.empty
-            inputs.Types
-            configuration
-            inputs.Trusted
-            inputs.Reviewed
-            inputs.Opaque
-            inputs.Definitions
-            slot.Definition
-            slot.Plan
-    with
+    let context = translationContext request.Inputs
+    match ChecksZ3.solve context configuration slot.Definition slot.Plan with
     | ChecksZ3.Valid ->
         Established(
             "all signed 64-bit inputs and all constructors; z3 checked bit-vector overflow" + functionBasis slot.Plan
@@ -848,16 +833,7 @@ let private prepareReplay (preparation: PropertyPreparation) (pending: PendingPr
             if premise.IsNone && (ChecksInput.functionRuleOutputs preparation.Inputs.Rules property.Plan).IsEmpty then
                 None
             else
-                Some(
-                    eligibility
-                        bridge
-                        index
-                        property.Owner
-                        property.Definition
-                        property.Plan
-                        premise
-                        preparation.Inputs.Rules
-                ))
+                Some(eligibility index wrappers[index] property.Plan premise preparation.Inputs.Rules))
         |> Array.choose id
         |> List.ofArray
     let reached = pending |> Seq.map _.Reached |> Set.unionMany
@@ -1175,12 +1151,8 @@ let private tryInduction (preparation: PropertyPreparation) solver result =
         let definition = inputs.Definitions[result.Property]
         match
             ChecksInduction.prove
+                (translationContext inputs)
                 solver
-                inputs.Trusted
-                inputs.Reviewed
-                inputs.Opaque
-                inputs.Types
-                inputs.Definitions
                 (Map.tryFind result.Property preparation.Assumptions)
                 definition
         with
@@ -1725,16 +1697,18 @@ module private ContractAnswers =
         | Some definition ->
             match ChecksInput.make proofs.Types (fst (arrows definition.Body.Type)) with
             | Ok plan when not plan.Bounded ->
+                let context = {
+                    ChecksTranslate.context proofs.Definitions.Value with
+                        Types = proofs.Types
+                        Trusted = proofs.Environment.Trusted
+                        Reviewed = proofs.Environment.Reviewed
+                        Opaque = proofs.Opaque
+                        Contracts = known
+                }
                 match
-                    ChecksZ3.solveWith
-                        Map.empty
-                        known
-                        proofs.Types
+                    ChecksZ3.solve
+                        context
                         { Path = ChecksZ3.findZ3 (); Timeout = Limits.fullSolverMilliseconds }
-                        proofs.Environment.Trusted
-                        proofs.Environment.Reviewed
-                        proofs.Opaque
-                        proofs.Definitions.Value
                         definition
                         plan
                 with

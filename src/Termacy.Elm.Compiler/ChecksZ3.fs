@@ -279,7 +279,7 @@ let private query configuration prefix (root: Definition) (plan: ChecksInput.Pla
             | Error reason -> incomplete reason
             | Ok reply -> Counterexample(modelInputs plan reply)
 
-let private checkQuestion context configuration (root: Definition) plan =
+let solve context configuration (root: Definition) plan =
     let terms = {
         Bindings = ResizeArray()
         Assumptions = ResizeArray()
@@ -300,18 +300,3 @@ let private checkQuestion context configuration (root: Definition) plan =
     | ChecksTranslate.Unknown(name, site, reason) -> Incomplete(name, site, reason)
     | ChecksTranslate.Limitation reason -> Incomplete(root.Name, root.Body.Site, reason)
     | error -> Incomplete(root.Name, root.Body.Site, "prover bug: z3 query failed: " + error.Message)
-
-let solveWith inputRules summaries types configuration trusted reviewed opaque definitions root plan =
-    let context: ChecksTranslate.Context = {
-        Definitions = definitions
-        Types = types
-        Trusted = trusted
-        Reviewed = reviewed
-        Opaque = opaque
-        Contracts = summaries
-        InputRules = inputRules
-    }
-    checkQuestion context configuration root plan
-
-let solve configuration trusted reviewed opaque definitions root plan =
-    solveWith Map.empty Map.empty Map.empty configuration trusted reviewed opaque definitions root plan

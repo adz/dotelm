@@ -325,11 +325,8 @@ let ``generated expressions agree with compiled execution including both Int ext
                 if useZ3 then
                     match
                         ChecksZ3.solve
+                            (ChecksTranslate.context definitions)
                             { Path = ChecksZ3.findZ3 (); Timeout = 2000 }
-                            Set.empty
-                            Set.empty
-                            Set.empty
-                            definitions
                             definitions[name]
                             plan
                     with
@@ -337,15 +334,8 @@ let ``generated expressions agree with compiled execution including both Int ext
                     | ChecksZ3.Counterexample values -> ChecksSymbolic.Counterexample values
                     | ChecksZ3.Incomplete(name, site, reason) -> ChecksSymbolic.Incomplete(name, site, reason)
                 else
-                    ChecksSymbolic.solve
-                        30000
-                        Set.empty
-                        Set.empty
-                        Set.empty
-                        definitions
-                        definitions[name]
-                        plan
-                        (fun () -> false)
+                    ChecksSymbolic.solve (ChecksTranslate.context definitions) 30000 definitions[name] plan (fun () ->
+                        false)
             match outcome with
             | ChecksSymbolic.Valid ->
                 proved <- proved + 1
@@ -394,15 +384,11 @@ let ``random function-argument programs never prove a compiled counterexample`` 
             let types = modules |> Map.values |> Seq.collect _.Types |> Seq.map (fun t -> t.Name, t) |> Map.ofSeq
             let root = definitions[{ Module = appModule "Fuzz"; Name = "p" }]
             let plan = ChecksInput.make types (fst (Arrows.split root.Body.Type)) |> Result.defaultWith failwith
-            let diagram =
-                ChecksSymbolic.solve 30000 Set.empty Set.empty Set.empty definitions root plan (fun () -> false)
+            let diagram = ChecksSymbolic.solve (ChecksTranslate.context definitions) 30000 root plan (fun () -> false)
             let z3 =
                 ChecksZ3.solve
+                    (ChecksTranslate.context definitions)
                     { Path = ChecksZ3.findZ3 (); Timeout = 2000 }
-                    Set.empty
-                    Set.empty
-                    Set.empty
-                    definitions
                     root
                     plan
             if diagram = ChecksSymbolic.Valid || z3 = ChecksZ3.Valid then
