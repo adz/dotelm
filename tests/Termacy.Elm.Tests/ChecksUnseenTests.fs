@@ -74,13 +74,56 @@ let ``string char and float literals a rule does not look at do not stop the pro
     Assert.Equal(Checks.Verdict.Proved, (answer "describe/notOverfull").Verdict)
 
 [<Fact>]
-let ``a caller relying on another module's rule is proved by contract`` () =
+let ``a caller preserving another module's proved rules is proved`` () =
     let report = run [
         source "Table" ("module Table exposing (Table, add)\nimport Rule exposing (Rule)\ntype Table = Table Int Int\nnotOverfull : Rule Table\nnotOverfull (Table used size) = used <= size\nsensible : Rule Table\nsensible (Table used size) = used >= 0 && size <= 100\nadd : Int -> Table -> Table\nadd n ((Table used size) as t) = if n >= 0 && n <= size - used then Table (used + n) size else t\n")
         source "Desk" ("module Desk exposing (twice)\nimport Table exposing (Table)\ntwice : Int -> Table -> Table\ntwice n t = Table.add n (Table.add n t)\n")
     ]
     let answer = report.Answers |> List.find (fun a -> a.Property.Name = "twice/notOverfull")
     Assert.Equal(Checks.Verdict.Proved, answer.Verdict)
+
+let private contractChain implementation relay =
+    [ rule
+      source "Cell" ("module Cell exposing (Cell, make, zero)\nimport Rule exposing (Rule)\ntype Cell = Cell Int\nnonnegative : Rule Cell\nnonnegative (Cell n) = n >= 0\nzero : Cell\nzero = Cell 0\nmake : Int -> Cell\nmake n = " + implementation + "\n")
+      source "Relay" ("module Relay exposing (forward)\nimport Cell exposing (Cell)\nforward : Int -> Cell\nforward n = " + relay + "\n")
+      source "Client" "module Client exposing (forward)\nimport Cell exposing (Cell)\nimport Relay\nforward : Int -> Cell\nforward n = Relay.forward n\n" ]
+
+[<Fact>]
+let ``a three module caller replays failing providers and follows resident changes both ways`` () =
+    let checker = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value)
+    let check implementation expected =
+        let report = checker.Run(lower (contractChain implementation "Cell.make n"))
+        for home in [ "Cell"; "Relay"; "Client" ] do
+            let name = if home = "Cell" then "make/nonnegative" else "forward/nonnegative"
+            let result = report.Answers |> List.find (fun a -> a.Property.Module.Name = [ home ] && a.Property.Name = name)
+            Assert.Equal(expected, result.Verdict)
+            if expected = Checks.Verdict.Refuted then
+                Assert.Contains("compiled code", result.Diagnostic.Found)
+                Assert.True(result.Counterexample.IsSome)
+    check "Cell (if n >= 0 then n else 0)" Checks.Verdict.Proved
+    check "Cell n" Checks.Verdict.Refuted
+    check "Cell (if n >= 0 then n else 0)" Checks.Verdict.Proved
+    check "Cell n" Checks.Verdict.Refuted
+
+[<Fact>]
+let ``unrefuted callers lead with the failing provider through every contract step`` () =
+    let report = run (contractChain "Cell n" "if n >= 0 then Cell.make n else Cell.zero" |> List.tail)
+    for home in [ "Relay"; "Client" ] do
+        let result = report.Answers |> List.find (fun a -> a.Property.Module.Name = [ home ] && a.Property.Name = "forward/nonnegative")
+        Assert.Equal(Checks.Verdict.Unknown, result.Verdict)
+        Assert.StartsWith("unknown: relies on Cell.make, which fails rule nonnegative: fix that first", result.Diagnostic.Found)
+
+[<Fact>]
+let ``unknown providers stay conditional through a three module chain`` () =
+    let sources = contractChain "if n == 0 then Cell 0 else make (n - 1)" "Cell.make 0"
+    let checker = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value)
+    for sources, expected in [ sources, Checks.Verdict.Unknown; contractChain "Cell 0" "Cell.make 0", Checks.Verdict.Proved; sources, Checks.Verdict.Unknown ] do
+        let report = checker.Run(lower sources)
+        for home in [ "Relay"; "Client" ] do
+            let result = report.Answers |> List.find (fun a -> a.Property.Module.Name = [ home ] && a.Property.Name = "forward/nonnegative")
+            Assert.Equal(expected, result.Verdict)
+            if expected = Checks.Verdict.Unknown then
+                Assert.Contains("holds if Cell.make keeps rule nonnegative, which is unknown", result.Diagnostic.Found)
 
 [<Fact>]
 let ``a refuted value without arguments omits the arguments part`` () =

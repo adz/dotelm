@@ -179,7 +179,6 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
         library.Types |> Map.toSeq |> Seq.choose (fun (name, kind) -> if Map.tryFind name native.Value.Types = Some kind then None else Some name) |> Set.ofSeq
         |> Set.union (contents |> Map.keys |> Set.ofSeq)
     let cache = Dictionary<GlobalName, (Module list * Map<ModuleId, TypeDefinition list> * bool) * Answer>()
-    let contractCache = Dictionary<GlobalName, string * Answer>()
     member private _.RunCore(modules: Map<ModuleId, Module>, forced: Set<GlobalName>, excluded: Set<GlobalName>, ?quick: bool) : Report =
         let quick = defaultArg quick false
         let started = clock ()
@@ -458,35 +457,10 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
 
     member private this.RunRules(modules: Map<ModuleId, Module>, ?quick: bool) : Report =
         let prepared = ChecksRules.prepare modules
-        let report = this.RunCore(prepared.Modules, prepared.Forced, prepared.CrossCalls, ?quick = quick)
+        // Replay the real implementation even for contract callers: a failing provider is most useful
+        // at the caller's own inputs. Conditional contract answers are resolved afresh below.
+        let report = this.RunCore(prepared.Modules, prepared.Forced, Set.empty, ?quick = quick)
         let definitions = prepared.Modules |> Map.values |> Seq.collect (fun m -> m.Definitions |> List.collect snd) |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
-        let opaque = modules |> Map.values |> Seq.collect (fun m -> m.Types |> List.filter (fun t -> t.Cases |> List.forall (fun (c, _) -> not (m.Exports.Contains c.Name))) |> List.map _.Name) |> Set.ofSeq |> Set.union foreignTypes
-        let mutable contractReused = 0
-        let contracts = prepared.CrossCalls |> Set.toList |> List.map (fun property ->
-            let definition = definitions[property]
-            let owner = prepared.Modules[property.Module]
-            let unknown reason = answer owner definition Verdict.Unknown None reason
-            let ruleName = property.Name.Split('/') |> Array.last
-            match Map.tryFind property prepared.Delegates with
-            | None -> unknown "cross-module result contract needs a direct bounded call; bind the result in its defining module or expose a contract-preserving helper"
-            | Some providers ->
-                let proved (provider: GlobalName) =
-                    report.Answers |> List.exists (fun a -> a.Property.Module = provider.Module && a.Property.Name = provider.Name + "/" + ruleName && a.Verdict = Verdict.Proved)
-                let names = providers |> Set.toList |> List.map _.Name |> String.concat ", "
-                let unproved = providers |> Set.toList |> List.filter (not << proved) |> List.map _.Name
-                let caveat = if unproved.IsEmpty then "" else " (whose own answer is not proved: " + String.concat ", " unproved + ")"
-                let fingerprint =
-                    (CoreText.write { owner with Definitions = [ false, [ definition ] ] }
-                     + String.concat "\n" (prepared.Rules |> List.map _.Text)
-                     + sprintf "%A" (modules |> Map.map (fun _ m -> m.Types)))
-                    |> System.Text.Encoding.UTF8.GetBytes |> System.Security.Cryptography.SHA256.HashData |> Convert.ToHexString
-                match contractCache.TryGetValue property with
-                | true, (before, result) when before = fingerprint -> contractReused <- contractReused + 1; result
-                | _ ->
-                    let result = answer owner definition Verdict.Proved None $"the result keeps the type rules by the contract of {names}{caveat}, not by its implementation"
-                    contractCache[property] <- fingerprint, result
-                    result)
-        let report = { report with Answers = report.Answers @ contracts; Reused = report.Reused + contractReused }
         let consistency =
             report.Answers |> List.choose (fun a -> prepared.Consistency |> Map.tryFind a.Property |> Option.map (fun target -> target, a)) |> Map.ofList
         let types = modules |> Map.values |> Seq.collect _.Types |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
@@ -505,7 +479,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                     | None -> given |> List.exists (involves targets active)
                 | _ -> false
         let contradictory = consistency |> Map.toList |> List.choose (fun (target, a) -> if a.Verdict = Verdict.Proved then Some target else None) |> Set.ofList
-        let answers = report.Answers |> List.choose (fun result ->
+        let normalize result =
             if prepared.Consistency.ContainsKey result.Property then None
             else
                 match Map.tryFind result.Property prepared.Obligations with
@@ -523,7 +497,50 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                     match Map.tryFind result.Property definitions with
                     | Some definition when not contradictory.IsEmpty && (fst (arrows definition.Body.Type) |> List.exists (involves contradictory Set.empty)) ->
                         Some { result with Verdict = Verdict.Unknown; Counterexample = None; Diagnostic = { result.Diagnostic with Code = "Q003"; Found = "unknown: an argument type has no values (its rules are contradictory)"; Hint = "Make the rules jointly satisfiable before relying on them." } }
-                    | _ -> Some result)
+                    | _ -> Some result
+        let current = report.Answers |> List.choose normalize |> List.map (fun a -> a.Property, a) |> Map.ofList
+        let resolved = Dictionary<GlobalName, Answer * (GlobalName * string * Verdict) option>()
+        let qualified (name: GlobalName) = String.concat "." (name.Module.Name @ [ name.Name ])
+        let unknown (result: Answer) reason =
+            { result with Verdict = Verdict.Unknown; Counterexample = None
+                          Diagnostic = diagnostic prepared.Modules[result.Property.Module] definitions[result.Property].Body.Site result.Property.Name Verdict.Unknown reason }
+        let rec resolve active property =
+            match resolved.TryGetValue property with
+            | true, result -> result
+            | _ ->
+                let actual = current[property]
+                let result =
+                    if Set.contains property active then unknown actual "cyclic result contracts have no established proof", None
+                    elif not (prepared.CrossCalls.Contains property) then actual, None
+                    else
+                        let active = Set.add property active
+                        let providers = prepared.Delegates |> Map.tryFind property |> Option.defaultValue Set.empty
+                        let prerequisites =
+                            [ for provider in providers do
+                                let obligations = current |> Map.keys |> Seq.filter (fun name -> name.Module = provider.Module && name.Name.StartsWith(provider.Name + "/", StringComparison.Ordinal)) |> Seq.toList
+                                if obligations.IsEmpty then
+                                    yield provider, property.Name.Split('/') |> Array.last, Verdict.Unknown
+                                else
+                                    for obligation in obligations do
+                                        let status, cause = resolve active obligation
+                                        if status.Verdict <> Verdict.Proved then
+                                            yield cause |> Option.defaultValue (provider, obligation.Name.Split('/') |> Array.last, status.Verdict) ]
+                        let blocker = prerequisites |> List.sortBy (fun (_, _, verdict) -> if verdict = Verdict.Refuted then 0 else 1) |> List.tryHead
+                        match blocker with
+                        | Some(provider, rule, verdict) ->
+                            if actual.Verdict = Verdict.Refuted then actual, blocker
+                            else
+                                let reason =
+                                    if verdict = Verdict.Refuted then $"relies on {qualified provider}, which fails rule {rule}: fix that first"
+                                    else $"holds if {qualified provider} keeps rule {rule}, which is unknown"
+                                unknown actual reason, blocker
+                        | None ->
+                            // A provider contract is a prerequisite, not a proof of arbitrary caller code.
+                            // Keep the compiled/symbolic result; forwarding alone needs no new assumption.
+                            actual, None
+                resolved[property] <- result
+                result
+        let answers = current |> Map.keys |> Seq.map (fun property -> resolve Set.empty property |> fst) |> Seq.toList
         let contradictions =
             [ for target in contradictory do
                 match prepared.Rules |> List.filter (fun r -> r.Target = target) with

@@ -64,8 +64,11 @@ ignored. If the rules of a type contradict one another, nothing may be proved fo
 
 Every exposed function that can produce the guarded type — directly, or inside Maybe, Result, tuples, records and lists —
 must keep the rule, assuming it of every such argument; lists are checked up to a bound and reported as proved up to 3. A
-value has to keep it too. Callers rely on the rule, not on the guarded function's body: an answer is keyed by the hash of
-the function and the rules it relies on, so a caller stays proved when the provider's body changes but its rule does not.
+value has to keep it too. Cross-module callers are checked against their real implementations, including compiled replay.
+A caller cannot be proved while any provider contract it relies on is refuted or unknown, transitively. A failing caller gets
+its own compiled counterexample when possible; otherwise the diagnostic leads with the failing provider and rule, or names
+the unknown prerequisite. Provider status is resolved afresh on every resident request, after rule consistency and bounded
+coverage are checked; cached caller results cannot outlive a change in a provider's answer.
 
 Step rules may take the message and the before-model and compare the after-model, as ordinary multi-argument Bool laws.
 The review lists each type's rules and each step's touched model fields and effect producers; a weak-rule audit in the
