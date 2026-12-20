@@ -374,23 +374,26 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
             let definition = definitions[property]
             let owner = prepared.Modules[property.Module]
             let unknown reason = answer owner definition Verdict.Unknown None reason
+            let ruleName = property.Name.Split('/') |> Array.last
             match Map.tryFind property prepared.Delegates with
             | None -> unknown "cross-module result contract needs a direct bounded call; bind the result in its defining module or expose a contract-preserving helper"
-            | Some callee ->
-                try
-                    dependencies trusted reviewed opaque modules definitions definitions[callee] |> ignore
-                    let fingerprint =
-                        CoreText.write { owner with Definitions = [ false, [ definition ] ] } +
-                        String.concat "\n" (prepared.Rules |> List.map _.Text) +
-                        sprintf "%A" (modules |> Map.map (fun _ m -> m.Types))
-                        |> System.Text.Encoding.UTF8.GetBytes |> System.Security.Cryptography.SHA256.HashData |> Convert.ToHexString
-                    match contractCache.TryGetValue property with
-                    | true, (before, result) when before = fingerprint -> contractReused <- contractReused + 1; result
-                    | _ ->
-                        let result = answer owner definition Verdict.Proved None $"callee {callee.Name} preserves the type rules by contract, not by its implementation"
-                        contractCache[property] <- fingerprint, result
-                        result
-                with Unsupported(_, _, reason) -> unknown reason)
+            | Some providers ->
+                let proved (provider: GlobalName) =
+                    report.Answers |> List.exists (fun a -> a.Property.Module = provider.Module && a.Property.Name = provider.Name + "/" + ruleName && a.Verdict = Verdict.Proved)
+                let names = providers |> Set.toList |> List.map _.Name |> String.concat ", "
+                let unproved = providers |> Set.toList |> List.filter (not << proved) |> List.map _.Name
+                let caveat = if unproved.IsEmpty then "" else " (whose own answer is not proved: " + String.concat ", " unproved + ")"
+                let fingerprint =
+                    (CoreText.write { owner with Definitions = [ false, [ definition ] ] }
+                     + String.concat "\n" (prepared.Rules |> List.map _.Text)
+                     + sprintf "%A" (modules |> Map.map (fun _ m -> m.Types)))
+                    |> System.Text.Encoding.UTF8.GetBytes |> System.Security.Cryptography.SHA256.HashData |> Convert.ToHexString
+                match contractCache.TryGetValue property with
+                | true, (before, result) when before = fingerprint -> contractReused <- contractReused + 1; result
+                | _ ->
+                    let result = answer owner definition Verdict.Proved None $"the result keeps the type rules by the contract of {names}{caveat}, not by its implementation"
+                    contractCache[property] <- fingerprint, result
+                    result)
         let report = { report with Answers = report.Answers @ contracts; Reused = report.Reused + contractReused }
         let consistency =
             report.Answers |> List.choose (fun a -> prepared.Consistency |> Map.tryFind a.Property |> Option.map (fun target -> target, a)) |> Map.ofList

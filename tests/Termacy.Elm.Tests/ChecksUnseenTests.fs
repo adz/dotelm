@@ -72,3 +72,12 @@ let ``string char and float literals a rule does not look at do not stop the pro
     let answer name = report.Answers |> List.find (fun a -> a.Property.Name = name)
     Assert.Equal(Checks.Verdict.Proved, (answer "good/notOverfull").Verdict)
     Assert.Equal(Checks.Verdict.Proved, (answer "describe/notOverfull").Verdict)
+
+[<Fact>]
+let ``a caller relying on another module's rule is proved by contract`` () =
+    let report = run [
+        source "Table" ("module Table exposing (Table, add)\nimport Rule exposing (Rule)\ntype Table = Table Int Int\nnotOverfull : Rule Table\nnotOverfull (Table used size) = used <= size\nsensible : Rule Table\nsensible (Table used size) = used >= 0 && size <= 100\nadd : Int -> Table -> Table\nadd n ((Table used size) as t) = if n >= 0 && n <= size - used then Table (used + n) size else t\n")
+        source "Desk" ("module Desk exposing (twice)\nimport Table exposing (Table)\ntwice : Int -> Table -> Table\ntwice n t = Table.add n (Table.add n t)\n")
+    ]
+    let answer = report.Answers |> List.find (fun a -> a.Property.Name = "twice/notOverfull")
+    Assert.Equal(Checks.Verdict.Proved, answer.Verdict)

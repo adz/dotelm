@@ -15,7 +15,7 @@ type Problem = { Definition: Definition; Reason: string; Hint: string }
 type Prepared =
     { Modules: Map<ModuleId, Module>; Forced: Set<GlobalName>; Consistency: Map<GlobalName, Type>
       Obligations: Map<GlobalName, Type * bool>; Rules: Rule list; Problems: Problem list
-      Delegates: Map<GlobalName, GlobalName>; CrossCalls: Set<GlobalName> }
+      Delegates: Map<GlobalName, Set<GlobalName>>; CrossCalls: Set<GlobalName> }
 
 let private annotated (annotation: Located<TypeSyntax>) =
     match annotation.Value with
@@ -180,29 +180,23 @@ let prepare (modules: Map<ModuleId, Module>) =
                     let parameters, body = match definition.Body.Form with Form.Lambda(ps, body) -> ps, body | _ -> [], definition.Body
                     let escapes = handedOff body
                     if contains None Set.empty result || not escapes.IsEmpty then
-                        let direct =
-                            let safe = function { Form = Form.Local _ | Form.Constant _ } -> true | _ -> false
-                            match body.Form with
-                            | Form.Apply({ Form = Form.Global(callee, _) }, args) when callee.Module <> owner.Id && args |> List.forall safe -> Some callee
-                            | Form.Global(callee, _) when callee.Module <> owner.Id -> Some callee
-                            | _ -> None
-                        let rec crosses active (body: Expr) =
+                        let rec providers active (body: Expr) : Set<GlobalName> =
                             match body.Form with
                             | Form.Global(callee, _) when not (active |> Set.contains callee) ->
                                 match Map.tryFind callee definitions with
-                                | Some called when callee.Module <> owner.Id && contains None Set.empty (snd (arrows called.Body.Type)) -> true
-                                | Some called -> crosses (active.Add callee) called.Body
-                                | None -> false
-                            | Form.Apply(head, args) -> (head :: args) |> List.exists (crosses active)
-                            | Form.Tuple items | Form.List items -> items |> List.exists (crosses active)
-                            | Form.Record fields -> fields |> List.exists (snd >> crosses active)
-                            | Form.Update(value, fields) -> crosses active value || fields |> List.exists (snd >> crosses active)
-                            | Form.Lambda(_, body) | Form.Part(body, _) | Form.Negate body -> crosses active body
-                            | Form.If(a, b, c) -> [ a; b; c ] |> List.exists (crosses active)
-                            | Form.Let(g, body) -> crosses active body || g.Bindings |> List.exists (fun b -> crosses active b.Body)
-                            | Form.Match(value, _, branches) -> crosses active value || branches |> List.exists (fun b -> crosses active b.Body)
-                            | _ -> false
-                        let cross = crosses Set.empty body
+                                | Some called when callee.Module <> owner.Id && contains None Set.empty (snd (arrows called.Body.Type)) -> Set.singleton callee
+                                | Some called when callee.Module = owner.Id -> providers (active.Add callee) called.Body
+                                | _ -> Set.empty
+                            | Form.Apply(head, args) -> (head :: args) |> List.map (providers active) |> Set.unionMany
+                            | Form.Tuple items | Form.List items -> items |> List.map (providers active) |> Set.unionMany
+                            | Form.Record fields -> fields |> List.map (snd >> providers active) |> Set.unionMany
+                            | Form.Update(value, fields) -> providers active value + (fields |> List.map (snd >> providers active) |> Set.unionMany)
+                            | Form.Lambda(_, body) | Form.Part(body, _) | Form.Negate body -> providers active body
+                            | Form.If(a, b, c) -> [ a; b; c ] |> List.map (providers active) |> Set.unionMany
+                            | Form.Let(g, body) -> providers active body + (g.Bindings |> List.map (fun b -> providers active b.Body) |> Set.unionMany)
+                            | Form.Match(value, _, branches) -> providers active value + (branches |> List.map (fun b -> providers active b.Body) |> Set.unionMany)
+                            | _ -> Set.empty
+                        let cross = providers Set.empty body
                         let site = definition.Body.Site
                         let dataParameters = parameters |> List.filter (fun p -> not (isFunction p.Type))
                         let values = parameters |> List.map (fun p -> expr site p.Type (Form.Local(p.Local, [])))
@@ -233,10 +227,9 @@ let prepare (modules: Map<ModuleId, Module>) =
                                         ((if involves then [ result ] else []) @ (chosen |> List.map _.Type) @ (escaped |> List.map _.Type) |> List.exists (incomplete Set.empty))
                                         || not outside.IsEmpty
                                     obligations <- obligations.Add(name, (target, bounded))
-                                    if cross then crossCalls <- crossCalls.Add name
-                                    match direct with
-                                    | Some callee when snd (arrows definitions[callee].Body.Type) = result -> delegates <- delegates.Add(name, callee)
-                                    | _ -> ()
+                                    if not cross.IsEmpty then
+                                        crossCalls <- crossCalls.Add name
+                                        delegates <- delegates.Add(name, cross)
     // Ordinary laws under checks/ or tests/ assume every rule of each argument, so an invalid value can never refute them,
     // and generated cases are valid by construction.
     for KeyValue(_, owner) in modules do
