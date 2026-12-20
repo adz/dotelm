@@ -66,7 +66,7 @@ let ``a refused request changes nothing`` () =
     let edit edits = $"""{{"protocol":1,"op":"edit","version":2,"reloadCatalog":false,"edits":[{edits}]}}"""
     let replace = """{"op":"replace","package":"app","module":"A","path":"src/A.elm","text":""}"""
     let invalid, unsupported, stale =
-        ("Q001", "Invalid JSON."), ("Q002", "Unsupported protocol version."), ("Q003", "Stale version.")
+        ("S001", "Invalid JSON."), ("S002", "Unsupported protocol version."), ("S003", "Stale version.")
     let requests =
         [ "", invalid; "{", invalid; "[]", invalid; "{}", invalid; "{} {}", invalid
           """{"protocol":"1","op":"status"}""", invalid
@@ -97,7 +97,7 @@ let ``libraries that no longer load are refused, and the old ones stay`` () =
     sources <- Map.empty
     let after, reply = Protocol.handle state reload
     Assert.Same(state, after)
-    Assert.Contains("\"code\":\"Q004\"", reply)
+    Assert.Contains("\"code\":\"S004\"", reply)
     // They are read again each time, and not only when the compiler starts.
     sources <- files () |> Map.remove "library-signatures/elm-url.txt" |> Map.remove "library-signatures/elm-http.txt"
     let after, reply = Protocol.handle state reload

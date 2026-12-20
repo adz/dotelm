@@ -36,11 +36,10 @@ send the difference. A refused request changes nothing:
 
 ```text
 > {"protocol":1,"op":"edit","version":2,"reloadCatalog":false,"edits":[]}
-< {"protocol":1,"requestError":{"code":"Q003","message":"Stale version."}}
+< {"protocol":1,"requestError":{"code":"S003","message":"Stale version."}}
 ```
 
-`Q001` is invalid JSON or a missing field, `Q002` an unsupported protocol version, `Q003` a stale version, `Q004` a library
-that does not load, and `Q005` a project whose files cannot be read or that has none.
+Request errors use the `S` codes; every code's meaning is in [codes.md](codes.md).
 
 `check` asks for the project as it is on disk. Its request carries only `project`; the compiler reads `src/*.elm` itself, reads
 only the files whose size or last-write time changed, and replies with `diagnostics`, `types`, `work` and the finished `text`

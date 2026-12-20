@@ -144,13 +144,13 @@ let private status state =
 let private property (element: JsonElement) (name: string) kind =
     match element.TryGetProperty name with
     | true, value when List.contains value.ValueKind kind -> value
-    | _ -> refuse "Q001" "Invalid JSON."
+    | _ -> refuse "S001" "Invalid JSON."
 let private text element name =
     let value = property element name [ JsonValueKind.String ]
     // Half of a surrogate pair is valid JSON, but is not text.
-    try value.GetString() with :? InvalidOperationException -> refuse "Q001" "Invalid JSON."
+    try value.GetString() with :? InvalidOperationException -> refuse "S001" "Invalid JSON."
 let private identity element : ModuleId =
-    if text element "package" <> Project.package then refuse "Q001" "Invalid JSON."
+    if text element "package" <> Project.package then refuse "S001" "Invalid JSON."
     { Package = Project.package; Name = List.ofArray ((text element "module").Split '.') }
 
 /// The state before anything has been asked, with the libraries already checked.
@@ -209,36 +209,36 @@ let private compile (withText: bool) (state: State) (reply: Session.Reply) name 
 let private buildTargets (root: JsonElement) : string * string option * string list option =
     let name = text root "name"
     if not (Text.RegularExpressions.Regex.IsMatch(name, "^[A-Za-z_][A-Za-z0-9_.-]*$")) || name.StartsWith("Elm.", StringComparison.Ordinal) then
-        refuse "Q001" "Invalid JSON."
+        refuse "S001" "Invalid JSON."
     let main = property root "main" [ JsonValueKind.Null; JsonValueKind.String ]
     let main = if main.ValueKind = JsonValueKind.Null then None else Some(text root "main")
     let roots = property root "roots" [ JsonValueKind.Null; JsonValueKind.Array ]
     let roots =
         if roots.ValueKind = JsonValueKind.Null then None
         else Some [ for item in roots.EnumerateArray() do
-                        if item.ValueKind <> JsonValueKind.String then refuse "Q001" "Invalid JSON."
+                        if item.ValueKind <> JsonValueKind.String then refuse "S001" "Invalid JSON."
                         yield item.GetString() ]
     name, main, roots
 
 /// Answers one request. A request that is refused leaves the state exactly as it was.
 let handle (state: State) (line: string) : State * string =
     try
-        use document = try JsonDocument.Parse line with :? JsonException -> refuse "Q001" "Invalid JSON."
+        use document = try JsonDocument.Parse line with :? JsonException -> refuse "S001" "Invalid JSON."
         let root = document.RootElement
-        if root.ValueKind <> JsonValueKind.Object then refuse "Q001" "Invalid JSON."
+        if root.ValueKind <> JsonValueKind.Object then refuse "S001" "Invalid JSON."
         match (property root "protocol" [ JsonValueKind.Number ]).TryGetInt32() with
         | true, 1 -> ()
-        | _ -> refuse "Q002" "Unsupported protocol version."
+        | _ -> refuse "S002" "Unsupported protocol version."
         match text root "op" with
         | "status" -> state, status state
         | "check" ->
             let project = text root "project"
             let sources, files =
                 try projectSources state project
-                with :? UnauthorizedAccessException | :? IOException as problem -> refuse "Q005" problem.Message
+                with :? UnauthorizedAccessException | :? IOException as problem -> refuse "S005" problem.Message
             if sources.IsEmpty then
                 let src = Path.Combine(project, "src")
-                refuse "Q005" $"There are no Elm files under {src}."
+                refuse "S005" $"There are no Elm files under {src}."
             let edits = editsFor state sources
             let version = state.Version + 1L
             let snapshot, reply = Session.update version edits state.Snapshot
@@ -249,10 +249,10 @@ let handle (state: State) (line: string) : State * string =
             let project = text root "project"
             let sources, files =
                 try projectSources state project
-                with :? UnauthorizedAccessException | :? IOException as problem -> refuse "Q005" problem.Message
+                with :? UnauthorizedAccessException | :? IOException as problem -> refuse "S005" problem.Message
             if sources.IsEmpty then
                 let src = Path.Combine(project, "src")
-                refuse "Q005" $"There are no Elm files under {src}."
+                refuse "S005" $"There are no Elm files under {src}."
             let edits = editsFor state sources
             let version = state.Version + 1L
             let snapshot, reply = Session.update version edits state.Snapshot
@@ -263,20 +263,20 @@ let handle (state: State) (line: string) : State * string =
         | "edit" | "build" as operation ->
             match (property root "version" [ JsonValueKind.Number ]).TryGetInt64() with
             | true, version when version = state.Version + 1L -> ()
-            | _ -> refuse "Q003" "Stale version."
+            | _ -> refuse "S003" "Stale version."
             let edits =
                 [ for item in (property root "edits" [ JsonValueKind.Array ]).EnumerateArray() do
-                    if item.ValueKind <> JsonValueKind.Object then refuse "Q001" "Invalid JSON."
+                    if item.ValueKind <> JsonValueKind.Object then refuse "S001" "Invalid JSON."
                     match text item "op" with
                     | "replace" -> Session.Replace { Id = identity item; Path = text item "path"; Text = text item "text" }
                     | "remove" -> Session.Remove(identity item)
-                    | _ -> refuse "Q001" "Invalid JSON." ]
+                    | _ -> refuse "S001" "Invalid JSON." ]
             let configuration = if operation = "build" then Some(buildTargets root) else None
             let catalog, reload =
                 if (property root "reloadCatalog" [ JsonValueKind.True; JsonValueKind.False ]).GetBoolean() then
                     match state.Catalog() with
                     | Ok catalog -> catalog, [ Session.Reconfigure catalog ]
-                    | Error problems -> refuse "Q004" (Diagnostics.text problems)
+                    | Error problems -> refuse "S004" (Diagnostics.text problems)
                 else state.CurrentCatalog, []
             let version = state.Version + 1L
             let snapshot, reply = Session.update version (reload @ edits) state.Snapshot
@@ -285,7 +285,7 @@ let handle (state: State) (line: string) : State * string =
             match configuration with
             | None -> next, answer false sources reply None
             | Some(name, main, roots) -> compile false next reply name main roots
-        | _ -> refuse "Q001" "Invalid JSON."
+        | _ -> refuse "S001" "Invalid JSON."
     with Refused problem -> state, failure problem
 
 /// Reads diagnostics back from a reply.
