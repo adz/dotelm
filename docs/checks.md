@@ -21,11 +21,16 @@ increment n =
   and runtime implementing it, the reviewed primitive implementations in `Termacy.Elm.Core`, and the reduced ordered Boolean
   diagram implementation. It is not an independently certified proof. There is no assumption that Int arithmetic is unbounded:
   every Int is 64 bits; add/subtract/negate retain overflow conditions and multiplication uses a signed 128-bit intermediate.
-- **Refuted (Q002):** concrete arguments returned False or raised `ElmFault` in compiled code, including eager dependencies.
+- **Fails (Q002):** concrete arguments returned False or raised `ElmFault` in compiled code, including eager dependencies.
   Deterministic boundary/random sampling precedes symbolic solving. Shrinks are accepted only when they still fail; the final
   arguments are replayed. A symbolic counterexample that does not reproduce is **unknown**, explicitly marked as a prover bug.
-- **Unknown (Q003):** unsupported meaning, a bound or a budget prevented an answer. The diagnostic names the reason and source
-  place. Passing samples alone is never a proof.
+- **Tested, not proved (Q004):** compiled sampling ran and found no failure, but no proof was established. The bounded-list form
+  says so explicitly ("proved up to 3 list elements"). Passing samples alone is never a proof.
+- **Still checking (Q005):** the quick tier ran out of time or work before an answer. The resident service and the MCP server run
+  a full check by themselves and replace this with Q001, Q002 or Q004 without delaying the next edit.
+- **Not checked (Q006):** nothing ran, and the diagnostic says why and what to change.
+- **Unknown (Q003):** the prover found an internal inconsistency, such as a symbolic counterexample that did not reproduce.
+  It is a prover bug to report, not a result to act on.
 
 Inputs include Int, Bool, String, unit, tuples, closed records, nonrecursive custom types, Maybe and Result.
 String inputs have a small compiled vocabulary and an unrestricted opaque symbolic value: a rule may ignore or forward text,
@@ -190,4 +195,5 @@ background; this command does not start a resident proof worker.
 
 Exit 0 means every discovered property was proved; 1 means a refutation, unknown, or Elm source error; 2 means an invalid request
 (including no properties). Text and version-1 JSON use the compiler diagnostic fields: path, range, expected, found and hint.
-Q001/Q002/Q003 are the structured status codes; Q002 includes the Elm counterexample arguments and compiled failure in `found`.
+Q001 (proved), Q002 (fails), Q004 (tested, not proved), Q005 (still checking) and Q006 (not checked) are the structured
+status codes; Q002 includes the Elm counterexample arguments and compiled failure in `found`. Q003 remains only for prover bugs.

@@ -258,11 +258,11 @@ let ``a proposed counterexample that does not reproduce is a prover bug not a re
 [<Fact>]
 let ``unknown diagnostics have stable complete text and structured locations`` () =
     let report = (checker ()).Run(lower [ property "p : Float -> Bool\np x = x == x" ])
-    Assert.Equal("checks/Properties.elm:3:1: Q003: expected p returns True without a fault for all its arguments; found unknown: input type Basics.Float is not generated. Simplify the property, add bounds, or check the unsupported dependency separately.\n", Checks.text report)
+    Assert.Equal("checks/Properties.elm:3:1: Q006: expected p returns True without a fault for all its arguments; found not checked: input type Basics.Float is not generated. Fix the source or the request, then run the check again.\n", Checks.text report)
     use json = System.Text.Json.JsonDocument.Parse(Checks.json (fun _ _ -> None) report)
     let diagnostic = json.RootElement.GetProperty("diagnostics")[0]
     Assert.Equal(3, diagnostic.GetProperty("range").GetProperty("start").GetProperty("line").GetInt32())
-    Assert.Equal("Q003", diagnostic.GetProperty("code").GetString())
+    Assert.Equal("Q006", diagnostic.GetProperty("code").GetString())
 
 [<Fact>]
 let ``replacing a primitive implementation disables its trusted model`` () =

@@ -244,7 +244,7 @@ let ``unrefuted callers lead with the failing provider through every contract st
     for home in [ "Relay"; "Client" ] do
         let result = report.Answers |> List.find (fun a -> a.Property.Module.Name = [ home ] && a.Property.Name = "forward/nonnegative")
         Assert.Equal(Checks.Verdict.Unknown, result.Verdict)
-        Assert.StartsWith("unknown: relies on Cell.make, which fails rule nonnegative: fix that first", result.Diagnostic.Found)
+        Assert.StartsWith("tested, not proved: relies on Cell.make, which fails rule nonnegative: fix that first", result.Diagnostic.Found)
 
 [<Fact>]
 let ``unknown providers stay conditional through a three module chain`` () =

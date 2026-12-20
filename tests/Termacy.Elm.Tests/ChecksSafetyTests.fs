@@ -45,7 +45,7 @@ let ``value mediated recursion and explosive equality cannot kill or hang the ch
         if not finished then child.Kill(true); child.WaitForExit()
         Assert.True(finished, "value-mediated recursion hung the checker")
         Assert.Equal(1, child.ExitCode)
-        Assert.Contains("unknown", output.Result)
+        Assert.Contains("not proved", output.Result)
         Assert.DoesNotContain("Stack overflow", errors.Result)
     finally Directory.Delete(folder.FullName, true)
 

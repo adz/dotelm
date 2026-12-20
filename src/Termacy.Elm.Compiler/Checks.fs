@@ -92,6 +92,30 @@ let private bounded owner definition =
     let result = answer owner definition Verdict.Unknown None "proved up to 3 list elements (bounded); not a proof for arbitrary lists"
     { result with Bound = Some 3; Diagnostic = { result.Diagnostic with Code = "Q004"; Id = result.Diagnostic.Id.Replace(":Q003:", ":Q004:") } }
 
+/// The words an answer can carry. Q001 and Q002 keep their meaning; each other
+/// outcome has its own code so a caller never reads a reason to tell them apart.
+let private finish (result: Answer) =
+    let code, word, hint =
+        match result.Verdict with
+        | Verdict.Proved -> "Q001", "proved", "Keep this property when changing its dependencies."
+        | Verdict.Refuted -> "Q002", "fails", "Correct the function or guard its inputs; keep this counterexample as a regression test."
+        | Verdict.Unknown ->
+            let found = result.Diagnostic.Found
+            if found.Contains "prover bug" then "Q003", "unknown", "Report the prover bug; the sampled cases are not a proof."
+            elif found.Contains "quick request time budget exhausted" || found.Contains "quick request compilation-work budget exhausted" then "Q005", "still checking", "Run a full check to settle this property."
+            elif result.Samples = 0 then "Q006", "not checked", "Fix the source or the request, then run the check again."
+            else "Q004", "tested, not proved", "Add a proof, bounds, or induction; the sampled cases are not a proof."
+    let reason =
+        match result.Diagnostic.Found.IndexOf ": " with
+        | -1 -> result.Diagnostic.Found
+        | colon -> result.Diagnostic.Found.Substring(colon + 2)
+    // A specific hint (for example from a rule or contract problem) outranks the word's default.
+    let hint =
+        if result.Verdict = Verdict.Unknown && result.Diagnostic.Hint <> "Simplify the property, add bounds, or check the unsupported dependency separately." then result.Diagnostic.Hint
+        else hint
+    let replace (code: string) (id: string) = id.Replace(":Q003:", ":" + code + ":").Replace(":Q004:", ":" + code + ":").Replace(":Q005:", ":" + code + ":").Replace(":Q006:", ":" + code + ":")
+    { result with Diagnostic = { result.Diagnostic with Code = code; Id = replace code result.Diagnostic.Id; Hint = hint; Found = $"{word}: {reason}" } }
+
 let private coverage (plan: Plan) samples accepted =
     let assumptions = if accepted = 0 then "none met the assumptions" else $"{accepted} met assumptions"
     let size =
@@ -512,7 +536,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                 | Some basis ->
                     { result with Verdict = Verdict.Proved; Bound = None; Diagnostic = diagnostic modules[result.Property.Module] definition.Body.Site result.Property.Name Verdict.Proved basis }
                 | None -> result
-        { Answers = answers.Values |> Seq.map complete |> Seq.map induct |> List.ofSeq; Replayed = replayed; Reused = reused }
+        { Answers = answers.Values |> Seq.map complete |> Seq.map induct |> Seq.map finish |> List.ofSeq; Replayed = replayed; Reused = reused }
 
     member private this.RunRules(modules: Map<ModuleId, Module>, forced: Set<GlobalName>, preconditions: Map<GlobalName, Expr>, ?quick: bool) : Report =
         let prepared = ChecksRules.prepareWith forced preconditions modules
@@ -647,7 +671,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
             let owner = modules[problem.Definition.Name.Module]
             let result = answer owner problem.Definition Verdict.Unknown None problem.Reason
             { result with Diagnostic = { result.Diagnostic with Hint = problem.Hint } })
-        { report with Answers = contradictions @ errors @ answers }
+        { report with Answers = (contradictions @ errors @ answers) |> List.map finish }
 
     member this.Run(modules: Map<ModuleId, Module>, ?quick: bool) : Report =
         if ChecksContracts.hasContracts modules then
@@ -780,7 +804,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                             | None -> result
                     | None -> result
                     | Some reason -> { result with Verdict = Verdict.Unknown; Counterexample = None; Diagnostic = { result.Diagnostic with Code = "Q003"; Found = "unknown: " + reason; Hint = "Fix the prerequisite contract or call before relying on its promises." } })
-            { report with Answers = errors @ answers }
+            { report with Answers = (errors @ answers) |> List.map finish }
         elif ChecksRules.hasRules modules then this.RunRules(modules, Set.empty, Map.empty, ?quick = quick)
         else this.RunCore(modules, Set.empty, Map.empty, Map.empty, ?quick = quick)
 
