@@ -17,6 +17,16 @@ public sealed class ElmFault(string code, string place, long range, string expec
     public string Expected => expected;
     public string Found => found;
     public string Fix => fix;
+    public override string StackTrace
+    {
+        get
+        {
+            // Optimised .NET code can inline every Elm frame. Keep the fault's precise origin without disabling inlining.
+            var at = place.LastIndexOf(' ');
+            var file = at < 0 ? place : place[..at];
+            return $"Elm source: {file}:line {Start.Line} ({(at < 0 ? place : place[(at + 1)..])}){Environment.NewLine}{base.StackTrace}";
+        }
+    }
     public override string Message
     {
         get

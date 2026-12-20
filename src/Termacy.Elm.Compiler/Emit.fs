@@ -51,6 +51,13 @@ let private methodAt (method: MethodInfo) (types: Clr array) = if types.Length =
 let private packed (range: SourceRange) =
     let column value = int64 (min value 0xfff)
     (int64 range.Start.Line <<< 44) ||| (column range.Start.Column <<< 32) ||| (int64 range.End.Line <<< 12) ||| column range.End.Column
+let private sequencePoint (il: ILGenerator) document (range: SourceRange) =
+    // Reflection.Emit's column fields are unsigned 16-bit, even when an Elm source line is much longer.
+    let first = min 65534 range.Start.Column
+    let last = min 65535 range.End.Column
+    let last = if range.Start.Line = range.End.Line then max (first + 1) last else last
+    il.MarkSequencePoint(document, range.Start.Line, first, range.End.Line, last)
+
 let private real value =
     let text = match value with Integer number -> string number | FloatingPoint(significand, exponent) -> $"{significand}e{exponent}"
     Double.Parse(text, CultureInfo.InvariantCulture)
@@ -81,6 +88,16 @@ type private Writer(name: string, program: Program, library: Library, modules: M
                     uses: SortedDictionary<string, struct (Module * string * int)>, published: HashSet<GlobalName>, main: Method option, links: Links) =
     let assembly = PersistedAssemblyBuilder(AssemblyName(name), typeof<obj>.Assembly)
     let image = assembly.DefineDynamicModule name
+    let documents = Dictionary<ModuleId, System.Diagnostics.SymbolStore.ISymbolDocumentWriter>()
+    let document (home: Module) =
+        match documents.TryGetValue home.Id with
+        | true, found -> found
+        | _ ->
+            let found = image.DefineDocument(home.Document, Guid.Empty)
+            if home.SourceHash.Length > 0 then
+                found.SetCheckSum(Guid "8829d00f-11b8-4213-878b-770e8597ac16", home.SourceHash)
+            documents[home.Id] <- found
+            found
     let finished = ResizeArray<TypeBuilder>()
     let names = HashSet<string>()
     let unique name =
@@ -442,7 +459,13 @@ type private Writer(name: string, program: Program, library: Library, modules: M
             let only = if held.IsEmpty then writeOnly owner self "Instance" make else null
             let made = struct (owner :> Clr, make, only)
             this.Closures[struct (called.Id, level)] <- made
-            let il = owner.DefineMethod("Call", overriding, result, [| for item in taken -> clr item |]).GetILGenerator()
+            let invoke = owner.DefineMethod("Call", overriding, result, [| for item in taken -> clr item |])
+            if not called.Imported then
+                taken |> List.iteri (fun index item -> invoke.DefineParameter(index + 1, ParameterAttributes.None, item.Name) |> ignore)
+            let il = invoke.GetILGenerator()
+            let range = called.Home.Sites[called.Body.Site]
+            if not called.Imported && range.Start.Line > 0 then
+                sequencePoint il (document called.Home) range
             for field in on do
                 il.Emit OpCodes.Ldarg_0
                 il.Emit(OpCodes.Ldfld, field)
@@ -462,6 +485,13 @@ type private Writer(name: string, program: Program, library: Library, modules: M
         arguments |> List.iteri (fun index parameter -> locals[parameter.Local] <- Argument index)
         let place = $"""{item.Home.Path} {String.Join(".", item.Home.Id.Name)}.{item.Owner}"""
         let clr = this.Clr types
+        let source = document item.Home
+        let mutable lastPoint = -1
+        let mark (code: Code) =
+            let range = item.Home.Sites[code.Site]
+            if range.Start.Line > 0 && il.ILOffset <> lastPoint then
+                sequencePoint il source range
+                lastPoint <- il.ILOffset
         let site (code: Code) =
             il.Emit(OpCodes.Ldstr, place)
             il.Emit(OpCodes.Ldc_I8, packed item.Home.Sites[code.Site])
@@ -558,6 +588,7 @@ type private Writer(name: string, program: Program, library: Library, modules: M
             il.Emit(OpCodes.Stloc, kept)
             kept
         and write tail (code: Code) =
+            mark code
             let finish () = if tail then il.Emit OpCodes.Ret
             /// Runs one of several pieces of code and goes on after them all.
             let join () =
@@ -592,6 +623,7 @@ type private Writer(name: string, program: Program, library: Library, modules: M
             | Op.Call(called, given, items) ->
                 for capture in called.Captures do load capture.Local
                 List.iter value items
+                mark code
                 il.Emit(OpCodes.Call, methodAt this.Builders[called.Id] (this.Given types called given))
                 finish ()
             | Op.Closure(called, given) ->
@@ -621,6 +653,7 @@ type private Writer(name: string, program: Program, library: Library, modules: M
                             il.Emit(OpCodes.Ldfld, fieldOn owner field)
                     | _ -> ()
                 if binding.Placed then site code
+                mark code
                 il.Emit(OpCodes.Call, methodAt binding.Method (this.Order view |> Array.map (fun index -> clr (List.item index given))))
                 finish ()
             | Op.Case(constructor, items) ->
@@ -706,6 +739,7 @@ type private Writer(name: string, program: Program, library: Library, modules: M
                     let result = after now.Length kind
                     let kinds = [| for argument in Flat.arguments now.Length kind do clr argument
                                    clr result |]
+                    mark code
                     if now.Length = 1 then
                         let owner = typedefof<Fn<_, _>>.MakeGenericType kinds
                         il.Emit(OpCodes.Callvirt, methodOn owner (typedefof<Fn<_, _>>.GetMethod "Call"))
@@ -718,6 +752,7 @@ type private Writer(name: string, program: Program, library: Library, modules: M
             | Op.Negate inner ->
                 value inner
                 site code
+                mark code
                 il.Emit(OpCodes.Call, typeof<Number>.GetMethod("Negate").MakeGenericMethod(clr code.Type))
                 finish ()
             | Op.If(condition, yes, no) ->
@@ -737,7 +772,9 @@ type private Writer(name: string, program: Program, library: Library, modules: M
                 go yes no
                 finish ()
             | Op.Let(parameter, item, body) ->
-                locals[parameter.Local] <- Variable(keep item)
+                let kept = keep item
+                kept.SetLocalSymInfo parameter.Name
+                locals[parameter.Local] <- Variable kept
                 write tail body
             | Op.Match(subject, tree, branches) ->
                 let root = match subject.Op with
@@ -777,7 +814,9 @@ type private Writer(name: string, program: Program, library: Library, modules: M
                         let slots = List.rev slots
                         match shared[index] with
                         | None ->
-                            List.iter2 (fun (parameter: Parameter) slot -> locals[parameter.Local] <- slot) parameters slots
+                            List.iter2 (fun (parameter: Parameter) slot ->
+                                match slot with Variable local -> local.SetLocalSymInfo parameter.Name | Argument _ -> ()
+                                locals[parameter.Local] <- slot) parameters slots
                             branch body
                         | Some(label, targets) ->
                             List.iter2 (fun (target: LocalBuilder) slot -> push slot; il.Emit(OpCodes.Stloc, target)) targets slots
@@ -845,7 +884,9 @@ type private Writer(name: string, program: Program, library: Library, modules: M
                     match shared[index] with
                     | Some(label, targets) ->
                         il.MarkLabel label
-                        List.iter2 (fun (parameter: Parameter) target -> locals[parameter.Local] <- Variable target) parameters targets
+                        List.iter2 (fun (parameter: Parameter) (target: LocalBuilder) ->
+                            target.SetLocalSymInfo parameter.Name
+                            locals[parameter.Local] <- Variable target) parameters targets
                         branch body
                     | None -> ())
                 finish ()
@@ -999,6 +1040,10 @@ type private Writer(name: string, program: Program, library: Library, modules: M
         made.SetParameters([| for argument in item.Parameters -> this.Clr types argument.Type |])
         item.Parameters |> List.iteri (fun index argument -> made.DefineParameter(index + 1, ParameterAttributes.None, argument.Name) |> ignore)
         let il = made.GetILGenerator()
+        // The JIT can inline the implementation into this facade; its surviving frame still needs an Elm location.
+        let range = item.Home.Sites[item.Body.Site]
+        if not item.Imported && range.Start.Line > 0 then
+            sequencePoint il (document item.Home) range
         let ready = il.DefineLabel()
         il.Emit OpCodes.Volatile
         il.Emit(OpCodes.Ldsfld, state)
@@ -1131,7 +1176,27 @@ type private Writer(name: string, program: Program, library: Library, modules: M
         for item in finished do if item.IsInterface then item.CreateType() |> ignore
         for item in finished do if not item.IsInterface then item.CreateType() |> ignore
         use stream = new MemoryStream()
-        assembly.Save stream
+        let mutable il = Unchecked.defaultof<BlobBuilder>
+        let mutable fields = Unchecked.defaultof<BlobBuilder>
+        let mutable symbols = Unchecked.defaultof<MetadataBuilder>
+        let metadata = assembly.GenerateMetadata(&il, &fields, &symbols)
+        let contentId (blobs: IEnumerable<Blob>) =
+            use hash = Security.Cryptography.IncrementalHash.CreateHash(Security.Cryptography.HashAlgorithmName.SHA256)
+            for blob in blobs do hash.AppendData(blob.GetBytes())
+            BlobContentId.FromHash(hash.GetHashAndReset())
+        let pdb = PortablePdbBuilder(symbols, metadata.GetRowCounts(), MethodDefinitionHandle(), contentId)
+        let portable = BlobBuilder()
+        let id = pdb.Serialize portable
+        let debug = PortableExecutable.DebugDirectoryBuilder()
+        debug.AddCodeViewEntry(name + ".pdb", id, 0x0100us)
+        debug.AddEmbeddedPortablePdbEntry(portable, 0x0100us)
+        debug.AddReproducibleEntry()
+        let pe = PortableExecutable.ManagedPEBuilder(
+            PortableExecutable.PEHeaderBuilder(imageCharacteristics = (PortableExecutable.Characteristics.ExecutableImage ||| PortableExecutable.Characteristics.Dll)),
+            MetadataRootBuilder(metadata), il, mappedFieldData = fields, debugDirectoryBuilder = debug, deterministicIdProvider = contentId)
+        let serialized = BlobBuilder()
+        pe.Serialize serialized |> ignore
+        serialized.WriteContentTo stream
         let bytes = stream.ToArray()
         // .NET gives every assembly a new random identity and the time. These come from the contents instead.
         use reader = new PortableExecutable.PEReader(new MemoryStream(bytes))

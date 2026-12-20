@@ -10,9 +10,10 @@ open Termacy.Elm.Compiler
 open Termacy.Elm.Compiler.Checking
 
 let private usage = """termacy-elm build --project DIR --out FILE [--main Main.main] [--name NAME] [--format text|msbuild] [--library DIR]... [--assembly FILE]...
-    [--libraries DIR]
+    [--libraries DIR] [--short-paths]
     Makes a .NET assembly: a program that runs the value after --main, or without it one that .NET code calls. A library is a folder
-    with elm.json, and an assembly is the .NET code of one.
+    with elm.json, and an assembly is the .NET code of one. Debuggers find the sources by their whole paths; with --short-paths the
+    same sources give the same bytes in any folder.
 termacy-elm build --project DIR --pipe NAME [--main Main.main] [--name NAME] [--format text|json]
     Checks, builds and loads a development image in the running compiler. The last good version stays when a build fails.
 termacy-elm prove --project DIR [--full] [--format text|json] [--library DIR]... [--libraries DIR]
@@ -37,7 +38,7 @@ let private options (arguments: string list) : Options option =
     let rec read (found: Options) arguments =
         match arguments with
         | [] -> Some found
-        | ("--fresh" | "--full" as name) :: rest -> read (found.Add(name, "")) rest
+        | ("--fresh" | "--full" | "--short-paths" as name) :: rest -> read (found.Add(name, "")) rest
         | ("--library" | "--assembly" as name) :: value :: rest ->
             read (found.Add(name, match Map.tryFind name found with Some earlier -> $"{earlier}{between}{value}" | None -> value)) rest
         | ("--project" | "--out" | "--main" | "--name" | "--pipe" | "--libraries" | "--format" as name) :: value :: rest -> read (found.Add(name, value)) rest
@@ -167,7 +168,8 @@ let main arguments =
             | Error problems -> problem (Diagnostics.text problems)
             | Ok catalog ->
                 let purpose = match Map.tryFind "--main" options with Some main -> Build.Purpose.Run main | None -> Build.Purpose.Call
-                match Build.program (options |> Map.tryFind "--name" |> Option.defaultValue "Program") catalog (assemblies options) (Project.sources options["--project"]) purpose with
+                let place = if options.ContainsKey "--short-paths" then id else Project.place options["--project"]
+                match Build.programAt place (options |> Map.tryFind "--name" |> Option.defaultValue "Program") catalog (assemblies options) (Project.sources options["--project"]) purpose with
                 | Ok image ->
                     File.WriteAllBytes(options["--out"], image)
                     0

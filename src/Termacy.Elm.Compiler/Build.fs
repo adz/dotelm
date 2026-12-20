@@ -67,11 +67,14 @@ type Purpose =
     /// An assembly for other .NET code, with everything that the application's modules expose.
     | Call
 
-/// Checks an application and makes an assembly of it. Otherwise, every problem as text.
-let program (name: string) (catalog: Bootstrap.Catalog) (assemblies: Reflection.Assembly list) (sources: SourceFile list) (purpose: Purpose) : Result<byte array, string> =
+/// Checks an application and makes an assembly of it. Otherwise, every problem as text. `place` gives a debugger the file of
+/// a source path: an editor sets a breakpoint by the whole path. Faults keep the short one.
+let programAt (place: string -> string) (name: string) (catalog: Bootstrap.Catalog) (assemblies: Reflection.Assembly list) (sources: SourceFile list) (purpose: Purpose) : Result<byte array, string> =
     let snapshot, reply = Session.empty catalog |> Session.update 1L (List.map Session.Replace sources)
     let make roots main =
-        run name (Library.load assemblies) catalog snapshot reply.Interfaces roots main
+        let _, modules, _ = prepare catalog snapshot reply.Interfaces empty
+        let modules = modules |> Map.map (fun _ item -> { item with Document = place item.Path })
+        Emit.run name (Library.load assemblies) (Bootstrap.contents catalog) modules roots main
         |> Result.mapError (fun problems -> String.Join("\n", problems) + "\n")
     if not reply.Diagnostics.IsEmpty then Error(Diagnostics.text reply.Diagnostics)
     else
@@ -87,6 +90,9 @@ let program (name: string) (catalog: Bootstrap.Catalog) (assemblies: Reflection.
             match sources |> List.tryFind (fun source -> source.Id.Name = home) with
             | Some source when reply.Interfaces[source.Id].Values.ContainsKey value -> make [] (Some { Module = source.Id; Name = value })
             | _ -> Error $"There is no exposed value {main}.\n"
+
+/// The same with the short source paths, so that equal sources give equal bytes wherever they are.
+let program name catalog assemblies sources purpose = programAt id name catalog assemblies sources purpose
 
 /// Retains lowered modules as well as answers. Recreate it when the library catalog or bindings change; call it serially.
 type PropertySession(catalog: Bootstrap.Catalog, assemblies: Reflection.Assembly list) =
