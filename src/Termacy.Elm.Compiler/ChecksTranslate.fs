@@ -5,9 +5,10 @@ open System
 open System.Collections.Generic
 open Termacy.Elm.Compiler.Checking
 open Termacy.Elm.Compiler.Core
+open Termacy.Elm.Compiler.ChecksOutcome
 
-exception Unknown of GlobalName * Site * string
-exception Limitation of string
+exception Unknown of GlobalName * Site * Reason
+exception Limitation of Reason
 
 type Algebra<'boolean, 'integer> = {
     True: 'boolean
@@ -31,7 +32,7 @@ type Algebra<'boolean, 'integer> = {
     Certainly: 'boolean -> 'boolean -> bool option
     Assume: 'boolean -> unit
     Check: unit -> unit
-    LimitReason: exn -> string option
+    LimitReason: exn -> Reason option
 }
 
 type Context = {
@@ -91,7 +92,8 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
     let mutable contractsBeingOpened = Set.empty
     let globalValues = Dictionary<GlobalName * Type list, Value<'boolean, 'integer> * 'boolean>()
     let evaluatedCalls = ResizeArray<GlobalName * Value<'boolean, 'integer> list * Value<'boolean, 'integer>>()
-    let unknown reason = let name, site = currentPlace in raise (Unknown(name, site, reason))
+    let incomplete reason = let name, site = currentPlace in raise (Unknown(name, site, reason))
+    let unknown detail = incomplete (Reason.Unsupported detail)
     let countWork () =
         workUsed <- workUsed + 1
         if workUsed > maximumWork then unknown "symbolic evaluation exceeds the 20000-step bound"
@@ -709,10 +711,10 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
             }
         with
         | Unknown _ -> reraise ()
-        | Limitation reason -> unknown reason
+        | Limitation reason -> incomplete reason
         | error ->
             match solver.LimitReason error with
-            | Some reason -> unknown reason
-            | None -> unknown ("prover bug: symbolic translation failed: " + error.Message)
+            | Some reason -> incomplete reason
+            | None -> incomplete (Reason.ProverBug("symbolic translation failed: " + error.Message))
 
 let question solver context root plan = Translation(solver, context, root).Question plan

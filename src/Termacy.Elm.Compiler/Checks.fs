@@ -11,6 +11,7 @@ open Termacy.Elm.Compiler.Checking
 open Termacy.Elm.Compiler.Core
 open Termacy.Elm.Compiler.Generate
 open Termacy.Elm.Compiler.ChecksInput
+open Termacy.Elm.Compiler.ChecksOutcome
 
 [<RequireQualifiedAccess>]
 type Verdict =
@@ -25,6 +26,7 @@ type Answer = {
     Diagnostic: Diagnostic
     Samples: int
     Bound: int option
+    Reason: Reason option
 }
 
 type Report = { Answers: Answer list; Replayed: int; Reused: int; Notice: string option }
@@ -57,7 +59,7 @@ let private selected (item: Module) =
     item.Path.Replace('\\', '/').Split('/') |> Array.exists (fun part -> part = "checks" || part = "tests")
 let private supported = ChecksPrimitives.views
 
-exception private Unsupported of Module * Site * string
+exception private Unsupported of Module * Site * Reason
 
 let private native = lazy (Library.load [ typeof<Termacy.Elm.Core.Order>.Assembly ])
 
@@ -125,7 +127,13 @@ let private dependencies inputs (root: Definition) (alreadyReached: Set<GlobalNa
             cost
     and visitExpression owner depth (item: Expr) =
         if depth > Limits.coreNesting then
-            raise (Unsupported(owner, item.Site, "core nesting exceeds the checker's 128-level work bound"))
+            raise (
+                Unsupported(
+                    owner,
+                    item.Site,
+                    Reason.Unsupported "core nesting exceeds the checker's 128-level work bound"
+                )
+            )
         let childrenWork children =
             (expressions 1, children)
             ||> List.fold (fun cost child ->
@@ -139,7 +147,7 @@ let private dependencies inputs (root: Definition) (alreadyReached: Set<GlobalNa
                         Unsupported(
                             owner,
                             child.Site,
-                            "expanded computation exceeds the 20000-expression sampling bound"
+                            Reason.Unsupported "expanded computation exceeds the 20000-expression sampling bound"
                         )
                     )
                 cost)
@@ -149,7 +157,7 @@ let private dependencies inputs (root: Definition) (alreadyReached: Set<GlobalNa
             not (inputs.Trusted.Contains view)
             && not (inputs.Reviewed.Contains view && isOpaque (snd (Arrows.split item.Type)))
             ->
-            raise (Unsupported(owner, item.Site, $"foreign function {view} is not modelled"))
+            raise (Unsupported(owner, item.Site, Reason.Unsupported $"foreign function {view} is not modelled"))
         | _ -> childrenWork (Exprs.children item.Form)
     let cost = visitDefinition 0 root.Name
     Set.ofSeq reached, cost
@@ -179,7 +187,13 @@ let private answer owner (definition: Definition) verdict counterexample reason 
     Counterexample = counterexample
     Samples = 0
     Bound = None
+    Reason = None
     Diagnostic = diagnostic owner definition.Body.Site definition.Name.Name verdict reason
+}
+
+let private incompleteAnswer owner definition reason = {
+    answer owner definition Verdict.Unknown None (Reason.text reason) with
+        Reason = Some reason
 }
 
 let private bounded owner definition =
@@ -259,18 +273,14 @@ let private finish (result: Answer) =
         | Verdict.Refuted ->
             "Q002", "fails", "Correct the function or guard its inputs; keep this counterexample as a regression test."
         | Verdict.Unknown ->
-            let found = result.Diagnostic.Found
-            if found.Contains "prover bug" then
+            match result.Reason with
+            | Some reason when Reason.isBug reason ->
                 "Q003", "unknown", "Report the prover bug; the sampled cases are not a proof."
-            elif
-                found.Contains "quick request time budget exhausted"
-                || found.Contains "quick request compilation-work budget exhausted"
-            then
+            | Some reason when Reason.isDeferred reason ->
                 "Q005", "still checking", "Run a full check to settle this property."
-            elif result.Samples = 0 then
+            | _ when result.Samples = 0 ->
                 "Q006", "not checked", "Fix the source or the request, then run the check again."
-            else
-                "Q004", "tested, not proved", "Add a proof, bounds, or induction; the sampled cases are not a proof."
+            | _ -> "Q004", "tested, not proved", "Add a proof, bounds, or induction; the sampled cases are not a proof."
     let reason =
         match result.Diagnostic.Found.IndexOf ": " with
         | -1 -> result.Diagnostic.Found
@@ -318,7 +328,7 @@ let internal confirm (attempt: int64 array -> string option) owner definition pl
         let reason = if example = "" then failure else $"{failure}; arguments {example}"
         answer owner definition Verdict.Refuted (if example = "" then None else Some example) reason
     | None ->
-        answer owner definition Verdict.Unknown None "prover bug: the counterexample did not reproduce in compiled code"
+        incompleteAnswer owner definition (Reason.ProverBug "the counterexample did not reproduce in compiled code")
 
 let private confirmTrial attempt owner definition plan values =
     match attempt values with
@@ -491,7 +501,13 @@ let private sampledPlan preparation (definition: Definition) arguments =
     match makeSampledUsing preparation.Inputs.Types generators arguments size with
     | Ok plan -> plan
     | Error reason ->
-        raise (Unsupported(preparation.Inputs.Modules[definition.Name.Module], definition.Body.Site, reason))
+        raise (
+            Unsupported(
+                preparation.Inputs.Modules[definition.Name.Module],
+                definition.Body.Site,
+                Reason.Unsupported reason
+            )
+        )
 
 let private includeGeneratedDependencies preparation (definition: Definition) plan reachedWork =
     let extra =
@@ -512,15 +528,17 @@ let private includeGeneratedDependencies preparation (definition: Definition) pl
 
 let private prepareProperty preparation pendingCost (definition: Definition) arguments =
     let owner = preparation.Inputs.Modules[definition.Name.Module]
-    if preparation.Expired() then
-        raise (Unsupported(owner, definition.Body.Site, "quick request time budget exhausted"))
+    if preparation.Expired() then raise (Unsupported(owner, definition.Body.Site, Reason.QuickTimeBudget))
     let reachedWork = dependencies preparation.Inputs definition Set.empty
     if not definition.Quantified.IsEmpty then
         raise (
             Unsupported(
                 owner,
                 definition.Body.Site,
-                "checking every possible argument type of this polymorphic function is not supported; give the function a concrete annotation to check one type"
+                Reason.Unsupported(
+                    "checking every possible argument type of this polymorphic function is not supported; "
+                    + "give the function a concrete annotation to check one type"
+                )
             )
         )
     let plan = sampledPlan preparation definition arguments
@@ -536,13 +554,7 @@ let private prepareProperty preparation pendingCost (definition: Definition) arg
             || plan.Bits.Length > Limits.quickInputWords
             || pendingCost + charge > Limits.quickCompilationWork)
     then
-        raise (
-            Unsupported(
-                owner,
-                definition.Body.Site,
-                "quick request compilation-work budget exhausted; use a full check"
-            )
-        )
+        raise (Unsupported(owner, definition.Body.Site, Reason.QuickCompilationBudget))
     { Plan = plan; Reached = reached; Work = cost; CompilationCharge = charge }
 
 type private ProofRequest = {
@@ -557,7 +569,7 @@ type private ProofRequest = {
 type private ProofAttempt =
     | Established of string
     | Candidate of int64 array
-    | Limited of GlobalName * Site * string
+    | Limited of GlobalName * Site * Reason
     | NeedsSolver
 
 let private functionBasis plan =
@@ -583,11 +595,8 @@ let private solveDiagram request maximum (slot: Slot) =
         Established
             "all signed 64-bit inputs and all constructors; reduced Boolean diagrams include every overflow path"
     | ChecksOutcome.Counterexample values -> Candidate values
-    | ChecksOutcome.Incomplete(_, _, reason) when
-        reason.StartsWith("Boolean diagram work", StringComparison.Ordinal)
-        || reason.StartsWith("arbitrary function inputs", StringComparison.Ordinal)
-        ->
-        NeedsSolver
+    | ChecksOutcome.Incomplete(_, _, Reason.DiagramBudget _)
+    | ChecksOutcome.Incomplete(_, _, Reason.NeedsExtensionalModel) -> NeedsSolver
     | ChecksOutcome.Incomplete(name, site, reason) -> Limited(name, site, reason)
 
 let private solveZ3 request configuration (slot: Slot) =
@@ -631,17 +640,15 @@ let private interpretProof request confirm (slot: Slot) =
         | Unavailable reason -> answer slot.Owner slot.Definition Verdict.Unknown None reason
         | Passed
         | Discarded ->
-            answer
+            incompleteAnswer
                 slot.Owner
                 slot.Definition
-                Verdict.Unknown
-                None
-                "prover bug: symbolic counterexample did not reproduce in compiled code"
+                (Reason.ProverBug "symbolic counterexample did not reproduce in compiled code")
     | Limited(name, site, reason) ->
         let owner = Map.tryFind name.Module request.Inputs.Modules |> Option.defaultValue slot.Owner
         {
-            answer slot.Owner slot.Definition Verdict.Unknown None reason with
-                Diagnostic = diagnostic owner site slot.Definition.Name.Name Verdict.Unknown reason
+            incompleteAnswer slot.Owner slot.Definition reason with
+                Diagnostic = diagnostic owner site slot.Definition.Name.Name Verdict.Unknown (Reason.text reason)
         }
     | NeedsSolver -> invalidOp "A deferred diagram must be handed to the solver before interpreting its answer."
 
@@ -665,10 +672,11 @@ let private quickDiagram request (slots: Slot array) (slot: Slot) =
     let share = max Limits.minimumDiagramShare (Limits.quickDiagramNodes / max 1 remaining)
     let outcome =
         if slot.Plan.Sizes.Length > 0 then
+            let size = slot.Plan.Sizes |> Array.take (min slot.Samples slot.Plan.Sizes.Length) |> Array.fold max 0
             Limited(
                 slot.Definition.Name,
                 slot.Definition.Body.Site,
-                $"recursive inputs sampled through size {slot.Plan.Sizes |> Array.take (min slot.Samples slot.Plan.Sizes.Length) |> Array.fold max 0}; induction is not established"
+                Reason.Unsupported $"recursive inputs sampled through size {size}; induction is not established"
             )
         else
             solveDiagram request share slot
@@ -716,8 +724,7 @@ let private runQuick request (workCosts: Dictionary<GlobalName, int>) (slots: Sl
             match slot.Result with
             | Some result -> result
             | None ->
-                let result =
-                    answer slot.Owner slot.Definition Verdict.Unknown None "quick request time budget exhausted"
+                let result = incompleteAnswer slot.Owner slot.Definition Reason.QuickTimeBudget
                 {
                     result with
                         Diagnostic = { result.Diagnostic with Hint = "Run a full check to settle this property." }
@@ -1119,8 +1126,8 @@ type private AnswerBatch(preparation: PropertyPreparation, cache: Dictionary<Glo
                     workCosts[definition.Name] <- prepared.Work.Compilation
                 with Unsupported(at, site, reason) ->
                     let result = {
-                        answer owner definition Verdict.Unknown None reason with
-                            Diagnostic = diagnostic at site definition.Name.Name Verdict.Unknown reason
+                        incompleteAnswer owner definition reason with
+                            Diagnostic = diagnostic at site definition.Name.Name Verdict.Unknown (Reason.text reason)
                     }
                     save (modules |> Map.values |> List.ofSeq) result
     member _.RetainAnswers() =
@@ -1161,6 +1168,7 @@ let private tryInduction (preparation: PropertyPreparation) solver result =
             result with
                 Verdict = Verdict.Proved
                 Bound = None
+                Reason = None
                 Diagnostic =
                     diagnostic
                         inputs.Modules[result.Property.Module]
@@ -1304,7 +1312,7 @@ module private RuleAnswers =
             unknown
                 "an argument type has no values (its rules are contradictory)"
                 "Make the rules jointly satisfiable before relying on them."
-                result
+                { result with Reason = None }
         | Some definition when hasArgument context.Uncertain definition ->
             unknown
                 ("argument type rule consistency has no safe compiled witness; " + result.Diagnostic.Found)
@@ -1483,6 +1491,10 @@ module private RuleAnswers =
         }
 
 module private ContractAnswers =
+    type Blocker = { Text: string; Reason: Reason option }
+    let private blocker text = { Text = text; Reason = None }
+    let private fromAnswer text (answer: Answer) = { Text = text; Reason = answer.Reason }
+
     let private blockers (prepared: ChecksContracts.Prepared) answers =
         let statuses = answers |> List.map (fun result -> result.Property, result) |> Map.ofList
         [
@@ -1493,16 +1505,22 @@ module private ContractAnswers =
                     yield
                         target,
                         (if status.Verdict = Verdict.Proved then
-                             "requires are not jointly satisfiable"
+                             blocker "requires are not jointly satisfiable"
                          else
-                             "requires satisfiability is not established: " + status.Diagnostic.Found)
-                | None -> yield target, "requires satisfiability was not checked"
+                             fromAnswer
+                                 ("requires satisfiability is not established: " + status.Diagnostic.Found)
+                                 status)
+                | None -> yield target, blocker "requires satisfiability was not checked"
             for KeyValue(property, target) in prepared.Safety do
                 match Map.tryFind property statuses with
                 | Some status when status.Verdict = Verdict.Proved -> ()
                 | Some status ->
-                    yield target, "requires condition may fault or is not proved safe: " + status.Diagnostic.Found
-                | None -> yield target, "requires safety was not checked"
+                    yield
+                        target,
+                        fromAnswer
+                            ("requires condition may fault or is not proved safe: " + status.Diagnostic.Found)
+                            status
+                | None -> yield target, blocker "requires safety was not checked"
         ]
         |> Map.ofList
 
@@ -1520,17 +1538,18 @@ module private ContractAnswers =
             | Some(_, reason) when result.Verdict = Verdict.Refuted ->
                 Some {
                     result with
-                        Diagnostic = { result.Diagnostic with Found = result.Diagnostic.Found + "; " + reason }
+                        Diagnostic = { result.Diagnostic with Found = result.Diagnostic.Found + "; " + reason.Text }
                 }
             | Some(target, reason) ->
                 Some {
                     result with
                         Verdict = Verdict.Unknown
                         Counterexample = None
+                        Reason = reason.Reason
                         Diagnostic = {
                             result.Diagnostic with
                                 Code = "Q003"
-                                Found = "unknown: " + qualified target + ": " + reason
+                                Found = "unknown: " + qualified target + ": " + reason.Text
                                 Hint =
                                     "Make requires jointly satisfiable and safe for every type-valid argument before relying on the contract."
                         }
@@ -1562,7 +1581,7 @@ module private ContractAnswers =
                 closures[name] <- found
                 found
 
-    type Use = { Dependencies: Set<GlobalName>; OwnPostcondition: GlobalName option; Blocker: string option }
+    type Use = { Dependencies: Set<GlobalName>; OwnPostcondition: GlobalName option; Blocker: Blocker option }
 
     type Propagation(prepared: ChecksContracts.Prepared, checkedAnswers) =
         let blocked = blockers prepared checkedAnswers
@@ -1579,7 +1598,7 @@ module private ContractAnswers =
             |> List.filter (fun result ->
                 result.Property.Module = name.Module
                 && result.Property.Name.StartsWith(name.Name + "/requires", StringComparison.Ordinal))
-        let state = Dictionary<GlobalName, string option>()
+        let state = Dictionary<GlobalName, Blocker option>()
         let ownContractFailure target posts =
             posts
             |> List.tryPick (fun property ->
@@ -1588,14 +1607,16 @@ module private ContractAnswers =
                 | Some result ->
                     let label = property.Name.Split('/') |> Array.last
                     let verdict = result.Verdict.ToString().ToLowerInvariant()
-                    Some($"{qualified target} contract {label} is {verdict}: fix that first")
-                | None -> Some($"{qualified target} contract {property.Name} was not checked"))
+                    Some(blocker $"{qualified target} contract {label} is {verdict}: fix that first")
+                | None -> Some(blocker $"{qualified target} contract {property.Name} was not checked"))
         let callFailure target dependencies =
             dependencies
             |> Seq.collect callChecks
             |> Seq.tryFind (fun result -> result.Verdict <> Verdict.Proved)
             |> Option.map (fun result ->
-                $"{qualified target} must first meet {result.Property.Name}: {result.Diagnostic.Found}")
+                fromAnswer
+                    $"{qualified target} must first meet {result.Property.Name}: {result.Diagnostic.Found}"
+                    result)
         let ruleFailure (target: GlobalName) =
             answers
             |> List.tryFind (fun result ->
@@ -1604,12 +1625,14 @@ module private ContractAnswers =
                 && not (result.Property.Name.Contains "/requires")
                 && result.Verdict <> Verdict.Proved)
             |> Option.map (fun result ->
-                $"{qualified target} must first keep {result.Property.Name}: {result.Diagnostic.Found}")
+                fromAnswer
+                    $"{qualified target} must first keep {result.Property.Name}: {result.Diagnostic.Found}"
+                    result)
         let rec prerequisite active target =
             match state.TryGetValue target with
             | true, found -> found
             | _ when Set.contains target active ->
-                Some($"cyclic contracts for {qualified target} have no established proof")
+                Some(blocker $"cyclic contracts for {qualified target} have no established proof")
             | _ ->
                 let active = Set.add target active
                 let posts = postconditions |> Map.toList |> List.filter (snd >> (=) target) |> List.map fst
@@ -1617,7 +1640,7 @@ module private ContractAnswers =
                 let own = ownContractFailure target posts
                 let result =
                     match Map.tryFind target blocked, own with
-                    | Some reason, _ -> Some(qualified target + ": " + reason)
+                    | Some reason, _ -> Some { reason with Text = qualified target + ": " + reason.Text }
                     | _, Some reason -> Some reason
                     | _ ->
                         match callFailure target dependencies with
@@ -1654,7 +1677,7 @@ module private ContractAnswers =
             let entry = if prepared.Premises.ContainsKey original then Map.tryFind original blocked else None
             let blocker =
                 match entry with
-                | Some reason -> Some(qualified original + ": " + reason)
+                | Some reason -> Some { reason with Text = qualified original + ": " + reason.Text }
                 | None ->
                     match needed |> Seq.tryPick (prerequisite Set.empty) with
                     | Some reason -> Some reason
@@ -1663,7 +1686,7 @@ module private ContractAnswers =
                         |> Seq.collect callChecks
                         |> Seq.tryFind (fun result -> result.Verdict <> Verdict.Proved)
                         |> Option.map (fun result ->
-                            $"first meet {qualified result.Property}: {result.Diagnostic.Found}")
+                            fromAnswer $"first meet {qualified result.Property}: {result.Diagnostic.Found}" result)
             { Dependencies = dependencies; OwnPostcondition = ownPost; Blocker = blocker }
 
     type private ModularProofs = {
@@ -1717,6 +1740,7 @@ module private ContractAnswers =
                     result with
                         Verdict = Verdict.Proved
                         Counterexample = None
+                        Reason = None
                         Diagnostic = {
                             result.Diagnostic with
                                 Code = "Q001"
@@ -1739,10 +1763,11 @@ module private ContractAnswers =
                 result with
                     Verdict = Verdict.Unknown
                     Counterexample = None
+                    Reason = reason.Reason
                     Diagnostic = {
                         result.Diagnostic with
                             Code = "Q003"
-                            Found = "unknown: " + reason
+                            Found = "unknown: " + reason.Text
                             Hint = "Fix the prerequisite contract or call before relying on its promises."
                     }
               }

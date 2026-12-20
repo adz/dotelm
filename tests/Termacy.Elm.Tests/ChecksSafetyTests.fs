@@ -261,6 +261,8 @@ let ``an expired quick tier says time and the full tier replaces it`` () =
     let modules = lower [ property "p : Int -> Bool\np n = n == n" ]
     let quick = checker.Run(modules, quick = true)
     Assert.Equal(Checks.Verdict.Unknown, quick.Answers.Head.Verdict)
+    Assert.Equal("Q005", quick.Answers.Head.Diagnostic.Code)
+    Assert.Equal(Some ChecksOutcome.Reason.QuickTimeBudget, quick.Answers.Head.Reason)
     Assert.Contains("time budget exhausted", quick.Answers.Head.Diagnostic.Found)
     let full = checker.Run modules
     Assert.Equal(Checks.Verdict.Proved, full.Answers.Head.Verdict)
@@ -305,8 +307,8 @@ let ``different opaque evaluations do not prove disequality in either solver`` (
     let reviewed = Generated.library.Functions |> Map.keys |> Set.ofSeq
     let context = { ChecksTranslate.context definitions with Reviewed = reviewed; Opaque = opaque }
     match ChecksSymbolic.solve context 30000 root plan (fun () -> false) with
-    | ChecksOutcome.Incomplete(_, _, reason) -> Assert.Contains("opaque", reason)
+    | ChecksOutcome.Incomplete(_, _, reason) -> Assert.Contains("opaque", ChecksOutcome.Reason.text reason)
     | other -> failwithf "different opaque values have unestablished equality: %A" other
     match ChecksZ3.solve context { Path = ChecksZ3.findZ3 (); Timeout = 2000 } root plan with
-    | ChecksOutcome.Incomplete(_, _, reason) -> Assert.Contains("opaque", reason)
+    | ChecksOutcome.Incomplete(_, _, reason) -> Assert.Contains("opaque", ChecksOutcome.Reason.text reason)
     | other -> failwithf "different opaque values have unestablished equality: %A" other

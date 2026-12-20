@@ -154,7 +154,7 @@ pRecord r = r.enabled == r.enabled
                     match outcome with
                     | ChecksOutcome.Valid -> "valid"
                     | ChecksOutcome.Counterexample _ -> "counterexample"
-                    | ChecksOutcome.Incomplete(_, _, reason) -> "incomplete: " + reason
+                    | ChecksOutcome.Incomplete(_, _, reason) -> "incomplete: " + ChecksOutcome.Reason.text reason
                 rows.Add(name, label, watch.Elapsed.TotalMilliseconds)
         for name, label, ms in rows do
             printfn "M9 rule %-16s %8.2f ms  %s" name ms label

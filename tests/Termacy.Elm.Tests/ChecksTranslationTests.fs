@@ -39,11 +39,21 @@ let ``diagram exhaustion reports the limits used by this question`` maximum =
     let _, definitions, root, plan = model "p : Int -> Bool\np number = number + 1 > number"
     match ChecksSymbolic.solve (ChecksTranslate.context definitions) maximum root plan (fun () -> false) with
     | ChecksOutcome.Incomplete(_, _, reason) ->
+        Assert.Equal(ChecksOutcome.Reason.DiagramBudget(maximum, maximum * 4), reason)
         Assert.Equal(
             $"Boolean diagram work or quick-time budget exhausted ({maximum} nodes / {maximum * 4} cached decisions)",
-            reason
+            ChecksOutcome.Reason.text reason
         )
     | outcome -> failwithf "Expected an exhausted diagram, got %A" outcome
+
+[<Fact>]
+let ``function inputs request the extensional backend without inspecting a message`` () =
+    let _, definitions, root, plan =
+        model "p : (Int -> Int) -> Int -> Bool\np function number = function number > number"
+    let outcome = ChecksSymbolic.solve (ChecksTranslate.context definitions) 30000 root plan (fun () -> false)
+    match outcome with
+    | ChecksOutcome.Incomplete(_, _, reason) -> Assert.Equal(ChecksOutcome.Reason.NeedsExtensionalModel, reason)
+    | _ -> failwithf "Expected a request for the extensional model, got %A" outcome
 
 [<Theory>]
 [<InlineData("\"float:first\" /= \"float:second\"")>]
@@ -62,7 +72,7 @@ let ``distinct floating literals still need a floating point model`` () =
     let diagram, z3 = results definitions root plan
     match diagram, z3 with
     | ChecksOutcome.Incomplete(_, _, reason), ChecksOutcome.Incomplete(_, _, solverReason) ->
-        Assert.Equal("equality of different Float literals is not modelled", reason)
+        Assert.Equal(ChecksOutcome.Reason.Unsupported "equality of different Float literals is not modelled", reason)
         Assert.Equal(reason, solverReason)
     | _ -> failwithf "Distinct Float literals must remain unknown: %A / %A" diagram z3
 
@@ -129,8 +139,8 @@ let ``a reachable impossible projection is unknown rather than an unconstrained 
     let diagram, z3 = results (definitions.Add(root.Name, root)) root plan
     match diagram, z3 with
     | ChecksOutcome.Incomplete(_, _, a), ChecksOutcome.Incomplete(_, _, b) ->
-        Assert.Contains("projection", a)
-        Assert.Contains("projection", b)
+        Assert.Contains("projection", ChecksOutcome.Reason.text a)
+        Assert.Contains("projection", ChecksOutcome.Reason.text b)
     | _ -> failwithf "impossible projection must not prove safety: %A / %A" diagram z3
 
 [<Fact>]
@@ -165,8 +175,8 @@ let ``an exhaustive switch with no reachable case reports an invalid model not a
     let diagram, z3 = results (definitions.Add(root.Name, root)) root plan
     match diagram, z3 with
     | ChecksOutcome.Incomplete(_, _, a), ChecksOutcome.Incomplete(_, _, b) ->
-        Assert.Contains("reachable case", a)
-        Assert.Contains("reachable case", b)
+        Assert.Contains("reachable case", ChecksOutcome.Reason.text a)
+        Assert.Contains("reachable case", ChecksOutcome.Reason.text b)
     | _ -> failwithf "invalid exhaustiveness is not a witness: %A / %A" diagram z3
 
 [<Fact>]

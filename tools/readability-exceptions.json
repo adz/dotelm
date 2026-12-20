@@ -918,13 +918,6 @@
   },
   {
     "File": "src/Termacy.Elm.Compiler/Checks.fs",
-    "Name": "\u0022checking every possible argument type of this polymorphic function is not supported; give the function a concrete annotation to check one type\u0022",
-    "Size": 160,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Checks.fs",
     "Name": "\u0022proved: signed 64-bit inputs and checked overflow; caller uses proved contracts without expanding their bodies\u0022",
     "Size": 148,
     "Count": 1,
@@ -934,13 +927,6 @@
     "File": "src/Termacy.Elm.Compiler/Checks.fs",
     "Name": "\u0022unknown: contract coverage contains bounded lists, recursion or function-valued escapes; no complete result contract is established\u0022",
     "Size": 161,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Checks.fs",
-    "Name": "$\u0022recursive inputs sampled through size {slot.Plan.Sizes |\u003E Array.take (min slot.Samples slot.Plan.Sizes.Length) |\u003E Array.fold max 0}; induction is not established\u0022",
-    "Size": 180,
     "Count": 1,
     "Kind": "line"
   },
@@ -1055,13 +1041,6 @@
     "Size": 87,
     "Count": 1,
     "Kind": "function"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/ChecksZ3.fs",
-    "Name": "\u0022arbitrary-function model admits a failure; no sampled concrete function reproduced it; try a smaller property\u0022",
-    "Size": 127,
-    "Count": 1,
-    "Kind": "line"
   },
   {
     "File": "src/Termacy.Elm.Compiler/ChecksZ3.fs",

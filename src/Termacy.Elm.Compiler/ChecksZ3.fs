@@ -29,7 +29,7 @@ type Z3 = { Path: string; Timeout: int }
 let private maximumTermCharacters = 1048576
 let private maximumTerms = 20000
 let private solverMemoryMegabytes = 256
-let private termBudgetReason = "SMT term-size bound exhausted (1 MiB / 20000 terms); simplify the property"
+let private termBudgetReason = Reason.TermBudget(maximumTermCharacters, maximumTerms)
 
 let private stopTimedOut (child: Process) finishSending =
     // Exit can race the kill. A failed kill is harmless only after the child has exited.
@@ -46,7 +46,7 @@ let private stopTimedOut (child: Process) finishSending =
     | :? IOException -> ()
     | :? ObjectDisposedException -> ()
 
-let private runZ3 (configuration: Z3) (script: string) : Result<string, string> =
+let private runZ3 (configuration: Z3) (script: string) : Result<string, Reason> =
     try
         let start = ProcessStartInfo(configuration.Path)
         start.ArgumentList.Add "-in"
@@ -58,7 +58,7 @@ let private runZ3 (configuration: Z3) (script: string) : Result<string, string> 
         use child = new Process()
         child.StartInfo <- start
         if not (child.Start()) then
-            Error "z3 did not start"
+            Error(Reason.SolverFailure "z3 did not start")
         else
             let outputTask = child.StandardOutput.ReadToEndAsync()
             let errorTask = child.StandardError.ReadToEndAsync()
@@ -69,16 +69,19 @@ let private runZ3 (configuration: Z3) (script: string) : Result<string, string> 
             // The deadline includes pipe writes; a full pipe must not strand the host or its child.
             if not (child.WaitForExit configuration.Timeout) then
                 stopTimedOut child (fun () -> sending.GetAwaiter().GetResult())
-                Error "z3 exceeded its per-property time limit"
+                Error Reason.SolverTimeout
             else
                 sending.GetAwaiter().GetResult()
                 let output = outputTask.GetAwaiter().GetResult()
                 let errors = errorTask.GetAwaiter().GetResult()
-                if child.ExitCode <> 0 then Error("z3 failed: " + errors.Trim()) else Ok output
+                if child.ExitCode <> 0 then Error(Reason.SolverFailure("z3 failed: " + errors.Trim())) else Ok output
     with
     | :? System.ComponentModel.Win32Exception ->
-        Error $"z3 was not found at {configuration.Path}; run scripts/restore-z3.sh or set TERMACY_Z3 to its path"
-    | :? IOException as error -> Error("z3 could not run: " + error.Message)
+        Error(
+            Reason.SolverFailure
+                $"z3 was not found at {configuration.Path}; run scripts/restore-z3.sh or set TERMACY_Z3 to its path"
+        )
+    | :? IOException as error -> Error(Reason.SolverFailure("z3 could not run: " + error.Message))
 
 type private Sort =
     | Boolean
@@ -293,7 +296,8 @@ let private modelInputs (plan: ChecksInput.Plan) reply =
     plan.Bits
     |> Array.mapi (fun slot isBit ->
         let found = Regex.Match(reply, $@"\((v{slot})\s+(#x[0-9a-fA-F]+|true|false)\)")
-        if not found.Success then raise (ChecksTranslate.Limitation "z3 returned no value for an input")
+        if not found.Success then
+            raise (ChecksTranslate.Limitation(Reason.Unsupported "z3 returned no value for an input"))
         let value = found.Groups[2].Value
         match isBit, value with
         | true, "true" -> 1L
@@ -307,10 +311,8 @@ let private query configuration prefix (root: Definition) (plan: ChecksInput.Pla
     | Ok reply ->
         match status reply with
         | Unsatisfiable -> Valid
-        | Undecided -> incomplete "z3 could not decide the query within its time limit"
-        | Satisfiable when hasFunctionInputs ->
-            incomplete
-                "arbitrary-function model admits a failure; no sampled concrete function reproduced it; try a smaller property"
+        | Undecided -> incomplete Reason.SolverUndecided
+        | Satisfiable when hasFunctionInputs -> incomplete Reason.FunctionModelUnconfirmed
         | Satisfiable when plan.Bits.Length = 0 -> Counterexample [||]
         | Satisfiable ->
             let requested = [ for slot in 0 .. plan.Bits.Length - 1 -> $"v{slot}" ] |> String.concat " "
@@ -338,4 +340,4 @@ let solve context configuration (root: Definition) plan =
     with
     | ChecksTranslate.Unknown(name, site, reason) -> Incomplete(name, site, reason)
     | ChecksTranslate.Limitation reason -> Incomplete(root.Name, root.Body.Site, reason)
-    | error -> Incomplete(root.Name, root.Body.Site, "prover bug: z3 query failed: " + error.Message)
+    | error -> Incomplete(root.Name, root.Body.Site, Reason.ProverBug("z3 query failed: " + error.Message))

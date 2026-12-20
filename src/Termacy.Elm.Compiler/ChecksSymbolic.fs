@@ -10,13 +10,11 @@ open Termacy.Elm.Compiler.ChecksOutcome
 
 // Diagram variables interleave the bits of each signed 64-bit Elm integer input.
 let private integerWidth = 64
-let private budgetReason (diagram: Diagram) =
-    let limits = $"{diagram.MaximumNodes} nodes / {diagram.MaximumDecisions} cached decisions"
-    $"Boolean diagram work or quick-time budget exhausted ({limits})"
+let private budgetReason (diagram: Diagram) = Reason.DiagramBudget(diagram.MaximumNodes, diagram.MaximumDecisions)
 
 let private scalarAlgebra (diagram: Diagram) inputWords expired =
     let mutable assumptions = 1
-    let unavailable () = raise (ChecksTranslate.Limitation "arbitrary function inputs require the extensional z3 model")
+    let unavailable () = raise (ChecksTranslate.Limitation Reason.NeedsExtensionalModel)
     let certainly path condition =
         match diagram.And(path, condition) with
         | 0 -> Some false
