@@ -459,8 +459,8 @@ let private formatTool (state: State) (arguments: JsonNode) : Outcome =
         match outcome.Problem with
         | Some problem -> Bad problem
         | None ->
-            let fields = [ "text", text outcome.Text ] @ (match outcome.Left with Some reason -> [ "left", text reason ] | None -> [])
-            Good(object' fields)
+            let left = match outcome.Left with Some reason -> [ "left", text reason ] | None -> []
+            Good(object' ([ "text", text outcome.Text ] @ left))
     elif not (isNull files) && files :? JsonArray then
         let paths = [ for item in (files :?> JsonArray) do if not (isNull item) then item.GetValue<string>() ]
         match Format.formatFiles (Path.GetFullPath state.Project) false paths with
@@ -471,8 +471,8 @@ let private formatTool (state: State) (arguments: JsonNode) : Outcome =
             else
                 let changed = [ for outcome in outcomes do if outcome.Changed then outcome.Path ]
                 let left = outcomes |> List.choose _.Left |> List.distinct
-                let fields = [ "changed", array' (changed |> List.map text) ] @ (if not (List.isEmpty left) then [ "left", text (String.concat ", " left) ] else [])
-                Good(object' fields)
+                let note = if List.isEmpty left then [] else [ "left", text (String.concat ", " left) ]
+                Good(object' ([ "changed", array' (changed |> List.map text) ] @ note))
     else Bad "Give 'text' or a 'files' array to format."
 
 // ---- The one entry point

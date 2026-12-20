@@ -48,7 +48,10 @@ let private tools () =
         object' [
             "name", text "format"
             "description", text "Format Elm text, or the project's files, with the pinned elm-format."
-            "inputSchema", schema [ "text", object' [ "type", text "string" ]; "files", object' [ "type", text "array"; "items", object' [ "type", text "string" ] ] ] ] ]
+            "inputSchema",
+            schema
+                [ "text", object' [ "type", text "string" ]
+                  "files", object' [ "type", text "array"; "items", object' [ "type", text "string" ] ] ] ] ]
 
 let private reply (id: JsonNode) (result: JsonNode) =
     object' [ "jsonrpc", text "2.0"; "id", id.DeepClone(); "result", result ]

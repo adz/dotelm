@@ -121,10 +121,14 @@ let ``look uses check and prove answer about the project`` () =
 [<Fact>]
 let ``format formats text or the project's files`` () =
     use session = ready [ "Main.elm", "module Main exposing (x)\n\nx=1\n" ]
-    let formattedText = parsed (session.Ask(2, "tools/call", """{"name":"format","arguments":{"text":"module A exposing (a)\n\na=1\n"}}"""))
+    let formatTextCall =
+        """{"name":"format","arguments":{"text":"module A exposing (a)\n\na=1\n"}}"""
+    let formattedText = parsed (session.Ask(2, "tools/call", formatTextCall))
     Assert.Equal("module A exposing (a)\n\n\na =\n    1\n", formattedText |> property "text" |> text)
-    let fileResult = parsed (session.Ask(3, "tools/call", """{"name":"format","arguments":{"files":["src/Main.elm"]}}"""))
-    Assert.Equal<string list>([ "src/Main.elm" ], [ for item in (property "changed" fileResult).EnumerateArray() -> text item ])
+    let fileResult =
+        parsed (session.Ask(3, "tools/call", """{"name":"format","arguments":{"files":["src/Main.elm"]}}"""))
+    let changed = [ for item in (property "changed" fileResult).EnumerateArray() -> text item ]
+    Assert.Equal<string list>([ "src/Main.elm" ], changed)
 
 [<Fact>]
 let ``look lists the rules of a module beside its declarations`` () =

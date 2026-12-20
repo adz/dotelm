@@ -311,7 +311,11 @@ let ``formatting a document returns one whole-file edit`` () =
     let editor = session.Editor
     let text = "module Main exposing (..)\n\n\nf x=x+1\n"
     editor.Open("src/Main.elm", text)
-    let whole = editor.Ask("textDocument/formatting", {| textDocument = {| uri = editor.Uri "src/Main.elm" |}; options = {| tabSize = 4; insertSpaces = true |} |})
+    let whole =
+        editor.Ask(
+            "textDocument/formatting",
+            {| textDocument = {| uri = editor.Uri "src/Main.elm" |}
+               options = {| tabSize = 4; insertSpaces = true |} |})
     let edits = whole.EnumerateArray() |> Seq.toList
     let edit = Assert.Single edits
     Assert.Contains("f x =\n    x + 1", edit.GetProperty("newText").GetString())

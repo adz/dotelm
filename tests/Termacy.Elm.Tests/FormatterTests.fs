@@ -47,7 +47,10 @@ let private normalizeImports (imports: Located<Import> list) =
     |> List.sortBy fst
     |> List.map (fun (_, group) ->
         let first = group.Head
-        located { Name = first.Value.Name; Alias = group |> List.tryPick _.Value.Alias; Exposing = mergeExposing group })
+        located
+            { Name = first.Value.Name
+              Alias = group |> List.tryPick _.Value.Alias
+              Exposing = mergeExposing group })
 
 /// elm-format writes `1e-42` as `1.0e-42`; both mean the same number, so floating literals are
 /// compared by their value, not by how many digits stand before the exponent.
@@ -64,7 +67,8 @@ let rec private normalizeExpression (expression: Located<Expression>) : Located<
     match expression.Value with
     | Reference _ | NumberLiteral (Integer _) | StringLiteral _ | CharacterLiteral _ | UnitExpression
     | Accessor _ | OperatorFunction _ -> expression
-    | NumberLiteral (FloatingPoint (significand, exponent)) -> rebuild (NumberLiteral (canonicalNumber (FloatingPoint (significand, exponent))))
+    | NumberLiteral (FloatingPoint (significand, exponent)) ->
+        rebuild (NumberLiteral (canonicalNumber (FloatingPoint (significand, exponent))))
     | TupleExpression items -> rebuild (TupleExpression (List.map normalizeExpression items))
     | ListExpression items -> rebuild (ListExpression (List.map normalizeExpression items))
     | RecordExpression fields ->
@@ -74,22 +78,34 @@ let rec private normalizeExpression (expression: Located<Expression>) : Located<
         rebuild (RecordUpdate (id, fields |> List.map (fun field ->
             { field with Value = { field.Value with Expression = normalizeExpression field.Value.Expression } })))
     | FieldAccess (record, field) -> rebuild (FieldAccess (normalizeExpression record, field))
-    | Application (head, arguments) -> rebuild (Application (normalizeExpression head, List.map normalizeExpression arguments))
-    | OperatorChain (head, rest) -> rebuild (OperatorChain (normalizeExpression head, rest |> List.map (fun (op, value) -> op, normalizeExpression value)))
+    | Application (head, arguments) ->
+        rebuild (Application (normalizeExpression head, List.map normalizeExpression arguments))
+    | OperatorChain (head, rest) ->
+        rebuild
+            (OperatorChain
+                (normalizeExpression head, rest |> List.map (fun (op, value) -> op, normalizeExpression value)))
     | Negation value -> rebuild (Negation (normalizeExpression value))
-    | IfExpression (condition, yes, no) -> rebuild (IfExpression (normalizeExpression condition, normalizeExpression yes, normalizeExpression no))
-    | Lambda (arguments, body) -> rebuild (Lambda (List.map normalizePattern arguments, normalizeExpression body))
-    | LetExpression (declarations, body) -> rebuild (LetExpression (List.map normalizeDeclaration declarations, normalizeExpression body))
+    | IfExpression (condition, yes, no) ->
+        rebuild (IfExpression (normalizeExpression condition, normalizeExpression yes, normalizeExpression no))
+    | Lambda (arguments, body) ->
+        rebuild (Lambda (List.map normalizePattern arguments, normalizeExpression body))
+    | LetExpression (declarations, body) ->
+        rebuild (LetExpression (List.map normalizeDeclaration declarations, normalizeExpression body))
     | CaseExpression (subject, branches) ->
         rebuild (CaseExpression (normalizeExpression subject, branches |> List.map (fun branch ->
-            { branch with Value = { branch.Value with Pattern = normalizePattern branch.Value.Pattern; Body = normalizeExpression branch.Value.Body } })))
+            { branch with
+                Value =
+                    { branch.Value with
+                        Pattern = normalizePattern branch.Value.Pattern
+                        Body = normalizeExpression branch.Value.Body } })))
 
 and private normalizePattern (pattern: Located<Pattern>) : Located<Pattern> =
     let rebuild value = { pattern with Value = value }
     match pattern.Value with
     | VariablePattern _ | WildcardPattern | StringPattern _ | CharacterPattern _ | UnitPattern
     | RecordPattern _ | NumberPattern (Integer _) -> pattern
-    | NumberPattern (FloatingPoint (significand, exponent)) -> rebuild (NumberPattern (canonicalNumber (FloatingPoint (significand, exponent))))
+    | NumberPattern (FloatingPoint (significand, exponent)) ->
+        rebuild (NumberPattern (canonicalNumber (FloatingPoint (significand, exponent))))
     | ConstructorPattern (name, arguments) -> rebuild (ConstructorPattern (name, List.map normalizePattern arguments))
     | TuplePattern items -> rebuild (TuplePattern (List.map normalizePattern items))
     | ListPattern items -> rebuild (ListPattern (List.map normalizePattern items))
@@ -110,7 +126,8 @@ and private normalizeDeclaration (declaration: Located<Declaration>) : Located<D
 let private shape tree =
     let bare = { SyntaxAssertions.withoutPositions tree with Comments = [] }
     { bare with
-        Header = { bare.Header with Value = { bare.Header.Value with Exposing = sortExposing bare.Header.Value.Exposing } }
+        Header =
+            { bare.Header with Value = { bare.Header.Value with Exposing = sortExposing bare.Header.Value.Exposing } }
         Imports = normalizeImports bare.Imports
         Declarations = bare.Declarations |> List.map normalizeDeclaration }
 
@@ -170,7 +187,9 @@ let ``formatting every repo Elm file keeps its tree and comments and is idempote
             if Directory.Exists path then
                 let separator = string Path.DirectorySeparatorChar
                 yield! Directory.GetFiles(path, "*.elm", SearchOption.AllDirectories)
-                       |> Array.filter (fun file -> not (file.Contains(separator + "bin" + separator) || file.Contains(separator + "obj" + separator))) ]
+                       |> Array.filter (fun file ->
+                           not (file.Contains(separator + "bin" + separator)
+                                || file.Contains(separator + "obj" + separator))) ]
         |> List.sort
     Assert.NotEmpty files
     for file in files do assertSafe (File.ReadAllText file)
@@ -187,19 +206,24 @@ let ``formatting every corpus case keeps its tree and comments and is idempotent
     for file in files do assertSafe (File.ReadAllText file)
 
 let private basePrograms =
-    [ elm [ "module Basic exposing (value)"; ""; "import List"; ""; "value : Int"; "value ="; "    List.sum [ 1, 2, 3 ]" ]
+    [ elm [ "module Basic exposing (value)"; ""; "import List"; ""; "value : Int"; "value ="
+            "    List.sum [ 1, 2, 3 ]" ]
       elm [ "module Color exposing (Color, describe)"; ""; "type Color"; "    = Red"; "    | Green"; "    | Blue"; ""
-            "describe : Color -> String"; "describe color ="; "    case color of"; "        Red ->"; "            \"red\""; ""
-            "        Green ->"; "            \"green\""; ""; "        Blue ->"; "            \"blue\"" ]
-      elm [ "module Point exposing (move)"; ""; "type alias Point ="; "    { x : Int, y : Int }"; ""; "move : Int -> Point -> Point"
-            "move dx point ="; "    { point | x = point.x + dx }"; "        |> (\\p -> { p | y = p.y + 1 })" ]
-      elm [ "module Pair exposing (sum)"; ""; "sum : ( Int, Int ) -> Int"; "sum pair ="; "    let"; "        ( a, b ) ="; "            pair"
-            "    in"; "    a + b" ]
-      elm [ "module Math exposing (area)"; ""; "area : Int -> Int -> Int"; "area width height ="; "    width * height + 2 * width + 2 * height" ]
-      elm [ "module Length exposing (length)"; ""; "length : List a -> Int"; "length list ="; "    case list of"; "        [] ->"; "            0"; ""
-            "        _ :: rest ->"; "            1 + length rest" ]
-      elm [ "module Access exposing (name)"; ""; "type alias Person ="; "    { name : String, age : Int }"; ""; "name : Person -> String"
-            "name person ="; "    if person.age > 0 then"; "        person.name"; "    else"; "        \"\"" ]
+            "describe : Color -> String"; "describe color ="; "    case color of"; "        Red ->"
+            "            \"red\""
+            ""; "        Green ->"; "            \"green\""; ""; "        Blue ->"; "            \"blue\"" ]
+      elm [ "module Point exposing (move)"; ""; "type alias Point ="; "    { x : Int, y : Int }"; ""
+            "move : Int -> Point -> Point"; "move dx point ="; "    { point | x = point.x + dx }"
+            "        |> (\\p -> { p | y = p.y + 1 })" ]
+      elm [ "module Pair exposing (sum)"; ""; "sum : ( Int, Int ) -> Int"; "sum pair ="; "    let"
+            "        ( a, b ) ="; "            pair"; "    in"; "    a + b" ]
+      elm [ "module Math exposing (area)"; ""; "area : Int -> Int -> Int"; "area width height ="
+            "    width * height + 2 * width + 2 * height" ]
+      elm [ "module Length exposing (length)"; ""; "length : List a -> Int"; "length list ="; "    case list of"
+            "        [] ->"; "            0"; ""; "        _ :: rest ->"; "            1 + length rest" ]
+      elm [ "module Access exposing (name)"; ""; "type alias Person ="; "    { name : String, age : Int }"; ""
+            "name : Person -> String"; "name person ="; "    if person.age > 0 then"; "        person.name"
+            "    else"; "        \"\"" ]
       elm [ "port module Sender exposing (send)"; ""; "port send : String -> Cmd msg" ]
       elm [ "module All exposing (..)"; ""; "value ="; "    1" ] ]
 

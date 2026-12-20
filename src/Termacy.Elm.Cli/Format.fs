@@ -17,7 +17,8 @@ let private missing path =
 
 // ---- Running elm-format
 
-let private runElmFormat (input: string option) (arguments: string list) (working: string) : Result<int * string * string, string> =
+let private runElmFormat (input: string option) (arguments: string list) (working: string) :
+    Result<int * string * string, string> =
     let start = ProcessStartInfo(elmFormat.Value, UseShellExecute = false, WorkingDirectory = working)
     start.RedirectStandardOutput <- true
     start.RedirectStandardError <- true
@@ -65,7 +66,9 @@ let private errorText (path: string option) (errors: Error list) =
     errors
     |> List.map (fun error ->
         match path with
-        | Some path -> $"{path}:{error.Range.Start.Line}:{error.Range.Start.Column}: expected {error.Expected}; found {error.Found}. {error.Hint}"
+        | Some path ->
+            $"{path}:{error.Range.Start.Line}:{error.Range.Start.Column}: "
+            + $"expected {error.Expected}; found {error.Found}. {error.Hint}"
         | None -> string error)
     |> String.concat "\n"
 
@@ -136,15 +139,22 @@ let formatFiles (baseDir: string) (check: bool) (files: string list) : Result<Fi
     else
         let original = ready |> List.map (fun path -> path, File.ReadAllText(Path.Combine(baseDir, path))) |> Map.ofList
         let rec settle remaining =
-            let before = ready |> List.map (fun path -> path, File.ReadAllText(Path.Combine(baseDir, path))) |> Map.ofList
+            let before =
+                ready |> List.map (fun path -> path, File.ReadAllText(Path.Combine(baseDir, path))) |> Map.ofList
             match runElmFormat None ([ version; "--yes" ] @ ready) baseDir with
             | Error problem -> Error problem
             | Ok(exit, _, errors) when exit <> 0 -> Error (errors.Trim())
             | Ok _ ->
-                let changedThisRun = ready |> List.filter (fun path -> before[path] <> File.ReadAllText(Path.Combine(baseDir, path))) |> Set.ofList
+                let changedThisRun =
+                    ready
+                    |> List.filter (fun path -> before[path] <> File.ReadAllText(Path.Combine(baseDir, path)))
+                    |> Set.ofList
                 if remaining > 1 && not (Set.isEmpty changedThisRun) then settle (remaining - 1)
                 else
-                    let changed = ready |> List.filter (fun path -> original[path] <> File.ReadAllText(Path.Combine(baseDir, path))) |> Set.ofList
+                    let changed =
+                        ready
+                        |> List.filter (fun path -> original[path] <> File.ReadAllText(Path.Combine(baseDir, path)))
+                        |> Set.ofList
                     Ok(outcomes |> List.map (fun outcome ->
                         if Set.contains outcome.Path changed then { outcome with Changed = true } else outcome))
         settle 3
@@ -152,7 +162,9 @@ let formatFiles (baseDir: string) (check: bool) (files: string list) : Result<Fi
 // ---- The command line
 
 let private usage =
-    "termacy-elm format --project DIR [--check] [FILE ...]\n    Formats src/, checks/ and tests/, or the given files, with the pinned elm-format.\ntermacy-elm format --stdin\n    Formats standard input to standard output."
+    "termacy-elm format --project DIR [--check] [FILE ...]\n"
+    + "    Formats src/, checks/ and tests/, or the given files, with the pinned elm-format.\n"
+    + "termacy-elm format --stdin\n    Formats standard input to standard output."
 
 let private problem (message: string) =
     eprintfn "%s" (message.TrimEnd())
@@ -166,7 +178,8 @@ let private request (arguments: string list) =
         let rec read check project files = function
             | "--check" :: rest -> read true project files rest
             | "--project" :: dir :: rest -> read check (Some dir) files rest
-            | arg :: rest when not (arg.StartsWith("-", StringComparison.Ordinal)) -> read check project (arg :: files) rest
+            | arg :: rest when not (arg.StartsWith("-", StringComparison.Ordinal)) ->
+                read check project (arg :: files) rest
             | [] -> Some(Files(check, project, List.rev files))
             | _ -> None
         read false None [] arguments
