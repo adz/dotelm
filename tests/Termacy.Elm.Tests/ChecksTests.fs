@@ -554,6 +554,24 @@ let ``a full request can replace a quick budget unknown`` () =
     Assert.True(full.Answers.Head.Verdict = Checks.Verdict.Proved, full.Answers.Head.Diagnostic.Found)
 
 [<Fact>]
+let ``quick checks bound repeated evaluation but prove constant inputs without sampling`` () =
+    let modules =
+        lower
+            [ property (
+                  "identity : Int -> Int\nidentity number = number"
+                  + String.replicate 40 " + 0"
+                  + "\nvariable : Int -> Bool\nvariable number = identity number == identity number\n"
+                  + "constant : Bool\nconstant = identity 0 == identity 0\n"
+              ) ]
+    let report = (checker ()).Run(modules, quick = true)
+    let variable = report.Answers |> List.find (fun answer -> answer.Property.Name = "variable")
+    let constant = report.Answers |> List.find (fun answer -> answer.Property.Name = "constant")
+    Assert.Equal(Checks.Verdict.Unknown, variable.Verdict)
+    Assert.Contains("work budget", variable.Diagnostic.Found)
+    Assert.True(constant.Verdict = Checks.Verdict.Proved, constant.Diagnostic.Found)
+    Assert.Equal(0, constant.Samples)
+
+[<Fact>]
 let ``quick checks settle cheap laws before starting many isolated samplers`` () =
     let expensive =
         [ for index in 0..15 ->

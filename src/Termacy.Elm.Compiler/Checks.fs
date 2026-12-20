@@ -59,6 +59,8 @@ exception private Unsupported of Module * Site * string
 
 let private native = lazy (Library.load [ typeof<Termacy.Elm.Core.Order>.Assembly ])
 
+type private Work = { Compilation: int; Evaluation: int }
+
 let private dependencies
     (trusted: Set<string>)
     (reviewed: Set<string>)
@@ -70,7 +72,8 @@ let private dependencies
     =
     let reached = HashSet<GlobalName>()
     let active = HashSet<GlobalName>()
-    let costs = Dictionary<GlobalName, int>()
+    let costs = Dictionary<GlobalName, Work>()
+    let expressions count = { Compilation = count; Evaluation = count }
     let isOpaque =
         function
         | Type.Named(name, _) -> opaque.Contains name
@@ -87,11 +90,10 @@ let private dependencies
         | _ -> ()
     let rec top depth name =
         match costs.TryGetValue name with
-        | _ when known.Contains name -> 0
-        | _ when active.Contains name -> 4
-        // A reached definition is compiled and symbolically evaluated once, however many
-        // places reference it, so repeated references add only their own node to the work.
-        | true, _ -> 1
+        | _ when known.Contains name -> expressions 0
+        | _ when active.Contains name -> expressions 4
+        // Code is compiled once, but calling a shared function still evaluates its body again.
+        | true, cost -> { cost with Compilation = 1 }
         | _ ->
             active.Add name |> ignore
             reached.Add name |> ignore
@@ -104,10 +106,13 @@ let private dependencies
             raise (Unsupported(owner, item.Site, "core nesting exceeds the checker's 128-level work bound"))
         kind owner item.Site item.Type
         let all items =
-            (1, items)
+            (expressions 1, items)
             ||> List.fold (fun cost item ->
-                let cost = cost + expr owner (depth + 1) item
-                if cost > 20000 then
+                let more = expr owner (depth + 1) item
+                let cost =
+                    { Compilation = cost.Compilation + more.Compilation
+                      Evaluation = cost.Evaluation + more.Evaluation }
+                if cost.Evaluation > 20000 then
                     raise (
                         Unsupported(
                             owner,
@@ -427,6 +432,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
             forced: Set<GlobalName>,
             assumptions: Map<GlobalName, Expr>,
             inputRules: Map<Type, Expr list>,
+            witnesses: Set<GlobalName>,
             ?quick: bool
         ) : Report =
         let quick = defaultArg quick false
@@ -571,12 +577,19 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                                                         definitions
                                                         definitions[name]
                                                         reached
-                                                Set.union reached more, cost + expense)
+                                                Set.union reached more,
+                                                { Compilation = cost.Compilation + expense.Compilation
+                                                  Evaluation = cost.Evaluation + expense.Evaluation })
+                                        // A consistency witness needs only one successful compiled case; closed
+                                        // propositions can take a bounded diagram path without sampling at all.
                                         if
                                             quick
-                                            && (cost > 200
+                                            && (cost.Compilation > 200
+                                                || (plan.Bits.Length > 0
+                                                    && not (witnesses.Contains definition.Name)
+                                                    && cost.Evaluation > 200)
                                                 || plan.Bits.Length > 8
-                                                || pendingCost + cost + plan.Bits.Length * 8 > 15000)
+                                                || pendingCost + cost.Compilation + plan.Bits.Length * 8 > 15000)
                                         then
                                             raise (
                                                 Unsupported(
@@ -585,9 +598,9 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                                                     "quick request compilation-work budget exhausted; use a full check"
                                                 )
                                             )
-                                        pendingCost <- pendingCost + cost + plan.Bits.Length * 8
+                                        pendingCost <- pendingCost + cost.Compilation + plan.Bits.Length * 8
                                         pending.Add(owner, definition, plan, reached)
-                                        workCosts[definition.Name] <- cost
+                                        workCosts[definition.Name] <- cost.Compilation
                                 with Unsupported(at, site, reason) ->
                                     let result =
                                         { answer owner definition Verdict.Unknown None reason with
@@ -824,7 +837,8 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                             slots |> Array.filter (fun s -> s.Result.IsNone && not s.NeedsZ3) |> Array.length
                         for slot in cheapFirst do
                             let mutable round = 0
-                            while round < 8 && slot.Result.IsNone && not (expired ()) do
+                            // A closed proposition can be proved without starting a replay worker.
+                            while round < 8 && slot.Plan.Bits.Length > 0 && slot.Result.IsNone && not (expired ()) do
                                 let values = sample slot round
                                 match slot.Attempt values with
                                 | Failed _ ->
@@ -896,6 +910,20 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                                                 Diagnostic =
                                                     diagnostic at site slot.Definition.Name.Name Verdict.Unknown reason }
                                         )
+
+                            if
+                                slot.Plan.Bits.Length = 0
+                                && (slot.Result |> Option.forall (fun result -> result.Verdict = Verdict.Unknown))
+                                && not (expired ())
+                            then
+                                let values = sample slot 0
+                                match slot.Attempt values with
+                                | Failed _ ->
+                                    slot.Accepted <- slot.Accepted + 1
+                                    slot.Result <- Some(confirmSlot slot values)
+                                | Unavailable reason -> slot.Result <- Some(solved slot Verdict.Unknown reason)
+                                | Passed -> slot.Accepted <- slot.Accepted + 1
+                                | Discarded -> ()
 
                         // Phase 3: z3 for what diagrams could not settle, simplest queries first, in parallel
                         // within the time left. Each query shares the same deadline; together they must not overrun it.
@@ -1212,7 +1240,14 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                       Form = Core.Form.Global(r.Definition.Name, []) }))
             |> Map.ofList
         let report =
-            this.RunCore(prepared.Modules, prepared.Forced + forced, prepared.Assumptions, inputRules, ?quick = quick)
+            this.RunCore(
+                prepared.Modules,
+                prepared.Forced + forced,
+                prepared.Assumptions,
+                inputRules,
+                prepared.Consistency |> Map.keys |> Set.ofSeq,
+                ?quick = quick
+            )
         let definitions =
             prepared.Modules
             |> Map.values
@@ -1779,7 +1814,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
         elif ChecksRules.hasRules modules then
             this.RunRules(modules, Set.empty, Map.empty, ?quick = quick) |> withNotices modules
         else
-            this.RunCore(modules, Set.empty, Map.empty, Map.empty, ?quick = quick) |> withNotices modules
+            this.RunCore(modules, Set.empty, Map.empty, Map.empty, Set.empty, ?quick = quick) |> withNotices modules
 
 let text (report: Report) =
     let notice = report.Notice |> Option.map (fun n -> n + "\n") |> Option.defaultValue ""
