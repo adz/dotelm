@@ -34,6 +34,21 @@ let private maximumTerms = 20000
 let private solverMemoryMegabytes = 256
 let private termBudgetReason = "SMT term-size bound exhausted (1 MiB / 20000 terms); simplify the property"
 
+let private stopTimedOut (child: Process) finishSending =
+    // Exit can race the kill. A failed kill is harmless only after the child has exited.
+    try
+        child.Kill(true)
+    with
+    | :? InvalidOperationException when child.HasExited -> ()
+    | :? System.ComponentModel.Win32Exception when child.HasExited -> ()
+    child.WaitForExit()
+    // Reaping a timed-out child closes its pipe; that failed write is already a timeout.
+    try
+        finishSending ()
+    with
+    | :? IOException -> ()
+    | :? ObjectDisposedException -> ()
+
 let private runZ3 (configuration: Z3) (script: string) : Result<string, string> =
     try
         let start = ProcessStartInfo(configuration.Path)
@@ -56,15 +71,7 @@ let private runZ3 (configuration: Z3) (script: string) : Result<string, string> 
             }
             // The deadline includes pipe writes; a full pipe must not strand the host or its child.
             if not (child.WaitForExit configuration.Timeout) then
-                try
-                    child.Kill(true)
-                with _ ->
-                    ()
-                child.WaitForExit()
-                try
-                    sending.GetAwaiter().GetResult()
-                with _ ->
-                    ()
+                stopTimedOut child (fun () -> sending.GetAwaiter().GetResult())
                 Error "z3 exceeded its per-property time limit"
             else
                 sending.GetAwaiter().GetResult()
