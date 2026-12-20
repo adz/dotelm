@@ -411,9 +411,10 @@ let private replayImage (image: byte array) home name values =
                 guard |> Option.forall (fun g -> g.Invoke values)
             with :? ElmFault ->
                 false
-        if not admissible then Some ChecksReplay.discarded
-        elif run.Invoke values then None
-        else Some "returned False in compiled code"
+        match admissible with
+        | false -> Some ChecksReplay.discarded
+        | true when run.Invoke values -> None
+        | true -> Some "returned False in compiled code"
     with :? ElmFault as fault ->
         Some(faultText fault)
 
@@ -879,9 +880,10 @@ let private invokeReplay (run: Func<ElmList<int64>, bool>) (guard: Func<ElmList<
                 guard |> Option.forall (fun guard -> guard.Invoke values)
             with :? ElmFault ->
                 false
-        if not admissible then Discarded
-        elif run.Invoke values then Passed
-        else Failed "returned False in compiled code"
+        match admissible with
+        | false -> Discarded
+        | true when run.Invoke values -> Passed
+        | true -> Failed "returned False in compiled code"
     with :? ElmFault as fault ->
         Failed(faultText fault)
 
@@ -921,12 +923,11 @@ type private ReplayAttempt(batch: ReplayBatch, assembly: Assembly, initializatio
         | Ok failure -> replayTrial failure
         | Error reason -> Unavailable reason
     member _.Run values =
-        if needsWorker then
-            isolatedTrial (fun image -> workerTrial image values)
-        elif initializationFailed then
+        match needsWorker, initializationFailed with
+        | true, _ -> isolatedTrial (fun image -> workerTrial image values)
+        | false, true ->
             isolatedTrial (fun image -> replayImage image program.Bridge.Name.Head methodName values |> replayTrial)
-        else
-            invokeReplay run guard values
+        | false, false -> invokeReplay run guard values
     interface IDisposable with
         member _.Dispose() = worker |> Option.iter (fun client -> (client :> IDisposable).Dispose())
 
@@ -1889,14 +1890,14 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
         RuleAnswers.finish modules prepared report
 
     member this.Run(modules: Map<ModuleId, Module>, ?quick: bool) : Report =
-        if ChecksContracts.hasContracts modules then
+        match modules with
+        | _ when ChecksContracts.hasContracts modules ->
             let prepared = ChecksContracts.prepare modules
             let report = this.RunRules(prepared.Modules, prepared.Forced, prepared.Premises, ?quick = quick)
             ContractAnswers.finish environment modules prepared (defaultArg quick false) report
-        elif ChecksRules.hasRules modules then
+        | _ when ChecksRules.hasRules modules ->
             this.RunRules(modules, Set.empty, Map.empty, ?quick = quick) |> withNotices modules
-        else
-            this.RunCore(modules, Set.empty, Map.empty, Map.empty, Set.empty, ?quick = quick) |> withNotices modules
+        | _ -> this.RunCore(modules, Set.empty, Map.empty, Map.empty, Set.empty, ?quick = quick) |> withNotices modules
 
 let text (report: Report) =
     let notice = report.Notice |> Option.map (fun n -> n + "\n") |> Option.defaultValue ""

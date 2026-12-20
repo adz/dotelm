@@ -21,9 +21,12 @@ let private scalarAlgebra (diagram: Diagram) inputWords expired =
     let mutable assumptions = 1
     let unavailable () = raise (ChecksTranslate.Limitation "arbitrary function inputs require the extensional z3 model")
     let certainly path condition =
-        if diagram.And(path, condition) = 0 then Some false
-        elif diagram.And(path, diagram.Not condition) = 0 then Some true
-        else None
+        match diagram.And(path, condition) with
+        | 0 -> Some false
+        | _ ->
+            match diagram.And(path, diagram.Not condition) with
+            | 0 -> Some true
+            | _ -> None
     let algebra: ChecksTranslate.Algebra<int, int array> = {
         True = 1
         False = 0

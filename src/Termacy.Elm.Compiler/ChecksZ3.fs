@@ -90,57 +90,64 @@ let private sortText =
     function
     | Boolean -> "Bool"
     | Integer -> "(_ BitVec 64)"
-let private alwaysTrue, alwaysFalse = "true", "false"
-let private integerConstant (value: int64) = $"(_ bv{uint64 value} 64)"
-let private zero, one = integerConstant 0L, integerConstant 1L
+
+type private Term =
+    | True
+    | False
+    | Whole of int64
+    | Named of string
+
+let private termText =
+    function
+    | True -> "true"
+    | False -> "false"
+    | Whole value -> $"(_ bv{uint64 value} 64)"
+    | Named name -> name
 
 type private Terms = {
     Bindings: ResizeArray<string>
-    Assumptions: ResizeArray<string>
-    Shared: Dictionary<Sort * string, string>
-    Negations: Dictionary<string, string>
-    Conjuncts: Dictionary<string, Set<string>>
+    Assumptions: ResizeArray<Term>
+    Shared: Dictionary<Sort * string, Term>
+    Negations: Dictionary<Term, Term>
+    Conjuncts: Dictionary<Term, Set<Term>>
     mutable Characters: int
     mutable Unknowns: int
 }
 
 let private share terms sort (text: string) =
-    if not (text.StartsWith "(") then
-        text
-    else
-        match terms.Shared.TryGetValue((sort, text)) with
-        | true, name -> name
-        | _ ->
-            terms.Characters <- terms.Characters + text.Length
-            if terms.Characters > maximumTermCharacters || terms.Bindings.Count >= maximumTerms then
-                raise (ChecksTranslate.Limitation termBudgetReason)
-            let name = $"s{terms.Bindings.Count}"
-            terms.Bindings.Add $"(define-fun {name} () {sortText sort} {text})"
-            terms.Shared[(sort, text)] <- name
-            name
+    match terms.Shared.TryGetValue((sort, text)) with
+    | true, name -> name
+    | _ ->
+        terms.Characters <- terms.Characters + text.Length
+        if terms.Characters > maximumTermCharacters || terms.Bindings.Count >= maximumTerms then
+            raise (ChecksTranslate.Limitation termBudgetReason)
+        let name = $"s{terms.Bindings.Count}"
+        terms.Bindings.Add $"(define-fun {name} () {sortText sort} {text})"
+        let term = Named name
+        terms.Shared[(sort, text)] <- term
+        term
 
-let private negate terms value =
-    if value = alwaysTrue then
-        alwaysFalse
-    elif value = alwaysFalse then
-        alwaysTrue
-    else
+let private negate terms =
+    function
+    | True -> False
+    | False -> True
+    | value ->
         match terms.Negations.TryGetValue value with
         | true, previous -> previous
         | _ ->
-            let result = share terms Boolean $"(not {value})"
+            let result = share terms Boolean $"(not {termText value})"
             terms.Negations[result] <- value
             terms.Negations[value] <- result
             result
 
 let private conjoin terms left right =
-    if left = alwaysFalse || right = alwaysFalse then
-        alwaysFalse
-    elif left = alwaysTrue then
-        right
-    elif right = alwaysTrue || left = right then
-        left
-    else
+    match left, right with
+    | False, _
+    | _, False -> False
+    | True, other -> other
+    | other, True -> other
+    | _ when left = right -> left
+    | _ ->
         let parts value =
             match terms.Conjuncts.TryGetValue value with
             | true, found -> found
@@ -153,79 +160,103 @@ let private conjoin terms left right =
                 | true, inverse -> items.Contains inverse
                 | _ -> false)
         if hasContradiction then
-            alwaysFalse
+            False
         else
-            let result = share terms Boolean $"(and {left} {right})"
+            let result = share terms Boolean $"(and {termText left} {termText right})"
             terms.Conjuncts[result] <- items
             result
 
 let private disjoin terms left right =
-    if left = alwaysTrue || right = alwaysTrue then alwaysTrue
-    elif left = alwaysFalse then right
-    elif right = alwaysFalse || left = right then left
-    else share terms Boolean $"(or {left} {right})"
+    match left, right with
+    | True, _
+    | _, True -> True
+    | False, other -> other
+    | other, False -> other
+    | _ when left = right -> left
+    | _ -> share terms Boolean $"(or {termText left} {termText right})"
 
 let private exclusiveOr terms left right =
-    if left = right then alwaysFalse
-    elif left = alwaysTrue then negate terms right
-    elif right = alwaysTrue then negate terms left
-    elif left = alwaysFalse then right
-    elif right = alwaysFalse then left
-    else share terms Boolean $"(xor {left} {right})"
+    match left, right with
+    | _ when left = right -> False
+    | True, other
+    | other, True -> negate terms other
+    | False, other
+    | other, False -> other
+    | _ -> share terms Boolean $"(xor {termText left} {termText right})"
 
 let private choose terms sort condition whenTrue whenFalse =
-    if whenTrue = whenFalse then whenTrue
-    elif condition = alwaysTrue then whenTrue
-    elif condition = alwaysFalse then whenFalse
-    elif sort = Boolean && whenTrue = alwaysTrue && whenFalse = alwaysFalse then condition
-    elif sort = Boolean && whenTrue = alwaysFalse && whenFalse = alwaysTrue then negate terms condition
-    else share terms sort $"(ite {condition} {whenTrue} {whenFalse})"
+    match sort, condition, whenTrue, whenFalse with
+    | _ when whenTrue = whenFalse -> whenTrue
+    | _, True, _, _ -> whenTrue
+    | _, False, _, _ -> whenFalse
+    | Boolean, _, True, False -> condition
+    | Boolean, _, False, True -> negate terms condition
+    | _ -> share terms sort $"(ite {termText condition} {termText whenTrue} {termText whenFalse})"
 
 let private checkedArithmetic terms operation overflow left right =
-    share terms Integer $"({operation} {left} {right})",
-    negate terms (share terms Boolean $"({overflow} {left} {right})")
+    share terms Integer $"({operation} {termText left} {termText right})",
+    negate terms (share terms Boolean $"({overflow} {termText left} {termText right})")
+
+let private add terms left right =
+    match left, right with
+    | Whole 0L, other
+    | other, Whole 0L -> other, True
+    | _ -> checkedArithmetic terms "bvadd" "bvsaddo" left right
+
+let private subtract terms left right =
+    match left, right with
+    | _ when left = right -> Whole 0L, True
+    | other, Whole 0L -> other, True
+    | _ -> checkedArithmetic terms "bvsub" "bvssubo" left right
+
+let private multiply terms left right =
+    match left, right with
+    | Whole 0L, _
+    | _, Whole 0L -> Whole 0L, True
+    | Whole 1L, other
+    | other, Whole 1L -> other, True
+    | _ -> checkedArithmetic terms "bvmul" "bvsmulo" left right
 
 let private freshUnknown terms prefix () =
     terms.Unknowns <- terms.Unknowns + 1
-    prefix + string terms.Unknowns
+    Named(prefix + string terms.Unknowns)
 
-let private scalarAlgebra terms : ChecksTranslate.Algebra<string, string> = {
-    True = alwaysTrue
-    False = alwaysFalse
-    Integer = integerConstant
+let private certainly terms path condition =
+    match conjoin terms path condition with
+    | False -> Some false
+    | _ ->
+        match conjoin terms path (negate terms condition) with
+        | False -> Some true
+        | _ -> None
+
+let private scalarAlgebra terms : ChecksTranslate.Algebra<Term, Term> = {
+    True = True
+    False = False
+    Integer = Whole
     And = conjoin terms
     Or = disjoin terms
     Not = negate terms
     Xor = exclusiveOr terms
     BooleanChoice = choose terms Boolean
     IntegerChoice = choose terms Integer
-    Add =
+    Add = add terms
+    Subtract = subtract terms
+    Multiply = multiply terms
+    EqualInteger =
         fun left right ->
-            if left = zero then right, alwaysTrue
-            elif right = zero then left, alwaysTrue
-            else checkedArithmetic terms "bvadd" "bvsaddo" left right
-    Subtract =
+            match left, right with
+            | _ when left = right -> True
+            | _ -> share terms Boolean $"(= {termText left} {termText right})"
+    Less =
         fun left right ->
-            if left = right then zero, alwaysTrue
-            elif right = zero then left, alwaysTrue
-            else checkedArithmetic terms "bvsub" "bvssubo" left right
-    Multiply =
-        fun left right ->
-            if left = zero || right = zero then zero, alwaysTrue
-            elif left = one then right, alwaysTrue
-            elif right = one then left, alwaysTrue
-            else checkedArithmetic terms "bvmul" "bvsmulo" left right
-    EqualInteger = fun left right -> if left = right then alwaysTrue else share terms Boolean $"(= {left} {right})"
-    Less = fun left right -> if left = right then alwaysFalse else share terms Boolean $"(bvslt {left} {right})"
+            match left, right with
+            | _ when left = right -> False
+            | _ -> share terms Boolean $"(bvslt {termText left} {termText right})"
     FreshBoolean = freshUnknown terms "q"
     FreshInteger = freshUnknown terms "p"
-    InputBoolean = fun slot -> $"v{slot}"
-    InputInteger = fun slot -> $"v{slot}"
-    Certainly =
-        fun pathCondition condition ->
-            if conjoin terms pathCondition condition = alwaysFalse then Some false
-            elif conjoin terms pathCondition (negate terms condition) = alwaysFalse then Some true
-            else None
+    InputBoolean = fun slot -> Named $"v{slot}"
+    InputInteger = fun slot -> Named $"v{slot}"
+    Certainly = certainly terms
     Assume = terms.Assumptions.Add
     Check = ignore
     LimitReason = fun _ -> None
@@ -248,7 +279,7 @@ let private scriptPrefix terms (configuration: Z3) (plan: ChecksInput.Plan) viol
          @ declarations
          @ unknownDeclarations
          @ List.ofSeq terms.Bindings
-         @ [ $"(assert {violation})" ])
+         @ [ $"(assert {termText violation})" ])
 
 type private Status =
     | Satisfiable
@@ -256,9 +287,10 @@ type private Status =
     | Undecided
 let private status (reply: string) =
     let matches word = Regex.Match(reply, $@"^\s*{word}\s*$", RegexOptions.Multiline).Success
-    if matches "unsat" then Unsatisfiable
-    elif matches "sat" then Satisfiable
-    else Undecided
+    match reply with
+    | _ when matches "unsat" -> Unsatisfiable
+    | _ when matches "sat" -> Satisfiable
+    | _ -> Undecided
 
 let private modelInputs (plan: ChecksInput.Plan) reply =
     plan.Bits
@@ -266,7 +298,10 @@ let private modelInputs (plan: ChecksInput.Plan) reply =
         let found = Regex.Match(reply, $@"\((v{slot})\s+(#x[0-9a-fA-F]+|true|false)\)")
         if not found.Success then raise (ChecksTranslate.Limitation "z3 returned no value for an input")
         let value = found.Groups[2].Value
-        if isBit then (if value = "true" then 1L else 0L) else int64 (Convert.ToUInt64(value.Substring 2, 16)))
+        match isBit, value with
+        | true, "true" -> 1L
+        | true, _ -> 0L
+        | false, _ -> int64 (Convert.ToUInt64(value.Substring 2, 16)))
 
 let private query configuration prefix (root: Definition) (plan: ChecksInput.Plan) hasFunctionInputs =
     let incomplete reason = Incomplete(root.Name, root.Body.Site, reason)
@@ -298,10 +333,10 @@ let solve context configuration (root: Definition) plan =
     }
     try
         let question = ChecksTranslate.question (scalarAlgebra terms) context root plan
-        let violation = conjoin terms question.Violation (terms.Assumptions |> Seq.fold (conjoin terms) alwaysTrue)
-        if violation = alwaysFalse then
-            Valid
-        else
+        let violation = conjoin terms question.Violation (terms.Assumptions |> Seq.fold (conjoin terms) True)
+        match violation with
+        | False -> Valid
+        | _ ->
             query configuration (scriptPrefix terms configuration plan violation) root plan question.HasFunctionInputs
     with
     | ChecksTranslate.Unknown(name, site, reason) -> Incomplete(name, site, reason)

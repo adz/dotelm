@@ -121,8 +121,10 @@ let propose (before: Entry array) (after: Entry array) =
         | _ -> ()
     for KeyValue(key, entry) in current do
         if not (previous.ContainsKey key) then
-            if entry.Kind = "rule" then add 2 "new rule" None (Some entry)
-            elif entry.Status = "unknown" then add 1 "new unknown" None (Some entry)
+            match entry.Kind, entry.Status with
+            | "rule", _ -> add 2 "new rule" None (Some entry)
+            | _, "unknown" -> add 1 "new unknown" None (Some entry)
+            | _ -> ()
     let body =
         changes
         |> Seq.sortBy (fun (priority, key, _) -> priority, key)
@@ -345,10 +347,11 @@ let private ruleEntries touched (report: Checks.Report) rules =
             report.Answers
             |> List.filter (fun answer -> answer.Property.Name.EndsWith("/" + rule.Label, StringComparison.Ordinal))
         let status =
-            if relevant.IsEmpty then "unknown: no exposed producer"
-            elif relevant |> List.exists (fun answer -> answer.Verdict = Checks.Verdict.Refuted) then "refuted"
-            elif relevant |> List.exists (fun answer -> answer.Verdict = Checks.Verdict.Unknown) then "unknown"
-            else "proved"
+            match relevant with
+            | [] -> "unknown: no exposed producer"
+            | answers when answers |> List.exists (fun answer -> answer.Verdict = Checks.Verdict.Refuted) -> "refuted"
+            | answers when answers |> List.exists (fun answer -> answer.Verdict = Checks.Verdict.Unknown) -> "unknown"
+            | _ -> "proved"
         {
             Name = name rule.Definition.Name
             Kind = "rule"

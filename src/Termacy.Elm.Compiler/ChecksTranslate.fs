@@ -469,15 +469,13 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
                 match result with
                 | Type.Named(name, _) -> context.Opaque.Contains name
                 | _ -> false
-            if context.Trusted.Contains view then
-                Function(arguments.Length, applyPrimitive view), alwaysTrue
-            elif context.Reviewed.Contains view && isOpaque then
-                if arguments.IsEmpty then
-                    freshOpaque (), alwaysTrue
-                else
-                    Function(arguments.Length, fun _ -> freshOpaque (), alwaysTrue), alwaysTrue
-            else
-                Function(arguments.Length, applyPrimitive view), alwaysTrue
+            match view with
+            | _ when context.Trusted.Contains view -> Function(arguments.Length, applyPrimitive view), alwaysTrue
+            | _ when context.Reviewed.Contains view && isOpaque ->
+                match arguments with
+                | [] -> freshOpaque (), alwaysTrue
+                | _ -> Function(arguments.Length, fun _ -> freshOpaque (), alwaysTrue), alwaysTrue
+            | _ -> Function(arguments.Length, applyPrimitive view), alwaysTrue
         | Form.Constructor(constructor, _) ->
             if constructor.Arity = 0 then
                 Case(constructor, []), alwaysTrue
