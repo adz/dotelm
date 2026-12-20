@@ -42,6 +42,12 @@ type Context =
       Contracts: Map<GlobalName, (Expr * Expr) list>
       InputRules: Map<Type, Expr list> }
 
+[<RequireQualifiedAccess>]
+type private LiteralValue =
+    | Float of significand: bigint * exponent: bigint
+    | Character of int
+    | Text of string
+
 type private Value<'boolean, 'integer> =
     | Number of 'integer
     | Boolean of 'boolean
@@ -53,12 +59,19 @@ type private Value<'boolean, 'integer> =
     | Cons of Value<'boolean, 'integer> * Value<'boolean, 'integer>
     | Choice of 'boolean * Value<'boolean, 'integer> * Value<'boolean, 'integer>
     | Opaque of int
-    | Literal of string
+    | Literal of LiteralValue
     | Function of int * (Value<'boolean, 'integer> list -> Value<'boolean, 'integer> * 'boolean)
 
 type Question<'boolean> = { Violation: 'boolean; HasFunctionInputs: bool }
 
-let question (solver: Algebra<'boolean, 'integer>) (context: Context) (root: Definition) (plan: ChecksInput.Plan) =
+// Per-question caches must never carry path-dependent values into a different proof.
+// Bound recursion and bit blasting independently of the backend's own budget.
+let private maximumWork = 20000
+let private maximumDepth = 128
+let private maximumInputBits = 512
+let private integerWidth = 64
+
+type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>, context: Context, root: Definition) =
     let alwaysTrue, alwaysFalse = solver.True, solver.False
     let mutable currentPlace = root.Name, root.Body.Site
     let mutable workUsed, evaluationDepth, nextOpaque = 0, 0, 0
@@ -69,7 +82,7 @@ let question (solver: Algebra<'boolean, 'integer>) (context: Context) (root: Def
     let unknown reason = let name, site = currentPlace in raise (Unknown(name, site, reason))
     let countWork () =
         workUsed <- workUsed + 1
-        if workUsed > 20000 then unknown "symbolic evaluation exceeds the 20000-step bound"
+        if workUsed > maximumWork then unknown "symbolic evaluation exceeds the 20000-step bound"
     let under condition evaluate =
         let previousPath = pathCondition
         pathCondition <- condition
@@ -142,6 +155,11 @@ let question (solver: Algebra<'boolean, 'integer>) (context: Context) (root: Def
                 (under (solver.And pathCondition condition) (fun () -> mapChoices transform whenTrue))
                 (under (solver.And pathCondition (solver.Not condition)) (fun () -> mapChoices transform whenFalse))
         | value -> transform value
+    let equalDistinctLiterals left right =
+        match left, right with
+        | LiteralValue.Float _, _
+        | _, LiteralValue.Float _ -> unknown "equality of different Float literals is not modelled"
+        | _ -> alwaysFalse
     let rec equalValues left right =
         countWork ()
         let left, right = restrictValue pathCondition left, restrictValue pathCondition right
@@ -193,14 +211,7 @@ let question (solver: Algebra<'boolean, 'integer>) (context: Context) (root: Def
                         rightFields
             | Opaque _, Opaque _ ->
                 unknown "equality of different opaque evaluations is unknown; compare observable data instead"
-            | Literal left, Literal right ->
-                if
-                    left.StartsWith("float:", StringComparison.Ordinal)
-                    || right.StartsWith("float:", StringComparison.Ordinal)
-                then
-                    unknown "equality of different Float literals is not modelled"
-                else
-                    alwaysFalse
+            | Literal left, Literal right -> equalDistinctLiterals left right
             | Function _, _
             | _, Function _ -> unknown "equality on functions is not modelled"
             | _ -> unknown "equality on these data values is not modelled"
@@ -301,13 +312,13 @@ let question (solver: Algebra<'boolean, 'integer>) (context: Context) (root: Def
             | _ -> unknown "abstract result has no established symbolic model"
         | _ -> unknown "recursive or function-valued abstract results have no established symbolic model"
     let project target value step =
-        let rec go underChoice value =
+        let rec projectChoice isInsideChoice value =
             match restrictValue pathCondition value with
             | Choice(condition, whenTrue, whenFalse) ->
                 chooseValue
                     condition
-                    (under (solver.And pathCondition condition) (fun () -> go true whenTrue))
-                    (under (solver.And pathCondition (solver.Not condition)) (fun () -> go true whenFalse))
+                    (under (solver.And pathCondition condition) (fun () -> projectChoice true whenTrue))
+                    (under (solver.And pathCondition (solver.Not condition)) (fun () -> projectChoice true whenFalse))
             | value ->
                 let at index fields =
                     List.tryItem index fields |> Option.defaultWith (fun () -> unknown "projection has no such field")
@@ -323,9 +334,9 @@ let question (solver: Algebra<'boolean, 'integer>) (context: Context) (root: Def
                 | Cons(head, _), Step.Head -> head
                 | List(_ :: tail), Step.Tail -> List tail
                 | Cons(_, tail), Step.Tail -> tail
-                | _ when underChoice -> arbitraryValue Set.empty target
+                | _ when isInsideChoice -> arbitraryValue Set.empty target
                 | _ -> unknown "projection is not established on this path"
-        go false value
+        projectChoice false value
     let rec readPlace subject =
         function
         | Place.Subject -> subject
@@ -334,10 +345,10 @@ let question (solver: Algebra<'boolean, 'integer>) (context: Context) (root: Def
         function
         | Constant.Number(Integer value) when value >= bigint Int64.MinValue && value <= bigint Int64.MaxValue ->
             Number(solver.Integer(int64 value))
-        | Constant.Number(FloatingPoint(significand, exponent)) -> Literal($"float:{significand}e{exponent}")
+        | Constant.Number(FloatingPoint(significand, exponent)) -> Literal(LiteralValue.Float(significand, exponent))
         | Constant.Bool value -> Boolean(if value then alwaysTrue else alwaysFalse)
-        | Constant.Char rune -> Literal($"char:{rune.Value}")
-        | Constant.String text -> Literal("string:" + text)
+        | Constant.Char rune -> Literal(LiteralValue.Character rune.Value)
+        | Constant.String text -> Literal(LiteralValue.Text text)
         | Constant.Unit -> Unit
         | Constant.Number(Integer _) -> unknown "literal is outside signed 64-bit Int"
     let evaluateCall name (arguments: Value<'boolean, 'integer> list) evaluate =
@@ -372,6 +383,38 @@ let question (solver: Algebra<'boolean, 'integer>) (context: Context) (root: Def
                     solver.Assume(solver.Or (solver.Not argumentsEqual) resultsEqual)
             evaluatedCalls.Add(name, arguments, result)
             result
+    let evaluateAll evaluate expressions =
+        let results = List.map evaluate expressions
+        List.map fst results,
+        List.fold (fun neverFaults (_, nextNeverFaults) -> solver.And neverFaults nextNeverFaults) alwaysTrue results
+    let rec patternMatches test value =
+        match restrictValue pathCondition value with
+        | Choice(condition, whenTrue, whenFalse) ->
+            solver.Or
+                (solver.And
+                    condition
+                    (under (solver.And pathCondition condition) (fun () -> patternMatches test whenTrue)))
+                (solver.And
+                    (solver.Not condition)
+                    (under (solver.And pathCondition (solver.Not condition)) (fun () -> patternMatches test whenFalse)))
+        | Case(constructor, _) ->
+            match test with
+            | Test.Case expected when constructor.Type = expected.Type && constructor.Index = expected.Index ->
+                alwaysTrue
+            | _ -> alwaysFalse
+        | List items ->
+            match test with
+            | Test.Nil when items.IsEmpty -> alwaysTrue
+            | Test.Cons when not items.IsEmpty -> alwaysTrue
+            | _ -> alwaysFalse
+        | Cons _ ->
+            match test with
+            | Test.Cons -> alwaysTrue
+            | _ -> alwaysFalse
+        | value ->
+            match test with
+            | Test.Constant constant -> equalValues (fromConstant constant) value
+            | _ -> unknown "pattern test is not modelled"
     let bindArguments (environment: Map<Local, Value<'boolean, 'integer>>) (parameters: Parameter list) arguments =
         List.fold2
             (fun environment (parameter: Parameter) value -> Map.add parameter.Local value environment)
@@ -385,73 +428,29 @@ let question (solver: Algebra<'boolean, 'integer>) (context: Context) (root: Def
         : Value<'boolean, 'integer> * 'boolean =
         currentPlace <- name, expression.Site
         countWork ()
-        if evaluationDepth >= 128 then unknown "symbolic evaluation has no established bound (128 levels / 20000 steps)"
+        if evaluationDepth >= maximumDepth then
+            unknown "symbolic evaluation has no established bound (128 levels / 20000 steps)"
         solver.Check()
         evaluationDepth <- evaluationDepth + 1
         try
             evaluateForm name environment expression
         finally
             evaluationDepth <- evaluationDepth - 1
+
     and evaluateForm
         (name: GlobalName)
         (environment: Map<Local, Value<'boolean, 'integer>>)
         (expression: Expr)
         : Value<'boolean, 'integer> * 'boolean =
         let inner = evaluate name environment
-        let evaluateAll expressions =
-            let results = List.map inner expressions
-            List.map fst results,
-            List.fold
-                (fun neverFaults (_, nextNeverFaults) -> solver.And neverFaults nextNeverFaults)
-                alwaysTrue
-                results
+        let evaluateAll = evaluateAll inner
         match expression.Form with
         | Form.Constant value -> fromConstant value, alwaysTrue
         | Form.Local(local, _) -> environment[local], alwaysTrue
         | Form.Global(callee, _) when context.Contracts.ContainsKey callee ->
             let arguments, result = Arrows.split expression.Type
-            Function(
-                arguments.Length,
-                fun values ->
-                    if contractsBeingOpened.Contains callee then
-                        unknown "a contract predicate depends cyclically on its function"
-                    contractsBeingOpened <- contractsBeingOpened.Add callee
-                    try
-                        let value = evaluateCall callee values (fun () -> arbitraryValue Set.empty result)
-                        let mutable neverFaults, requiresHold, ensuresHold = alwaysTrue, alwaysTrue, alwaysTrue
-                        for requires, ensures in context.Contracts[callee] do
-                            let inputs = List.take (fst (Arrows.split requires.Type)).Length values
-                            let predicate, predicateNeverFaults = evaluate callee Map.empty requires
-                            let condition, applicationNeverFaults = applyFunction predicate inputs
-                            let condition = expectBoolean condition
-                            neverFaults <-
-                                solver.And
-                                    neverFaults
-                                    (solver.And predicateNeverFaults (solver.And applicationNeverFaults condition))
-                            requiresHold <- solver.And requiresHold condition
-                            let promise, promiseNeverFaults = evaluate callee Map.empty ensures
-                            let promise, applicationNeverFaults = applyFunction promise (inputs @ [ value ])
-                            ensuresHold <-
-                                solver.And
-                                    ensuresHold
-                                    (solver.And
-                                        promiseNeverFaults
-                                        (solver.And applicationNeverFaults (expectBoolean promise)))
-                        solver.Assume(solver.Or (solver.Not(solver.And pathCondition requiresHold)) ensuresHold)
-                        value, neverFaults
-                    finally
-                        contractsBeingOpened <- contractsBeingOpened.Remove callee
-            ),
-            alwaysTrue
-        | Form.Global(callee, instantiation) ->
-            match globalValues.TryGetValue((callee, instantiation)) with
-            | true, value -> value
-            | _ ->
-                // A top-level value does not depend on the inputs, so it must be
-                // worked out under the unconditional path and kept for every path.
-                let value = under alwaysTrue (fun () -> evaluate callee Map.empty context.Definitions[callee].Body)
-                globalValues[(callee, instantiation)] <- value
-                value
+            Function(arguments.Length, evaluateContract callee result), alwaysTrue
+        | Form.Global(callee, instantiation) -> evaluateGlobal callee instantiation
         | Form.External(view, _) ->
             let arguments, result = Arrows.split expression.Type
             let isOpaque =
@@ -480,23 +479,7 @@ let question (solver: Algebra<'boolean, 'integer>) (context: Context) (root: Def
             let arguments, argumentsNeverFault = evaluateAll arguments
             let value, applicationNeverFaults = applyFunction head arguments
             value, solver.And headNeverFaults (solver.And argumentsNeverFault applicationNeverFaults)
-        | Form.If(condition, whenTrue, whenFalse) ->
-            let condition, conditionNeverFaults = inner condition
-            let condition = expectBoolean condition
-            match solver.Certainly pathCondition condition with
-            | Some true ->
-                let value, branchNeverFaults = under (solver.And pathCondition condition) (fun () -> inner whenTrue)
-                value, solver.And conditionNeverFaults branchNeverFaults
-            | Some false ->
-                let value, branchNeverFaults =
-                    under (solver.And pathCondition (solver.Not condition)) (fun () -> inner whenFalse)
-                value, solver.And conditionNeverFaults branchNeverFaults
-            | None ->
-                let whenTrue, trueNeverFaults = under (solver.And pathCondition condition) (fun () -> inner whenTrue)
-                let whenFalse, falseNeverFaults =
-                    under (solver.And pathCondition (solver.Not condition)) (fun () -> inner whenFalse)
-                chooseValue condition whenTrue whenFalse,
-                solver.And conditionNeverFaults (solver.BooleanChoice condition trueNeverFaults falseNeverFaults)
+        | Form.If(condition, whenTrue, whenFalse) -> evaluateConditional inner condition whenTrue whenFalse
         | Form.Negate target ->
             let value, targetNeverFaults = inner target
             let result, negationNeverFaults = solver.Subtract (solver.Integer 0L) (expectNumber value)
@@ -506,112 +489,141 @@ let question (solver: Algebra<'boolean, 'integer>) (context: Context) (root: Def
         | Form.Record fields ->
             let values, neverFaults = evaluateAll (List.map snd fields)
             Record(Map.ofList (List.zip (List.map fst fields) values)), neverFaults
-        | Form.Update(target, fields) ->
-            let target, targetNeverFaults = inner target
-            let values, fieldsNeverFault = evaluateAll (List.map snd fields)
-            let replace =
-                function
-                | Record previous ->
-                    Record(
-                        List.fold2
-                            (fun previous (label, _) value -> Map.add label value previous)
-                            previous
-                            fields
-                            values
-                    )
-                | _ -> unknown "record replacement is not modelled"
-            mapChoices replace target, solver.And targetNeverFaults fieldsNeverFault
+        | Form.Update(target, fields) -> evaluateUpdate inner target fields
         | Form.Part(target, step) ->
             let value, neverFaults = inner target in project expression.Type value step, neverFaults
-        | Form.Let(group, body) ->
-            let mutable scope, bindingsNeverFault = environment, alwaysTrue
-            if group.Recursive then
-                let recursiveScope = ref environment
-                for binding in group.Bindings do
-                    match binding.Body.Form with
-                    | Form.Lambda(parameters, body) ->
-                        let value =
-                            Function(
-                                parameters.Length,
-                                fun values -> evaluate name (bindArguments recursiveScope.Value parameters values) body
-                            )
-                        recursiveScope.Value <- recursiveScope.Value.Add(binding.Local, value)
-                    | _ -> unknown "recursive local binding is not a function"
-                scope <- recursiveScope.Value
-            else
-                for binding in group.Bindings do
-                    let value, neverFaults = evaluate name scope binding.Body
-                    scope <- scope.Add(binding.Local, value)
-                    bindingsNeverFault <- solver.And bindingsNeverFault neverFaults
-            let value, bodyNeverFaults = evaluate name scope body
-            value, solver.And bindingsNeverFault bodyNeverFaults
-        | Form.Match(subject, tree, branches) ->
-            let subject, subjectNeverFaults = inner subject
-            let rec matches test value =
-                match restrictValue pathCondition value with
-                | Choice(condition, whenTrue, whenFalse) ->
-                    solver.Or
-                        (solver.And
-                            condition
-                            (under (solver.And pathCondition condition) (fun () -> matches test whenTrue)))
-                        (solver.And
-                            (solver.Not condition)
-                            (under (solver.And pathCondition (solver.Not condition)) (fun () -> matches test whenFalse)))
-                | Case(constructor, _) ->
-                    match test with
-                    | Test.Case expected when constructor.Type = expected.Type && constructor.Index = expected.Index ->
-                        alwaysTrue
-                    | _ -> alwaysFalse
-                | List items ->
-                    match test with
-                    | Test.Nil when items.IsEmpty -> alwaysTrue
-                    | Test.Cons when not items.IsEmpty -> alwaysTrue
-                    | _ -> alwaysFalse
-                | Cons _ ->
-                    match test with
-                    | Test.Cons -> alwaysTrue
-                    | _ -> alwaysFalse
-                | value ->
-                    match test with
-                    | Test.Constant constant -> equalValues (fromConstant constant) value
-                    | _ -> unknown "pattern test is not modelled"
-            let rec decide condition =
-                function
-                | Tree.Leaf(index, places) ->
-                    let branch = branches[index]
-                    under condition (fun () ->
-                        evaluate
-                            name
-                            (bindArguments
-                                environment
-                                branch.Parameters
-                                (List.map (readPlace (restrictValue condition subject)) places))
-                            branch.Body)
-                | Tree.Switch(at, cases, otherwise) ->
-                    let rec alternatives condition =
-                        function
-                        | [] ->
-                            match otherwise with
-                            | Some tree -> decide condition tree
-                            | None -> unknown "an exhaustive match had no reachable case"
-                        | (test, tree) :: remaining ->
-                            let conditionHolds =
-                                under condition (fun () ->
-                                    matches test (readPlace (restrictValue condition subject) at))
-                            match solver.Certainly condition conditionHolds with
-                            | Some true -> decide (solver.And condition conditionHolds) tree
-                            | Some false -> alternatives condition remaining
-                            | None when remaining.IsEmpty && otherwise.IsNone ->
-                                decide (solver.And condition conditionHolds) tree
-                            | None ->
-                                let whenTrue, trueNeverFaults = decide (solver.And condition conditionHolds) tree
-                                let whenFalse, falseNeverFaults =
-                                    alternatives (solver.And condition (solver.Not conditionHolds)) remaining
-                                chooseValue conditionHolds whenTrue whenFalse,
-                                solver.BooleanChoice conditionHolds trueNeverFaults falseNeverFaults
-                    alternatives condition cases
-            let value, matchNeverFaults = decide pathCondition tree
-            value, solver.And subjectNeverFaults matchNeverFaults
+        | Form.Let(group, body) -> evaluateBindings name environment group body
+        | Form.Match(subject, tree, branches) -> evaluateMatch name environment subject tree branches
+
+    and evaluateContract callee result values =
+        if contractsBeingOpened.Contains callee then unknown "a contract predicate depends cyclically on its function"
+        contractsBeingOpened <- contractsBeingOpened.Add callee
+        try
+            let value = evaluateCall callee values (fun () -> arbitraryValue Set.empty result)
+            let mutable neverFaults, requiresHold, ensuresHold = alwaysTrue, alwaysTrue, alwaysTrue
+            for requires, ensures in context.Contracts[callee] do
+                let inputs = List.take (fst (Arrows.split requires.Type)).Length values
+                let predicate, predicateNeverFaults = evaluate callee Map.empty requires
+                let condition, applicationNeverFaults = applyFunction predicate inputs
+                let condition = expectBoolean condition
+                neverFaults <-
+                    solver.And
+                        neverFaults
+                        (solver.And predicateNeverFaults (solver.And applicationNeverFaults condition))
+                requiresHold <- solver.And requiresHold condition
+                let promise, promiseNeverFaults = evaluate callee Map.empty ensures
+                let promise, applicationNeverFaults = applyFunction promise (inputs @ [ value ])
+                ensuresHold <-
+                    solver.And
+                        ensuresHold
+                        (solver.And promiseNeverFaults (solver.And applicationNeverFaults (expectBoolean promise)))
+            solver.Assume(solver.Or (solver.Not(solver.And pathCondition requiresHold)) ensuresHold)
+            value, neverFaults
+        finally
+            contractsBeingOpened <- contractsBeingOpened.Remove callee
+
+    and evaluateGlobal callee instantiation =
+        match globalValues.TryGetValue((callee, instantiation)) with
+        | true, value -> value
+        | _ ->
+            // A top-level value is input-independent: cache it only under the unconditional path.
+            let value = under alwaysTrue (fun () -> evaluate callee Map.empty context.Definitions[callee].Body)
+            globalValues[(callee, instantiation)] <- value
+            value
+
+    and evaluateConditional evaluate condition whenTrue whenFalse =
+        let condition, conditionNeverFaults = evaluate condition
+        let condition = expectBoolean condition
+        match solver.Certainly pathCondition condition with
+        | Some true ->
+            let value, branchNeverFaults = under (solver.And pathCondition condition) (fun () -> evaluate whenTrue)
+            value, solver.And conditionNeverFaults branchNeverFaults
+        | Some false ->
+            let value, branchNeverFaults =
+                under (solver.And pathCondition (solver.Not condition)) (fun () -> evaluate whenFalse)
+            value, solver.And conditionNeverFaults branchNeverFaults
+        | None ->
+            let whenTrue, trueNeverFaults = under (solver.And pathCondition condition) (fun () -> evaluate whenTrue)
+            let whenFalse, falseNeverFaults =
+                under (solver.And pathCondition (solver.Not condition)) (fun () -> evaluate whenFalse)
+            chooseValue condition whenTrue whenFalse,
+            solver.And conditionNeverFaults (solver.BooleanChoice condition trueNeverFaults falseNeverFaults)
+
+    and evaluateUpdate evaluate target fields =
+        let target, targetNeverFaults = evaluate target
+        let values, fieldsNeverFault = evaluateAll evaluate (List.map snd fields)
+        let replace =
+            function
+            | Record previous ->
+                Record(
+                    List.fold2 (fun previous (label, _) value -> Map.add label value previous) previous fields values
+                )
+            | _ -> unknown "record replacement is not modelled"
+        mapChoices replace target, solver.And targetNeverFaults fieldsNeverFault
+
+    and evaluateBindings name environment group body =
+        let mutable scope, bindingsNeverFault = environment, alwaysTrue
+        if group.Recursive then
+            let recursiveScope = ref environment
+            for binding in group.Bindings do
+                match binding.Body.Form with
+                | Form.Lambda(parameters, body) ->
+                    let value =
+                        Function(
+                            parameters.Length,
+                            fun values -> evaluate name (bindArguments recursiveScope.Value parameters values) body
+                        )
+                    recursiveScope.Value <- recursiveScope.Value.Add(binding.Local, value)
+                | _ -> unknown "recursive local binding is not a function"
+            scope <- recursiveScope.Value
+        else
+            for binding in group.Bindings do
+                let value, neverFaults = evaluate name scope binding.Body
+                scope <- scope.Add(binding.Local, value)
+                bindingsNeverFault <- solver.And bindingsNeverFault neverFaults
+        let value, bodyNeverFaults = evaluate name scope body
+        value, solver.And bindingsNeverFault bodyNeverFaults
+
+    and evaluateMatch name environment subject tree (branches: Branch list) =
+        let subject, subjectNeverFaults = evaluate name environment subject
+        let rec decide condition =
+            function
+            | Tree.Leaf(index, places) ->
+                let branch = branches[index]
+                under condition (fun () ->
+                    evaluate
+                        name
+                        (bindArguments
+                            environment
+                            branch.Parameters
+                            (List.map (readPlace (restrictValue condition subject)) places))
+                        branch.Body)
+            | Tree.Switch(at, cases, otherwise) ->
+                let rec alternatives condition =
+                    function
+                    | [] ->
+                        match otherwise with
+                        | Some tree -> decide condition tree
+                        | None -> unknown "an exhaustive match had no reachable case"
+                    | (test, tree) :: remaining ->
+                        let conditionHolds =
+                            under condition (fun () ->
+                                patternMatches test (readPlace (restrictValue condition subject) at))
+                        match solver.Certainly condition conditionHolds with
+                        | Some true -> decide (solver.And condition conditionHolds) tree
+                        | Some false -> alternatives condition remaining
+                        | None when remaining.IsEmpty && otherwise.IsNone ->
+                            decide (solver.And condition conditionHolds) tree
+                        | None ->
+                            let whenTrue, trueNeverFaults = decide (solver.And condition conditionHolds) tree
+                            let whenFalse, falseNeverFaults =
+                                alternatives (solver.And condition (solver.Not conditionHolds)) remaining
+                            chooseValue conditionHolds whenTrue whenFalse,
+                            solver.BooleanChoice conditionHolds trueNeverFaults falseNeverFaults
+                alternatives condition cases
+        let value, matchNeverFaults = decide pathCondition tree
+        value, solver.And subjectNeverFaults matchNeverFaults
+
     and assumeRules kind value =
         match restrictValue pathCondition value with
         | Choice(condition, whenTrue, whenFalse) ->
@@ -673,18 +685,22 @@ let question (solver: Algebra<'boolean, 'integer>) (context: Context) (root: Def
                     assumeRules result.Type value
                     value, alwaysTrue
             )
-    try
-        if plan.Bits |> Array.sumBy (fun isBit -> if isBit then 1 else 64) |> (<) 512 then
-            unknown "symbolic inputs exceed 512 bits"
-        let values = List.map fromInput plan.Arguments
-        let head, headNeverFaults = evaluate root.Name Map.empty root.Body
-        let value, applicationNeverFaults = applyFunction head values
-        { Violation = solver.Not(solver.And headNeverFaults (solver.And applicationNeverFaults (expectBoolean value)))
-          HasFunctionInputs = functionInputs > 0 }
-    with
-    | Unknown _ -> reraise ()
-    | Limitation reason -> unknown reason
-    | error ->
-        match solver.LimitReason error with
-        | Some reason -> unknown reason
-        | None -> unknown ("prover bug: symbolic translation failed: " + error.Message)
+    member _.Question(plan: ChecksInput.Plan) =
+        try
+            if plan.Bits |> Array.sumBy (fun isBit -> if isBit then 1 else integerWidth) |> (<) maximumInputBits then
+                unknown "symbolic inputs exceed 512 bits"
+            let values = List.map fromInput plan.Arguments
+            let head, headNeverFaults = evaluate root.Name Map.empty root.Body
+            let value, applicationNeverFaults = applyFunction head values
+            { Violation =
+                solver.Not(solver.And headNeverFaults (solver.And applicationNeverFaults (expectBoolean value)))
+              HasFunctionInputs = functionInputs > 0 }
+        with
+        | Unknown _ -> reraise ()
+        | Limitation reason -> unknown reason
+        | error ->
+            match solver.LimitReason error with
+            | Some reason -> unknown reason
+            | None -> unknown ("prover bug: symbolic translation failed: " + error.Message)
+
+let question solver context root plan = Translation(solver, context, root).Question plan

@@ -1,6 +1,10 @@
 # Readability pass 2
 Reference: 138bb62. No push; vendor/ and corpus held/ untouched. /home stays above 1.5 GB free.
-Done: ChecksContracts.fs, ChecksSymbolic.fs, ChecksZ3.fs; preparation/search portions of Checks.fs; tools/gate.
+Done: ChecksContracts.fs, ChecksSymbolic.fs, ChecksZ3.fs, ChecksTranslate.fs; partial Checks.fs; tools/gate.
+ChecksTranslate: one evaluator owns each question's state; named contract/global/conditional/update/binding/match
+steps, typed literals, named work/depth/bit bounds. All functions <=60 (3 oversized -> 0).
+Rejected threading path/caches/counters through every case. Five literal tests also pass on 138bb62;
+a deliberately broken literal comparison failed its guard. All 657 current tests and both byte comparisons pass.
 ChecksZ3: typed sorts/status, term-sharing state, separate algebra/script/query/model steps; all functions <=60.
 Validation: solution build, 652 tests, 383 helper and 19 project images identical.
 ChecksSymbolic: separate scalar algebra, model decoding and query steps; named integer width/budget text.
@@ -20,7 +24,7 @@ with --cli pointing to a built 138bb62 CLI. Sibling outputs keep generated debug
 scripts/compare-test-emitted.py OUTPUT --reference-compiler BUILT_REFERENCE --dotnet DOTNET;
 repeat against that capture with a fresh OUTPUT and --reuse-reference PREVIOUS_OUTPUT.
 Coverage: helpers and 19 project builds, not internal prover/replay temporary assemblies.
-Syntax tree (F#/C#, locals included): functions >60 lines 108 -> 103; source lines >120 columns 491 -> 478.
+Syntax tree (F#/C#, locals included): functions >60 lines 108 -> 100; source lines >120 columns 491 -> 477.
 ChecksContracts oversized functions 2 -> 0. Checks still has 5 (down from 6).
 Gate: SDK F#/C# syntax trees; widths also cover Python/shell/Elm; vendor and build output excluded.
 One list: tools/readability-exceptions.json. --tighten only reduces sizes/counts; new/longer/duplicated entries fail.
@@ -46,7 +50,7 @@ Scores: right/missed and median/worst seconds; all wrong/silent counts zero, oth
 | own quick | 47/13 1.06/1.42 | 47/13 1.04/1.43 | pending |
 | own full | 74/0 2.42/4.29 | 74/0 2.68/4.21 | pending |
 Own full median needs a fresh reference run to distinguish noise from regression.
-Left: Checks replay construction, RunRules, contract propagation; ChecksTranslate,
+Left: Checks replay construction, RunRules, contract propagation;
 RulesReview, Emit, Flat, Lower, Parser, Resolve, Bootstrap, CoreCheck, Incremental, remaining src,
 C# client and remaining test-helper readability. No other bugs found; no uncertain names yet.
 Artifacts: /tmp/readable-2. End validation pending.

@@ -32,6 +32,27 @@ let private results definitions root plan =
     diagram, z3
 
 [<Theory>]
+[<InlineData("\"float:first\" /= \"float:second\"")>]
+[<InlineData("\"string:full\" == \"string:full\"")>]
+[<InlineData("'😀' == '😀'")>]
+[<InlineData("0.5 == 0.5")>]
+let ``literal categories preserve equality without textual tags`` predicate =
+    let _, definitions, root, plan = model ("p : Bool\np = " + predicate)
+    let diagram, z3 = results definitions root plan
+    Assert.True((diagram = ChecksSymbolic.Valid), $"diagram: {diagram}")
+    Assert.True((z3 = ChecksZ3.Valid), $"z3: {z3}")
+
+[<Fact>]
+let ``distinct floating literals still need a floating point model`` () =
+    let _, definitions, root, plan = model "p : Bool\np = 0.5 == 0.6"
+    let diagram, z3 = results definitions root plan
+    match diagram, z3 with
+    | ChecksSymbolic.Incomplete(_, _, reason), ChecksZ3.Incomplete(_, _, solverReason) ->
+        Assert.Equal("equality of different Float literals is not modelled", reason)
+        Assert.Equal(reason, solverReason)
+    | _ -> failwithf "Distinct Float literals must remain unknown: %A / %A" diagram z3
+
+[<Theory>]
 [<InlineData(false)>]
 [<InlineData(true)>]
 let ``branch paths narrow nested choices before matching and projecting`` nested =

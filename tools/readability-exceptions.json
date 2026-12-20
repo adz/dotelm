@@ -1162,34 +1162,6 @@
     "Kind": "function"
   },
   {
-    "File": "src/Termacy.Elm.Compiler/ChecksTranslate.fs",
-    "Name": "(under (solver.And pathCondition (solver.Not condition)) (fun () -\u003E matches test whenFalse)))",
-    "Size": 121,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/ChecksTranslate.fs",
-    "Name": "question",
-    "Size": 630,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/ChecksTranslate.fs",
-    "Name": "question/equalValues",
-    "Size": 62,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/ChecksTranslate.fs",
-    "Name": "question/evaluateForm",
-    "Size": 220,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
     "File": "src/Termacy.Elm.Compiler/ChecksZ3.fs",
     "Name": "\u0022arbitrary-function model admits a failure; no sampled concrete function reproduced it; try a smaller property\u0022",
     "Size": 127,
