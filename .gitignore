@@ -5,3 +5,6 @@ TestResults/
 
 # Z3 is restored by scripts/restore-z3.sh; the 34 MB binary must not sit in git history.
 tools/z3/
+
+# elm-format is restored by scripts/restore-elm-format.sh.
+tools/elm-format/
