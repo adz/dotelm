@@ -35,7 +35,8 @@ let brokenPrograms () =
       "x = @", 2, 5, "Elm token", "'@'", "Remove the unexpected character."
       "x = let\nx = 1\nin x", 3, 1, "indented let declaration", "'x'", "Indent declarations beyond the enclosing definition."
       "x = case a of\nA -> 1", 3, 1, "indented case branch", "'A'", "Indent branches beyond the enclosing definition."
-      "f 1.2 = 0", 2, 3, "integer pattern", "'1.2'", "Only integer numbers are allowed in patterns." ]
+      "f 1.2 = 0", 2, 3, "integer pattern", "'1.2'", "Only integer numbers are allowed in patterns."
+      "f n =\n    requires n >\n    n", 4, 5, "indented continuation", "'n'", "Indent this line beyond its enclosing declaration." ]
     |> List.map (fun (source, line, column, expected, found, hint) -> [| box source; box line; box column; box expected; box found; box hint |])
 
 [<Theory>]

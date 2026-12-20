@@ -844,10 +844,10 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                 match Map.tryFind answer.Property prepared.Locations with
                 | None -> answer
                 | Some conditions ->
-                    let first = List.head conditions
-                    let owner = modules[first.Function.Module]
-                    let quoted = conditions |> List.map (fun condition -> "`" + condition.Text + "`") |> String.concat "; "
-                    { answer with Diagnostic = { answer.Diagnostic with Path = owner.Path; Range = first.Range; Found = answer.Diagnostic.Found + "; condition: " + quoted } }
+                    let quoted = conditions |> List.map (fun condition ->
+                        let owner = modules[condition.Function.Module]
+                        "`" + condition.Text + "` at " + owner.Path + ":" + string condition.Range.Start.Line) |> String.concat "; "
+                    { answer with Diagnostic = { answer.Diagnostic with Found = answer.Diagnostic.Found + "; condition " + quoted } }
             { report with Answers = (errors @ answers) |> List.filter (fun answer -> not (answer.Property.Name.EndsWith("/$entry", StringComparison.Ordinal))) |> List.map (finish >> quoteCondition modules >> quoteCall) } |> withNotices modules
         elif ChecksRules.hasRules modules then this.RunRules(modules, Set.empty, Map.empty, ?quick = quick) |> withNotices modules
         else this.RunCore(modules, Set.empty, Map.empty, Map.empty, ?quick = quick) |> withNotices modules

@@ -328,6 +328,14 @@ let ``ports and library-only code need permission`` () =
     sameErrors fixture [ error 1 "K001" "catalog signature" "Elm.Kernel.Basics.add" ] (Resolve.run context (parse fixture.Text)).Diagnostics
 
 [<Fact>]
+let ``requires after the body has begun says to move it first`` () =
+    rejects [] "f : Int -> Int\nf n =\n    if n > 0 then\n        «requires» n > 0\n        n\n    else\n        n" [ error 1 "R018" "requires and ensures before the body" "'requires' inside the body" ]
+
+[<Fact>]
+let ``result in requires says it belongs in ensures`` () =
+    rejects [] "f : Int -> Int\nf n =\n    requires «result» > 0\n    n" [ error 1 "R019" "result only in ensures" "result in a requires condition" ]
+
+[<Fact>]
 let ``the same module resolves the same way every time`` () =
     let source = "module M exposing (..)\ntype T a = A a | B\nf x = case x of\n        A y -> y\n        B -> 1 + 2 * 3\ng = f (A 1)\n"
     Assert.Equal(run [] source, run [] source)

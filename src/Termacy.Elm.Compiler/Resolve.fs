@@ -287,6 +287,8 @@ type private Resolver(context: ModuleContext, written: Module) =
 
     // ---- Looking up names from outside the module
 
+    let mutable topBodyStart = -1
+    let mutable inRequires = false
     let choose kind (range: SourceRange) (written: string) candidates =
         match candidates with
         | [ Candidate.Known(_, info) ] -> Some(Ok info)
@@ -319,7 +321,12 @@ type private Resolver(context: ModuleContext, written: Module) =
                     unknownBindings @ (match uncertain.TryGetValue "" with | true, ids -> ids | _ -> [])
                 if doubts.IsEmpty then
                     if kind = "value" && (text = "requires" || text = "ensures") then
-                        Error [ report "R017" name.Range "body after the conditions, or an ordinary function in scope" $"unknown value '{written}'" [] ]
+                        if name.Range.Start.Offset = topBodyStart then
+                            Error [ report "R017" name.Range "body after the conditions, or an ordinary function in scope" $"unknown value '{written}'" [] ]
+                        else
+                            Error [ report "R018" name.Range "requires and ensures before the body" $"'{text}' inside the body" [] ]
+                    elif kind = "value" && inRequires && text = "result" then
+                        Error [ report "R019" name.Range "result only in ensures" "result in a requires condition" [] ]
                     elif kind = "value" && text = "invariant" then
                         Error [ report "R018" name.Range "invariant immediately after its custom type" $"unknown value '{written}'" [] ]
                     else Error [ report "R001" name.Range $"{kind} in scope" $"unknown {kind} '{written}'" [] ]
@@ -740,7 +747,12 @@ type private Resolver(context: ModuleContext, written: Module) =
                     | Choice1Of2(created: Binder, arguments) ->
                         if isGlobal then topName <- created.Name
                         let arguments, inner = parameters scope arguments
-                        let read () = expression inner body
+                        let read () =
+                            let previous = topBodyStart
+                            if isGlobal then topBodyStart <- body.Range.Start.Offset
+                            let resolved = expression inner body
+                            if isGlobal then topBodyStart <- previous
+                            resolved
                         let resolvedBody = if arguments.IsEmpty then read () else delayed read
                         let resolvedConditions = writtenConditions |> List.map (fun condition ->
                             let result, conditionScope =
@@ -750,9 +762,21 @@ type private Resolver(context: ModuleContext, written: Module) =
                                     let result = binder false { Value = "result"; Range = condition.Range }
                                     Some result, Map.add "result" result inner
                                 else None, inner
-                            { Kind = condition.Value.Kind; Range = condition.Range; Body = delayed (fun () -> expression conditionScope condition.Value.Body); Result = result })
+                            let body =
+                                delayed (fun () ->
+                                    let previous = inRequires
+                                    if condition.Value.Kind = Requires then inRequires <- true
+                                    let resolved = expression conditionScope condition.Value.Body
+                                    inRequires <- previous
+                                    resolved)
+                            { Kind = condition.Value.Kind; Range = condition.Range; Body = body; Result = result })
                         BindingHead.Function(created, arguments), resolvedBody, resolvedConditions
-                    | Choice2Of2 resolved -> BindingHead.Destructure resolved, expression scope body, []
+                    | Choice2Of2 resolved ->
+                        let previous = topBodyStart
+                        if isGlobal then topBodyStart <- body.Range.Start.Offset
+                        let resolvedBody = expression scope body
+                        if isGlobal then topBodyStart <- previous
+                        BindingHead.Destructure resolved, resolvedBody, []
                 needs[index] <- uses.ToArray()
                 { Id = id; Range = range; Head = head; Body = body; Annotation = annotation; AnnotationProblems = problems; SourceAnnotation = sourceAnnotation; Conditions = resolvedConditions })
         uses <- outerUses

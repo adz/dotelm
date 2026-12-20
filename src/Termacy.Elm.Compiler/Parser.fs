@@ -405,21 +405,22 @@ module Parser =
                             Named (id, List.ofSeq arguments)
                         | Destructuring _ -> head
                     skip "="
-                    let bodyStart, bodyDepth = index, depth
+                    let bodyStart = index
                     let conditions = ResizeArray<Located<Condition>>()
                     let mutable reading = is "requires" || is "ensures"
-                    try
-                        while reading do
-                            let conditionStart = (current ()).Range.Start
-                            let kind = if is "requires" then Requires else Ensures
-                            take () |> ignore
+                    let mutable bare = false
+                    while reading && not bare do
+                        let conditionStart = (current ()).Range.Start
+                        let kind = if is "requires" then Requires else Ensures
+                        take () |> ignore
+                        // A bare keyword with no expression after it is an ordinary reference or
+                        // call, not a condition with a missing body, so fall back to the ordinary body.
+                        if ended () || (current ()).Range.Start.Column <= conditionStart.Column then bare <- true
+                        else
                             let body = expression conditionStart.Column inWord
                             conditions.Add(located conditionStart { Kind = kind; Body = body })
                             reading <- not (ended ()) && (current ()).Range.Start.Column > indent && (is "requires" || is "ensures")
-                    with Lexer.InvalidSyntax _ ->
-                        conditions.Clear()
-                        index <- bodyStart
-                        depth <- bodyDepth
+                    if bare then conditions.Clear()
                     if conditions.Count > 0 && not (ended ()) && (current ()).Range.Start.Column > indent then
                         if indent <> 1 then problem "conditions at the start of a top-level definition" "Move requires and ensures out of this local definition."
                         match head with

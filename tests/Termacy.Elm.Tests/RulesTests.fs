@@ -188,8 +188,10 @@ let ``cross module requires retain provider source places without mixing site ta
     let report = (checker ()).Run(lower [ provider; caller ])
     let bad = report.Answers |> List.find (fun answer -> answer.Property.Name = "bad/requires1 of Provider.keep")
     Assert.Equal(Checks.Verdict.Refuted, bad.Verdict)
-    Assert.Equal(provider.Path, bad.Diagnostic.Path)
+    Assert.Equal(caller.Path, bad.Diagnostic.Path)
+    Assert.Equal(4, bad.Diagnostic.Range.Start.Line)
     Assert.Contains("number > 0", bad.Diagnostic.Found)
+    Assert.Contains("src/Provider.elm:44", bad.Diagnostic.Found)
     Assert.Contains(report.Answers, fun answer -> answer.Property.Name = "good/requires1 of Provider.keep" && answer.Verdict = Checks.Verdict.Proved)
 
 [<Fact>]
