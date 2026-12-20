@@ -97,7 +97,7 @@ let ``initialize ping and tools list work`` () =
     let ping = session.Ask(2, "ping", "")
     Assert.Equal(JsonValueKind.Object, (property "result" ping).ValueKind)
     let tools = session.Ask(3, "tools/list", "") |> property "result" |> property "tools"
-    Assert.Equal<string list>([ "look"; "uses"; "run"; "check"; "prove" ], [ for item in tools.EnumerateArray() -> item |> property "name" |> text ])
+    Assert.Equal<string list>([ "look"; "uses"; "run"; "check"; "prove"; "format" ], [ for item in tools.EnumerateArray() -> item |> property "name" |> text ])
 
 [<Fact>]
 let ``look uses check and prove answer about the project`` () =
@@ -117,6 +117,14 @@ let ``look uses check and prove answer about the project`` () =
     Assert.Equal("proved", prove |> property "answers" |> at 0 |> property "verdict" |> text)
     let given = parsed (session.Ask(7, "tools/call", """{"name":"prove","arguments":{"rule":"Main.double 3 == 6"}}"""))
     Assert.Equal("proved", given |> property "verdict" |> text)
+
+[<Fact>]
+let ``format formats text or the project's files`` () =
+    use session = ready [ "Main.elm", "module Main exposing (x)\n\nx=1\n" ]
+    let formattedText = parsed (session.Ask(2, "tools/call", """{"name":"format","arguments":{"text":"module A exposing (a)\n\na=1\n"}}"""))
+    Assert.Equal("module A exposing (a)\n\n\na =\n    1\n", formattedText |> property "text" |> text)
+    let fileResult = parsed (session.Ask(3, "tools/call", """{"name":"format","arguments":{"files":["src/Main.elm"]}}"""))
+    Assert.Equal<string list>([ "src/Main.elm" ], [ for item in (property "changed" fileResult).EnumerateArray() -> text item ])
 
 [<Fact>]
 let ``look lists the rules of a module beside its declarations`` () =

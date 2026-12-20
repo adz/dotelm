@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <Compile Include="Bundled.fs" />
     <Compile Include="Syntax.fs" />
     <Compile Include="Lexer.fs" />
     <Compile Include="Parser.fs" />

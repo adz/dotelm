@@ -9,6 +9,7 @@
   <ItemGroup>
     <Compile Include="VendorTests.fs" />
     <Compile Include="SyntaxAssertions.fs" />
+    <Compile Include="FormatterTests.fs" />
     <Compile Include="ParserTests.fs" />
     <Compile Include="ParserErrorTests.fs" />
     <Compile Include="ParserRegressionTests.fs" />

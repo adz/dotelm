@@ -304,3 +304,14 @@ let ``the project is found from a file, and watched if the editor can`` () =
     Assert.Equal("client/registerCapability", session.Editor.Hear().GetProperty("method").GetString())
     session.Editor.Open("src/Main.elm", main.Replace("Size 1 2", "Size 1 'a'"))
     Assert.Equal<(string * string list) list>([ "Main.elm", [ "8:14 T001" ] ], session.Errors 1)
+
+[<Fact>]
+let ``formatting a document returns one whole-file edit`` () =
+    use session = ready both
+    let editor = session.Editor
+    let text = "module Main exposing (..)\n\n\nf x=x+1\n"
+    editor.Open("src/Main.elm", text)
+    let whole = editor.Ask("textDocument/formatting", {| textDocument = {| uri = editor.Uri "src/Main.elm" |}; options = {| tabSize = 4; insertSpaces = true |} |})
+    let edits = whole.EnumerateArray() |> Seq.toList
+    let edit = Assert.Single edits
+    Assert.Contains("f x =\n    x + 1", edit.GetProperty("newText").GetString())

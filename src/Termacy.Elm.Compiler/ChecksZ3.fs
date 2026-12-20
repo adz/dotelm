@@ -39,22 +39,9 @@ let private xorT a b = if a = b then f elif a = t then notT b elif b = t then no
 let private iteT c a b = if a = b then a elif c = t then a elif c = f then b elif a = t && b = f then c elif a = f && b = t then notT c else $"(ite {c} {a} {b})"
 let private bvConstant (number: int64) = $"""(_ bv{uint64 number} 64)"""
 
-/// Finds the z3 program: TERMACY_Z3 overrides; otherwise the one copy in the repository root's
-/// tools/z3 is used (walking up from the running assembly), then the copy a publish places beside
-/// the tool, then PATH. The 34 MB binary is not copied into every build output.
-let findZ3 () =
-    match Environment.GetEnvironmentVariable "TERMACY_Z3" with
-    | null | "" ->
-        let rec inRepo (dir: DirectoryInfo) up =
-            if up > 12 || isNull dir then None
-            else
-                let candidate = Path.Combine(dir.FullName, "tools", "z3", "z3")
-                if File.Exists candidate then Some candidate else inRepo dir.Parent (up + 1)
-        let beside = Path.Combine(AppContext.BaseDirectory, "libraries", "z3", "z3")
-        match inRepo (DirectoryInfo AppContext.BaseDirectory) 0 with
-        | Some found -> found
-        | None -> if File.Exists beside then beside else "z3"
-    | path -> path
+/// Finds the z3 program like every bundled program: TERMACY_Z3 overrides, then the repository
+/// copy, then the copy a publish places beside the tool, then PATH.
+let findZ3 () = Bundled.find "TERMACY_Z3" "z3" "z3"
 
 type Z3 = { Path: string; Timeout: int }
 

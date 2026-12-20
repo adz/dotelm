@@ -29,6 +29,10 @@ termacy-elm mcp --project DIR [--library DIR]... [--assembly FILE]... [--librari
     Serves the look, uses, run, check and prove tools as an MCP server over standard input and output.
 termacy-elm inspect --project DIR [--format text|json] (look|uses|run|check|prove) [JSON-arguments]
     One inspect operation as a command. The JSON arguments are the same object the MCP tools take.
+termacy-elm format --project DIR [--check] [FILE ...]
+    Formats src/, checks/ and tests/, or the given files, with the pinned elm-format.
+termacy-elm format --stdin
+    Formats standard input to standard output.
 """
 
 type private Options = Map<string, string>
@@ -146,6 +150,7 @@ let main arguments =
     match List.ofArray arguments with
     | [ "--internal-check-replay"; image; home; methodName ] -> ChecksReplay.worker image home methodName
     | "inspect" :: rest -> runInspect rest
+    | "format" :: rest -> Format.run rest
     | command :: rest ->
         match command, options rest with
         | "serve", Some options when options.ContainsKey "--project" && options.ContainsKey "--pipe" ->
