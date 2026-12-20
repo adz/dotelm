@@ -33,27 +33,28 @@ let private bad = "bad : Int\nbad = «True»\n"
 [<Fact>]
 let ``what can be read is still checked, and what cannot is not guessed at`` () =
     for syntaxErrors, body in
-        [ 1, "broken = @\nuse = broken True\n" + bad
-          1, "broken =\n    let\n        x = (\n    in\n    x\nuse = broken True\n" + bad
-          3, "a = )\nfine = 1\nb = ]\nc = if\n" + bad + "all = [ a, b, c ]"
-          1, "import Missing exposing (\nuse = Missing.value elsewhere\n" + bad
-          1, "type alias User = { name }\nuse : User -> Int\nuse user = user.age\nmake = User 1 2\n" + bad
-          1, "type Shape = Circle | @\nuse shape = case shape of\n        Circle -> 1\n        Square -> 2\n" + bad
-          1, "infix left 5 (<+>) = \nuse = 1 <+> 2\n" + bad
-          1, "broken : @\nbroken = 1\nuse = broken ++ 's'\n" + bad
-          1, "broken : Int\nbroken = @\nuse = broken ++ 's'\n" + bad
-          1, "(a, b = 1\nuse = a b c\n" + bad
-          // The second definition is skipped along with the bracket it stands in.
-          1, "broken = ( @\ninner = 1\n )\nuse = inner True\n" + bad ] do
+        [
+            1, "broken = @\nuse = broken True\n" + bad
+            1, "broken =\n    let\n        x = (\n    in\n    x\nuse = broken True\n" + bad
+            3, "a = )\nfine = 1\nb = ]\nc = if\n" + bad + "all = [ a, b, c ]"
+            1, "import Missing exposing (\nuse = Missing.value elsewhere\n" + bad
+            1, "type alias User = { name }\nuse : User -> Int\nuse user = user.age\nmake = User 1 2\n" + bad
+            1, "type Shape = Circle | @\nuse shape = case shape of\n        Circle -> 1\n        Square -> 2\n" + bad
+            1, "infix left 5 (<+>) = \nuse = 1 <+> 2\n" + bad
+            1, "broken : @\nbroken = 1\nuse = broken ++ 's'\n" + bad
+            1, "broken : Int\nbroken = @\nuse = broken ++ 's'\n" + bad
+            1, "(a, b = 1\nuse = a b c\n" + bad
+            // The second definition is skipped along with the bracket it stands in.
+            1, "broken = ( @\ninner = 1\n )\nuse = inner True\n" + bad
+        ] do
         finds syntaxErrors body [ wrong ]
 
 [<Fact>]
 let ``names are still unknown when the damage could not have defined them`` () =
     finds 1 "broken = @\nuse = «missing»" [ error 1 "R001" "value in scope" "unknown value 'missing'" ]
-    finds
-        1
-        "type alias User = { name }\nuse : «Missing»\nuse = 1"
-        [ error 1 "R001" "type in scope" "unknown type 'Missing'" ]
+    finds 1 "type alias User = { name }\nuse : «Missing»\nuse = 1" [
+        error 1 "R001" "type in scope" "unknown type 'Missing'"
+    ]
 
 [<Fact>]
 let ``a module without damage parses to the same tree either way`` () =

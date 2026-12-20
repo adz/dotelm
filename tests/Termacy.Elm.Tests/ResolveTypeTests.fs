@@ -25,10 +25,12 @@ let ``constructors take their arguments in the order written`` () =
         accepts
             "type Box a = Box a\ntype Pair b a = Pair a b\ntype alias User = { name : String, age : Int }\ntype alias Cell a = { next : a, count : Int }\ntype alias Number = Int"
     for name, expected in
-        [ "Box", "a -> M.Box a"
-          "Pair", "a -> b -> M.Pair b a"
-          "User", "String -> Int -> { age : Int, name : String }"
-          "Cell", "a -> Int -> { count : Int, next : a }" ] do
+        [
+            "Box", "a -> M.Box a"
+            "Pair", "a -> b -> M.Pair b a"
+            "User", "String -> Int -> { age : Int, name : String }"
+            "Cell", "a -> Int -> { count : Int, next : a }"
+        ] do
         Assert.Equal(expected, constructor' name resolved)
     Assert.Equal(ValueKind.RecordConstructor [ "name"; "age" ], resolved.StaticValues["User"].Kind)
     Assert.Equal(ValueKind.Constructor(global' "app" "M" "Box", 0), resolved.StaticValues["Box"].Kind)
@@ -37,17 +39,19 @@ let ``constructors take their arguments in the order written`` () =
 [<Fact>]
 let ``aliases disappear wherever they are used`` () =
     for declarations, written, expected in
-        [ "type alias Id = Int", "Id -> Id", "Int -> Int"
-          "type alias Pair a = (a, a)", "Pair (Pair Int)", "((Int, Int), (Int, Int))"
-          "type alias Swap a b = (b, a)", "Swap Int String", "(String, Int)"
-          "type alias Named r = { r | name : String }",
-          "Named { age : Int } -> Named a",
-          "{ age : Int, name : String } -> { r | name : String }"
-          "type alias Named r = { r | name : String }\ntype alias Both r = Named { r | age : Int }",
-          "Both a -> a",
-          "{ r | age : Int, name : String } -> r"
-          "type alias Handler a = a -> Result String a", "Handler Int", "Int -> Result.Result String Int"
-          "type alias Later = Sooner\ntype alias Sooner = Bool", "Later", "Bool" ] do
+        [
+            "type alias Id = Int", "Id -> Id", "Int -> Int"
+            "type alias Pair a = (a, a)", "Pair (Pair Int)", "((Int, Int), (Int, Int))"
+            "type alias Swap a b = (b, a)", "Swap Int String", "(String, Int)"
+            "type alias Named r = { r | name : String }",
+            "Named { age : Int } -> Named a",
+            "{ age : Int, name : String } -> { r | name : String }"
+            "type alias Named r = { r | name : String }\ntype alias Both r = Named { r | age : Int }",
+            "Both a -> a",
+            "{ r | age : Int, name : String } -> r"
+            "type alias Handler a = a -> Result String a", "Handler Int", "Int -> Result.Result String Int"
+            "type alias Later = Sooner\ntype alias Sooner = Bool", "Later", "Bool"
+        ] do
         Assert.Equal(expected, annotated $"{declarations}\nsubject : {written}")
 
 [<Fact>]
@@ -73,13 +77,14 @@ let ``recursion through a custom type is fine, and through aliases alone is not`
 [<Fact>]
 let ``types are given the arguments they declare`` () =
     rejects "type alias Bad = «Maybe»" [ error 1 "R005" "1 type argument" "0 type arguments" ]
-    rejects
-        "f : «Maybe Int Int» -> «2:Int Int»\nf = 1"
-        [ error 1 "R005" "1 type argument" "2 type arguments"; error 2 "R005" "0 type arguments" "1 type argument" ]
+    rejects "f : «Maybe Int Int» -> «2:Int Int»\nf = 1" [
+        error 1 "R005" "1 type argument" "2 type arguments"
+        error 2 "R005" "0 type arguments" "1 type argument"
+    ]
     rejects "f : «a Int»\nf = 1" [ error 1 "R005" "0 type arguments" "1 type argument" ]
-    rejects
-        "type alias Pair a b = (a, b)\nf : «Pair Int»\nf = 1"
-        [ error 1 "R005" "2 type arguments" "1 type argument" ]
+    rejects "type alias Pair a b = (a, b)\nf : «Pair Int»\nf = 1" [
+        error 1 "R005" "2 type arguments" "1 type argument"
+    ]
     rejects "f : «(Int, Int, Int, Int)»\nf = 1" [ error 1 "R014" "2 or 3 tuple items" "4 tuple items" ]
     rejects "type alias Named r = { r | name : String }\nf : «Named Int»\nf = 1" [ error 1 "T001" "record type" "Int" ]
 
@@ -89,9 +94,9 @@ let ``declared type variables are bound, used and distinct`` () =
     rejects "type alias Open = { «r» | x : Int }" [ error 1 "R001" "bound type variable" "unbound type variable 'r'" ]
     rejects "type alias Same «a» = Int" [ error 1 "R015" "used type variable" "unused 'a'" ]
     accepts "type Phantom a = Phantom" |> ignore
-    rejects
-        "type Two «1:a» «2:a» = Two a"
-        [ error 2 "R004" "unique type variable" "duplicate 'a'" |> near 1 "First binding of 'a'." ]
+    rejects "type Two «1:a» «2:a» = Two a" [
+        error 2 "R004" "unique type variable" "duplicate 'a'" |> near 1 "First binding of 'a'."
+    ]
 
 [<Fact>]
 let ``declared names are distinct`` () =

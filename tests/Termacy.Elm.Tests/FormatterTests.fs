@@ -122,17 +122,19 @@ let ``formatText reports the compiler's error and leaves text that does not pars
 let ``formatting every repo Elm file keeps its tree and comments and is idempotent`` () =
     let root = Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, "../.."))
     let files =
-        [ for folder in [ "vendor"; "examples"; "tests" ] do
-              let path = Path.Combine(root, folder)
-              if Directory.Exists path then
-                  let separator = string Path.DirectorySeparatorChar
-                  yield!
-                      Directory.GetFiles(path, "*.elm", SearchOption.AllDirectories)
-                      |> Array.filter (fun file ->
-                          not (
-                              file.Contains(separator + "bin" + separator)
-                              || file.Contains(separator + "obj" + separator)
-                          )) ]
+        [
+            for folder in [ "vendor"; "examples"; "tests" ] do
+                let path = Path.Combine(root, folder)
+                if Directory.Exists path then
+                    let separator = string Path.DirectorySeparatorChar
+                    yield!
+                        Directory.GetFiles(path, "*.elm", SearchOption.AllDirectories)
+                        |> Array.filter (fun file ->
+                            not (
+                                file.Contains(separator + "bin" + separator)
+                                || file.Contains(separator + "obj" + separator)
+                            ))
+        ]
         |> List.sort
     Assert.NotEmpty files
     for file in files do
@@ -150,93 +152,94 @@ let ``formatting every corpus case keeps its tree and comments and is idempotent
     for file in files do
         assertSafe (File.ReadAllText file)
 
-let private basePrograms =
-    [ elm
-          [ "module Basic exposing (value)"
-            ""
-            "import List"
-            ""
-            "value : Int"
-            "value ="
-            "    List.sum [ 1, 2, 3 ]" ]
-      elm
-          [ "module Color exposing (Color, describe)"
-            ""
-            "type Color"
-            "    = Red"
-            "    | Green"
-            "    | Blue"
-            ""
-            "describe : Color -> String"
-            "describe color ="
-            "    case color of"
-            "        Red ->"
-            "            \"red\""
-            ""
-            "        Green ->"
-            "            \"green\""
-            ""
-            "        Blue ->"
-            "            \"blue\"" ]
-      elm
-          [ "module Point exposing (move)"
-            ""
-            "type alias Point ="
-            "    { x : Int, y : Int }"
-            ""
-            "move : Int -> Point -> Point"
-            "move dx point ="
-            "    { point | x = point.x + dx }"
-            "        |> (\\p -> { p | y = p.y + 1 })" ]
-      elm
-          [ "module Pair exposing (sum)"
-            ""
-            "sum : ( Int, Int ) -> Int"
-            "sum pair ="
-            "    let"
-            "        ( a, b ) ="
-            "            pair"
-            "    in"
-            "    a + b" ]
-      elm
-          [ "module Math exposing (area)"
-            ""
-            "area : Int -> Int -> Int"
-            "area width height ="
-            "    width * height + 2 * width + 2 * height" ]
-      elm
-          [ "module Length exposing (length)"
-            ""
-            "length : List a -> Int"
-            "length list ="
-            "    case list of"
-            "        [] ->"
-            "            0"
-            ""
-            "        _ :: rest ->"
-            "            1 + length rest" ]
-      elm
-          [ "module Access exposing (name)"
-            ""
-            "type alias Person ="
-            "    { name : String, age : Int }"
-            ""
-            "name : Person -> String"
-            "name person ="
-            "    if person.age > 0 then"
-            "        person.name"
-            "    else"
-            "        \"\"" ]
-      elm [ "port module Sender exposing (send)"; ""; "port send : String -> Cmd msg" ]
-      elm [ "module All exposing (..)"; ""; "value ="; "    1" ] ]
+let private basePrograms = [
+    elm [ "module Basic exposing (value)"; ""; "import List"; ""; "value : Int"; "value ="; "    List.sum [ 1, 2, 3 ]" ]
+    elm [
+        "module Color exposing (Color, describe)"
+        ""
+        "type Color"
+        "    = Red"
+        "    | Green"
+        "    | Blue"
+        ""
+        "describe : Color -> String"
+        "describe color ="
+        "    case color of"
+        "        Red ->"
+        "            \"red\""
+        ""
+        "        Green ->"
+        "            \"green\""
+        ""
+        "        Blue ->"
+        "            \"blue\""
+    ]
+    elm [
+        "module Point exposing (move)"
+        ""
+        "type alias Point ="
+        "    { x : Int, y : Int }"
+        ""
+        "move : Int -> Point -> Point"
+        "move dx point ="
+        "    { point | x = point.x + dx }"
+        "        |> (\\p -> { p | y = p.y + 1 })"
+    ]
+    elm [
+        "module Pair exposing (sum)"
+        ""
+        "sum : ( Int, Int ) -> Int"
+        "sum pair ="
+        "    let"
+        "        ( a, b ) ="
+        "            pair"
+        "    in"
+        "    a + b"
+    ]
+    elm [
+        "module Math exposing (area)"
+        ""
+        "area : Int -> Int -> Int"
+        "area width height ="
+        "    width * height + 2 * width + 2 * height"
+    ]
+    elm [
+        "module Length exposing (length)"
+        ""
+        "length : List a -> Int"
+        "length list ="
+        "    case list of"
+        "        [] ->"
+        "            0"
+        ""
+        "        _ :: rest ->"
+        "            1 + length rest"
+    ]
+    elm [
+        "module Access exposing (name)"
+        ""
+        "type alias Person ="
+        "    { name : String, age : Int }"
+        ""
+        "name : Person -> String"
+        "name person ="
+        "    if person.age > 0 then"
+        "        person.name"
+        "    else"
+        "        \"\""
+    ]
+    elm [ "port module Sender exposing (send)"; ""; "port send : String -> Cmd msg" ]
+    elm [ "module All exposing (..)"; ""; "value ="; "    1" ]
+]
 
 /// Puts one block comment in every gap between tokens and scrambles the layout, while keeping the
 /// original line structure so the result still parses.
 let private scrambleAndComment (rng: Random) (source: string) =
     let tokens, _ = Lexer.scan source
-    let tokens =
-        [| for token in tokens do
-               if token.Kind <> Lexer.Kind.End then token |]
+    let tokens = [|
+        for token in tokens do
+            if token.Kind <> Lexer.Kind.End then token
+    |]
     let extra = rng.Next(0, 5)
     let builder = StringBuilder()
     let indent column = builder.Append(String(' ', if column <= 1 then 0 else column - 1 + extra)) |> ignore

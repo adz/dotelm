@@ -70,21 +70,28 @@ type private Session(files: (string * string) list, arguments: string list, para
             index <- text.IndexOf(part, index + 1, StringComparison.Ordinal)
         Assert.True(index >= 0, part)
         let before = text.Substring(0, index + inside)
-        {| textDocument = {| uri = editor.Uri("src/" + file) |}
-           position =
-            {| line = before |> Seq.filter ((=) '\n') |> Seq.length
-               character = before.Length - (before.LastIndexOf '\n' + 1) |} |}
+        {|
+            textDocument = {| uri = editor.Uri("src/" + file) |}
+            position = {|
+                line = before |> Seq.filter ((=) '\n') |> Seq.length
+                character = before.Length - (before.LastIndexOf '\n' + 1)
+            |}
+        |}
     /// Errors by file, for as many files as are named.
     member _.Errors(count: int) =
-        [ for _ in 1..count do
-              let mutable message = editor.Hear()
-              while message.GetProperty("method").GetString() <> "textDocument/publishDiagnostics" do
-                  message <- editor.Hear()
-              let found = message.GetProperty "params"
-              Path.GetFileName(Uri(found.GetProperty("uri").GetString()).LocalPath),
-              [ for item in found.GetProperty("diagnostics").EnumerateArray() do
-                    let start = item.GetProperty("range").GetProperty "start"
-                    $"""{start.GetProperty("line").GetInt32()}:{start.GetProperty("character").GetInt32()} {item.GetProperty("code").GetString()}""" ] ]
+        [
+            for _ in 1..count do
+                let mutable message = editor.Hear()
+                while message.GetProperty("method").GetString() <> "textDocument/publishDiagnostics" do
+                    message <- editor.Hear()
+                let found = message.GetProperty "params"
+                Path.GetFileName(Uri(found.GetProperty("uri").GetString()).LocalPath),
+                [
+                    for item in found.GetProperty("diagnostics").EnumerateArray() do
+                        let start = item.GetProperty("range").GetProperty "start"
+                        $"""{start.GetProperty("line").GetInt32()}:{start.GetProperty("character").GetInt32()} {item.GetProperty("code").GetString()}"""
+                ]
+        ]
         |> List.sort
     interface IDisposable with
         member _.Dispose() =
@@ -109,8 +116,9 @@ let private shown (place: JsonElement) =
     let file = Path.GetFileName(Uri(place.GetProperty("uri").GetString()).LocalPath)
     $"{file} {line}:{from}-{until}"
 let private textOf (hover: JsonElement) = hover.GetProperty("contents").GetProperty("value").GetString()
-let private labels (items: JsonElement) =
-    [ for item in items.EnumerateArray() -> item.GetProperty("label").GetString() ]
+let private labels (items: JsonElement) = [
+    for item in items.EnumerateArray() -> item.GetProperty("label").GetString()
+]
 
 [<Fact>]
 let ``commented conditions publish a nonfatal notice at their source line`` () =
@@ -182,18 +190,22 @@ let ``definitions and references are found, also in libraries`` () =
         let places =
             session.Editor.Ask(
                 "textDocument/references",
-                {| textDocument = at.GetProperty "textDocument"
-                   position = at.GetProperty "position"
-                   context = {| includeDeclaration = declaration |} |}
+                {|
+                    textDocument = at.GetProperty "textDocument"
+                    position = at.GetProperty "position"
+                    context = {| includeDeclaration = declaration |}
+                |}
             )
         [ for place in places.EnumerateArray() -> shown place ]
     Assert.Equal<string list>(
-        [ "Shapes.elm 0:41-45"
-          "Shapes.elm 12:0-4"
-          "Shapes.elm 13:0-4"
-          "Main.elm 3:46-50"
-          "Main.elm 5:34-38"
-          "Main.elm 12:21-25" ],
+        [
+            "Shapes.elm 0:41-45"
+            "Shapes.elm 12:0-4"
+            "Shapes.elm 13:0-4"
+            "Main.elm 3:46-50"
+            "Main.elm 5:34-38"
+            "Main.elm 12:21-25"
+        ],
         references true "area" 2
     )
     Assert.Equal<string list>(
@@ -217,18 +229,22 @@ let ``files and the project have outlines`` () =
         $"""{item.GetProperty("name").GetString()} {line "range" "start"}-{line "range" "end"}@{line "selectionRange" "start"}"""
         + (if inside.IsEmpty then "" else $"""({String.Join(", ", inside)})""")
     Assert.Equal<string list>(
-        [ "Shape 5-7@5(Circle 6-6@6, Square 7-7@7)"
-          "Size 9-9@9"
-          "area 12-16@13"
-          "double 18-19@19"
-          "hidden 21-22@22" ],
+        [
+            "Shape 5-7@5(Circle 6-6@6, Square 7-7@7)"
+            "Size 9-9@9"
+            "area 12-16@13"
+            "double 18-19@19"
+            "hidden 21-22@22"
+        ],
         [ for item in outline.EnumerateArray() -> write item ]
     )
     let found = session.Editor.Ask("workspace/symbol", {| query = "SI" |})
     Assert.Equal<string list>(
         [ "Main.size"; "Shapes.Size" ],
-        [ for item in found.EnumerateArray() ->
-              $"""{item.GetProperty("containerName").GetString()}.{item.GetProperty("name").GetString()}""" ]
+        [
+            for item in found.EnumerateArray() ->
+                $"""{item.GetProperty("containerName").GetString()}.{item.GetProperty("name").GetString()}"""
+        ]
         |> List.sort
     )
 
@@ -241,9 +257,11 @@ let ``renaming changes every place, or says why it cannot`` () =
             session.Editor.Reply(
                 session.Editor.Post(
                     "textDocument/rename",
-                    {| textDocument = at.GetProperty "textDocument"
-                       position = at.GetProperty "position"
-                       newName = name |}
+                    {|
+                        textDocument = at.GetProperty "textDocument"
+                        position = at.GetProperty "position"
+                        newName = name
+                    |}
                 )
             )
         match reply.TryGetProperty "error" with
@@ -267,9 +285,11 @@ let ``renaming changes every place, or says why it cannot`` () =
                 String.Join("\n", lines)
             String.Join(
                 "|",
-                [ for change in reply.GetProperty("result").GetProperty("changes").EnumerateObject() do
-                      let file = Path.GetFileName(Uri(change.Name).LocalPath)
-                      file + ":" + apply (both |> List.find (fst >> (=) file) |> snd) change.Value ]
+                [
+                    for change in reply.GetProperty("result").GetProperty("changes").EnumerateObject() do
+                        let file = Path.GetFileName(Uri(change.Name).LocalPath)
+                        file + ":" + apply (both |> List.find (fst >> (=) file) |> snd) change.Value
+                ]
                 |> List.sort
             )
     Assert.Equal(
@@ -306,9 +326,11 @@ let ``a name that would be taken for another is refused`` () =
         session.Editor.Reply(
             session.Editor.Post(
                 "textDocument/rename",
-                {| textDocument = at.GetProperty "textDocument"
-                   position = at.GetProperty "position"
-                   newName = "negate" |}
+                {|
+                    textDocument = at.GetProperty "textDocument"
+                    position = at.GetProperty "position"
+                    newName = "negate"
+                |}
             )
         )
     Assert.Equal(
@@ -326,10 +348,13 @@ let ``completion works in the middle of a change`` () =
         let before = text.Substring(0, at)
         session.Editor.Ask(
             "textDocument/completion",
-            {| textDocument = {| uri = session.Editor.Uri "src/Main.elm" |}
-               position =
-                {| line = before |> Seq.filter ((=) '\n') |> Seq.length
-                   character = at - (before.LastIndexOf '\n' + 1) |} |}
+            {|
+                textDocument = {| uri = session.Editor.Uri "src/Main.elm" |}
+                position = {|
+                    line = before |> Seq.filter ((=) '\n') |> Seq.length
+                    character = at - (before.LastIndexOf '\n' + 1)
+                |}
+            |}
         )
     session.Editor.Open("src/Main.elm", main)
     let has wanted found =
@@ -357,8 +382,10 @@ let ``completion works in the middle of a change`` () =
         (labels (
             session.Editor.Ask(
                 "textDocument/completion",
-                {| textDocument = {| uri = session.Editor.Uri "src/Main.elm" |}
-                   position = {| line = 1; character = 26 |} |}
+                {|
+                    textDocument = {| uri = session.Editor.Uri "src/Main.elm" |}
+                    position = {| line = 1; character = 26 |}
+                |}
             )
         ))
     session.Editor.Change("src/Main.elm", "module Main exposing (..)\nimport Sh\n")
@@ -367,8 +394,10 @@ let ``completion works in the middle of a change`` () =
         (labels (
             session.Editor.Ask(
                 "textDocument/completion",
-                {| textDocument = {| uri = session.Editor.Uri "src/Main.elm" |}
-                   position = {| line = 1; character = 7 |} |}
+                {|
+                    textDocument = {| uri = session.Editor.Uri "src/Main.elm" |}
+                    position = {| line = 1; character = 7 |}
+                |}
             )
         ))
 
@@ -424,10 +453,11 @@ let ``requests are answered about the latest text, or not at all`` () =
     editor.Open("src/Main.elm", main)
     let text version = "module Main exposing (..)\n" + String('\n', version) + $"value{version} = {version}\n"
     let outline = {| textDocument = {| uri = editor.Uri "src/Main.elm" |} |}
-    let asked =
-        [ for version in 1..40 do
-              editor.Change("src/Main.elm", text version)
-              version, editor.Post("textDocument/documentSymbol", outline) ]
+    let asked = [
+        for version in 1..40 do
+            editor.Change("src/Main.elm", text version)
+            version, editor.Post("textDocument/documentSymbol", outline)
+    ]
     for version, id in asked do
         let item = editor.Reply(id).GetProperty("result").EnumerateArray() |> Seq.exactlyOne
         Assert.Equal($"value{version}", item.GetProperty("name").GetString())
@@ -445,10 +475,11 @@ let ``the project is found from a file, and watched if the editor can`` () =
         new Session(
             both,
             [],
-            fun _ ->
-                {| processId = 1
-                   rootUri = null
-                   capabilities = {| workspace = {| didChangeWatchedFiles = {| dynamicRegistration = true |} |} |} |}
+            fun _ -> {|
+                processId = 1
+                rootUri = null
+                capabilities = {| workspace = {| didChangeWatchedFiles = {| dynamicRegistration = true |} |} |}
+            |}
         )
     let abilities = session.Initialize().GetProperty "capabilities"
     Assert.True(abilities.GetProperty("hoverProvider").GetBoolean())

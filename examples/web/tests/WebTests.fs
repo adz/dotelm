@@ -45,8 +45,10 @@ type private Database() =
     let run text =
         use command = connection.CreateCommand(CommandText = text)
         use reader = command.ExecuteReader()
-        [ while reader.Read() do
-              String.Join("|", [ for column in 0 .. reader.FieldCount - 1 -> string (reader.GetValue column) ]) ]
+        [
+            while reader.Read() do
+                String.Join("|", [ for column in 0 .. reader.FieldCount - 1 -> string (reader.GetValue column) ])
+        ]
     do
         connection.Open()
         run
@@ -79,13 +81,12 @@ let private check title body =
 let ``pages read the database, change it, and cannot be given markup`` () =
     use database = new Database()
     let found =
-        answers
-            compiled.Value
-            database
-            [ get "/"
-              get "/customers/42"
-              post "/customers/7" [ "name", "Robert'); drop table customer;--" ]
-              get "/customers/7" ]
+        answers compiled.Value database [
+            get "/"
+            get "/customers/42"
+            post "/customers/7" [ "name", "Robert'); drop table customer;--" ]
+            get "/customers/7"
+        ]
     Assert.Equal<int list>([ 200; 200; 303; 200 ], found |> List.map _.Status)
     Assert.Equal(
         check
@@ -111,20 +112,22 @@ let ``a path matches all of itself or not at all`` () =
     Assert.Contains("<h1>first/visit - Ada</h1>", (status "/customers/7/notes/first%2Fvisit").Body)
     Assert.Contains("<h1>é ü - Ada</h1>", (status "/customers/7/notes/%C3%A9%20%C3%BC").Body)
     for path in
-        [ "/customers"
-          "/customers/"
-          "/customers/7/"
-          "/customers/seven"
-          "/customers/8"
-          "/customers/-7"
-          "/customers/7/notes"
-          "/customers/7/notes/"
-          "/customers/7/notes/a/b"
-          "/customers/7/notes/%zz"
-          "/customers/7/notes/%C3"
-          "//customers/7"
-          ""
-          "/other" ] do
+        [
+            "/customers"
+            "/customers/"
+            "/customers/7/"
+            "/customers/seven"
+            "/customers/8"
+            "/customers/-7"
+            "/customers/7/notes"
+            "/customers/7/notes/"
+            "/customers/7/notes/a/b"
+            "/customers/7/notes/%zz"
+            "/customers/7/notes/%C3"
+            "//customers/7"
+            ""
+            "/other"
+        ] do
         Assert.Equal((path, 404), (path, (status path).Status))
     // The method is part of the route.
     Assert.Equal(404, (answers compiled.Value database [ post "/" [] ]).Head.Status)
@@ -186,7 +189,8 @@ let ``nothing listens until everything is there`` () =
         { new IWebServer with
             member _.Serve(_, _) =
                 started <- true
-                Tasks.Task.CompletedTask }
+                Tasks.Task.CompletedTask
+        }
     let error =
         Assert.Throws<MissingServices>(fun () ->
             Host.Run(compiled.Value, Services.None.With<IWebServer> server).GetAwaiter().GetResult() |> ignore)

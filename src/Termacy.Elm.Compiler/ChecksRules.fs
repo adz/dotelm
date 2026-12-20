@@ -10,16 +10,17 @@ let private arrows = Arrows.split
 
 type Rule = { Definition: Definition; Target: Type; Text: string; Label: string }
 type Problem = { Definition: Definition; Reason: string; Hint: string }
-type Prepared =
-    { Modules: Map<ModuleId, Module>
-      Forced: Set<GlobalName>
-      Consistency: Map<GlobalName, Type>
-      Obligations: Map<GlobalName, Type * bool>
-      Rules: Rule list
-      Problems: Problem list
-      Delegates: Map<GlobalName, Set<GlobalName>>
-      CrossCalls: Set<GlobalName>
-      Assumptions: Map<GlobalName, Expr> }
+type Prepared = {
+    Modules: Map<ModuleId, Module>
+    Forced: Set<GlobalName>
+    Consistency: Map<GlobalName, Type>
+    Obligations: Map<GlobalName, Type * bool>
+    Rules: Rule list
+    Problems: Problem list
+    Delegates: Map<GlobalName, Set<GlobalName>>
+    CrossCalls: Set<GlobalName>
+    Assumptions: Map<GlobalName, Expr>
+}
 
 let private selected (item: Module) =
     item.Path.Replace('\\', '/').Split('/') |> Array.exists (fun part -> part = "checks" || part = "tests")
@@ -33,8 +34,10 @@ let prepareWith
     =
     let modules =
         modules
-        |> Map.map (fun _ owner ->
-            { owner with Definitions = owner.Definitions @ [ false, owner.Invariants |> List.map _.Definition ] })
+        |> Map.map (fun _ owner -> {
+            owner with
+                Definitions = owner.Definitions @ [ false, owner.Invariants |> List.map _.Definition ]
+        })
     let definitions =
         modules |> Map.values |> Seq.collect Definitions.ofModule |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
     let types = modules |> Map.values |> Seq.collect _.Types |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
@@ -42,11 +45,12 @@ let prepareWith
     let problems = ResizeArray<Problem>()
     for KeyValue(_, owner) in modules do
         for invariant in owner.Invariants do
-            rules.Add
-                { Definition = invariant.Definition
-                  Target = invariant.Target
-                  Text = invariant.Text
-                  Label = invariant.Definition.Name.Name }
+            rules.Add {
+                Definition = invariant.Definition
+                Target = invariant.Target
+                Text = invariant.Text
+                Label = invariant.Definition.Name.Name
+            }
     let shortNames = rules |> Seq.countBy _.Label |> Map.ofSeq
     let qualified (rule: Rule) = String.concat "." (rule.Definition.Name.Module.Name @ [ rule.Definition.Name.Name ])
     let qualifiedNames = rules |> Seq.countBy qualified |> Map.ofSeq
@@ -76,9 +80,11 @@ let prepareWith
         made <-
             made.Add(
                 home,
-                { owner with
-                    Definitions = owner.Definitions @ [ false, [ definition ] ]
-                    Exports = owner.Exports.Add definition.Name.Name }
+                {
+                    owner with
+                        Definitions = owner.Definitions @ [ false, [ definition ] ]
+                        Exports = owner.Exports.Add definition.Name.Name
+                }
             )
         forced <- forced.Add definition.Name
     let replace (home: ModuleId) (definition: Definition) =
@@ -86,13 +92,15 @@ let prepareWith
         made <-
             made.Add(
                 home,
-                { owner with
-                    Definitions =
-                        owner.Definitions
-                        |> List.map (fun (recursive, members: Definition list) ->
-                            recursive,
-                            members
-                            |> List.map (fun (d: Definition) -> if d.Name = definition.Name then definition else d)) }
+                {
+                    owner with
+                        Definitions =
+                            owner.Definitions
+                            |> List.map (fun (recursive, members: Definition list) ->
+                                recursive,
+                                members
+                                |> List.map (fun (d: Definition) -> if d.Name = definition.Name then definition else d))
+                }
             )
     let expr site kind form : Expr = { Type = kind; Site = site; Form = form }
     let truth site = expr site boolType (Form.Constant(Constant.Bool true))
@@ -152,15 +160,15 @@ let prepareWith
                 let head = { Local = fresh (); Name = "item"; Type = element }
                 let tail = { Local = fresh (); Name = "rest"; Type = value.Type }
                 let check =
-                    conjunction
-                        site
-                        [ validate site selected Set.empty remaining (expr site element (Form.Local(head.Local, [])))
-                          validate
-                              site
-                              selected
-                              Set.empty
-                              (remaining - 1)
-                              (expr site value.Type (Form.Local(tail.Local, []))) ]
+                    conjunction site [
+                        validate site selected Set.empty remaining (expr site element (Form.Local(head.Local, [])))
+                        validate
+                            site
+                            selected
+                            Set.empty
+                            (remaining - 1)
+                            (expr site value.Type (Form.Local(tail.Local, [])))
+                    ]
                 expr
                     site
                     boolType
@@ -168,13 +176,17 @@ let prepareWith
                         value,
                         Tree.Switch(
                             Place.Subject,
-                            [ Test.Nil, Tree.Leaf(0, [])
-                              Test.Cons,
-                              Tree.Leaf(
-                                  1,
-                                  [ Place.Part(Place.Subject, Step.Head, element)
-                                    Place.Part(Place.Subject, Step.Tail, value.Type) ]
-                              ) ],
+                            [
+                                Test.Nil, Tree.Leaf(0, [])
+                                Test.Cons,
+                                Tree.Leaf(
+                                    1,
+                                    [
+                                        Place.Part(Place.Subject, Step.Head, element)
+                                        Place.Part(Place.Subject, Step.Tail, value.Type)
+                                    ]
+                                )
+                            ],
                             None
                         ),
                         [ { Parameters = []; Body = truth site }; { Parameters = [ head; tail ]; Body = check } ]
@@ -261,11 +273,11 @@ let prepareWith
         let body =
             expr site boolType (Form.If(check, expr site boolType (Form.Constant(Constant.Bool false)), truth site))
         let name = { Module = home; Name = "$inhabited/" + rs.Head.Definition.Name.Name }
-        emit
-            home
-            { Name = name
-              Quantified = []
-              Body = expr site (Type.Function(target, boolType)) (Form.Lambda([ parameter ], body)) }
+        emit home {
+            Name = name
+            Quantified = []
+            Body = expr site (Type.Function(target, boolType)) (Form.Lambda([ parameter ], body))
+        }
         consistency <- consistency.Add(name, target)
     for KeyValue(_, owner) in modules do
         for _, members in owner.Definitions do
@@ -343,11 +355,11 @@ let prepareWith
                                             wrapped
                                         else
                                             expr site kind (Form.Lambda(chosen, wrapped))
-                                    emit
-                                        owner.Id
-                                        { Name = name
-                                          Quantified = (if involves then definition.Quantified else [])
-                                          Body = body' }
+                                    emit owner.Id {
+                                        Name = name
+                                        Quantified = (if involves then definition.Quantified else [])
+                                        Body = body'
+                                    }
                                     assumptions <-
                                         assumptions.Add(
                                             name,
@@ -389,10 +401,10 @@ let prepareWith
                                     expr site definition.Body.Type (Form.Lambda(parameters, premise))
                                 )
                             let wrapped = expr site boolType (Form.If(premise, body, truth site))
-                            replace
-                                owner.Id
-                                { definition with
-                                    Body = expr site definition.Body.Type (Form.Lambda(parameters, wrapped)) }
+                            replace owner.Id {
+                                definition with
+                                    Body = expr site definition.Body.Type (Form.Lambda(parameters, wrapped))
+                            }
                         | _ -> ()
     let assumptions =
         assumptions
@@ -402,14 +414,16 @@ let prepareWith
             let definition = { Name = name; Quantified = []; Body = body }
             made <- made.Add(owner.Id, { owner with Definitions = owner.Definitions @ [ false, [ definition ] ] })
             expr body.Site body.Type (Form.Global(name, [])))
-    { Modules = made
-      Forced = forced
-      Consistency = consistency
-      Obligations = obligations
-      Rules = List.ofSeq rules
-      Problems = List.ofSeq problems
-      Delegates = delegates
-      CrossCalls = crossCalls
-      Assumptions = assumptions }
+    {
+        Modules = made
+        Forced = forced
+        Consistency = consistency
+        Obligations = obligations
+        Rules = List.ofSeq rules
+        Problems = List.ofSeq problems
+        Delegates = delegates
+        CrossCalls = crossCalls
+        Assumptions = assumptions
+    }
 
 let prepare modules = prepareWith Set.empty Map.empty modules

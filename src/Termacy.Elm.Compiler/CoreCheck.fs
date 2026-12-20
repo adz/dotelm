@@ -8,13 +8,12 @@ open Termacy.Elm.Compiler.Core
 
 type Problem = { Path: string; Range: SourceRange option; Message: string }
 
-type private Scope =
-    {
-        Locals: Map<Local, TypeVariable list * Type>
-        Types: Map<int, TypeVariable>
-        /// Definitions of this module that the place being checked may use.
-        Globals: Map<string, TypeVariable list * Type>
-    }
+type private Scope = {
+    Locals: Map<Local, TypeVariable list * Type>
+    Types: Map<int, TypeVariable>
+    /// Definitions of this module that the place being checked may use.
+    Globals: Map<string, TypeVariable list * Type>
+}
 
 let run (interfaces: Map<ModuleId, Interface>) (item: Module) : Problem list =
     let problems = ResizeArray<Problem>()
@@ -103,8 +102,9 @@ let run (interfaces: Map<ModuleId, Interface>) (item: Module) : Problem list =
             Some(Types.instantiate variables types kind)
 
     let local =
-        Map.ofList
-            [ for definition in item.Types -> definition.Name, (definition.Parameters, definition.Cases |> List.map snd) ]
+        Map.ofList [
+            for definition in item.Types -> definition.Name, (definition.Parameters, definition.Cases |> List.map snd)
+        ]
     let arguments (constructor: Constructor) types =
         let found =
             match Map.tryFind constructor.Type local with
@@ -372,16 +372,20 @@ let run (interfaces: Map<ModuleId, Interface>) (item: Module) : Problem list =
 
     Deep.run (fun () ->
         let all =
-            [ for definition in Definitions.ofModule item ->
-                  definition.Name.Name, (definition.Quantified, definition.Body.Type) ]
+            [
+                for definition in Definitions.ofModule item ->
+                    definition.Name.Name, (definition.Quantified, definition.Body.Type)
+            ]
             |> Map.ofList
         let scope = { Locals = Map.empty; Types = Map.empty; Globals = all }
         for definition in Definitions.ofModule item do
             let before = problems.Count
             expression (quantify definition.Quantified scope) definition.Body
             for index in before .. problems.Count - 1 do
-                problems[index] <-
-                    { problems[index] with Message = $"{definition.Name.Name}: {problems[index].Message}" }
+                problems[index] <- {
+                    problems[index] with
+                        Message = $"{definition.Name.Name}: {problems[index].Message}"
+                }
         for name in item.Exports do
             match Map.tryFind item.Id interfaces |> Option.bind (fun contract -> Map.tryFind name contract.Values) with
             | Some { Kind = ValueKind.Definition; Scheme = scheme } ->

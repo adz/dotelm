@@ -6,23 +6,25 @@ module Parser =
     // Built once. Parsing asks about these for almost every word.
     let private keywords =
         System.Collections.Generic.HashSet<string>(
-            [ "module"
-              "port"
-              "effect"
-              "where"
-              "exposing"
-              "import"
-              "as"
-              "type"
-              "alias"
-              "infix"
-              "if"
-              "then"
-              "else"
-              "let"
-              "in"
-              "case"
-              "of" ]
+            [
+                "module"
+                "port"
+                "effect"
+                "where"
+                "exposing"
+                "import"
+                "as"
+                "type"
+                "alias"
+                "infix"
+                "if"
+                "then"
+                "else"
+                "let"
+                "in"
+                "case"
+                "of"
+            ]
         )
     let private reserved = System.Collections.Generic.HashSet<string>([ "="; ":"; "->"; "|"; "."; ".." ])
     let private commaOrRound = set [ ","; ")" ]
@@ -56,8 +58,10 @@ module Parser =
         let skip value =
             if not (is value) then problem value $"Insert {value} here."
             take () |> ignore
-        let located start value =
-            { Value = value; Range = { Start = start; End = tokens[max 0 (index - 1)].Range.End } }
+        let located start value = {
+            Value = value
+            Range = { Start = start; End = tokens[max 0 (index - 1)].Range.End }
+        }
         let identifier () =
             let token = take ()
             { Value = token.Text; Range = token.Range }
@@ -245,9 +249,12 @@ module Parser =
         and patternStart () =
             lower ()
             || upper ()
-            || List.contains
-                (current ()).Kind
-                [ Lexer.Kind.Wildcard; Lexer.Kind.Number; Lexer.Kind.String; Lexer.Kind.Character ]
+            || List.contains (current ()).Kind [
+                Lexer.Kind.Wildcard
+                Lexer.Kind.Number
+                Lexer.Kind.String
+                Lexer.Kind.Character
+            ]
             || List.contains (text ()) [ "("; "["; "{"; "-" ]
         and patternAtom baseline =
             // A caller may start a sibling at the block column. Only tokens
@@ -734,14 +741,15 @@ module Parser =
             let token i = tokens[min i (tokens.Length - 1)]
             let first = token startIndex
             let isName kind i = (token i).Kind = kind && not (keywords.Contains (token i).Text)
-            let nothing =
-                { Range = { Start = first.Range.Start; End = tokens[max startIndex (index - 1)].Range.End }
-                  ErrorIndex = errors.Count - 1
-                  Values = Set.empty
-                  Types = Set.empty
-                  Operators = Set.empty
-                  UnknownBindings = false
-                  Imports = false }
+            let nothing = {
+                Range = { Start = first.Range.Start; End = tokens[max startIndex (index - 1)].Range.End }
+                ErrorIndex = errors.Count - 1
+                Values = Set.empty
+                Types = Set.empty
+                Operators = Set.empty
+                UnknownBindings = false
+                Imports = false
+            }
             let unknown = { nothing with UnknownBindings = true }
             // Anything else at the margin was swallowed along with the first declaration.
             let swallowed =
@@ -755,14 +763,18 @@ module Parser =
                 | "type" when (token (startIndex + 1)).Text = "alias" && isName Lexer.Kind.UpperName (startIndex + 2) ->
                     let name = Set.singleton (token (startIndex + 2)).Text
                     { nothing with Types = name; Values = name }
-                | "type" when isName Lexer.Kind.UpperName (startIndex + 1) ->
-                    { unknown with Types = Set.singleton (token (startIndex + 1)).Text }
-                | "port" when isName Lexer.Kind.LowerName (startIndex + 1) ->
-                    { nothing with Values = Set.singleton (token (startIndex + 1)).Text }
+                | "type" when isName Lexer.Kind.UpperName (startIndex + 1) -> {
+                    unknown with
+                        Types = Set.singleton (token (startIndex + 1)).Text
+                  }
+                | "port" when isName Lexer.Kind.LowerName (startIndex + 1) -> {
+                    nothing with
+                        Values = Set.singleton (token (startIndex + 1)).Text
+                  }
                 | "infix" when
                     (token (startIndex + 3)).Text = "(" && (token (startIndex + 4)).Kind = Lexer.Kind.Operator
-                    ->
-                    { nothing with Operators = Set.singleton (token (startIndex + 4)).Text }
+                      ->
+                      { nothing with Operators = Set.singleton (token (startIndex + 4)).Text }
                 | _ when isName Lexer.Kind.LowerName startIndex -> { nothing with Values = Set.singleton first.Text }
                 | _ -> unknown
             if swallowed then { described with UnknownBindings = true } else described
@@ -844,12 +856,13 @@ module Parser =
             attempt (fun () -> problem "declaration" "Add a type or a value. A module cannot be empty.")
         let tree =
             moduleHeader
-            |> Option.map (fun header ->
-                { Range = { Start = header.Range.Start; End = (current ()).Range.End }
-                  Header = header
-                  Imports = List.ofSeq imports
-                  Declarations = List.ofSeq declarations
-                  Comments = comments })
+            |> Option.map (fun header -> {
+                Range = { Start = header.Range.Start; End = (current ()).Range.End }
+                Header = header
+                Imports = List.ofSeq imports
+                Declarations = List.ofSeq declarations
+                Comments = comments
+            })
         { Tree = tree; Errors = List.ofSeq errors; Damage = List.ofSeq damage }
 
     /// Parses a whole module, or gives every syntax error in it.

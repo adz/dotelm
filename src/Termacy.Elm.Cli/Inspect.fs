@@ -18,18 +18,19 @@ type Outcome =
     | Good of JsonNode
     | Bad of string
 
-type State =
-    { Project: string
-      Catalog: unit -> Result<Bootstrap.Catalog, Diagnostic list>
-      CurrentCatalog: Bootstrap.Catalog
-      Assemblies: Assembly list
-      Snapshot: Session.Snapshot
-      Sources: Map<ModuleId, SourceFile>
-      Version: int64
-      Library: Library.Library
-      Interfaces: Map<ModuleId, Interface>
-      BuildCache: Build.Cache
-      Diagnostics: Diagnostic list }
+type State = {
+    Project: string
+    Catalog: unit -> Result<Bootstrap.Catalog, Diagnostic list>
+    CurrentCatalog: Bootstrap.Catalog
+    Assemblies: Assembly list
+    Snapshot: Session.Snapshot
+    Sources: Map<ModuleId, SourceFile>
+    Version: int64
+    Library: Library.Library
+    Interfaces: Map<ModuleId, Interface>
+    BuildCache: Build.Cache
+    Diagnostics: Diagnostic list
+}
 
 let start
     project
@@ -40,18 +41,19 @@ let start
     |> Result.bind (fun found ->
         let snapshot, reply = Session.update 0L [] (Session.empty found)
         if reply.Diagnostics.IsEmpty then
-            Ok
-                { Project = project
-                  Catalog = catalog
-                  CurrentCatalog = found
-                  Assemblies = assemblies
-                  Snapshot = snapshot
-                  Sources = Map.empty
-                  Version = 0L
-                  Library = Library.load assemblies
-                  Interfaces = reply.Interfaces
-                  BuildCache = Build.empty
-                  Diagnostics = [] }
+            Ok {
+                Project = project
+                Catalog = catalog
+                CurrentCatalog = found
+                Assemblies = assemblies
+                Snapshot = snapshot
+                Sources = Map.empty
+                Version = 0L
+                Library = Library.load assemblies
+                Interfaces = reply.Interfaces
+                BuildCache = Build.empty
+                Diagnostics = []
+            }
         else
             Error reply.Diagnostics)
 
@@ -93,12 +95,14 @@ let private scan (state: State) : State =
                 | Session.Replace source -> sources.Add(source.Id, source)
                 | Session.Remove id -> sources.Remove id
                 | Session.Reconfigure _ -> sources)
-        { state with
-            Snapshot = snapshot
-            Version = version
-            Sources = sources
-            Interfaces = reply.Interfaces
-            Diagnostics = reply.Diagnostics }
+        {
+            state with
+                Snapshot = snapshot
+                Version = version
+                Sources = sources
+                Interfaces = reply.Interfaces
+                Diagnostics = reply.Diagnostics
+        }
 
 let private moduleOf (state: State) (name: string) : ModuleId option =
     let parts = name.Split '.' |> List.ofArray
@@ -106,14 +110,15 @@ let private moduleOf (state: State) (name: string) : ModuleId option =
 
 let private diagnosticJson (state: State) (item: Diagnostic) : JsonNode =
     let source = Diagnostics.lineAt (state.Sources |> Map.toList |> List.map snd) item.Path item.Range.Start.Line
-    let fields =
-        [ "path", text item.Path
-          "code", text item.Code
-          "line", number item.Range.Start.Line
-          "column", number item.Range.Start.Column
-          "expected", text item.Expected
-          "found", text item.Found
-          "hint", text item.Hint ]
+    let fields = [
+        "path", text item.Path
+        "code", text item.Code
+        "line", number item.Range.Start.Line
+        "column", number item.Range.Start.Column
+        "expected", text item.Expected
+        "found", text item.Found
+        "hint", text item.Hint
+    ]
     object' (
         fields
         @ (match source with
@@ -147,13 +152,15 @@ let private itemJson (rules: Map<string, string>) (answers: Editing.Answers) id 
         | Some(code, documentation, _) -> code, documentation
         | None -> "", None
     let fields =
-        [ "name", text item.Name
-          "kind", text (kindName item.Kind)
-          "line", number item.Range.Start.Line
-          if typeText <> "" then "type", text typeText
-          match doc with
-          | Some found -> "doc", text found
-          | None -> () ]
+        [
+            "name", text item.Name
+            "kind", text (kindName item.Kind)
+            "line", number item.Range.Start.Line
+            if typeText <> "" then "type", text typeText
+            match doc with
+            | Some found -> "doc", text found
+            | None -> ()
+        ]
         @ (match Map.tryFind (dotted id.Name + "." + item.Name) rules with
            | Some guarded -> [ "rule", text guarded ]
            | None -> [])
@@ -166,35 +173,38 @@ let private look (state: State) (arguments: JsonNode) : Outcome =
     let named = str arguments["module"]
     if not (isNull query) then
         let byType = str arguments["by"] = "type"
-        let found =
-            [ for KeyValue(id, source) in state.Sources do
-                  if id.Package = Project.package then
-                      for item in answers.Outline id do
-                          for item in item :: item.Inside do
-                              let hover = answers.Hover(id, item.Range.Start.Offset)
-                              let typeText =
-                                  match hover with
-                                  | Some(code, _, _) -> code
-                                  | None -> ""
-                              let matches =
-                                  if byType then
-                                      typeText.Contains(query, StringComparison.OrdinalIgnoreCase)
-                                  else
-                                      item.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
-                              if matches then
-                                  let guarded =
-                                      match Map.tryFind (dotted id.Name + "." + item.Name) rules with
-                                      | Some target -> [ "rule", text target ]
-                                      | None -> []
-                                  yield
-                                      object' (
-                                          [ "module", text (dotted id.Name)
+        let found = [
+            for KeyValue(id, source) in state.Sources do
+                if id.Package = Project.package then
+                    for item in answers.Outline id do
+                        for item in item :: item.Inside do
+                            let hover = answers.Hover(id, item.Range.Start.Offset)
+                            let typeText =
+                                match hover with
+                                | Some(code, _, _) -> code
+                                | None -> ""
+                            let matches =
+                                if byType then
+                                    typeText.Contains(query, StringComparison.OrdinalIgnoreCase)
+                                else
+                                    item.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+                            if matches then
+                                let guarded =
+                                    match Map.tryFind (dotted id.Name + "." + item.Name) rules with
+                                    | Some target -> [ "rule", text target ]
+                                    | None -> []
+                                yield
+                                    object' (
+                                        [
+                                            "module", text (dotted id.Name)
                                             "name", text item.Name
                                             "kind", text (kindName item.Kind)
                                             "line", number item.Range.Start.Line
-                                            if typeText <> "" then "type", text typeText ]
-                                          @ guarded
-                                      ) ]
+                                            if typeText <> "" then "type", text typeText
+                                        ]
+                                        @ guarded
+                                    )
+        ]
         Good(array' found)
     elif not (isNull named) then
         match moduleOf state named with
@@ -203,29 +213,33 @@ let private look (state: State) (arguments: JsonNode) : Outcome =
             match answers.Source id with
             | None -> Bad $"Module '{named}' has no source."
             | Some _ ->
-                let items =
-                    [ for item in answers.Outline id do
-                          yield itemJson rules answers id item
-                          for inside in item.Inside do
-                              yield itemJson rules answers id inside ]
+                let items = [
+                    for item in answers.Outline id do
+                        yield itemJson rules answers id item
+                        for inside in item.Inside do
+                            yield itemJson rules answers id inside
+                ]
                 Good(object' [ "module", text named; "items", array' items ])
     else
         Good(
-            object'
-                [ "modules",
-                  array'
-                      [ for KeyValue(id, source) in state.Sources do
-                            if id.Package = Project.package then
-                                object' [ "name", text (dotted id.Name); "path", text source.Path ] ] ]
+            object' [
+                "modules",
+                array' [
+                    for KeyValue(id, source) in state.Sources do
+                        if id.Package = Project.package then
+                            object' [ "name", text (dotted id.Name); "path", text source.Path ]
+                ]
+            ]
         )
 
 // ---- uses
 
 let private placeJson (place: Editing.Place) =
-    object'
-        [ "path", text place.Source.Path
-          "line", number place.Range.Start.Line
-          "column", number place.Range.Start.Column ]
+    object' [
+        "path", text place.Source.Path
+        "line", number place.Range.Start.Line
+        "column", number place.Range.Start.Column
+    ]
 
 let private uses (state: State) (arguments: JsonNode) : Outcome =
     let named = str arguments["module"]
@@ -244,13 +258,14 @@ let private uses (state: State) (arguments: JsonNode) : Outcome =
             | None -> Bad $"'{named}' has no declaration named '{name}'."
             | Some offset ->
                 Good(
-                    object'
-                        [ "name", text (dotted id.Name + "." + name)
-                          "references", array' (answers.References(id, offset, true) |> List.map placeJson)
-                          "imports", array' (answers.Imports id |> List.map text)
-                          "uses", array' (answers.Uses id |> List.map text)
-                          "affects",
-                          array' (answers.Affected id |> List.map (fun moduleId -> text (dotted moduleId.Name))) ]
+                    object' [
+                        "name", text (dotted id.Name + "." + name)
+                        "references", array' (answers.References(id, offset, true) |> List.map placeJson)
+                        "imports", array' (answers.Imports id |> List.map text)
+                        "uses", array' (answers.Uses id |> List.map text)
+                        "affects",
+                        array' (answers.Affected id |> List.map (fun moduleId -> text (dotted moduleId.Name)))
+                    ]
                 )
 
 // ---- check
@@ -392,14 +407,15 @@ let private mappedDiagnostic (span: Span) (item: Diagnostic) : JsonNode option =
     | None -> None
     | Some(line, column, source) ->
         Some(
-            object'
-                [ "line", number line
-                  "column", number column
-                  "code", text item.Code
-                  "expected", text item.Expected
-                  "found", text item.Found
-                  "hint", text item.Hint
-                  "source", text source ]
+            object' [
+                "line", number line
+                "column", number column
+                "code", text item.Code
+                "expected", text item.Expected
+                "found", text item.Found
+                "hint", text item.Hint
+                "source", text source
+            ]
         )
 
 let private writeBundle (bundle: Incremental.Bundle) : string =
@@ -445,11 +461,12 @@ let private runOne
         elif not inExpr.IsEmpty then
             match inExpr |> List.choose (mappedDiagnostic span) with
             | [] ->
-                object'
-                    [ "expression", text expr
-                      "error",
-                      text
-                          "This is not one expression. Give a single Elm expression, without declarations of its own; use let for names." ],
+                object' [
+                    "expression", text expr
+                    "error",
+                    text
+                        "This is not one expression. Give a single Elm expression, without declarations of its own; use let for names."
+                ],
                 cache
             | found -> object' [ "expression", text expr; "errors", array' found ], cache
         else
@@ -490,27 +507,30 @@ let private runOne
                         let mapped =
                             match placeIn span offset with
                             | Some(line, column, source) ->
-                                object'
-                                    [ "line", number line
-                                      "column", number column
-                                      "code", text code
-                                      "expected", text expected
-                                      "found", text found
-                                      "hint", text fix
-                                      "source", text source ]
+                                object' [
+                                    "line", number line
+                                    "column", number column
+                                    "code", text code
+                                    "expected", text expected
+                                    "found", text found
+                                    "hint", text fix
+                                    "source", text source
+                                ]
                             | None ->
-                                object'
-                                    [ "code", text code
-                                      "expected", text expected
-                                      "found", text found
-                                      "hint", text fix ]
+                                object' [
+                                    "code", text code
+                                    "expected", text expected
+                                    "found", text found
+                                    "hint", text fix
+                                ]
                         object' [ "expression", text expr; "errors", array' [ mapped ] ], nextCache
                 | value ->
-                    let fields =
-                        [ "expression", text expr
-                          "value", text (value.GetValue<string>())
-                          "truncated", truth (answer["truncated"].GetValue<bool>())
-                          "bytes", number (answer["bytes"].GetValue<int>()) ]
+                    let fields = [
+                        "expression", text expr
+                        "value", text (value.GetValue<string>())
+                        "truncated", truth (answer["truncated"].GetValue<bool>())
+                        "bytes", number (answer["bytes"].GetValue<int>())
+                    ]
                     object' (
                         fields
                         @ (match typeOf snapshot id declStart with
@@ -528,9 +548,10 @@ let private runTool (state: State) (runner: Evaluate.Runner) (arguments: JsonNod
         match moduleOf state named with
         | None -> state, Bad $"There is no module '{named}'. Ask look with no module for the list."
         | Some id ->
-            let list =
-                [ for item in (expressions :?> JsonArray) do
-                      if not (isNull item) then item.GetValue<string>() ]
+            let list = [
+                for item in (expressions :?> JsonArray) do
+                    if not (isNull item) then item.GetValue<string>()
+            ]
             if list.IsEmpty then
                 state, Bad "Give at least one expression to run."
             else
@@ -551,10 +572,11 @@ let private verdictName verdict =
     | Checks.Verdict.Unknown -> "unknown"
 
 let private answerJson (answer: Checks.Answer) : JsonNode =
-    let fields =
-        [ "property", text (dotted answer.Property.Module.Name + "." + answer.Property.Name)
-          "verdict", text (verdictName answer.Verdict)
-          "reason", text answer.Diagnostic.Found ]
+    let fields = [
+        "property", text (dotted answer.Property.Module.Name + "." + answer.Property.Name)
+        "verdict", text (verdictName answer.Verdict)
+        "reason", text answer.Diagnostic.Found
+    ]
     object' (
         fields
         @ (match answer.Counterexample with
@@ -581,10 +603,11 @@ let private proveGiven (state: State) (rule: string) : Outcome =
         body.Append('\n').Append("    ").Append(line) |> ignore
     let text' = body.ToString()
     let span = { Start = start; Text = normalized }
-    let source =
-        { Id = { Package = Project.package; Name = [ "TermacyProve" ] }
-          Path = "checks/TermacyProve.elm"
-          Text = text' }
+    let source = {
+        Id = { Package = Project.package; Name = [ "TermacyProve" ] }
+        Path = "checks/TermacyProve.elm"
+        Text = text'
+    }
     let snapshot, reply = Session.update (state.Version + 1L) [ Session.Replace source ] state.Snapshot
     if not reply.Diagnostics.IsEmpty then
         let mapped = reply.Diagnostics |> List.choose (mappedDiagnostic span)
@@ -608,10 +631,11 @@ let private proveGiven (state: State) (rule: string) : Outcome =
                 | None -> []
             match report.Answers with
             | [ answer ] ->
-                let fields =
-                    [ "property", text (dotted answer.Property.Module.Name + "." + answer.Property.Name)
-                      "verdict", text (verdictName answer.Verdict)
-                      "reason", text answer.Diagnostic.Found ]
+                let fields = [
+                    "property", text (dotted answer.Property.Module.Name + "." + answer.Property.Name)
+                    "verdict", text (verdictName answer.Verdict)
+                    "reason", text answer.Diagnostic.Found
+                ]
                 Good(
                     object' (
                         fields
@@ -624,9 +648,11 @@ let private proveGiven (state: State) (rule: string) : Outcome =
             | _ ->
                 Good(
                     object' (
-                        [ "answers", array' (report.Answers |> List.map answerJson)
-                          "replayed", number report.Replayed
-                          "reused", number report.Reused ]
+                        [
+                            "answers", array' (report.Answers |> List.map answerJson)
+                            "replayed", number report.Replayed
+                            "reused", number report.Reused
+                        ]
                         @ notice
                     )
                 )
@@ -641,9 +667,11 @@ let private proveNamed (state: State) (full: bool) : Outcome =
             | None -> []
         Good(
             object' (
-                [ "answers", array' (report.Answers |> List.map answerJson)
-                  "replayed", number report.Replayed
-                  "reused", number report.Reused ]
+                [
+                    "answers", array' (report.Answers |> List.map answerJson)
+                    "replayed", number report.Replayed
+                    "reused", number report.Reused
+                ]
                 @ notice
             )
         )
@@ -674,9 +702,10 @@ let private formatTool (state: State) (arguments: JsonNode) : Outcome =
                 | None -> []
             Good(object' ([ "text", text outcome.Text ] @ left))
     elif not (isNull files) && files :? JsonArray then
-        let paths =
-            [ for item in (files :?> JsonArray) do
-                  if not (isNull item) then item.GetValue<string>() ]
+        let paths = [
+            for item in (files :?> JsonArray) do
+                if not (isNull item) then item.GetValue<string>()
+        ]
         let project = Path.GetFullPath state.Project
         match paths |> List.tryFind (isInside project >> not) with
         | Some path -> Bad $"{path} is outside the project {project}; nothing was formatted."
@@ -688,9 +717,10 @@ let private formatTool (state: State) (arguments: JsonNode) : Outcome =
                 if not (List.isEmpty problems) then
                     Bad(String.concat "\n" problems)
                 else
-                    let changed =
-                        [ for outcome in outcomes do
-                              if outcome.Changed then outcome.Path ]
+                    let changed = [
+                        for outcome in outcomes do
+                            if outcome.Changed then outcome.Path
+                    ]
                     let left = outcomes |> List.choose _.Left |> List.distinct
                     let note = if List.isEmpty left then [] else [ "left", text (String.concat ", " left) ]
                     Good(object' ([ "changed", array' (changed |> List.map text) ] @ note))

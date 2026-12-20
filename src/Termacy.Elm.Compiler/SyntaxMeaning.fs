@@ -112,8 +112,10 @@ and private declaration syntax =
                 List.map name variables,
                 constructors
                 |> List.map (
-                    clean (fun constructor ->
-                        { Name = name constructor.Name; Arguments = List.map kind constructor.Arguments })
+                    clean (fun constructor -> {
+                        Name = name constructor.Name
+                        Arguments = List.map kind constructor.Arguments
+                    })
                 )
             )
         | PortDeclaration(identifier, annotation) -> PortDeclaration(name identifier, kind annotation)
@@ -163,29 +165,34 @@ let private imports (items: Located<Import> list) =
                 None
             else
                 Some { Value = Explicit exposedItems; Range = nowhere }
-        { Value =
-            { Name = name group.Head.Value.Name
-              Alias = group |> List.tryPick _.Value.Alias |> Option.map name
-              Exposing = selection }
-          Range = nowhere })
+        {
+            Value = {
+                Name = name group.Head.Value.Name
+                Alias = group |> List.tryPick _.Value.Alias |> Option.map name
+                Exposing = selection
+            }
+            Range = nowhere
+        })
 
-let private tree (source: Module) =
-    { Range = nowhere
-      Header =
+let private tree (source: Module) = {
+    Range = nowhere
+    Header =
         source.Header
-        |> clean (fun header ->
-            { Kind =
+        |> clean (fun header -> {
+            Kind =
                 match header.Kind with
                 | Effect entries ->
                     Effect(
                         entries |> List.map (clean (fun entry -> { Name = name entry.Name; Type = name entry.Type }))
                     )
                 | other -> other
-              Name = name header.Name
-              Exposing = exposing header.Exposing })
-      Imports = imports source.Imports
-      Declarations = List.map declaration source.Declarations
-      Comments = [] }
+            Name = name header.Name
+            Exposing = exposing header.Exposing
+        })
+    Imports = imports source.Imports
+    Declarations = List.map declaration source.Declarations
+    Comments = []
+}
 
 let private documentation (text: string) (source: Module) =
     source.Comments

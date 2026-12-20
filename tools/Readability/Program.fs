@@ -80,12 +80,13 @@ let private fsharpFunctions file text =
                     let names = parents @ [ bindingName pattern ]
                     if isFunction binding then
                         let range = binding.RangeOfBindingWithRhs
-                        found.Add
-                            { File = file
-                              Name = String.concat "/" names
-                              Size = range.EndLine - range.StartLine + 1
-                              Line = range.StartLine
-                              Kind = "function" }
+                        found.Add {
+                            File = file
+                            Name = String.concat "/" names
+                            Size = range.EndLine - range.StartLine + 1
+                            Line = range.StartLine
+                            Kind = "function"
+                        }
                     names
                 | _ -> parents
             match value with
@@ -99,35 +100,38 @@ let private csharpFunctions file (text: string) =
     let tree = CSharpSyntaxTree.ParseText(text)
     let errors = tree.GetDiagnostics() |> Seq.filter (fun problem -> string problem.Severity = "Error") |> Seq.toList
     if not errors.IsEmpty then failwithf "%s: cannot measure invalid syntax: %A" file errors
-    [ for node in tree.GetRoot().DescendantNodes() do
-          let name =
-              match node with
-              | :? BaseMethodDeclarationSyntax as method ->
-                  match method with
-                  | :? MethodDeclarationSyntax as method -> Some method.Identifier.Text
-                  | :? ConstructorDeclarationSyntax as constructor -> Some constructor.Identifier.Text
-                  | _ -> Some(string (method.Kind()))
-              | :? LocalFunctionStatementSyntax as local -> Some local.Identifier.Text
-              | :? AccessorDeclarationSyntax as accessor -> Some accessor.Keyword.Text
-              | _ -> None
-          match name with
-          | None -> ()
-          | Some name ->
-              let owners =
-                  node.Ancestors()
-                  |> Seq.choose (function
-                      | :? TypeDeclarationSyntax as owner -> Some owner.Identifier.Text
-                      | :? MethodDeclarationSyntax as owner -> Some owner.Identifier.Text
-                      | _ -> None)
-                  |> Seq.rev
-                  |> Seq.toList
-              let span = tree.GetLineSpan node.Span
-              yield
-                  { File = file
+    [
+        for node in tree.GetRoot().DescendantNodes() do
+            let name =
+                match node with
+                | :? BaseMethodDeclarationSyntax as method ->
+                    match method with
+                    | :? MethodDeclarationSyntax as method -> Some method.Identifier.Text
+                    | :? ConstructorDeclarationSyntax as constructor -> Some constructor.Identifier.Text
+                    | _ -> Some(string (method.Kind()))
+                | :? LocalFunctionStatementSyntax as local -> Some local.Identifier.Text
+                | :? AccessorDeclarationSyntax as accessor -> Some accessor.Keyword.Text
+                | _ -> None
+            match name with
+            | None -> ()
+            | Some name ->
+                let owners =
+                    node.Ancestors()
+                    |> Seq.choose (function
+                        | :? TypeDeclarationSyntax as owner -> Some owner.Identifier.Text
+                        | :? MethodDeclarationSyntax as owner -> Some owner.Identifier.Text
+                        | _ -> None)
+                    |> Seq.rev
+                    |> Seq.toList
+                let span = tree.GetLineSpan node.Span
+                yield {
+                    File = file
                     Name = String.concat "/" (owners @ [ name ])
                     Size = span.EndLinePosition.Line - span.StartLinePosition.Line + 1
                     Line = span.StartLinePosition.Line + 1
-                    Kind = "function" } ]
+                    Kind = "function"
+                }
+    ]
 
 let private sourceFiles root =
     let excluded = set [ ".git"; "vendor"; "bin"; "obj"; "node_modules" ]
@@ -141,22 +145,29 @@ let private sourceFiles root =
     walk root |> Seq.sort
 
 let private measure root =
-    [ for path in sourceFiles root do
-          let file = Path.GetRelativePath(root, path).Replace('\\', '/')
-          let text = File.ReadAllText path
-          match Path.GetExtension path with
-          | ".fs"
-          | ".fsx" -> yield! fsharpFunctions file text
-          | ".cs" -> yield! csharpFunctions file text
-          | _ -> ()
-          for index, line in text.Replace("\r\n", "\n").Split('\n') |> Array.indexed do
-              if line.Length > maximumLineWidth then
-                  yield { File = file; Name = line.Trim(); Size = line.Length; Line = index + 1; Kind = "line" } ]
+    [
+        for path in sourceFiles root do
+            let file = Path.GetRelativePath(root, path).Replace('\\', '/')
+            let text = File.ReadAllText path
+            match Path.GetExtension path with
+            | ".fs"
+            | ".fsx" -> yield! fsharpFunctions file text
+            | ".cs" -> yield! csharpFunctions file text
+            | _ -> ()
+            for index, line in text.Replace("\r\n", "\n").Split('\n') |> Array.indexed do
+                if line.Length > maximumLineWidth then
+                    yield { File = file; Name = line.Trim(); Size = line.Length; Line = index + 1; Kind = "line" }
+    ]
     |> List.filter (fun item -> item.Kind = "line" || item.Size > maximumFunctionLines)
 
 let private key file name kind = file, name, kind
-let private allowance (item: Measurement) : Allowance =
-    { File = item.File; Name = item.Name; Size = item.Size; Count = 1; Kind = item.Kind }
+let private allowance (item: Measurement) : Allowance = {
+    File = item.File
+    Name = item.Name
+    Size = item.Size
+    Count = 1
+    Kind = item.Kind
+}
 let private allowances measurements =
     measurements
     |> List.map allowance

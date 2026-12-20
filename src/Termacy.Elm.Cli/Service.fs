@@ -92,9 +92,13 @@ let private synchronize make (client: Client) (sources: SourceFile list) : strin
         use status = JsonDocument.Parse(client.Ask """{"protocol":1,"op":"status"}""")
         let root = status.RootElement
         let had =
-            [ for item in root.GetProperty("sources").EnumerateArray() do
-                  { Package = item.GetProperty("package").GetString()
-                    Name = item.GetProperty("module").GetString().Split '.' |> List.ofArray } ]
+            [
+                for item in root.GetProperty("sources").EnumerateArray() do
+                    {
+                        Package = item.GetProperty("package").GetString()
+                        Name = item.GetProperty("module").GetString().Split '.' |> List.ofArray
+                    }
+            ]
             |> Set.ofList
         let reply = client.Ask(make (root.GetProperty("version").GetInt64() + 1L) had sources)
         // Another client got in between the two questions, so ask again what it left. Each time, some client was answered.

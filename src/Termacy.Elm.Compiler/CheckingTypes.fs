@@ -34,15 +34,16 @@ type Mention = { Range: SourceRange; Meaning: Meaning; Declares: bool; IsField: 
 
 type SourceFile = { Id: ModuleId; Path: string; Text: string }
 type Related = { Path: string; Range: SourceRange; Message: string; Origin: OriginKey option }
-type Diagnostic =
-    { Id: DiagnosticId
-      Code: string
-      Path: string
-      Range: SourceRange
-      Expected: string
-      Found: string
-      Hint: string
-      Related: Related list }
+type Diagnostic = {
+    Id: DiagnosticId
+    Code: string
+    Path: string
+    Range: SourceRange
+    Expected: string
+    Found: string
+    Hint: string
+    Related: Related list
+}
 type StageResult<'a> = { Value: 'a; Diagnostics: Diagnostic list }
 
 [<RequireQualifiedAccess>]
@@ -96,12 +97,13 @@ type ValueKind =
 
 type ValueInfo = { Name: GlobalName; Scheme: Scheme; Kind: ValueKind }
 type OperatorInfo = { Name: GlobalName; Function: ValueInfo; Precedence: int; Associativity: Associativity }
-type Interface =
-    { Module: ModuleId
-      Values: Map<string, ValueInfo>
-      Types: Map<string, TypeInfo>
-      Operators: Map<string, OperatorInfo>
-      ReferencedTypes: Map<GlobalName, TypeInfo> }
+type Interface = {
+    Module: ModuleId
+    Values: Map<string, ValueInfo>
+    Types: Map<string, TypeInfo>
+    Operators: Map<string, OperatorInfo>
+    ReferencedTypes: Map<GlobalName, TypeInfo>
+}
 type Surface = { Module: ModuleId; Values: Set<string>; Types: Map<string, int>; Operators: Set<string> }
 [<RequireQualifiedAccess>]
 type Dependency =
@@ -127,13 +129,14 @@ module Language =
     let isCorePackage (package: string) = package.StartsWith(corePackage + "@", System.StringComparison.Ordinal)
 
     /// Each primitive, the module of elm/core that declares it, and its name there.
-    let primitives: (Primitive * string list * string) list =
-        [ Primitive.Int, [ "Basics" ], "Int"
-          Primitive.Float, [ "Basics" ], "Float"
-          Primitive.Bool, [ "Basics" ], "Bool"
-          Primitive.Char, [ "Char" ], "Char"
-          Primitive.String, [ "String" ], "String"
-          Primitive.List, [ "List" ], "List" ]
+    let primitives: (Primitive * string list * string) list = [
+        Primitive.Int, [ "Basics" ], "Int"
+        Primitive.Float, [ "Basics" ], "Float"
+        Primitive.Bool, [ "Basics" ], "Bool"
+        Primitive.Char, [ "Char" ], "Char"
+        Primitive.String, [ "String" ], "String"
+        Primitive.List, [ "List" ], "List"
+    ]
 
     /// The primitive a name is, when it is one of elm/core's own types.
     let primitive (name: GlobalName) : Primitive option =
@@ -156,46 +159,45 @@ type OperatorMeaning =
 
 /// An external that is also given functions or constructors, before its own arguments. A constructor with a record in it
 /// takes the fields instead, in the order of their names, because libraries cannot make records.
-type Gift =
-    {
-        /// With the gifts, where the external's own type has none.
-        Scheme: Scheme
-        /// Of the module that uses it, or of another.
-        Functions: (ModuleId option * string) list
-        /// Whether the module's name comes first of all.
-        Named: bool
-    }
+type Gift = {
+    /// With the gifts, where the external's own type has none.
+    Scheme: Scheme
+    /// Of the module that uses it, or of another.
+    Functions: (ModuleId option * string) list
+    /// Whether the module's name comes first of all.
+    Named: bool
+}
 /// What the library catalog says about meaning, for making core.
-type Meanings =
-    {
-        Operators: Map<GlobalName, OperatorMeaning>
-        /// By the external's name.
-        Gifts: Map<string, Gift>
-    }
+type Meanings = {
+    Operators: Map<GlobalName, OperatorMeaning>
+    /// By the external's name.
+    Gifts: Map<string, Gift>
+}
 
-type ModuleContext =
-    { Source: SourceFile
-      Problems: Diagnostic list
-      Damage: (ParseDamage * DiagnosticId list) list
-      // Real module names visible through package dependencies, never aliases.
-      VisibleModules: Map<string list, ModuleId>
-      Dependencies: Map<ModuleId, Dependency>
-      // Where each imported module declares things.
-      Origins: Map<ModuleId, Map<OriginKey, Related>>
-      Primitives: Map<Primitive, GlobalName>
-      PrimitiveScope: Map<string, GlobalName>
-      Defaults: Import list
-      // Trusted declarations and nominal headers, not unchecked ordinary definitions.
-      AddedValues: Map<string, ValueInfo>
-      TypeHeaders: Map<GlobalName, TypeInfo>
-      // Enclosing top-level declaration -> qualified kernel spelling -> fixed view.
-      KernelViews: Map<string, Map<string list, ValueInfo>>
-      AllowOperators: bool
-      AllowKernel: bool
-      AllowPorts: bool
-      AllowForeign: bool
-      PortRules: PortRule list
-      PortPayload: PayloadPolicy }
+type ModuleContext = {
+    Source: SourceFile
+    Problems: Diagnostic list
+    Damage: (ParseDamage * DiagnosticId list) list
+    // Real module names visible through package dependencies, never aliases.
+    VisibleModules: Map<string list, ModuleId>
+    Dependencies: Map<ModuleId, Dependency>
+    // Where each imported module declares things.
+    Origins: Map<ModuleId, Map<OriginKey, Related>>
+    Primitives: Map<Primitive, GlobalName>
+    PrimitiveScope: Map<string, GlobalName>
+    Defaults: Import list
+    // Trusted declarations and nominal headers, not unchecked ordinary definitions.
+    AddedValues: Map<string, ValueInfo>
+    TypeHeaders: Map<GlobalName, TypeInfo>
+    // Enclosing top-level declaration -> qualified kernel spelling -> fixed view.
+    KernelViews: Map<string, Map<string list, ValueInfo>>
+    AllowOperators: bool
+    AllowKernel: bool
+    AllowPorts: bool
+    AllowForeign: bool
+    PortRules: PortRule list
+    PortPayload: PayloadPolicy
+}
 
 [<RequireQualifiedAccess>]
 type Reference =
@@ -246,53 +248,57 @@ and [<RequireQualifiedAccess>] ExprForm<'t> =
 and [<RequireQualifiedAccess>] BindingHead<'t> =
     | Function of Binder * Pattern<'t> list
     | Destructure of Pattern<'t>
-and Binding<'t> =
-    { Id: BindingId
-      Range: SourceRange
-      Head: BindingHead<'t>
-      Body: Expr<'t>
-      Annotation: Scheme option
-      AnnotationProblems: DiagnosticId list
-      SourceAnnotation: Located<TypeSyntax> option
-      Conditions: BindingCondition<'t> list }
+and Binding<'t> = {
+    Id: BindingId
+    Range: SourceRange
+    Head: BindingHead<'t>
+    Body: Expr<'t>
+    Annotation: Scheme option
+    AnnotationProblems: DiagnosticId list
+    SourceAnnotation: Located<TypeSyntax> option
+    Conditions: BindingCondition<'t> list
+}
 and BindingCondition<'t> = { Kind: ConditionKind; Range: SourceRange; Body: Expr<'t>; Result: Binder option }
 and BindingGroup<'t> = { Recursive: bool; Bindings: Binding<'t> list }
 
 type ExportSelection = { Values: Set<string>; Types: Map<string, bool>; Operators: Set<string> }
-type ResolvedModule =
-    { Context: ModuleContext
-      Surface: Surface
-      Exports: ExportSelection
-      Types: Map<GlobalName, TypeInfo>
-      Operators: Map<string, ResolvedOperator>
-      // Local union/record constructors, authorised additions and ports; functions are in Groups.
-      StaticValues: Map<string, ValueInfo>
-      Origins: Map<OriginKey, Related>
-      Groups: BindingGroup<unit> list
-      Mentions: Mention array }
-type Candidate =
-    { Resolved: ResolvedModule
-      Groups: BindingGroup<Type> list
-      Variables: IReadOnlyDictionary<int, TypeVariable>
-      Schemes: IReadOnlyDictionary<BindingId, Scheme>
-      Quantifiers: IReadOnlyDictionary<BindingId, int list>
-      // Instantiated arguments, in the referenced scheme's variable order.
-      Instantiations: IReadOnlyDictionary<NodeId, Type list>
-      // Every error that leaves something here without a type, including errors in other modules.
-      Unknowns: Set<DiagnosticId> }
-type CheckedModule =
-    internal
-        { Source: SourceFile
-          Primitives: Map<Primitive, GlobalName>
-          Groups: BindingGroup<Type> list
-          Variables: IReadOnlyDictionary<int, TypeVariable>
-          Schemes: IReadOnlyDictionary<BindingId, Scheme>
-          Quantifiers: IReadOnlyDictionary<BindingId, int list>
-          Instantiations: IReadOnlyDictionary<NodeId, Type list>
-          Interface: Interface
-          Types: Map<GlobalName, TypeInfo> }
-type CheckResult =
-    { Checked: CheckedModule option
-      Dependency: Dependency
-      Diagnostics: Diagnostic list
-      Origins: Map<OriginKey, Related> }
+type ResolvedModule = {
+    Context: ModuleContext
+    Surface: Surface
+    Exports: ExportSelection
+    Types: Map<GlobalName, TypeInfo>
+    Operators: Map<string, ResolvedOperator>
+    // Local union/record constructors, authorised additions and ports; functions are in Groups.
+    StaticValues: Map<string, ValueInfo>
+    Origins: Map<OriginKey, Related>
+    Groups: BindingGroup<unit> list
+    Mentions: Mention array
+}
+type Candidate = {
+    Resolved: ResolvedModule
+    Groups: BindingGroup<Type> list
+    Variables: IReadOnlyDictionary<int, TypeVariable>
+    Schemes: IReadOnlyDictionary<BindingId, Scheme>
+    Quantifiers: IReadOnlyDictionary<BindingId, int list>
+    // Instantiated arguments, in the referenced scheme's variable order.
+    Instantiations: IReadOnlyDictionary<NodeId, Type list>
+    // Every error that leaves something here without a type, including errors in other modules.
+    Unknowns: Set<DiagnosticId>
+}
+type CheckedModule = internal {
+    Source: SourceFile
+    Primitives: Map<Primitive, GlobalName>
+    Groups: BindingGroup<Type> list
+    Variables: IReadOnlyDictionary<int, TypeVariable>
+    Schemes: IReadOnlyDictionary<BindingId, Scheme>
+    Quantifiers: IReadOnlyDictionary<BindingId, int list>
+    Instantiations: IReadOnlyDictionary<NodeId, Type list>
+    Interface: Interface
+    Types: Map<GlobalName, TypeInfo>
+}
+type CheckResult = {
+    Checked: CheckedModule option
+    Dependency: Dependency
+    Diagnostics: Diagnostic list
+    Origins: Map<OriginKey, Related>
+}

@@ -7,17 +7,20 @@ open Termacy.Elm.Compiler.Checking
 open Termacy.Elm.Tests.GenerateTests
 open Xunit
 
-let private property text =
-    { source "Properties" ("module Properties exposing (..)\n" + text) with Path = "checks/Properties.elm" }
+let private property text = {
+    source "Properties" ("module Properties exposing (..)\n" + text) with
+        Path = "checks/Properties.elm"
+}
 let private checker () = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value)
 
 [<Fact>]
 let ``commented conditions give one notice per file and are never checked`` () =
     let modules =
-        lower
-            [ source
-                  "Ordinary"
-                  "module Ordinary exposing (identity)\nidentity : Int -> Int\nidentity number =\n--@     requires False\n--@     ensures False\n    number\n" ]
+        lower [
+            source
+                "Ordinary"
+                "module Ordinary exposing (identity)\nidentity : Int -> Int\nidentity number =\n--@     requires False\n--@     ensures False\n    number\n"
+        ]
     let report = (checker ()).Run modules
     Assert.Empty report.Answers
     Assert.Contains("not being checked", report.Notice.Value)
@@ -30,10 +33,11 @@ let ``source conditions supply proof obligations with condition names and text``
     let report =
         (checker ())
             .Run(
-                lower
-                    [ source
-                          "Account"
-                          "module Account exposing (Account, make)\ntype Account = Account Int\ninvariant (Account amount) -> amount >= 0\nmake : Int -> Account\nmake amount =\n    requires amount >= 0\n    ensures result == Account amount\n    Account amount\n" ]
+                lower [
+                    source
+                        "Account"
+                        "module Account exposing (Account, make)\ntype Account = Account Int\ninvariant (Account amount) -> amount >= 0\nmake : Int -> Account\nmake amount =\n    requires amount >= 0\n    ensures result == Account amount\n    Account amount\n"
+                ]
             )
     Assert.Contains(
         report.Answers,
@@ -68,16 +72,17 @@ let ``records and custom types express a one step invariant`` () =
     let report =
         (checker ())
             .Run(
-                lower
-                    [ property
-                          """type Mode = Off | On
+                lower [
+                    property
+                        """type Mode = Off | On
 step : Mode -> { enabled : Bool } -> { enabled : Bool }
 step mode state = case mode of
     Off -> { state | enabled = False }
     On -> { state | enabled = True }
 preserves : Mode -> { enabled : Bool } -> Bool
 preserves mode state = (step mode state).enabled == (mode == On)
-""" ]
+"""
+                ]
             )
     let answer = Assert.Single report.Answers
     Assert.True(answer.Verdict = Checks.Verdict.Proved, answer.Diagnostic.Found)
@@ -98,19 +103,20 @@ let ``a src update returning an opaque command is provable and commands equal on
              + "        Increment -> ( model, Cmd.none )\n"
              + "        Decrement -> ( model, Cmd.none )\n"
              + "        Noop -> ( model, Cmd.none )\n")
-    let checks =
-        { source
-              "CounterChecks"
-              ("module CounterChecks exposing (step, commandSelf)\n\n"
-               + "import Counter exposing (Model(..), Msg(..), update)\n\n"
-               + "next : Msg -> Model -> Model\nnext msg model = Tuple.first (update msg model)\n\n"
-               + "step : Msg -> Model -> Bool\nstep msg model = next msg model == model\n\n"
-               + "commandSelf : Msg -> Model -> Bool\ncommandSelf msg model =\n"
-               + "    let\n"
-               + "        ( _, cmd ) = update msg model\n"
-               + "    in\n"
-               + "    cmd == cmd\n") with
-            Path = "checks/CounterChecks.elm" }
+    let checks = {
+        source
+            "CounterChecks"
+            ("module CounterChecks exposing (step, commandSelf)\n\n"
+             + "import Counter exposing (Model(..), Msg(..), update)\n\n"
+             + "next : Msg -> Model -> Model\nnext msg model = Tuple.first (update msg model)\n\n"
+             + "step : Msg -> Model -> Bool\nstep msg model = next msg model == model\n\n"
+             + "commandSelf : Msg -> Model -> Bool\ncommandSelf msg model =\n"
+             + "    let\n"
+             + "        ( _, cmd ) = update msg model\n"
+             + "    in\n"
+             + "    cmd == cmd\n") with
+            Path = "checks/CounterChecks.elm"
+    }
     let report = (checker ()).Run(lower [ src; checks ])
     Assert.Equal(2, report.Answers.Length)
     for name in [ "step"; "commandSelf" ] do
@@ -122,12 +128,13 @@ let ``opaque effects equal themselves and only themselves`` () =
     let report =
         (checker ())
             .Run(
-                lower
-                    [ property
-                          """import Platform.Cmd exposing (Cmd)
+                lower [
+                    property
+                        """import Platform.Cmd exposing (Cmd)
 same = Cmd.none == Cmd.none
 distinct = Cmd.none /= Cmd.none
-""" ]
+"""
+                ]
             )
     Assert.Equal(2, report.Answers.Length)
     let same = report.Answers |> List.find (fun a -> a.Property.Name = "same")
@@ -256,22 +263,23 @@ let ``the CLI discovers check folders and writes diagnostic JSON`` () =
 [<InlineData(false)>]
 [<InlineData(true)>]
 let ``generated expressions agree with compiled execution including both Int extrema`` useZ3 =
-    let expressions =
-        [ yield "n + 0 == n"
-          yield "n - 0 == n"
-          yield "n * 1 == n"
-          yield "n * 0 == 0"
-          yield "if n == -9223372036854775808 then n * (-1) == n else True"
-          yield "if n == 9223372036854775807 then n * 2 == n else True"
-          yield "if n == -9223372036854775808 then -n == n else True"
-          yield "if n == 9223372036854775807 then n + 1 == n else True"
-          for c in -4 .. 4 do
-              let literal = if c < 0 then $"({c})" else string c
-              yield $"if n >= -100 && n <= 100 then n + {literal} - {literal} == n else True"
-              yield $"if n >= -100 && n <= 100 then n * {literal} == {literal} * n else True"
-              yield $"n + {literal} > n"
-              yield $"n - {literal} < n"
-              yield $"n == {literal}" ]
+    let expressions = [
+        yield "n + 0 == n"
+        yield "n - 0 == n"
+        yield "n * 1 == n"
+        yield "n * 0 == 0"
+        yield "if n == -9223372036854775808 then n * (-1) == n else True"
+        yield "if n == 9223372036854775807 then n * 2 == n else True"
+        yield "if n == -9223372036854775808 then -n == n else True"
+        yield "if n == 9223372036854775807 then n + 1 == n else True"
+        for c in -4 .. 4 do
+            let literal = if c < 0 then $"({c})" else string c
+            yield $"if n >= -100 && n <= 100 then n + {literal} - {literal} == n else True"
+            yield $"if n >= -100 && n <= 100 then n * {literal} == {literal} * n else True"
+            yield $"n + {literal} > n"
+            yield $"n - {literal} < n"
+            yield $"n == {literal}"
+    ]
     let text =
         expressions
         |> List.mapi (fun index expression -> $"p{index} : Int -> Bool\np{index} n = {expression}")
@@ -291,17 +299,19 @@ let ``generated expressions agree with compiled execution including both Int ext
         running.Start()
         let random = Random 913
         let inputs =
-            [ Int64.MinValue
-              Int64.MinValue + 1L
-              Int64.MaxValue
-              Int64.MaxValue - 1L
-              -101L
-              -100L
-              -1L
-              0L
-              1L
-              100L
-              101L ]
+            [
+                Int64.MinValue
+                Int64.MinValue + 1L
+                Int64.MaxValue
+                Int64.MaxValue - 1L
+                -101L
+                -100L
+                -1L
+                0L
+                1L
+                100L
+                101L
+            ]
             @ [ for _ in 1..256 -> random.NextInt64(Int64.MinValue, Int64.MaxValue) ]
         let mutable proved, refuted = 0, 0
         for name in roots do
@@ -358,24 +368,26 @@ let ``generated expressions agree with compiled execution including both Int ext
 
 [<Fact>]
 let ``random function-argument programs never prove a compiled counterexample`` () =
-    let cores =
-        [ fun k -> $"f colour == f colour || x /= {k}"
-          fun k -> $"(if b then f Red == f Red else f Green == f Green) || x /= {k}"
-          fun k -> $"first == first && (x == x || f colour == f colour)"
-          fun k -> $"inner == inner && (f colour == first || x /= {k})"
-          fun k -> $"f colour == first || x /= {k}"
-          fun k -> $"if b then f Red == first else f Green == first || x /= {k}" ]
+    let cores = [
+        fun k -> $"f colour == f colour || x /= {k}"
+        fun k -> $"(if b then f Red == f Red else f Green == f Green) || x /= {k}"
+        fun k -> $"first == first && (x == x || f colour == f colour)"
+        fun k -> $"inner == inner && (f colour == first || x /= {k})"
+        fun k -> $"f colour == first || x /= {k}"
+        fun k -> $"if b then f Red == first else f Green == first || x /= {k}"
+    ]
     let concretes = [ "0"; "1"; "if c == Red then 0 else 1"; "if c == Red then 1 else 0" ]
     let mutable compared, proved = 0, 0
     for k in [ 0; 1; 2; 3; 5; 7 ] do
         for core in cores do
             let body = core k
-            let solver =
-                { source
-                      "Fuzz"
-                      ("module Fuzz exposing (p)\ntype Colour = Red | Green\np : (Colour -> Int) -> Bool -> Int -> Bool\np f b x =\n    let\n        colour = if b then Red else Green\n        first = f Red\n        inner = if b then f colour else 0\n    in\n    "
-                       + body) with
-                    Path = "checks/Fuzz.elm" }
+            let solver = {
+                source
+                    "Fuzz"
+                    ("module Fuzz exposing (p)\ntype Colour = Red | Green\np : (Colour -> Int) -> Bool -> Int -> Bool\np f b x =\n    let\n        colour = if b then Red else Green\n        first = f Red\n        inner = if b then f colour else 0\n    in\n    "
+                     + body) with
+                    Path = "checks/Fuzz.elm"
+            }
             let modules = lower [ solver ]
             let definitions =
                 modules |> Map.values |> Seq.collect Definitions.ofModule |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
@@ -404,11 +416,12 @@ let ``random function-argument programs never prove a compiled counterexample`` 
                              + "\n        colour = if b then Red else Green\n        first = f Red\n        inner = if b then f colour else 0\n    in\n    "
                              + body)
                     let modules = lower [ verify ]
-                    let roots =
-                        [ for KeyValue(id, item) in modules do
-                              if id.Package = "app" then
-                                  for _, members in item.Definitions do
-                                      for definition in members -> definition.Name ]
+                    let roots = [
+                        for KeyValue(id, item) in modules do
+                            if id.Package = "app" then
+                                for _, members in item.Definitions do
+                                    for definition in members -> definition.Name
+                    ]
                     let running =
                         Generated.Running(Generated.image (Bootstrap.contents catalog.Value) modules roots |> verified)
                     try
@@ -463,13 +476,14 @@ let ``unknown diagnostics have stable complete text and structured locations`` (
 
 [<Fact>]
 let ``replacing a primitive implementation disables its trusted model`` () =
-    let library =
-        { Generated.library with
+    let library = {
+        Generated.library with
             Functions =
                 Generated.library.Functions.Add(
                     "Elm.Kernel.Basics.add",
                     Generated.library.Functions["Elm.Kernel.Basics.sub"]
-                ) }
+                )
+    }
     let checks = Checks.Checker(library, Bootstrap.contents catalog.Value)
     let answer = (checks.Run(lower [ property "p : Int -> Bool\np n = n + 0 == n" ])).Answers |> Assert.Single
     Assert.Equal(Checks.Verdict.Unknown, answer.Verdict)
@@ -486,13 +500,14 @@ let ``two Int inputs use all bits and preserve strict argument faults`` () =
     let report =
         (checker ())
             .Run(
-                lower
-                    [ property
-                          """good : Int -> Int -> Bool
+                lower [
+                    property
+                        """good : Int -> Int -> Bool
 good a b = a == b || a < b || a > b
 strict : Int -> Bool
 strict n = always True (n + 1)
-""" ]
+"""
+                ]
             )
     let good = report.Answers |> List.find (fun a -> a.Property.Name = "good")
     let strict = report.Answers |> List.find (fun a -> a.Property.Name = "strict")
@@ -504,9 +519,9 @@ let ``base and one step preservation establish a finite state machine invariant`
     let report =
         (checker ())
             .Run(
-                lower
-                    [ property
-                          """type State = Idle | Active { count : Int }
+                lower [
+                    property
+                        """type State = Idle | Active { count : Int }
 type Input = Stop | Tick
 valid : State -> Bool
 valid state = case state of
@@ -521,7 +536,8 @@ step input state = case input of
 base = valid Idle
 preserved : Input -> State -> Bool
 preserved input state = if valid state then valid (step input state) else True
-""" ]
+"""
+                ]
             )
     Assert.Equal(3, report.Answers.Length)
     // valid itself is exposed, so it is also checked over all states and correctly refuted.
@@ -556,13 +572,14 @@ let ``a full request can replace a quick budget unknown`` () =
 [<Fact>]
 let ``quick checks bound repeated evaluation but prove constant inputs without sampling`` () =
     let modules =
-        lower
-            [ property (
-                  "identity : Int -> Int\nidentity number = number"
-                  + String.replicate 40 " + 0"
-                  + "\nvariable : Int -> Bool\nvariable number = identity number == identity number\n"
-                  + "constant : Bool\nconstant = identity 0 == identity 0\n"
-              ) ]
+        lower [
+            property (
+                "identity : Int -> Int\nidentity number = number"
+                + String.replicate 40 " + 0"
+                + "\nvariable : Int -> Bool\nvariable number = identity number == identity number\n"
+                + "constant : Bool\nconstant = identity 0 == identity 0\n"
+            )
+        ]
     let report = (checker ()).Run(modules, quick = true)
     let variable = report.Answers |> List.find (fun answer -> answer.Property.Name = "variable")
     let constant = report.Answers |> List.find (fun answer -> answer.Property.Name = "constant")
@@ -574,18 +591,21 @@ let ``quick checks bound repeated evaluation but prove constant inputs without s
 [<Fact>]
 let ``quick checks settle cheap laws before starting many isolated samplers`` () =
     let expensive =
-        [ for index in 0..15 ->
-              $"costly{index} : Int -> Int -> Bool\ncostly{index} first second = List.all (\\value -> value >= 0) [ first, second ]\n" ]
+        [
+            for index in 0..15 ->
+                $"costly{index} : Int -> Int -> Bool\ncostly{index} first second = List.all (\\value -> value >= 0) [ first, second ]\n"
+        ]
         |> String.concat "\n"
 
     let modules =
-        lower
-            [ property (
-                  "import List\n"
-                  + expensive
-                  + "zero : Bool\nzero = List.all (\\value -> value >= 0) []\n"
-                  + "small : Int -> Bool\nsmall number = List.all (\\value -> value >= 0) [ number ]\n"
-              ) ]
+        lower [
+            property (
+                "import List\n"
+                + expensive
+                + "zero : Bool\nzero = List.all (\\value -> value >= 0) []\n"
+                + "small : Int -> Bool\nsmall number = List.all (\\value -> value >= 0) [ number ]\n"
+            )
+        ]
 
     let report = (checker ()).Run(modules, quick = true)
     let small = report.Answers |> List.find (fun answer -> answer.Property.Name = "small")

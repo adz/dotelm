@@ -70,60 +70,67 @@ let load bundle = new Loaded(bundle, None)
 let replace (previous: Loaded) bundle = new Loaded(bundle, Some previous)
 
 type private References = { Globals: Set<GlobalName>; Externals: Map<string, int> }
-type private Description =
-    { Core: Module
-      Dependencies: Set<ModuleId>
-      Labels: Set<string>
-      Records: Set<string list>
-      References: Map<GlobalName, References> }
-type private Signature =
-    {
-        Quantified: TypeVariable list
-        Keys: ElmType list
-        Arguments: ElmType list
-        Result: ElmType
-        Alias: Form option
-        /// A call goes straight to what an alias stands for, so an importer depends on that too: on its signature when it is in the
-        /// same module, and otherwise on the stamp of its own.
-        Behind: Signature option * obj
-    }
-type private Part =
-    { Core: Module
-      Bytes: byte array
-      Methods: Map<GlobalName, Flat.Method>
-      Layouts: Map<GlobalName, Flat.TypeLayout>
-      Signatures: Map<GlobalName, Signature>
-      Stamp: obj
-      Uses: Map<GlobalName, Map<string, Site>>
-      Dependencies: Map<ModuleId, obj> }
-type private Bound =
-    { Part: Part; Assembly: Assembly; Methods: Map<string, MethodInfo>; Classes: Map<GlobalName, System.Type> }
-type private LinkKey =
-    { Name: string
-      Roots: GlobalName list
-      Main: GlobalName option
-      Eager: GlobalName list
-      Api: Map<ModuleId, obj>
-      Uses: Map<string, ModuleId * string * SourceRange>
-      AliasSources: Map<ModuleId, string * byte array> }
-type Cache =
-    private
-        { Descriptions: Map<ModuleId, Description>
-          Parts: Map<ModuleId, Part>
-          Bound: Map<ModuleId, Bound>
-          Link: (LinkKey * byte array) option
-          Shapes: Set<string> * Set<string list>
-          ShapeBytes: byte array option
-          ShapeAssembly: Assembly option }
+type private Description = {
+    Core: Module
+    Dependencies: Set<ModuleId>
+    Labels: Set<string>
+    Records: Set<string list>
+    References: Map<GlobalName, References>
+}
+type private Signature = {
+    Quantified: TypeVariable list
+    Keys: ElmType list
+    Arguments: ElmType list
+    Result: ElmType
+    Alias: Form option
+    /// A call goes straight to what an alias stands for, so an importer depends on that too: on its signature when it is in the
+    /// same module, and otherwise on the stamp of its own.
+    Behind: Signature option * obj
+}
+type private Part = {
+    Core: Module
+    Bytes: byte array
+    Methods: Map<GlobalName, Flat.Method>
+    Layouts: Map<GlobalName, Flat.TypeLayout>
+    Signatures: Map<GlobalName, Signature>
+    Stamp: obj
+    Uses: Map<GlobalName, Map<string, Site>>
+    Dependencies: Map<ModuleId, obj>
+}
+type private Bound = {
+    Part: Part
+    Assembly: Assembly
+    Methods: Map<string, MethodInfo>
+    Classes: Map<GlobalName, System.Type>
+}
+type private LinkKey = {
+    Name: string
+    Roots: GlobalName list
+    Main: GlobalName option
+    Eager: GlobalName list
+    Api: Map<ModuleId, obj>
+    Uses: Map<string, ModuleId * string * SourceRange>
+    AliasSources: Map<ModuleId, string * byte array>
+}
+type Cache = private {
+    Descriptions: Map<ModuleId, Description>
+    Parts: Map<ModuleId, Part>
+    Bound: Map<ModuleId, Bound>
+    Link: (LinkKey * byte array) option
+    Shapes: Set<string> * Set<string list>
+    ShapeBytes: byte array option
+    ShapeAssembly: Assembly option
+}
 
-let empty =
-    { Descriptions = Map.empty
-      Parts = Map.empty
-      Bound = Map.empty
-      Link = None
-      Shapes = Set.empty, Set.empty
-      ShapeBytes = None
-      ShapeAssembly = None }
+let empty = {
+    Descriptions = Map.empty
+    Parts = Map.empty
+    Bound = Map.empty
+    Link = None
+    Shapes = Set.empty, Set.empty
+    ShapeBytes = None
+    ShapeAssembly = None
+}
 
 let private homeName (id: ModuleId) =
     let name = String.Join(".", id.Name)
@@ -184,11 +191,13 @@ let private describe (core: Module) =
             List.iter kind fields
     for KeyValue(_, scheme) in core.Externals do
         kind scheme.Body
-    { Core = core
-      Dependencies = Set.ofSeq dependencies
-      Labels = Set.ofSeq labels
-      Records = Set.ofSeq records
-      References = found }
+    {
+        Core = core
+        Dependencies = Set.ofSeq dependencies
+        Labels = Set.ofSeq labels
+        Records = Set.ofSeq records
+        References = found
+    }
 
 let private signatures (stamp: ModuleId -> obj) (methods: Map<GlobalName, Flat.Method>) =
     // Type variables are numbered per lowering, so private edits can shift them. Compare by position, not by number.
@@ -208,21 +217,23 @@ let private signatures (stamp: ModuleId -> obj) (methods: Map<GlobalName, Flat.M
         quantified |> List.mapi (fun index variable -> { variable with Id = index }), kind, form
     let rec signature (item: Flat.Method) =
         let quantified, kind, form = canonical item.Definition.Value.Quantified
-        { Quantified = quantified
-          Keys = List.map kind item.Keys
-          Arguments = List.map (fun (item: Parameter) -> kind item.Type) item.Parameters
-          Result = kind item.Result
-          Alias =
-            match item.Definition.Value.Body.Form with
-            | (Form.Global _ | Form.External _ | Form.Constructor _) as found -> Some(form found)
-            | _ -> None
-          Behind =
-            match item.Definition.Value.Body.Form with
-            | Form.Global(target, _) ->
-                match Map.tryFind target methods with
-                | Some own -> Some(signature own), null
-                | None -> None, stamp target.Module
-            | _ -> None, null }
+        {
+            Quantified = quantified
+            Keys = List.map kind item.Keys
+            Arguments = List.map (fun (item: Parameter) -> kind item.Type) item.Parameters
+            Result = kind item.Result
+            Alias =
+                match item.Definition.Value.Body.Form with
+                | (Form.Global _ | Form.External _ | Form.Constructor _) as found -> Some(form found)
+                | _ -> None
+            Behind =
+                match item.Definition.Value.Body.Form with
+                | Form.Global(target, _) ->
+                    match Map.tryFind target methods with
+                    | Some own -> Some(signature own), null
+                    | None -> None, stamp target.Module
+                | _ -> None, null
+        }
     methods |> Map.map (fun _ item -> signature item)
 
 /// The module ids returned are those whose IL was generated, not those whose cached bytes were loaded again.
@@ -279,8 +290,10 @@ let build
         let mutable parts = Map.empty
         let compiled = ResizeArray<ModuleId>()
         let schemes =
-            [ for KeyValue(_, home) in modules do
-                  for KeyValue(view, scheme) in home.Externals -> view, scheme ]
+            [
+                for KeyValue(_, home) in modules do
+                    for KeyValue(view, scheme) in home.Externals -> view, scheme
+            ]
             |> Map.ofList
         let rec make id : Result<unit, string list> =
             if parts.ContainsKey id then
@@ -328,20 +341,25 @@ let build
                             Ok old
                         | _ ->
                             let imports =
-                                [ for dependency in dependencies do
-                                      for KeyValue(name, method) in parts[dependency].Methods -> name, method ]
+                                [
+                                    for dependency in dependencies do
+                                        for KeyValue(name, method) in parts[dependency].Methods -> name, method
+                                ]
                                 |> Map.ofList
                             let layouts =
-                                [ for dependency in dependencies do
-                                      for KeyValue(name, layout) in parts[dependency].Layouts -> name, layout ]
+                                [
+                                    for dependency in dependencies do
+                                        for KeyValue(name, layout) in parts[dependency].Layouts -> name, layout
+                                ]
                                 |> Map.ofList
                             let methods, classes = bind context library imports layouts
-                            let links =
-                                { Emit.unlinked with
+                            let links = {
+                                Emit.unlinked with
                                     Methods = methods
                                     Classes = classes
                                     Shapes = Some shapeAssembly
-                                    Part = true }
+                                    Part = true
+                            }
                             let own = Map.ofList [ id, description.Core ]
                             let roots = [ for definition in Definitions.ofModule description.Core -> definition.Name ]
                             Emit.linked
@@ -361,13 +379,17 @@ let build
                             |> Result.map (fun (bytes, program) ->
                                 compiled.Add id
                                 let methods =
-                                    [ for method in program.Methods do
-                                          if not method.Imported && method.Definition.IsSome then
-                                              { Module = id; Name = method.Name }, method ]
+                                    [
+                                        for method in program.Methods do
+                                            if not method.Imported && method.Definition.IsSome then
+                                                { Module = id; Name = method.Name }, method
+                                    ]
                                     |> Map.ofList
                                 let layouts =
-                                    [ for KeyValue(name, layout) in program.Types do
-                                          if name.Module = id then name, layout ]
+                                    [
+                                        for KeyValue(name, layout) in program.Types do
+                                            if name.Module = id then name, layout
+                                    ]
                                     |> Map.ofList
                                 // Only the surface an importer can name invalidates it; private code and private types do not.
                                 let publicSignatures =
@@ -397,14 +419,16 @@ let build
                                     | Some old when old.Signatures = publicSignatures && old.Layouts = publicLayouts ->
                                         old.Stamp
                                     | _ -> obj ()
-                                { Core = description.Core
-                                  Bytes = bytes
-                                  Dependencies = needed
-                                  Methods = methods
-                                  Signatures = publicSignatures
-                                  Layouts = publicLayouts
-                                  Stamp = stamp
-                                  Uses = uses |> Seq.map (|KeyValue|) |> Map.ofSeq })
+                                {
+                                    Core = description.Core
+                                    Bytes = bytes
+                                    Dependencies = needed
+                                    Methods = methods
+                                    Signatures = publicSignatures
+                                    Layouts = publicLayouts
+                                    Stamp = stamp
+                                    Uses = uses |> Seq.map (|KeyValue|) |> Map.ofSeq
+                                })
                     part
                     |> Result.map (fun part ->
                         parts <- parts.Add(id, part)
@@ -498,9 +522,10 @@ let build
             // Collection visitors call their listing even when no source expression names it.
             for KeyValue(_, listed) in contents do
                 if parts.ContainsKey listed.Module && parts[listed.Module].Methods.ContainsKey listed then reach listed
-            let eager =
-                [ for name in reached |> Seq.sort do
-                      if (method name).IsValue && (method name).Keys.IsEmpty then name ]
+            let eager = [
+                for name in reached |> Seq.sort do
+                    if (method name).IsValue && (method name).Keys.IsEmpty then name
+            ]
             let imports = reached |> Seq.map (fun name -> name, method name) |> Map.ofSeq
             let layouts = Dictionary<GlobalName, Flat.TypeLayout>()
             let rec needType =
@@ -527,15 +552,15 @@ let build
                 needType method.Result
             let layouts = layouts |> Seq.map (|KeyValue|) |> Map.ofSeq
             let uses = uses |> Seq.map (|KeyValue|) |> Map.ofSeq
-            let key =
-                { Name = name
-                  Roots = roots
-                  Main = main
-                  Eager = eager
-                  Api = parts |> Map.map (fun _ part -> part.Stamp)
-                  Uses = uses |> Map.map (fun _ struct (home, owner, site) -> home.Id, owner, home.Sites[site])
-                  // Alias initialisers are emitted again in the entry image, whose PDB must follow their source too.
-                  AliasSources =
+            let key = {
+                Name = name
+                Roots = roots
+                Main = main
+                Eager = eager
+                Api = parts |> Map.map (fun _ part -> part.Stamp)
+                Uses = uses |> Map.map (fun _ struct (home, owner, site) -> home.Id, owner, home.Sites[site])
+                // Alias initialisers are emitted again in the entry image, whose PDB must follow their source too.
+                AliasSources =
                     imports
                     |> Map.toSeq
                     |> Seq.choose (fun (_, item) ->
@@ -544,14 +569,19 @@ let build
                         | Form.External _
                         | Form.Constructor _ -> Some(item.Home.Id, (item.Home.Path, item.Home.SourceHash))
                         | _ -> None)
-                    |> Map.ofSeq }
+                    |> Map.ofSeq
+            }
             let entry =
                 match cache.Link with
                 | Some(old, bytes) when old = key -> Ok bytes
                 | _ ->
                     let methods, classes = bind context library imports layouts
-                    let links =
-                        { Emit.unlinked with Methods = methods; Classes = classes; Shapes = Some shapeAssembly }
+                    let links = {
+                        Emit.unlinked with
+                            Methods = methods
+                            Classes = classes
+                            Shapes = Some shapeAssembly
+                    }
                     Emit.linked
                         name
                         library
@@ -570,26 +600,31 @@ let build
             entry
             |> Result.map (fun entry ->
                 let assemblies =
-                    Map.ofList
-                        [ yield shapeName, shapeBytes
-                          for KeyValue(id, part) in parts do
-                              yield partName id, part.Bytes
-                          yield name, entry ]
+                    Map.ofList [
+                        yield shapeName, shapeBytes
+                        for KeyValue(id, part) in parts do
+                            yield partName id, part.Bytes
+                        yield name, entry
+                    ]
                 let references =
                     assemblies
                     |> Map.map (fun _ bytes ->
                         use stream = new MemoryStream(bytes, false)
                         use reader = new System.Reflection.PortableExecutable.PEReader(stream)
                         let metadata = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader reader
-                        [ for handle in metadata.AssemblyReferences do
-                              let target = metadata.GetString(metadata.GetAssemblyReference(handle).Name)
-                              if assemblies.ContainsKey target then target ])
-                { Descriptions = descriptions
-                  Parts = parts
-                  Bound = bound
-                  Link = Some(key, entry)
-                  Shapes = shapes
-                  ShapeBytes = Some shapeBytes
-                  ShapeAssembly = Some shapeAssembly },
+                        [
+                            for handle in metadata.AssemblyReferences do
+                                let target = metadata.GetString(metadata.GetAssemblyReference(handle).Name)
+                                if assemblies.ContainsKey target then target
+                        ])
+                {
+                    Descriptions = descriptions
+                    Parts = parts
+                    Bound = bound
+                    Link = Some(key, entry)
+                    Shapes = shapes
+                    ShapeBytes = Some shapeBytes
+                    ShapeAssembly = Some shapeAssembly
+                },
                 { Entry = name; Assemblies = assemblies; References = references },
                 List.ofSeq compiled))

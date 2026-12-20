@@ -101,8 +101,10 @@ and private declaration syntax =
                 List.map id variables,
                 constructors
                 |> List.map (
-                    clean (fun constructor ->
-                        { Name = id constructor.Name; Arguments = List.map typeSyntax constructor.Arguments })
+                    clean (fun constructor -> {
+                        Name = id constructor.Name
+                        Arguments = List.map typeSyntax constructor.Arguments
+                    })
                 )
             )
         | PortDeclaration(name, inner) -> PortDeclaration(id name, typeSyntax inner)
@@ -125,27 +127,30 @@ let private exports =
             ))
 
 /// Deliberately exhaustive: a new syntax case must be included in round-trip comparison.
-let withoutPositions (tree: Module) =
-    { Range = nowhere
-      Header =
+let withoutPositions (tree: Module) = {
+    Range = nowhere
+    Header =
         tree.Header
-        |> clean (fun header ->
-            { Kind =
+        |> clean (fun header -> {
+            Kind =
                 match header.Kind with
                 | Ordinary -> Ordinary
                 | Port -> Port
                 | Foreign -> Foreign
                 | Effect entries ->
                     Effect(entries |> List.map (clean (fun entry -> { Name = id entry.Name; Type = id entry.Type })))
-              Name = id header.Name
-              Exposing = exports header.Exposing })
-      Imports =
+            Name = id header.Name
+            Exposing = exports header.Exposing
+        })
+    Imports =
         tree.Imports
         |> List.map (
-            clean (fun import ->
-                { Name = id import.Name
-                  Alias = Option.map id import.Alias
-                  Exposing = Option.map exports import.Exposing })
+            clean (fun import -> {
+                Name = id import.Name
+                Alias = Option.map id import.Alias
+                Exposing = Option.map exports import.Exposing
+            })
         )
-      Declarations = List.map declaration tree.Declarations
-      Comments = tree.Comments |> List.map (clean (fun comment -> comment)) }
+    Declarations = List.map declaration tree.Declarations
+    Comments = tree.Comments |> List.map (clean (fun comment -> comment))
+}

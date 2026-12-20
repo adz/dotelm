@@ -120,11 +120,12 @@ let prove
                                         replaced <- replaced + 1
                                         let bindings =
                                             args
-                                            |> List.map (fun arg ->
-                                                { Local = freshLocal ()
-                                                  Name = "smaller"
-                                                  Quantified = []
-                                                  Body = go arg })
+                                            |> List.map (fun arg -> {
+                                                Local = freshLocal ()
+                                                Name = "smaller"
+                                                Quantified = []
+                                                Body = go arg
+                                            })
                                         let values =
                                             bindings
                                             |> List.map (fun b -> expr item.Site b.Body.Type (Form.Local(b.Local, [])))
@@ -142,10 +143,10 @@ let prove
                                                             ChecksInput.intType,
                                                             Type.Function(ChecksInput.intType, ChecksInput.boolType)
                                                         )
-                                                    apply
-                                                        item.Site
-                                                        (expr item.Site kind (Form.External(view, [])))
-                                                        [ a; b ]
+                                                    apply item.Site (expr item.Site kind (Form.External(view, []))) [
+                                                        a
+                                                        b
+                                                    ]
                                                 let zero =
                                                     expr
                                                         item.Site
@@ -226,12 +227,14 @@ let prove
                                 | Form.External _
                                 | Form.Constructor _ -> item.Form
                             { item with Form = form }
-                        let rewritten =
-                            { root with
-                                Body =
-                                    { root.Body with
+                        let rewritten = {
+                            root with
+                                Body = {
+                                    root.Body with
                                         Form =
-                                            Form.Lambda(parameters, rewrite 0 (Map.ofList [ parameter.Local, 0 ]) body) } }
+                                            Form.Lambda(parameters, rewrite 0 (Map.ofList [ parameter.Local, 0 ]) body)
+                                }
+                        }
                         if replaced = 0 || unresolved then
                             None
                         else
@@ -240,8 +243,10 @@ let prove
                                     [ None ]
                                 else
                                     match parameter.Type with
-                                    | Type.Named(name, _) when Language.primitive name = Some Primitive.List ->
-                                        [ Some None; Some(Some None) ]
+                                    | Type.Named(name, _) when Language.primitive name = Some Primitive.List -> [
+                                        Some None
+                                        Some(Some None)
+                                      ]
                                     | Type.Named(name, _) ->
                                         types[name].Cases |> List.map (fun case -> Some(Some(Some case)))
                                     | _ -> raise Unsupported

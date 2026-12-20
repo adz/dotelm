@@ -14,8 +14,11 @@ let private start () =
     match Protocol.start "/tmp/termacy-service-tests" (fun () -> Bootstrap.create (files ())) with
     | Ok state -> state
     | Error problems -> failwith (Termacy.Elm.Compiler.Checking.Diagnostics.text problems)
-let private file name text : SourceFile =
-    { Id = { Package = "app"; Name = [ name ] }; Path = $"src/{name}.elm"; Text = text }
+let private file name text : SourceFile = {
+    Id = { Package = "app"; Name = [ name ] }
+    Path = $"src/{name}.elm"
+    Text = text
+}
 let private errorsOf (reply: string) =
     use document = JsonDocument.Parse reply
     Protocol.diagnostics (document.RootElement.GetProperty "diagnostics")
@@ -74,26 +77,27 @@ let ``a refused request changes nothing`` () =
     let replace = """{"op":"replace","package":"app","module":"A","path":"src/A.elm","text":""}"""
     let invalid, unsupported, stale =
         ("S001", "Invalid JSON."), ("S002", "Unsupported protocol version."), ("S003", "Stale version.")
-    let requests =
-        [ "", invalid
-          "{", invalid
-          "[]", invalid
-          "{}", invalid
-          "{} {}", invalid
-          """{"protocol":"1","op":"status"}""", invalid
-          """{"protocol":2,"op":"status"}""", unsupported
-          """{"protocol":1.5,"op":"status"}""", unsupported
-          """{"protocol":1}""", invalid
-          """{"protocol":1,"op":"stop"}""", invalid
-          (edit replace).Replace("\"version\":2", "\"version\":1"), stale
-          (edit replace).Replace("\"version\":2", "\"version\":3"), stale
-          (edit replace).Replace("\"reloadCatalog\":false,", ""), invalid
-          // Everything before the mistake is valid, and must not be kept.
-          edit (replace + ",1"), invalid
-          edit (replace + """,{"op":"rename"}"""), invalid
-          edit (replace + "," + replace.Replace("\"app\"", "\"elm/core@1.0.5\"")), invalid
-          edit (replace + "," + replace.Replace("\"text\":\"\"", "\"text\":null")), invalid
-          edit (replace + "," + replace.Replace("\"text\":\"\"", "\"text\":\"\\ud800\"")), invalid ]
+    let requests = [
+        "", invalid
+        "{", invalid
+        "[]", invalid
+        "{}", invalid
+        "{} {}", invalid
+        """{"protocol":"1","op":"status"}""", invalid
+        """{"protocol":2,"op":"status"}""", unsupported
+        """{"protocol":1.5,"op":"status"}""", unsupported
+        """{"protocol":1}""", invalid
+        """{"protocol":1,"op":"stop"}""", invalid
+        (edit replace).Replace("\"version\":2", "\"version\":1"), stale
+        (edit replace).Replace("\"version\":2", "\"version\":3"), stale
+        (edit replace).Replace("\"reloadCatalog\":false,", ""), invalid
+        // Everything before the mistake is valid, and must not be kept.
+        edit (replace + ",1"), invalid
+        edit (replace + """,{"op":"rename"}"""), invalid
+        edit (replace + "," + replace.Replace("\"app\"", "\"elm/core@1.0.5\"")), invalid
+        edit (replace + "," + replace.Replace("\"text\":\"\"", "\"text\":null")), invalid
+        edit (replace + "," + replace.Replace("\"text\":\"\"", "\"text\":\"\\ud800\"")), invalid
+    ]
     for request, (code, message) in requests do
         let after, reply = Protocol.handle state request
         Assert.Equal($"""{{"protocol":1,"requestError":{{"code":"{code}","message":"{message}"}}}}""", reply)
@@ -134,19 +138,22 @@ let ``clients that ask at once each get the answer to their own sources`` () =
     use stop = new CancellationTokenSource()
     let serving = Service.serve pipe (start ()) ignore stop.Token
     // Each has one module of its own and its own idea of the one they share.
-    let sources index round =
-        [ file "Shared" $"module Shared exposing (..)\nvalue = ( {index}, {round}, () )\n"
-          file
-              $"Only{index}"
-              $"module Only{index} exposing (..)\nimport Shared\nbad : String\nbad = Shared.value\n{String('\n', round)}worse = 'a' + {index}\n" ]
+    let sources index round = [
+        file "Shared" $"module Shared exposing (..)\nvalue = ( {index}, {round}, () )\n"
+        file
+            $"Only{index}"
+            $"module Only{index} exposing (..)\nimport Shared\nbad : String\nbad = Shared.value\n{String('\n', round)}worse = 'a' + {index}\n"
+    ]
     let work index () =
         use client = new Service.Client(pipe)
         for round in 1..5 do
             let mine = sources index round
             Assert.Equal<Termacy.Elm.Compiler.Checking.Diagnostic list>(
                 (Session.check mine catalog).Diagnostics
-                |> List.map (fun item ->
-                    { item with Related = item.Related |> List.map (fun related -> { related with Origin = None }) }),
+                |> List.map (fun item -> {
+                    item with
+                        Related = item.Related |> List.map (fun related -> { related with Origin = None })
+                }),
                 errorsOf (Service.check client mine)
             )
     [| for index in 1..4 -> Tasks.Task.Run(work index) |] |> Tasks.Task.WaitAll

@@ -95,8 +95,9 @@ type Sqlite =
                     more <- found
                     if found then
                         rows.Add(
-                            ElmList<Value>.Of
-                                [| for column in 0 .. reader.FieldCount - 1 -> Value(reader.GetValue column) |]
+                            ElmList<Value>.Of [|
+                                for column in 0 .. reader.FieldCount - 1 -> Value(reader.GetValue column)
+                            |]
                         )
                 return ElmList<_>.Of(rows.ToArray())
             }

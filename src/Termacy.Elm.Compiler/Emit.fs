@@ -20,12 +20,13 @@ type private Clr = System.Type
 type private Maker = System.Reflection.ConstructorInfo
 
 /// The classes that functions of one to five arguments extend, and how to call a function value with that many.
-let private functions =
-    [| typedefof<Fn<_, _>>
-       typedefof<Fn2<_, _, _>>
-       typedefof<Fn3<_, _, _, _>>
-       typedefof<Fn4<_, _, _, _, _>>
-       typedefof<Fn5<_, _, _, _, _, _>> |]
+let private functions = [|
+    typedefof<Fn<_, _>>
+    typedefof<Fn2<_, _, _>>
+    typedefof<Fn3<_, _, _, _>>
+    typedefof<Fn4<_, _, _, _, _>>
+    typedefof<Fn5<_, _, _, _, _, _>>
+|]
 let private applies = [| 2..5 |] |> Array.map (fun count -> typeof<Apply>.GetMethod $"Call{count}")
 let private most = functions.Length
 let private starts =
@@ -34,11 +35,13 @@ let private starts =
     |> Array.map (fun method -> method.GetParameters().Length - 3, method)
     |> Map.ofArray
 let private delegates =
-    [ typedefof<Func<_>>
-      typedefof<Func<_, _>>
-      typedefof<Func<_, _, _>>
-      typedefof<Func<_, _, _, _>>
-      typedefof<Func<_, _, _, _, _>> ]
+    [
+        typedefof<Func<_>>
+        typedefof<Func<_, _>>
+        typedefof<Func<_, _, _>>
+        typedefof<Func<_, _, _, _>>
+        typedefof<Func<_, _, _, _, _>>
+    ]
     @ [ for count in 5..16 -> typeof<obj>.Assembly.GetType $"System.Func`{count + 1}" ]
     |> Array.ofList
 
@@ -105,8 +108,12 @@ let private unsafeAs =
 /// Names the parts of a type that has no .NET counterpart yet.
 exception Unbound of string
 
-type internal Links =
-    { Methods: Map<GlobalName, MethodInfo>; Classes: Map<GlobalName, Clr>; Shapes: Assembly option; Part: bool }
+type internal Links = {
+    Methods: Map<GlobalName, MethodInfo>
+    Classes: Map<GlobalName, Clr>
+    Shapes: Assembly option
+    Part: bool
+}
 
 let internal unlinked = { Methods = Map.empty; Classes = Map.empty; Shapes = None; Part = false }
 
@@ -147,8 +154,9 @@ type private Writer
         let made = image.DefineType(unique name, flags, parent)
         finished.Add made
         made
-    let parametersOf (count: int) =
-        [| for index in 0 .. count - 1 -> if index < 26 then string (char (int 'A' + index)) else $"A{index}" |]
+    let parametersOf (count: int) = [|
+        for index in 0 .. count - 1 -> if index < 26 then string (char (int 'A' + index)) else $"A{index}"
+    |]
     let noTypes = Dictionary<Type, Clr>()
 
     let labels = Dictionary<string, struct (Clr * MethodInfo * MethodInfo)>()
@@ -235,9 +243,10 @@ type private Writer
         il.Emit(OpCodes.Call, typeof<Display>.GetMethod "Text")
     /// Defines public fields and the constructor that sets them in order, after `first` has called the parent's.
     let writeFields (owner: TypeBuilder) (self: Clr) (fields: (string * Clr) list) (first: ILGenerator -> unit) =
-        let made =
-            [| for name, kind in fields ->
-                   owner.DefineField(name, kind, FieldAttributes.Public ||| FieldAttributes.InitOnly) |]
+        let made = [|
+            for name, kind in fields ->
+                owner.DefineField(name, kind, FieldAttributes.Public ||| FieldAttributes.InitOnly)
+        |]
         let on =
             made
             |> Array.map (fun field ->
@@ -278,10 +287,11 @@ type private Writer
         | _ when links.Shapes.IsSome ->
             let owner =
                 links.Shapes.Value.GetType("Record" + String.Join("", names |> List.map (fun name -> "_" + name)), true)
-            let made =
-                { Class = owner
-                  Make = owner.GetConstructors()[0]
-                  Fields = [| for name in names -> owner.GetField name |] }
+            let made = {
+                Class = owner
+                Make = owner.GetConstructors()[0]
+                Fields = [| for name in names -> owner.GetField name |]
+            }
             records[names] <- made
             made
         | _ ->
@@ -341,8 +351,11 @@ type private Writer
                 il.Emit(OpCodes.Newobj, constructorOn self constructor)
                 il.Emit OpCodes.Ret
                 owner.DefineMethodOverride(copier, methodOn has' copy))
-            let made =
-                { Class = owner; Make = constructor; Fields = fields |> Array.map (fun field -> field :> FieldInfo) }
+            let made = {
+                Class = owner
+                Make = constructor
+                Fields = fields |> Array.map (fun field -> field :> FieldInfo)
+            }
             records[names] <- made
             made
 
@@ -419,10 +432,11 @@ type private Writer
         for KeyValue(key, parameter) in types do
             match key with
             | Type.Record(fields, _) ->
-                (parameter :?> GenericTypeParameterBuilder).SetInterfaceConstraints
-                    [| for KeyValue(name, kind) in fields do
-                           let struct (has, _, _) = label name
-                           has.MakeGenericType(this.Clr types kind, parameter) |]
+                (parameter :?> GenericTypeParameterBuilder).SetInterfaceConstraints [|
+                    for KeyValue(name, kind) in fields do
+                        let struct (has, _, _) = label name
+                        has.MakeGenericType(this.Clr types kind, parameter)
+                |]
             | _ -> ()
 
     member private this.DefineClass(layout: TypeLayout) : Clr =
@@ -474,11 +488,12 @@ type private Writer
                             il.Emit(OpCodes.Ldc_I4, case.Index)
                             il.Emit(OpCodes.Call, constructorOn parent constructor))
                     let only = if kinds.IsEmpty then writeOnly nested self "Value" make else null
-                    cases[struct (info.Name, case.Index)] <-
-                        { Class = nested
-                          Make = make
-                          Items = items |> Array.map (fun field -> field :> FieldInfo)
-                          Only = only }
+                    cases[struct (info.Name, case.Index)] <- {
+                        Class = nested
+                        Make = make
+                        Items = items |> Array.map (fun field -> field :> FieldInfo)
+                        Only = only
+                    }
                     if not contents then
                         writeSame self (Array.zip on (fields |> List.map snd |> Array.ofList)) (sameMethod nested)
                         let il = (showMethod nested).GetILGenerator()
@@ -547,11 +562,12 @@ type private Writer
             | null -> raise (Unbound $"the case {constructor.Name} of {constructor.Type.Name} in {owner.Name}")
             | nested ->
                 let items = [| for index in 0 .. constructor.Arity - 1 -> nested.GetField $"Item{index}" |]
-                let found =
-                    { Class = nested
-                      Make = nested.GetConstructors()[0]
-                      Items = items
-                      Only = nested.GetField "Value" }
+                let found = {
+                    Class = nested
+                    Make = nested.GetConstructors()[0]
+                    Items = items
+                    Only = nested.GetField "Value"
+                }
                 if Array.contains null items || (constructor.Arity = 0 && isNull found.Only) then
                     raise (Unbound $"the arguments of {constructor.Name} in {owner.Name}")
                 cases[struct (constructor.Type, constructor.Index)] <- found
@@ -565,8 +581,9 @@ type private Writer
     member val Closures = Dictionary<struct (int * int), struct (Clr * ConstructorBuilder * FieldBuilder)>()
     member val Scopes = Dictionary<int, Dictionary<Type, Clr>>()
 
-    member this.Given (types: Dictionary<Type, Clr>) (called: Method) (given: Given) : Clr array =
-        [| for key in called.Keys -> this.Clr types (substitute given key) |]
+    member this.Given (types: Dictionary<Type, Clr>) (called: Method) (given: Given) : Clr array = [|
+        for key in called.Keys -> this.Clr types (substitute given key)
+    |]
 
     /// A class for a method as a function value. One with more arguments than a function class can take gives another
     /// that holds the first few.
@@ -592,10 +609,11 @@ type private Writer
                 ||> List.foldBack (fun item result -> Type.Function(item.Type, result))
                 |> this.Clr types
             let parent =
-                functions[taken.Length - 1].MakeGenericType
-                    [| for item in taken do
-                           clr item
-                       result |]
+                functions[taken.Length - 1].MakeGenericType [|
+                    for item in taken do
+                        clr item
+                    result
+                |]
             owner.SetParent parent
             let start =
                 functions[taken.Length - 1]
@@ -667,10 +685,11 @@ type private Writer
                 typeof<System.Runtime.CompilerServices.RuntimeHelpers>.GetMethod "TryEnsureSufficientExecutionStack"
             )
             il.Emit(OpCodes.Brtrue, enough)
-            let kinds =
-                [| for argument in arguments do
-                       clr argument.Type
-                   clr item.Result |]
+            let kinds = [|
+                for argument in arguments do
+                    clr argument.Type
+                clr item.Result
+            |]
             if arguments.Length < delegates.Length then
                 let kind = delegates[arguments.Length].MakeGenericType kinds
                 il.Emit OpCodes.Ldnull
@@ -924,10 +943,11 @@ type private Writer
                         | Some kept -> il.Emit(OpCodes.Ldloc, kept)
                         | None -> value item
                     let result = after now.Length kind
-                    let kinds =
-                        [| for argument in Flat.arguments now.Length kind do
-                               clr argument
-                           clr result |]
+                    let kinds = [|
+                        for argument in Flat.arguments now.Length kind do
+                            clr argument
+                        clr result
+                    |]
                     mark code
                     if now.Length = 1 then
                         let owner = typedefof<Fn<_, _>>.MakeGenericType kinds
@@ -1283,8 +1303,7 @@ type private Writer
                         let text (parameters: Clr list, result: Clr) =
                             $"""({String.Join(", ", parameters)}) -> {result}"""
                         [ $"{view} needs {text wanted}, and {name} is {text (parameters, binding.Method.ReturnType)}." ]
-                with Unbound what ->
-                    [ $"No library provides {what}, which {view} needs." ]
+                with Unbound what -> [ $"No library provides {what}, which {view} needs." ]
 
     /// Why `main` cannot be run.
     member this.MainProblems() : string list =
@@ -1301,7 +1320,9 @@ type private Writer
             if runs then
                 []
             else
-                [ $"{homeName item.Home.Id}.{item.Name} is not something that runs. Give it a type that a library can run, such as a program or a task." ]
+                [
+                    $"{homeName item.Home.Id}.{item.Name} is not something that runs. Give it a type that a library can run, such as a program or a task."
+                ]
 
     /// .NET's writer names the assembly where the basic types really are, which no project refers to. This names the public one
     /// instead, which has all of them. The name has to be in the file already, so a field is called that.
@@ -1474,10 +1495,11 @@ type private Writer
                 il.Emit(OpCodes.Stsfld, this.Stored[item.Id])
         il.Emit OpCodes.Ret
         let il = owner.DefineMethod("get_Needs", overriding, typeof<Need array>, [||]).GetILGenerator()
-        let needs =
-            [ for KeyValue(view, struct (home: Module, owner: string, place)) in uses do
-                  for service in library.Functions[view].Needs ->
-                      view.Substring(view.LastIndexOf ' ' + 1), service, home, owner, place ]
+        let needs = [
+            for KeyValue(view, struct (home: Module, owner: string, place)) in uses do
+                for service in library.Functions[view].Needs ->
+                    view.Substring(view.LastIndexOf ' ' + 1), service, home, owner, place
+        ]
         il.Emit(OpCodes.Ldc_I4, needs.Length)
         il.Emit(OpCodes.Newarr, typeof<Need>)
         needs
@@ -1581,9 +1603,10 @@ let run
     : Result<byte array, string list> =
     Deep.run (fun () ->
         let schemes =
-            Map.ofList
-                [ for KeyValue(_, item) in modules do
-                      for KeyValue(view, scheme) in item.Externals -> view, scheme ]
+            Map.ofList [
+                for KeyValue(_, item) in modules do
+                    for KeyValue(view, scheme) in item.Externals -> view, scheme
+            ]
         let arity view =
             match Map.tryFind view library.Functions with
             | Some found -> Library.arity found schemes[view].Body
@@ -1604,8 +1627,10 @@ let run
                     item.Home.Id = name.Module && item.Name = name.Name && item.Definition.IsSome))
         let writer = Writer(name, program, library, modules, schemes, used, HashSet<GlobalName>(roots), main, unlinked)
         match
-            [ for view in used.Keys do
-                  yield! writer.Problems view ]
+            [
+                for view in used.Keys do
+                    yield! writer.Problems view
+            ]
             @ writer.MainProblems()
         with
         | [] ->
@@ -1657,8 +1682,10 @@ let internal linked
             Writer(name, program, library, modules, schemes, used, HashSet<GlobalName>(published), main, links)
         // A value main is for running one expression and showing its result, not for a program the host runs.
         match
-            [ for view in used.Keys do
-                  yield! writer.Problems view ]
+            [
+                for view in used.Keys do
+                    yield! writer.Problems view
+            ]
             @ (if valueMain then [] else writer.MainProblems())
         with
         | [] ->

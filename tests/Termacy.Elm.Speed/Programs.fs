@@ -9,12 +9,13 @@ open Termacy.Elm.Compiler
 open Termacy.Elm.Compiler.Checking
 open Termacy.Elm.Compiler.Generate
 
-let private expected =
-    [ "runArithmetic", 503993435L
-      "runUpdate", 1000000L
-      "runList", 375006750021L
-      "runListWithCore", 375006750021L
-      "runTree", 14999850000L ]
+let private expected = [
+    "runArithmetic", 503993435L
+    "runUpdate", 1000000L
+    "runList", 375006750021L
+    "runListWithCore", 375006750021L
+    "runTree", 14999850000L
+]
 
 let private summary (samples: float list) =
     let sorted = samples |> List.sort |> Array.ofList
@@ -38,11 +39,12 @@ let private assemble catalog (files: SourceFile list) =
     let lower () =
         Session.modules snapshot
         |> Map.map (fun _ item -> Core.Lower.run (Bootstrap.meanings catalog) reply.Interfaces item)
-    let roots =
-        [ for KeyValue(id, item) in lower () do
-              if id.Package = "app" then
-                  for _, members in item.Definitions do
-                      for definition in members -> definition.Name ]
+    let roots = [
+        for KeyValue(id, item) in lower () do
+            if id.Package = "app" then
+                for _, members in item.Definitions do
+                    for definition in members -> definition.Name
+    ]
     let make modules =
         match Emit.run "Program" library (Bootstrap.contents catalog) modules roots None with
         | Ok image -> image
@@ -100,11 +102,12 @@ let run catalog (application: SourceFile list) =
             if theirs.Count = 0 then "-", "-" else summary (List.ofSeq theirs), $"%.2f{median mine / median theirs}"
         printfn $"%-18s{name} %-32s{summary (List.ofSeq mine)} %-32s{other} %-5s{ratio} %12d{myBytes} %12d{theirBytes}"
     let lower, make = assemble catalog application
-    let rounds =
-        [ for _ in 0..5 ->
-              let modules, lowering, _ = timed lower
-              let image, making, _ = timed (fun () -> make modules)
-              image.Length, lowering, making ]
+    let rounds = [
+        for _ in 0..5 ->
+            let modules, lowering, _ = timed lower
+            let image, making, _ = timed (fun () -> make modules)
+            image.Length, lowering, making
+    ]
     let show name pick =
         let times = List.map pick rounds
         printfn $"%-18s{name} {summary (List.tail times)}, first time %.0f{times.Head}"

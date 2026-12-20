@@ -44,7 +44,8 @@ let private resolver =
         )
     { new IResolver with
         member _.ResolveAssembly name = find name.Name
-        member _.ResolveModule(_, _) = null }
+        member _.ResolveModule(_, _) = null
+    }
 
 /// What .NET's verifier says against an assembly. Nothing is let through.
 let verifyReferences (references: Map<string, byte array>) (image: byte array) : string list =
@@ -57,23 +58,26 @@ let verifyReferences (references: Map<string, byte array>) (image: byte array) :
                 match Map.tryFind name.Name readers with
                 | Some reader -> reader
                 | None -> resolver.ResolveAssembly name
-            member _.ResolveModule(owner, name) = resolver.ResolveModule(owner, name) }
+            member _.ResolveModule(owner, name) = resolver.ResolveModule(owner, name)
+        }
     let verifier = Verifier resolver
     verifier.SetSystemModuleName(AssemblyNameInfo "System.Private.CoreLib")
     use reader = new PEReader(new MemoryStream(image))
     let metadata = reader.GetMetadataReader()
-    [ for problem in verifier.Verify reader ->
-          let where =
-              if problem.Method.IsNil then
-                  ""
-              else
-                  let method = metadata.GetMethodDefinition problem.Method
-                  $"{metadata.GetString (metadata.GetTypeDefinition(method.GetDeclaringType())).Name}.{metadata.GetString method.Name}: "
-          let arguments =
-              match problem.ErrorArguments with
-              | null -> ""
-              | items -> String.Join(", ", items |> Array.map (fun item -> $"{item.Name} = {item.Value}"))
-          $"{where}{problem.Code} {problem.Message} {arguments}" ]
+    [
+        for problem in verifier.Verify reader ->
+            let where =
+                if problem.Method.IsNil then
+                    ""
+                else
+                    let method = metadata.GetMethodDefinition problem.Method
+                    $"{metadata.GetString (metadata.GetTypeDefinition(method.GetDeclaringType())).Name}.{metadata.GetString method.Name}: "
+            let arguments =
+                match problem.ErrorArguments with
+                | null -> ""
+                | items -> String.Join(", ", items |> Array.map (fun item -> $"{item.Name} = {item.Value}"))
+            $"{where}{problem.Code} {problem.Message} {arguments}"
+    ]
     |> fun problems ->
         for KeyValue(_, reader) in readers do
             reader.Dispose()

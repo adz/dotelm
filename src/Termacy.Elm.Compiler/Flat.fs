@@ -56,21 +56,19 @@ and Method(id: int, home: Module, name: string, owner: string, parameters: Param
     member _.IsValue = parameters.IsEmpty
     member val Imported = false with get, set
 
-type TypeLayout =
-    {
-        Info: TypeDefinition
-        /// What its class is generic in.
-        Keys: Type list
-    }
+type TypeLayout = {
+    Info: TypeDefinition
+    /// What its class is generic in.
+    Keys: Type list
+}
 
-type Program =
-    {
-        Methods: Method list
-        /// Values with one type, each after those it needs.
-        Values: Method list
-        Types: Dictionary<GlobalName, TypeLayout>
-        Contents: Map<GlobalName, Method>
-    }
+type Program = {
+    Methods: Method list
+    /// Values with one type, each after those it needs.
+    Values: Method list
+    Types: Dictionary<GlobalName, TypeLayout>
+    Contents: Map<GlobalName, Method>
+}
 
 let given (variables: TypeVariable list) (types: Type list) : Given =
     List.zip (variables |> List.map _.Id) types |> Map.ofList
@@ -129,14 +127,13 @@ let rec arguments count kind =
     | _ -> invalidOp "a function has fewer arguments than it is given"
 
 /// A function inside a definition.
-type private Inner =
-    {
-        Method: Method
-        Quantified: TypeVariable list
-        /// One value of it, made where it is defined, so that it is the same function wherever it is used.
-        Value: Local option
-        Used: bool ref
-    }
+type private Inner = {
+    Method: Method
+    Quantified: TypeVariable list
+    /// One value of it, made where it is defined, so that it is the same function wherever it is used.
+    Value: Local option
+    Used: bool ref
+}
 
 [<RequireQualifiedAccess>]
 type private Target =
@@ -406,8 +403,12 @@ let linked
             | Form.Lambda(parameters, body) ->
                 create home (innerName home owner binding.Name) owner parameters body.Type, body
             | _ -> create home (innerName home owner binding.Name) owner [] binding.Body.Type, binding.Body
-        let inner (binding: Binding) method value =
-            { Method = method; Quantified = binding.Quantified; Value = value; Used = ref false }
+        let inner (binding: Binding) method value = {
+            Method = method
+            Quantified = binding.Quantified
+            Value = value
+            Used = ref false
+        }
         /// Adds the function values that the rest turned out to need.
         let withValues (made: (Binding * Inner) list) rest =
             (made, rest)
@@ -603,12 +604,13 @@ let linked
                 for KeyValue(_, item) in fields do
                     walk found seen item
     for KeyValue(name, info) in typeDefinitions do
-        layouts[name] <-
-            { Info = info
-              Keys =
+        layouts[name] <- {
+            Info = info
+            Keys =
                 info.Parameters
                 |> List.filter (fun variable -> not (remainders[name].Contains variable.Id))
-                |> List.map (fun variable -> Type.Variable variable.Id) }
+                |> List.map (fun variable -> Type.Variable variable.Id)
+        }
     let open' = typeDefinitions.Values |> Seq.filter (fun info -> isOpen info.Name) |> List.ofSeq
     let mutable changed = true
     while changed do
@@ -702,13 +704,14 @@ let linked
         if recursive then
             for id in group do
                 methods[id].Guarded <- true
-    let values =
-        [ for group, recursive in recursive uses do
-              for id in group do
-                  let item = methods[id]
-                  if item.Definition.IsSome && item.IsValue then
-                      item.Delayed <- recursive
-                      if item.Keys.IsEmpty then item ]
+    let values = [
+        for group, recursive in recursive uses do
+            for id in group do
+                let item = methods[id]
+                if item.Definition.IsSome && item.IsValue then
+                    item.Delayed <- recursive
+                    if item.Keys.IsEmpty then item
+    ]
     { Methods = List.ofSeq methods; Values = values; Types = layouts; Contents = contents }
 
 let build modules contents arity roots = linked Map.empty Map.empty modules contents arity roots

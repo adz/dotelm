@@ -23,11 +23,14 @@ let toComments (text: string) =
                 not (String.IsNullOrWhiteSpace(lines[range.Start.Line - 1].Substring(0, range.Start.Column - 1))))
         with
         | Some range ->
-            Error
-                [ { Range = range
+            Error [
+                {
+                    Range = range
                     Expected = "condition on its own line"
                     Found = "code before the condition"
-                    Hint = "Put the condition on a separate indented line before converting it." } ]
+                    Hint = "Put the condition on a separate indented line before converting it."
+                }
+            ]
         | None ->
             let marked = ranges |> List.collect (fun range -> [ range.Start.Line .. range.End.Line ]) |> Set.ofList
             lines
@@ -56,11 +59,12 @@ let notice (text: string) : Error option =
                 comment.Value.Kind = LineComment
                 && Regex.IsMatch(comment.Value.Text, @"^--@\s+(requires|ensures|invariant)\b")
             then
-                Some
-                    { Range = comment.Range
-                      Expected = "checked proof conditions"
-                      Found = "commented conditions are not being checked"
-                      Hint = "Run termacy-elm convert --from-comments FILE to check them." }
+                Some {
+                    Range = comment.Range
+                    Expected = "checked proof conditions"
+                    Found = "commented conditions are not being checked"
+                    Hint = "Run termacy-elm convert --from-comments FILE to check them."
+                }
             else
                 None)
 

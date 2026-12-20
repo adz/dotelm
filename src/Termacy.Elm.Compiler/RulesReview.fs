@@ -11,8 +11,15 @@ open Termacy.Elm.Compiler.Checking
 open Termacy.Elm.Compiler.Core
 
 [<CLIMutable>]
-type Entry =
-    { Name: string; Kind: string; Type: string; Elm: string; Hash: string; Status: string; Touches: string array }
+type Entry = {
+    Name: string
+    Kind: string
+    Type: string
+    Elm: string
+    Hash: string
+    Status: string
+    Touches: string array
+}
 type Touch = { Function: string; Message: string; Fields: string array; Values: string array; Conservative: bool }
 type Background = { Findings: string array; Attempts: int; TimedOut: bool }
 
@@ -37,13 +44,15 @@ let rules (modules: Map<ModuleId, Module>) : Entry array =
             | Type.Named(target, []) -> target.Name
             | Type.Named(target, given) -> String.Join(" ", target.Name :: List.map CoreText.typeText given)
             | _ -> CoreText.typeText rule.Target
-        { Name = name rule.Definition.Name
-          Kind = "rule"
-          Type = guarded
-          Elm = rule.Text
-          Hash = hash rule.Text
-          Status = "annotation"
-          Touches = [||] })
+        {
+            Name = name rule.Definition.Name
+            Kind = "rule"
+            Type = guarded
+            Elm = rule.Text
+            Hash = hash rule.Text
+            Status = "annotation"
+            Touches = [||]
+        })
     |> List.sortBy _.Name
     |> List.toArray
 
@@ -154,17 +163,20 @@ let rec private isOpaque (modules: Map<ModuleId, Module>) =
         | None -> true
     | _ -> false
 
-type private TouchContext =
-    { Modules: Map<ModuleId, Module>
-      Definitions: Map<GlobalName, Definition>
-      AllFields: Set<string>
-      RecordFields: Map<string, Type>
-      OtherResults: Type list }
+type private TouchContext = {
+    Modules: Map<ModuleId, Module>
+    Definitions: Map<GlobalName, Definition>
+    AllFields: Set<string>
+    RecordFields: Map<string, Type>
+    OtherResults: Type list
+}
 type private ValueTouches = { Values: Set<string>; Conservative: bool }
 type private FieldTouches = { Fields: Set<string>; Conservative: bool }
 
-let private mergeValues left right =
-    { Values = Set.union left.Values right.Values; Conservative = left.Conservative || right.Conservative }
+let private mergeValues left right = {
+    Values = Set.union left.Values right.Values
+    Conservative = left.Conservative || right.Conservative
+}
 let rec private producedValues context active (expression: Expr) : ValueTouches =
     let known values = { Values = Set.ofList values; Conservative = false }
     let own =
@@ -192,8 +204,10 @@ let rec private producedValues context active (expression: Expr) : ValueTouches 
         | _ -> known []
     Exprs.children expression.Form |> List.map (producedValues context active) |> List.fold mergeValues own
 
-let private mergeFields left right =
-    { Fields = Set.union left.Fields right.Fields; Conservative = left.Conservative || right.Conservative }
+let private mergeFields left right = {
+    Fields = Set.union left.Fields right.Fields
+    Conservative = left.Conservative || right.Conservative
+}
 let rec private changedFields context active environment (expression: Expr) : FieldTouches =
     let changed = changedFields context active environment
     let known fields = { Fields = fields; Conservative = false }
@@ -275,15 +289,18 @@ let private recordTouches context (definition: Definition) (parameters: Paramete
         |> List.filter (fun parameter -> parameter.Type = Type.Record(context.RecordFields, None))
         |> List.map (fun parameter -> parameter.Local, Set.empty)
         |> Map.ofList
-    [ for message, branch in messageBranches context.Modules parameters body message do
-          let values = producedValues context Set.empty branch
-          let changed = changedFields context Set.empty environment branch
-          yield
-              { Function = name definition.Name
+    [
+        for message, branch in messageBranches context.Modules parameters body message do
+            let values = producedValues context Set.empty branch
+            let changed = changedFields context Set.empty environment branch
+            yield {
+                Function = name definition.Name
                 Message = message
                 Fields = Set.toArray changed.Fields
                 Values = Set.toArray values.Values
-                Conservative = message = "*" || values.Conservative || changed.Conservative } ]
+                Conservative = message = "*" || values.Conservative || changed.Conservative
+            }
+    ]
 
 let private definitionTouches modules definitions (definition: Definition) =
     let arguments, result = Arrows.split definition.Body.Type
@@ -291,22 +308,24 @@ let private definitionTouches modules definitions (definition: Definition) =
     | Form.Lambda(parameters, body), message :: _, Type.Tuple(Type.Record(fields, None) :: otherResults) when
         fields.Count > 0
         ->
-        let context =
-            { Modules = modules
-              Definitions = definitions
-              AllFields = fields |> Map.keys |> Set.ofSeq
-              RecordFields = fields
-              OtherResults = otherResults }
+        let context = {
+            Modules = modules
+            Definitions = definitions
+            AllFields = fields |> Map.keys |> Set.ofSeq
+            RecordFields = fields
+            OtherResults = otherResults
+        }
         recordTouches context definition parameters body message
     | Form.Lambda _, Type.Named(message, _) :: arguments, Type.Tuple(model :: _) when List.contains model arguments ->
         let cases = typeCases modules message |> Option.map (List.map (fst >> _.Name)) |> Option.defaultValue [ "*" ]
         cases
-        |> List.map (fun message ->
-            { Function = name definition.Name
-              Message = message
-              Fields = [| "*" |]
-              Values = [| "*" |]
-              Conservative = true })
+        |> List.map (fun message -> {
+            Function = name definition.Name
+            Message = message
+            Fields = [| "*" |]
+            Values = [| "*" |]
+            Conservative = true
+        })
     | _ -> []
 
 let touches (modules: Map<ModuleId, Module>) =
@@ -330,38 +349,44 @@ let private ruleEntries touched (report: Checks.Report) rules =
             elif relevant |> List.exists (fun answer -> answer.Verdict = Checks.Verdict.Refuted) then "refuted"
             elif relevant |> List.exists (fun answer -> answer.Verdict = Checks.Verdict.Unknown) then "unknown"
             else "proved"
-        { Name = name rule.Definition.Name
-          Kind = "rule"
-          Type = CoreText.typeText rule.Target
-          Elm = rule.Text
-          Hash = hash rule.Text
-          Status = status
-          Touches = touched })
+        {
+            Name = name rule.Definition.Name
+            Kind = "rule"
+            Type = CoreText.typeText rule.Target
+            Elm = rule.Text
+            Hash = hash rule.Text
+            Status = status
+            Touches = touched
+        })
 
-let private conditionEntries touched (report: Checks.Report) (modules: Map<ModuleId, Module>) =
-    [ for owner in modules |> Map.values do
-          for condition in owner.Conditions do
-              let kind = if condition.Kind = Requires then "requires" else "ensures"
-              let subject =
-                  { condition.Function with Name = condition.Function.Name + "/" + kind + string condition.Number }
-              let text =
-                  owner.SourceText.Substring(
-                      condition.Range.Start.Offset,
-                      condition.Range.End.Offset - condition.Range.Start.Offset
-                  )
-              let status =
-                  report.Answers
-                  |> List.tryFind (fun answer -> answer.Property = subject)
-                  |> Option.map (fun answer -> answer.Verdict.ToString().ToLowerInvariant())
-                  |> Option.defaultValue "premise"
-              yield
-                  { Name = name subject
-                    Kind = kind
-                    Type = CoreText.typeText condition.Predicate.Type
-                    Elm = text
-                    Hash = hash text
-                    Status = status
-                    Touches = touched } ]
+let private conditionEntries touched (report: Checks.Report) (modules: Map<ModuleId, Module>) = [
+    for owner in modules |> Map.values do
+        for condition in owner.Conditions do
+            let kind = if condition.Kind = Requires then "requires" else "ensures"
+            let subject = {
+                condition.Function with
+                    Name = condition.Function.Name + "/" + kind + string condition.Number
+            }
+            let text =
+                owner.SourceText.Substring(
+                    condition.Range.Start.Offset,
+                    condition.Range.End.Offset - condition.Range.Start.Offset
+                )
+            let status =
+                report.Answers
+                |> List.tryFind (fun answer -> answer.Property = subject)
+                |> Option.map (fun answer -> answer.Verdict.ToString().ToLowerInvariant())
+                |> Option.defaultValue "premise"
+            yield {
+                Name = name subject
+                Kind = kind
+                Type = CoreText.typeText condition.Predicate.Type
+                Elm = text
+                Hash = hash text
+                Status = status
+                Touches = touched
+            }
+]
 
 let private obligationEntry (modules: Map<ModuleId, Module>) touched (answer: Checks.Answer) =
     let owner = modules[answer.Property.Module]
@@ -376,13 +401,15 @@ let private obligationEntry (modules: Map<ModuleId, Module>) touched (answer: Ch
             |> Option.defaultValue range.Start.Offset
         let start = owner.SourceText.LastIndexOf('\n', max 0 (start - 1)) + 1
         let text = owner.SourceText.Substring(start, max 0 (range.End.Offset - start))
-        { Name = name answer.Property
-          Kind = "obligation"
-          Type = CoreText.typeText definition.Body.Type
-          Elm = text
-          Hash = hash text
-          Status = (if answer.Bound.IsSome then "bounded" else answer.Verdict.ToString().ToLowerInvariant())
-          Touches = touched })
+        {
+            Name = name answer.Property
+            Kind = "obligation"
+            Type = CoreText.typeText definition.Body.Type
+            Elm = text
+            Hash = hash text
+            Status = (if answer.Bound.IsSome then "bounded" else answer.Verdict.ToString().ToLowerInvariant())
+            Touches = touched
+        })
 
 let snapshot modules (report: Checks.Report) =
     let prepared = ChecksRules.prepare modules
@@ -418,21 +445,24 @@ let private tautologyModules rules (modules: Map<ModuleId, Module>) =
             |> List.filter (fun (rule: ChecksRules.Rule) -> rule.Definition.Name.Module = owner.Id)
             |> List.map (fun rule -> rule.Definition.Name.Name)
             |> Set.ofList
-        { owner with
-            Annotations = Map.empty
-            Path = (if names.IsEmpty then owner.Path else "checks/" + owner.Path)
-            Exports = names })
+        {
+            owner with
+                Annotations = Map.empty
+                Path = (if names.IsEmpty then owner.Path else "checks/" + owner.Path)
+                Exports = names
+        })
 
-let private tautologyFindings rules (report: Checks.Report) =
-    [ for answer in report.Answers do
-          if answer.Verdict = Checks.Verdict.Proved then
-              let unconditional =
-                  rules
-                  |> List.exists (fun (rule: ChecksRules.Rule) ->
-                      rule.Definition.Name = answer.Property && isAlwaysTrue rule.Definition.Body)
-              yield
-                  $"{name answer.Property} accepts every encoded value"
-                  + (if unconditional then " and is true for any implementation" else "; it may give false comfort") ]
+let private tautologyFindings rules (report: Checks.Report) = [
+    for answer in report.Answers do
+        if answer.Verdict = Checks.Verdict.Proved then
+            let unconditional =
+                rules
+                |> List.exists (fun (rule: ChecksRules.Rule) ->
+                    rule.Definition.Name = answer.Property && isAlwaysTrue rule.Definition.Body)
+            yield
+                $"{name answer.Property} accepts every encoded value"
+                + (if unconditional then " and is true for any implementation" else "; it may give false comfort")
+]
 
 type private Mutation = { Body: Expr; Site: Site; Before: string; After: string }
 type private Candidate = { Owner: Module; Definition: Definition; Mutation: Mutation }
@@ -450,8 +480,12 @@ let private externalName definitions view =
         | _ -> None)
 
 let private localMutations definitions owner (expression: Expr) = seq {
-    let changed form before after =
-        { Body = { expression with Form = form }; Site = expression.Site; Before = before; After = after }
+    let changed form before after = {
+        Body = { expression with Form = form }
+        Site = expression.Site
+        Before = before
+        After = after
+    }
     let text = sourceText owner
     match expression.Form with
     | Form.Constant(Constant.Number(Integer number)) when number < bigint Int64.MaxValue ->
@@ -518,9 +552,11 @@ let private mutationChildren (expression: Expr) = seq {
                 group.Bindings[index].Body,
                 fun replacement ->
                     Form.Let(
-                        { group with
-                            Bindings =
-                                List.updateAt index { group.Bindings[index] with Body = replacement } group.Bindings },
+                        {
+                            group with
+                                Bindings =
+                                    List.updateAt index { group.Bindings[index] with Body = replacement } group.Bindings
+                        },
                         body
                     )
     | Form.Constant _
@@ -593,6 +629,8 @@ let background (checker: Checks.Checker) (modules: Map<ModuleId, Module>) budget
                 let range = candidate.Owner.Sites[mutation.Site]
                 let location = $"{candidate.Owner.Path}:{range.Start.Line}"
                 findings.Add($"no rule notices if `{mutation.Before}` becomes `{mutation.After}` at {location}")
-    { Findings = findings.ToArray()
-      Attempts = attempts
-      TimedOut = timer.ElapsedMilliseconds >= int64 budgetMilliseconds }
+    {
+        Findings = findings.ToArray()
+        Attempts = attempts
+        TimedOut = timer.ElapsedMilliseconds >= int64 budgetMilliseconds
+    }

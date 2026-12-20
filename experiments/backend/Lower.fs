@@ -22,14 +22,15 @@ type Statement =
     | Return of Value
     | Recur of Value list
 
-type Method =
-    { Name: string
-      Parameters: string list
-      Args: (string * Ty) list
-      Result: Ty
-      Locals: (string * Ty) list
-      Code: Statement list
-      Instance: bool }
+type Method = {
+    Name: string
+    Parameters: string list
+    Args: (string * Ty) list
+    Result: Ty
+    Locals: (string * Ty) list
+    Code: Statement list
+    Instance: bool
+}
 type Class = { Name: string; Parameters: string list; Fields: (string * Ty) list; Methods: Method list }
 type Module = { Classes: Class list; Methods: Method list }
 let value t op = { Ty = t; Op = op }
@@ -111,8 +112,8 @@ let lower (source: Trial.Core.Module) =
                 let suppliedNames = supplied |> List.mapi (fun j x -> fresh ("partial" + string j), x)
                 let remaining = f.Args |> List.skip supplied.Length |> List.map (fun (n, t) -> n, substitute mapping t)
                 let body = Trial.Core.call x.Ty n ts [] // replaced with the actual result below
-                let call =
-                    { body with
+                let call = {
+                    body with
                         Ty = substitute mapping f.Result
                         Node =
                             Call(
@@ -120,7 +121,8 @@ let lower (source: Trial.Core.Module) =
                                 ts,
                                 (suppliedNames |> List.map (fun (n, x) -> Trial.Core.v x.Ty n))
                                 @ (remaining |> List.map (fun (n, t) -> Trial.Core.v t n))
-                            ) }
+                            )
+                }
                 let expanded = Trial.Core.lambda remaining call
                 let expanded = List.foldBack (fun (n, a) b -> Trial.Core.bind n a b) suppliedNames expanded
                 expr env expanded
@@ -151,18 +153,22 @@ let lower (source: Trial.Core.Module) =
                 cc @ [ Switch(value I (Get(cv, "tag")), List.map (fun (n, b) -> n, tail env b) bs, tail env d) ]
             | _ -> let c, v = expr env x in c @ [ Return v ]
         let code = tail env body
-        { Name = name
-          Parameters = (if instance then [] else parameters)
-          Args = args
-          Result = result
-          Locals = List.ofSeq locals
-          Code = code
-          Instance = instance }
+        {
+            Name = name
+            Parameters = (if instance then [] else parameters)
+            Args = args
+            Result = result
+            Locals = List.ofSeq locals
+            Code = code
+            Instance = instance
+        }
     let methods =
         source.Functions
         |> List.map (fun f -> lowerMethod f.Name f.Parameters f.Args f.Result false "Program" [] f.Body)
-    { Classes =
-        (source.Data
-         |> List.map (fun d -> { Name = d.Name; Parameters = d.Parameters; Fields = d.Fields; Methods = [] }))
-        @ List.ofSeq classes
-      Methods = methods }
+    {
+        Classes =
+            (source.Data
+             |> List.map (fun d -> { Name = d.Name; Parameters = d.Parameters; Fields = d.Fields; Methods = [] }))
+            @ List.ofSeq classes
+        Methods = methods
+    }

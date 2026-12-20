@@ -13,18 +13,24 @@ let rec references (item: Expr) : Set<GlobalName> =
 
 let hasContracts (modules: Map<ModuleId, Module>) = modules |> Map.exists (fun _ owner -> not owner.Conditions.IsEmpty)
 
-type Contract =
-    { Declaration: Definition; Function: Definition; Requires: Expr; Ensures: Expr; Preconditions: Condition list }
-type Prepared =
-    { Modules: Map<ModuleId, Module>
-      Forced: Set<GlobalName>
-      Contracts: Contract list
-      Problems: ChecksRules.Problem list
-      Consistency: Map<GlobalName, GlobalName>
-      Safety: Map<GlobalName, GlobalName>
-      Depends: Map<GlobalName, Set<GlobalName>>
-      Premises: Map<GlobalName, Expr>
-      Locations: Map<GlobalName, Condition list> }
+type Contract = {
+    Declaration: Definition
+    Function: Definition
+    Requires: Expr
+    Ensures: Expr
+    Preconditions: Condition list
+}
+type Prepared = {
+    Modules: Map<ModuleId, Module>
+    Forced: Set<GlobalName>
+    Contracts: Contract list
+    Problems: ChecksRules.Problem list
+    Consistency: Map<GlobalName, GlobalName>
+    Safety: Map<GlobalName, GlobalName>
+    Depends: Map<GlobalName, Set<GlobalName>>
+    Premises: Map<GlobalName, Expr>
+    Locations: Map<GlobalName, Condition list>
+}
 
 type private CallUse = { Contract: Contract; Site: Site; Parameters: Parameter list; Check: Expr }
 type private CallObligation = { Caller: GlobalName; Definition: Definition; Use: CallUse }
@@ -73,13 +79,16 @@ let private quantifiedArguments (definition: Definition) =
 
 let private emit isProperty (definition: Definition) prepared =
     let owner = prepared.Modules[definition.Name.Module]
-    let owner =
-        { owner with
+    let owner = {
+        owner with
             Definitions = owner.Definitions @ [ false, [ definition ] ]
-            Exports = if isProperty then owner.Exports.Add definition.Name.Name else owner.Exports }
-    { prepared with
-        Modules = prepared.Modules.Add(owner.Id, owner)
-        Forced = if isProperty then prepared.Forced.Add definition.Name else prepared.Forced }
+            Exports = if isProperty then owner.Exports.Add definition.Name.Name else owner.Exports
+    }
+    {
+        prepared with
+            Modules = prepared.Modules.Add(owner.Id, owner)
+            Forced = if isProperty then prepared.Forced.Add definition.Name else prepared.Forced
+    }
 
 let private contractsFor freshLocal (definition: Definition) conditions =
     let preconditions = conditions |> List.filter (fun condition -> condition.Kind = Requires)
@@ -112,15 +121,17 @@ let private contractsFor freshLocal (definition: Definition) conditions =
             let result = { Local = freshLocal (); Name = "result"; Type = resultType }
             [ "$entry", lambda site (parameters @ [ result ]) (truth site) ]
     postconditions
-    |> List.map (fun (name, ensures) ->
-        { Declaration =
-            { Name = { definition.Name with Name = definition.Name.Name + "/" + name }
-              Quantified = definition.Quantified
-              Body = ensures }
-          Function = definition
-          Requires = requires
-          Ensures = ensures
-          Preconditions = preconditions })
+    |> List.map (fun (name, ensures) -> {
+        Declaration = {
+            Name = { definition.Name with Name = definition.Name.Name + "/" + name }
+            Quantified = definition.Quantified
+            Body = ensures
+        }
+        Function = definition
+        Requires = requires
+        Ensures = ensures
+        Preconditions = preconditions
+    })
 
 let private definePredicate label (contract: Contract) body prepared =
     let name = { contract.Declaration.Name with Name = "$" + label + "/" + contract.Declaration.Name.Name }
@@ -183,13 +194,16 @@ let private emitPostcondition freshLocal byFunction prepared (contract: Contract
             contract.Ensures
             (requiredArguments contract arguments @ [ expression site actual.Type (Form.Local(result.Local, [])) ])
     let check = expression site ChecksInput.boolType (Form.Let({ Recursive = false; Bindings = [ result ] }, ensures))
-    let definition =
-        { Name = contract.Declaration.Name
-          Quantified = contract.Function.Quantified
-          Body = lambda site parameters (guarded site requires check) }
+    let definition = {
+        Name = contract.Declaration.Name
+        Quantified = contract.Function.Quantified
+        Body = lambda site parameters (guarded site requires check)
+    }
     let prepared = emit true definition prepared
-    let prepared =
-        { prepared with Depends = prepared.Depends.Add(definition.Name, Set.singleton contract.Function.Name) }
+    let prepared = {
+        prepared with
+            Depends = prepared.Depends.Add(definition.Name, Set.singleton contract.Function.Name)
+    }
     emitSafety freshLocal parameters arguments contract prepared
 
 let private emitEntryPremise freshLocal prepared (target, contracts: Contract list) =
@@ -244,32 +258,37 @@ let private instantiateRequires given (contract: Contract) =
 
 let private requiredCalls freshLocal site contracts given arguments =
     let contracts = contracts |> List.truncate 1 |> List.filter (fun contract -> not contract.Preconditions.IsEmpty)
-    [ for contract in contracts do
-          let contract = instantiateRequires given contract
-          let kinds = fst (arrows contract.Requires.Type)
-          let supplied = arguments |> List.truncate kinds.Length
-          let remaining =
-              kinds
-              |> List.skip supplied.Length
-              |> List.mapi (fun index kind -> { Local = freshLocal (); Name = $"remaining{index + 1}"; Type = kind })
-          let values = supplied @ argumentsFor site remaining
-          let check = call site contract.Requires values
-          yield { Contract = contract; Site = site; Parameters = remaining; Check = check } ]
+    [
+        for contract in contracts do
+            let contract = instantiateRequires given contract
+            let kinds = fst (arrows contract.Requires.Type)
+            let supplied = arguments |> List.truncate kinds.Length
+            let remaining =
+                kinds
+                |> List.skip supplied.Length
+                |> List.mapi (fun index kind -> { Local = freshLocal (); Name = $"remaining{index + 1}"; Type = kind })
+            let values = supplied @ argumentsFor site remaining
+            let check = call site contract.Requires values
+            yield { Contract = contract; Site = site; Parameters = remaining; Check = check }
+    ]
 
 let private transformUses transform obligations =
     obligations |> List.map (fun obligation -> { obligation with Check = transform obligation.Check })
 
 let private matchUses collectUses (item: Expr) subject tree (branches: Branch list) =
-    let branchUses =
-        [ for index in 0 .. List.length branches - 1 do
-              yield!
-                  collectUses branches[index].Body
-                  |> transformUses (fun check ->
-                      let checkedBranches =
-                          branches
-                          |> List.mapi (fun branchIndex branch ->
-                              { branch with Body = if index = branchIndex then check else truth item.Site })
-                      expression item.Site ChecksInput.boolType (Form.Match(subject, tree, checkedBranches))) ]
+    let branchUses = [
+        for index in 0 .. List.length branches - 1 do
+            yield!
+                collectUses branches[index].Body
+                |> transformUses (fun check ->
+                    let checkedBranches =
+                        branches
+                        |> List.mapi (fun branchIndex branch -> {
+                            branch with
+                                Body = if index = branchIndex then check else truth item.Site
+                        })
+                    expression item.Site ChecksInput.boolType (Form.Match(subject, tree, checkedBranches)))
+    ]
     collectUses subject @ branchUses
 
 let rec private flattenApplication (head: Expr) arguments =
@@ -307,13 +326,14 @@ let rec private collectUses freshLocal byFunction (item: Expr) : CallUse list =
 
 let private predicateOwners contracts =
     contracts
-    |> List.collect (fun contract ->
-        [ match contract.Requires.Form with
-          | Form.Global(name, _) -> yield name, (contract, false)
-          | _ -> ()
-          match contract.Ensures.Form with
-          | Form.Global(name, _) -> yield name, (contract, true)
-          | _ -> () ])
+    |> List.collect (fun contract -> [
+        match contract.Requires.Form with
+        | Form.Global(name, _) -> yield name, (contract, false)
+        | _ -> ()
+        match contract.Ensures.Form with
+        | Form.Global(name, _) -> yield name, (contract, true)
+        | _ -> ()
+    ])
     |> Map.ofList
 
 let private inspectDefinition freshLocal byFunction owners (definition: Definition) =
@@ -323,8 +343,11 @@ let private inspectDefinition freshLocal byFunction owners (definition: Definiti
         | _ -> [], definition.Body
     let remaining =
         fst (arrows body.Type)
-        |> List.mapi (fun index kind ->
-            { Local = freshLocal (); Name = $"arg{parameters.Length + index + 1}"; Type = kind })
+        |> List.mapi (fun index kind -> {
+            Local = freshLocal ()
+            Name = $"arg{parameters.Length + index + 1}"
+            Type = kind
+        })
     let body = if remaining.IsEmpty then body else call body.Site body (argumentsFor body.Site remaining)
     let parameters = parameters @ remaining
     let rootArguments = argumentsFor body.Site parameters
@@ -338,14 +361,18 @@ let private inspectDefinition freshLocal byFunction owners (definition: Definiti
         match Map.tryFind definition.Name owners with
         | Some(contract, _) -> contract.Function.Name
         | None -> definition.Name
-    [ for obligation in collectUses freshLocal byFunction body do
-          yield
-              { Caller = caller
+    [
+        for obligation in collectUses freshLocal byFunction body do
+            yield {
+                Caller = caller
                 Definition = definition
-                Use =
-                  { obligation with
-                      Parameters = parameters @ obligation.Parameters
-                      Check = guarded obligation.Site (conjunction obligation.Site premises) obligation.Check } } ]
+                Use = {
+                    obligation with
+                        Parameters = parameters @ obligation.Parameters
+                        Check = guarded obligation.Site (conjunction obligation.Site premises) obligation.Check
+                }
+            }
+    ]
 
 let private findCalls freshLocal original prepared byFunction =
     let owners = predicateOwners prepared.Contracts
@@ -359,10 +386,12 @@ let private findCalls freshLocal original prepared byFunction =
             { owner with Definitions = owner.Definitions @ [ false, predicates ] })
     // Each syntactic use gets a path-sensitive obligation. An escaping function is checked
     // for every remaining argument rather than silently trusting a later application.
-    [ for KeyValue(_, owner) in inspected do
-          for definition in Definitions.ofModule owner do
-              if not (declarations.Contains definition.Name) then
-                  yield! inspectDefinition freshLocal byFunction owners definition ]
+    [
+        for KeyValue(_, owner) in inspected do
+            for definition in Definitions.ofModule owner do
+                if not (declarations.Contains definition.Name) then
+                    yield! inspectDefinition freshLocal byFunction owners definition
+    ]
 
 let private emitCalls original prepared calls =
     let emitCaller prepared (caller: GlobalName, calls) =
@@ -378,14 +407,17 @@ let private emitCalls original prepared calls =
             let target =
                 String.concat "." (usage.Contract.Function.Name.Module.Name @ [ usage.Contract.Function.Name.Name ])
             let name = { caller with Name = caller.Name + "/requires" + string (index + 1) + " of " + target }
-            let definition =
-                { Name = name
-                  Quantified = obligation.Definition.Quantified
-                  Body = lambda usage.Site usage.Parameters usage.Check }
+            let definition = {
+                Name = name
+                Quantified = obligation.Definition.Quantified
+                Body = lambda usage.Site usage.Parameters usage.Check
+            }
             let prepared = emit true definition prepared
-            { prepared with
-                Locations = prepared.Locations.Add(name, usage.Contract.Preconditions)
-                Depends = prepared.Depends.Add(name, Set.ofList [ caller; usage.Contract.Function.Name ]) })
+            {
+                prepared with
+                    Locations = prepared.Locations.Add(name, usage.Contract.Preconditions)
+                    Depends = prepared.Depends.Add(name, Set.ofList [ caller; usage.Contract.Function.Name ])
+            })
     calls |> Seq.groupBy _.Caller |> Seq.fold emitCaller prepared
 
 let prepare (modules: Map<ModuleId, Module>) =
@@ -401,20 +433,23 @@ let prepare (modules: Map<ModuleId, Module>) =
     let freshLocal () =
         nextLocal <- nextLocal + 1
         nextLocal
-    let contracts =
-        [ for KeyValue(_, owner) in modules do
-              for target, conditions in owner.Conditions |> List.groupBy _.Function do
-                  yield! contractsFor freshLocal definitions[target] conditions ]
+    let contracts = [
+        for KeyValue(_, owner) in modules do
+            for target, conditions in owner.Conditions |> List.groupBy _.Function do
+                yield! contractsFor freshLocal definitions[target] conditions
+    ]
     let prepared =
-        { Modules = modules
-          Forced = Set.empty
-          Contracts = []
-          Problems = []
-          Consistency = Map.empty
-          Safety = Map.empty
-          Depends = Map.empty
-          Premises = Map.empty
-          Locations = Map.empty }
+        {
+            Modules = modules
+            Forced = Set.empty
+            Contracts = []
+            Problems = []
+            Consistency = Map.empty
+            Safety = Map.empty
+            Depends = Map.empty
+            Premises = Map.empty
+            Locations = Map.empty
+        }
         |> definePredicates contracts
     let byFunction = prepared.Contracts |> List.groupBy (fun contract -> contract.Function.Name) |> Map.ofList
     let prepared = prepared.Contracts |> List.fold (emitPostcondition freshLocal byFunction) prepared

@@ -15,15 +15,14 @@ type private Entry =
     /// A value with type variables. Its uses ask for the types they need, and each gets a binding of its own, evaluated once.
     | Value of Wanted
     | Top of GlobalName * quantified: int list
-and private Wanted =
-    {
-        /// The variables that mean something where the value is bound.
-        Visible: Set<int>
-        Quantified: int list
-        Copies: Dictionary<Type list, Core.Local>
-        /// For uses at types that only exist further in. It is evaluated again for each of them.
-        mutable Shared: Core.Local option
-    }
+and private Wanted = {
+    /// The variables that mean something where the value is bound.
+    Visible: Set<int>
+    Quantified: int list
+    Copies: Dictionary<Type list, Core.Local>
+    /// For uses at types that only exist further in. It is evaluated again for each of them.
+    mutable Shared: Core.Local option
+}
 
 type private Scope = { Entries: Map<BindingId, Entry>; Types: Map<int, Type>; Visible: Set<int> }
 
@@ -72,14 +71,16 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
                 variables <- variables + 1
                 { source.Variables[id] with Id = variables - 1 })
         quantified,
-        { scope with
-            Types =
-                List.fold2
-                    (fun types id (variable: TypeVariable) -> Map.add id (Type.Variable variable.Id) types)
-                    scope.Types
-                    ids
-                    quantified
-            Visible = (scope.Visible, quantified) ||> List.fold (fun visible variable -> visible.Add variable.Id) }
+        {
+            scope with
+                Types =
+                    List.fold2
+                        (fun types id (variable: TypeVariable) -> Map.add id (Type.Variable variable.Id) types)
+                        scope.Types
+                        ids
+                        quantified
+                Visible = (scope.Visible, quantified) ||> List.fold (fun visible variable -> visible.Add variable.Id)
+        }
 
     let quantifiers binding =
         match source.Quantifiers.TryGetValue binding with
@@ -104,11 +105,12 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
 
     let constructor (info: ValueInfo) : Constructor =
         match info.Kind with
-        | ValueKind.Constructor(owner, index) ->
-            { Type = owner
-              Index = index
-              Name = info.Name.Name
-              Arity = Arrows.split info.Scheme.Body |> fst |> List.length }
+        | ValueKind.Constructor(owner, index) -> {
+            Type = owner
+            Index = index
+            Name = info.Name.Name
+            Arity = Arrows.split info.Scheme.Body |> fst |> List.length
+          }
         | other -> invalidOp $"{other} is not a constructor"
 
     /// An external that has already had what its module gives it.
@@ -303,10 +305,11 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
                 let use' (parameter: Parameter) =
                     parameter.Name,
                     { Type = parameter.Type; Site = sites.Count; Form = Form.Local(parameter.Local, []) }
-                let record =
-                    { Type = result fields.Length kind
-                      Site = sites.Count
-                      Form = Form.Record(List.map use' parameters) }
+                let record = {
+                    Type = result fields.Length kind
+                    Site = sites.Count
+                    Form = Form.Record(List.map use' parameters)
+                }
                 make (if fields.IsEmpty then record.Form else Form.Lambda(parameters, record))
         | Reference.Broken _ -> invalidOp "a checked module has no broken names"
 
@@ -490,15 +493,20 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
                         result
                         result.Type
                         (Form.Let(
-                            { Recursive = false
-                              Bindings = [ { Local = target; Name = name; Quantified = variables; Body = build inner } ] },
+                            {
+                                Recursive = false
+                                Bindings = [
+                                    { Local = target; Name = name; Quantified = variables; Body = build inner }
+                                ]
+                            },
                             result
                         ))
             | None -> ()
             for copy in Seq.rev (Array.ofSeq wanted.Copies) do
-                let inner =
-                    { scope with
-                        Types = List.fold2 (fun types id kind -> Map.add id kind types) scope.Types quantified copy.Key }
+                let inner = {
+                    scope with
+                        Types = List.fold2 (fun types id kind -> Map.add id kind types) scope.Types quantified copy.Key
+                }
                 result <- plain copy.Value name (build inner) result
             result
 
@@ -568,11 +576,10 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
                 let left, right = expression scope left, expression scope right
                 // The checker keeps the operator's types with the whole expression.
                 let functionType = Type.Function(left.Type, Type.Function(right.Type, kind))
-                apply
-                    kind
-                    expr.Range
-                    (reference scope expr.Id functionType expr.Range operator.Function)
-                    [ left; right ]
+                apply kind expr.Range (reference scope expr.Id functionType expr.Range operator.Function) [
+                    left
+                    right
+                ]
         | ExprForm.Lambda(parameters, body) -> lambda scope expr.Range kind parameters body
         | ExprForm.Let(groups, body) -> definitions scope groups body
         | ExprForm.Case(subject, items) ->
@@ -695,10 +702,12 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
                 targets
                 |> List.map (fun (binder, parameters, target, binding) ->
                     let quantified, own = quantify inner (quantifiers binder.Id)
-                    { Local = target
-                      Name = binder.Name
-                      Quantified = quantified
-                      Body = functionBody own binding parameters })
+                    {
+                        Local = target
+                        Name = binder.Name
+                        Quantified = quantified
+                        Body = functionBody own binding parameters
+                    })
             let rest = definitions inner rest body
             like rest rest.Type (Form.Let({ Recursive = group.Recursive; Bindings = bindings }, rest))
 
@@ -714,14 +723,16 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
                     match binding.Head with
                     | BindingHead.Function(binder, parameters) -> binder, parameters, binding
                     | BindingHead.Destructure _ -> invalidOp "a pattern cannot be defined at the top of a module"))
-        let scope =
-            { Types = Map.empty
-              Visible = Set.empty
-              Entries =
-                Map.ofList
-                    [ for _, members in heads do
-                          for binder, _, _ in members do
-                              binder.Id, Entry.Top(binder.Global.Value, quantifiers binder.Id) ] }
+        let scope = {
+            Types = Map.empty
+            Visible = Set.empty
+            Entries =
+                Map.ofList [
+                    for _, members in heads do
+                        for binder, _, _ in members do
+                            binder.Id, Entry.Top(binder.Global.Value, quantifiers binder.Id)
+                ]
+        }
         let invariantHeads =
             heads
             |> List.collect snd
@@ -744,88 +755,107 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
                 |> List.map (fun (binder, parameters, binding) ->
                     let quantified, inner = quantify scope (quantifiers binder.Id)
                     if not binding.Conditions.IsEmpty then conditionScopes[binder.Id] <- inner
-                    ({ Name = binder.Global.Value
-                       Quantified = quantified
-                       Body = functionBody inner binding parameters }
+                    ({
+                        Name = binder.Global.Value
+                        Quantified = quantified
+                        Body = functionBody inner binding parameters
+                    }
                     : Definition)))
-        let conditions =
-            [ for _, members in heads do
-                  for binder, parameters, binding in
-                      members |> List.filter (fun (_, _, binding) -> not binding.Conditions.IsEmpty) do
-                      let inner = conditionScopes[binder.Id]
-                      for kind in [ Requires; Ensures ] do
-                          for number, condition in
-                              binding.Conditions |> List.filter (fun condition -> condition.Kind = kind) |> List.indexed do
-                              let parameters =
-                                  parameters
-                                  @ (condition.Result
-                                     |> Option.toList
-                                     |> List.map (fun result ->
-                                         ({ Id = -1
-                                            Range = condition.Range
-                                            Type = binding.Body.Type
-                                            Form = PatternForm.Bind result }
-                                         : Pattern<Type>)))
-                              let predicate = functionBody inner { binding with Body = condition.Body } parameters
-                              let text =
-                                  source.Source.Text.Substring(
-                                      condition.Body.Range.Start.Offset,
-                                      condition.Body.Range.End.Offset - condition.Body.Range.Start.Offset
-                                  )
-                              yield
-                                  { Function = binder.Global.Value
-                                    Kind = kind
-                                    Number = number + 1
-                                    Predicate = { predicate with Site = site condition.Range }
-                                    Text = text
-                                    Range = condition.Range } ]
+        let conditions = [
+            for _, members in heads do
+                for binder, parameters, binding in
+                    members |> List.filter (fun (_, _, binding) -> not binding.Conditions.IsEmpty) do
+                    let inner = conditionScopes[binder.Id]
+                    for kind in [ Requires; Ensures ] do
+                        for number, condition in
+                            binding.Conditions |> List.filter (fun condition -> condition.Kind = kind) |> List.indexed do
+                            let parameters =
+                                parameters
+                                @ (condition.Result
+                                   |> Option.toList
+                                   |> List.map (fun result ->
+                                       ({
+                                           Id = -1
+                                           Range = condition.Range
+                                           Type = binding.Body.Type
+                                           Form = PatternForm.Bind result
+                                       }
+                                       : Pattern<Type>)))
+                            let predicate = functionBody inner { binding with Body = condition.Body } parameters
+                            let text =
+                                source.Source.Text.Substring(
+                                    condition.Body.Range.Start.Offset,
+                                    condition.Body.Range.End.Offset - condition.Body.Range.Start.Offset
+                                )
+                            yield {
+                                Function = binder.Global.Value
+                                Kind = kind
+                                Number = number + 1
+                                Predicate = { predicate with Site = site condition.Range }
+                                Text = text
+                                Range = condition.Range
+                            }
+        ]
         let invariants =
             invariantHeads
             |> List.map (fun (binder, parameters, binding) ->
                 let quantified, inner = quantify scope (quantifiers binder.Id)
                 let body = functionBody inner binding parameters
                 let name = { binder.Global.Value with Name = binder.Name.Substring("$invariant/".Length) }
-                { Definition = { Name = name; Quantified = quantified; Body = body }
-                  Target = fst (Arrows.split body.Type) |> List.head
-                  Text =
-                    source.Source.Text.Substring(
-                        binding.Range.Start.Offset,
-                        binding.Range.End.Offset - binding.Range.Start.Offset
-                    ) })
-        { Id = home
-          Path = source.Source.Path
-          Document = source.Source.Path
-          Definitions = definitions
-          Sites = sites.ToArray()
-          Conditions = conditions
-          Invariants = invariants
-          SourceText = source.Source.Text
-          SourceHash =
-            System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes source.Source.Text)
-          Annotations =
-            [ for _, members in heads do
-                  for binder, _, binding in members do
-                      match binding.SourceAnnotation with
-                      | Some annotation -> yield binder.Global.Value, annotation
-                      | None -> () ]
-            |> Map.ofList
-          Exports = source.Interface.Values.Keys |> Set.ofSeq
-          Externals = externals |> Seq.map (fun entry -> entry.Key, entry.Value) |> Map.ofSeq
-          Types =
-            [ for KeyValue(name, info) in source.Types do
-                  match info.Shape with
-                  | TypeShape.Alias _ -> ()
-                  | TypeShape.Union cases when name <> boolType ->
-                      { Name = name
+                {
+                    Definition = { Name = name; Quantified = quantified; Body = body }
+                    Target = fst (Arrows.split body.Type) |> List.head
+                    Text =
+                        source.Source.Text.Substring(
+                            binding.Range.Start.Offset,
+                            binding.Range.End.Offset - binding.Range.Start.Offset
+                        )
+                })
+        {
+            Id = home
+            Path = source.Source.Path
+            Document = source.Source.Path
+            Definitions = definitions
+            Sites = sites.ToArray()
+            Conditions = conditions
+            Invariants = invariants
+            SourceText = source.Source.Text
+            SourceHash =
+                System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes source.Source.Text)
+            Annotations =
+                [
+                    for _, members in heads do
+                        for binder, _, binding in members do
+                            match binding.SourceAnnotation with
+                            | Some annotation -> yield binder.Global.Value, annotation
+                            | None -> ()
+                ]
+                |> Map.ofList
+            Exports = source.Interface.Values.Keys |> Set.ofSeq
+            Externals = externals |> Seq.map (fun entry -> entry.Key, entry.Value) |> Map.ofSeq
+            Types = [
+                for KeyValue(name, info) in source.Types do
+                    match info.Shape with
+                    | TypeShape.Alias _ -> ()
+                    | TypeShape.Union cases when name <> boolType -> {
+                        Name = name
                         Parameters = info.Parameters
                         Cases =
-                          cases
-                          |> List.map (fun case ->
-                              { Type = name; Index = case.Index; Name = case.Name.Name; Arity = case.Arguments.Length },
-                              case.Arguments) }
-                  | TypeShape.Union _
-                  | TypeShape.Opaque
-                  | TypeShape.Intrinsic -> { Name = name; Parameters = info.Parameters; Cases = [] } ] }
+                            cases
+                            |> List.map (fun case ->
+                                {
+                                    Type = name
+                                    Index = case.Index
+                                    Name = case.Name.Name
+                                    Arity = case.Arguments.Length
+                                },
+                                case.Arguments)
+                      }
+                    | TypeShape.Union _
+                    | TypeShape.Opaque
+                    | TypeShape.Intrinsic -> { Name = name; Parameters = info.Parameters; Cases = [] }
+            ]
+        }
 
 /// `interfaces` is what the module's imports offer, and `meanings` what the library catalog says.
 let run meanings interfaces (source: CheckedModule) : Module =

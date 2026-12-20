@@ -8,42 +8,54 @@ open System.Text.Json
 open Termacy.Elm.Cli
 open Termacy.Elm.Compiler.Checking
 
-let private source (name: string) text : SourceFile =
-    { Id = { Package = Project.package; Name = [ name ] }; Path = $"src/{name}.elm"; Text = text }
+let private source (name: string) text : SourceFile = {
+    Id = { Package = Project.package; Name = [ name ] }
+    Path = $"src/{name}.elm"
+    Text = text
+}
 
-type private Scenario =
-    {
-        Name: string
-        Limit: float
-        Edits: SourceFile array
-        /// For each version: how many modules are checked, and every error's path, code, expected and found.
-        Work: int
-        Errors: (string * string * string * string) list array
-    }
+type private Scenario = {
+    Name: string
+    Limit: float
+    Edits: SourceFile array
+    /// For each version: how many modules are checked, and every error's path, code, expected and found.
+    Work: int
+    Errors: (string * string * string * string) list array
+}
 
 let private scenarios =
     let leaf version = source "Leaf000" (Workload.leaf version 0)
     let root version = source "Root" (Workload.root version)
-    [ { Name = "private edit"
-        Limit = 100.
-        Edits = [| leaf Workload.Two; leaf Workload.One |]
-        Work = 1
-        Errors = [| []; [] |] }
-      { Name = "private error"
-        Limit = 100.
-        Edits = [| leaf Workload.Wrong; leaf Workload.One |]
-        Work = 1
-        Errors = [| [ "src/Leaf000.elm", "T001", "Int", "Bool" ]; [] |] }
-      { Name = "public edit"
-        Limit = 500.
-        Edits = [| root Workload.WithReady; root Workload.Plain |]
-        Work = 100
-        Errors = [| []; [] |] }
-      { Name = "public errors"
-        Limit = 500.
-        Edits = [| root Workload.TextValue; root Workload.Plain |]
-        Work = 100
-        Errors = [| [ for index in 0..8 -> $"src/Branch%02d{index}.elm", "T001", "number", "String" ]; [] |] } ]
+    [
+        {
+            Name = "private edit"
+            Limit = 100.
+            Edits = [| leaf Workload.Two; leaf Workload.One |]
+            Work = 1
+            Errors = [| []; [] |]
+        }
+        {
+            Name = "private error"
+            Limit = 100.
+            Edits = [| leaf Workload.Wrong; leaf Workload.One |]
+            Work = 1
+            Errors = [| [ "src/Leaf000.elm", "T001", "Int", "Bool" ]; [] |]
+        }
+        {
+            Name = "public edit"
+            Limit = 500.
+            Edits = [| root Workload.WithReady; root Workload.Plain |]
+            Work = 100
+            Errors = [| []; [] |]
+        }
+        {
+            Name = "public errors"
+            Limit = 500.
+            Edits = [| root Workload.TextValue; root Workload.Plain |]
+            Work = 100
+            Errors = [| [ for index in 0..8 -> $"src/Branch%02d{index}.elm", "T001", "number", "String" ]; [] |]
+        }
+    ]
 
 exception private Failed of string
 let private fail message = raise (Failed message)
@@ -63,18 +75,20 @@ let private typing (application: SourceFile list) : float array =
         let leaf = "src/Leaf000.elm"
         editor.Open(leaf, Workload.leaf Workload.One 0)
         editor.Ask("workspace/symbol", {| query = "nothing has this name" |}) |> ignore
-        [| for sample in 0..40 do
-               let text = Workload.leaf (if sample % 2 = 0 then Workload.Wrong else Workload.One) 0
-               let watch = Stopwatch.StartNew()
-               editor.Change(leaf, text)
-               let found = editor.Hear().GetProperty "params"
-               let time = watch.Elapsed.TotalMilliseconds
-               if
-                   found.GetProperty("diagnostics").GetArrayLength() <> 1 - sample % 2
-                   || found.GetProperty("uri").GetString() <> editor.Uri leaf
-               then
-                   fail $"typing: {found}"
-               if sample >= 10 then time |]
+        [|
+            for sample in 0..40 do
+                let text = Workload.leaf (if sample % 2 = 0 then Workload.Wrong else Workload.One) 0
+                let watch = Stopwatch.StartNew()
+                editor.Change(leaf, text)
+                let found = editor.Hear().GetProperty "params"
+                let time = watch.Elapsed.TotalMilliseconds
+                if
+                    found.GetProperty("diagnostics").GetArrayLength() <> 1 - sample % 2
+                    || found.GetProperty("uri").GetString() <> editor.Uri leaf
+                then
+                    fail $"typing: {found}"
+                if sample >= 10 then time
+        |]
         |> Array.sort
     finally
         Directory.Delete(folder, true)
@@ -140,47 +154,49 @@ let private run arguments =
                 if work <> scenario.Work then
                     fail $"{scenario.Name}: expected {scenario.Work} modules to be checked; found {work}"
 
-            let results =
-                [ for scenario in scenarios do
-                      for index in 0..1 do
-                          let edit = scenario.Edits[index]
-                          let _, reply = ask (request [ edit ])
-                          verify scenario index reply
-                          // The same errors, in full, as checking this version of everything from nothing.
-                          let sources = current.Add(edit.Id, edit) |> Map.toList |> List.map snd
-                          let lineAt = Diagnostics.lineAt sources
-                          let expected = Diagnostics.json lineAt (Session.check sources catalog).Diagnostics
-                          let actual =
-                              Diagnostics.json
-                                  lineAt
-                                  (Protocol.diagnostics (reply.RootElement.GetProperty "diagnostics"))
-                          if expected <> actual then
-                              fail $"{scenario.Name}: the running compiler and a fresh check disagree."
-                      let times =
-                          [| for sample in 0..40 do
-                                 let index = sample % 2
-                                 let line = request [ scenario.Edits[index] ]
-                                 let time, reply = ask line
-                                 verify scenario index reply
-                                 reply.Dispose()
-                                 if sample >= 10 then time |]
-                      ask (request [ scenario.Edits[1] ]) |> ignore
-                      scenario, Array.sort times ]
+            let results = [
+                for scenario in scenarios do
+                    for index in 0..1 do
+                        let edit = scenario.Edits[index]
+                        let _, reply = ask (request [ edit ])
+                        verify scenario index reply
+                        // The same errors, in full, as checking this version of everything from nothing.
+                        let sources = current.Add(edit.Id, edit) |> Map.toList |> List.map snd
+                        let lineAt = Diagnostics.lineAt sources
+                        let expected = Diagnostics.json lineAt (Session.check sources catalog).Diagnostics
+                        let actual =
+                            Diagnostics.json lineAt (Protocol.diagnostics (reply.RootElement.GetProperty "diagnostics"))
+                        if expected <> actual then
+                            fail $"{scenario.Name}: the running compiler and a fresh check disagree."
+                    let times = [|
+                        for sample in 0..40 do
+                            let index = sample % 2
+                            let line = request [ scenario.Edits[index] ]
+                            let time, reply = ask line
+                            verify scenario index reply
+                            reply.Dispose()
+                            if sample >= 10 then time
+                    |]
+                    ask (request [ scenario.Edits[1] ]) |> ignore
+                    scenario, Array.sort times
+            ]
             let results =
                 results
                 @ [ { Name = "typing"; Limit = 100.; Edits = [||]; Work = 1; Errors = [||] }, typing application ]
-            let reload =
-                { Name = "edit to running"
-                  Limit = 100.
-                  Edits = scenarios.Head.Edits
-                  Work = 1
-                  Errors = [| []; [] |] }
-            let reloadRoots =
-                [ for source in application do
-                      for KeyValue(_, info) in fresh.Interfaces[source.Id].Values do
-                          if info.Kind = ValueKind.Definition then
-                              yield String.Join(".", source.Id.Name) + "." + info.Name.Name
-                  yield "Leaf000.changing" ]
+            let reload = {
+                Name = "edit to running"
+                Limit = 100.
+                Edits = scenarios.Head.Edits
+                Work = 1
+                Errors = [| []; [] |]
+            }
+            let reloadRoots = [
+                for source in application do
+                    for KeyValue(_, info) in fresh.Interfaces[source.Id].Values do
+                        if info.Kind = ValueKind.Definition then
+                            yield String.Join(".", source.Id.Name) + "." + info.Name.Name
+                yield "Leaf000.changing"
+            ]
             let buildRequest items =
                 version <- version + 1L
                 Protocol.build version Set.empty items "Program" None (Some reloadRoots)
@@ -192,19 +208,21 @@ let private run arguments =
             requireLoaded initialBuild
             initialBuild.Dispose()
             let reloadTimes =
-                [| for sample in 0..40 do
-                       let index = sample % 2
-                       let time, reply = ask (buildRequest [ reload.Edits[index] ])
-                       use reply = reply
-                       verify reload index reply
-                       requireLoaded reply
-                       for stage in [ "lowered"; "compiled" ] do
-                           let worked =
-                               reply.RootElement.GetProperty("work").GetProperty(stage).EnumerateArray()
-                               |> Seq.map _.GetString()
-                               |> List.ofSeq
-                           if worked <> [ "Leaf000" ] then fail $"{stage}: expected only Leaf000; found {worked}"
-                       if sample >= 10 then time |]
+                [|
+                    for sample in 0..40 do
+                        let index = sample % 2
+                        let time, reply = ask (buildRequest [ reload.Edits[index] ])
+                        use reply = reply
+                        verify reload index reply
+                        requireLoaded reply
+                        for stage in [ "lowered"; "compiled" ] do
+                            let worked =
+                                reply.RootElement.GetProperty("work").GetProperty(stage).EnumerateArray()
+                                |> Seq.map _.GetString()
+                                |> List.ofSeq
+                            if worked <> [ "Leaf000" ] then fail $"{stage}: expected only Leaf000; found {worked}"
+                        if sample >= 10 then time
+                |]
                 |> Array.sort
             let results = results @ [ reload, reloadTimes ]
             // Memory must settle, whatever the number of edits.
@@ -252,19 +270,23 @@ let private run arguments =
                 for scenario, times in results do
                     writer.WriteStartObject scenario.Name
                     for name, time in
-                        [ "limit", scenario.Limit
-                          "median", median times
-                          "p95", times[times.Length * 95 / 100]
-                          "min", times[0]
-                          "max", Array.last times ] do
+                        [
+                            "limit", scenario.Limit
+                            "median", median times
+                            "p95", times[times.Length * 95 / 100]
+                            "min", times[0]
+                            "max", Array.last times
+                        ] do
                         writer.WriteNumber(name, Math.Round(time, 1))
                     writer.WriteEndObject()
                 writer.WriteEndObject()
                 writer.WriteEndObject()
             | _ -> ()
             match
-                [ for scenario, times in results do
-                      if median times > scenario.Limit then scenario.Name ]
+                [
+                    for scenario, times in results do
+                        if median times > scenario.Limit then scenario.Name
+                ]
             with
             | [] when float late <= float early * 1.5 -> 0
             | [] -> fail "The service keeps more memory the longer it runs."

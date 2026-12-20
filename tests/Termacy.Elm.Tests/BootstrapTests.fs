@@ -10,16 +10,18 @@ let ``every library module checks, and offers the types its documentation promis
     Assert.True((errors results).IsEmpty, Diagnostics.text (errors results))
     Assert.Equal(34, results.Interfaces.Count)
     for home, name, expected in
-        [ "List", "map", "(a -> b) -> List a -> List b"
-          "Dict", "get", "comparable -> Dict.Dict comparable a -> Maybe.Maybe a"
-          "Array", "indexedMap", "(Int -> a -> b) -> Array.Array a -> Array.Array b"
-          "Bytes.Decode", "loop", "a -> (a -> Bytes.Decode.Decoder (Bytes.Decode.Step a b)) -> Bytes.Decode.Decoder b"
-          "Json.Decode", "andThen", "(a -> Json.Decode.Decoder b) -> Json.Decode.Decoder a -> Json.Decode.Decoder b"
-          "Random", "step", "Random.Generator a -> Random.Seed -> (a, Random.Seed)"
-          "Time", "every", "Float -> (Time.Posix -> a) -> Platform.Sub.Sub a"
-          "Http",
-          "task",
-          "{ body : Http.Body, headers : List Http.Header, method : String, resolver : Http.Resolver a b, timeout : Maybe.Maybe Float, url : String } -> Platform.Task a b" ] do
+        [
+            "List", "map", "(a -> b) -> List a -> List b"
+            "Dict", "get", "comparable -> Dict.Dict comparable a -> Maybe.Maybe a"
+            "Array", "indexedMap", "(Int -> a -> b) -> Array.Array a -> Array.Array b"
+            "Bytes.Decode", "loop", "a -> (a -> Bytes.Decode.Decoder (Bytes.Decode.Step a b)) -> Bytes.Decode.Decoder b"
+            "Json.Decode", "andThen", "(a -> Json.Decode.Decoder b) -> Json.Decode.Decoder a -> Json.Decode.Decoder b"
+            "Random", "step", "Random.Generator a -> Random.Seed -> (a, Random.Seed)"
+            "Time", "every", "Float -> (Time.Posix -> a) -> Platform.Sub.Sub a"
+            "Http",
+            "task",
+            "{ body : Http.Body, headers : List Http.Header, method : String, resolver : Http.Resolver a b, timeout : Maybe.Maybe Float, url : String } -> Platform.Task a b"
+        ] do
         Assert.Equal(
             $"{home}.{name} : {expected}",
             $"{home}.{name} : {TypeText.scheme (contract home results).Values[name].Scheme}"
@@ -161,21 +163,22 @@ let private error = CheckingFixtures.error
 
 [<Fact>]
 let ``an application has no library privileges`` () =
-    rejects
-        "«effect module Main where { command = X } exposing (..)»\ntype X a = X\n"
-        [ error 1 "R010" "ordinary application module" "effect module" ]
-    rejects
-        "module Main exposing (..)\nx = «Elm.Kernel.Basics.add»\n"
-        [ error 1 "R010" "public Elm value" "kernel value" ]
-    rejects
-        "module Main exposing (..)\nimport «Elm.Kernel.Basics»\nx = 1\n"
-        [ error 1 "R010" "public Elm module" "kernel module" ]
-    rejects
-        "module Main exposing (..)\nimport «Elm.JsArray»\nx = 1\n"
-        [ error 1 "R001" "visible module" "unexposed module 'Elm.JsArray'" ]
-    rejects
-        "module Main exposing (..)\nimport «Nowhere»\nx : Int\nx = «2:True»\n"
-        [ error 1 "R001" "visible module" "unknown module 'Nowhere'"; error 2 "T001" "Int" "Bool" ]
+    rejects "«effect module Main where { command = X } exposing (..)»\ntype X a = X\n" [
+        error 1 "R010" "ordinary application module" "effect module"
+    ]
+    rejects "module Main exposing (..)\nx = «Elm.Kernel.Basics.add»\n" [
+        error 1 "R010" "public Elm value" "kernel value"
+    ]
+    rejects "module Main exposing (..)\nimport «Elm.Kernel.Basics»\nx = 1\n" [
+        error 1 "R010" "public Elm module" "kernel module"
+    ]
+    rejects "module Main exposing (..)\nimport «Elm.JsArray»\nx = 1\n" [
+        error 1 "R001" "visible module" "unexposed module 'Elm.JsArray'"
+    ]
+    rejects "module Main exposing (..)\nimport «Nowhere»\nx : Int\nx = «2:True»\n" [
+        error 1 "R001" "visible module" "unknown module 'Nowhere'"
+        error 2 "T001" "Int" "Bool"
+    ]
     accepts
         "module Main exposing (..)\ntype Token = Token\nsame : Token -> Token\nsame token = case token of\n    Token -> Token\n"
 
@@ -192,23 +195,23 @@ let ``ports carry only what can cross them`` () =
     rejects (app "port send : «a -> Cmd msg»\n") [ payload "a" ]
     rejects (app "port send : «{ r | x : Int } -> Cmd msg»\n") [ payload "{ r | x : Int }" ]
     rejects (app "port receive : «((Int -> Int) -> msg) -> Sub msg»\n") [ payload "Int -> Int" ]
-    rejects
-        (app "port send : «String -> Cmd String»\n")
-        [ error 1 "R011" "supported port shape" "String -> Platform.Cmd.Cmd String" ]
-    rejects
-        "module Main exposing (..)\n«port send : String -> Cmd msg»\n"
-        [ error 1 "R011" "port module" "ordinary module" ]
+    rejects (app "port send : «String -> Cmd String»\n") [
+        error 1 "R011" "supported port shape" "String -> Platform.Cmd.Cmd String"
+    ]
+    rejects "module Main exposing (..)\n«port send : String -> Cmd msg»\n" [
+        error 1 "R011" "port module" "ordinary module"
+    ]
 
 [<Fact>]
 let ``one failed import leaves the rest of a project checked`` () =
     let results =
-        checkAll
-            (build (files ()))
-            [ "module A exposing (..)\nwrong = 1 + \"a\"\nfine = 1\n"
-              "module B exposing (..)\nimport A\nuse = A.wrong\nother : Int\nother = True\n"
-              "module C exposing (..)\nimport B\nuse = B.use\n"
-              "module D exposing (..)\nd : Int\nd = False\n"
-              "module E exposing (..)\nimport D\nimport List\nlength = List.length []\n" ]
+        checkAll (build (files ())) [
+            "module A exposing (..)\nwrong = 1 + \"a\"\nfine = 1\n"
+            "module B exposing (..)\nimport A\nuse = A.wrong\nother : Int\nother = True\n"
+            "module C exposing (..)\nimport B\nuse = B.use\n"
+            "module D exposing (..)\nd : Int\nd = False\n"
+            "module E exposing (..)\nimport D\nimport List\nlength = List.length []\n"
+        ]
     let summary name = errorsIn name results |> List.map (fun item -> item.Code, item.Expected, item.Found)
     Assert.Equal<(string * string * string) list>([ "T001", "number", "String" ], summary "A")
     Assert.Equal<(string * string * string) list>([ "T001", "Int", "Bool" ], summary "B")
@@ -222,19 +225,21 @@ let ``one failed import leaves the rest of a project checked`` () =
 let ``the outdated test suite shipped with the JSON library is rejected`` () =
     let files = files ()
     let results =
-        checkAll
-            (build files)
-            [ System.IO.File.ReadAllText(System.IO.Path.Combine(root, "vendor/elm-json/tests/Json.elm"))
-              "module Test exposing (..)\nimport Expect\ntype Test = Test\ndescribe : String -> List Test -> Test\ndescribe _ _ = Test\ntest : String -> (() -> Expect.Expectation) -> Test\ntest _ _ = Test\n"
-              "module Expect exposing (..)\ntype Expectation = Expectation\nequal : a -> a -> Expectation\nequal _ _ = Expectation\npass : Expectation\npass = Expectation\nfail : String -> Expectation\nfail _ = Expectation\n" ]
+        checkAll (build files) [
+            System.IO.File.ReadAllText(System.IO.Path.Combine(root, "vendor/elm-json/tests/Json.elm"))
+            "module Test exposing (..)\nimport Expect\ntype Test = Test\ndescribe : String -> List Test -> Test\ndescribe _ _ = Test\ntest : String -> (() -> Expect.Expectation) -> Test\ntest _ _ = Test\n"
+            "module Expect exposing (..)\ntype Expectation = Expectation\nequal : a -> a -> Expectation\nequal _ _ = Expectation\npass : Expectation\npass = Expectation\nfail : String -> Expectation\nfail _ = Expectation\n"
+        ]
     let found =
         errorsIn "Test.Json" results
         |> List.map (fun item -> item.Range.Start.Line, item.Code, item.Expected, item.Found)
     // It was written when a failed decoder gave a String.
     Assert.Equal<(int * string * string * string) list>(
-        [ 53, "T001", "Result.Result String a", "Result.Result Json.Decode.Error (Dict.Dict String Float)"
-          75, "T001", "String", "Json.Decode.Error"
-          82, "T001", "String", "Json.Decode.Error" ],
+        [
+            53, "T001", "Result.Result String a", "Result.Result Json.Decode.Error (Dict.Dict String Float)"
+            75, "T001", "String", "Json.Decode.Error"
+            82, "T001", "String", "Json.Decode.Error"
+        ],
         found
     )
 
@@ -262,9 +267,11 @@ let ``libraries are configured by data, so renaming everything in it changes not
     let schemes files =
         let results = checkAll (build files) []
         Assert.True((errors results).IsEmpty, Diagnostics.text (errors results))
-        [ for KeyValue(id, contract) in results.Interfaces do
-              for KeyValue(name, info) in contract.Values do
-                  $"{id.Name}.{name} : {TypeText.scheme info.Scheme}" ]
+        [
+            for KeyValue(id, contract) in results.Interfaces do
+                for KeyValue(name, info) in contract.Values do
+                    $"{id.Name}.{name} : {TypeText.scheme info.Scheme}"
+        ]
     Assert.Equal<string list>(schemes before, schemes repinned)
     // And nothing in the compiler itself mentions what those names stand for.
     for path in

@@ -31,10 +31,11 @@ let ``the runtime fault says the same Int range`` () =
 
 [<Fact>]
 let ``docs/codes.md agrees with the table`` () =
-    let documented =
-        [ for line in File.ReadAllLines(Path.Combine(root, "docs/codes.md")) do
-              let trimmed = line.Trim()
-              if trimmed.StartsWith "|" && not (trimmed.StartsWith "|---") && not (trimmed.StartsWith "| Code") then
-                  let parts = trimmed.Trim('|').Split('|') |> Array.map _.Trim()
-                  if parts.Length = 2 then parts[0], parts[1] ]
+    let documented = [
+        for line in File.ReadAllLines(Path.Combine(root, "docs/codes.md")) do
+            let trimmed = line.Trim()
+            if trimmed.StartsWith "|" && not (trimmed.StartsWith "|---") && not (trimmed.StartsWith "| Code") then
+                let parts = trimmed.Trim('|').Split('|') |> Array.map _.Trim()
+                if parts.Length = 2 then parts[0], parts[1]
+    ]
     Assert.Equal<list<string * string>>(List.sort Codes.all, List.sort documented)

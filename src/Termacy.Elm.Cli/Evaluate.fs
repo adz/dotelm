@@ -38,8 +38,10 @@ let serve (input: Stream) (output: Stream) : int =
                 let entry = request["entry"].GetValue<string>()
                 let limit = request["limit"].GetValue<int>()
                 let assemblies =
-                    [ for path in Directory.GetFiles(folder, "*.dll") ->
-                          Path.GetFileNameWithoutExtension path, File.ReadAllBytes path ]
+                    [
+                        for path in Directory.GetFiles(folder, "*.dll") ->
+                            Path.GetFileNameWithoutExtension path, File.ReadAllBytes path
+                    ]
                     |> Map.ofList
                 let loaded = Incremental.load { Entry = entry; Assemblies = assemblies; References = Map.empty }
                 try
@@ -48,11 +50,11 @@ let serve (input: Stream) (output: Stream) : int =
                         let whole = Display.Of(loaded.Image.Main)
                         let cut = whole.Length > limit
                         let shown = if cut then whole.Substring(0, limit) + "…" else whole
-                        write
-                            writer
-                            [ "value", JsonValue.Create shown
-                              "truncated", JsonValue.Create cut
-                              "bytes", JsonValue.Create whole.Length ]
+                        write writer [
+                            "value", JsonValue.Create shown
+                            "truncated", JsonValue.Create cut
+                            "bytes", JsonValue.Create whole.Length
+                        ]
                     with
                     | :? ElmFault as fault ->
                         let struct (line, column) = fault.Start

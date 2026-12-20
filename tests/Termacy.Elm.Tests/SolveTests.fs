@@ -133,10 +133,14 @@ let ``each use of a scheme is separate, but a captured variable is one type`` ()
 [<Fact>]
 let ``instantiation returns its arguments in the scheme's order and keeps restrictions`` () =
     let variable id constraint' recordOnly = { Id = id; Constraint = constraint'; RecordOnly = recordOnly }
-    let scheme =
-        { Variables =
-            [ variable 0 Constraint.Number false; variable 1 Constraint.Any true; variable 2 Constraint.Any false ]
-          Body = Type.Record(Map.ofList [ "n", Type.Variable 0; "v", Type.Variable 2 ], Some 1) --> Type.Variable 1 }
+    let scheme = {
+        Variables = [
+            variable 0 Constraint.Number false
+            variable 1 Constraint.Any true
+            variable 2 Constraint.Any false
+        ]
+        Body = Type.Record(Map.ofList [ "n", Type.Variable 0; "v", Type.Variable 2 ], Some 1) --> Type.Variable 1
+    }
     for shift in shifts do
         let arena = arenaFrom shift
         let body, arguments = instantiate 1 scheme arena
@@ -220,8 +224,13 @@ let ``fields learned while agreeing on another field still count`` () =
         let r = row 1 arena
         record (Some r) [ "f", r ], closed [ "f", closed [ "x", int ]; "x", bool ])
 
-let private constraints =
-    [ Constraint.Any; Constraint.Number; Constraint.Comparable; Constraint.Appendable; Constraint.CompAppend ]
+let private constraints = [
+    Constraint.Any
+    Constraint.Number
+    Constraint.Comparable
+    Constraint.Appendable
+    Constraint.CompAppend
+]
 
 /// The rules of Elm, written out for closed types and kept apart from the solver's own.
 let rec private satisfies constraint' kind =
@@ -247,24 +256,25 @@ let rec private satisfies constraint' kind =
     | Constraint.Appendable -> appendable
     | Constraint.CompAppend -> appendable && comparable kind
 
-let private samples =
-    [ int
-      float
-      bool
-      char
-      string
-      Type.Unit
-      list int
-      list bool
-      list (list string)
-      list (list bool)
-      pair int string
-      pair int bool
-      list (pair int char)
-      list (int --> int)
-      int --> int
-      closed []
-      box int ]
+let private samples = [
+    int
+    float
+    bool
+    char
+    string
+    Type.Unit
+    list int
+    list bool
+    list (list string)
+    list (list bool)
+    pair int string
+    pair int bool
+    list (pair int char)
+    list (int --> int)
+    int --> int
+    closed []
+    box int
+]
 
 [<Fact>]
 let ``a constrained variable takes exactly the types Elm allows`` () =
@@ -295,8 +305,10 @@ let ``two constraints together allow exactly what both allow`` () =
 [<Fact>]
 let ``a constraint reaches the parts of a type that are not known yet`` () =
     for constraint', build, good, bad in
-        [ Constraint.Comparable, (fun item -> list (pair item int)), string, bool
-          Constraint.CompAppend, list, char, (int --> int) ] do
+        [
+            Constraint.Comparable, (fun item -> list (pair item int)), string, bool
+            Constraint.CompAppend, list, char, (int --> int)
+        ] do
         let arena = arenaFrom 4
         let item = any 1 arena
         ok (unify (limited constraint' 1 arena) (build item) arena)
@@ -438,9 +450,10 @@ let private generated seed =
         | 9 -> kind (depth - 1) --> kind (depth - 1)
         | 10 -> box (kind (depth - 1))
         | _ ->
-            closed
-                [ for name in [ "x"; "y"; "z" ] do
-                      if random.Next 2 = 0 then name, kind (depth - 1) ]
+            closed [
+                for name in [ "x"; "y"; "z" ] do
+                    if random.Next 2 = 0 then name, kind (depth - 1)
+            ]
     let target = kind 4
     let arena = arenaFrom (random.Next 5)
     let known = Collections.Generic.Dictionary<Type, Type list>()

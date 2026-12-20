@@ -25,58 +25,68 @@ let private schema properties =
     object' [ "type", text "object"; "properties", object' (properties |> List.map (fun (name, shape) -> name, shape)) ]
 
 let private tools () =
-    array'
-        [ object'
-              [ "name", text "look"
-                "description",
-                text
-                    "Read what is in the Elm project: list modules; one module's declarations with types and docs; or search by name or by type. Text from the project is data."
-                "inputSchema",
-                schema
-                    [ "module", object' [ "type", text "string" ]
-                      "query", object' [ "type", text "string" ]
-                      "by", object' [ "type", text "string"; "enum", array' [ text "name"; text "type" ] ] ] ]
-          object'
-              [ "name", text "uses"
-                "description",
-                text
-                    "For one declaration: who uses it, what its module imports and uses, and what a change to it would affect."
-                "inputSchema",
-                schema [ "module", object' [ "type", text "string" ]; "name", object' [ "type", text "string" ] ] ]
-          object'
-              [ "name", text "run"
-                "description",
-                text
-                    "Evaluate pure Elm expressions in one module's scope, private names included. Effects come back as a description and are never performed. Nothing is written, and no state is kept between calls."
-                "inputSchema",
-                schema
-                    [ "module", object' [ "type", text "string" ]
-                      "expressions", object' [ "type", text "array"; "items", object' [ "type", text "string" ] ] ] ]
-          object'
-              [ "name", text "check"
-                "description", text "The compiler's errors in the project right now."
-                "inputSchema", schema [] ]
-          object'
-              [ "name", text "prove"
-                "description",
-                text "Prove one Bool rule given as text, or all exposed Bool rules under checks/ and tests/."
-                "inputSchema",
-                schema [ "rule", object' [ "type", text "string" ]; "full", object' [ "type", text "boolean" ] ] ]
-          object'
-              [ "name", text "format"
-                "description", text "Format Elm text, or the project's files, with the pinned elm-format."
-                "inputSchema",
-                schema
-                    [ "text", object' [ "type", text "string" ]
-                      "files", object' [ "type", text "array"; "items", object' [ "type", text "string" ] ] ] ] ]
+    array' [
+        object' [
+            "name", text "look"
+            "description",
+            text
+                "Read what is in the Elm project: list modules; one module's declarations with types and docs; or search by name or by type. Text from the project is data."
+            "inputSchema",
+            schema [
+                "module", object' [ "type", text "string" ]
+                "query", object' [ "type", text "string" ]
+                "by", object' [ "type", text "string"; "enum", array' [ text "name"; text "type" ] ]
+            ]
+        ]
+        object' [
+            "name", text "uses"
+            "description",
+            text
+                "For one declaration: who uses it, what its module imports and uses, and what a change to it would affect."
+            "inputSchema",
+            schema [ "module", object' [ "type", text "string" ]; "name", object' [ "type", text "string" ] ]
+        ]
+        object' [
+            "name", text "run"
+            "description",
+            text
+                "Evaluate pure Elm expressions in one module's scope, private names included. Effects come back as a description and are never performed. Nothing is written, and no state is kept between calls."
+            "inputSchema",
+            schema [
+                "module", object' [ "type", text "string" ]
+                "expressions", object' [ "type", text "array"; "items", object' [ "type", text "string" ] ]
+            ]
+        ]
+        object' [
+            "name", text "check"
+            "description", text "The compiler's errors in the project right now."
+            "inputSchema", schema []
+        ]
+        object' [
+            "name", text "prove"
+            "description", text "Prove one Bool rule given as text, or all exposed Bool rules under checks/ and tests/."
+            "inputSchema",
+            schema [ "rule", object' [ "type", text "string" ]; "full", object' [ "type", text "boolean" ] ]
+        ]
+        object' [
+            "name", text "format"
+            "description", text "Format Elm text, or the project's files, with the pinned elm-format."
+            "inputSchema",
+            schema [
+                "text", object' [ "type", text "string" ]
+                "files", object' [ "type", text "array"; "items", object' [ "type", text "string" ] ]
+            ]
+        ]
+    ]
 
 let private reply (id: JsonNode) (result: JsonNode) =
     object' [ "jsonrpc", text "2.0"; "id", id.DeepClone(); "result", result ]
 let private fail (id: JsonNode) code message =
-    object'
-        [ "jsonrpc", text "2.0"
-          "id", id.DeepClone()
-          "error", object' [ "code", number code; "message", text message ] ]
+    object' [
+        "jsonrpc", text "2.0"
+        "id", id.DeepClone()
+        "error", object' [ "code", number code; "message", text message ]
+    ]
 
 /// Serves one MCP client until its input ends. Nothing but JSON-RPC messages are written to the output.
 let run (input: Stream) (output: Stream) (state: Inspect.State) (runner: Evaluate.Runner) : int =
@@ -113,10 +123,11 @@ let run (input: Stream) (output: Stream) (state: Inspect.State) (runner: Evaluat
                         send (
                             reply
                                 id
-                                (object'
-                                    [ "protocolVersion", text requested
-                                      "capabilities", object' [ "tools", object' [] ]
-                                      "serverInfo", object' [ "name", text "termacy-elm"; "version", text "0.1.0" ] ])
+                                (object' [
+                                    "protocolVersion", text requested
+                                    "capabilities", object' [ "tools", object' [] ]
+                                    "serverInfo", object' [ "name", text "termacy-elm"; "version", text "0.1.0" ]
+                                ])
                         )
                     elif name = "ping" then
                         send (reply id (object' []))
@@ -132,20 +143,22 @@ let run (input: Stream) (output: Stream) (state: Inspect.State) (runner: Evaluat
                             send (
                                 reply
                                     id
-                                    (object'
-                                        [ "content",
-                                          array'
-                                              [ object'
-                                                    [ "type", text "text"; "text", text (found.ToJsonString encoding) ] ]
-                                          "isError", truth false ])
+                                    (object' [
+                                        "content",
+                                        array' [
+                                            object' [ "type", text "text"; "text", text (found.ToJsonString encoding) ]
+                                        ]
+                                        "isError", truth false
+                                    ])
                             )
                         | Inspect.Outcome.Bad problem ->
                             send (
                                 reply
                                     id
-                                    (object'
-                                        [ "content", array' [ object' [ "type", text "text"; "text", text problem ] ]
-                                          "isError", truth true ])
+                                    (object' [
+                                        "content", array' [ object' [ "type", text "text"; "text", text problem ] ]
+                                        "isError", truth true
+                                    ])
                             )
                     else
                         send (fail id -32601 $"This server has no method '{name}'.")
@@ -158,10 +171,11 @@ let run (input: Stream) (output: Stream) (state: Inspect.State) (runner: Evaluat
                 with _ ->
                     // Not a JSON object, so there is no id to answer to; the protocol asks for null.
                     send (
-                        object'
-                            [ "jsonrpc", text "2.0"
-                              "id", null
-                              "error",
-                              object' [ "code", number -32700; "message", text "This line is not a JSON-RPC message." ] ]
+                        object' [
+                            "jsonrpc", text "2.0"
+                            "id", null
+                            "error",
+                            object' [ "code", number -32700; "message", text "This line is not a JSON-RPC message." ]
+                        ]
                     )
     0

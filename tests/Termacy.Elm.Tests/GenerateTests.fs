@@ -25,11 +25,12 @@ let internal verified image =
     | problems -> failwith (String.Join("\n", List.truncate 10 problems))
 let internal compile (files: SourceFile list) =
     let modules = lower files
-    let roots =
-        [ for KeyValue(id, item) in modules do
-              if id.Package = "app" then
-                  for _, members in item.Definitions do
-                      for definition in members -> definition.Name ]
+    let roots = [
+        for KeyValue(id, item) in modules do
+            if id.Package = "app" then
+                for _, members in item.Definitions do
+                    for definition in members -> definition.Name
+    ]
     Generated.image (Bootstrap.contents catalog.Value) modules roots |> verified
 let internal program body =
     let running = Generated.Running(compile [ source "M" ("module M exposing (..)\n" + body) ])
@@ -37,9 +38,10 @@ let internal program body =
     running
 let private incrementalProgram body =
     let modules = lower [ source "M" ("module M exposing (..)\n" + body) ]
-    let roots =
-        [ for _, definitions in modules[appModule "M"].Definitions do
-              for definition in definitions -> definition.Name ]
+    let roots = [
+        for _, definitions in modules[appModule "M"].Definitions do
+            for definition in definitions -> definition.Name
+    ]
     Generated.Running(Generated.bundle (Bootstrap.contents catalog.Value) modules roots)
 
 let internal shows (expected: string) body =
@@ -69,47 +71,53 @@ let ``conditions leave every emitted instruction byte unchanged`` () =
     let instructions (image: byte array) =
         use reader = new System.Reflection.PortableExecutable.PEReader(new IO.MemoryStream(image))
         let metadata = reader.GetMetadataReader()
-        [ for handle in metadata.MethodDefinitions do
-              let method = metadata.GetMethodDefinition handle
-              if method.RelativeVirtualAddress <> 0 then
-                  yield
-                      metadata.GetString method.Name,
-                      reader.GetMethodBody(method.RelativeVirtualAddress).GetILBytes() |> Array.toList ]
+        [
+            for handle in metadata.MethodDefinitions do
+                let method = metadata.GetMethodDefinition handle
+                if method.RelativeVirtualAddress <> 0 then
+                    yield
+                        metadata.GetString method.Name,
+                        reader.GetMethodBody(method.RelativeVirtualAddress).GetILBytes() |> Array.toList
+        ]
     let plain =
-        compile
-            [ source
-                  "M"
-                  "module M exposing (Account, keep)\ntype Account = Account Int\nkeep : Int -> Account\nkeep number = Account number" ]
+        compile [
+            source
+                "M"
+                "module M exposing (Account, keep)\ntype Account = Account Int\nkeep : Int -> Account\nkeep number = Account number"
+        ]
     let conditioned =
-        compile
-            [ source
-                  "M"
-                  "module M exposing (Account, keep)\ntype Account = Account Int\ninvariant (Account number) -> number >= 0\nkeep : Int -> Account\nkeep number =\n    requires number >= 0\n    ensures result == Account number\n    Account number" ]
+        compile [
+            source
+                "M"
+                "module M exposing (Account, keep)\ntype Account = Account Int\ninvariant (Account number) -> number >= 0\nkeep : Int -> Account\nkeep number =\n    requires number >= 0\n    ensures result == Account number\n    Account number"
+        ]
     Assert.Equal<(string * byte list) list>(instructions plain, instructions conditioned)
 
 [<Fact>]
 let ``every pure library module becomes a verified assembly`` () =
     let modules = lower []
     let pure' =
-        set
-            [ "Basics"
-              "List"
-              "Maybe"
-              "Result"
-              "String"
-              "Char"
-              "Tuple"
-              "Bitwise"
-              "Debug"
-              "Dict"
-              "Set"
-              "Array"
-              "Elm.JsArray" ]
-    let roots =
-        [ for KeyValue(id, item) in modules do
-              if pure'.Contains(String.Join(".", id.Name)) then
-                  for _, members in item.Definitions do
-                      for definition in members -> definition.Name ]
+        set [
+            "Basics"
+            "List"
+            "Maybe"
+            "Result"
+            "String"
+            "Char"
+            "Tuple"
+            "Bitwise"
+            "Debug"
+            "Dict"
+            "Set"
+            "Array"
+            "Elm.JsArray"
+        ]
+    let roots = [
+        for KeyValue(id, item) in modules do
+            if pure'.Contains(String.Join(".", id.Name)) then
+                for _, members in item.Definitions do
+                    for definition in members -> definition.Name
+    ]
     Assert.True(roots.Length > 250, $"{roots.Length}")
     Generated.image (Bootstrap.contents catalog.Value) modules roots |> verified |> ignore
 
@@ -267,22 +275,27 @@ let ``images can be replaced and unloaded`` () =
 
 let private reportsOf (running: Generated.Running) name =
     let text = running.Show("Reports", name)
-    [ for report in text.Split "{ name = " |> Array.skip 1 ->
-          let at = report.IndexOf ", problem = "
-          report.Substring(0, at), report.Substring(at + 12).TrimEnd(',', ']', ' ', '}') ]
+    [
+        for report in text.Split "{ name = " |> Array.skip 1 ->
+            let at = report.IndexOf ", problem = "
+            report.Substring(0, at), report.Substring(at + 12).TrimEnd(',', ']', ' ', '}')
+    ]
 
 [<Fact>]
 let ``elm/core passes its own tests`` () =
     let root = IO.Path.GetFullPath(IO.Path.Combine(__SOURCE_DIRECTORY__, "../.."))
-    let read folder =
-        [ for path in IO.Directory.GetFiles(folder, "*.elm", IO.SearchOption.AllDirectories) |> Array.sort ->
-              let name =
-                  IO.Path.ChangeExtension(IO.Path.GetRelativePath(folder, path), null).Split
-                      IO.Path.DirectorySeparatorChar
-                  |> List.ofArray
-              { Id = { Package = "app"; Name = name }
+    let read folder = [
+        for path in IO.Directory.GetFiles(folder, "*.elm", IO.SearchOption.AllDirectories) |> Array.sort ->
+            let name =
+                IO.Path.ChangeExtension(IO.Path.GetRelativePath(folder, path), null).Split
+                    IO.Path.DirectorySeparatorChar
+                |> List.ofArray
+            {
+                Id = { Package = "app"; Name = name }
                 Path = IO.Path.GetRelativePath(root, path)
-                Text = IO.File.ReadAllText path } ]
+                Text = IO.File.ReadAllText path
+            }
+    ]
     let files =
         read (IO.Path.Combine(root, "vendor/elm-core/tests/tests")) @ read (IO.Path.Combine(root, "tests/elm/support"))
     let modules = lower files
@@ -294,13 +307,17 @@ let ``elm/core passes its own tests`` () =
         "",
         String.Join(
             "\n",
-            [ for name, problem in all do
-                  if problem <> "Nothing" then $"{name}: {problem}" ]
+            [
+                for name, problem in all do
+                    if problem <> "Nothing" then $"{name}: {problem}"
+            ]
         )
     )
     Assert.True(all.Length > 300, $"only {all.Length} tests")
     Assert.Equal<string list>(
         [ "\"Broken / unequal\""; "\"Broken / small\"" ],
-        [ for name, problem in reportsOf running "broken" do
-              if problem <> "Nothing" then name ]
+        [
+            for name, problem in reportsOf running "broken" do
+                if problem <> "Nothing" then name
+        ]
     )

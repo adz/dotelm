@@ -74,8 +74,10 @@ let ``printer uses changed typed expressions rather than source or tokens`` () =
         tree.Declarations
         |> List.map (fun declaration ->
             match declaration.Value with
-            | ValueDeclaration(head, body) ->
-                { declaration with Value = ValueDeclaration(head, { body with Value = StringLiteral "fresh\nvalue" }) }
+            | ValueDeclaration(head, body) -> {
+                declaration with
+                    Value = ValueDeclaration(head, { body with Value = StringLiteral "fresh\nvalue" })
+              }
             | _ -> failwith "Expected value declaration")
     let changed = { tree with Declarations = declarations }
     let printed = Printer.printModule changed
@@ -105,19 +107,50 @@ let ``nested let case if and lambda preserve their structure`` () =
         "value x =\n    let\n        a =\n            let\n                b = x\n            in\n            b\n    in\n    case a of\n        Just n ->\n            if n > 0 then (\\y -> y + n) else (\\_ -> 0)\n        Nothing ->\n            identity"
     match body source with
     | LetExpression([ { Value = ValueDeclaration(_, { Value = LetExpression([ _ ], { Value = Reference b }) }) } ],
-                    { Value = CaseExpression({ Value = Reference a },
-                                             [ { Value = { Pattern = { Value = ConstructorPattern(just,
-                                                                                                  [ { Value = VariablePattern n } ]) }
-                                                           Body = { Value = IfExpression({ Value = OperatorChain _ },
-                                                                                         { Value = Lambda([ _ ],
-                                                                                                          { Value = OperatorChain _ }) },
-                                                                                         { Value = Lambda([ { Value = WildcardPattern } ],
-                                                                                                          _) }) } } }
-                                               { Value = { Pattern = { Value = ConstructorPattern(nothing, []) }
-                                                           Body = { Value = Reference identity } } } ]) }) ->
+                    {
+                        Value = CaseExpression({ Value = Reference a },
+                                               [ {
+                                                     Value = {
+                                                                 Pattern = {
+                                                                               Value = ConstructorPattern(just,
+                                                                                                          [ {
+                                                                                                                Value = VariablePattern n
+                                                                                                            } ])
+                                                                           }
+                                                                 Body = {
+                                                                            Value = IfExpression({
+                                                                                                     Value = OperatorChain _
+                                                                                                 },
+                                                                                                 {
+                                                                                                     Value = Lambda([ _ ],
+                                                                                                                    {
+                                                                                                                        Value = OperatorChain _
+                                                                                                                    })
+                                                                                                 },
+                                                                                                 {
+                                                                                                     Value = Lambda([ {
+                                                                                                                          Value = WildcardPattern
+                                                                                                                      } ],
+                                                                                                                    _)
+                                                                                                 })
+                                                                        }
+                                                             }
+                                                 }
+                                                 {
+                                                     Value = {
+                                                                 Pattern = { Value = ConstructorPattern(nothing, []) }
+                                                                 Body = { Value = Reference identity }
+                                                             }
+                                                 } ])
+                    }) ->
         Assert.True(
-            [ b.Value; a.Value; just.Value; nothing.Value; identity.Value ] =
-                [ [ "b" ]; [ "a" ]; [ "Just" ]; [ "Nothing" ]; [ "identity" ] ]
+            [ b.Value; a.Value; just.Value; nothing.Value; identity.Value ] = [
+                [ "b" ]
+                [ "a" ]
+                [ "Just" ]
+                [ "Nothing" ]
+                [ "identity" ]
+            ]
         )
         Assert.Equal("n", n.Value)
     | _ -> failwith "Expected nested let/case/if/lambda syntax"
@@ -130,16 +163,32 @@ let ``nested let case if and lambda preserve their structure`` () =
 [<Fact>]
 let ``records distinguish construction replacement access and accessors`` () =
     match body "value = [{ person | name = \"Ada\" }.name, .age, { x = 1 }, person.address.city]" with
-    | ListExpression [ { Value = FieldAccess({ Value = RecordUpdate(person,
-                                                                    [ { Value = { Name = name
-                                                                                  Expression = { Value = StringLiteral "Ada" } } } ]) },
-                                             field) }
+    | ListExpression [ {
+                           Value = FieldAccess({
+                                                   Value = RecordUpdate(person,
+                                                                        [ {
+                                                                              Value = {
+                                                                                          Name = name
+                                                                                          Expression = {
+                                                                                                           Value = StringLiteral "Ada"
+                                                                                                       }
+                                                                                      }
+                                                                          } ])
+                                               },
+                                               field)
+                       }
                        { Value = Accessor age }
                        { Value = RecordExpression [ _ ] }
                        { Value = FieldAccess({ Value = FieldAccess({ Value = Reference reference }, address) }, city) } ] ->
         Assert.True(
-            [ person.Value; name.Value; field.Value; age.Value; address.Value; city.Value ] =
-                [ "person"; "name"; "name"; "age"; "address"; "city" ]
+            [ person.Value; name.Value; field.Value; age.Value; address.Value; city.Value ] = [
+                "person"
+                "name"
+                "name"
+                "age"
+                "address"
+                "city"
+            ]
         )
         Assert.True(reference.Value = [ "person" ])
     | _ -> failwith "Expected record forms"
@@ -158,9 +207,13 @@ let ``every pattern form has typed structure`` () =
                                { Value = TuplePattern [ { Value = VariablePattern _ }; { Value = VariablePattern _ } ] }
                                { Value = ListPattern [ _; _ ] }
                                { Value = RecordPattern [ field ] }
-                               { Value = AliasPattern({ Value = ConsPattern({ Value = VariablePattern _ },
-                                                                            { Value = VariablePattern _ }) },
-                                                      all) } ]),
+                               {
+                                   Value = AliasPattern({
+                                                            Value = ConsPattern({ Value = VariablePattern _ },
+                                                                                { Value = VariablePattern _ })
+                                                        },
+                                                        all)
+                               } ]),
                        _) ->
         Assert.True(just.Value = [ "Just" ])
         Assert.Equal("x", x.Value)
@@ -192,13 +245,39 @@ let ``every type and declaration form has typed structure`` () =
                    [ { Value = { Arguments = [ { Value = TypeVariable _ } ] } }; { Value = { Arguments = [] } } ])
         TypeAlias(_,
                   [ _ ],
-                  { Value = RecordType(Some _,
-                                       [ { Value = { Type = { Value = TypeApplication({ Value = TypeName list },
-                                                                                      [ { Value = TypeApplication({ Value = TypeName maybe },
-                                                                                                                  [ { Value = TypeVariable _ } ]) } ]) } } }
-                                         { Value = { Type = { Value = FunctionType({ Value = UnitType },
-                                                                                   { Value = TupleType [ { Value = TypeVariable _ }
-                                                                                                         { Value = TypeName integer } ] }) } } } ]) })
+                  {
+                      Value = RecordType(Some _,
+                                         [ {
+                                               Value = {
+                                                           Type = {
+                                                                      Value = TypeApplication({ Value = TypeName list },
+                                                                                              [ {
+                                                                                                    Value = TypeApplication({
+                                                                                                                                Value = TypeName maybe
+                                                                                                                            },
+                                                                                                                            [ {
+                                                                                                                                  Value = TypeVariable _
+                                                                                                                              } ])
+                                                                                                } ])
+                                                                  }
+                                                       }
+                                           }
+                                           {
+                                               Value = {
+                                                           Type = {
+                                                                      Value = FunctionType({ Value = UnitType },
+                                                                                           {
+                                                                                               Value = TupleType [ {
+                                                                                                                       Value = TypeVariable _
+                                                                                                                   }
+                                                                                                                   {
+                                                                                                                       Value = TypeName integer
+                                                                                                                   } ]
+                                                                                           })
+                                                                  }
+                                                       }
+                                           } ])
+                  })
         PortDeclaration(_, { Value = FunctionType _ })
         TypeAnnotation(_, { Value = RecordType(None, [ _ ]) })
         ValueDeclaration _
@@ -251,8 +330,10 @@ let ``function types and cons patterns associate to the right`` () =
     let tree = parsed "module Example exposing (..)\nf : A -> B -> C\nf (a :: b :: []) = a\n"
     match tree.Declarations |> List.map (fun d -> d.Value) with
     | [ TypeAnnotation(_,
-                       { Value = FunctionType({ Value = TypeName a },
-                                              { Value = FunctionType({ Value = TypeName b }, { Value = TypeName c }) }) })
+                       {
+                           Value = FunctionType({ Value = TypeName a },
+                                                { Value = FunctionType({ Value = TypeName b }, { Value = TypeName c }) })
+                       })
         ValueDeclaration(Named(_, [ { Value = ConsPattern(_, { Value = ConsPattern(_, { Value = ListPattern [] }) }) } ]),
                          _) ] -> Assert.True([ a.Value; b.Value; c.Value ] = [ [ "A" ]; [ "B" ]; [ "C" ] ])
     | _ -> failwith "Expected right-associated arrows and conses"

@@ -14,18 +14,22 @@ type Generalisation = { Scheme: Scheme; Parameters: Type list }
 
 /// `Link` is set once the variable stands for something else; the other fields then no longer matter.
 [<Struct>]
-type private Cell =
-    { Link: Type voption; Level: int; Rank: int; Constraint: Constraint; RecordOnly: bool; Rigidity: Rigidity }
+type private Cell = {
+    Link: Type voption
+    Level: int
+    Rank: int
+    Constraint: Constraint
+    RecordOnly: bool
+    Rigidity: Rigidity
+}
 
 /// Cells are replaced, never changed, so undoing a write is putting the old one back.
-type Arena =
-    private
-        {
-            Cells: ResizeArray<Cell>
-            Trail: ResizeArray<struct (int * Cell)>
-            /// How many checkpoints a caller may still go back to. Without any, only one attempt ever needs undoing.
-            mutable Held: int
-        }
+type Arena = private {
+    Cells: ResizeArray<Cell>
+    Trail: ResizeArray<struct (int * Cell)>
+    /// How many checkpoints a caller may still go back to. Without any, only one attempt ever needs undoing.
+    mutable Held: int
+}
 type Mark = private { Allocated: int; Written: int }
 
 let create () = { Cells = ResizeArray(); Trail = ResizeArray(); Held = 0 }
@@ -35,13 +39,14 @@ let private write id cell arena =
     arena.Cells[id] <- cell
 
 let fresh level constraint' recordOnly rigidity arena =
-    arena.Cells.Add
-        { Link = ValueNone
-          Level = level
-          Rank = 0
-          Constraint = constraint'
-          RecordOnly = recordOnly
-          Rigidity = rigidity }
+    arena.Cells.Add {
+        Link = ValueNone
+        Level = level
+        Rank = 0
+        Constraint = constraint'
+        RecordOnly = recordOnly
+        Rigidity = rigidity
+    }
     Type.Variable(arena.Cells.Count - 1)
 
 let private here arena = { Allocated = arena.Cells.Count; Written = arena.Trail.Count }
@@ -154,8 +159,11 @@ let record fields tail arena =
     | known, Tail.Broken _ -> known, Rest.Broken
     | known, Tail.Open id -> known, (if arena.Cells[id].Rigidity = Rigidity.Rigid then Rest.Fixed else Rest.Extendable)
 
-let private describe id (cell: Cell) : TypeVariable =
-    { Id = id; Constraint = cell.Constraint; RecordOnly = cell.RecordOnly }
+let private describe id (cell: Cell) : TypeVariable = {
+    Id = id
+    Constraint = cell.Constraint
+    RecordOnly = cell.RecordOnly
+}
 
 let variables arena : System.Collections.Generic.IReadOnlyDictionary<int, TypeVariable> =
     let found = System.Collections.Generic.Dictionary<int, TypeVariable>()
@@ -185,8 +193,10 @@ let private variablesOf frozen =
     List.iter go frozen
     List.ofSeq found
 
-let private failure kind shown arena =
-    { Kind = kind; Variables = variablesOf shown |> List.map (fun id -> id, describe id arena.Cells[id]) |> Map.ofList }
+let private failure kind shown arena = {
+    Kind = kind
+    Variables = variablesOf shown |> List.map (fun id -> id, describe id arena.Cells[id]) |> Map.ofList
+}
 
 /// The constraint that means both, if anything could satisfy it.
 let private meet left right =
@@ -351,9 +361,10 @@ and private records expected actual arena =
     // Agreeing on one shared field can reveal more of either remainder, and so more shared fields.
     let rec shared compared =
         let (fields, _), (fields', _) = current ()
-        let found =
-            [ for KeyValue(name, _) in fields do
-                  if Map.containsKey name fields' && not (Set.contains name compared) then name ]
+        let found = [
+            for KeyValue(name, _) in fields do
+                if Map.containsKey name fields' && not (Set.contains name compared) then name
+        ]
         if found.IsEmpty then
             Outcome.Agreed
         else
@@ -444,8 +455,10 @@ let skolemise level scheme arena = open' Rigidity.Rigid level scheme arena
 let generalise outerLevel kind arena =
     let body = freeze kind arena
     let own = variablesOf [ body ] |> List.filter (fun id -> arena.Cells[id].Level > outerLevel)
-    { Scheme = { Variables = own |> List.map (fun id -> describe id arena.Cells[id]); Body = body }
-      Parameters = own |> List.map Type.Variable }
+    {
+        Scheme = { Variables = own |> List.map (fun id -> describe id arena.Cells[id]); Body = body }
+        Parameters = own |> List.map Type.Variable
+    }
 
 /// Gives up on every part of a type that is not yet known, so that one error is not reported again through them.
 let poison origins kind arena =

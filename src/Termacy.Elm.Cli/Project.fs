@@ -15,13 +15,20 @@ let private inFolder (root: string) (part: string) : SourceFile list =
     if not (Directory.Exists folder) then
         []
     else
-        [ for path in
-              Directory.GetFiles(folder, "*.elm", SearchOption.AllDirectories)
-              |> Array.sortWith (fun a b -> String.CompareOrdinal(a, b)) do
-              let relative = Path.GetRelativePath(folder, path).Replace('\\', '/')
-              { Id = { Package = package; Name = relative.Substring(0, relative.Length - 4).Split '/' |> List.ofArray }
-                Path = part + "/" + relative
-                Text = File.ReadAllText path } ]
+        [
+            for path in
+                Directory.GetFiles(folder, "*.elm", SearchOption.AllDirectories)
+                |> Array.sortWith (fun a b -> String.CompareOrdinal(a, b)) do
+                let relative = Path.GetRelativePath(folder, path).Replace('\\', '/')
+                {
+                    Id = {
+                        Package = package
+                        Name = relative.Substring(0, relative.Length - 4).Split '/' |> List.ofArray
+                    }
+                    Path = part + "/" + relative
+                    Text = File.ReadAllText path
+                }
+        ]
 
 /// The whole path of a source, for a debugger. The packages that come with the tool have no file, and keep their short one.
 let place root (path: string) =

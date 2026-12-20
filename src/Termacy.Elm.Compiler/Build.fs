@@ -6,12 +6,12 @@ open Termacy.Elm.Compiler.Checking
 open Termacy.Elm.Compiler.Core
 open Termacy.Elm.Compiler.Generate
 
-type Cache =
-    private
-        { Catalog: Bootstrap.Catalog option
-          Modules: Map<ModuleId, CheckedModule * Core.Module>
-          Library: Library.Library option
-          Generated: Incremental.Cache }
+type Cache = private {
+    Catalog: Bootstrap.Catalog option
+    Modules: Map<ModuleId, CheckedModule * Core.Module>
+    Library: Library.Library option
+    Generated: Incremental.Cache
+}
 
 type Work = { Lowered: ModuleId list; Compiled: ModuleId list }
 
@@ -34,10 +34,12 @@ let prepare catalog (snapshot: Session.Snapshot) interfaces (cache: Cache) =
             | _ ->
                 worked.Add id
                 item, Lower.run meanings interfaces item)
-    { Catalog = Some catalog
-      Modules = modules
-      Library = cache.Library
-      Generated = if sameCatalog then cache.Generated else Incremental.empty },
+    {
+        Catalog = Some catalog
+        Modules = modules
+        Library = cache.Library
+        Generated = if sameCatalog then cache.Generated else Incremental.empty
+    },
     Map.map (fun _ (_, core) -> core) modules,
     List.ofSeq worked
 
@@ -119,10 +121,11 @@ let programAt
     else
         match purpose with
         | Purpose.Call ->
-            let roots =
-                [ for source in sources do
-                      for KeyValue(_, info) in reply.Interfaces[source.Id].Values do
-                          if info.Kind = ValueKind.Definition then info.Name ]
+            let roots = [
+                for source in sources do
+                    for KeyValue(_, info) in reply.Interfaces[source.Id].Values do
+                        if info.Kind = ValueKind.Definition then info.Name
+            ]
             make roots None
         | Purpose.Run main ->
             let parts = main.Split '.' |> List.ofArray

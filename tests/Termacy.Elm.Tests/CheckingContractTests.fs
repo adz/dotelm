@@ -37,8 +37,10 @@ let rec private expressions (expr: Expr<'t>) : Expr<'t> list =
         | ExprForm.Infix(_, left, right) -> [ left; right ]
         | ExprForm.If(condition, yes, no) -> [ condition; yes; no ]
         | ExprForm.Let(groups, body) ->
-            [ for group in groups do
-                  for binding in group.Bindings -> binding.Body ]
+            [
+                for group in groups do
+                    for binding in group.Bindings -> binding.Body
+            ]
             @ [ body ]
         | ExprForm.Case(subject, branches) -> subject :: List.map snd branches
     expr :: List.collect expressions below
@@ -64,15 +66,16 @@ let private tree value =
     let tuple = PatternForm.Tuple [ pattern 2 (PatternForm.Bind(binder 0 "x")); pattern 3 PatternForm.Wildcard ]
     let body = expr 4 (ExprForm.Value(Reference.Local 0))
     let lambda = expr 0 (ExprForm.Lambda([ pattern 1 (PatternForm.Alias(pattern 5 tuple, binder 1 "both")) ], body))
-    let binding =
-        { Binding.Id = 2
-          Range = range
-          Head = BindingHead.Function(binder 2 "f", [])
-          Body = lambda
-          Annotation = None
-          AnnotationProblems = []
-          SourceAnnotation = None
-          Conditions = [] }
+    let binding = {
+        Binding.Id = 2
+        Range = range
+        Head = BindingHead.Function(binder 2 "f", [])
+        Body = lambda
+        Annotation = None
+        AnnotationProblems = []
+        SourceAnnotation = None
+        Conditions = []
+    }
     expr 6 (ExprForm.Let([ { Recursive = false; Bindings = [ binding ] } ], expr 7 (ExprForm.Access(body, name "x"))))
 
 [<Fact>]
@@ -91,12 +94,13 @@ let ``a candidate ties a general binding to the variables its uses fill in`` () 
     let own = { Id = 3; Constraint = Constraint.Number; RecordOnly = false }
     let scheme = { Variables = [ { own with Id = 0 } ]; Body = Type.Variable 0 }
     let information = { ValueInfo.Name = { Module = id; Name = "f" }; Scheme = scheme; Kind = ValueKind.Definition }
-    let contract =
-        { Interface.Module = id
-          Values = Map.ofList [ "f", information ]
-          Types = Map.empty
-          Operators = Map.empty
-          ReferencedTypes = Map.empty }
+    let contract = {
+        Interface.Module = id
+        Values = Map.ofList [ "f", information ]
+        Types = Map.empty
+        Operators = Map.empty
+        ReferencedTypes = Map.empty
+    }
     let quantifiers, instantiations, variables =
         Map.ofList [ 2, [ 3 ] ], Map.ofList [ 4, [ Type.Variable 3 ] ], Map.ofList [ 3, own ]
     for KeyValue(_, scoped) in quantifiers do
@@ -140,15 +144,19 @@ let ``every kind of type, value and dependency is accounted for`` () =
         shape (TypeShape.Alias Type.Unit)
         && dependency (Dependency.Blocked({ Package = "app"; Name = [ "M" ] }, None, []))
     )
-    let report =
-        { Tree = None
-          Errors = []
-          Damage =
-            [ { Range = range
+    let report = {
+        Tree = None
+        Errors = []
+        Damage = [
+            {
+                Range = range
                 ErrorIndex = 0
                 Values = Set.ofList [ "f" ]
                 Types = Set.empty
                 Operators = Set.empty
                 UnknownBindings = false
-                Imports = false } ] }
+                Imports = false
+            }
+        ]
+    }
     Assert.Equal<Set<string>>(Set.ofList [ "f" ], report.Damage.Head.Values)

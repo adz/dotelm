@@ -78,60 +78,61 @@ let private shows definitions (wanted: (string * string) list) =
         wanted |> List.mapi (fun index (expression, _) -> $"\nit{index} =\n    {expression}\n") |> String.concat ""
     let program = make (definitions + "\n" + text) (wanted |> List.mapi (fun index _ -> $"it{index}")) None
     program.Start()
-    let wrong =
-        [ for index, (expression, expected) in List.indexed wanted do
-              let found = program.Show("Main", $"it{index}")
-              if found <> expected then $"{expression}\n   wanted {expected}\n   found  {found}" ]
+    let wrong = [
+        for index, (expression, expected) in List.indexed wanted do
+            let found = program.Show("Main", $"it{index}")
+            if found <> expected then $"{expression}\n   wanted {expected}\n   found  {found}"
+    ]
     Assert.True(wrong.IsEmpty, String.Join("\n", wrong))
 
 [<Fact>]
 let ``Bytes are equal when they hold the same bytes, unlike in a browser`` () =
-    shows
-        ""
-        [ "BE.encode (BE.unsignedInt8 1) == BE.encode (BE.unsignedInt8 2)", "False"
-          "BE.encode (BE.sequence []) == BE.encode (BE.unsignedInt8 1)", "False"
-          "BE.encode (BE.unsignedInt8 1) == BE.encode (BE.unsignedInt8 1)", "True" ]
+    shows "" [
+        "BE.encode (BE.unsignedInt8 1) == BE.encode (BE.unsignedInt8 2)", "False"
+        "BE.encode (BE.sequence []) == BE.encode (BE.unsignedInt8 1)", "False"
+        "BE.encode (BE.unsignedInt8 1) == BE.encode (BE.unsignedInt8 1)", "True"
+    ]
 
 [<Fact>]
 let ``janitor json array and alternative cases retain the public Elm semantics`` () =
     // pr-9/22 extend browser-only array-likes; plain JSON still distinguishes arrays from indexed objects.
     // pr-22/32 distinguish linked alternatives from map argument arrays in the private virtual-DOM equality helper.
-    shows
-        ""
-        [ "D.decodeString (D.list D.int) \"[1,2]\"", "Ok [1,2]"
-          "D.decodeString (D.array D.int) \"[]\"", "Ok (Array.fromList [])"
-          "D.decodeString (D.list D.int) \"{\\\"0\\\":1,\\\"length\\\":1}\" |> Result.toMaybe", "Nothing"
-          "D.decodeString (D.oneOf [ D.fail \"first\", D.int ]) \"7\"", "Ok 7"
-          "D.decodeString (D.oneOf []) \"7\" |> Result.toMaybe", "Nothing"
-          "D.decodeString (D.oneOf [ D.int ]) \"true\" |> Result.toMaybe", "Nothing"
-          "D.decodeString (D.map2 (+) (D.index 0 D.int) (D.index 1 D.int)) \"[2,3]\"", "Ok 5"
-          "D.decodeString (D.map2 (+) (D.index 0 D.int) (D.index 1 D.int)) \"[2,true]\" |> Result.toMaybe", "Nothing" ]
+    shows "" [
+        "D.decodeString (D.list D.int) \"[1,2]\"", "Ok [1,2]"
+        "D.decodeString (D.array D.int) \"[]\"", "Ok (Array.fromList [])"
+        "D.decodeString (D.list D.int) \"{\\\"0\\\":1,\\\"length\\\":1}\" |> Result.toMaybe", "Nothing"
+        "D.decodeString (D.oneOf [ D.fail \"first\", D.int ]) \"7\"", "Ok 7"
+        "D.decodeString (D.oneOf []) \"7\" |> Result.toMaybe", "Nothing"
+        "D.decodeString (D.oneOf [ D.int ]) \"true\" |> Result.toMaybe", "Nothing"
+        "D.decodeString (D.map2 (+) (D.index 0 D.int) (D.index 1 D.int)) \"[2,3]\"", "Ok 5"
+        "D.decodeString (D.map2 (+) (D.index 0 D.int) (D.index 1 D.int)) \"[2,true]\" |> Result.toMaybe", "Nothing"
+    ]
 
 [<Fact>]
 let ``JSON is written as JavaScript writes it`` () =
-    shows
-        ""
-        [ "E.encode 0 (E.object [ ( \"name\", E.string \"Tom\" ), ( \"age\", E.int 42 ), ( \"name\", E.string \"Ann\" ) ])",
-          "\"{\\\"name\\\":\\\"Ann\\\",\\\"age\\\":42}\""
-          "E.encode 2 (E.list identity [ E.object [ ( \"a\", E.list E.int [ 1, 2 ] ), ( \"b\", E.null ) ], E.list E.int [], E.object [], E.bool True ])",
-          "\"[\\n  {\\n    \\\"a\\\": [\\n      1,\\n      2\\n    ],\\n    \\\"b\\\": null\\n  },\\n  [],\\n  {},\\n  true\\n]\""
-          "String.length (E.encode 99 (E.list E.int [ 1 ]))", "15"
-          "E.encode -1 (E.list E.float [ 1, 1.5, 1.0e21, 0 / 0, 1 / 0, -0.0, 1.0e-7 ])",
-          "\"[1,1.5,1e+21,null,null,0,1e-7]\""
-          "E.encode 0 (E.int 9223372036854775807)", "\"9223372036854775807\""
-          "E.encode 0 (E.string \"\\u{0001}\\t\\n\\\"\\\\/é\\u{1F600}\\u{2028}\") == \"\\\"\\\\u0001\\\\t\\\\n\\\\\\\"\\\\\\\\/é\\u{1F600}\\u{2028}\\\"\"",
-          "True"
-          "E.encode 0 (E.set E.int (Set.fromList [ 3, 1, 3 ])) ++ E.encode 0 (E.array E.int (Array.fromList [ 3, 1 ]))",
-          "\"[1,3][3,1]\""
-          "E.encode 0 (E.dict String.fromInt E.bool (Dict.fromList [ ( 2, True ), ( 1, False ) ]))",
-          "\"{\\\"1\\\":false,\\\"2\\\":true}\""
-          "E.int 1 == E.float 1", "True"
-          "[ E.float 1.5 == E.int 1, E.int 1 == E.float 1.5, E.float 1.0e300 == E.int 9223372036854775807, E.float 1.0e18 == E.int 1000000000000000000 ]",
-          "[False,False,False,True]"
-          "E.object [ ( \"a\", E.int 1 ), ( \"b\", E.int 2 ) ] == E.object [ ( \"b\", E.int 2 ), ( \"a\", E.int 1 ) ]",
-          "True"
-          "E.list E.int [ 1, 2 ] == E.list E.int [ 2, 1 ]", "False"
-          "E.object [ ( \"a\", E.int 1 ) ] == E.object [ ( \"a\", E.int 1 ), ( \"b\", E.int 2 ) ]", "False" ]
+    shows "" [
+        "E.encode 0 (E.object [ ( \"name\", E.string \"Tom\" ), ( \"age\", E.int 42 ), ( \"name\", E.string \"Ann\" ) ])",
+        "\"{\\\"name\\\":\\\"Ann\\\",\\\"age\\\":42}\""
+        "E.encode 2 (E.list identity [ E.object [ ( \"a\", E.list E.int [ 1, 2 ] ), ( \"b\", E.null ) ], E.list E.int [], E.object [], E.bool True ])",
+        "\"[\\n  {\\n    \\\"a\\\": [\\n      1,\\n      2\\n    ],\\n    \\\"b\\\": null\\n  },\\n  [],\\n  {},\\n  true\\n]\""
+        "String.length (E.encode 99 (E.list E.int [ 1 ]))", "15"
+        "E.encode -1 (E.list E.float [ 1, 1.5, 1.0e21, 0 / 0, 1 / 0, -0.0, 1.0e-7 ])",
+        "\"[1,1.5,1e+21,null,null,0,1e-7]\""
+        "E.encode 0 (E.int 9223372036854775807)", "\"9223372036854775807\""
+        "E.encode 0 (E.string \"\\u{0001}\\t\\n\\\"\\\\/é\\u{1F600}\\u{2028}\") == \"\\\"\\\\u0001\\\\t\\\\n\\\\\\\"\\\\\\\\/é\\u{1F600}\\u{2028}\\\"\"",
+        "True"
+        "E.encode 0 (E.set E.int (Set.fromList [ 3, 1, 3 ])) ++ E.encode 0 (E.array E.int (Array.fromList [ 3, 1 ]))",
+        "\"[1,3][3,1]\""
+        "E.encode 0 (E.dict String.fromInt E.bool (Dict.fromList [ ( 2, True ), ( 1, False ) ]))",
+        "\"{\\\"1\\\":false,\\\"2\\\":true}\""
+        "E.int 1 == E.float 1", "True"
+        "[ E.float 1.5 == E.int 1, E.int 1 == E.float 1.5, E.float 1.0e300 == E.int 9223372036854775807, E.float 1.0e18 == E.int 1000000000000000000 ]",
+        "[False,False,False,True]"
+        "E.object [ ( \"a\", E.int 1 ), ( \"b\", E.int 2 ) ] == E.object [ ( \"b\", E.int 2 ), ( \"a\", E.int 1 ) ]",
+        "True"
+        "E.list E.int [ 1, 2 ] == E.list E.int [ 2, 1 ]", "False"
+        "E.object [ ( \"a\", E.int 1 ) ] == E.object [ ( \"a\", E.int 1 ), ( \"b\", E.int 2 ) ]", "False"
+    ]
 
 [<Fact>]
 let ``JSON made by a library keeps the last of two equal fields`` () =
@@ -176,48 +177,48 @@ problem decoder text =
         Ok _ -> "no problem"
         Err error -> D.errorToString error
 """
-    shows
-        definitions
-        [ "D.decodeString D.int \" 42 \"", "Ok 42"
-          "List.map (D.decodeString D.int) [ \"1.0\", \"1e3\", \"-0\", \"9223372036854775807\" ]",
-          "[Ok 1,Ok 1000,Ok 0,Ok 9223372036854775807]"
-          "List.map (problem D.int) [ \"3.14\", \"9223372036854775808\", \"true\" ] |> List.map (String.right 16)",
-          "[\"Expecting an INT\",\"Expecting an INT\",\"Expecting an INT\"]"
-          "D.decodeString D.float \"[1]\" |> Result.toMaybe", "Nothing"
-          "D.decodeString D.float \"1e400\"", "Ok Infinity"
-          "D.decodeString (D.list D.string) \"[\\\"a\\\\n\\\\u00e9\\\\ud83d\\\\ude00\\\",\\\"\\\"]\"",
-          "Ok [\"a\\né😀\",\"\"]"
-          "D.decodeString (D.array D.bool) \"[true,false]\"", "Ok (Array.fromList [True,False])"
-          "D.decodeString (D.nullable D.int) \"null\"", "Ok Nothing"
-          "D.decodeString (D.dict D.int) \"{\\\"b\\\":2,\\\"a\\\":1,\\\"b\\\":3}\"",
-          "Ok (Dict.fromList [(\"a\",1),(\"b\",3)])"
-          "D.decodeString (D.keyValuePairs D.int) \"{\\\"b\\\":2,\\\"a\\\":1}\"", "Ok [(\"b\",2),(\"a\",1)]"
-          "D.decodeString (D.at [ \"a\", \"b\" ] D.int) \"{\\\"a\\\":{\\\"b\\\":5}}\"", "Ok 5"
-          "D.decodeString (D.oneOf [ D.map String.fromInt D.int, D.string, D.null \"none\" ] |> D.list) \"[1,\\\"x\\\",null]\"",
-          "Ok [\"1\",\"x\",\"none\"]"
-          "D.decodeString (D.maybe (D.field \"x\" D.int)) \"{}\"", "Ok Nothing"
-          "D.decodeString (D.oneOrMore (::) D.int) \"[1,2]\"", "Ok [1,2]"
-          "problem (D.oneOrMore (::) D.int) \"[]\" |> String.right 33", "\"a ARRAY with at least ONE element\""
-          "D.decodeString (D.map8 Eight (at 0) (at 1) (at 2) (at 3) (at 4) (at 5) (at 6) (at 7)) \"[1,2,3,4,5,6,7,8]\"",
-          "Ok { a = 1, b = 2, c = 3, d = 4, e = 5, f = 6, g = 7, h = 8 }"
-          "D.decodeString (D.map3 (\\a b c -> [ a, b, c ]) (at 2) (at 1) (at 0)) \"[1,2,3]\"", "Ok [3,2,1]"
-          "D.decodeString (D.field \"v\" D.int |> D.andThen (\\v -> if v == 2 then D.field \"x\" D.string else D.fail \"old\")) \"{\\\"v\\\":2,\\\"x\\\":\\\"new\\\"}\"",
-          "Ok \"new\""
-          "D.decodeString D.value \"{\\\"a\\\":[1]}\" |> Result.map (E.encode 0)", "Ok \"{\\\"a\\\":[1]}\""
-          "D.decodeValue (D.field \"a\" D.int) (E.object [ ( \"a\", E.int 7 ) ])", "Ok 7"
-          "nested 5000", "5001"
-          "problem (D.field \"a\" (D.index 1 D.int)) \"{\\\"a\\\":[1,\\\"x\\\"]}\"",
-          "\"Problem with the value at json.a[1]:\\n\\n    \\\"x\\\"\\n\\nExpecting an INT\""
-          "problem (D.field \"b\" D.int) \"{}\"",
-          "\"Problem with the given value:\\n\\n{}\\n\\nExpecting an OBJECT with a field named `b`\""
-          "problem (D.index 3 D.int) \"[]\"",
-          "\"Problem with the given value:\\n\\n[]\\n\\nExpecting a LONGER array. Need index 3 but only see 0 entries\""
-          "D.decodeString (D.field \"a\" (D.oneOf [ D.fail \"x\", D.map (always \"\") D.int ])) \"{\\\"a\\\":true}\" == Err (D.Field \"a\" (D.OneOf [ D.Failure \"x\" (E.bool True), D.Failure \"Expecting an INT\" (E.bool True) ]))",
-          "True"
-          "List.filter (\\text -> D.decodeString D.value text /= Err (D.Failure \"\" E.null) && Result.toMaybe (D.decodeString D.value text) /= Nothing) [ \"\", \"01\", \"1.\", \".5\", \"+1\", \"1e\", \"[1,]\", \"{\\\"a\\\":1,}\", \"{a:1}\", \"'a'\", \"\\\"\\n\\\"\", \"\\\"\\\\x\\\"\", \"\\\"\\\\u12g4\\\"\", \"tru\", \"nulls\", \"1 2\", \"[1\", \"{\\\"a\\\"}\", \"\\\"a\", \"NaN\", \"-\", \"//\" ]",
-          "[]"
-          "problem D.int \"[1,]\"",
-          "\"Problem with the given value:\\n\\n\\\"[1,]\\\"\\n\\nThis is not valid JSON! Expected a value at character 4, but found ']'.\"" ]
+    shows definitions [
+        "D.decodeString D.int \" 42 \"", "Ok 42"
+        "List.map (D.decodeString D.int) [ \"1.0\", \"1e3\", \"-0\", \"9223372036854775807\" ]",
+        "[Ok 1,Ok 1000,Ok 0,Ok 9223372036854775807]"
+        "List.map (problem D.int) [ \"3.14\", \"9223372036854775808\", \"true\" ] |> List.map (String.right 16)",
+        "[\"Expecting an INT\",\"Expecting an INT\",\"Expecting an INT\"]"
+        "D.decodeString D.float \"[1]\" |> Result.toMaybe", "Nothing"
+        "D.decodeString D.float \"1e400\"", "Ok Infinity"
+        "D.decodeString (D.list D.string) \"[\\\"a\\\\n\\\\u00e9\\\\ud83d\\\\ude00\\\",\\\"\\\"]\"",
+        "Ok [\"a\\né😀\",\"\"]"
+        "D.decodeString (D.array D.bool) \"[true,false]\"", "Ok (Array.fromList [True,False])"
+        "D.decodeString (D.nullable D.int) \"null\"", "Ok Nothing"
+        "D.decodeString (D.dict D.int) \"{\\\"b\\\":2,\\\"a\\\":1,\\\"b\\\":3}\"",
+        "Ok (Dict.fromList [(\"a\",1),(\"b\",3)])"
+        "D.decodeString (D.keyValuePairs D.int) \"{\\\"b\\\":2,\\\"a\\\":1}\"", "Ok [(\"b\",2),(\"a\",1)]"
+        "D.decodeString (D.at [ \"a\", \"b\" ] D.int) \"{\\\"a\\\":{\\\"b\\\":5}}\"", "Ok 5"
+        "D.decodeString (D.oneOf [ D.map String.fromInt D.int, D.string, D.null \"none\" ] |> D.list) \"[1,\\\"x\\\",null]\"",
+        "Ok [\"1\",\"x\",\"none\"]"
+        "D.decodeString (D.maybe (D.field \"x\" D.int)) \"{}\"", "Ok Nothing"
+        "D.decodeString (D.oneOrMore (::) D.int) \"[1,2]\"", "Ok [1,2]"
+        "problem (D.oneOrMore (::) D.int) \"[]\" |> String.right 33", "\"a ARRAY with at least ONE element\""
+        "D.decodeString (D.map8 Eight (at 0) (at 1) (at 2) (at 3) (at 4) (at 5) (at 6) (at 7)) \"[1,2,3,4,5,6,7,8]\"",
+        "Ok { a = 1, b = 2, c = 3, d = 4, e = 5, f = 6, g = 7, h = 8 }"
+        "D.decodeString (D.map3 (\\a b c -> [ a, b, c ]) (at 2) (at 1) (at 0)) \"[1,2,3]\"", "Ok [3,2,1]"
+        "D.decodeString (D.field \"v\" D.int |> D.andThen (\\v -> if v == 2 then D.field \"x\" D.string else D.fail \"old\")) \"{\\\"v\\\":2,\\\"x\\\":\\\"new\\\"}\"",
+        "Ok \"new\""
+        "D.decodeString D.value \"{\\\"a\\\":[1]}\" |> Result.map (E.encode 0)", "Ok \"{\\\"a\\\":[1]}\""
+        "D.decodeValue (D.field \"a\" D.int) (E.object [ ( \"a\", E.int 7 ) ])", "Ok 7"
+        "nested 5000", "5001"
+        "problem (D.field \"a\" (D.index 1 D.int)) \"{\\\"a\\\":[1,\\\"x\\\"]}\"",
+        "\"Problem with the value at json.a[1]:\\n\\n    \\\"x\\\"\\n\\nExpecting an INT\""
+        "problem (D.field \"b\" D.int) \"{}\"",
+        "\"Problem with the given value:\\n\\n{}\\n\\nExpecting an OBJECT with a field named `b`\""
+        "problem (D.index 3 D.int) \"[]\"",
+        "\"Problem with the given value:\\n\\n[]\\n\\nExpecting a LONGER array. Need index 3 but only see 0 entries\""
+        "D.decodeString (D.field \"a\" (D.oneOf [ D.fail \"x\", D.map (always \"\") D.int ])) \"{\\\"a\\\":true}\" == Err (D.Field \"a\" (D.OneOf [ D.Failure \"x\" (E.bool True), D.Failure \"Expecting an INT\" (E.bool True) ]))",
+        "True"
+        "List.filter (\\text -> D.decodeString D.value text /= Err (D.Failure \"\" E.null) && Result.toMaybe (D.decodeString D.value text) /= Nothing) [ \"\", \"01\", \"1.\", \".5\", \"+1\", \"1e\", \"[1,]\", \"{\\\"a\\\":1,}\", \"{a:1}\", \"'a'\", \"\\\"\\n\\\"\", \"\\\"\\\\x\\\"\", \"\\\"\\\\u12g4\\\"\", \"tru\", \"nulls\", \"1 2\", \"[1\", \"{\\\"a\\\"}\", \"\\\"a\", \"NaN\", \"-\", \"//\" ]",
+        "[]"
+        "problem D.int \"[1,]\"",
+        "\"Problem with the given value:\\n\\n\\\"[1,]\\\"\\n\\nThis is not valid JSON! Expected a value at character 4, but found ']'.\""
+    ]
 
 [<Fact>]
 let ``bytes hold what was put in them`` () =
@@ -236,29 +237,29 @@ numbers all =
 there : BE.Encoder -> BD.Decoder a -> Maybe a
 there encoder decoder = BD.decode decoder (BE.encode encoder)
 """
-    shows
-        definitions
-        [ "numbers (bytes [ BE.unsignedInt8 7, BE.signedInt8 -1, BE.unsignedInt16 BE 258, BE.unsignedInt16 LE 258, BE.signedInt32 BE -2, BE.unsignedInt32 LE 16909060 ])",
-          "Just [7,255,1,2,2,1,255,255,255,254,4,3,2,1]"
-          "numbers (bytes [ BE.unsignedInt8 257, BE.signedInt16 BE 65537 ])", "Just [1,0,1]"
-          "numbers (bytes [ BE.float32 BE 1.5, BE.float64 LE -2 ])", "Just [63,192,0,0,0,0,0,0,0,0,0,192]"
-          "numbers (bytes [ BE.string \"aé€😀\" ])", "Just [97,195,169,226,130,172,240,159,152,128]"
-          "( BE.getStringWidth \"aé€😀\", Bytes.width (BE.encode (BE.string \"aé€😀\")) )", "(10,10)"
-          "there (BE.string \"aé€😀\") (BD.string 10)", "Just \"aé€😀\""
-          "there (BE.string \"aé€😀\") (BD.string 11)", "Nothing"
-          "there (BE.string \"ab\") (BD.map2 Tuple.pair BD.unsignedInt8 (BD.string 9223372036854775807))", "Nothing"
-          "there (BE.signedInt8 -5) BD.signedInt8", "Just -5"
-          "[ there (BE.signedInt16 LE -300) (BD.signedInt16 LE), there (BE.signedInt32 LE -70000) (BD.signedInt32 LE), there (BE.unsignedInt32 BE 4294967295) (BD.unsignedInt32 BE) ]",
-          "[Just -300,Just -70000,Just 4294967295]"
-          "[ there (BE.float64 BE 0.1) (BD.float64 BE), there (BE.float32 LE 0.5) (BD.float32 LE) ]",
-          "[Just 0.1,Just 0.5]"
-          "there (BE.unsignedInt8 1) (BD.unsignedInt16 BE)", "Nothing"
-          "there (BE.unsignedInt8 1) (BD.bytes -1) |> Maybe.map Bytes.width", "Nothing"
-          "(there (BE.unsignedInt8 1) BD.fail |> Maybe.map (\\n -> n + 1)) == Nothing", "True"
-          "there (BE.string \"hello\") (BD.bytes 3) |> Maybe.map (\\part -> ( BD.decode (BD.string 2) part, BD.decode (BD.string 4) part, numbers (BE.encode (BE.bytes part)) ))",
-          "Just (Just \"he\",Nothing,Just [104,101,108])"
-          "bytes [ BE.string \"ab\" ] == BE.encode (BE.string \"ab\")", "True"
-          "bytes [ BE.string \"ab\" ]", "<2 bytes>" ]
+    shows definitions [
+        "numbers (bytes [ BE.unsignedInt8 7, BE.signedInt8 -1, BE.unsignedInt16 BE 258, BE.unsignedInt16 LE 258, BE.signedInt32 BE -2, BE.unsignedInt32 LE 16909060 ])",
+        "Just [7,255,1,2,2,1,255,255,255,254,4,3,2,1]"
+        "numbers (bytes [ BE.unsignedInt8 257, BE.signedInt16 BE 65537 ])", "Just [1,0,1]"
+        "numbers (bytes [ BE.float32 BE 1.5, BE.float64 LE -2 ])", "Just [63,192,0,0,0,0,0,0,0,0,0,192]"
+        "numbers (bytes [ BE.string \"aé€😀\" ])", "Just [97,195,169,226,130,172,240,159,152,128]"
+        "( BE.getStringWidth \"aé€😀\", Bytes.width (BE.encode (BE.string \"aé€😀\")) )", "(10,10)"
+        "there (BE.string \"aé€😀\") (BD.string 10)", "Just \"aé€😀\""
+        "there (BE.string \"aé€😀\") (BD.string 11)", "Nothing"
+        "there (BE.string \"ab\") (BD.map2 Tuple.pair BD.unsignedInt8 (BD.string 9223372036854775807))", "Nothing"
+        "there (BE.signedInt8 -5) BD.signedInt8", "Just -5"
+        "[ there (BE.signedInt16 LE -300) (BD.signedInt16 LE), there (BE.signedInt32 LE -70000) (BD.signedInt32 LE), there (BE.unsignedInt32 BE 4294967295) (BD.unsignedInt32 BE) ]",
+        "[Just -300,Just -70000,Just 4294967295]"
+        "[ there (BE.float64 BE 0.1) (BD.float64 BE), there (BE.float32 LE 0.5) (BD.float32 LE) ]",
+        "[Just 0.1,Just 0.5]"
+        "there (BE.unsignedInt8 1) (BD.unsignedInt16 BE)", "Nothing"
+        "there (BE.unsignedInt8 1) (BD.bytes -1) |> Maybe.map Bytes.width", "Nothing"
+        "(there (BE.unsignedInt8 1) BD.fail |> Maybe.map (\\n -> n + 1)) == Nothing", "True"
+        "there (BE.string \"hello\") (BD.bytes 3) |> Maybe.map (\\part -> ( BD.decode (BD.string 2) part, BD.decode (BD.string 4) part, numbers (BE.encode (BE.bytes part)) ))",
+        "Just (Just \"he\",Nothing,Just [104,101,108])"
+        "bytes [ BE.string \"ab\" ] == BE.encode (BE.string \"ab\")", "True"
+        "bytes [ BE.string \"ab\" ]", "<2 bytes>"
+    ]
 
 [<Fact>]
 let ``URLs are taken apart and put together`` () =
@@ -277,21 +278,21 @@ route =
 find : String -> Maybe Route
 find text = Url.fromString ("https://example.com" ++ text) |> Maybe.andThen (P.parse route)
 """
-    shows
-        definitions
-        [ "Url.fromString \"https://example.com:443/a/b?q=1#top\"",
-          "Just { fragment = Just \"top\", host = \"example.com\", path = \"/a/b\", port_ = Just 443, protocol = Https, query = Just \"q=1\" }"
-          "Url.fromString \"https://example.com:443/a/b?q=1#top\" |> Maybe.map Url.toString",
-          "Just \"https://example.com:443/a/b?q=1#top\""
-          "List.map Url.fromString [ \"example.com\", \"ftp://example.com\", \"http://\", \"http://a@b.com\" ]",
-          "[Nothing,Nothing,Nothing,Nothing]"
-          "Url.percentEncode \"a b/é?&=+~*'()!€😀\"", "\"a%20b%2F%C3%A9%3F%26%3D%2B~*'()!%E2%82%AC%F0%9F%98%80\""
-          "List.map Url.percentDecode [ \"a%20b%2f%C3%A9+\", \"%\", \"%2\", \"%zz\", \"%C3\", \"%ff\", \"%F0%9F%98%80x\" ]",
-          "[Just \"a b/é+\",Nothing,Nothing,Nothing,Nothing,Nothing,Just \"😀x\"]"
-          "Url.Builder.absolute [ \"a\", \"b c\" ] [ Url.Builder.string \"q\" \"x&y\", Url.Builder.int \"n\" 3 ]",
-          "\"/a/b c?q=x%26y&n=3\""
-          "List.map find [ \"/blog/42\", \"/blog/x\", \"/user/sam/\", \"/search?page=2&q=a%20b\", \"/search\", \"/none\" ]",
-          "[Just (Blog 42),Nothing,Just (User \"sam\"),Just (Search (Just \"a b\") (Just 2)),Just (Search Nothing Nothing),Nothing]" ]
+    shows definitions [
+        "Url.fromString \"https://example.com:443/a/b?q=1#top\"",
+        "Just { fragment = Just \"top\", host = \"example.com\", path = \"/a/b\", port_ = Just 443, protocol = Https, query = Just \"q=1\" }"
+        "Url.fromString \"https://example.com:443/a/b?q=1#top\" |> Maybe.map Url.toString",
+        "Just \"https://example.com:443/a/b?q=1#top\""
+        "List.map Url.fromString [ \"example.com\", \"ftp://example.com\", \"http://\", \"http://a@b.com\" ]",
+        "[Nothing,Nothing,Nothing,Nothing]"
+        "Url.percentEncode \"a b/é?&=+~*'()!€😀\"", "\"a%20b%2F%C3%A9%3F%26%3D%2B~*'()!%E2%82%AC%F0%9F%98%80\""
+        "List.map Url.percentDecode [ \"a%20b%2f%C3%A9+\", \"%\", \"%2\", \"%zz\", \"%C3\", \"%ff\", \"%F0%9F%98%80x\" ]",
+        "[Just \"a b/é+\",Nothing,Nothing,Nothing,Nothing,Nothing,Just \"😀x\"]"
+        "Url.Builder.absolute [ \"a\", \"b c\" ] [ Url.Builder.string \"q\" \"x&y\", Url.Builder.int \"n\" 3 ]",
+        "\"/a/b c?q=x%26y&n=3\""
+        "List.map find [ \"/blog/42\", \"/blog/x\", \"/user/sam/\", \"/search?page=2&q=a%20b\", \"/search\", \"/none\" ]",
+        "[Just (Blog 42),Nothing,Just (User \"sam\"),Just (Search (Just \"a b\") (Just 2)),Just (Search Nothing Nothing),Nothing]"
+    ]
 
 /// What a program notes down with these services, and a clock that skips the waiting.
 let private notes text (add: Services -> Services) =
@@ -321,8 +322,10 @@ let ``files come from and go to whoever runs the program`` () =
         { new IFiles with
             member _.Choose(mimes, several, _) =
                 Task.FromResult(
-                    [| file "a.txt" "\uFEFFhé"
-                       if several then file "b.txt" (String.Join(",", mimes)) |]
+                    [|
+                        file "a.txt" "\uFEFFhé"
+                        if several then file "b.txt" (String.Join(",", mimes))
+                    |]
                     :> IReadOnlyList<File>
                 )
             member _.Save(name, mime, content, _) =
@@ -330,7 +333,8 @@ let ``files come from and go to whoever runs the program`` () =
                 Task.CompletedTask
             member _.SaveFrom(url, _) =
                 saved.Add url
-                Task.CompletedTask }
+                Task.CompletedTask
+        }
     let text =
         """
 type Msg = One File | Many File (List File) | Read String | Done
@@ -456,18 +460,19 @@ said show response =
 """
         let found = notes text (fun services -> services.With<IHttp>(SystemHttp client))
         let boundary = "----ElmFormBoundary0000000000000000"
-        let expected =
-            [ "/echo?q=a%20b 200OK b GET /echo?q=a%20b [] [1] "
-              "/echo 200OK b POST /echo [application/json] [] {\"a\":\"é\"}"
-              "/echo 200OK b PUT /echo [text/x] [] hi"
-              "/echo 200OK b POST /echo [image/x] [] png"
-              $"/echo 200OK b POST /echo [multipart/form-data; boundary={boundary}] [] --{boundary}\r\nContent-Disposition: form-data; name=\"na%%22me\"\r\n\r\nv\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"blob\"\r\nContent-Type: image/x\r\n\r\npng\r\n--{boundary}--\r\n"
-              "/json 200OK b Ok [1,2,3]"
-              "/json 200OK b {\"n\":[1,2,3]}"
-              "404 8"
-              "timeout"
-              "network"
-              "bad not a url" ]
+        let expected = [
+            "/echo?q=a%20b 200OK b GET /echo?q=a%20b [] [1] "
+            "/echo 200OK b POST /echo [application/json] [] {\"a\":\"é\"}"
+            "/echo 200OK b PUT /echo [text/x] [] hi"
+            "/echo 200OK b POST /echo [image/x] [] png"
+            $"/echo 200OK b POST /echo [multipart/form-data; boundary={boundary}] [] --{boundary}\r\nContent-Disposition: form-data; name=\"na%%22me\"\r\n\r\nv\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"blob\"\r\nContent-Type: image/x\r\n\r\npng\r\n--{boundary}--\r\n"
+            "/json 200OK b Ok [1,2,3]"
+            "/json 200OK b {\"n\":[1,2,3]}"
+            "404 8"
+            "timeout"
+            "network"
+            "bad not a url"
+        ]
         Assert.Equal<string list>(expected, found))
 
 [<Fact>]

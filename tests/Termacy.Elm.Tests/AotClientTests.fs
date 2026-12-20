@@ -23,7 +23,8 @@ let private cacheDir () = "termacy-aot-cache-" + Guid.NewGuid().ToString("N")
 
 let private removeWhenFinished folder =
     { new IDisposable with
-        member _.Dispose() = if Directory.Exists folder then Directory.Delete(folder, true) }
+        member _.Dispose() = if Directory.Exists folder then Directory.Delete(folder, true)
+    }
 
 let private run (exe: string) (arguments: string list) (workDir: string) (cache: string) =
     let psi = ProcessStartInfo(exe)
@@ -123,9 +124,11 @@ let private agree (folder: string) (command: string list -> string list) =
         let pipe = $"aot-test-{Guid.NewGuid():N}"
         let server = startServer folder pipe
         try
-            [ for format in [ "text"; "json" ] do
-                  let arguments = command [ "--format"; format ] @ [ "--project"; folder; "--pipe"; pipe ]
-                  yield tool arguments folder cache ]
+            [
+                for format in [ "text"; "json" ] do
+                    let arguments = command [ "--format"; format ] @ [ "--project"; folder; "--pipe"; pipe ]
+                    yield tool arguments folder cache
+            ]
         finally
             stop server
     let cli = runOne runCli (cacheDir ())
@@ -171,8 +174,10 @@ let ``a removed file is removed in both`` () =
             let prime = tool [ "check"; "--project"; folder; "--pipe"; pipe; "--format"; "json" ] folder cache
             Assert.Equal(0, (fun (_, _, code) -> code) prime)
             File.Delete(Path.Combine(folder, "src", "A.elm"))
-            [ for format in [ "text"; "json" ] do
-                  yield tool [ "check"; "--project"; folder; "--pipe"; pipe; "--format"; format ] folder cache ]
+            [
+                for format in [ "text"; "json" ] do
+                    yield tool [ "check"; "--project"; folder; "--pipe"; pipe; "--format"; format ] folder cache
+            ]
         finally
             stop server
     let cli = runOne runCli (cacheDir ())
@@ -275,8 +280,10 @@ let ``changing elm.json changes nothing for check`` () =
                 elmJson,
                 "{\"type\":\"application\",\"source-directories\":[\"src\"],\"elm-version\":\"0.19.1\",\"dependencies\":{\"direct\":{\"elm/core\":\"1.0.5\"},\"indirect\":{}},\"test-dependencies\":{\"direct\":{},\"indirect\":{}}}"
             )
-            [ for format in [ "text"; "json" ] do
-                  yield tool [ "check"; "--project"; folder; "--pipe"; pipe; "--format"; format ] folder cache ]
+            [
+                for format in [ "text"; "json" ] do
+                    yield tool [ "check"; "--project"; folder; "--pipe"; pipe; "--format"; format ] folder cache
+            ]
         finally
             stop server
     let cli = runOne runCli (cacheDir ())

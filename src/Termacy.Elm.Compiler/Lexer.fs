@@ -93,8 +93,12 @@ module internal Lexer =
         if missing then
             let origin = position ()
             let range = { Start = origin; End = origin }
-            let error =
-                { Range = range; Expected = "source text"; Found = "null"; Hint = "Provide a non-null source string." }
+            let error = {
+                Range = range
+                Expected = "source text"
+                Found = "null"
+                Hint = "Provide a non-null source string."
+            }
             tokens.Add { Kind = Kind.Invalid; Text = ""; Range = range; Error = Some error }
         while offset < source.Length do
             let start = position ()
@@ -107,9 +111,10 @@ module internal Lexer =
                 elif at "--" then
                     while offset < source.Length && source[offset] <> '\n' do
                         advance ()
-                    comments.Add
-                        { Value = { Kind = LineComment; Text = source.Substring(start.Offset, offset - start.Offset) }
-                          Range = range start }
+                    comments.Add {
+                        Value = { Kind = LineComment; Text = source.Substring(start.Offset, offset - start.Offset) }
+                        Range = range start
+                    }
                 elif at "{-" then
                     let kind = if at "{-|" then DocumentationComment else BlockComment
                     consume 2
@@ -124,9 +129,10 @@ module internal Lexer =
                         else
                             advance ()
                     if depth <> 0 then error start "-}" "Close the block comment."
-                    comments.Add
-                        { Value = { Kind = kind; Text = source.Substring(start.Offset, offset - start.Offset) }
-                          Range = range start }
+                    comments.Add {
+                        Value = { Kind = kind; Text = source.Substring(start.Offset, offset - start.Offset) }
+                        Range = range start
+                    }
                 else
                     let initial = scalar ()
                     let kind =
@@ -217,11 +223,12 @@ module internal Lexer =
                             Kind.Operator
                         else
                             error start "Elm token" "Remove the unexpected character."
-                    tokens.Add
-                        { Kind = kind
-                          Text = source.Substring(start.Offset, offset - start.Offset)
-                          Range = range start
-                          Error = None }
+                    tokens.Add {
+                        Kind = kind
+                        Text = source.Substring(start.Offset, offset - start.Offset)
+                        Range = range start
+                        Error = None
+                    }
             with InvalidSyntax error ->
                 tokens.Add { Kind = Kind.Invalid; Text = ""; Range = error.Range; Error = Some error }
                 while offset < source.Length && source[offset] <> '\n' do

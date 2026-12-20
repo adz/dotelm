@@ -13,9 +13,10 @@ let private attackSources fixture =
     let root = System.IO.Path.Combine(__SOURCE_DIRECTORY__, "fixtures", fixture)
     System.IO.Directory.GetFiles(root, "*.elm", System.IO.SearchOption.AllDirectories)
     |> Array.sort
-    |> Array.map (fun path ->
-        { source (System.IO.Path.GetFileNameWithoutExtension path) (System.IO.File.ReadAllText path) with
-            Path = System.IO.Path.GetRelativePath(root, path) })
+    |> Array.map (fun path -> {
+        source (System.IO.Path.GetFileNameWithoutExtension path) (System.IO.File.ReadAllText path) with
+            Path = System.IO.Path.GetRelativePath(root, path)
+    })
     |> List.ofArray
 
 [<Fact>]
@@ -229,10 +230,12 @@ partial : Int -> Int
 partial = (\function -> function) increment
 """
     for name, expected in
-        [ "bad", Checks.Verdict.Refuted
-          "good", Checks.Verdict.Proved
-          "escaped", Checks.Verdict.Refuted
-          "partial", Checks.Verdict.Refuted ] do
+        [
+            "bad", Checks.Verdict.Refuted
+            "good", Checks.Verdict.Proved
+            "escaped", Checks.Verdict.Refuted
+            "partial", Checks.Verdict.Refuted
+        ] do
         let answers =
             report.Answers
             |> List.filter (fun answer -> answer.Property.Name.StartsWith(name + "/requires1 of Counter.increment"))
@@ -310,10 +313,10 @@ let ``conditions in computed local functions give actionable errors`` () =
 [<Fact>]
 let ``rules of contracted results assume requires while calls still have obligations`` () =
     let modules =
-        lower
-            [ source
-                  "Amount"
-                  """module Amount exposing (Amount, make)
+        lower [
+            source
+                "Amount"
+                """module Amount exposing (Amount, make)
 type Amount = Amount Int
 invariant (Amount number) -> number >= 0
 make : Int -> Amount
@@ -321,31 +324,37 @@ make number =
     requires number >= 0
     ensures True
     Amount number
-""" ]
+"""
+        ]
     let report = (checker ()).Run modules
     let answer = report.Answers |> List.find (fun answer -> answer.Property.Name = "make/Amount.invariant1")
     Assert.True(answer.Verdict = Checks.Verdict.Proved, Checks.text report)
 
 [<Fact>]
 let ``contract callers name the current transitive prerequisite instead of trusting a bad promise`` () =
-    let sources condition =
-        [ source
-              "Provider"
-              ("module Provider exposing (keep)\nkeep : Int -> Int\nkeep number =\n    ensures "
-               + condition
-               + "\n    number")
-          source
-              "Relay"
-              "module Relay exposing (keep)\nimport Provider\nkeep : Int -> Int\nkeep number = Provider.keep number"
-          { source
+    let sources condition = [
+        source
+            "Provider"
+            ("module Provider exposing (keep)\nkeep : Int -> Int\nkeep number =\n    ensures "
+             + condition
+             + "\n    number")
+        source
+            "Relay"
+            "module Relay exposing (keep)\nimport Provider\nkeep : Int -> Int\nkeep number = Provider.keep number"
+        {
+            source
                 "Laws"
                 "module Laws exposing (identity)\nimport Relay\nidentity : Int -> Bool\nidentity number = Relay.keep number == number" with
-              Path = "checks/Laws.elm" } ]
+                Path = "checks/Laws.elm"
+        }
+    ]
     let resident = checker ()
     for condition, expected in
-        [ "result == number", Checks.Verdict.Proved
-          "False", Checks.Verdict.Unknown
-          "result == number", Checks.Verdict.Proved ] do
+        [
+            "result == number", Checks.Verdict.Proved
+            "False", Checks.Verdict.Unknown
+            "result == number", Checks.Verdict.Proved
+        ] do
         let report = resident.Run(lower (sources condition))
         let law = report.Answers |> List.find (fun answer -> answer.Property.Name = "identity")
         Assert.True(law.Verdict = expected, Checks.text report)
@@ -358,10 +367,10 @@ let ``contract callers name the current transitive prerequisite instead of trust
 [<Fact>]
 let ``argument rules guard requires before a predicate can inspect invalid data`` () =
     let modules =
-        lower
-            [ source
-                  "Count"
-                  """module Count exposing (Count, keep)
+        lower [
+            source
+                "Count"
+                """module Count exposing (Count, keep)
 type Count = Count Int
 invariant (Count number) -> number >= 0
 value (Count number) = number
@@ -370,7 +379,8 @@ keep count =
     requires 9223372036854775807 - value count >= 0
     ensures True
     count
-""" ]
+"""
+        ]
     let report = (checker ()).Run modules
     Assert.Contains(report.Answers, fun answer -> answer.Property.Name = "keep/ensures1")
     Assert.All(report.Answers, fun answer -> Assert.True(answer.Verdict = Checks.Verdict.Proved, Checks.text report))
@@ -378,10 +388,10 @@ keep count =
 [<Fact>]
 let ``source conditions support all arities and check partial applications`` () =
     let modules =
-        lower
-            [ source
-                  "Numbers"
-                  """module Numbers exposing (add, three, four, half)
+        lower [
+            source
+                "Numbers"
+                """module Numbers exposing (add, three, four, half)
 add : Int -> Int -> Int
 add first second =
     requires second > 0
@@ -397,7 +407,8 @@ four first second third fourth =
     first
 half : Int -> Int
 half = add 1
-""" ]
+"""
+        ]
     let report = (checker ()).Run modules
     for name in [ "add/ensures1"; "three/ensures1"; "four/ensures1" ] do
         Assert.Contains(
@@ -416,11 +427,12 @@ let private count guard =
         ("module Count exposing (Count, value)\ntype Count = Count Int\ninvariant (Count number) -> "
          + guard
          + "\nvalue (Count number) = number")
-let private functionLaw =
-    { source
-          "Laws"
-          "module Laws exposing (property)\nimport Count exposing (Count)\nproperty : (Int -> Count) -> Int -> Bool\nproperty function number = Count.value (function number) >= 0" with
-        Path = "checks/Laws.elm" }
+let private functionLaw = {
+    source
+        "Laws"
+        "module Laws exposing (property)\nimport Count exposing (Count)\nproperty : (Int -> Count) -> Int -> Bool\nproperty function number = Count.value (function number) >= 0" with
+        Path = "checks/Laws.elm"
+}
 
 [<Fact>]
 let ``function results range over exactly the type rules rather than invalid generators`` () =
@@ -474,14 +486,15 @@ wrap account = Just (account, { value = account })
 
 [<Fact>]
 let ``caller proofs follow provider validity and only reuse current answers`` () =
-    let sources value =
-        [ source
-              "Box"
-              ("module Box exposing (Box, make)\ntype Box = Box Int\ninvariant (Box number) -> number >= 0\nmake : Int -> Box\nmake _ = Box "
-               + value)
-          source
-              "Client"
-              "module Client exposing (relay)\nimport Box exposing (Box)\nrelay : Int -> Box\nrelay number = Box.make number" ]
+    let sources value = [
+        source
+            "Box"
+            ("module Box exposing (Box, make)\ntype Box = Box Int\ninvariant (Box number) -> number >= 0\nmake : Int -> Box\nmake _ = Box "
+             + value)
+        source
+            "Client"
+            "module Client exposing (relay)\nimport Box exposing (Box)\nrelay : Int -> Box\nrelay number = Box.make number"
+    ]
     let resident = checker ()
     let relay (report: Checks.Report) =
         report.Answers |> List.find (fun answer -> answer.Property.Name = "relay/Box.invariant1")
@@ -503,10 +516,11 @@ let ``caller proofs follow provider validity and only reuse current answers`` ()
 [<Fact>]
 let ``several ruled types do not invent unrelated result obligations`` () =
     let modules =
-        lower
-            [ source
-                  "Types"
-                  "module Types exposing (First, Second, first, second)\ntype First = First Int\ninvariant (First number) -> number >= 0\ntype Second = Second Bool\ninvariant (Second flag) -> flag\nfirst : First\nfirst = First 1\nsecond : Second\nsecond = Second True" ]
+        lower [
+            source
+                "Types"
+                "module Types exposing (First, Second, first, second)\ntype First = First Int\ninvariant (First number) -> number >= 0\ntype Second = Second Bool\ninvariant (Second flag) -> flag\nfirst : First\nfirst = First 1\nsecond : Second\nsecond = Second True"
+        ]
     let report = (checker ()).Run modules
     Assert.Equal<string list>(
         [ "first/First.invariant1"; "second/Second.invariant1" ],
@@ -557,19 +571,20 @@ let ``rules on transparent or foreign declared types are explicit errors`` () =
 [<Fact>]
 let ``application Contract and Rule types have no proof meaning`` () =
     let modules =
-        lower
-            [ source
-                  "Ordinary"
-                  "module Ordinary exposing (Contract(..), Rule, contract, rule)\ntype Contract = Contract\ntype alias Rule value = value -> Bool\ncontract : Contract\ncontract = Contract\nrule : Rule Int\nrule _ = False" ]
+        lower [
+            source
+                "Ordinary"
+                "module Ordinary exposing (Contract(..), Rule, contract, rule)\ntype Contract = Contract\ntype alias Rule value = value -> Bool\ncontract : Contract\ncontract = Contract\nrule : Rule Int\nrule _ = False"
+        ]
     Assert.Empty((checker ()).Run(modules).Answers)
 
 [<Fact>]
 let ``an invariant naming its own helpers keeps a cheap value obligation quick`` () =
     let modules =
-        lower
-            [ source
-                  "Bst"
-                  """module Bst exposing (Tree, bst, empty)
+        lower [
+            source
+                "Bst"
+                """module Bst exposing (Tree, bst, empty)
 type Tree = E | T Tree Int Int Tree
 invariant t -> case t of
     E -> True
@@ -588,7 +603,8 @@ allAbove : Int -> Tree -> Bool
 allAbove k t = case t of
     E -> True
     T l k2 _ r -> k2 > k && allAbove k l && allAbove k r
-""" ]
+"""
+        ]
     let report = (checker ()).Run(modules, quick = true)
     let answer = report.Answers |> List.find (fun answer -> answer.Property.Name = "empty/Tree.invariant1")
     Assert.True(answer.Verdict = Checks.Verdict.Proved, Checks.text report)
@@ -596,10 +612,11 @@ allAbove k t = case t of
 [<Fact>]
 let ``a polymorphic ensures with no requires names only the missing proof`` () =
     let modules =
-        lower
-            [ source
-                  "Generic"
-                  "module Generic exposing (wrongFirst)\nwrongFirst : a -> a -> Bool\nwrongFirst left right =\n    ensures result == (left == right)\n    left == right\n" ]
+        lower [
+            source
+                "Generic"
+                "module Generic exposing (wrongFirst)\nwrongFirst : a -> a -> Bool\nwrongFirst left right =\n    ensures result == (left == right)\n    left == right\n"
+        ]
     let report = (checker ()).Run modules
     let answer = report.Answers |> List.find (fun answer -> answer.Property.Name = "wrongFirst/ensures1")
     Assert.Equal(Checks.Verdict.Unknown, answer.Verdict)

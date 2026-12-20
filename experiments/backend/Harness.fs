@@ -64,9 +64,11 @@ let correctness backend bytes =
         check name (call (entry program name))
     if call (entry program "probeGeneric") <> 1L then failwith "generic capture"
     for name, ordinary, expected, boundary in
-        [ "overflow", 41L, 42L, Int64.MaxValue
-          "overflowSub", 41L, 40L, Int64.MinValue
-          "overflowMul", 21L, 42L, Int64.MaxValue ] do
+        [
+            "overflow", 41L, 42L, Int64.MaxValue
+            "overflowSub", 41L, 40L, Int64.MinValue
+            "overflowMul", 21L, 42L, Int64.MaxValue
+        ] do
         let f = program.GetMethod(name).CreateDelegate<Func<int64, int64>>()
         if f.Invoke(ordinary) <> expected then failwith "arithmetic boundary"
         try
@@ -141,10 +143,11 @@ let speed (writer: StreamWriter) (generated: byte[][]) =
         for index in 0..3 do
             for _ in 1..3 do
                 check names[index] (call funcs.[backend].[index])
-    let reference =
-        [| "runList", Func<int64>(Reference.Programs.RunList)
-           "runUpdate", Func<int64>(Reference.Programs.RunUpdate)
-           "runArithmetic", Func<int64>(Reference.Programs.RunArithmetic) |]
+    let reference = [|
+        "runList", Func<int64>(Reference.Programs.RunList)
+        "runUpdate", Func<int64>(Reference.Programs.RunUpdate)
+        "runArithmetic", Func<int64>(Reference.Programs.RunArithmetic)
+    |]
     for name, f in reference do
         for _ in 1..3 do
             check name (call f)
@@ -217,21 +220,24 @@ let main args =
     else
         File.WriteAllLines(
             Path.Combine(output, "runtime.txt"),
-            [| System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription
-               System.Runtime.InteropServices.RuntimeInformation.OSDescription
-               "processors=" + string Environment.ProcessorCount
-               "serverGC=" + string System.Runtime.GCSettings.IsServerGC
-               "GC available bytes=" + string (GC.GetGCMemoryInfo().TotalAvailableMemoryBytes)
-               "tiered=" + Environment.GetEnvironmentVariable("DOTNET_TieredCompilation") |]
+            [|
+                System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription
+                System.Runtime.InteropServices.RuntimeInformation.OSDescription
+                "processors=" + string Environment.ProcessorCount
+                "serverGC=" + string System.Runtime.GCSettings.IsServerGC
+                "GC available bytes=" + string (GC.GetGCMemoryInfo().TotalAvailableMemoryBytes)
+                "tiered=" + Environment.GetEnvironmentVariable("DOTNET_TieredCompilation")
+            |]
         )
         use writer = new StreamWriter(Path.Combine(output, "samples.csv"))
         writer.WriteLine("kind,backend,program,run,ms,bytes")
-        let sources =
-            [| for size in [ 1000; 10000 ] do
-                   let source, text, lines = Trial.Programs.fixture size
-                   File.WriteAllText(Path.Combine(output, sprintf "Fixture%d.elm" size), text)
-                   printfn "Fixture: %d lines, %d functions" lines source.Functions.Length
-                   yield source, lines |]
+        let sources = [|
+            for size in [ 1000; 10000 ] do
+                let source, text, lines = Trial.Programs.fixture size
+                File.WriteAllText(Path.Combine(output, sprintf "Fixture%d.elm" size), text)
+                printfn "Fixture: %d lines, %d functions" lines source.Functions.Length
+                yield source, lines
+        |]
         // Warm both complete pipelines before any steady reload samples.
         for source, _ in sources do
             for _ in 1..2 do

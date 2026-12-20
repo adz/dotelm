@@ -51,8 +51,11 @@ let ``a large application becomes core that holds together`` () =
     let workload = Termacy.Elm.Speed.Workload.application |> List.truncate 12
     let sources =
         workload
-        |> List.map (fun (name, text) ->
-            { Id = { Package = "app"; Name = [ name ] }; Path = $"src/{name}.elm"; Text = text })
+        |> List.map (fun (name, text) -> {
+            Id = { Package = "app"; Name = [ name ] }
+            Path = $"src/{name}.elm"
+            Text = text
+        })
     Assert.Equal(46, (lower sources).Count)
 
 [<Fact>]
@@ -199,33 +202,35 @@ let ``core that does not hold together is refused`` () =
     let catalog = build (files ())
     let snapshot, reply =
         Session.empty catalog
-        |> Session.update
-            1L
-            [ Session.Replace(
-                  inM
-                      "type Shape = Circle Int | Square Int\nf shape = case shape of\n        Circle n -> n\n        Square n -> n + 1\nsame x = x\nuse = same 'a'"
-              ) ]
+        |> Session.update 1L [
+            Session.Replace(
+                inM
+                    "type Shape = Circle Int | Square Int\nf shape = case shape of\n        Circle n -> n\n        Square n -> n + 1\nsame x = x\nuse = same 'a'"
+            )
+        ]
     let good = Lower.run (Bootstrap.meanings catalog) reply.Interfaces (Map.find app (Session.modules snapshot))
     let problems item = CoreCheck.run reply.Interfaces item |> List.map _.Message
     Assert.Empty(problems good)
-    let change name edit =
-        { good with
+    let change name edit = {
+        good with
             Definitions =
                 good.Definitions
                 |> List.map (fun (recursive, members) ->
                     recursive,
                     members
                     |> List.map (fun item ->
-                        if item.Name.Name = name then { item with Body = edit item.Body } else item)) }
+                        if item.Name.Name = name then { item with Body = edit item.Body } else item))
+    }
     let refused (message: string) item =
         let found = problems item
         Assert.True(found |> List.exists _.Contains(message), $"""expected "{message}"; found {found}""")
     let inMatch edit =
         change "f" (fun body ->
             match body.Form with
-            | Form.Lambda(parameters, ({ Form = Form.Match(subject, tree, branches) } as inner)) ->
-                { body with
-                    Form = Form.Lambda(parameters, { inner with Form = Form.Match(edit (subject, tree, branches)) }) }
+            | Form.Lambda(parameters, ({ Form = Form.Match(subject, tree, branches) } as inner)) -> {
+                body with
+                    Form = Form.Lambda(parameters, { inner with Form = Form.Match(edit (subject, tree, branches)) })
+              }
             | other -> failwith $"{other}")
     let cases tree =
         match tree with

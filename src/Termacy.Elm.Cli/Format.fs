@@ -165,8 +165,11 @@ let rec formatText (text: string) : TextOutcome =
         | None, Error reason -> unchanged reason
         | None, Ok restored ->
             match Parser.parseModule restored with
-            | Ok after when SyntaxMeaning.equivalent text tree restored after ->
-                { Text = restored; Left = None; Problem = None }
+            | Ok after when SyntaxMeaning.equivalent text tree restored after -> {
+                Text = restored
+                Left = None
+                Problem = None
+              }
             | _ -> unchanged "elm-format would change the parsed tree; original left unchanged"
     | ParseFailed errors -> { Text = text; Left = None; Problem = Some(errorText None errors) }
     | Ready ->
@@ -198,10 +201,12 @@ let formatFiles (baseDir: string) (check: bool) (files: string list) : Result<Fi
             let outcome = formatText text
             let changed = text <> outcome.Text && outcome.Problem.IsNone && outcome.Left.IsNone
             if changed && not check then File.WriteAllText(fullPath, outcome.Text)
-            { initial with
-                Changed = changed
-                Left = outcome.Left
-                Problem = outcome.Problem |> Option.map (fun problem -> path + ": " + problem) }
+            {
+                initial with
+                    Changed = changed
+                    Left = outcome.Left
+                    Problem = outcome.Problem |> Option.map (fun problem -> path + ": " + problem)
+            }
         with
         | :? IOException
         | :? UnauthorizedAccessException as error -> { initial with Problem = Some error.Message }

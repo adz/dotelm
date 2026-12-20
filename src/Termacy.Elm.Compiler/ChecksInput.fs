@@ -85,8 +85,10 @@ let make (types: Map<GlobalName, TypeDefinition>) (arguments: Type list) =
                     else
                         let select = slot true
                         let head = build active element
-                        { Type = kind
-                          Form = Select(select, nil, { Type = kind; Form = Cons(head, list (length - 1)) }) }
+                        {
+                            Type = kind
+                            Form = Select(select, nil, { Type = kind; Form = Cons(head, list (length - 1)) })
+                        }
                 (list 3).Form
             | Type.Named(name, _) when Language.primitive name = Some Primitive.String -> Text(slot false)
             | Type.Named(name, _) when
@@ -99,16 +101,17 @@ let make (types: Map<GlobalName, TypeDefinition>) (arguments: Type list) =
                 | Some definition when not definition.Cases.IsEmpty ->
                     let cases =
                         definition.Cases
-                        |> List.map (fun (constructor, fields) ->
-                            { Type = kind
-                              Form =
+                        |> List.map (fun (constructor, fields) -> {
+                            Type = kind
+                            Form =
                                 Case(
                                     constructor,
                                     given,
                                     List.map
                                         (Types.instantiate definition.Parameters given >> build (Set.add kind active))
                                         fields
-                                ) })
+                                )
+                        })
                     let rec select =
                         function
                         | [ case ] -> case
@@ -170,9 +173,11 @@ let makeSampledUsing
                 match kinds with
                 | [] -> [ [], 0 ]
                 | first :: rest ->
-                    [ for head, used in values fuel first do
-                          for tail, more in fields (fuel - used) rest do
-                              yield head :: tail, used + more ]
+                    [
+                        for head, used in values fuel first do
+                            for tail, more in fields (fuel - used) rest do
+                                yield head :: tail, used + more
+                    ]
                     |> capped
             and values fuel kind =
                 match memo.TryGetValue((kind, fuel)) with
@@ -210,15 +215,14 @@ let makeSampledUsing
                                     |> List.map (fun (items, size) -> shape (Cons(items[0], items[1])), size + 1))
                         | Type.Named(name, given) ->
                             match Map.tryFind name types with
-                            | Some d ->
-                                [ for ctor, items in d.Cases do
-                                      let cost = if items.IsEmpty then 0 else 1
-                                      if cost <= fuel then
-                                          for items, size in
-                                              fields
-                                                  (fuel - cost)
-                                                  (List.map (Types.instantiate d.Parameters given) items) do
-                                              yield shape (Case(ctor, given, items)), size + cost ]
+                            | Some d -> [
+                                for ctor, items in d.Cases do
+                                    let cost = if items.IsEmpty then 0 else 1
+                                    if cost <= fuel then
+                                        for items, size in
+                                            fields (fuel - cost) (List.map (Types.instantiate d.Parameters given) items) do
+                                            yield shape (Case(ctor, given, items)), size + cost
+                              ]
                             | None -> raise (Unsupported $"input type {CoreText.typeText kind} is not generated")
                         | _ ->
                             raise (
@@ -243,34 +247,38 @@ let makeSampledUsing
                             Some name.Module
                         | _ -> None
                     let result =
-                        [ for KeyValue(name, definition) in producers do
-                              let args, result = Arrows.split definition.Body.Type
-                              if
-                                  Some name.Module = home
-                                  && result = kind
-                                  && definition.Quantified.IsEmpty
-                                  && not (
-                                      args
-                                      |> List.exists (function
-                                          | Type.Function _ -> true
-                                          | _ -> false)
-                                  )
-                              then
-                                  let recursive = args |> List.filter ((=) kind) |> List.length
-                                  let cost = if args.IsEmpty then 0 else 1
-                                  if cost <= fuel && recursive <= 1 then
-                                      let rec inputs =
-                                          function
-                                          | [] -> [ [], 0 ]
-                                          | first :: rest ->
-                                              let options =
-                                                  if first = kind then produced (fuel - cost) kind else values 0 first
-                                              [ for item, used in options do
-                                                    for tail, more in inputs rest do
-                                                        yield item :: tail, used + more ]
-                                              |> capped
-                                      for items, size in inputs args do
-                                          yield { Type = kind; Form = Call(name, items) }, size + cost ]
+                        [
+                            for KeyValue(name, definition) in producers do
+                                let args, result = Arrows.split definition.Body.Type
+                                if
+                                    Some name.Module = home
+                                    && result = kind
+                                    && definition.Quantified.IsEmpty
+                                    && not (
+                                        args
+                                        |> List.exists (function
+                                            | Type.Function _ -> true
+                                            | _ -> false)
+                                    )
+                                then
+                                    let recursive = args |> List.filter ((=) kind) |> List.length
+                                    let cost = if args.IsEmpty then 0 else 1
+                                    if cost <= fuel && recursive <= 1 then
+                                        let rec inputs =
+                                            function
+                                            | [] -> [ [], 0 ]
+                                            | first :: rest ->
+                                                let options =
+                                                    if first = kind then produced (fuel - cost) kind else values 0 first
+                                                [
+                                                    for item, used in options do
+                                                        for tail, more in inputs rest do
+                                                            yield item :: tail, used + more
+                                                ]
+                                                |> capped
+                                        for items, size in inputs args do
+                                            yield { Type = kind; Form = Call(name, items) }, size + cost
+                        ]
                         |> capped
                     producerMemo[(kind, fuel)] <- result
                     result
@@ -278,9 +286,11 @@ let makeSampledUsing
                 function
                 | [] -> [ [], 0 ]
                 | kind :: rest ->
-                    [ for head, used in values fuel kind @ produced fuel kind do
-                          for tail, more in combinations (fuel - used) rest do
-                              yield head :: tail, used + more ]
+                    [
+                        for head, used in values fuel kind @ produced fuel kind do
+                            for tail, more in combinations (fuel - used) rest do
+                                yield head :: tail, used + more
+                    ]
                     |> capped
             let variants = combinations maximum arguments |> List.sortBy snd
             if variants.IsEmpty then
@@ -311,13 +321,16 @@ let makeSampledUsing
             let variants = variants |> List.map allocate
             let shapes =
                 arguments
-                |> List.mapi (fun index kind ->
-                    { Type = kind; Form = Pick(0, variants |> List.map (fun (items, _) -> items[index])) })
-            Ok
-                { Arguments = shapes
-                  Bits = Array.create width false
-                  Bounded = true
-                  Sizes = variants |> List.map snd |> List.toArray }
+                |> List.mapi (fun index kind -> {
+                    Type = kind
+                    Form = Pick(0, variants |> List.map (fun (items, _) -> items[index]))
+                })
+            Ok {
+                Arguments = shapes
+                Bits = Array.create width false
+                Bounded = true
+                Sizes = variants |> List.map snd |> List.toArray
+            }
         with Unsupported reason ->
             Error reason
     | Error reason -> Error reason
@@ -464,8 +477,10 @@ let decode (input: Expr) (shape: Shape) =
                                     boolType
                                     (Core.Form.Apply(
                                         equal,
-                                        [ word index
-                                          expr intType (Core.Form.Constant(Constant.Number(Integer(bigint n)))) ]
+                                        [
+                                            word index
+                                            expr intType (Core.Form.Constant(Constant.Number(Integer(bigint n))))
+                                        ]
                                     )),
                                 literal texts[n],
                                 choose (n + 1)
@@ -529,8 +544,10 @@ let decode (input: Expr) (shape: Shape) =
                                     boolType
                                     (Core.Form.Apply(
                                         equal,
-                                        [ word index
-                                          expr intType (Core.Form.Constant(Constant.Number(Integer(bigint n)))) ]
+                                        [
+                                            word index
+                                            expr intType (Core.Form.Constant(Constant.Number(Integer(bigint n))))
+                                        ]
                                     )),
                                 build items[n],
                                 pick (n + 1)

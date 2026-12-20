@@ -7,27 +7,24 @@ open Termacy.Elm.Compiler
 open Termacy.Elm.Compiler.Checking
 
 /// Everything known about one module. It only ever holds results for exactly the inputs beside them.
-type private Entry =
-    {
-        Source: SourceFile
-        Report: ParseReport
-        Policy: byte array
-        Edges: StageResult<ModuleId list>
-        /// The error of the import cycle this module is part of.
-        Cycle: Diagnostic option
-        Result: CheckResult
-        /// The interface's bytes, or nothing while the module has errors.
-        Public: byte array option
-    }
+type private Entry = {
+    Source: SourceFile
+    Report: ParseReport
+    Policy: byte array
+    Edges: StageResult<ModuleId list>
+    /// The error of the import cycle this module is part of.
+    Cycle: Diagnostic option
+    Result: CheckResult
+    /// The interface's bytes, or nothing while the module has errors.
+    Public: byte array option
+}
 
-type Snapshot =
-    private
-        {
-            Catalog: Bootstrap.Catalog
-            /// Whether the pinned sources have been brought in. Until the first update they are only promised.
-            Loaded: bool
-            Entries: Map<ModuleId, Entry>
-        }
+type Snapshot = private {
+    Catalog: Bootstrap.Catalog
+    /// Whether the pinned sources have been brought in. Until the first update they are only promised.
+    Loaded: bool
+    Entries: Map<ModuleId, Entry>
+}
 
 type Edit =
     | Replace of SourceFile
@@ -37,8 +34,12 @@ type Edit =
 /// The modules each stage actually ran on.
 type Statistics = { Parsed: ModuleId list; Resolved: ModuleId list; Inferred: ModuleId list; Coverage: ModuleId list }
 
-type Reply =
-    { Version: int64; Diagnostics: Diagnostic list; Interfaces: Map<ModuleId, Interface>; Statistics: Statistics }
+type Reply = {
+    Version: int64
+    Diagnostics: Diagnostic list
+    Interfaces: Map<ModuleId, Interface>
+    Statistics: Statistics
+}
 
 let empty (catalog: Bootstrap.Catalog) : Snapshot = { Catalog = catalog; Loaded = false; Entries = Map.empty }
 
@@ -72,11 +73,12 @@ let private cycleError
             cycle
             |> List.pairwise
             |> List.tail
-            |> List.map (fun (index, target) ->
-                { Path = drafts[index].Source.Path
-                  Range = site index target
-                  Message = "Cycle continues here."
-                  Origin = None })
+            |> List.map (fun (index, target) -> {
+                Path = drafts[index].Source.Path
+                Range = site index target
+                Message = "Cycle continues here."
+                Origin = None
+            })
         Diagnostics.create
             "G001"
             drafts[start].Source.Path
@@ -118,10 +120,12 @@ let private checkOne
         match draft.Report.Tree with
         | None ->
             let problems = Diagnostics.syntax draft.Source.Path draft.Report.Errors
-            { Checked = None
-              Dependency = blocked id None (problems |> List.map _.Id)
-              Diagnostics = problems
-              Origins = Map.empty }
+            {
+                Checked = None
+                Dependency = blocked id None (problems |> List.map _.Id)
+                Diagnostics = problems
+                Origins = Map.empty
+            }
         | Some tree ->
             let context =
                 (Bootstrap.context catalog known draft.Source tree available origins).Value
@@ -131,31 +135,38 @@ let private checkOne
                 if name.Value = id.Name then
                     []
                 else
-                    [ Diagnostics.create
-                          "G003"
-                          draft.Source.Path
-                          name.Range
-                          0
-                          $"module {dotted id}"
-                          $"""module {String.Join(".", name.Value)}"""
-                          [] ]
+                    [
+                        Diagnostics.create
+                            "G003"
+                            draft.Source.Path
+                            name.Range
+                            0
+                            $"module {dotted id}"
+                            $"""module {String.Join(".", name.Value)}"""
+                            []
+                    ]
             let here = cycle |> Option.filter (fun error -> error.Path = draft.Source.Path) |> Option.toList
             let result = Checker.checkModule { context with Problems = context.Problems @ misplaced @ here } tree
             match cycle, result.Dependency with
             // Its own code may be fine, but nothing can be said about a module that depends on itself.
-            | Some error, Dependency.Ready _ ->
-                { result with Checked = None; Dependency = blocked id (Some(Resolve.surface id tree)) [ error.Id ] }
+            | Some error, Dependency.Ready _ -> {
+                result with
+                    Checked = None
+                    Dependency = blocked id (Some(Resolve.surface id tree)) [ error.Id ]
+              }
             | _ -> result
-    { Source = draft.Source
-      Report = draft.Report
-      Policy = policy
-      Edges = edges
-      Cycle = cycle
-      Result = result
-      Public =
-        match result.Dependency with
-        | Dependency.Ready contract -> Some(Interfaces.canonical contract)
-        | _ -> None }
+    {
+        Source = draft.Source
+        Report = draft.Report
+        Policy = policy
+        Edges = edges
+        Cycle = cycle
+        Result = result
+        Public =
+            match result.Dependency with
+            | Dependency.Ready contract -> Some(Interfaces.canonical contract)
+            | _ -> None
+    }
 
 /// Applies edits and checks what they affect. The given snapshot stays as it was, and can be updated again.
 let update (version: int64) (edits: Edit list) (snapshot: Snapshot) : Snapshot * Reply =
@@ -182,11 +193,12 @@ let update (version: int64) (edits: Edit list) (snapshot: Snapshot) : Snapshot *
             drafts[source.Id] <-
                 match Map.tryFind source.Id snapshot.Entries with
                 | Some entry when entry.Source = source -> keep entry
-                | previous ->
-                    { Source = source
-                      Report = { Tree = Some tree; Errors = []; Damage = [] }
-                      Parsed = true
-                      Previous = previous }
+                | previous -> {
+                    Source = source
+                    Report = { Tree = Some tree; Errors = []; Damage = [] }
+                    Parsed = true
+                    Previous = previous
+                  }
     let parsed =
         changed
         |> Map.toArray
@@ -315,32 +327,42 @@ let update (version: int64) (edits: Edit list) (snapshot: Snapshot) : Snapshot *
         if diagnostic.Related |> List.forall _.Origin.IsNone then
             diagnostic
         else
-            { diagnostic with
-                Related =
-                    diagnostic.Related
-                    |> List.map (fun related ->
-                        match Option.bind placeOf related.Origin with
-                        | Some place -> { place with Message = related.Message }
-                        | None -> related) }
-    let worked =
-        [ for index in 0 .. ids.Length - 1 do
-              if ran[index] && modules[index].Report.Tree.IsSome then ids[index] ]
+            {
+                diagnostic with
+                    Related =
+                        diagnostic.Related
+                        |> List.map (fun related ->
+                            match Option.bind placeOf related.Origin with
+                            | Some place -> { place with Message = related.Message }
+                            | None -> related)
+            }
+    let worked = [
+        for index in 0 .. ids.Length - 1 do
+            if ran[index] && modules[index].Report.Tree.IsSome then ids[index]
+    ]
     { Catalog = catalog; Loaded = true; Entries = Map.ofArray (Array.zip ids entries) },
-    { Version = version
-      Diagnostics = entries |> Seq.collect _.Result.Diagnostics |> Seq.map refresh |> List.ofSeq |> Diagnostics.arrange
-      Interfaces =
-        [ for entry in entries do
-              match entry.Result.Dependency with
-              | Dependency.Ready contract -> entry.Source.Id, contract
-              | _ -> () ]
-        |> Map.ofList
-      Statistics =
-        { Parsed =
-            [ for index in 0 .. ids.Length - 1 do
-                  if modules[index].Parsed then ids[index] ]
-          Resolved = worked
-          Inferred = worked
-          Coverage = worked } }
+    {
+        Version = version
+        Diagnostics =
+            entries |> Seq.collect _.Result.Diagnostics |> Seq.map refresh |> List.ofSeq |> Diagnostics.arrange
+        Interfaces =
+            [
+                for entry in entries do
+                    match entry.Result.Dependency with
+                    | Dependency.Ready contract -> entry.Source.Id, contract
+                    | _ -> ()
+            ]
+            |> Map.ofList
+        Statistics = {
+            Parsed = [
+                for index in 0 .. ids.Length - 1 do
+                    if modules[index].Parsed then ids[index]
+            ]
+            Resolved = worked
+            Inferred = worked
+            Coverage = worked
+        }
+    }
 
 /// Checks everything from nothing. However a project came to be as it is, this gives the same answer.
 let check (sources: SourceFile list) (catalog: Bootstrap.Catalog) : Reply =
@@ -348,11 +370,12 @@ let check (sources: SourceFile list) (catalog: Bootstrap.Catalog) : Reply =
 
 /// Every module that has no errors, ready to be compiled.
 let internal modules (snapshot: Snapshot) : Map<ModuleId, CheckedModule> =
-    Map.ofList
-        [ for KeyValue(id, entry) in snapshot.Entries do
-              match entry.Result.Checked with
-              | Some found -> id, found
-              | None -> () ]
+    Map.ofList [
+        for KeyValue(id, entry) in snapshot.Entries do
+            match entry.Result.Checked with
+            | Some found -> id, found
+            | None -> ()
+    ]
 
 let internal sources (snapshot: Snapshot) : Map<ModuleId, SourceFile> =
     snapshot.Entries |> Map.map (fun _ entry -> entry.Source)
@@ -371,9 +394,10 @@ let internal dependency (snapshot: Snapshot) id : Dependency option =
 let internal diagnostics (snapshot: Snapshot) : Diagnostic list =
     snapshot.Entries.Values |> Seq.collect _.Result.Diagnostics |> List.ofSeq
 /// The modules that import one.
-let internal importers (snapshot: Snapshot) id : ModuleId list =
-    [ for KeyValue(other, entry) in snapshot.Entries do
-          if List.contains id entry.Edges.Value then other ]
+let internal importers (snapshot: Snapshot) id : ModuleId list = [
+    for KeyValue(other, entry) in snapshot.Entries do
+        if List.contains id entry.Edges.Value then other
+]
 
 /// All that can be found out about one module, whatever errors it has. Its text need not be what the project has, and the
 /// snapshot does not change.
@@ -387,11 +411,12 @@ let examine (snapshot: Snapshot) (source: SourceFile) : ParseReport * Candidate 
     |> Option.map (fun tree ->
         let known = snapshot.Entries |> Map.keys |> Set.ofSeq |> Set.add source.Id
         let edges = Bootstrap.dependencies snapshot.Catalog known source tree
-        let imported =
-            [ for id in edges.Value do
-                  match Map.tryFind id snapshot.Entries with
-                  | Some entry when id <> source.Id -> id, entry
-                  | _ -> () ]
+        let imported = [
+            for id in edges.Value do
+                match Map.tryFind id snapshot.Entries with
+                | Some entry when id <> source.Id -> id, entry
+                | _ -> ()
+        ]
         let available = imported |> List.map (fun (id, entry) -> id, entry.Result.Dependency) |> Map.ofList
         let origins = imported |> List.map (fun (id, entry) -> id, entry.Result.Origins) |> Map.ofList
         let context =

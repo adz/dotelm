@@ -7,8 +7,9 @@ open Termacy.Elm.Tests.GenerateTests
 open Xunit
 
 let private model text =
-    let sources =
-        [ { source "Translation" ("module Translation exposing (p)\n" + text) with Path = "checks/Translation.elm" } ]
+    let sources = [
+        { source "Translation" ("module Translation exposing (p)\n" + text) with Path = "checks/Translation.elm" }
+    ]
     let modules = lower sources
     let definitions =
         modules
@@ -99,16 +100,18 @@ let ``a reachable impossible projection is unknown rather than an unconstrained 
     let _, definitions, root, plan = model "p : Bool\np = True"
     let site = root.Body.Site
     let value: Expr = { Site = site; Type = ChecksInput.intType; Form = Form.Constant(Constant.Number(Integer 0I)) }
-    let bad: Expr =
-        { value with
-            Form = Form.Part({ value with Type = Type.Tuple [ value.Type ]; Form = Form.Tuple [ value ] }, Step.Item 1) }
-    let body =
-        { root.Body with
+    let bad: Expr = {
+        value with
+            Form = Form.Part({ value with Type = Type.Tuple [ value.Type ]; Form = Form.Tuple [ value ] }, Step.Item 1)
+    }
+    let body = {
+        root.Body with
             Form =
                 Form.Let(
                     { Recursive = false; Bindings = [ { Local = 12; Name = "bad"; Quantified = []; Body = bad } ] },
                     root.Body
-                ) }
+                )
+    }
     let root = { root with Body = body }
     let diagram, z3 = results (definitions.Add(root.Name, root)) root plan
     match diagram, z3 with
@@ -123,24 +126,29 @@ let ``an exhaustive switch with no reachable case reports an invalid model not a
     let site = root.Body.Site
     let subject: Expr = { Site = site; Type = ChecksInput.boolType; Form = Form.Constant(Constant.Bool false) }
     let unit: Expr = { Site = site; Type = Type.Unit; Form = Form.Constant Constant.Unit }
-    let bad =
-        { unit with
+    let bad = {
+        unit with
             Form =
                 Form.Match(
                     subject,
                     Tree.Switch(Place.Subject, [ Test.Constant(Constant.Bool true), Tree.Leaf(0, []) ], None),
                     [ { Parameters = []; Body = unit } ]
-                ) }
-    let root =
-        { root with
-            Body =
-                { root.Body with
+                )
+    }
+    let root = {
+        root with
+            Body = {
+                root.Body with
                     Form =
                         Form.Let(
-                            { Recursive = false
-                              Bindings = [ { Local = 12; Name = "bad"; Quantified = []; Body = bad } ] },
+                            {
+                                Recursive = false
+                                Bindings = [ { Local = 12; Name = "bad"; Quantified = []; Body = bad } ]
+                            },
                             root.Body
-                        ) } }
+                        )
+            }
+    }
     let diagram, z3 = results (definitions.Add(root.Name, root)) root plan
     match diagram, z3 with
     | ChecksSymbolic.Incomplete(_, _, a), ChecksZ3.Incomplete(_, _, b) ->

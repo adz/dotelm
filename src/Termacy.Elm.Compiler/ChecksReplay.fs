@@ -22,7 +22,8 @@ let worker image home methodName =
         let context = new AssemblyLoadContext("isolated-property", true)
         use unload =
             { new IDisposable with
-                member _.Dispose() = context.Unload() }
+                member _.Dispose() = context.Unload()
+            }
         use stream = File.OpenRead image
         let assembly = context.LoadFromStream stream
         let program = assembly.GetType("Image").GetConstructor(Type.EmptyTypes).Invoke([||]) :?> ElmImage

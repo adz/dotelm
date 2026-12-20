@@ -9,13 +9,12 @@ open Termacy.Elm.Compiler.Checking
 /// Records one error and returns its ID: code, range, expected, found, related places.
 type Report = string -> SourceRange -> string -> string -> Related list -> DiagnosticId
 
-type Declared =
-    {
-        Types: Map<GlobalName, TypeInfo>
-        /// Constructors of unions and of closed record aliases.
-        Constructors: Map<string, ValueInfo * Identifier>
-        Annotation: Located<TypeSyntax> -> Scheme * DiagnosticId list
-    }
+type Declared = {
+    Types: Map<GlobalName, TypeInfo>
+    /// Constructors of unions and of closed record aliases.
+    Constructors: Map<string, ValueInfo * Identifier>
+    Annotation: Located<TypeSyntax> -> Scheme * DiagnosticId list
+}
 
 let private constraintOf (name: string) =
     let starts (prefix: string) = name.StartsWith(prefix, StringComparison.Ordinal)
@@ -25,8 +24,12 @@ let private constraintOf (name: string) =
     elif starts "compappend" then Constraint.CompAppend
     else Constraint.Any
 
-let firstBinding path (name: Identifier) =
-    { Path = path; Range = name.Range; Message = $"First binding of '{name.Value}'."; Origin = None }
+let firstBinding path (name: Identifier) = {
+    Path = path
+    Range = name.Range
+    Message = $"First binding of '{name.Value}'."
+    Origin = None
+}
 
 let rec poisonOf kind =
     match kind with
@@ -67,12 +70,14 @@ let private used body =
 let close (variables: TypeVariable list) body =
     let order, rests = used body
     let known = variables |> List.map (fun variable -> variable.Id, variable) |> Map.ofList
-    { Variables =
-        order
-        |> List.choose (fun id ->
-            Map.tryFind id known
-            |> Option.map (fun variable -> { variable with RecordOnly = variable.RecordOnly || rests.Contains id }))
-      Body = body }
+    {
+        Variables =
+            order
+            |> List.choose (fun id ->
+                Map.tryFind id known
+                |> Option.map (fun variable -> { variable with RecordOnly = variable.RecordOnly || rests.Contains id }))
+        Body = body
+    }
 
 let declare
     (source: SourceFile)
@@ -136,13 +141,14 @@ let declare
         let apply (head: Located<TypeSyntax>) arguments =
             let arguments = arguments |> List.map again
             let wrongCount expected =
-                Type.Poison
-                    [ report
-                          "R005"
-                          written.Range
-                          (plural expected "type argument")
-                          (plural arguments.Length "type argument")
-                          [] ]
+                Type.Poison [
+                    report
+                        "R005"
+                        written.Range
+                        (plural expected "type argument")
+                        (plural arguments.Length "type argument")
+                        []
+                ]
             match head.Value with
             | TypeName name ->
                 let information =
@@ -174,15 +180,16 @@ let declare
         | RecordType(tail, fields) ->
             let seen = Dictionary<string, Identifier>()
             let problems = ResizeArray<DiagnosticId>()
-            let elaborated =
-                [ for field in fields do
-                      let name = field.Value.Name
-                      let kind = again field.Value.Type
-                      match seen.TryGetValue name.Value with
-                      | true, first -> problems.Add(duplicate "unique field label" name first)
-                      | _ ->
-                          seen[name.Value] <- name
-                          name.Value, kind ]
+            let elaborated = [
+                for field in fields do
+                    let name = field.Value.Name
+                    let kind = again field.Value.Type
+                    match seen.TryGetValue name.Value with
+                    | true, first -> problems.Add(duplicate "unique field label" name first)
+                    | _ ->
+                        seen[name.Value] <- name
+                        name.Value, kind
+            ]
             match tail |> Option.map variable with
             | _ when problems.Count > 0 -> Type.Poison(List.ofSeq problems)
             | Some(Type.Variable id) -> Type.Record(Map.ofList elaborated, Some id)
@@ -213,8 +220,9 @@ let declare
                 match scope.TryGetValue name.Value with
                 | true, (variable, _) -> Type.Variable variable.Id
                 | _ ->
-                    Type.Poison
-                        [ report "R001" name.Range "bound type variable" $"unbound type variable '{name.Value}'" [] ]
+                    Type.Poison [
+                        report "R001" name.Range "bound type variable" $"unbound type variable '{name.Value}'" []
+                    ]
             let info = { Name = own name; Parameters = parameters; Shape = TypeShape.Opaque }
             match declaration with
             | CustomType(_, _, cases) ->
@@ -225,15 +233,19 @@ let declare
                     cases
                     |> List.mapi (fun index case ->
                         let arguments = case.Value.Arguments |> List.map (elaborate [] variable)
-                        { ConstructorInfo.Name = own case.Value.Name.Value
-                          Index = index
-                          Arguments = arguments
-                          Scheme = close parameters (Arrows.make arguments result) },
+                        {
+                            ConstructorInfo.Name = own case.Value.Name.Value
+                            Index = index
+                            Arguments = arguments
+                            Scheme = close parameters (Arrows.make arguments result)
+                        },
                         case.Value.Name)
                 for case, writtenCase in cases do
-                    addConstructor
-                        writtenCase
-                        { Name = case.Name; Scheme = case.Scheme; Kind = ValueKind.Constructor(info.Name, case.Index) }
+                    addConstructor writtenCase {
+                        Name = case.Name
+                        Scheme = case.Scheme
+                        Kind = ValueKind.Constructor(info.Name, case.Index)
+                    }
                 if not cases.IsEmpty then finished[name] <- { info with Shape = TypeShape.Union(List.map fst cases) }
                 Ok finished[name]
             | TypeAlias(_, _, body) ->
@@ -257,17 +269,19 @@ let declare
                         let names = fields |> List.map _.Value.Name.Value
                         let scheme =
                             close parameters (Arrows.make (names |> List.map (fun name -> kinds[name])) expanded)
-                        addConstructor
-                            written
-                            { Name = info.Name; Scheme = scheme; Kind = ValueKind.RecordConstructor names }
+                        addConstructor written {
+                            Name = info.Name
+                            Scheme = scheme
+                            Kind = ValueKind.RecordConstructor names
+                        }
                     | RecordType(None, fields), _ ->
                         // The constructor exists, so using it must not look like a missing name.
                         let problem = { Variables = []; Body = Type.Poison(poisonOf expanded) }
-                        addConstructor
-                            written
-                            { Name = info.Name
-                              Scheme = problem
-                              Kind = ValueKind.RecordConstructor(fields |> List.map _.Value.Name.Value) }
+                        addConstructor written {
+                            Name = info.Name
+                            Scheme = problem
+                            Kind = ValueKind.RecordConstructor(fields |> List.map _.Value.Name.Value)
+                        }
                     | _ -> ()
                     Ok finished[name]
             | other -> invalidOp $"{other} does not declare a type"
@@ -287,6 +301,8 @@ let declare
         let body = elaborate [] variable written
         close (List.ofSeq scope.Values) body, List.distinct (poisonOf body)
 
-    { Types = finished |> Seq.map (fun entry -> own entry.Key, entry.Value) |> Map.ofSeq
-      Constructors = constructors |> Seq.map (fun entry -> entry.Key, entry.Value) |> Map.ofSeq
-      Annotation = annotation }
+    {
+        Types = finished |> Seq.map (fun entry -> own entry.Key, entry.Value) |> Map.ofSeq
+        Constructors = constructors |> Seq.map (fun entry -> entry.Key, entry.Value) |> Map.ofSeq
+        Annotation = annotation
+    }

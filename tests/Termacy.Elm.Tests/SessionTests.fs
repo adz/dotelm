@@ -36,8 +36,10 @@ type private Project(catalog) =
         Assert.Equal(
             answer (
                 check
-                    [ for KeyValue(_, source) in sources do
-                          source ]
+                    [
+                        for KeyValue(_, source) in sources do
+                            source
+                    ]
                     catalog
             ),
             answer reply
@@ -55,11 +57,12 @@ let private found (reply: Reply) =
     reply.Diagnostics |> List.map (fun item -> item.Path, item.Code, item.Expected, item.Found)
 
 let private a body = put "A" ("module A exposing (..)\n" + body)
-let private chain =
-    [ a "value : Int\nvalue = 1\n"
-      put "B" "module B exposing (..)\nimport A\nshown = [ A.value ]\n"
-      put "C" "module C exposing (..)\nimport B\ncount = List.length B.shown\n"
-      put "D" "module D exposing (..)\nalone = 1\n" ]
+let private chain = [
+    a "value : Int\nvalue = 1\n"
+    put "B" "module B exposing (..)\nimport A\nshown = [ A.value ]\n"
+    put "C" "module C exposing (..)\nimport B\ncount = List.length B.shown\n"
+    put "D" "module D exposing (..)\nalone = 1\n"
+]
 
 [<Fact>]
 let ``a change is followed only as far as it can be noticed`` () =
@@ -106,8 +109,10 @@ let ``modules can come and go`` () =
     Assert.Equal(answer first, answer (project.Edit(List.take 1 chain)))
     // A module with the name of a library's makes every import of it ambiguous.
     let clash =
-        project.Edit
-            [ put "Url" "module Url exposing (..)\nx = 1\n"; put "D" "module D exposing (..)\nimport Url\ny = Url.x\n" ]
+        project.Edit [
+            put "Url" "module Url exposing (..)\nx = 1\n"
+            put "D" "module D exposing (..)\nimport Url\ny = Url.x\n"
+        ]
     Assert.Equal<(string * string * string * string) list>(
         [ "D.elm", "R003", "one module with this name", "'Url' in app, elm/url@1.0.0" ],
         found clash
@@ -120,14 +125,17 @@ let ``import cycles are one error each, and hide nothing else`` () =
     let fixture = MarkedSource.read "module A exposing (..)\nimport «B»\nx : Int\nx = «2:True»\n"
     let project, _ = start [ put "Z" "module Z exposing (..)\nimport Z\nz = 1\n" ]
     let reply =
-        project.Edit
-            [ put "A" fixture.Text
-              put "B" "module B exposing (..)\nimport A\ny = A.x\n"
-              put "C" "module C exposing (..)\nimport B\nz = B.y\n" ]
+        project.Edit [
+            put "A" fixture.Text
+            put "B" "module B exposing (..)\nimport A\ny = A.x\n"
+            put "C" "module C exposing (..)\nimport B\nz = B.y\n"
+        ]
     Assert.Equal<(string * string * string * string) list>(
-        [ "A.elm", "G001", "acyclic module imports", "A -> B -> A"
-          "A.elm", "T001", "Int", "Bool"
-          "Z.elm", "G001", "acyclic module imports", "Z -> Z" ],
+        [
+            "A.elm", "G001", "acyclic module imports", "A -> B -> A"
+            "A.elm", "T001", "Int", "Bool"
+            "Z.elm", "G001", "acyclic module imports", "Z -> Z"
+        ],
         found reply
     )
     let cycle = reply.Diagnostics.Head
@@ -139,10 +147,11 @@ let ``import cycles are one error each, and hide nothing else`` () =
     for name in [ "A"; "B"; "C"; "Z" ] do
         Assert.False(published name reply)
     let apart =
-        project.Edit
-            [ put "B" "module B exposing (..)\ny = 1\n"
-              put "A" (fixture.Text.Replace("True", "1"))
-              put "Z" "module Z exposing (..)\n z = 1\n" ]
+        project.Edit [
+            put "B" "module B exposing (..)\ny = 1\n"
+            put "A" (fixture.Text.Replace("True", "1"))
+            put "Z" "module Z exposing (..)\n z = 1\n"
+        ]
     Assert.True(published "C" apart)
 
 [<Fact>]
@@ -217,25 +226,29 @@ let ``random edits always agree with starting over`` () =
             let exposing = pick [ "(..)"; "(..)"; "(x, y, make, T)"; "(x, y, make, T(..))"; "(x)" ]
             String.Join(
                 "\n",
-                [ yield $"module {name} exposing {exposing}"
-                  for item in imports do
-                      yield pick [ $"import {item}"; $"import {item} exposing (..)"; $"import {item} exposing (T)" ]
-                  yield
-                      pick
-                          [ "type T = T | U Int"
+                [
+                    yield $"module {name} exposing {exposing}"
+                    for item in imports do
+                        yield pick [ $"import {item}"; $"import {item} exposing (..)"; $"import {item} exposing (T)" ]
+                    yield
+                        pick [
+                            "type T = T | U Int"
                             "type T = U Int | T"
                             "type alias T = { a : Int, b : String }"
-                            "type T = T" ]
-                  yield pick [ "x = 1"; "x : Int\nx = 1"; "x = 'c'"; "x : Int\nx = 'c'"; "x = y"; "x = (" ]
-                  yield pick [ "y = 2"; "y z = z"; "y = [ x ]" ]
-                  yield pick [ "make = T"; "make = y"; "make a = case a of\n    T -> 1" ]
-                  yield $"""used = ({String.Join(", ", List.truncate 3 (uses @ [ "1"; "2" ]))})""" ]
+                            "type T = T"
+                        ]
+                    yield pick [ "x = 1"; "x : Int\nx = 1"; "x = 'c'"; "x : Int\nx = 'c'"; "x = y"; "x = (" ]
+                    yield pick [ "y = 2"; "y z = z"; "y = [ x ]" ]
+                    yield pick [ "make = T"; "make = y"; "make a = case a of\n    T -> 1" ]
+                    yield $"""used = ({String.Join(", ", List.truncate 3 (uses @ [ "1"; "2" ]))})"""
+                ]
             )
             + "\n"
         let project, _ =
-            start
-                [ for name in names do
-                      put name (source name) ]
+            start [
+                for name in names do
+                    put name (source name)
+            ]
         for _ in 1..25 do
             let name = pick names
             if random.Next 8 = 0 then

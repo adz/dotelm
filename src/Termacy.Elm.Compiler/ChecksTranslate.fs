@@ -9,38 +9,40 @@ open Termacy.Elm.Compiler.Core
 exception Unknown of GlobalName * Site * string
 exception Limitation of string
 
-type Algebra<'boolean, 'integer> =
-    { True: 'boolean
-      False: 'boolean
-      Integer: int64 -> 'integer
-      And: 'boolean -> 'boolean -> 'boolean
-      Or: 'boolean -> 'boolean -> 'boolean
-      Not: 'boolean -> 'boolean
-      Xor: 'boolean -> 'boolean -> 'boolean
-      BooleanChoice: 'boolean -> 'boolean -> 'boolean -> 'boolean
-      IntegerChoice: 'boolean -> 'integer -> 'integer -> 'integer
-      Add: 'integer -> 'integer -> 'integer * 'boolean
-      Subtract: 'integer -> 'integer -> 'integer * 'boolean
-      Multiply: 'integer -> 'integer -> 'integer * 'boolean
-      EqualInteger: 'integer -> 'integer -> 'boolean
-      Less: 'integer -> 'integer -> 'boolean
-      FreshBoolean: unit -> 'boolean
-      FreshInteger: unit -> 'integer
-      InputBoolean: int -> 'boolean
-      InputInteger: int -> 'integer
-      Certainly: 'boolean -> 'boolean -> bool option
-      Assume: 'boolean -> unit
-      Check: unit -> unit
-      LimitReason: exn -> string option }
+type Algebra<'boolean, 'integer> = {
+    True: 'boolean
+    False: 'boolean
+    Integer: int64 -> 'integer
+    And: 'boolean -> 'boolean -> 'boolean
+    Or: 'boolean -> 'boolean -> 'boolean
+    Not: 'boolean -> 'boolean
+    Xor: 'boolean -> 'boolean -> 'boolean
+    BooleanChoice: 'boolean -> 'boolean -> 'boolean -> 'boolean
+    IntegerChoice: 'boolean -> 'integer -> 'integer -> 'integer
+    Add: 'integer -> 'integer -> 'integer * 'boolean
+    Subtract: 'integer -> 'integer -> 'integer * 'boolean
+    Multiply: 'integer -> 'integer -> 'integer * 'boolean
+    EqualInteger: 'integer -> 'integer -> 'boolean
+    Less: 'integer -> 'integer -> 'boolean
+    FreshBoolean: unit -> 'boolean
+    FreshInteger: unit -> 'integer
+    InputBoolean: int -> 'boolean
+    InputInteger: int -> 'integer
+    Certainly: 'boolean -> 'boolean -> bool option
+    Assume: 'boolean -> unit
+    Check: unit -> unit
+    LimitReason: exn -> string option
+}
 
-type Context =
-    { Definitions: Map<GlobalName, Definition>
-      Types: Map<GlobalName, TypeDefinition>
-      Trusted: Set<string>
-      Reviewed: Set<string>
-      Opaque: Set<GlobalName>
-      Contracts: Map<GlobalName, (Expr * Expr) list>
-      InputRules: Map<Type, Expr list> }
+type Context = {
+    Definitions: Map<GlobalName, Definition>
+    Types: Map<GlobalName, TypeDefinition>
+    Trusted: Set<string>
+    Reviewed: Set<string>
+    Opaque: Set<GlobalName>
+    Contracts: Map<GlobalName, (Expr * Expr) list>
+    InputRules: Map<Type, Expr list>
+}
 
 [<RequireQualifiedAccess>]
 type private LiteralValue =
@@ -692,9 +694,11 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
             let values = List.map fromInput plan.Arguments
             let head, headNeverFaults = evaluate root.Name Map.empty root.Body
             let value, applicationNeverFaults = applyFunction head values
-            { Violation =
-                solver.Not(solver.And headNeverFaults (solver.And applicationNeverFaults (expectBoolean value)))
-              HasFunctionInputs = functionInputs > 0 }
+            {
+                Violation =
+                    solver.Not(solver.And headNeverFaults (solver.And applicationNeverFaults (expectBoolean value)))
+                HasFunctionInputs = functionInputs > 0
+            }
         with
         | Unknown _ -> reraise ()
         | Limitation reason -> unknown reason

@@ -46,10 +46,11 @@ type WebApp
                 let! result = Work.Run(Apply.Call3(answer, request.Method, request.Path, form), services, stop)
                 let response =
                     (result :?> Result<Never, ElmTuple<int64, ElmList<ElmTuple<string, string>>, string>>.Ok).Item0
-                return
-                    { Status = int response.Item0
-                      Body = response.Item2
-                      Headers = [ for header in response.Item1.ToArray() -> header.Item0, header.Item1 ] }
+                return {
+                    Status = int response.Item0
+                    Body = response.Item2
+                    Headers = [ for header in response.Item1.ToArray() -> header.Item0, header.Item1 ]
+                }
             }
             task {
                 do! services.Get<IWebServer>().Serve(handle, stop)
@@ -74,10 +75,11 @@ type LocalServer(port: int, ready: Uri -> unit) =
                 let! form = task {
                     if request.HasFormContentType then
                         let! form = request.ReadFormAsync context.RequestAborted
-                        return
-                            [ for KeyValue(name, values) in form do
-                                  for value in values do
-                                      name, value ]
+                        return [
+                            for KeyValue(name, values) in form do
+                                for value in values do
+                                    name, value
+                        ]
                     else
                         return []
                 }

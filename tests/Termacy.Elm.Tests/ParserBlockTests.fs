@@ -34,22 +34,23 @@ let ``record destructuring after tuple destructuring starts a new let binding`` 
             (tree |> Printer.printModule |> parsed |> SyntaxAssertions.withoutPositions)
     )
 
-let private patterns =
-    [| "record", "{ n }"
-       "tuple", "(x, y)"
-       "name", "name"
-       "integer", "1"
-       "string", "\"text\""
-       "character", "'x'"
-       "list", "[x, y]"
-       "constructor", "Just x"
-       "wildcard", "_"
-       "unit", "()"
-       "cons", "x :: xs"
-       "alias", "(Just x as whole)"
-       "empty list", "[]"
-       "qualified constructor", "Maybe.Just x"
-       "triple", "(x, y, z)" |]
+let private patterns = [|
+    "record", "{ n }"
+    "tuple", "(x, y)"
+    "name", "name"
+    "integer", "1"
+    "string", "\"text\""
+    "character", "'x'"
+    "list", "[x, y]"
+    "constructor", "Just x"
+    "wildcard", "_"
+    "unit", "()"
+    "cons", "x :: xs"
+    "alias", "(Just x as whole)"
+    "empty list", "[]"
+    "qualified constructor", "Maybe.Just x"
+    "triple", "(x, y, z)"
+|]
 
 [<Fact>]
 let ``lambda argument patterns are continuations rather than block siblings`` () =
@@ -71,35 +72,36 @@ let ``no pattern starts with a minus`` source line =
         Assert.Equal(line, diagnostics.Head.Range.Start.Line)
         Assert.Equal(11, diagnostics.Head.Range.Start.Column)
 
-let private endings =
-    [| "reference", "value"
-       "integer", "42"
-       "float", "1.2"
-       "string", "\"text\""
-       "multiline string", "\"\"\"first\nlast\"\"\""
-       "character", "'x'"
-       "unit", "()"
-       "tuple", "(1, 2)"
-       "list", "[1, 2]"
-       "multiline list", "[ 1\n, 2\n]"
-       "record", "{ n = 3 }"
-       "record update", "{ r | n = 3 }"
-       "field access", "r.n"
-       "accessor", ".n"
-       "operator function", "(+)"
-       "application", "f value"
-       "operator chain", "f value + g other"
-       "negation", "-1"
-       "if", "if True then 1 else 2"
-       "else if", "if True then 1 else if False then 2 else 3"
-       "lambda", "\\x -> x"
-       "let", "let\n    nested = value\nin\nnested"
-       "case", "case value of\n    Just x ->\n        x\n    Nothing ->\n        0"
-       "grouping", "(value)"
-       "if ending in record", "if True then value else { n = 3 }"
-       "let ending in record", "let\n    nested = value\nin\n{ n = nested }"
-       "case ending in record", "case value of\n    Just x ->\n        { n = x }\n    Nothing ->\n        { n = 0 }"
-       "compound field access", "({ n = 3 }).n" |]
+let private endings = [|
+    "reference", "value"
+    "integer", "42"
+    "float", "1.2"
+    "string", "\"text\""
+    "multiline string", "\"\"\"first\nlast\"\"\""
+    "character", "'x'"
+    "unit", "()"
+    "tuple", "(1, 2)"
+    "list", "[1, 2]"
+    "multiline list", "[ 1\n, 2\n]"
+    "record", "{ n = 3 }"
+    "record update", "{ r | n = 3 }"
+    "field access", "r.n"
+    "accessor", ".n"
+    "operator function", "(+)"
+    "application", "f value"
+    "operator chain", "f value + g other"
+    "negation", "-1"
+    "if", "if True then 1 else 2"
+    "else if", "if True then 1 else if False then 2 else 3"
+    "lambda", "\\x -> x"
+    "let", "let\n    nested = value\nin\nnested"
+    "case", "case value of\n    Just x ->\n        x\n    Nothing ->\n        0"
+    "grouping", "(value)"
+    "if ending in record", "if True then value else { n = 3 }"
+    "let ending in record", "let\n    nested = value\nin\n{ n = nested }"
+    "case ending in record", "case value of\n    Just x ->\n        { n = x }\n    Nothing ->\n        { n = 0 }"
+    "compound field access", "({ n = 3 }).n"
+|]
 
 let private patternCategory pattern =
     match pattern.Value with
@@ -137,9 +139,11 @@ let ``every block sibling pattern follows every expression ending without becomi
                  // an initial bare name otherwise starts a function definition.
                  let head = if label = "cons" then "(" + pattern + ")" else pattern
                  label, head, false))
-            [| "function", "function x", false
-               "function", "function (Just x) { n }", false
-               "name", "annotated", true |]
+            [|
+                "function", "function x", false
+                "function", "function (Just x) { n }", false
+                "name", "annotated", true
+            |]
     let mutable visits = 0
     let mutable failures = 0
     let examples = ResizeArray<string>()

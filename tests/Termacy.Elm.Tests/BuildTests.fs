@@ -14,11 +14,12 @@ let ``condition edits rebuild no program code but callers see their new promises
             ("module Provider exposing (keep)\nkeep : Int -> Int\nkeep number =\n    ensures "
              + condition
              + "\n    number")
-    let caller =
-        { source
-              "Laws"
-              "module Laws exposing (identity)\nimport Provider\nidentity : Int -> Bool\nidentity number = Provider.keep number == number" with
-            Path = "checks/Laws.elm" }
+    let caller = {
+        source
+            "Laws"
+            "module Laws exposing (identity)\nimport Provider\nidentity : Int -> Bool\nidentity number = Provider.keep number == number" with
+            Path = "checks/Laws.elm"
+    }
     let catalog = catalog.Value
     let roots = [ { Module = caller.Id; Name = "identity" } ]
     let build snapshot (reply: Session.Reply) cache =
@@ -117,10 +118,11 @@ let ``adding private generic code and types does not compile importers`` () =
         | Ok result -> result
         | Error problems -> failwith (String.Join("\n", problems))
     let cache, _, _ = build first reply Build.empty
-    let changed =
-        { a with
+    let changed = {
+        a with
             Text =
-                "module A exposing (f)\ntype Hidden a = Hidden a\nhidden : Hidden a -> a\nhidden (Hidden x) = x\nf x = x\n" }
+                "module A exposing (f)\ntype Hidden a = Hidden a\nhidden : Hidden a -> a\nhidden (Hidden x) = x\nf x = x\n"
+    }
     let next, reply = Session.update 2L [ Session.Replace changed ] first
     let _, bundle, work = build next reply cache
     Assert.Equal<ModuleId list>([ a.Id ], work.Compiled)
@@ -202,36 +204,45 @@ let ``cached core gives cold assembly bytes over seeded edits, removals and publ
 let ``edits along a chain of modules give what a cold build gives`` (seed: int) =
     // What each module may say. Not every choice fits every other: then there are errors, and the next edit goes on from there.
     let choices =
-        [ "T",
-          [ "g x y = x + y"
-            "g x = \\y -> x + y"
-            "g = \\x y -> x - y"
-            "g = h 1\nh k x y = x * y + k"
-            "g : Int -> Int -> Int\ng x y = x + y"
-            "g x y = x + y + 0.5" ]
-          |> List.collect (fun g ->
-              [ "type K = P Int | Q"; "type K = Q | P Int"; "type K = Q | R | P Int"; "type K = P Int" ]
-              |> List.map (fun k ->
-                  "module T exposing (K(..), g, p, r)\n" + k + "\n" + g + "\np = P 7\nr = { one = 1 }\n"))
-          "A",
-          [ "f = T.g"
-            "f x y = T.g x y"
-            "f x = T.g x"
-            "f = inner\ninner = T.g"
-            "f = inner\ninner x y = T.g y x"
-            "f = \\x -> T.g x" ]
-          |> List.collect (fun f ->
-              [ "k = T.p"; "k = T.P 3"; "type Own = Own\nown = Own\nk = T.p" ]
-              |> List.collect (fun k ->
-                  [ "r = T.r"; "r = { one = 1, two = own2 }\nown2 = 'c'" ]
-                  |> List.map (fun r -> "module A exposing (f, k, r)\nimport T\n" + f + "\n" + k + "\n" + r + "\n")))
-          "B",
-          [ "go = A.f"; "go x = A.f x"; "go x y = A.f x y + 1" ]
-          |> List.map (fun go -> "module B exposing (go, kept, row)\nimport A\n" + go + "\nkept = [ A.k ]\nrow = A.r\n")
-          "C",
-          [ "it = ( round (B.go 4 2), List.length B.kept, B.row.one )"
-            "it = ( List.foldl (\\n all -> n + all) 0 (List.map (B.go 4) [ 1, 2 ]) |> round, List.length (B.kept ++ B.kept), .one B.row )" ]
-          |> List.map (fun it -> "module C exposing (it)\nimport B\n" + it + "\n") ]
+        [
+            "T",
+            [
+                "g x y = x + y"
+                "g x = \\y -> x + y"
+                "g = \\x y -> x - y"
+                "g = h 1\nh k x y = x * y + k"
+                "g : Int -> Int -> Int\ng x y = x + y"
+                "g x y = x + y + 0.5"
+            ]
+            |> List.collect (fun g ->
+                [ "type K = P Int | Q"; "type K = Q | P Int"; "type K = Q | R | P Int"; "type K = P Int" ]
+                |> List.map (fun k ->
+                    "module T exposing (K(..), g, p, r)\n" + k + "\n" + g + "\np = P 7\nr = { one = 1 }\n"))
+            "A",
+            [
+                "f = T.g"
+                "f x y = T.g x y"
+                "f x = T.g x"
+                "f = inner\ninner = T.g"
+                "f = inner\ninner x y = T.g y x"
+                "f = \\x -> T.g x"
+            ]
+            |> List.collect (fun f ->
+                [ "k = T.p"; "k = T.P 3"; "type Own = Own\nown = Own\nk = T.p" ]
+                |> List.collect (fun k ->
+                    [ "r = T.r"; "r = { one = 1, two = own2 }\nown2 = 'c'" ]
+                    |> List.map (fun r -> "module A exposing (f, k, r)\nimport T\n" + f + "\n" + k + "\n" + r + "\n")))
+            "B",
+            [ "go = A.f"; "go x = A.f x"; "go x y = A.f x y + 1" ]
+            |> List.map (fun go ->
+                "module B exposing (go, kept, row)\nimport A\n" + go + "\nkept = [ A.k ]\nrow = A.r\n")
+            "C",
+            [
+                "it = ( round (B.go 4 2), List.length B.kept, B.row.one )"
+                "it = ( List.foldl (\\n all -> n + all) 0 (List.map (B.go 4) [ 1, 2 ]) |> round, List.length (B.kept ++ B.kept), .one B.row )"
+            ]
+            |> List.map (fun it -> "module C exposing (it)\nimport B\n" + it + "\n")
+        ]
         |> List.map (fun (name, texts) -> name, Array.ofList texts)
     let catalog = catalog.Value
     let random = Random seed

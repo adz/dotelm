@@ -22,12 +22,14 @@ let private original =
 let ``changes no importer can notice keep an interface the same`` () =
     let expected = bytes original
     for before, after in
-        [ "r * r", "r * r * 2"
-          "make = Hidden 1", "-- A comment.\nmake = Hidden 2"
-          "Circle r -> r * r", "Circle radius -> radius * radius"
-          "keep : a -> b -> a", "keep : kept -> dropped -> kept"
-          "type Hidden = Hidden Int", "type Hidden = Hidden Int | Other Float"
-          "get r = r.name\n", "unused = 1\nget record = record.name\n" ] do
+        [
+            "r * r", "r * r * 2"
+            "make = Hidden 1", "-- A comment.\nmake = Hidden 2"
+            "Circle r -> r * r", "Circle radius -> radius * radius"
+            "keep : a -> b -> a", "keep : kept -> dropped -> kept"
+            "type Hidden = Hidden Int", "type Hidden = Hidden Int | Other Float"
+            "get r = r.name\n", "unused = 1\nget record = record.name\n"
+        ] do
         let changed = original.Replace(before, after)
         Assert.NotEqual<string>(original, changed)
         Assert.Equal(expected, bytes changed)
@@ -38,19 +40,21 @@ let ``changes no importer can notice keep an interface the same`` () =
 let ``every change an importer could notice changes an interface`` () =
     let expected = bytes original
     for before, after in
-        [ "keep : a -> b -> a", "keep : a -> a -> a"
-          "id : number -> number", "id : a -> a"
-          "Circle Float | Square Float", "Square Float | Circle Float"
-          "Circle Float | Square Float", "Circle Float | Square Float | Dot"
-          "Shape(..)", "Shape"
-          "name : String, age : Int", "age : Int, name : String"
-          "name : String, age : Int", "name : String, age : Float"
-          "( a, a )", "( a, a, a )"
-          "type alias Pair a = ( a, a )", "type Pair a = Pair a a"
-          "type Hidden = Hidden Int\n", "type Hidden = Hidden Int\ntype Extra = Extra\n"
-          ", id)", ")"
-          "get r = r.name", "get r = r.title"
-          "get r = r.name", "get r = ( r.name ++ \"\" )" ] do
+        [
+            "keep : a -> b -> a", "keep : a -> a -> a"
+            "id : number -> number", "id : a -> a"
+            "Circle Float | Square Float", "Square Float | Circle Float"
+            "Circle Float | Square Float", "Circle Float | Square Float | Dot"
+            "Shape(..)", "Shape"
+            "name : String, age : Int", "age : Int, name : String"
+            "name : String, age : Int", "name : String, age : Float"
+            "( a, a )", "( a, a, a )"
+            "type alias Pair a = ( a, a )", "type Pair a = Pair a a"
+            "type Hidden = Hidden Int\n", "type Hidden = Hidden Int\ntype Extra = Extra\n"
+            ", id)", ")"
+            "get r = r.name", "get r = r.title"
+            "get r = r.name", "get r = ( r.name ++ \"\" )"
+        ] do
         let rest = if after.Contains "Dot" then "_ -> 0" else "Square s -> s"
         let changed =
             original
@@ -94,9 +98,10 @@ let ``importers get whole types and nothing private`` () =
     )
     let uses text expected =
         let fixture = MarkedSource.read ("module N exposing (..)\nimport M exposing (..)\n" + text)
-        let context =
-            { application [ contract; hiding ] fixture.Text with
-                Source = { Id = moduleId "app" "N"; Path = "M.elm"; Text = fixture.Text } }
+        let context = {
+            application [ contract; hiding ] fixture.Text with
+                Source = { Id = moduleId "app" "N"; Path = "M.elm"; Text = fixture.Text }
+        }
         sameErrors
             fixture
             expected
@@ -107,9 +112,9 @@ let ``importers get whole types and nothing private`` () =
     uses "x = «Hidden» 1" [ error 1 "R001" "value in scope" "unknown value 'Hidden'" ]
     uses "x = get { name = 1, other = 2 }\ny = keep 1 'c'\nz = User \"Ann\" 3\nw : ( Int, Int ) -> Pair Int\nw p = p" []
     uses "x = id «\"s\"»" [ error 1 "T001" "number" "String" ]
-    uses
-        "x : { name : String, age : Int, more : Int }\nx = «User \"Ann\" 3»"
-        [ error 1 "T001" "{ age : Int, more : Int, name : String }" "{ age : Int, name : String }" ]
+    uses "x : { name : String, age : Int, more : Int }\nx = «User \"Ann\" 3»" [
+        error 1 "T001" "{ age : Int, more : Int, name : String }" "{ age : Int, name : String }"
+    ]
     uses "x shape = case «shape» of\n        Circle _ -> 1" [ error 1 "C001" "exhaustive patterns" "missing Square _" ]
 
 [<Fact>]

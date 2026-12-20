@@ -18,22 +18,26 @@ type ChecksSpeedTests() =
         let checker () = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value)
         let application = Termacy.Elm.Speed.Workload.application |> List.map (fun (name, text) -> source name text)
         let laws = [ for index in 0..999 -> $"p{index} : Int -> Bool\np{index} n = n == n" ] |> String.concat "\n"
-        let property =
-            { source "Properties" ("module Properties exposing (..)\n" + laws) with Path = "checks/Properties.elm" }
+        let property = {
+            source "Properties" ("module Properties exposing (..)\n" + laws) with
+                Path = "checks/Properties.elm"
+        }
         let modules = lower (property :: application)
         (checker ()).Run modules |> ignore
         let times =
-            [ for _ in 1..31 ->
-                  let checks = checker ()
-                  let watch = System.Diagnostics.Stopwatch.StartNew()
-                  let report = checks.Run modules
-                  watch.Stop()
-                  Assert.Equal(1000, report.Answers.Length)
-                  Assert.All(
-                      report.Answers,
-                      fun answer -> Assert.True(answer.Verdict = Checks.Verdict.Proved, answer.Diagnostic.Found)
-                  )
-                  watch.Elapsed.TotalMilliseconds ]
+            [
+                for _ in 1..31 ->
+                    let checks = checker ()
+                    let watch = System.Diagnostics.Stopwatch.StartNew()
+                    let report = checks.Run modules
+                    watch.Stop()
+                    Assert.Equal(1000, report.Answers.Length)
+                    Assert.All(
+                        report.Answers,
+                        fun answer -> Assert.True(answer.Verdict = Checks.Verdict.Proved, answer.Diagnostic.Found)
+                    )
+                    watch.Elapsed.TotalMilliseconds
+            ]
             |> List.sort
         printfn
             "M9 fresh 1000 / 100000 lines: median %.2f ms; range %.2f..%.2f ms; %s"
@@ -45,12 +49,14 @@ type ChecksSpeedTests() =
         let resident = checker ()
         resident.Run modules |> ignore
         let cached =
-            [ for _ in 1..31 ->
-                  let watch = System.Diagnostics.Stopwatch.StartNew()
-                  let report = resident.Run modules
-                  watch.Stop()
-                  Assert.Equal(1000, report.Reused)
-                  watch.Elapsed.TotalMilliseconds ]
+            [
+                for _ in 1..31 ->
+                    let watch = System.Diagnostics.Stopwatch.StartNew()
+                    let report = resident.Run modules
+                    watch.Stop()
+                    Assert.Equal(1000, report.Reused)
+                    watch.Elapsed.TotalMilliseconds
+            ]
             |> List.sort
         let quick = checker ()
         let watch = System.Diagnostics.Stopwatch.StartNew()
@@ -109,28 +115,29 @@ pRecord : { enabled : Bool } -> Bool
 pRecord r = r.enabled == r.enabled
 """
         let modules =
-            lower
-                [ { source "Properties" ("module Properties exposing (..)\n" + text) with
-                      Path = "checks/Properties.elm" } ]
+            lower [
+                { source "Properties" ("module Properties exposing (..)\n" + text) with Path = "checks/Properties.elm" }
+            ]
         let definitions =
             modules |> Map.values |> Seq.collect Definitions.ofModule |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
         let types = modules |> Map.values |> Seq.collect _.Types |> Seq.map (fun t -> t.Name, t) |> Map.ofSeq
-        let names =
-            [ "pIdentity"
-              "pAddZero"
-              "pOverflow"
-              "pGuarded"
-              "pMulConstant"
-              "pMulTwoUnknowns"
-              "pMulBounded"
-              "pDivision"
-              "pModByZero"
-              "pNegMin"
-              "pList"
-              "pMaybe"
-              "pResult"
-              "preserves"
-              "pRecord" ]
+        let names = [
+            "pIdentity"
+            "pAddZero"
+            "pOverflow"
+            "pGuarded"
+            "pMulConstant"
+            "pMulTwoUnknowns"
+            "pMulBounded"
+            "pDivision"
+            "pModByZero"
+            "pNegMin"
+            "pList"
+            "pMaybe"
+            "pResult"
+            "preserves"
+            "pRecord"
+        ]
         let rows = ResizeArray<string * string * float>()
         for name in names do
             let key = { Module = appModule "Properties"; Name = name }

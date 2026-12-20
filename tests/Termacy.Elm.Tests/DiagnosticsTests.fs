@@ -54,21 +54,23 @@ let ``no errors are still an answer`` () =
     equal "" (Diagnostics.text [])
     equal "{\"version\":1,\"diagnostics\":[]}\n" (Diagnostics.json (fun _ _ -> None) [])
 
-let private at offset =
-    { Start = { Offset = offset; Line = 1; Column = offset + 1 }
-      End = { Offset = offset + 1; Line = 1; Column = offset + 2 } }
+let private at offset = {
+    Start = { Offset = offset; Line = 1; Column = offset + 1 }
+    End = { Offset = offset + 1; Line = 1; Column = offset + 2 }
+}
 
 [<Fact>]
 let ``errors are ordered by path, place, code and then creation, once each`` () =
     let error path offset code index found = Diagnostics.create code path (at offset) index "e" found []
-    let errors =
-        [ error "b.elm" 0 "T001" 0 "6"
-          error "a.elm" 10 "T001" 1 "4"
-          error "a.elm" 10 "T001" 0 "5"
-          error "a.elm" 9 "T001" 0 "2"
-          error "a.elm" 10 "R001" 0 "3"
-          error "B.elm" 50 "T001" 0 "1"
-          error "a.elm" 9 "T001" 0 "repeated" ]
+    let errors = [
+        error "b.elm" 0 "T001" 0 "6"
+        error "a.elm" 10 "T001" 1 "4"
+        error "a.elm" 10 "T001" 0 "5"
+        error "a.elm" 9 "T001" 0 "2"
+        error "a.elm" 10 "R001" 0 "3"
+        error "B.elm" 50 "T001" 0 "1"
+        error "a.elm" 9 "T001" 0 "repeated"
+    ]
     let lines = (Diagnostics.text errors).Split('\n') |> Array.filter ((<>) "")
     let found =
         lines

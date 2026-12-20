@@ -177,9 +177,10 @@ let ``format refuses a file outside the project and changes none`` () =
 [<Fact>]
 let ``look lists the rules of a module beside its declarations`` () =
     use session =
-        ready
-            [ "Counter.elm",
-              "module Counter exposing (Counter, make)\ntype Counter = Counter Int\ninvariant (Counter number) -> number >= 0\nmake : Int -> Counter\nmake number = Counter number" ]
+        ready [
+            "Counter.elm",
+            "module Counter exposing (Counter, make)\ntype Counter = Counter Int\ninvariant (Counter number) -> number >= 0\nmake : Int -> Counter\nmake number = Counter number"
+        ]
     let look = parsed (session.Ask(2, "tools/call", """{"name":"look","arguments":{"module":"Counter"}}"""))
     let items = property "items" look
     let valid = items.EnumerateArray() |> Seq.find (fun item -> item |> property "name" |> text = "Counter.invariant1")

@@ -18,12 +18,13 @@ let private rejects dependencies body expected =
     sameErrors fixture expected (run dependencies fixture.Text).Diagnostics
 
 let private bindings (resolved: ResolvedModule) =
-    Map.ofList
-        [ for group in resolved.Groups do
-              for binding in group.Bindings do
-                  match binding.Head with
-                  | BindingHead.Function(binder, _) -> binder.Name, binding
-                  | BindingHead.Destructure _ -> () ]
+    Map.ofList [
+        for group in resolved.Groups do
+            for binding in group.Bindings do
+                match binding.Head with
+                | BindingHead.Function(binder, _) -> binder.Name, binding
+                | BindingHead.Destructure _ -> ()
+    ]
 
 let private definition name resolved = Map.find name (bindings resolved)
 
@@ -71,14 +72,12 @@ let ``two things with one name are ambiguous only where the name is used`` () =
     for imports in [ "import A exposing (x)\nimport B exposing (x)"; "import B exposing (..)\nimport A exposing (x)" ] do
         rejects [ a; b ] $"{imports}\nbad = «x»" [ error 1 "R003" "one value in scope" "ambiguous value 'x': A.x, B.x" ]
     let shared = app "C" "max : Int\nmax =\n    ()\n"
-    rejects
-        [ shared ]
-        "import C exposing (max)\nbad = «max»"
-        [ error 1 "R003" "one value in scope" "ambiguous value 'max': Basics.max, C.max" ]
-    rejects
-        [ a; b ]
-        "import A as Q\nimport B as Q\nbad = «Q.x»"
-        [ error 1 "R003" "one value in scope" "ambiguous value 'Q.x': A.x, B.x" ]
+    rejects [ shared ] "import C exposing (max)\nbad = «max»" [
+        error 1 "R003" "one value in scope" "ambiguous value 'max': Basics.max, C.max"
+    ]
+    rejects [ a; b ] "import A as Q\nimport B as Q\nbad = «Q.x»" [
+        error 1 "R003" "one value in scope" "ambiguous value 'Q.x': A.x, B.x"
+    ]
     // A type and a module alias may share a spelling, as elm/http does.
     let body = app "Body" "type Body = Body Int\n"
     accepts [ body ] "import Body as Body exposing (Body)\nf : Body -> Body\nf x = x\ng = Body.Body 1" |> ignore
@@ -92,61 +91,55 @@ let ``a name must exist and be offered by the module it is taken from`` () =
             coreModules
             "module A exposing (Token, make)\nimport Basics exposing (..)\ntype Token = Token Int\nmake : Int -> Token\nmake =\n    ()\n"
     rejects [] "bad = «missing»" [ error 1 "R001" "value in scope" "unknown value 'missing'" ]
-    rejects
-        []
-        "import Maybe as M2\nbad = «Missing.map» identity"
-        [ error 1 "R001" "module qualifier in scope" "unknown qualifier 'Missing'" ]
-    rejects
-        [ a ]
-        "import A as B\nbad = «A.make» 1"
-        [ error 1 "R001" "module qualifier in scope" "unknown qualifier 'A'" ]
+    rejects [] "import Maybe as M2\nbad = «Missing.map» identity" [
+        error 1 "R001" "module qualifier in scope" "unknown qualifier 'Missing'"
+    ]
+    rejects [ a ] "import A as B\nbad = «A.make» 1" [
+        error 1 "R001" "module qualifier in scope" "unknown qualifier 'A'"
+    ]
     rejects [ a ] "import A\nbad = «A.Token»" [ error 1 "R002" "exposed value" "unexposed value 'A.Token'" ]
     // As in Elm, this asks for the constructors there are, also when there are none.
     accepts [ a ] "import A exposing (Token(..), make)\nf : Token\nf = make 1" |> ignore
-    rejects
-        [ a ]
-        "import A exposing (Token(..), make)\nf = «Token» 1"
-        [ error 1 "R001" "value in scope" "unknown value 'Token'" ]
-    rejects
-        [ a ]
-        "import A exposing («hidden», «2:Hidden»)\nf = hidden"
-        [ error 1 "R002" "exposed value" "unexposed value 'A.hidden'"
-          error 2 "R002" "exposed type" "unexposed type 'A.Hidden'" ]
+    rejects [ a ] "import A exposing (Token(..), make)\nf = «Token» 1" [
+        error 1 "R001" "value in scope" "unknown value 'Token'"
+    ]
+    rejects [ a ] "import A exposing («hidden», «2:Hidden»)\nf = hidden" [
+        error 1 "R002" "exposed value" "unexposed value 'A.hidden'"
+        error 2 "R002" "exposed type" "unexposed type 'A.Hidden'"
+    ]
     rejects [ a ] "import A exposing (..)\nbad = «Token»" [ error 1 "R001" "value in scope" "unknown value 'Token'" ]
-    rejects
-        []
-        "bad : «Missing» -> «2:List.Set» Int\nbad x = x"
-        [ error 1 "R001" "type in scope" "unknown type 'Missing'"
-          error 2 "R002" "exposed type" "unexposed type 'List.Set'" ]
+    rejects [] "bad : «Missing» -> «2:List.Set» Int\nbad x = x" [
+        error 1 "R001" "type in scope" "unknown type 'Missing'"
+        error 2 "R002" "exposed type" "unexposed type 'List.Set'"
+    ]
     rejects [] "import «Nowhere»\nf = Nowhere.x" [ error 1 "R001" "visible module" "unknown module 'Nowhere'" ]
-    rejects
-        []
-        "bad = «1:one»\nalso = «2:two»\nlast = Just «3:three»"
-        [ for mark, name in [ 1, "one"; 2, "two"; 3, "three" ] ->
-              error mark "R001" "value in scope" $"unknown value '{name}'" ]
+    rejects [] "bad = «1:one»\nalso = «2:two»\nlast = Just «3:three»" [
+        for mark, name in [ 1, "one"; 2, "two"; 3, "three" ] ->
+            error mark "R001" "value in scope" $"unknown value '{name}'"
+    ]
 
 [<Fact>]
 let ``what a module offers is checked`` () =
     let check header body expected =
         let fixture = read $"module M exposing ({header})\n{body}\n"
         sameErrors fixture expected (run [] fixture.Text).Diagnostics
-    check
-        "«f», «2:T», («3:<+>»)"
-        "g = 1"
-        [ error 1 "R001" "value declared in this module" "unknown value 'f'"
-          error 2 "R001" "type declared in this module" "unknown type 'T'"
-          error 3 "R001" "operator declared in this module" "unknown operator '<+>'" ]
-    check
-        "«User(..)»"
-        "type alias User = { name : String }"
-        [ error 1 "R013" "custom union type" "record alias 'User'" ]
+    check "«f», «2:T», («3:<+>»)" "g = 1" [
+        error 1 "R001" "value declared in this module" "unknown value 'f'"
+        error 2 "R001" "type declared in this module" "unknown type 'T'"
+        error 3 "R001" "operator declared in this module" "unknown operator '<+>'"
+    ]
+    check "«User(..)»" "type alias User = { name : String }" [
+        error 1 "R013" "custom union type" "record alias 'User'"
+    ]
     check "«Number(..)»" "type alias Number = Int" [ error 1 "R013" "custom union type" "type alias 'Number'" ]
     check "«f», «2:f»" "f = 1" [ error 2 "R004" "name exposed once" "duplicate 'f'" |> near 1 "First binding of 'f'." ]
     let chosen header body = (run [] $"module M exposing ({header})\n{body}\n").Value.Exports
     Assert.Equal(
-        { Values = Set.ofList [ "User"; "B"; "C" ]
-          Types = Map.ofList [ "User", false; "Open", true; "Closed", false ]
-          Operators = Set.empty },
+        {
+            Values = Set.ofList [ "User"; "B"; "C" ]
+            Types = Map.ofList [ "User", false; "Open", true; "Closed", false ]
+            Operators = Set.empty
+        },
         chosen
             "User, Open(..), Closed"
             "type alias User = { name : String }\ntype Open = B | C\ntype Closed = D\nhidden = 1"
@@ -163,10 +156,9 @@ let ``nothing inside a module hides a name it already binds`` () =
     rejects [] "f «1:x» = \\«2:x» -> x" [ again "x" ]
     rejects [] "f «1:x» =\n    case 1 of\n        «2:x» -> x" [ again "x" ]
     rejects [] "f r =\n    let\n        { «1:x» } = r\n        «2:x» = 1\n    in\n    x" [ again "x" ]
-    rejects
-        []
-        "«1:x» = 1\n«2:x» = 2"
-        [ error 2 "R004" "unique top-level name" "duplicate 'x'" |> near 1 "First binding of 'x'." ]
+    rejects [] "«1:x» = 1\n«2:x» = 2" [
+        error 2 "R004" "unique top-level name" "duplicate 'x'" |> near 1 "First binding of 'x'."
+    ]
     // Separate scopes may use one name, and an imported name is free to take.
     accepts
         []
@@ -186,10 +178,11 @@ let ``constructors hidden behind a failed import are not called missing`` () =
     let fixture = inModule "import Broken exposing (Shape(..))\na = Circle\nb = Shape"
     let id = moduleId "app" "Broken"
     let context = application [] fixture.Text
-    let context =
-        { context with
+    let context = {
+        context with
             VisibleModules = Map.add [ "Broken" ] id context.VisibleModules
-            Dependencies = Map.add id (Dependency.Blocked(id, None, [ "Broken.elm:1:R001:0" ])) context.Dependencies }
+            Dependencies = Map.add id (Dependency.Blocked(id, None, [ "Broken.elm:1:R001:0" ])) context.Dependencies
+    }
     sameErrors fixture [] (Resolve.run context (parse fixture.Text)).Diagnostics
 
 [<Fact>]
@@ -198,12 +191,14 @@ let ``every declaration can be pointed to`` () =
     let origins = (run [] fixture.Text).Value.Origins
     let own name = global' "app" "M" name
     for mark, key, message in
-        [ 1, OriginKey.Value(own "f"), "Value declared here."
-          2, OriginKey.Value(own "g"), "Value declared here."
-          3, OriginKey.Type(own "T"), "Type declared here."
-          4, OriginKey.Value(own "A"), "Value declared here."
-          5, OriginKey.Type(own "User"), "Type declared here."
-          5, OriginKey.Value(own "User"), "Value declared here." ] do
+        [
+            1, OriginKey.Value(own "f"), "Value declared here."
+            2, OriginKey.Value(own "g"), "Value declared here."
+            3, OriginKey.Type(own "T"), "Type declared here."
+            4, OriginKey.Value(own "A"), "Value declared here."
+            5, OriginKey.Type(own "User"), "Type declared here."
+            5, OriginKey.Value(own "User"), "Value declared here."
+        ] do
         Assert.Equal(
             { Path = "M.elm"; Range = fixture.Marks[mark]; Message = message; Origin = Some key },
             origins[key]
@@ -212,15 +207,13 @@ let ``every declaration can be pointed to`` () =
 
 [<Fact>]
 let ``record labels are not bindings but must not repeat`` () =
-    rejects
-        []
-        "bad = { «1:x» = True, «2:x» = False }"
-        [ error 2 "R004" "unique field label" "duplicate 'x'" |> near 1 "First binding of 'x'." ]
-    rejects
-        []
-        "bad r = { r | «1:x» = True, «2:x» = «3:missing» }"
-        [ error 2 "R004" "unique field label" "duplicate 'x'" |> near 1 "First binding of 'x'."
-          error 3 "R001" "value in scope" "unknown value 'missing'" ]
+    rejects [] "bad = { «1:x» = True, «2:x» = False }" [
+        error 2 "R004" "unique field label" "duplicate 'x'" |> near 1 "First binding of 'x'."
+    ]
+    rejects [] "bad r = { r | «1:x» = True, «2:x» = «3:missing» }" [
+        error 2 "R004" "unique field label" "duplicate 'x'" |> near 1 "First binding of 'x'."
+        error 3 "R001" "value in scope" "unknown value 'missing'"
+    ]
     accepts [] "y = 1\nf x = .x { y = \"ok\", x = x }" |> ignore
     rejects [] "bad = { «r» | x = 1 }" [ error 1 "R001" "value in scope" "unknown value 'r'" ]
 
@@ -231,33 +224,32 @@ let ``operators group by precedence, then by side`` () =
             []
             "a = 2 ^ 3 ^ 4\nb = 8 // 2 // 2\nc = 1 :: [] ++ []\nd = 1 + 2 * 3 - 4\ne x = x |> identity |> (+) 1\nf = 1 == 2 || 3 < 4 && 5 > 6\ng = (1 + 2) * 3\nh = 1 * 2 + 3 * 4 ^ 5 - 6"
     for name, expected in
-        [ "a", "(2 ^ (3 ^ 4))"
-          "b", "((8 // 2) // 2)"
-          "c", "(1 :: ([] ++ []))"
-          "d", "((1 + (2 * 3)) - 4)"
-          "e", "((local |> Basics.identity) |> (Basics.add 1))"
-          "f", "((1 == 2) || ((3 < 4) && (5 > 6)))"
-          "g", "((1 + 2) * 3)"
-          "h", "(((1 * 2) + (3 * (4 ^ 5))) - 6)" ] do
+        [
+            "a", "(2 ^ (3 ^ 4))"
+            "b", "((8 // 2) // 2)"
+            "c", "(1 :: ([] ++ []))"
+            "d", "((1 + (2 * 3)) - 4)"
+            "e", "((local |> Basics.identity) |> (Basics.add 1))"
+            "f", "((1 == 2) || ((3 < 4) && (5 > 6)))"
+            "g", "((1 + 2) * 3)"
+            "h", "(((1 * 2) + (3 * (4 ^ 5))) - 6)"
+        ] do
         equal expected (shown resolved name)
 
 [<Fact>]
 let ``operators that do not group must be parenthesised`` () =
-    rejects
-        []
-        "bad = True == False «==» True"
-        [ error 1 "R009" "parenthesised operator chain" "non-associative operators '==' and '=='" ]
-    rejects
-        []
-        "bad = identity << identity «>>» identity"
-        [ error 1 "R009" "parenthesised operator chain" "conflicting associativity for '<<' and '>>'" ]
+    rejects [] "bad = True == False «==» True" [
+        error 1 "R009" "parenthesised operator chain" "non-associative operators '==' and '=='"
+    ]
+    rejects [] "bad = identity << identity «>>» identity" [
+        error 1 "R009" "parenthesised operator chain" "conflicting associativity for '<<' and '>>'"
+    ]
     // The operands still have their own errors.
-    rejects
-        []
-        "bad = 1 < «1:missing» «2:>» 3 + «3:also»"
-        [ error 1 "R001" "value in scope" "unknown value 'missing'"
-          error 2 "R009" "parenthesised operator chain" "non-associative operators '<' and '>'"
-          error 3 "R001" "value in scope" "unknown value 'also'" ]
+    rejects [] "bad = 1 < «1:missing» «2:>» 3 + «3:also»" [
+        error 1 "R001" "value in scope" "unknown value 'missing'"
+        error 2 "R009" "parenthesised operator chain" "non-associative operators '<' and '>'"
+        error 3 "R001" "value in scope" "unknown value 'also'"
+    ]
 
 [<Fact>]
 let ``only an authorised library declares operators`` () =
@@ -278,10 +270,9 @@ let ``only an authorised library declares operators`` () =
 let ``signatures belong to the definition right after them`` () =
     rejects [] "f : Int\n«g» = 1" [ error 1 "R007" "definition of 'f'" "definition of 'g'" ]
     rejects [] "«f» : Int\ntype T = T" [ error 1 "R007" "definition of 'f'" "no definition" ]
-    rejects
-        []
-        "x =\n    let\n        f : Int\n        «g» = 1\n    in\n    g"
-        [ error 1 "R007" "definition of 'f'" "definition of 'g'" ]
+    rejects [] "x =\n    let\n        f : Int\n        «g» = 1\n    in\n    g" [
+        error 1 "R007" "definition of 'f'" "definition of 'g'"
+    ]
     let resolved = accepts [] "f : a -> b -> a\nf x _ = x\ng : number -> { r | x : number } -> r\ng _ rest = g 1 rest"
     equal "a -> b -> a" (TypeText.scheme (definition "f" resolved).Annotation.Value)
     equal "number -> { r | x : number } -> r" (TypeText.scheme (definition "g" resolved).Annotation.Value)
@@ -290,20 +281,18 @@ let ``signatures belong to the definition right after them`` () =
 let ``patterns take constructors with all their arguments`` () =
     rejects [] "f (Just x «y») = x" [ error 1 "R008" "1 constructor argument" "2 constructor arguments" ]
     rejects [] "f «(Just)» = 1" [ error 1 "R008" "1 constructor argument" "0 constructor arguments" ]
-    rejects
-        []
-        "type alias User = { name : String }\nf («User» name) = name"
-        [ error 1 "R012" "union constructor pattern" "record alias constructor 'User'" ]
-    rejects
-        []
-        "f («Missing» «2:x») «3:x» = x"
-        [ error 1 "R001" "value in scope" "unknown value 'Missing'"
-          error 3 "R004" "fresh local name" "duplicate 'x'" |> near 2 "First binding of 'x'." ]
+    rejects [] "type alias User = { name : String }\nf («User» name) = name" [
+        error 1 "R012" "union constructor pattern" "record alias constructor 'User'"
+    ]
+    rejects [] "f («Missing» «2:x») «3:x» = x" [
+        error 1 "R001" "value in scope" "unknown value 'Missing'"
+        error 3 "R004" "fresh local name" "duplicate 'x'" |> near 2 "First binding of 'x'."
+    ]
     accepts [] "type Run = Run (Int -> Int)\nf (Run g) = g 1" |> ignore
-    rejects
-        []
-        "f «(a, b, c, d)» = a\ng = «2:(1, 2, 3, 4)»"
-        [ error 1 "R014" "2 or 3 tuple items" "4 tuple items"; error 2 "R014" "2 or 3 tuple items" "4 tuple items" ]
+    rejects [] "f «(a, b, c, d)» = a\ng = «2:(1, 2, 3, 4)»" [
+        error 1 "R014" "2 or 3 tuple items" "4 tuple items"
+        error 2 "R014" "2 or 3 tuple items" "4 tuple items"
+    ]
 
 [<Fact>]
 let ``a value must not need itself before it exists`` () =
@@ -389,8 +378,8 @@ let ``a name lost to damage or a failed import is not reported again`` () =
     let id name = moduleId "app" name
     let nowhere = fixture.Marks[1]
     let context = application [] fixture.Text
-    let context =
-        { context with
+    let context = {
+        context with
             VisibleModules =
                 context.VisibleModules |> Map.add [ "Broken" ] (id "Broken") |> Map.add [ "Partly" ] (id "Partly")
             Dependencies =
@@ -400,27 +389,34 @@ let ``a name lost to damage or a failed import is not reported again`` () =
                     (id "Partly")
                     (Dependency.Blocked(
                         id "Partly",
-                        Some
-                            { Module = id "Partly"
-                              Values = Set.ofList [ "known" ]
-                              Types = Map.ofList [ "Shape", 0 ]
-                              Operators = Set.empty },
+                        Some {
+                            Module = id "Partly"
+                            Values = Set.ofList [ "known" ]
+                            Types = Map.ofList [ "Shape", 0 ]
+                            Operators = Set.empty
+                        },
                         [ "Partly.elm:1:T001:0" ]
                     ))
-            Damage =
-                [ { Range = nowhere
+            Damage = [
+                {
+                    Range = nowhere
                     ErrorIndex = 0
                     Values = Set.ofList [ "lost" ]
                     Types = Set.empty
                     Operators = Set.empty
                     UnknownBindings = false
-                    Imports = false },
-                  [ "M.elm:0:P001:0" ] ] }
+                    Imports = false
+                },
+                [ "M.elm:0:P001:0" ]
+            ]
+    }
     let result = Resolve.run context (parse fixture.Text)
     sameErrors
         fixture
-        [ error 1 "R001" "value in scope" "unknown value 'missing'"
-          error 2 "R002" "exposed value" "unexposed value 'Partly.other'" ]
+        [
+            error 1 "R001" "value in scope" "unknown value 'missing'"
+            error 2 "R002" "exposed value" "unexposed value 'Partly.other'"
+        ]
         result.Diagnostics
     let causes name =
         match (definition name result.Value).Body.Form with
@@ -434,8 +430,10 @@ let ``a name lost to damage or a failed import is not reported again`` () =
         Assert.Equal<string list>([ "Partly.elm:1:T001:0" ], causes name)
     Assert.Equal<string list>([ "Partly.elm:1:T001:0" ], (definition "f" result.Value).AnnotationProblems)
     // With a declaration lost altogether, any unknown name might be the one that was lost.
-    let unsure =
-        { context with Damage = [ { fst context.Damage.Head with UnknownBindings = true }, [ "M.elm:0:P001:0" ] ] }
+    let unsure = {
+        context with
+            Damage = [ { fst context.Damage.Head with UnknownBindings = true }, [ "M.elm:0:P001:0" ] ]
+    }
     let result = Resolve.run unsure (parse fixture.Text)
     sameErrors fixture [ error 2 "R002" "exposed value" "unexposed value 'Partly.other'" ] result.Diagnostics
 
@@ -449,14 +447,16 @@ let ``ports and library-only code need permission`` () =
         let fixture = read text
         let context = application [ commands ] fixture.Text
         let atoms =
-            Set.ofList
-                [ for home, name in [ "Basics", "Int"; "String", "String"; "Basics", "Bool" ] -> global' core home name ]
-        let payload =
-            { Atoms = atoms
-              Containers = Set.ofList [ global' core "List" "List" ]
-              Unit = true
-              Tuples = true
-              Records = true }
+            Set.ofList [
+                for home, name in [ "Basics", "Int"; "String", "String"; "Basics", "Bool" ] -> global' core home name
+            ]
+        let payload = {
+            Atoms = atoms
+            Containers = Set.ofList [ global' core "List" "List" ]
+            Unit = true
+            Tuples = true
+            Records = true
+        }
         let result =
             Resolve.run
                 { context with AllowPorts = true; PortRules = [ rule ]; PortPayload = payload }
@@ -472,24 +472,26 @@ let ``ports and library-only code need permission`` () =
     check
         "port module M exposing (..)\nimport Platform.Cmd exposing (Cmd)\ntype Choice = Choice\nport send : «Choice -> Cmd msg»\n"
         [ error 1 "R011" "closed serialisable port payload" "M.Choice" ]
-    check
-        "port module M exposing (..)\nimport Platform.Cmd exposing (Cmd)\nport send : «Int -> Cmd Int»\n"
-        [ error 1 "R011" "supported port shape" "Int -> Platform.Cmd.Cmd Int" ]
-    check
-        "module M exposing (..)\nimport Platform.Cmd exposing (Cmd)\n«port send : Int -> Cmd msg»\n"
-        [ error 1 "R011" "port module" "ordinary module" ]
+    check "port module M exposing (..)\nimport Platform.Cmd exposing (Cmd)\nport send : «Int -> Cmd Int»\n" [
+        error 1 "R011" "supported port shape" "Int -> Platform.Cmd.Cmd Int"
+    ]
+    check "module M exposing (..)\nimport Platform.Cmd exposing (Cmd)\n«port send : Int -> Cmd msg»\n" [
+        error 1 "R011" "port module" "ordinary module"
+    ]
     rejects [] "bad = «Elm.Kernel.Basics.add»" [ error 1 "R010" "public Elm value" "kernel value" ]
     let fixture =
         read
             "module M exposing (..)\nimport Elm.Kernel.Basics\nf = Elm.Kernel.Basics.add\ng = «Elm.Kernel.Basics.add»\n"
-    let view =
-        { ValueInfo.Name = global' core "Elm.Kernel.Basics" "add"
-          Scheme = { Variables = []; Body = Type.Unit }
-          Kind = ValueKind.External "add" }
-    let context =
-        { application [] fixture.Text with
+    let view = {
+        ValueInfo.Name = global' core "Elm.Kernel.Basics" "add"
+        Scheme = { Variables = []; Body = Type.Unit }
+        Kind = ValueKind.External "add"
+    }
+    let context = {
+        application [] fixture.Text with
             AllowKernel = true
-            KernelViews = Map.ofList [ "f", Map.ofList [ [ "Elm"; "Kernel"; "Basics"; "add" ], view ] ] }
+            KernelViews = Map.ofList [ "f", Map.ofList [ [ "Elm"; "Kernel"; "Basics"; "add" ], view ] ]
+    }
     sameErrors
         fixture
         [ error 1 "K001" "catalog signature" "Elm.Kernel.Basics.add" ]
@@ -497,17 +499,15 @@ let ``ports and library-only code need permission`` () =
 
 [<Fact>]
 let ``requires after the body has begun says to move it first`` () =
-    rejects
-        []
-        "f : Int -> Int\nf n =\n    if n > 0 then\n        «requires» n > 0\n        n\n    else\n        n"
-        [ error 1 "R018" "requires and ensures before the body" "'requires' inside the body" ]
+    rejects [] "f : Int -> Int\nf n =\n    if n > 0 then\n        «requires» n > 0\n        n\n    else\n        n" [
+        error 1 "R018" "requires and ensures before the body" "'requires' inside the body"
+    ]
 
 [<Fact>]
 let ``result in requires says it belongs in ensures`` () =
-    rejects
-        []
-        "f : Int -> Int\nf n =\n    requires «result» > 0\n    n"
-        [ error 1 "R019" "result only in ensures" "result in a requires condition" ]
+    rejects [] "f : Int -> Int\nf n =\n    requires «result» > 0\n    n" [
+        error 1 "R019" "result only in ensures" "result in a requires condition"
+    ]
 
 [<Fact>]
 let ``the same module resolves the same way every time`` () =

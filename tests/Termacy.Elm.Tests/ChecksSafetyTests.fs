@@ -14,20 +14,25 @@ open Xunit
 [<InlineData("prove-attacks2")>]
 let ``adversarial laws cannot leak promises or turn nontermination into proofs`` (fixture: string) =
     let root = Path.Combine(__SOURCE_DIRECTORY__, "fixtures", fixture)
-    let files =
-        [ for name in [ "Score"; "Attacks" ] ->
-              { GenerateTests.source name (File.ReadAllText(Path.Combine(root, name + ".elm"))) with
-                  Path = (if name = "Attacks" then "checks/" else "src/") + name + ".elm" } ]
+    let files = [
+        for name in [ "Score"; "Attacks" ] ->
+            {
+                GenerateTests.source name (File.ReadAllText(Path.Combine(root, name + ".elm"))) with
+                    Path = (if name = "Attacks" then "checks/" else "src/") + name + ".elm"
+            }
+    ]
     let report =
         Checks.Checker(Generated.library, Bootstrap.contents GenerateTests.catalog.Value).Run(GenerateTests.lower files)
     let falseLaws =
         if fixture = "prove-attacks" then
-            [ "sameResultOnlyOnOnePath"
-              "sameScoreOnlyOnOnePath"
-              "constantSeenOnOnePath"
-              "risingCallUnderNot"
-              "roundTrip"
-              "usesPing" ]
+            [
+                "sameResultOnlyOnOnePath"
+                "sameScoreOnlyOnOnePath"
+                "constantSeenOnOnePath"
+                "risingCallUnderNot"
+                "roundTrip"
+                "usesPing"
+            ]
         else
             [ "twiceIsOnce"; "orderForgotten"; "guardedByItself"; "negativeStep"; "sameTree"; "promiseLeaks" ]
     for name in falseLaws do
@@ -63,10 +68,12 @@ let ``value mediated recursion and explosive equality cannot kill or hang the ch
                 "module P exposing (p)\ntype Again = Again (Again -> Int)\ncall again = case again of\n    Again go -> go again\np : Int -> Bool\np n = n /= 5 || call (Again call) == n\n"
             else
                 let bindings =
-                    [ for prefix in [ "a"; "b" ] do
-                          yield $"        {prefix}0 = Leaf n"
-                          for i in 1..30 do
-                              yield $"        {prefix}{i} = Node {prefix}{i - 1} {prefix}{i - 1}" ]
+                    [
+                        for prefix in [ "a"; "b" ] do
+                            yield $"        {prefix}0 = Leaf n"
+                            for i in 1..30 do
+                                yield $"        {prefix}{i} = Node {prefix}{i - 1} {prefix}{i - 1}"
+                    ]
                     |> String.concat "\n"
                 $"module P exposing (p)\ntype Tree = Leaf Int | Node Tree Tree\np : Int -> Bool\np n =\n    let\n{bindings}\n    in\n    a30 == b30\n"
         File.WriteAllText(Path.Combine(folder.FullName, "checks/P.elm"), text)
@@ -130,9 +137,9 @@ let ``structurally decreasing list helpers receive an explicitly bounded answer`
 [<Fact>]
 let ``self recursive laws prove by structural and nonnegative Int induction`` () =
     let modules =
-        lower
-            [ property
-                  """type Tree = Leaf Int | Branch Tree Tree
+        lower [
+            property
+                """type Tree = Leaf Int | Branch Tree Tree
 listLaw : List Int -> Bool
 listLaw xs =
     case xs of
@@ -145,7 +152,8 @@ treeLaw tree =
         Branch left right -> treeLaw left && treeLaw right
 countdown : Int -> Bool
 countdown n = if n <= 0 then True else countdown (n - 1)
-""" ]
+"""
+        ]
     let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run modules
     for name in [ "listLaw"; "treeLaw"; "countdown" ] do
         let answer = report.Answers |> List.find (fun a -> a.Property.Name = name)
@@ -155,9 +163,9 @@ countdown n = if n <= 0 then True else countdown (n - 1)
 [<Fact>]
 let ``induction never turns an unreachable step candidate into a program failure`` () =
     let modules =
-        lower
-            [ property
-                  """bounded : List Int -> Bool
+        lower [
+            property
+                """bounded : List Int -> Bool
 bounded xs =
     case xs of
         [] -> True
@@ -167,7 +175,8 @@ overflow xs =
     case xs of
         [] -> True
         h :: t -> h + 1 > h && overflow t
-""" ]
+"""
+        ]
     let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run modules
     Assert.All(
         report.Answers,
@@ -216,9 +225,9 @@ back n = n /= 5 || p 6
 [<Fact>]
 let ``function inputs are extensional arbitrary functions and failures show compiled Elm lambdas`` () =
     let modules =
-        lower
-            [ property
-                  """same : (Int -> Int) -> Int -> Bool
+        lower [
+            property
+                """same : (Int -> Int) -> Int -> Bool
 same f n = f n == f n
 congruent : (Int -> Int) -> Int -> Int -> Bool
 congruent f n m = if n == m then f n == f m else True
@@ -228,7 +237,8 @@ clamped : (Int -> Int) -> Int -> Bool
 clamped f n = max 0 (f n) >= 0
 notAlwaysPositive : (Int -> Int) -> Int -> Bool
 notAlwaysPositive f n = f n > 0
-""" ]
+"""
+        ]
     let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run modules
     for name in [ "same"; "congruent"; "clamped" ] do
         let answer = report.Answers |> List.find (fun a -> a.Property.Name = name)
@@ -259,9 +269,10 @@ let ``an expired quick tier says time and the full tier replaces it`` () =
 let ``account rules settle in full checks and quick unknowns identify their budget`` () =
     let account =
         source "Account" (File.ReadAllText(Path.Combine(__SOURCE_DIRECTORY__, "fixtures/account/Account.elm")))
-    let rules =
-        { source "Rules" (File.ReadAllText(Path.Combine(__SOURCE_DIRECTORY__, "fixtures/account/Properties.elm"))) with
-            Path = "checks/Rules.elm" }
+    let rules = {
+        source "Rules" (File.ReadAllText(Path.Combine(__SOURCE_DIRECTORY__, "fixtures/account/Properties.elm"))) with
+            Path = "checks/Rules.elm"
+    }
     let modules = lower [ account; rules ]
     let checker = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value)
     let quick = checker.Run(modules, quick = true)
@@ -286,9 +297,9 @@ let ``account rules settle in full checks and quick unknowns identify their budg
 [<Fact>]
 let ``different opaque evaluations do not prove disequality in either solver`` () =
     let definitions, root, plan =
-        model
-            "import Platform.Cmd exposing (Cmd)\np : Int -> Bool\np n = Cmd.batch [] /= Cmd.batch []"
-            [ ChecksInput.intType ]
+        model "import Platform.Cmd exposing (Cmd)\np : Int -> Bool\np n = Cmd.batch [] /= Cmd.batch []" [
+            ChecksInput.intType
+        ]
     let opaque = Set.singleton { Module = { Package = "elm/core@1.0.5"; Name = [ "Platform"; "Cmd" ] }; Name = "Cmd" }
     let reviewed = Generated.library.Functions |> Map.keys |> Set.ofSeq
     match ChecksSymbolic.solve 30000 Set.empty reviewed opaque definitions root plan (fun () -> false) with

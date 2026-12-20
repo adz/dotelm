@@ -20,24 +20,26 @@ type Operation =
 type Entry = { View: string; Operation: Operation; Spelling: string option }
 
 let entries =
-    [ "Elm.Kernel.Basics.add", Operation.Add, None
-      "Elm.Kernel.Basics.sub", Operation.Subtract, None
-      "Elm.Kernel.Basics.mul", Operation.Multiply, None
-      "Elm.Kernel.Basics.idiv", Operation.SamplingOnly, None
-      "Elm.Kernel.Basics.modBy", Operation.SamplingOnly, None
-      "Elm.Kernel.Basics.remainderBy", Operation.SamplingOnly, None
-      "Elm.Kernel.Basics.pow", Operation.SamplingOnly, None
-      "Elm.Kernel.Basics.not", Operation.Not, None
-      "Elm.Kernel.Basics.and", Operation.And, None
-      "Elm.Kernel.Basics.or", Operation.Or, None
-      "Elm.Kernel.Basics.xor", Operation.Xor, None
-      "Elm.Kernel.Utils.equal", Operation.Equal, None
-      "Elm.Kernel.Utils.notEqual", Operation.NotEqual, None
-      "Elm.Kernel.Utils.lt", Operation.Compare(false, false), Some "<"
-      "Elm.Kernel.Utils.gt", Operation.Compare(true, false), Some ">"
-      "Elm.Kernel.Utils.le", Operation.Compare(true, true), Some "<="
-      "Elm.Kernel.Utils.ge", Operation.Compare(false, true), Some ">="
-      "Elm.Kernel.List.cons", Operation.Cons, None ]
+    [
+        "Elm.Kernel.Basics.add", Operation.Add, None
+        "Elm.Kernel.Basics.sub", Operation.Subtract, None
+        "Elm.Kernel.Basics.mul", Operation.Multiply, None
+        "Elm.Kernel.Basics.idiv", Operation.SamplingOnly, None
+        "Elm.Kernel.Basics.modBy", Operation.SamplingOnly, None
+        "Elm.Kernel.Basics.remainderBy", Operation.SamplingOnly, None
+        "Elm.Kernel.Basics.pow", Operation.SamplingOnly, None
+        "Elm.Kernel.Basics.not", Operation.Not, None
+        "Elm.Kernel.Basics.and", Operation.And, None
+        "Elm.Kernel.Basics.or", Operation.Or, None
+        "Elm.Kernel.Basics.xor", Operation.Xor, None
+        "Elm.Kernel.Utils.equal", Operation.Equal, None
+        "Elm.Kernel.Utils.notEqual", Operation.NotEqual, None
+        "Elm.Kernel.Utils.lt", Operation.Compare(false, false), Some "<"
+        "Elm.Kernel.Utils.gt", Operation.Compare(true, false), Some ">"
+        "Elm.Kernel.Utils.le", Operation.Compare(true, true), Some "<="
+        "Elm.Kernel.Utils.ge", Operation.Compare(false, true), Some ">="
+        "Elm.Kernel.List.cons", Operation.Cons, None
+    ]
     |> List.map (fun (view, operation, spelling) -> { View = view; Operation = operation; Spelling = spelling })
 
 let byView = entries |> List.map (fun entry -> entry.View, entry.Operation) |> Map.ofList

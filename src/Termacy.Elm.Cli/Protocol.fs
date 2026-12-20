@@ -13,24 +13,23 @@ open Termacy.Elm.Compiler.Generate
 /// A file's size, last-write time and digest, remembered so a check reads only files that changed.
 type FileStamp = { Size: int64; LastWriteTicks: int64; Digest: string }
 
-type State =
-    {
-        /// The project the compiler was started with, as a full path. It serves this folder and no other.
-        Project: string
-        Catalog: unit -> Result<Bootstrap.Catalog, Diagnostic list>
-        Snapshot: Session.Snapshot
-        Version: int64
-        Sources: Map<ModuleId, SourceFile>
-        /// The digest of each source the compiler has, so a project read can reuse an unchanged file.
-        Digests: Map<ModuleId, string>
-        /// A file's size, last-write time and digest, so a project check reads only files that changed. Only files at
-        /// least two seconds old are remembered, so a just-written file is read again next time.
-        Files: Map<string, FileStamp>
-        CurrentCatalog: Bootstrap.Catalog
-        Library: Library.Library
-        BuildCache: Build.Cache
-        Loaded: Incremental.Loaded option
-    }
+type State = {
+    /// The project the compiler was started with, as a full path. It serves this folder and no other.
+    Project: string
+    Catalog: unit -> Result<Bootstrap.Catalog, Diagnostic list>
+    Snapshot: Session.Snapshot
+    Version: int64
+    Sources: Map<ModuleId, SourceFile>
+    /// The digest of each source the compiler has, so a project read can reuse an unchanged file.
+    Digests: Map<ModuleId, string>
+    /// A file's size, last-write time and digest, so a project check reads only files that changed. Only files at
+    /// least two seconds old are remembered, so a just-written file is read again next time.
+    Files: Map<string, FileStamp>
+    CurrentCatalog: Bootstrap.Catalog
+    Library: Library.Library
+    BuildCache: Build.Cache
+    Loaded: Incremental.Loaded option
+}
 
 type Failure = { Code: string; Message: string }
 exception Refused of Failure
@@ -58,26 +57,28 @@ let private projectSources (state: State) (root: string) : SourceFile list * Map
                     )
             else
                 files <- files.Remove path
-        let sources =
-            [ for path in
-                  Directory.GetFiles(folder, "*.elm", SearchOption.AllDirectories)
-                  |> Array.sortWith (fun a b -> String.CompareOrdinal(a, b)) do
-                  let relative = Path.GetRelativePath(folder, path).Replace('\\', '/')
-                  let sourcePath = "src/" + relative
-                  let id =
-                      { Package = Project.package
-                        Name = relative.Substring(0, relative.Length - 4).Split '/' |> List.ofArray }
-                  let info = FileInfo path
-                  let read () =
-                      let text = File.ReadAllText path
-                      remember path info text
-                      { Id = id; Path = sourcePath; Text = text }
-                  match Map.tryFind path state.Files with
-                  | Some stamp when stamp.Size = info.Length && stamp.LastWriteTicks = info.LastWriteTimeUtc.Ticks ->
-                      match Map.tryFind id state.Sources with
-                      | Some source when source.Path = sourcePath && state.Digests[id] = stamp.Digest -> source
-                      | _ -> read ()
-                  | _ -> read () ]
+        let sources = [
+            for path in
+                Directory.GetFiles(folder, "*.elm", SearchOption.AllDirectories)
+                |> Array.sortWith (fun a b -> String.CompareOrdinal(a, b)) do
+                let relative = Path.GetRelativePath(folder, path).Replace('\\', '/')
+                let sourcePath = "src/" + relative
+                let id = {
+                    Package = Project.package
+                    Name = relative.Substring(0, relative.Length - 4).Split '/' |> List.ofArray
+                }
+                let info = FileInfo path
+                let read () =
+                    let text = File.ReadAllText path
+                    remember path info text
+                    { Id = id; Path = sourcePath; Text = text }
+                match Map.tryFind path state.Files with
+                | Some stamp when stamp.Size = info.Length && stamp.LastWriteTicks = info.LastWriteTimeUtc.Ticks ->
+                    match Map.tryFind id state.Sources with
+                    | Some source when source.Path = sourcePath && state.Digests[id] = stamp.Digest -> source
+                    | _ -> read ()
+                | _ -> read ()
+        ]
         sources, files
 
 /// Reads the compiler's own project. The request must carry the full path; a relative one would be resolved in the
@@ -101,10 +102,12 @@ let private readProject (state: State) (asked: string) : SourceFile list * Map<s
 /// The edits that bring the compiler's sources in line with these files.
 let private editsFor (state: State) (sources: SourceFile list) : Session.Edit list =
     let wanted = sources |> List.map _.Id |> Set.ofList
-    [ for KeyValue(id, _) in state.Sources do
-          if not (wanted.Contains id) then Session.Remove id
-      for source in sources do
-          if Map.tryFind source.Id state.Sources <> Some source then Session.Replace source ]
+    [
+        for KeyValue(id, _) in state.Sources do
+            if not (wanted.Contains id) then Session.Remove id
+        for source in sources do
+            if Map.tryFind source.Id state.Sources <> Some source then Session.Replace source
+    ]
 
 /// Applies edits to what the compiler keeps by module.
 let private applyEdits
@@ -128,12 +131,14 @@ let private step (state: State) (edits: Session.Edit list) (reload: Bootstrap.Ca
     let version = state.Version + 1L
     let snapshot, reply = Session.update version (reloadEdits @ edits) state.Snapshot
     let sources, digests = applyEdits state.Sources state.Digests edits
-    { state with
-        Snapshot = snapshot
-        Version = version
-        Sources = sources
-        Digests = digests
-        CurrentCatalog = catalog },
+    {
+        state with
+            Snapshot = snapshot
+            Version = version
+            Sources = sources
+            Digests = digests
+            CurrentCatalog = catalog
+    },
     reply
 
 let private write (fill: Utf8JsonWriter -> unit) =
@@ -181,10 +186,12 @@ let private answer
         writer.WriteEndArray()
         writer.WriteStartObject "work"
         for stage, ids in
-            [ "parsed", reply.Statistics.Parsed
-              "resolved", reply.Statistics.Resolved
-              "inferred", reply.Statistics.Inferred
-              "coverage", reply.Statistics.Coverage ] do
+            [
+                "parsed", reply.Statistics.Parsed
+                "resolved", reply.Statistics.Resolved
+                "inferred", reply.Statistics.Inferred
+                "coverage", reply.Statistics.Coverage
+            ] do
             writer.WriteStartArray stage
             for id in ids do
                 writer.WriteStringValue(dotted id.Name)
@@ -252,18 +259,19 @@ let startWith
     |> Result.bind (fun found ->
         let snapshot, reply = Session.update 0L [] (Session.empty found)
         if reply.Diagnostics.IsEmpty then
-            Ok
-                { Project = withoutTrailingSeparators (Path.GetFullPath project)
-                  Catalog = catalog
-                  Snapshot = snapshot
-                  Version = 0L
-                  Sources = Map.empty
-                  Digests = Map.empty
-                  Files = Map.empty
-                  CurrentCatalog = found
-                  Library = Library.load assemblies
-                  BuildCache = Build.empty
-                  Loaded = None }
+            Ok {
+                Project = withoutTrailingSeparators (Path.GetFullPath project)
+                Catalog = catalog
+                Snapshot = snapshot
+                Version = 0L
+                Sources = Map.empty
+                Digests = Map.empty
+                Files = Map.empty
+                CurrentCatalog = found
+                Library = Library.load assemblies
+                BuildCache = Build.empty
+                Loaded = None
+            }
         else
             Error reply.Diagnostics)
 
@@ -296,12 +304,14 @@ let private compile (withText: bool) (state: State) (reply: Session.Reply) name 
             |> Result.map (fun roots -> roots, None)
         | None, None ->
             Ok(
-                [ for KeyValue(id, _) in state.Sources do
-                      match Map.tryFind id reply.Interfaces with
-                      | Some contract ->
-                          for KeyValue(_, info) in contract.Values do
-                              if info.Kind = ValueKind.Definition then info.Name
-                      | None -> () ],
+                [
+                    for KeyValue(id, _) in state.Sources do
+                        match Map.tryFind id reply.Interfaces with
+                        | Some contract ->
+                            for KeyValue(_, info) in contract.Values do
+                                if info.Kind = ValueKind.Definition then info.Name
+                        | None -> ()
+                ],
                 None
             )
     if not reply.Diagnostics.IsEmpty then
@@ -350,10 +360,11 @@ let private buildTargets (root: JsonElement) : string * string option * string l
         if roots.ValueKind = JsonValueKind.Null then
             None
         else
-            Some
-                [ for item in roots.EnumerateArray() do
-                      if item.ValueKind <> JsonValueKind.String then refuse "S001" "Invalid JSON."
-                      yield item.GetString() ]
+            Some [
+                for item in roots.EnumerateArray() do
+                    if item.ValueKind <> JsonValueKind.String then refuse "S001" "Invalid JSON."
+                    yield item.GetString()
+            ]
     name, main, roots
 
 /// Answers one request. A request that is refused leaves the state exactly as it was.
@@ -389,14 +400,15 @@ let handle (state: State) (line: string) : State * string =
             match (property root "version" [ JsonValueKind.Number ]).TryGetInt64() with
             | true, version when version = state.Version + 1L -> ()
             | _ -> refuse "S003" "Stale version."
-            let edits =
-                [ for item in (property root "edits" [ JsonValueKind.Array ]).EnumerateArray() do
-                      if item.ValueKind <> JsonValueKind.Object then refuse "S001" "Invalid JSON."
-                      match text item "op" with
-                      | "replace" ->
-                          Session.Replace { Id = identity item; Path = text item "path"; Text = text item "text" }
-                      | "remove" -> Session.Remove(identity item)
-                      | _ -> refuse "S001" "Invalid JSON." ]
+            let edits = [
+                for item in (property root "edits" [ JsonValueKind.Array ]).EnumerateArray() do
+                    if item.ValueKind <> JsonValueKind.Object then refuse "S001" "Invalid JSON."
+                    match text item "op" with
+                    | "replace" ->
+                        Session.Replace { Id = identity item; Path = text item "path"; Text = text item "text" }
+                    | "remove" -> Session.Remove(identity item)
+                    | _ -> refuse "S001" "Invalid JSON."
+            ]
             let configuration = if operation = "build" then Some(buildTargets root) else None
             let reload =
                 if (property root "reloadCatalog" [ JsonValueKind.True; JsonValueKind.False ]).GetBoolean() then
@@ -422,20 +434,27 @@ let diagnostics (items: JsonElement) : Diagnostic list =
             let number (name: string) = found.GetProperty(name).GetInt32()
             { Offset = number "offset"; Line = number "line"; Column = number "column" }
         { Start = position "start"; End = position "end" }
-    [ for item in items.EnumerateArray() do
-          { Id = text item "id"
-            Code = text item "code"
-            Path = text item "path"
-            Range = range item
-            Expected = text item "expected"
-            Found = text item "found"
-            Hint = text item "hint"
-            Related =
-              [ for related in item.GetProperty("related").EnumerateArray() ->
-                    { Path = text related "path"
-                      Range = range related
-                      Message = text related "message"
-                      Origin = None } ] } ]
+    [
+        for item in items.EnumerateArray() do
+            {
+                Id = text item "id"
+                Code = text item "code"
+                Path = text item "path"
+                Range = range item
+                Expected = text item "expected"
+                Found = text item "found"
+                Hint = text item "hint"
+                Related = [
+                    for related in item.GetProperty("related").EnumerateArray() ->
+                        {
+                            Path = text related "path"
+                            Range = range related
+                            Message = text related "message"
+                            Origin = None
+                        }
+                ]
+            }
+    ]
 
 /// The request that replaces the compiler's modules with these, removing what is not among them.
 let private request operation (version: int64) (had: Set<ModuleId>) (sources: SourceFile list) configure : string =

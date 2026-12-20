@@ -522,8 +522,12 @@ type private Inference(resolved: ResolvedModule) =
         { Id = item.Id; Range = item.Range; Type = typeOf item.Id; Form = form }
 
     let rec finish (expr: Expr<unit>) : Expr<Type> =
-        let make (source: Expr<unit>) form : Expr<Type> =
-            { Id = source.Id; Range = source.Range; Type = typeOf source.Id; Form = form }
+        let make (source: Expr<unit>) form : Expr<Type> = {
+            Id = source.Id
+            Range = source.Range
+            Type = typeOf source.Id
+            Form = form
+        }
         match expr.Form with
         | ExprForm.Infix _
         | ExprForm.If _ ->
@@ -579,29 +583,32 @@ type private Inference(resolved: ResolvedModule) =
                     branches |> List.map (fun (shape, body) -> finishPattern shape, finish body)
                 ))
 
-    and finishGroup (item: BindingGroup<unit>) : BindingGroup<Type> =
-        { Recursive = item.Recursive
-          Bindings =
+    and finishGroup (item: BindingGroup<unit>) : BindingGroup<Type> = {
+        Recursive = item.Recursive
+        Bindings =
             item.Bindings
-            |> List.map (fun binding ->
-                { Id = binding.Id
-                  Range = binding.Range
-                  Body = finish binding.Body
-                  Annotation = binding.Annotation
-                  AnnotationProblems = binding.AnnotationProblems
-                  SourceAnnotation = binding.SourceAnnotation
-                  Conditions =
+            |> List.map (fun binding -> {
+                Id = binding.Id
+                Range = binding.Range
+                Body = finish binding.Body
+                Annotation = binding.Annotation
+                AnnotationProblems = binding.AnnotationProblems
+                SourceAnnotation = binding.SourceAnnotation
+                Conditions =
                     binding.Conditions
-                    |> List.map (fun condition ->
-                        { Kind = condition.Kind
-                          Range = condition.Range
-                          Result = condition.Result
-                          Body = finish condition.Body })
-                  Head =
+                    |> List.map (fun condition -> {
+                        Kind = condition.Kind
+                        Range = condition.Range
+                        Result = condition.Result
+                        Body = finish condition.Body
+                    })
+                Head =
                     match binding.Head with
                     | BindingHead.Function(binder, arguments) ->
                         BindingHead.Function(binder, List.map finishPattern arguments)
-                    | BindingHead.Destructure shape -> BindingHead.Destructure(finishPattern shape) }) }
+                    | BindingHead.Destructure shape -> BindingHead.Destructure(finishPattern shape)
+            })
+    }
 
     member _.Run() : StageResult<Candidate> =
         for item in resolved.Groups do
@@ -617,14 +624,17 @@ type private Inference(resolved: ResolvedModule) =
                 | Entry.Single kind -> { Variables = []; Body = final kind }
         for id in Array.ofSeq instantiations.Keys do
             instantiations[id] <- List.map final instantiations[id]
-        { Value =
-            { Resolved = resolved
-              Groups = List.map finishGroup resolved.Groups
-              Variables = Solve.variables arena
-              Schemes = schemes
-              Quantifiers = quantifiers
-              Instantiations = instantiations
-              Unknowns = Set.ofSeq unknowns }
-          Diagnostics = diagnostics.All }
+        {
+            Value = {
+                Resolved = resolved
+                Groups = List.map finishGroup resolved.Groups
+                Variables = Solve.variables arena
+                Schemes = schemes
+                Quantifiers = quantifiers
+                Instantiations = instantiations
+                Unknowns = Set.ofSeq unknowns
+            }
+            Diagnostics = diagnostics.All
+        }
 
 let run resolved = Inference(resolved).Run()

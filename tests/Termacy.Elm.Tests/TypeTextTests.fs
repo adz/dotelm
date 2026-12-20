@@ -58,12 +58,14 @@ let ``variables with one constraint are counted separately from the others`` () 
     equal
         "number -> number1 -> comparable -> a -> compappend -> appendable -> number"
         (scheme
-            [ limited Constraint.Number 1
-              limited Constraint.Number 2
-              limited Constraint.Comparable 3
-              any 4
-              limited Constraint.CompAppend 5
-              limited Constraint.Appendable 6 ]
+            [
+                limited Constraint.Number 1
+                limited Constraint.Number 2
+                limited Constraint.Comparable 3
+                any 4
+                limited Constraint.CompAppend 5
+                limited Constraint.Appendable 6
+            ]
             (var 1 --> (var 2 --> (var 3 --> (var 4 --> (var 5 --> (var 6 --> var 1)))))))
 
 [<Fact>]

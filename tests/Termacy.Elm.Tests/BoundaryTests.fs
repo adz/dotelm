@@ -304,13 +304,17 @@ let ``a library's code must have the type its signature says`` () =
         | Error problems -> Assert.Equal<string list>(expected, problems)
     let use' name = $"module Main exposing (main)\nimport Wrong\nimport Task\nmain = Task.succeed (Wrong.{name} 1)\n"
     says
-        [ "demo/things@1.0.0 Wrong.number needs (System.Int64) -> System.Int64, and Things.Number is (System.String) -> System.Int64." ]
+        [
+            "demo/things@1.0.0 Wrong.number needs (System.Int64) -> System.Int64, and Things.Number is (System.String) -> System.Int64."
+        ]
         (use' "number")
     says
         [ "demo/things@1.0.0 Wrong.limited takes any type, and Things.Limited limits T with a constraint." ]
         (use' "limited")
     says
-        [ "demo/things@1.0.0 Wrong.placed needs (System.Int64) -> System.Int64, and Things.Placed is (System.Int64, System.Int32, System.Int32) -> System.Int64." ]
+        [
+            "demo/things@1.0.0 Wrong.placed needs (System.Int64) -> System.Int64, and Things.Placed is (System.Int64, System.Int32, System.Int32) -> System.Int64."
+        ]
         (use' "placed")
     says [ "No library provides demo/things@1.0.0 Wrong.missing." ] (use' "missing")
     says

@@ -87,14 +87,15 @@ let private alwaysTrue, alwaysFalse = "true", "false"
 let private integerConstant (value: int64) = $"(_ bv{uint64 value} 64)"
 let private zero, one = integerConstant 0L, integerConstant 1L
 
-type private Terms =
-    { Bindings: ResizeArray<string>
-      Assumptions: ResizeArray<string>
-      Shared: Dictionary<Sort * string, string>
-      Negations: Dictionary<string, string>
-      Conjuncts: Dictionary<string, Set<string>>
-      mutable Characters: int
-      mutable Unknowns: int }
+type private Terms = {
+    Bindings: ResizeArray<string>
+    Assumptions: ResizeArray<string>
+    Shared: Dictionary<Sort * string, string>
+    Negations: Dictionary<string, string>
+    Conjuncts: Dictionary<string, Set<string>>
+    mutable Characters: int
+    mutable Unknowns: int
+}
 
 let private share terms sort (text: string) =
     if not (text.StartsWith "(") then
@@ -181,56 +182,59 @@ let private freshUnknown terms prefix () =
     terms.Unknowns <- terms.Unknowns + 1
     prefix + string terms.Unknowns
 
-let private scalarAlgebra terms : ChecksTranslate.Algebra<string, string> =
-    { True = alwaysTrue
-      False = alwaysFalse
-      Integer = integerConstant
-      And = conjoin terms
-      Or = disjoin terms
-      Not = negate terms
-      Xor = exclusiveOr terms
-      BooleanChoice = choose terms Boolean
-      IntegerChoice = choose terms Integer
-      Add =
+let private scalarAlgebra terms : ChecksTranslate.Algebra<string, string> = {
+    True = alwaysTrue
+    False = alwaysFalse
+    Integer = integerConstant
+    And = conjoin terms
+    Or = disjoin terms
+    Not = negate terms
+    Xor = exclusiveOr terms
+    BooleanChoice = choose terms Boolean
+    IntegerChoice = choose terms Integer
+    Add =
         fun left right ->
             if left = zero then right, alwaysTrue
             elif right = zero then left, alwaysTrue
             else checkedArithmetic terms "bvadd" "bvsaddo" left right
-      Subtract =
+    Subtract =
         fun left right ->
             if left = right then zero, alwaysTrue
             elif right = zero then left, alwaysTrue
             else checkedArithmetic terms "bvsub" "bvssubo" left right
-      Multiply =
+    Multiply =
         fun left right ->
             if left = zero || right = zero then zero, alwaysTrue
             elif left = one then right, alwaysTrue
             elif right = one then left, alwaysTrue
             else checkedArithmetic terms "bvmul" "bvsmulo" left right
-      EqualInteger = fun left right -> if left = right then alwaysTrue else share terms Boolean $"(= {left} {right})"
-      Less = fun left right -> if left = right then alwaysFalse else share terms Boolean $"(bvslt {left} {right})"
-      FreshBoolean = freshUnknown terms "q"
-      FreshInteger = freshUnknown terms "p"
-      InputBoolean = fun slot -> $"v{slot}"
-      InputInteger = fun slot -> $"v{slot}"
-      Certainly =
+    EqualInteger = fun left right -> if left = right then alwaysTrue else share terms Boolean $"(= {left} {right})"
+    Less = fun left right -> if left = right then alwaysFalse else share terms Boolean $"(bvslt {left} {right})"
+    FreshBoolean = freshUnknown terms "q"
+    FreshInteger = freshUnknown terms "p"
+    InputBoolean = fun slot -> $"v{slot}"
+    InputInteger = fun slot -> $"v{slot}"
+    Certainly =
         fun pathCondition condition ->
             if conjoin terms pathCondition condition = alwaysFalse then Some false
             elif conjoin terms pathCondition (negate terms condition) = alwaysFalse then Some true
             else None
-      Assume = terms.Assumptions.Add
-      Check = ignore
-      LimitReason = fun _ -> None }
+    Assume = terms.Assumptions.Add
+    Check = ignore
+    LimitReason = fun _ -> None
+}
 
 let private scriptPrefix terms (configuration: Z3) (plan: ChecksInput.Plan) violation =
-    let declarations =
-        [ for slot in 0 .. plan.Bits.Length - 1 ->
-              let sort = if plan.Bits[slot] then Boolean else Integer
-              $"(declare-const v{slot} {sortText sort})" ]
-    let unknownDeclarations =
-        [ for slot in 1 .. terms.Unknowns do
-              yield $"(declare-const p{slot} {sortText Integer})"
-              yield $"(declare-const q{slot} {sortText Boolean})" ]
+    let declarations = [
+        for slot in 0 .. plan.Bits.Length - 1 ->
+            let sort = if plan.Bits[slot] then Boolean else Integer
+            $"(declare-const v{slot} {sortText sort})"
+    ]
+    let unknownDeclarations = [
+        for slot in 1 .. terms.Unknowns do
+            yield $"(declare-const p{slot} {sortText Integer})"
+            yield $"(declare-const q{slot} {sortText Boolean})"
+    ]
     String.concat
         "\n"
         ([ "(set-option :timeout " + string configuration.Timeout + ")"; "(set-logic QF_BV)" ]
@@ -276,14 +280,15 @@ let private query configuration prefix (root: Definition) (plan: ChecksInput.Pla
             | Ok reply -> Counterexample(modelInputs plan reply)
 
 let private checkQuestion context configuration (root: Definition) plan =
-    let terms =
-        { Bindings = ResizeArray()
-          Assumptions = ResizeArray()
-          Shared = Dictionary()
-          Negations = Dictionary()
-          Conjuncts = Dictionary()
-          Characters = 0
-          Unknowns = 0 }
+    let terms = {
+        Bindings = ResizeArray()
+        Assumptions = ResizeArray()
+        Shared = Dictionary()
+        Negations = Dictionary()
+        Conjuncts = Dictionary()
+        Characters = 0
+        Unknowns = 0
+    }
     try
         let question = ChecksTranslate.question (scalarAlgebra terms) context root plan
         let violation = conjoin terms question.Violation (terms.Assumptions |> Seq.fold (conjoin terms) alwaysTrue)
@@ -297,14 +302,15 @@ let private checkQuestion context configuration (root: Definition) plan =
     | error -> Incomplete(root.Name, root.Body.Site, "prover bug: z3 query failed: " + error.Message)
 
 let solveWith inputRules summaries types configuration trusted reviewed opaque definitions root plan =
-    let context: ChecksTranslate.Context =
-        { Definitions = definitions
-          Types = types
-          Trusted = trusted
-          Reviewed = reviewed
-          Opaque = opaque
-          Contracts = summaries
-          InputRules = inputRules }
+    let context: ChecksTranslate.Context = {
+        Definitions = definitions
+        Types = types
+        Trusted = trusted
+        Reviewed = reviewed
+        Opaque = opaque
+        Contracts = summaries
+        InputRules = inputRules
+    }
     checkQuestion context configuration root plan
 
 let solve configuration trusted reviewed opaque definitions root plan =

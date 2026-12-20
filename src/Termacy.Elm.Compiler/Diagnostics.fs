@@ -10,34 +10,39 @@ open Termacy.Elm.Compiler
 let private invariant (number: int) = number.ToString CultureInfo.InvariantCulture
 
 /// `index` counts earlier diagnostics with the same code at the same start. The hint belongs to the code.
-let internal create code path (range: SourceRange) index expected found related =
-    { Id = $"{path}:{invariant range.Start.Offset}:{code}:{invariant index}"
-      Code = code
-      Path = path
-      Range = range
-      Expected = expected
-      Found = found
-      Hint = Map.find code Codes.hints
-      Related = related }
+let internal create code path (range: SourceRange) index expected found related = {
+    Id = $"{path}:{invariant range.Start.Offset}:{code}:{invariant index}"
+    Code = code
+    Path = path
+    Range = range
+    Expected = expected
+    Found = found
+    Hint = Map.find code Codes.hints
+    Related = related
+}
 
 /// Syntax errors as diagnostics, in the parser's own words.
 let internal syntax path (errors: Error list) : Diagnostic list =
     let counts = Dictionary<int, int>()
-    [ for error in errors do
-          let offset = error.Range.Start.Offset
-          let index =
-              match counts.TryGetValue offset with
-              | true, count -> count
-              | _ -> 0
-          counts[offset] <- index + 1
-          { Id = $"{path}:{invariant offset}:P001:{invariant index}"
-            Code = "P001"
-            Path = path
-            Range = error.Range
-            Expected = error.Expected
-            Found = error.Found
-            Hint = error.Hint
-            Related = [] } ]
+    [
+        for error in errors do
+            let offset = error.Range.Start.Offset
+            let index =
+                match counts.TryGetValue offset with
+                | true, count -> count
+                | _ -> 0
+            counts[offset] <- index + 1
+            {
+                Id = $"{path}:{invariant offset}:P001:{invariant index}"
+                Code = "P001"
+                Path = path
+                Range = error.Range
+                Expected = error.Expected
+                Found = error.Found
+                Hint = error.Hint
+                Related = []
+            }
+    ]
 
 // Sorting is stable, so creation order decides between errors at one place with one code.
 let internal arrange (diagnostics: Diagnostic list) =

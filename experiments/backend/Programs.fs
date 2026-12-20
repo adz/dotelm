@@ -68,11 +68,11 @@ let functions () =
             (iff
                 (op "==" (tag xs) (i 0L))
                 (call (list a) "reverse" [ a ] [ acc; nil a ])
-                (call
-                    (list a)
-                    "filter"
-                    [ a ]
-                    [ pred; tail a xs; iff (apply B pred [ head a xs ]) (cons a (head a xs) acc) acc ]))
+                (call (list a) "filter" [ a ] [
+                    pred
+                    tail a xs
+                    iff (apply B pred [ head a xs ]) (cons a (head a xs) acc) acc
+                ]))
     let foldF = v (Fn([ a; b ], b)) "f"
     let foldAcc = v b "acc"
     let fold =
@@ -107,24 +107,20 @@ let functions () =
                     (i 500000L)
                     (bind
                         "mapped"
-                        (call
-                            (list I)
-                            "mapLoop"
-                            [ I; I ]
-                            [ e (Fn([ I ], I)) (Partial("plus", [], [ delta ]))
-                              call (list I) "build" [] [ i 1000000L; nil I ]
-                              nil I ])
-                        (call
-                            I
-                            "fold"
-                            [ I; I ]
-                            [ lambda [ "item", I; "sum", I ] (add (v I "item") (v I "sum"))
-                              i 0L
-                              call
-                                  (list I)
-                                  "filter"
-                                  [ I ]
-                                  [ lambda [ "item", I ] (op ">=" (v I "item") limit); v (list I) "mapped"; nil I ] ]))))
+                        (call (list I) "mapLoop" [ I; I ] [
+                            e (Fn([ I ], I)) (Partial("plus", [], [ delta ]))
+                            call (list I) "build" [] [ i 1000000L; nil I ]
+                            nil I
+                        ])
+                        (call I "fold" [ I; I ] [
+                            lambda [ "item", I; "sum", I ] (add (v I "item") (v I "sum"))
+                            i 0L
+                            call (list I) "filter" [ I ] [
+                                lambda [ "item", I ] (op ">=" (v I "item") limit)
+                                v (list I) "mapped"
+                                nil I
+                            ]
+                        ]))))
     let t = v (tree a) "t"
     let key = v I "key"
     let value = v a "value"
@@ -183,17 +179,15 @@ let functions () =
             (iff
                 (isEmpty t)
                 (node a key value (empty a) (empty a))
-                (call
-                    (tree a)
-                    "balance"
-                    [ a ]
-                    [ iff
-                          (op "<" key (k t))
-                          (node a (k t) (vl t) (call (tree a) "insert" [ a ] [ key; value; left t ]) (right t))
-                          (iff
-                              (op ">" key (k t))
-                              (node a (k t) (vl t) (left t) (call (tree a) "insert" [ a ] [ key; value; right t ]))
-                              (node a key value (left t) (right t))) ]))
+                (call (tree a) "balance" [ a ] [
+                    iff
+                        (op "<" key (k t))
+                        (node a (k t) (vl t) (call (tree a) "insert" [ a ] [ key; value; left t ]) (right t))
+                        (iff
+                            (op ">" key (k t))
+                            (node a (k t) (vl t) (left t) (call (tree a) "insert" [ a ] [ key; value; right t ]))
+                            (node a key value (left t) (right t)))
+                ]))
     let lookup =
         fn
             "lookup"
@@ -239,15 +233,19 @@ let functions () =
                 model
                 (Case(
                     message,
-                    [ for j in 0..14 ->
-                          int64 j,
-                          e
-                              model
-                              (Update(
-                                  m,
-                                  [ "f" + string (j % 12),
-                                    add (field I m ("f" + string (j % 12))) (field I message "amount") ]
-                              )) ],
+                    [
+                        for j in 0..14 ->
+                            int64 j,
+                            e
+                                model
+                                (Update(
+                                    m,
+                                    [
+                                        "f" + string (j % 12),
+                                        add (field I m ("f" + string (j % 12))) (field I message "amount")
+                                    ]
+                                ))
+                    ],
                     m
                 )))
     let messages =
@@ -258,11 +256,10 @@ let functions () =
             (iff
                 (op "==" n (i 1000000L))
                 (List.init 12 (fun j -> field I m ("f" + string j)) |> List.reduce add)
-                (call
-                    I
-                    "messages"
-                    []
-                    [ add n (i 1L); call model "update" [] [ make "Message" [] [ op "%" n (i 15L); i 1L ]; m ] ]))
+                (call I "messages" [] [
+                    add n (i 1L)
+                    call model "update" [] [ make "Message" [] [ op "%" n (i 15L); i 1L ]; m ]
+                ]))
     let runUpdate = fn "runUpdate" [] [] (call I "messages" [] [ i 0L; make "Model" [] (List.replicate 12 (i 0L)) ])
     let arithmetic =
         fn
@@ -284,57 +281,63 @@ let functions () =
             []
             []
             (iff (apply B (call (Fn([ B ], B)) "capture" [ B ] [ e B (Bool true) ]) [ e B (Bool false) ]) (i 1L) (i 0L))
-    [ rev
-      mapLoop
-      filter
-      fold
-      build
-      plus
-      runList
-      height
-      rotateR
-      rotateL
-      balance
-      insert
-      lookup
-      buildTree
-      lookupAll
-      runTree
-      update
-      messages
-      runUpdate
-      arithmetic
-      runArithmetic
-      overflow
-      overflowSub
-      overflowMul
-      capture
-      generic ]
+    [
+        rev
+        mapLoop
+        filter
+        fold
+        build
+        plus
+        runList
+        height
+        rotateR
+        rotateL
+        balance
+        insert
+        lookup
+        buildTree
+        lookupAll
+        runTree
+        update
+        messages
+        runUpdate
+        arithmetic
+        runArithmetic
+        overflow
+        overflowSub
+        overflowMul
+        capture
+        generic
+    ]
 
-let data =
-    [ { Name = "Chain"; Parameters = [ "a" ]; Fields = [ "tag", I; "head", a; "tail", list a ] }
-      { Name = "Tree"
+let data = [
+    { Name = "Chain"; Parameters = [ "a" ]; Fields = [ "tag", I; "head", a; "tail", list a ] }
+    {
+        Name = "Tree"
         Parameters = [ "a" ]
-        Fields = [ "key", I; "value", a; "left", tree a; "right", tree a; "height", I ] }
-      { Name = "Model"; Parameters = []; Fields = List.init 12 (fun j -> "f" + string j, I) }
-      { Name = "Message"; Parameters = []; Fields = [ "tag", I; "amount", I ] } ]
+        Fields = [ "key", I; "value", a; "left", tree a; "right", tree a; "height", I ]
+    }
+    { Name = "Model"; Parameters = []; Fields = List.init 12 (fun j -> "f" + string j, I) }
+    { Name = "Message"; Parameters = []; Fields = [ "tag", I; "amount", I ] }
+]
 
 let makeModule extra =
-    let fillers =
-        [ for j in 0 .. extra - 1 do
-              // All these methods are emitted: reload timings cannot discard unreachable code.
-              let name = "fixture" + string j
-              match j % 4 with
-              | 0 -> yield fn name [ "a" ] [ "x", list a ] (v (list a) "x")
-              | 1 ->
-                  yield
-                      fn
-                          name
-                          []
-                          [ "x", I ]
-                          (bind "delta" (i (int64 j)) (apply I (lambda [ "y", I ] (add (v I "delta") (v I "y"))) [ x ]))
-              | 2 -> yield fn name [] [ "m", model ] (e model (Update(v model "m", [ "f0", i (int64 j) ])))
-              | _ -> yield fn name [] [ "message", msg ] (e I (Case(v msg "message", [ 0L, i 1L; 1L, i 2L ], i 3L))) ]
+    let fillers = [
+        for j in 0 .. extra - 1 do
+            // All these methods are emitted: reload timings cannot discard unreachable code.
+            let name = "fixture" + string j
+            match j % 4 with
+            | 0 -> yield fn name [ "a" ] [ "x", list a ] (v (list a) "x")
+            | 1 ->
+                yield
+                    fn
+                        name
+                        []
+                        [ "x", I ]
+                        (bind "delta" (i (int64 j)) (apply I (lambda [ "y", I ] (add (v I "delta") (v I "y"))) [ x ]))
+            | 2 -> yield fn name [] [ "m", model ] (e model (Update(v model "m", [ "f0", i (int64 j) ])))
+            | _ -> yield fn name [] [ "message", msg ] (e I (Case(v msg "message", [ 0L, i 1L; 1L, i 2L ], i 3L)))
+    ]
     { Data = data; Functions = functions () @ fillers }
 
 // Source and hand-built core use the same fixture index/shape selection.
@@ -363,13 +366,15 @@ let fixture target =
             | _ ->
                 "Message -> Int",
                 "message",
-                [ "    case message of"
-                  "        Msg0 _ ->"
-                  "            1"
-                  "        Msg1 _ ->"
-                  "            2"
-                  "        _ ->"
-                  "            3" ]
+                [
+                    "    case message of"
+                    "        Msg0 _ ->"
+                    "            1"
+                    "        Msg1 _ ->"
+                    "            2"
+                    "        _ ->"
+                    "            3"
+                ]
         lines.Add(name + " : " + signature)
         lines.Add(name + " " + args + " =")
         for line in body do
@@ -380,8 +385,9 @@ let fixture target =
     makeModule count, String.concat "\n" lines + "\n", lines.Count
 
 let expected =
-    Map.ofList
-        [ "runList", 375006750021L
-          "runTree", 14999850000L
-          "runUpdate", 1000000L
-          "runArithmetic", [ 1L .. 1000000L ] |> List.sumBy (fun n -> n * 17L % 1009L) ]
+    Map.ofList [
+        "runList", 375006750021L
+        "runTree", 14999850000L
+        "runUpdate", 1000000L
+        "runArithmetic", [ 1L .. 1000000L ] |> List.sumBy (fun n -> n * 17L % 1009L)
+    ]

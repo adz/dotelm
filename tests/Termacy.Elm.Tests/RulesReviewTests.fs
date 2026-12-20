@@ -9,12 +9,13 @@ open Termacy.Elm.Tests.GenerateTests
 open Xunit
 
 let private modules body =
-    lower
-        [ source
-              "Counter"
-              ("module Counter exposing (Counter, make)\ntype Counter = Counter Int\ninvariant (Counter number) -> "
-               + body
-               + "\nmake : Counter\nmake = Counter 1") ]
+    lower [
+        source
+            "Counter"
+            ("module Counter exposing (Counter, make)\ntype Counter = Counter Int\ninvariant (Counter number) -> "
+             + body
+             + "\nmake : Counter\nmake = Counter 1")
+    ]
 let private snapshot body =
     let core = modules body
     let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run core
@@ -23,10 +24,11 @@ let private snapshot body =
 [<Fact>]
 let ``review records requires even when no ensures or caller creates an answer`` () =
     let core =
-        lower
-            [ source
-                  "Amount"
-                  "module Amount exposing (keep)\nkeep : Int -> Int\nkeep number =\n    requires number > 0\n    number" ]
+        lower [
+            source
+                "Amount"
+                "module Amount exposing (keep)\nkeep : Int -> Int\nkeep number =\n    requires number > 0\n    number"
+        ]
     let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run core
     let entry = RulesReview.snapshot core report |> Assert.Single
     Assert.Equal("Amount.keep/requires1", entry.Name)
@@ -67,8 +69,16 @@ let ``prove writes a review and unsigned proposal without approving either`` () 
         let review = System.IO.Path.Combine(folder.FullName, "review.md")
         let proposal = System.IO.Path.Combine(folder.FullName, "rules.proposal.json")
         let code =
-            Termacy.Elm.Cli.Program.main
-                [| "prove"; "--project"; folder.FullName; "--full"; "--review"; review; "--propose-lock"; proposal |]
+            Termacy.Elm.Cli.Program.main [|
+                "prove"
+                "--project"
+                folder.FullName
+                "--full"
+                "--review"
+                review
+                "--propose-lock"
+                proposal
+            |]
         Assert.Equal(0, code)
         Assert.Contains("proposal only", System.IO.File.ReadAllText review)
         Assert.Contains("Counter.Counter.invariant1", System.IO.File.ReadAllText proposal)
@@ -79,10 +89,11 @@ let ``prove writes a review and unsigned proposal without approving either`` () 
 [<Fact>]
 let ``typed core reports message specific record changes and opaque producers`` () =
     let core =
-        lower
-            [ source
-                  "Step"
-                  "module Step exposing (Msg(..), step)\ntype Msg = Comment | Close\nstep : Msg -> { status : Bool, count : Int } -> ({ status : Bool, count : Int }, Cmd Msg)\nstep msg model = case msg of\n    Comment -> ( { model | count = 1 }, Cmd.none )\n    Close -> ( { model | status = True }, Cmd.none )" ]
+        lower [
+            source
+                "Step"
+                "module Step exposing (Msg(..), step)\ntype Msg = Comment | Close\nstep : Msg -> { status : Bool, count : Int } -> ({ status : Bool, count : Int }, Cmd Msg)\nstep msg model = case msg of\n    Comment -> ( { model | count = 1 }, Cmd.none )\n    Close -> ( { model | status = True }, Cmd.none )"
+        ]
     let touches = RulesReview.touches core
     let comment = touches |> Array.find (fun t -> t.Message = "Comment")
     let close = touches |> Array.find (fun t -> t.Message = "Close")
@@ -93,10 +104,11 @@ let ``typed core reports message specific record changes and opaque producers`` 
 [<Fact>]
 let ``background audit shows unnoticed comparison replacements as Elm`` () =
     let core =
-        lower
-            [ source
-                  "Guarded"
-                  "module Guarded exposing (Guarded, make)\ntype Guarded = Guarded Int\ninvariant _ -> True\nmake : Int -> Guarded\nmake number = if number >= 0 then Guarded 1 else Guarded 0" ]
+        lower [
+            source
+                "Guarded"
+                "module Guarded exposing (Guarded, make)\ntype Guarded = Guarded Int\ninvariant _ -> True\nmake : Int -> Guarded\nmake number = if number >= 0 then Guarded 1 else Guarded 0"
+        ]
     let report =
         RulesReview.background (Checks.Checker(Generated.library, Bootstrap.contents catalog.Value)) core 60000 12
     Assert.Contains(

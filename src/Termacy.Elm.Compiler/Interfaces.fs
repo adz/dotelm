@@ -30,10 +30,12 @@ let private renumber (variables: TypeVariable list) (ordered: Type list) =
         | Type.Unit -> kind
         | Type.Poison _ -> invalidOp "an interface is only made from a module without errors"
     let bodies = List.map go ordered
-    [ for variable in variables do
-          match numbers.TryGetValue variable.Id with
-          | true, id -> { variable with Id = id }
-          | _ -> () ]
+    [
+        for variable in variables do
+            match numbers.TryGetValue variable.Id with
+            | true, id -> { variable with Id = id }
+            | _ -> ()
+    ]
     |> List.sortBy _.Id,
     bodies
 
@@ -73,19 +75,22 @@ let create (candidate: Candidate) : Interface =
         |> List.map snd
         |> Set.ofList
     let definitions =
-        Map.ofList
-            [ for group in candidate.Groups do
-                  for binding in group.Bindings do
-                      let binders =
-                          match binding.Head with
-                          | BindingHead.Function(binder, _) -> [ binder ]
-                          // Elm has no destructuring at the top of a module.
-                          | BindingHead.Destructure _ -> []
-                      for binder in binders do
-                          binder.Id,
-                          { ValueInfo.Name = { Module = home; Name = binder.Name }
+        Map.ofList [
+            for group in candidate.Groups do
+                for binding in group.Bindings do
+                    let binders =
+                        match binding.Head with
+                        | BindingHead.Function(binder, _) -> [ binder ]
+                        // Elm has no destructuring at the top of a module.
+                        | BindingHead.Destructure _ -> []
+                    for binder in binders do
+                        binder.Id,
+                        {
+                            ValueInfo.Name = { Module = home; Name = binder.Name }
                             Scheme = normal candidate.Schemes[binder.Id]
-                            Kind = ValueKind.Definition } ]
+                            Kind = ValueKind.Definition
+                        }
+        ]
     let named = definitions |> Map.toList |> List.map (fun (_, info) -> info.Name.Name, info) |> Map.ofList
     let values =
         resolved.Exports.Values
@@ -95,68 +100,77 @@ let create (candidate: Candidate) : Interface =
             | None -> Map.tryFind name named |> Option.map (fun info -> name, info))
         |> Map.ofSeq
     let types =
-        [ for KeyValue(name, isOpen) in resolved.Exports.Types do
-              let info = resolved.Types[{ Module = home; Name = name }]
-              let shape =
-                  match info.Shape with
-                  | TypeShape.Union _ when primitives.Contains info.Name -> TypeShape.Intrinsic
-                  | TypeShape.Union cases when isOpen ->
-                      TypeShape.Union(cases |> List.map (fun case -> { case with Scheme = normal case.Scheme }))
-                  | TypeShape.Union _ -> TypeShape.Opaque
-                  | shape -> shape
-              name, { info with Shape = shape }
-          // A type that exists only in the syntax is offered by the module it is named after.
-          for KeyValue(name, info) in context.TypeHeaders do
-              if name.Module = home && not (resolved.Types.ContainsKey name) then name.Name, info ]
+        [
+            for KeyValue(name, isOpen) in resolved.Exports.Types do
+                let info = resolved.Types[{ Module = home; Name = name }]
+                let shape =
+                    match info.Shape with
+                    | TypeShape.Union _ when primitives.Contains info.Name -> TypeShape.Intrinsic
+                    | TypeShape.Union cases when isOpen ->
+                        TypeShape.Union(cases |> List.map (fun case -> { case with Scheme = normal case.Scheme }))
+                    | TypeShape.Union _ -> TypeShape.Opaque
+                    | shape -> shape
+                name, { info with Shape = shape }
+            // A type that exists only in the syntax is offered by the module it is named after.
+            for KeyValue(name, info) in context.TypeHeaders do
+                if name.Module = home && not (resolved.Types.ContainsKey name) then name.Name, info
+        ]
         |> Map.ofList
     let operators =
-        [ for name in resolved.Exports.Operators do
-              let operator = resolved.Operators[name]
-              let target =
-                  match operator.Function with
-                  | Reference.Local id -> definitions[id]
-                  | Reference.Global info -> info
-                  | Reference.Broken _ -> invalidOp "an interface is only made from a module without errors"
-              name,
-              { OperatorInfo.Name = operator.Name
-                Function = target
-                Precedence = operator.Precedence
-                Associativity = operator.Associativity } ]
+        [
+            for name in resolved.Exports.Operators do
+                let operator = resolved.Operators[name]
+                let target =
+                    match operator.Function with
+                    | Reference.Local id -> definitions[id]
+                    | Reference.Global info -> info
+                    | Reference.Broken _ -> invalidOp "an interface is only made from a module without errors"
+                name,
+                {
+                    OperatorInfo.Name = operator.Name
+                    Function = target
+                    Precedence = operator.Precedence
+                    Associativity = operator.Associativity
+                }
+        ]
         |> Map.ofList
-    let exposed =
-        [ for KeyValue(_, info) in values do
-              info.Scheme.Body
-          for KeyValue(_, operator) in operators do
-              operator.Function.Scheme.Body
-          for KeyValue(_, info) in types do
-              match info.Shape with
-              | TypeShape.Alias body -> body
-              | TypeShape.Union cases ->
-                  for case in cases do
-                      yield! case.Arguments
-              | TypeShape.Opaque
-              | TypeShape.Intrinsic -> () ]
+    let exposed = [
+        for KeyValue(_, info) in values do
+            info.Scheme.Body
+        for KeyValue(_, operator) in operators do
+            operator.Function.Scheme.Body
+        for KeyValue(_, info) in types do
+            match info.Shape with
+            | TypeShape.Alias body -> body
+            | TypeShape.Union cases ->
+                for case in cases do
+                    yield! case.Arguments
+            | TypeShape.Opaque
+            | TypeShape.Intrinsic -> ()
+    ]
     let referenced =
-        [ for name in mentioned exposed do
-              if not (name.Module = home && types.ContainsKey name.Name) then
-                  let parameters =
-                      match Map.tryFind name resolved.Types, Map.tryFind name context.TypeHeaders with
-                      | Some info, _
-                      | None, Some info -> info.Parameters
-                      | None, None ->
-                          context.Dependencies
-                          |> Map.toList
-                          |> List.tryPick (fun (id, dependency) ->
-                              match dependency with
-                              | Dependency.Ready contract ->
-                                  let own = if id = name.Module then Map.tryFind name.Name contract.Types else None
-                                  own
-                                  |> Option.orElse (Map.tryFind name contract.ReferencedTypes)
-                                  |> Option.map _.Parameters
-                              | Dependency.Blocked _ -> None)
-                          // A kernel's own type is only known by the signatures that mention it.
-                          |> Option.defaultWith (fun () -> [])
-                  name, { Name = name; Parameters = parameters; Shape = TypeShape.Opaque } ]
+        [
+            for name in mentioned exposed do
+                if not (name.Module = home && types.ContainsKey name.Name) then
+                    let parameters =
+                        match Map.tryFind name resolved.Types, Map.tryFind name context.TypeHeaders with
+                        | Some info, _
+                        | None, Some info -> info.Parameters
+                        | None, None ->
+                            context.Dependencies
+                            |> Map.toList
+                            |> List.tryPick (fun (id, dependency) ->
+                                match dependency with
+                                | Dependency.Ready contract ->
+                                    let own = if id = name.Module then Map.tryFind name.Name contract.Types else None
+                                    own
+                                    |> Option.orElse (Map.tryFind name contract.ReferencedTypes)
+                                    |> Option.map _.Parameters
+                                | Dependency.Blocked _ -> None)
+                            // A kernel's own type is only known by the signatures that mention it.
+                            |> Option.defaultWith (fun () -> [])
+                    name, { Name = name; Parameters = parameters; Shape = TypeShape.Opaque }
+        ]
         |> Map.ofList
     { Module = home; Values = values; Types = types; Operators = operators; ReferencedTypes = referenced }
 

@@ -42,9 +42,10 @@ let ``release and development images carry deterministic Elm documents and execu
         | Some document ->
             matching <- matching + 1
             Assert.Equal<byte array>(SHA256.HashData(Encoding.UTF8.GetBytes file.Text), pdb.GetBlobBytes document.Hash)
-            let points =
-                [ for handle in pdb.MethodDebugInformation do
-                      yield! (pdb.GetMethodDebugInformation handle).GetSequencePoints() ]
+            let points = [
+                for handle in pdb.MethodDebugInformation do
+                    yield! (pdb.GetMethodDebugInformation handle).GetSequencePoints()
+            ]
             Assert.Contains(points, fun point -> not point.IsHidden && point.StartLine = 5)
             Assert.Contains(points, fun point -> not point.IsHidden && point.StartLine = 7)
             let names = [ for handle in pdb.LocalVariables -> pdb.GetString (pdb.GetLocalVariable handle).Name ]
@@ -52,10 +53,11 @@ let ``release and development images carry deterministic Elm documents and execu
     Assert.Equal(2, matching)
     use pe = new PEReader(new MemoryStream(bytes))
     let metadata = pe.GetMetadataReader()
-    let arguments =
-        [ for handle in metadata.MethodDefinitions do
-              for parameter in (metadata.GetMethodDefinition handle).GetParameters() ->
-                  metadata.GetString (metadata.GetParameter parameter).Name ]
+    let arguments = [
+        for handle in metadata.MethodDefinitions do
+            for parameter in (metadata.GetMethodDefinition handle).GetParameters() ->
+                metadata.GetString (metadata.GetParameter parameter).Name
+    ]
     Assert.Contains("input", arguments)
 
 [<Theory>]
@@ -166,9 +168,10 @@ type Measurements(output: Xunit.Abstractions.ITestOutputHelper) =
     [<Fact>]
     member _.``warm edits report their symbol cost without changing executable IL``() =
         let make version =
-            let functions =
-                [ for index in 0..199 ->
-                      $"f{index} : Int -> Int\nf{index} input =\n    let kept = input + {index}\n    in kept + {version}\n" ]
+            let functions = [
+                for index in 0..199 ->
+                    $"f{index} : Int -> Int\nf{index} input =\n    let kept = input + {index}\n    in kept + {version}\n"
+            ]
             source "M" ("module M exposing (..)\n" + String.concat "" functions)
         let importer = source "Caller" "module Caller exposing (run)\nimport M\nrun : Int -> Int\nrun n = M.f199 n\n"
         let roots = [ { Module = importer.Id; Name = "run" } ]

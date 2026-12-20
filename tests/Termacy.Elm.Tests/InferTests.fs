@@ -148,9 +148,9 @@ let private infers body expected =
 
 [<Fact>]
 let ``conditions share argument and return types but not body locals`` () =
-    infers
-        "withdraw : Int -> Int\nwithdraw amount =\n    requires amount > 0\n    ensures result == amount\n    amount"
-        [ "withdraw", "Int -> Int" ]
+    infers "withdraw : Int -> Int\nwithdraw amount =\n    requires amount > 0\n    ensures result == amount\n    amount" [
+        "withdraw", "Int -> Int"
+    ]
     let _, wrongType = run "withdraw : Int -> Int\nwithdraw amount =\n    requires amount\n    amount"
     Assert.Contains(wrongType, fun diagnostic -> diagnostic.Code = "T001")
     let _, hiddenLocal =
@@ -162,9 +162,9 @@ let ``conditions share argument and return types but not body locals`` () =
 [<Fact>]
 let ``conditions use the annotated definition's own rigid type variables`` () =
     infers "same : a -> a\nsame value =\n    ensures result == value\n    value" [ "same", "a -> a" ]
-    infers
-        "first : List a -> Maybe a\nfirst items =\n    ensures result == Nothing\n    Nothing"
-        [ "first", "List a -> Maybe.Maybe a" ]
+    infers "first : List a -> Maybe a\nfirst items =\n    ensures result == Nothing\n    Nothing" [
+        "first", "List a -> Maybe.Maybe a"
+    ]
 
 [<Fact>]
 let ``invariants guard only their own opaque custom type and return Bool`` () =
@@ -188,60 +188,64 @@ let private mismatch mark wanted found = error mark "T001" wanted found
 [<Fact>]
 let ``the types of small definitions`` () =
     for body, name, scheme in
-        [ "compose f g x = f (g x)", "compose", "(a -> b) -> (c -> a) -> c -> b"
-          "ident x = x", "ident", "a -> a"
-          "one = 1", "one", "number"
-          "decimal = 1e0", "decimal", "Float"
-          "inc x = x + 1", "inc", "number -> number"
-          "fields r = (r.x, r.y)", "fields", "{ r | x : a, y : b } -> (a, b)"
-          "set r x = { r | x = x }", "set", "{ r | x : a } -> a -> { r | x : a }"
-          "both x y = (x ++ y) < y", "both", "compappend -> compappend -> Bool"
-          "ordered xs = List.sort xs", "ordered", "List comparable -> List comparable"
-          "appendFunctions = [identity] ++ [identity]", "appendFunctions", "List (a -> a)"
-          "eqFunctions = identity == identity", "eqFunctions", "Bool"
-          "choose p x = if p then Just x else Nothing", "choose", "Bool -> a -> Maybe.Maybe a"
-          "n : Float\nn = 1", "n", "Float"
-          "restrict : Int -> Int\nrestrict x = x", "restrict", "Int -> Int"
-          "recur : a -> Bool\nrecur x = recur [x]", "recur", "a -> Bool"
-          "negative x = -x", "negative", "number -> number"
-          "half x = x / 2", "half", "Float -> Float"
-          "get = .name", "get", "{ r | name : a } -> a"
-          "swap (a, b) = (b, a)", "swap", "(a, b) -> (b, a)"
-          "name { first, last } = first ++ last", "name", "{ r | first : appendable, last : appendable } -> appendable"
-          "pairUp ((a, _) as all) = (a, all)", "pairUp", "(a, b) -> (a, (a, b))"
-          "total xs = List.foldl (+) 0 xs", "total", "List number -> number"
-          "head xs = case xs of\n        [] -> Nothing\n        x :: _ -> Just x", "head", "List a -> Maybe.Maybe a"
-          "size x = case x of\n        0 -> \"none\"\n        _ -> \"some\"", "size", "Int -> String"
-          "unit () = ()", "unit", "() -> ()"
-          "letters = ['a', 'b']", "letters", "List Char"
-          "type alias User = { name : String, age : Int }\nmake = User \"Ann\"",
-          "make",
-          "Int -> { age : Int, name : String }"
-          "type Box a = Box a\nunbox (Box x) = x", "unbox", "M.Box a -> a"
-          "bump r = { r | n = r.n + 1 }", "bump", "{ r | n : number } -> { r | n : number }"
-          "use r = (r.x + 1, { r | y = True })",
-          "use",
-          "{ r | x : number, y : Bool } -> (number, { r | x : number, y : Bool })" ] do
+        [
+            "compose f g x = f (g x)", "compose", "(a -> b) -> (c -> a) -> c -> b"
+            "ident x = x", "ident", "a -> a"
+            "one = 1", "one", "number"
+            "decimal = 1e0", "decimal", "Float"
+            "inc x = x + 1", "inc", "number -> number"
+            "fields r = (r.x, r.y)", "fields", "{ r | x : a, y : b } -> (a, b)"
+            "set r x = { r | x = x }", "set", "{ r | x : a } -> a -> { r | x : a }"
+            "both x y = (x ++ y) < y", "both", "compappend -> compappend -> Bool"
+            "ordered xs = List.sort xs", "ordered", "List comparable -> List comparable"
+            "appendFunctions = [identity] ++ [identity]", "appendFunctions", "List (a -> a)"
+            "eqFunctions = identity == identity", "eqFunctions", "Bool"
+            "choose p x = if p then Just x else Nothing", "choose", "Bool -> a -> Maybe.Maybe a"
+            "n : Float\nn = 1", "n", "Float"
+            "restrict : Int -> Int\nrestrict x = x", "restrict", "Int -> Int"
+            "recur : a -> Bool\nrecur x = recur [x]", "recur", "a -> Bool"
+            "negative x = -x", "negative", "number -> number"
+            "half x = x / 2", "half", "Float -> Float"
+            "get = .name", "get", "{ r | name : a } -> a"
+            "swap (a, b) = (b, a)", "swap", "(a, b) -> (b, a)"
+            "name { first, last } = first ++ last",
+            "name",
+            "{ r | first : appendable, last : appendable } -> appendable"
+            "pairUp ((a, _) as all) = (a, all)", "pairUp", "(a, b) -> (a, (a, b))"
+            "total xs = List.foldl (+) 0 xs", "total", "List number -> number"
+            "head xs = case xs of\n        [] -> Nothing\n        x :: _ -> Just x", "head", "List a -> Maybe.Maybe a"
+            "size x = case x of\n        0 -> \"none\"\n        _ -> \"some\"", "size", "Int -> String"
+            "unit () = ()", "unit", "() -> ()"
+            "letters = ['a', 'b']", "letters", "List Char"
+            "type alias User = { name : String, age : Int }\nmake = User \"Ann\"",
+            "make",
+            "Int -> { age : Int, name : String }"
+            "type Box a = Box a\nunbox (Box x) = x", "unbox", "M.Box a -> a"
+            "bump r = { r | n = r.n + 1 }", "bump", "{ r | n : number } -> { r | n : number }"
+            "use r = (r.x + 1, { r | y = True })",
+            "use",
+            "{ r | x : number, y : Bool } -> (number, { r | x : number, y : Bool })"
+        ] do
         infers body [ name, scheme ]
 
 [<Fact>]
 let ``definitions are general after their own group, and parameters never are`` () =
-    infers
-        "poly =\n    let\n        ident = identity identity\n    in\n    (ident True, ident \"s\")"
-        [ "poly", "(Bool, String)" ]
+    infers "poly =\n    let\n        ident = identity identity\n    in\n    (ident True, ident \"s\")" [
+        "poly", "(Bool, String)"
+    ]
     infers "capture x =\n    let\n        k y = x\n    in\n    (k True, k \"s\")" [ "capture", "a -> (a, a)" ]
-    infers
-        "pair =\n    let\n        (i, j) = (identity, identity)\n    in\n    (i True, j \"s\")"
-        [ "pair", "(Bool, String)" ]
-    infers
-        "project =\n    let\n        get = .x\n    in\n    (get {x=True}, get {x=\"s\", y=False})"
-        [ "project", "(Bool, String)" ]
+    infers "pair =\n    let\n        (i, j) = (identity, identity)\n    in\n    (i True, j \"s\")" [
+        "pair", "(Bool, String)"
+    ]
+    infers "project =\n    let\n        get = .x\n    in\n    (get {x=True}, get {x=\"s\", y=False})" [
+        "project", "(Bool, String)"
+    ]
     infers
         "odd n = if n == 0 then False else even (n - 1)\neven n = if n == 0 then True else odd (n - 1)\na = odd 1\nb = odd 1.5"
         [ "odd", "number -> Bool"; "even", "number -> Bool"; "a", "Bool"; "b", "Bool" ]
-    infers
-        "both f x =\n    let\n        g y = (f y, x)\n    in\n    (g 1, g 2)"
-        [ "both", "(number -> a) -> b -> ((a, b), (a, b))" ]
+    infers "both f x =\n    let\n        g y = (f y, x)\n    in\n    (g 1, g 2)" [
+        "both", "(number -> a) -> b -> ((a, b), (a, b))"
+    ]
     rejects "bad x =\n    let\n        y = x\n    in\n    (y True, y «\"s\"»)" [ mismatch 1 "Bool" "String" ]
     rejects "bad f = (f True, f «\"s\"»)" [ mismatch 1 "Bool" "String" ]
     // Within its own group a definition without a signature has one type.
@@ -250,30 +254,32 @@ let ``definitions are general after their own group, and parameters never are`` 
 [<Fact>]
 let ``the wrong part is what gets reported`` () =
     for body, wanted, found in
-        [ "bad : Int\nbad = «True»", "Int", "Bool"
-          "bad = String.length «True»", "String", "Bool"
-          "bad : a -> a\nbad x = «True»", "a", "Bool"
-          "bad : a -> b\nbad x = «x»", "a", "b"
-          "bad = 1 + «\"s\"»", "number", "String"
-          "bad = compare «True» False", "comparable", "Bool"
-          "bad = List.sort [«{x=True}»]", "comparable", "{ x : Bool }"
-          "bad = [identity] ++ «\"s\"»", "List (a -> a)", "String"
-          "r = { x = True }\nbad = { r | x = «\"s\"» }", "Bool", "String"
-          "need : { x : Bool } -> Bool\nneed r = r.x\nbad = need «{x=True, y=\"s\"}»",
-          "{ x : Bool }",
-          "{ x : Bool, y : String }"
-          "type Left = Left\ntype Right = Right\nbad : Left\nbad = «Right»", "M.Left", "M.Right"
-          "bad = if «1» then 2 else 3", "Bool", "number"
-          "bad = if True then 1 else «\"s\"»", "number", "String"
-          "bad = [1, 2, «\"s\"»]", "number", "String"
-          "bad : List (Int, String)\nbad = [(1, \"a\"), (2, «'b'»)]", "String", "Char"
-          "bad : { a : Int, b : Bool }\nbad = { b = «1», a = 2 }", "Bool", "number"
-          "f : Float -> Bool\nf x = case x of\n        «0» -> True\n        _ -> False", "Float", "Int"
-          "f x = case x of\n        Just _ -> 1\n        «[]» -> 2", "Maybe.Maybe a", "List b"
-          "f x = case x of\n        True -> 1\n        False -> «\"s\"»", "number", "String"
-          "bad : Int -> Int\nbad = \\x -> «True»", "Int", "Bool"
-          "bad : Int\nbad «x» = 1", "Int", "a -> b"
-          "bad = -«\"s\"»", "number", "String" ] do
+        [
+            "bad : Int\nbad = «True»", "Int", "Bool"
+            "bad = String.length «True»", "String", "Bool"
+            "bad : a -> a\nbad x = «True»", "a", "Bool"
+            "bad : a -> b\nbad x = «x»", "a", "b"
+            "bad = 1 + «\"s\"»", "number", "String"
+            "bad = compare «True» False", "comparable", "Bool"
+            "bad = List.sort [«{x=True}»]", "comparable", "{ x : Bool }"
+            "bad = [identity] ++ «\"s\"»", "List (a -> a)", "String"
+            "r = { x = True }\nbad = { r | x = «\"s\"» }", "Bool", "String"
+            "need : { x : Bool } -> Bool\nneed r = r.x\nbad = need «{x=True, y=\"s\"}»",
+            "{ x : Bool }",
+            "{ x : Bool, y : String }"
+            "type Left = Left\ntype Right = Right\nbad : Left\nbad = «Right»", "M.Left", "M.Right"
+            "bad = if «1» then 2 else 3", "Bool", "number"
+            "bad = if True then 1 else «\"s\"»", "number", "String"
+            "bad = [1, 2, «\"s\"»]", "number", "String"
+            "bad : List (Int, String)\nbad = [(1, \"a\"), (2, «'b'»)]", "String", "Char"
+            "bad : { a : Int, b : Bool }\nbad = { b = «1», a = 2 }", "Bool", "number"
+            "f : Float -> Bool\nf x = case x of\n        «0» -> True\n        _ -> False", "Float", "Int"
+            "f x = case x of\n        Just _ -> 1\n        «[]» -> 2", "Maybe.Maybe a", "List b"
+            "f x = case x of\n        True -> 1\n        False -> «\"s\"»", "number", "String"
+            "bad : Int -> Int\nbad = \\x -> «True»", "Int", "Bool"
+            "bad : Int\nbad «x» = 1", "Int", "a -> b"
+            "bad = -«\"s\"»", "number", "String"
+        ] do
         rejects body [ mismatch 1 wanted found ]
     rejects "bad = «1» 2" [ mismatch 1 "function taking 1 argument" "number" ]
     rejects "bad = «not» True False" [ mismatch 1 "function taking 2 arguments" "Bool -> Bool" ]
@@ -293,33 +299,43 @@ let ``records say which field is missing`` () =
 
 [<Fact>]
 let ``separate mistakes are all reported, each once`` () =
-    rejects
-        "f : String -> Bool -> Int\nf s b = 1\nbad = f «1:True» «2:\"s\"»\nother : Int\nother = «3:False»"
-        [ mismatch 1 "String" "Bool"; mismatch 2 "Bool" "String"; mismatch 3 "Int" "Bool" ]
-    rejects
-        "other : Int\nother = «3:False»\nbad = f «1:True» «2:\"s\"»\nf : String -> Bool -> Int\nf s b = 1"
-        [ mismatch 3 "Int" "Bool"; mismatch 1 "String" "Bool"; mismatch 2 "Bool" "String" ]
-    rejects
-        "broken = «missing»\nuse = broken True\nother = String.length «2:False»"
-        [ error 1 "R001" "value in scope" "unknown value 'missing'"; mismatch 2 "String" "Bool" ]
-    rejects
-        "a = 1 + «True»\nb = a + \"s\"\nc = b && b\nd = String.length «2:'c'»"
-        [ mismatch 1 "number" "Bool"; mismatch 2 "String" "Char" ]
+    rejects "f : String -> Bool -> Int\nf s b = 1\nbad = f «1:True» «2:\"s\"»\nother : Int\nother = «3:False»" [
+        mismatch 1 "String" "Bool"
+        mismatch 2 "Bool" "String"
+        mismatch 3 "Int" "Bool"
+    ]
+    rejects "other : Int\nother = «3:False»\nbad = f «1:True» «2:\"s\"»\nf : String -> Bool -> Int\nf s b = 1" [
+        mismatch 3 "Int" "Bool"
+        mismatch 1 "String" "Bool"
+        mismatch 2 "Bool" "String"
+    ]
+    rejects "broken = «missing»\nuse = broken True\nother = String.length «2:False»" [
+        error 1 "R001" "value in scope" "unknown value 'missing'"
+        mismatch 2 "String" "Bool"
+    ]
+    rejects "a = 1 + «True»\nb = a + \"s\"\nc = b && b\nd = String.length «2:'c'»" [
+        mismatch 1 "number" "Bool"
+        mismatch 2 "String" "Char"
+    ]
     // What was meant by `a` is not known, so its uses are not judged. `outer` does not use what is wrong inside it.
     rejects "a = String.length «2.5»\nb = a ++ \"x\"" [ mismatch 1 "String" "Float" ]
-    rejects
-        "outer =\n    let\n        inner = String.length «2.5»\n    in\n    1\nb = «2:outer» ++ \"x\""
-        [ mismatch 1 "String" "Float"; mismatch 2 "appendable" "number" ]
+    rejects "outer =\n    let\n        inner = String.length «2.5»\n    in\n    1\nb = «2:outer» ++ \"x\"" [
+        mismatch 1 "String" "Float"
+        mismatch 2 "appendable" "number"
+    ]
     // A signature is trusted even when its definition is wrong.
     rejects "f : Int -> Int\nf x = «\"s\"»\ng = f «2:True»" [ mismatch 1 "Int" "String"; mismatch 2 "Int" "Bool" ]
     rejects
         "f x =\n    let\n        y = «missing»\n        z : Int\n        z = «2:True»\n    in\n    (y, String.length «3:z»)"
-        [ error 1 "R001" "value in scope" "unknown value 'missing'"
-          mismatch 2 "Int" "Bool"
-          mismatch 3 "String" "Int" ]
-    rejects
-        "f (Just x «y») = x + 1\ng = f True\nh = not «2:1»"
-        [ error 1 "R008" "1 constructor argument" "2 constructor arguments"; mismatch 2 "Bool" "number" ]
+        [
+            error 1 "R001" "value in scope" "unknown value 'missing'"
+            mismatch 2 "Int" "Bool"
+            mismatch 3 "String" "Int"
+        ]
+    rejects "f (Just x «y») = x + 1\ng = f True\nh = not «2:1»" [
+        error 1 "R008" "1 constructor argument" "2 constructor arguments"
+        mismatch 2 "Bool" "number"
+    ]
     rejects "f : «Missing» -> Int\nf x = x\ng = f True" [ error 1 "R001" "type in scope" "unknown type 'Missing'" ]
     rejects "pair : (Int, Int)\npair = («True», «2:\"s\"»)" [ mismatch 1 "Int" "Bool"; mismatch 2 "Int" "String" ]
 
@@ -328,14 +344,15 @@ let ``a signature must hold for every type it claims`` () =
     rejects "f : number -> number\nf x = «2:«1:x» / 2»" [ mismatch 1 "Float" "number"; mismatch 2 "number" "Float" ]
     rejects "f : a -> a -> Bool\nf x y = «1:x» < y" [ mismatch 1 "comparable" "a" ]
     rejects "f : { r | x : Int } -> { x : Int }\nf r = «r»" [ mismatch 1 "{ x : Int }" "{ r | x : Int }" ]
-    infers
-        "f : comparable -> comparable -> Bool\nf x y = x < y\ng : Int -> a -> Int\ng x _ = x"
-        [ "f", "comparable -> comparable -> Bool"; "g", "Int -> a -> Int" ]
+    infers "f : comparable -> comparable -> Bool\nf x y = x < y\ng : Int -> a -> Int\ng x _ = x" [
+        "f", "comparable -> comparable -> Bool"
+        "g", "Int -> a -> Int"
+    ]
     // The variable of one signature is not that of the one around it.
     rejects "f : a -> a\nf x =\n    let\n        g : a -> a\n        g y = «x»\n    in\n    g x" [ mismatch 1 "a" "b" ]
-    infers
-        "f : a -> (a, Int)\nf x =\n    let\n        g : a -> a\n        g y = y\n    in\n    (g x, g 1)"
-        [ "f", "a -> (a, Int)" ]
+    infers "f : a -> (a, Int)\nf x =\n    let\n        g : a -> a\n        g y = y\n    in\n    (g x, g 1)" [
+        "f", "a -> (a, Int)"
+    ]
 
 [<Fact>]
 let ``a signature stays as written, whatever else the module works out`` () =
@@ -371,15 +388,17 @@ let ``order and repetition change nothing`` () =
 
 [<Fact>]
 let ``an error from an imported value's type points to its declaration`` () =
-    let place =
-        { Path = "Other.elm"
-          Range = { Start = { Offset = 9; Line = 2; Column = 1 }; End = { Offset = 12; Line = 2; Column = 4 } }
-          Message = "Value declared here."
-          Origin = Some(OriginKey.Value(global' core "String" "length")) }
+    let place = {
+        Path = "Other.elm"
+        Range = { Start = { Offset = 9; Line = 2; Column = 1 }; End = { Offset = 12; Line = 2; Column = 4 } }
+        Message = "Value declared here."
+        Origin = Some(OriginKey.Value(global' core "String" "length"))
+    }
     let fixture = inModule "bad = String.length True\nother = String.length (1 + \"s\")"
-    let context =
-        { application [] fixture.Text with
-            Origins = Map.ofList [ moduleId core "String", Map.ofList [ place.Origin.Value, place ] ] }
+    let context = {
+        application [] fixture.Text with
+            Origins = Map.ofList [ moduleId core "String", Map.ofList [ place.Origin.Value, place ] ]
+    }
     match snd (runIn context) with
     | [ first; second; _ ]
     | [ first; second ] ->
@@ -401,9 +420,11 @@ let ``long flat code infers on a small stack`` () =
     let mutable failure: exn = null
     let work () =
         try
-            infers
-                $"a = {sum}\nb = {cons}\nc n = {elses}"
-                [ "a", "number"; "b", "List number"; "c", "number -> number1" ]
+            infers $"a = {sum}\nb = {cons}\nc n = {elses}" [
+                "a", "number"
+                "b", "List number"
+                "c", "number -> number1"
+            ]
         with error ->
             failure <- error
     let thread = Threading.Thread(work, 1024 * 1024)

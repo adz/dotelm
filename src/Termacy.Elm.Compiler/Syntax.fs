@@ -107,29 +107,32 @@ type ModuleKind =
 and ManagerEntry = { Name: Identifier; Type: Identifier }
 type ModuleHeader = { Kind: ModuleKind; Name: QualifiedName; Exposing: Located<Exposing> }
 type Import = { Name: QualifiedName; Alias: Identifier option; Exposing: Located<Exposing> option }
-type Module =
-    { Range: SourceRange
-      Header: Located<ModuleHeader>
-      Imports: Located<Import> list
-      Declarations: Located<Declaration> list
-      Comments: Located<Comment> list }
+type Module = {
+    Range: SourceRange
+    Header: Located<ModuleHeader>
+    Imports: Located<Import> list
+    Declarations: Located<Declaration> list
+    Comments: Located<Comment> list
+}
 
-type Error =
-    { Range: SourceRange
-      Expected: string
-      Found: string
-      Hint: string }
+type Error = {
+    Range: SourceRange
+    Expected: string
+    Found: string
+    Hint: string
+} with
 
     override this.ToString() =
         $"{this.Range.Start.Line}:{this.Range.Start.Column}: expected {this.Expected}; found {this.Found}. {this.Hint}"
 
 /// What a syntax error hides from later stages. `ErrorIndex` refers to the report's `Errors`.
-type ParseDamage =
-    { Range: SourceRange
-      ErrorIndex: int
-      Values: Set<string>
-      Types: Set<string>
-      Operators: Set<string>
-      UnknownBindings: bool
-      Imports: bool }
+type ParseDamage = {
+    Range: SourceRange
+    ErrorIndex: int
+    Values: Set<string>
+    Types: Set<string>
+    Operators: Set<string>
+    UnknownBindings: bool
+    Imports: bool
+}
 type ParseReport = { Tree: Module option; Errors: Error list; Damage: ParseDamage list }

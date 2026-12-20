@@ -90,11 +90,13 @@ let rec show value =
         String.Join(
             " ",
             name
-            :: [ for item in items ->
-                     match item with
-                     | Case(_, _ :: _) -> $"({show item})"
-                     | Char 32 -> "(' ')"
-                     | _ -> show item ]
+            :: [
+                for item in items ->
+                    match item with
+                    | Case(_, _ :: _) -> $"({show item})"
+                    | Char 32 -> "(' ')"
+                    | _ -> show item
+            ]
         )
     | Record fields when fields.IsEmpty -> "{}"
     | Record fields ->
@@ -152,53 +154,54 @@ let private externals (log: string -> unit) : Map<string, Value> =
                      raise (Fault "overflow"))
             | Float a, Float b -> Float(floats a b)
             | _ -> failwith name)
-    Map.ofList
-        [ number "Elm.Kernel.Basics.add" (fun a b -> Checked.(+) a b) (+)
-          number "Elm.Kernel.Basics.sub" (fun a b -> Checked.(-) a b) (-)
-          number "Elm.Kernel.Basics.mul" (fun a b -> Checked.(*) a b) (*)
-          two "Elm.Kernel.Basics.fdiv" (fun a b ->
-              match a, b with
-              | Float a, Float b -> Float(a / b)
-              | _ -> failwith "fdiv")
-          one "Elm.Kernel.Basics.toFloat" (function
-              | Int a -> Float(float a)
-              | _ -> failwith "toFloat")
-          two "Elm.Kernel.Basics.and" (fun a b -> Bool(a = Bool true && b = Bool true))
-          two "Elm.Kernel.Basics.or" (fun a b -> Bool(a = Bool true || b = Bool true))
-          two "Elm.Kernel.Utils.equal" (fun a b -> Bool((a = b)))
-          two "Elm.Kernel.Utils.notEqual" (fun a b -> Bool(a <> b))
-          two "Elm.Kernel.Utils.lt" (fun a b -> Bool(order a b < 0))
-          two "Elm.Kernel.Utils.gt" (fun a b -> Bool(order a b > 0))
-          two "Elm.Kernel.Utils.le" (fun a b -> Bool(order a b <= 0))
-          two "Elm.Kernel.Utils.ge" (fun a b -> Bool(order a b >= 0))
-          two "Elm.Kernel.Utils.compare" (fun a b ->
-              Case(
-                  (match order a b with
-                   | 0 -> "EQ"
-                   | found when found < 0 -> "LT"
-                   | _ -> "GT"),
-                  []
-              ))
-          two "Elm.Kernel.Utils.append" (fun a b ->
-              match a, b with
-              | String a, String b -> String(a + b)
-              | List a, List b -> List(a @ b)
-              | _ -> failwith "append")
-          two "Elm.Kernel.List.cons" (fun a b ->
-              match b with
-              | List b -> List(a :: b)
-              | _ -> failwith "cons")
-          two "Elm.Kernel.Debug.log" (fun a b ->
-              (match a with
-               | String a -> log a
-               | _ -> ())
-              b)
-          one "Elm.Kernel.Debug.todo" (function
-              | String a -> raise (Fault a)
-              | _ -> failwith "todo")
-          one "Elm.Kernel.String.length" (function
-              | String a -> Int a.Length
-              | _ -> failwith "length") ]
+    Map.ofList [
+        number "Elm.Kernel.Basics.add" (fun a b -> Checked.(+) a b) (+)
+        number "Elm.Kernel.Basics.sub" (fun a b -> Checked.(-) a b) (-)
+        number "Elm.Kernel.Basics.mul" (fun a b -> Checked.(*) a b) (*)
+        two "Elm.Kernel.Basics.fdiv" (fun a b ->
+            match a, b with
+            | Float a, Float b -> Float(a / b)
+            | _ -> failwith "fdiv")
+        one "Elm.Kernel.Basics.toFloat" (function
+            | Int a -> Float(float a)
+            | _ -> failwith "toFloat")
+        two "Elm.Kernel.Basics.and" (fun a b -> Bool(a = Bool true && b = Bool true))
+        two "Elm.Kernel.Basics.or" (fun a b -> Bool(a = Bool true || b = Bool true))
+        two "Elm.Kernel.Utils.equal" (fun a b -> Bool((a = b)))
+        two "Elm.Kernel.Utils.notEqual" (fun a b -> Bool(a <> b))
+        two "Elm.Kernel.Utils.lt" (fun a b -> Bool(order a b < 0))
+        two "Elm.Kernel.Utils.gt" (fun a b -> Bool(order a b > 0))
+        two "Elm.Kernel.Utils.le" (fun a b -> Bool(order a b <= 0))
+        two "Elm.Kernel.Utils.ge" (fun a b -> Bool(order a b >= 0))
+        two "Elm.Kernel.Utils.compare" (fun a b ->
+            Case(
+                (match order a b with
+                 | 0 -> "EQ"
+                 | found when found < 0 -> "LT"
+                 | _ -> "GT"),
+                []
+            ))
+        two "Elm.Kernel.Utils.append" (fun a b ->
+            match a, b with
+            | String a, String b -> String(a + b)
+            | List a, List b -> List(a @ b)
+            | _ -> failwith "append")
+        two "Elm.Kernel.List.cons" (fun a b ->
+            match b with
+            | List b -> List(a :: b)
+            | _ -> failwith "cons")
+        two "Elm.Kernel.Debug.log" (fun a b ->
+            (match a with
+             | String a -> log a
+             | _ -> ())
+            b)
+        one "Elm.Kernel.Debug.todo" (function
+            | String a -> raise (Fault a)
+            | _ -> failwith "todo")
+        one "Elm.Kernel.String.length" (function
+            | String a -> Int a.Length
+            | _ -> failwith "length")
+    ]
 
 type Evaluator(modules: Module seq, log: string -> unit) =
     let definitions = Dictionary<GlobalName, Definition>()

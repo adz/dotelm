@@ -12,9 +12,10 @@ let private typeName (name: GlobalName) =
     | Some _ -> name.Name
     | None -> String.Join(".", name.Module.Name) + "." + name.Name
 
-let private ordinary =
-    [ for letter in 'a' .. 'z' do
-          if letter < 'r' || letter > 't' then string letter ]
+let private ordinary = [
+    for letter in 'a' .. 'z' do
+        if letter < 'r' || letter > 't' then string letter
+]
 let private rows = [ "r"; "s"; "t" ]
 
 let private nameOf (letters: string list) index =

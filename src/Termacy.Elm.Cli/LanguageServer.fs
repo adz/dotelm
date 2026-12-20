@@ -50,14 +50,15 @@ let private read (input: Stream) : JsonNode option =
 
 /// Lines as the protocol counts them: from nothing, with characters in UTF-16.
 type private Lines(content: string) =
-    let starts =
-        [| 0
-           for index in 0 .. content.Length - 1 do
-               if
-                   content[index] = '\n'
-                   || (content[index] = '\r' && not (index + 1 < content.Length && content[index + 1] = '\n'))
-               then
-                   index + 1 |]
+    let starts = [|
+        0
+        for index in 0 .. content.Length - 1 do
+            if
+                content[index] = '\n'
+                || (content[index] = '\r' && not (index + 1 < content.Length && content[index + 1] = '\n'))
+            then
+                index + 1
+    |]
     member _.Offset(line: int, character: int) =
         if line >= starts.Length then
             content.Length
@@ -125,9 +126,10 @@ type private Server
             then
                 None
             else
-                Some
-                    { Package = Project.package
-                      Name = relative.Substring(0, relative.Length - 4).Split '/' |> List.ofArray }
+                Some {
+                    Package = Project.package
+                    Name = relative.Substring(0, relative.Length - 4).Split '/' |> List.ofArray
+                }
     /// A library's file is beside the compiler, or in the library's own folder.
     let uriOf (source: SourceFile) =
         match opened.TryGetValue source.Id with
@@ -183,11 +185,12 @@ type private Server
         match snapshot with
         | Some before when changed.Count > 0 || version = 0L ->
             version <- version + 1L
-            let edits =
-                [ for id in changed do
-                      match known.TryGetValue id with
-                      | true, source -> Session.Replace source
-                      | _ -> Session.Remove id ]
+            let edits = [
+                for id in changed do
+                    match known.TryGetValue id with
+                    | true, source -> Session.Replace source
+                    | _ -> Session.Remove id
+            ]
             changed.Clear()
             let after, reply = Session.update version edits before
             snapshot <- Some after
@@ -198,25 +201,28 @@ type private Server
                 match byPath.TryGetValue item.Path with
                 | true, source ->
                     Some(
-                        object'
-                            [ "location", location { Source = source; Range = item.Range }
-                              "message", text item.Message ]
+                        object' [
+                            "location", location { Source = source; Range = item.Range }
+                            "message", text item.Message
+                        ]
                     )
                 | _ -> None
-            let notices =
-                [ for source in known.Values do
-                      match Conditions.notice source.Text with
-                      | Some notice ->
-                          yield
-                              { Id = source.Path + ":N001"
-                                Code = "N001"
-                                Path = source.Path
-                                Range = notice.Range
-                                Expected = notice.Expected
-                                Found = notice.Found
-                                Hint = notice.Hint
-                                Related = [] }
-                      | None -> () ]
+            let notices = [
+                for source in known.Values do
+                    match Conditions.notice source.Text with
+                    | Some notice ->
+                        yield {
+                            Id = source.Path + ":N001"
+                            Code = "N001"
+                            Path = source.Path
+                            Range = notice.Range
+                            Expected = notice.Expected
+                            Found = notice.Found
+                            Hint = notice.Hint
+                            Related = []
+                        }
+                    | None -> ()
+            ]
             let found =
                 (reply.Diagnostics @ notices)
                 |> List.filter (fun item -> byPath.ContainsKey item.Path)
@@ -226,13 +232,14 @@ type private Server
                     uriOf source,
                     items
                     |> Seq.map (fun item ->
-                        object'
-                            [ "range", (linesOf source).Range item.Range
-                              "severity", number (if item.Code = "N001" then 3 else 1)
-                              "code", text item.Code
-                              "source", text "elm"
-                              "message", text (message item)
-                              "relatedInformation", array' (item.Related |> List.choose related) ])
+                        object' [
+                            "range", (linesOf source).Range item.Range
+                            "severity", number (if item.Code = "N001" then 3 else 1)
+                            "code", text item.Code
+                            "source", text "elm"
+                            "message", text (message item)
+                            "relatedInformation", array' (item.Related |> List.choose related)
+                        ])
                     |> array')
             let now = dict found
             for uri in List.ofSeq published.Keys do
@@ -299,19 +306,21 @@ type private Server
                      false)
             if not (isNull uri) then start (Uri(uri).LocalPath)
             elif root.IsSome then start root.Value
-            object'
-                [ "capabilities",
-                  object'
-                      [ "textDocumentSync", object' [ "openClose", truth true; "change", number 1; "save", truth true ]
-                        "hoverProvider", truth true
-                        "definitionProvider", truth true
-                        "referencesProvider", truth true
-                        "documentSymbolProvider", truth true
-                        "workspaceSymbolProvider", truth true
-                        "documentFormattingProvider", truth true
-                        "renameProvider", object' [ "prepareProvider", truth true ]
-                        "completionProvider", object' [ "triggerCharacters", array' [ text "." ] ] ]
-                  "serverInfo", object' [ "name", text "termacy-elm" ] ]
+            object' [
+                "capabilities",
+                object' [
+                    "textDocumentSync", object' [ "openClose", truth true; "change", number 1; "save", truth true ]
+                    "hoverProvider", truth true
+                    "definitionProvider", truth true
+                    "referencesProvider", truth true
+                    "documentSymbolProvider", truth true
+                    "workspaceSymbolProvider", truth true
+                    "documentFormattingProvider", truth true
+                    "renameProvider", object' [ "prepareProvider", truth true ]
+                    "completionProvider", object' [ "triggerCharacters", array' [ text "." ] ]
+                ]
+                "serverInfo", object' [ "name", text "termacy-elm" ]
+            ]
         | "shutdown" -> null
         | "textDocument/hover" ->
             about parameters (fun (answers, source, offset) ->
@@ -323,9 +332,10 @@ type private Server
                         + (match documentation with
                            | Some found -> "\n\n" + found
                            | None -> "")
-                    object'
-                        [ "contents", object' [ "kind", text "markdown"; "value", text written ]
-                          "range", (linesOf source).Range range ])
+                    object' [
+                        "contents", object' [ "kind", text "markdown"; "value", text written ]
+                        "range", (linesOf source).Range range
+                    ])
         | "textDocument/definition" ->
             about parameters (fun (answers, source, offset) ->
                 match answers.Definition(source.Id, offset) with
@@ -341,12 +351,13 @@ type private Server
             | Some answers, Some id when (answers.Source id).IsSome ->
                 let lines = linesOf (answers.Source id).Value
                 let rec write (item: Editing.Outline) =
-                    object'
-                        [ "name", text item.Name
-                          "kind", number (symbolKind item.Kind)
-                          "range", lines.Range item.Whole
-                          "selectionRange", lines.Range item.Range
-                          "children", array' (item.Inside |> List.map write) ]
+                    object' [
+                        "name", text item.Name
+                        "kind", number (symbolKind item.Kind)
+                        "range", lines.Range item.Whole
+                        "selectionRange", lines.Range item.Range
+                        "children", array' (item.Inside |> List.map write)
+                    ]
                 array' (answers.Outline id |> List.map write)
             | _ -> null
         | "workspace/symbol" ->
@@ -355,20 +366,22 @@ type private Server
             | Some answers ->
                 answers.Search(parameters["query"].GetValue<string>())
                 |> Seq.map (fun (source, item) ->
-                    object'
-                        [ "name", text item.Name
-                          "kind", number (symbolKind item.Kind)
-                          "containerName", text (String.Join(".", source.Id.Name))
-                          "location", location { Source = source; Range = item.Range } ])
+                    object' [
+                        "name", text item.Name
+                        "kind", number (symbolKind item.Kind)
+                        "containerName", text (String.Join(".", source.Id.Name))
+                        "location", location { Source = source; Range = item.Range }
+                    ])
                 |> array'
         | "textDocument/completion" ->
             about parameters (fun (answers, source, offset) ->
                 answers.Complete(source.Id, offset)
                 |> Seq.map (fun item ->
-                    object'
-                        [ "label", text item.Name
-                          "kind", number (completionKind item.Kind)
-                          if item.Detail <> "" then "detail", text item.Detail ])
+                    object' [
+                        "label", text item.Name
+                        "kind", number (completionKind item.Kind)
+                        if item.Detail <> "" then "detail", text item.Detail
+                    ])
                 |> array')
         | "textDocument/prepareRename" ->
             about parameters (fun (answers, source, offset) ->
@@ -381,15 +394,17 @@ type private Server
                 match answers.Rename(source.Id, offset, name) with
                 | Error problem -> refuse problem
                 | Ok places ->
-                    object'
-                        [ "changes",
-                          object'
-                              [ for source, places in places |> List.groupBy _.Source do
-                                    uriOf source,
-                                    array'
-                                        [ for place in places ->
-                                              object'
-                                                  [ "range", (linesOf source).Range place.Range; "newText", text name ] ] ] ])
+                    object' [
+                        "changes",
+                        object' [
+                            for source, places in places |> List.groupBy _.Source do
+                                uriOf source,
+                                array' [
+                                    for place in places ->
+                                        object' [ "range", (linesOf source).Range place.Range; "newText", text name ]
+                                ]
+                        ]
+                    ])
         | "textDocument/formatting" ->
             match
                 moduleOf (uriIn parameters)
@@ -405,10 +420,12 @@ type private Server
                     null
                 else
                     let lines = Lines content
-                    array'
-                        [ object'
-                              [ "range", object' [ "start", lines.Place 0; "end", lines.Place content.Length ]
-                                "newText", text outcome.Text ] ]
+                    array' [
+                        object' [
+                            "range", object' [ "start", lines.Place 0; "end", lines.Place content.Length ]
+                            "newText", text outcome.Text
+                        ]
+                    ]
         | _ -> raise (Refused(-32601, $"This server does not have {method}."))
 
     member _.Hear(method: string, parameters: JsonNode) =
@@ -417,17 +434,21 @@ type private Server
             if watches then
                 let watcher = object' [ "globPattern", text "**/*.elm" ]
                 send (
-                    object'
-                        [ "id", text "watch"
-                          "method", text "client/registerCapability"
-                          "params",
-                          object'
-                              [ "registrations",
-                                array'
-                                    [ object'
-                                          [ "id", text "watch"
-                                            "method", text "workspace/didChangeWatchedFiles"
-                                            "registerOptions", object' [ "watchers", array' [ watcher ] ] ] ] ] ]
+                    object' [
+                        "id", text "watch"
+                        "method", text "client/registerCapability"
+                        "params",
+                        object' [
+                            "registrations",
+                            array' [
+                                object' [
+                                    "id", text "watch"
+                                    "method", text "workspace/didChangeWatchedFiles"
+                                    "registerOptions", object' [ "watchers", array' [ watcher ] ]
+                                ]
+                            ]
+                        ]
+                    ]
                 )
         | "textDocument/didOpen"
         | "textDocument/didChange" ->

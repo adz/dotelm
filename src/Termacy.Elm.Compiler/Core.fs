@@ -85,30 +85,35 @@ and Group = { Recursive: bool; Bindings: Binding list }
 
 type Definition = { Name: GlobalName; Quantified: TypeVariable list; Body: Expr }
 type TypeDefinition = { Name: GlobalName; Parameters: TypeVariable list; Cases: (Constructor * Type list) list }
-type Condition =
-    { Function: GlobalName; Kind: ConditionKind; Number: int; Predicate: Expr; Text: string; Range: SourceRange }
+type Condition = {
+    Function: GlobalName
+    Kind: ConditionKind
+    Number: int
+    Predicate: Expr
+    Text: string
+    Range: SourceRange
+}
 type Invariant = { Definition: Definition; Target: Type; Text: string }
 
-type Module =
-    {
-        Id: ModuleId
-        Path: string
-        SourceText: string
-        Annotations: Map<GlobalName, Located<TypeSyntax>>
-        Conditions: Condition list
-        Invariants: Invariant list
-        /// SHA-256 of the UTF-8 source, retained without rereading a possibly edited file.
-        SourceHash: byte array
-        /// Where a debugger finds the source. The same as Path, unless the files are known to stay where they are.
-        Document: string
-        Types: TypeDefinition list
-        /// Each group after those it needs. Only functions and what waits inside them can need a later one.
-        Definitions: (bool * Definition list) list
-        Exports: Set<string>
-        /// What the module needs from outside Elm.
-        Externals: Map<string, Scheme>
-        Sites: SourceRange array
-    }
+type Module = {
+    Id: ModuleId
+    Path: string
+    SourceText: string
+    Annotations: Map<GlobalName, Located<TypeSyntax>>
+    Conditions: Condition list
+    Invariants: Invariant list
+    /// SHA-256 of the UTF-8 source, retained without rereading a possibly edited file.
+    SourceHash: byte array
+    /// Where a debugger finds the source. The same as Path, unless the files are known to stay where they are.
+    Document: string
+    Types: TypeDefinition list
+    /// Each group after those it needs. Only functions and what waits inside them can need a later one.
+    Definitions: (bool * Definition list) list
+    Exports: Set<string>
+    /// What the module needs from outside Elm.
+    Externals: Map<string, Scheme>
+    Sites: SourceRange array
+}
 
 /// The expressions a form is directly made of, in the order they are evaluated where there is one. This names every form,
 /// so a new one must say its children here before the build can pass.
@@ -135,9 +140,10 @@ module Exprs =
 /// Looking definitions up by name, in one module or across them.
 module Definitions =
     /// Every definition of a module, flattened out of its groups.
-    let ofModule (item: Module) : Definition list =
-        [ for _, members in item.Definitions do
-              yield! members ]
+    let ofModule (item: Module) : Definition list = [
+        for _, members in item.Definitions do
+            yield! members
+    ]
 
     /// A module's definition by name.
     let tryFind (item: Module) (name: GlobalName) : Definition option =

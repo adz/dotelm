@@ -22,10 +22,11 @@ let private image =
             |> function
                 | Ok value -> value
                 | Error errors -> failwith (Diagnostics.text errors)
-         let source =
-             { Id = { Package = "app"; Name = [ "Main" ] }
-               Path = "src/Main.elm"
-               Text = File.ReadAllText(Path.Combine(folder, "app", "src", "Main.elm")) }
+         let source = {
+             Id = { Package = "app"; Name = [ "Main" ] }
+             Path = "src/Main.elm"
+             Text = File.ReadAllText(Path.Combine(folder, "app", "src", "Main.elm"))
+         }
          match
              Build.program
                  "TerminalProof"
@@ -82,7 +83,8 @@ let ``closed output stops without draining an unbounded input`` () =
                 if reads > 1 then failwith "read past closed pipe"
                 Threading.Tasks.ValueTask<string>(json)
             member _.ReadAll _ = failwith "buffered input"
-            member _.Write(_, _, _) = raise (ClosedOutput()) }
+            member _.Write(_, _, _) = raise (ClosedOutput())
+        }
     Assert.Equal(0, run terminal)
     Assert.Equal(1, reads)
 
@@ -93,7 +95,8 @@ let ``ordinary IO failures do not masquerade as closed pipes`` () =
             member _.Arguments = [||]
             member _.ReadLine _ = raise (IOException("input broke"))
             member _.ReadAll _ = failwith "buffered input"
-            member _.Write(_, _, _) = Threading.Tasks.ValueTask.CompletedTask }
+            member _.Write(_, _, _) = Threading.Tasks.ValueTask.CompletedTask
+        }
     Assert.Equal(1, run terminal)
 
 [<Fact>]

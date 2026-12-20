@@ -21,68 +21,73 @@ let surface (id: ModuleId) (tree: Module) : Surface =
         match tree.Header.Value.Exposing.Value with
         | ExposeAll -> true
         | Explicit items -> items |> List.exists (fun item -> predicate item.Value)
-    { Module = id
-      Values =
-        Set.ofList
-            [ for declaration in declared do
-                  match declaration with
-                  | ValueDeclaration(Named(name, _), _)
-                  | ConditionedValue(Named(name, _), _, _)
-                  | PortDeclaration(name, _) ->
-                      if
-                          shown (function
-                              | ExposedValue other -> other.Value = name.Value
-                              | _ -> false)
-                      then
-                          name.Value
-                  | TypeAnnotation(name, _) when isForeign ->
-                      if
-                          shown (function
-                              | ExposedValue other -> other.Value = name.Value
-                              | _ -> false)
-                      then
-                          name.Value
-                  | TypeAlias(name, _, { Value = RecordType(None, _) }) ->
-                      if
-                          shown (function
-                              | ExposedType(other, _) -> other.Value = name.Value
-                              | _ -> false)
-                      then
-                          name.Value
-                  | CustomType(name, _, cases) ->
-                      if
-                          shown (function
-                              | ExposedType(other, true) -> other.Value = name.Value
-                              | _ -> false)
-                      then
-                          for case in cases do
-                              case.Value.Name.Value
-                  | _ -> () ]
-      Types =
-        Map.ofList
-            [ for declaration in declared do
-                  match declaration with
-                  | TypeAlias(name, parameters, _)
-                  | CustomType(name, parameters, _) ->
-                      if
-                          shown (function
-                              | ExposedType(other, _) -> other.Value = name.Value
-                              | _ -> false)
-                      then
-                          name.Value, parameters.Length
-                  | _ -> () ]
-      Operators =
-        Set.ofList
-            [ for declaration in declared do
-                  match declaration with
-                  | InfixDeclaration(_, _, name, _) ->
-                      if
-                          shown (function
-                              | ExposedOperator other -> other.Value = name.Value
-                              | _ -> false)
-                      then
-                          name.Value
-                  | _ -> () ] }
+    {
+        Module = id
+        Values =
+            Set.ofList [
+                for declaration in declared do
+                    match declaration with
+                    | ValueDeclaration(Named(name, _), _)
+                    | ConditionedValue(Named(name, _), _, _)
+                    | PortDeclaration(name, _) ->
+                        if
+                            shown (function
+                                | ExposedValue other -> other.Value = name.Value
+                                | _ -> false)
+                        then
+                            name.Value
+                    | TypeAnnotation(name, _) when isForeign ->
+                        if
+                            shown (function
+                                | ExposedValue other -> other.Value = name.Value
+                                | _ -> false)
+                        then
+                            name.Value
+                    | TypeAlias(name, _, { Value = RecordType(None, _) }) ->
+                        if
+                            shown (function
+                                | ExposedType(other, _) -> other.Value = name.Value
+                                | _ -> false)
+                        then
+                            name.Value
+                    | CustomType(name, _, cases) ->
+                        if
+                            shown (function
+                                | ExposedType(other, true) -> other.Value = name.Value
+                                | _ -> false)
+                        then
+                            for case in cases do
+                                case.Value.Name.Value
+                    | _ -> ()
+            ]
+        Types =
+            Map.ofList [
+                for declaration in declared do
+                    match declaration with
+                    | TypeAlias(name, parameters, _)
+                    | CustomType(name, parameters, _) ->
+                        if
+                            shown (function
+                                | ExposedType(other, _) -> other.Value = name.Value
+                                | _ -> false)
+                        then
+                            name.Value, parameters.Length
+                    | _ -> ()
+            ]
+        Operators =
+            Set.ofList [
+                for declaration in declared do
+                    match declaration with
+                    | InfixDeclaration(_, _, name, _) ->
+                        if
+                            shown (function
+                                | ExposedOperator other -> other.Value = name.Value
+                                | _ -> false)
+                        then
+                            name.Value
+                    | _ -> ()
+            ]
+    }
 
 /// One thing a name could mean. The same thing imported twice has one key, so it is not ambiguous.
 [<RequireQualifiedAccess>]
@@ -144,10 +149,11 @@ type private Resolver(context: ModuleContext, written: Module) =
                          | _ -> 0)
                         + 1
                     numbers[target.Value] <- number
-                    let name =
-                        { target with
+                    let name = {
+                        target with
                             Value = "$invariant/" + target.Value + ".invariant" + string number
-                            Range = declaration.Range }
+                            Range = declaration.Range
+                    }
                     let located value = { Value = value; Range = declaration.Range }
                     let parameters =
                         written.Declarations
@@ -162,8 +168,10 @@ type private Resolver(context: ModuleContext, written: Module) =
                         else
                             located (TypeApplication(targetType, parameters |> List.map (TypeVariable >> located)))
                     let boolean = located (TypeName { Value = [ "Basics"; "Bool" ]; Range = target.Range })
-                    [ located (TypeAnnotation(name, located (FunctionType(targetType, boolean))))
-                      located (ValueDeclaration(Named(name, [ argument ]), body)) ]
+                    [
+                        located (TypeAnnotation(name, located (FunctionType(targetType, boolean))))
+                        located (ValueDeclaration(Named(name, [ argument ]), body))
+                    ]
                 | _ -> [ declaration ])
         { written with Declarations = declarations }
     let path = context.Source.Path
@@ -210,10 +218,11 @@ type private Resolver(context: ModuleContext, written: Module) =
         | parts ->
             // A name is never broken over two lines.
             let text, stop = List.last parts, name.Range.End
-            let start =
-                { stop with
+            let start = {
+                stop with
                     Offset = stop.Offset - text.Length
-                    Column = stop.Column - Seq.length (text.EnumerateRunes()) }
+                    Column = stop.Column - Seq.length (text.EnumerateRunes())
+            }
             add { Start = start; End = stop } (Meaning.Global key)
             let home =
                 match key with
@@ -232,8 +241,10 @@ type private Resolver(context: ModuleContext, written: Module) =
     // ---- What damage and failed imports make uncertain
 
     let damaged select =
-        [ for damage, ids in context.Damage do
-              if select damage then yield! ids ]
+        [
+            for damage, ids in context.Damage do
+                if select damage then yield! ids
+        ]
         |> List.distinct
     let damagedImports = damaged _.Imports
     let damagedValue name = damaged (fun damage -> damage.Values.Contains name)
@@ -372,8 +383,10 @@ type private Resolver(context: ModuleContext, written: Module) =
                         ids
                     else
                         match
-                            [ for problem in context.Problems do
-                                  if problem.Path = path && problem.Range = name.Range then problem.Id ]
+                            [
+                                for problem in context.Problems do
+                                    if problem.Path = path && problem.Range = name.Range then problem.Id
+                            ]
                         with
                         | [] -> [ report "R001" name.Range "visible module" $"unknown module '{spelling}'" [] ]
                         | found -> found
@@ -431,13 +444,14 @@ type private Resolver(context: ModuleContext, written: Module) =
                         | Candidate.Blocked(name, _) -> dotted name.Module.Name + "." + name.Name)
                     |> List.sortWith (fun left right -> String.CompareOrdinal(left, right))
                 Some(
-                    Error
-                        [ report
-                              "R003"
-                              range
-                              $"one {kind} in scope"
-                              $"""ambiguous {kind} '{written}': {String.Join(", ", names)}"""
-                              [] ]
+                    Error [
+                        report
+                            "R003"
+                            range
+                            $"one {kind} in scope"
+                            $"""ambiguous {kind} '{written}': {String.Join(", ", names)}"""
+                            []
+                    ]
                 )
             | ids -> Some(Error(List.distinct ids))
 
@@ -464,13 +478,14 @@ type private Resolver(context: ModuleContext, written: Module) =
                 if doubts.IsEmpty then
                     if kind = "value" && (text = "requires" || text = "ensures") then
                         if name.Range.Start.Offset = topBodyStart then
-                            Error
-                                [ report
-                                      "R017"
-                                      name.Range
-                                      "body after the conditions, or an ordinary function in scope"
-                                      $"unknown value '{written}'"
-                                      [] ]
+                            Error [
+                                report
+                                    "R017"
+                                    name.Range
+                                    "body after the conditions, or an ordinary function in scope"
+                                    $"unknown value '{written}'"
+                                    []
+                            ]
                         else
                             let mistake =
                                 report
@@ -484,13 +499,14 @@ type private Resolver(context: ModuleContext, written: Module) =
                     elif kind = "value" && inRequires && text = "result" then
                         Error [ report "R019" name.Range "result only in ensures" "result in a requires condition" [] ]
                     elif kind = "value" && text = "invariant" then
-                        Error
-                            [ report
-                                  "R018"
-                                  name.Range
-                                  "invariant immediately after its custom type"
-                                  $"unknown value '{written}'"
-                                  [] ]
+                        Error [
+                            report
+                                "R018"
+                                name.Range
+                                "invariant immediately after its custom type"
+                                $"unknown value '{written}'"
+                                []
+                        ]
                     else
                         Error [ report "R001" name.Range $"{kind} in scope" $"unknown {kind} '{written}'" [] ]
                 else
@@ -531,11 +547,12 @@ type private Resolver(context: ModuleContext, written: Module) =
         nextBinding <- nextBinding + 1
         nextBinding - 1
     let binderOf isField isGlobal (name: Identifier) : Binder =
-        let made =
-            { Id = binding ()
-              Name = name.Value
-              Range = name.Range
-              Global = if isGlobal then Some(own name.Value) else None }
+        let made = {
+            Id = binding ()
+            Name = name.Value
+            Range = name.Range
+            Global = if isGlobal then Some(own name.Value) else None
+        }
         mentions.Add { Range = name.Range; Meaning = meaningOf made; Declares = true; IsField = isField }
         made
     let binder = binderOf false
@@ -614,11 +631,12 @@ type private Resolver(context: ModuleContext, written: Module) =
         | _ when not (damagedOperator written.Value).IsEmpty -> Error(damagedOperator written.Value)
         | _ ->
             outside "operator" OriginKey.Operator operators { Value = [ written.Value ]; Range = written.Range }
-            |> Result.map (fun info ->
-                { Name = info.Name
-                  Function = Reference.Global info.Function
-                  Precedence = info.Precedence
-                  Associativity = info.Associativity })
+            |> Result.map (fun info -> {
+                Name = info.Name
+                Function = Reference.Global info.Function
+                Precedence = info.Precedence
+                Associativity = info.Associativity
+            })
 
     // ---- Patterns
 
@@ -626,13 +644,9 @@ type private Resolver(context: ModuleContext, written: Module) =
         match value Map.empty name with
         | Reference.Global({ Kind = ValueKind.Constructor _ } as info) -> Ok info
         | Reference.Global _ ->
-            Error
-                [ report
-                      "R012"
-                      name.Range
-                      "union constructor pattern"
-                      $"record alias constructor '{dotted name.Value}'"
-                      [] ]
+            Error [
+                report "R012" name.Range "union constructor pattern" $"record alias constructor '{dotted name.Value}'" []
+            ]
         | Reference.Broken ids -> Error ids
         | Reference.Local _ -> invalidOp "a constructor is never a local binder"
 
@@ -658,8 +672,9 @@ type private Resolver(context: ModuleContext, written: Module) =
                 let parts = items |> List.map go
                 if items.Length > 3 then
                     make (
-                        PatternForm.Broken
-                            [ report "R014" written.Range "2 or 3 tuple items" $"{items.Length} tuple items" [] ]
+                        PatternForm.Broken [
+                            report "R014" written.Range "2 or 3 tuple items" $"{items.Length} tuple items" []
+                        ]
                     )
                 else
                     make (PatternForm.Tuple parts)
@@ -671,8 +686,12 @@ type private Resolver(context: ModuleContext, written: Module) =
                 let last: Pattern<unit> = { Id = node (); Range = written.Range; Type = (); Form = PatternForm.Nil }
                 let tail =
                     List.foldBack
-                        (fun (id, item) tail ->
-                            { Pattern.Id = id; Range = written.Range; Type = (); Form = PatternForm.Cons(item, tail) })
+                        (fun (id, item) tail -> {
+                            Pattern.Id = id
+                            Range = written.Range
+                            Type = ()
+                            Form = PatternForm.Cons(item, tail)
+                        })
                         cells
                         last
                 make (PatternForm.Cons(head, tail))
@@ -795,8 +814,9 @@ type private Resolver(context: ModuleContext, written: Module) =
                 if items.Length > 3 then
                     make (
                         ExprForm.Value(
-                            Reference.Broken
-                                [ report "R014" written.Range "2 or 3 tuple items" $"{items.Length} tuple items" [] ]
+                            Reference.Broken [
+                                report "R014" written.Range "2 or 3 tuple items" $"{items.Length} tuple items" []
+                            ]
                         )
                     )
                 else
@@ -835,14 +855,16 @@ type private Resolver(context: ModuleContext, written: Module) =
 
     and recordFields scope fields =
         let seen = Dictionary<string, Identifier>()
-        [ for field in fields do
-              let name = field.Value.Name
-              let resolved = expression scope field.Value.Expression
-              match seen.TryGetValue name.Value with
-              | true, first -> duplicate "unique field label" name first |> ignore
-              | _ ->
-                  seen[name.Value] <- name
-                  name, resolved ]
+        [
+            for field in fields do
+                let name = field.Value.Name
+                let resolved = expression scope field.Value.Expression
+                match seen.TryGetValue name.Value with
+                | true, first -> duplicate "unique field label" name first |> ignore
+                | _ ->
+                    seen[name.Value] <- name
+                    name, resolved
+        ]
 
     /// `else if` is written as one flat list however long it is, so it is read as one.
     and conditional scope written =
@@ -893,11 +915,12 @@ type private Resolver(context: ModuleContext, written: Module) =
                 | ValueSome operand -> built.Push operand
                 | ValueNone ->
                     let before, after = built.Pop(), built.Pop()
-                    built.Push
-                        { Id = id
-                          Range = { Start = before.Range.Start; End = after.Range.End }
-                          Type = ()
-                          Form = ExprForm.Infix(known[item], before, after) }
+                    built.Push {
+                        Id = id
+                        Range = { Start = before.Range.Start; End = after.Range.End }
+                        Type = ()
+                        Form = ExprForm.Infix(known[item], before, after)
+                    }
             // Parentheses at either end belong to the chain even though no operand shows them.
             match conditionMistake with
             | Some mistake ->
@@ -1035,14 +1058,16 @@ type private Resolver(context: ModuleContext, written: Module) =
                         conditionMistake <- None
                         BindingHead.Destructure resolved, resolvedBody, []
                 needs[index] <- uses.ToArray()
-                { Id = id
-                  Range = range
-                  Head = head
-                  Body = body
-                  Annotation = annotation
-                  AnnotationProblems = problems
-                  SourceAnnotation = sourceAnnotation
-                  Conditions = resolvedConditions })
+                {
+                    Id = id
+                    Range = range
+                    Head = head
+                    Body = body
+                    Annotation = annotation
+                    AnnotationProblems = problems
+                    SourceAnnotation = sourceAnnotation
+                    Conditions = resolvedConditions
+                })
         uses <- outerUses
         depth <- outerDepth
         for found in needs do
@@ -1050,10 +1075,12 @@ type private Resolver(context: ModuleContext, written: Module) =
                 if not (owner.ContainsKey item.Target) then uses.Add { item with Delayed = item.Delayed || depth > 0 }
 
         let edges eagerOnly index =
-            [ for item in needs[index] do
-                  match owner.TryGetValue item.Target with
-                  | true, target when not (eagerOnly && item.Delayed) -> target
-                  | _ -> () ]
+            [
+                for item in needs[index] do
+                    match owner.TryGetValue item.Target with
+                    | true, target when not (eagerOnly && item.Delayed) -> target
+                    | _ -> ()
+            ]
             |> List.distinct
             |> List.sort
         let all = Array.init bindings.Length (edges false)
@@ -1089,9 +1116,11 @@ type private Resolver(context: ModuleContext, written: Module) =
                     (String.Join(" -> ", steps |> List.map (nameOf >> fst)))
                     []
                 |> ignore
-        [ for group in groups ->
-              let recursive = isRecursive all group
-              { Recursive = recursive; Bindings = group |> List.map (fun index -> bindings[index]) } ],
+        [
+            for group in groups ->
+                let recursive = isRecursive all group
+                { Recursive = recursive; Bindings = group |> List.map (fun index -> bindings[index]) }
+        ],
         scope
 
     and operatorDeclarations (scope: Local) =
@@ -1109,18 +1138,24 @@ type private Resolver(context: ModuleContext, written: Module) =
                     let target =
                         match Map.tryFind target.Value scope, damagedValue target.Value with
                         | Some binder, _ ->
-                            mentions.Add
-                                { Range = target.Range; Meaning = meaningOf binder; Declares = false; IsField = false }
+                            mentions.Add {
+                                Range = target.Range
+                                Meaning = meaningOf binder
+                                Declares = false
+                                IsField = false
+                            }
                             Reference.Local binder.Id
                         | None, [] ->
-                            Reference.Broken
-                                [ report "R001" target.Range "top-level function" $"unknown value '{target.Value}'" [] ]
+                            Reference.Broken [
+                                report "R001" target.Range "top-level function" $"unknown value '{target.Value}'" []
+                            ]
                         | None, ids -> Reference.Broken ids
-                    resolvedOperators[name.Value] <-
-                        { Name = own name.Value
-                          Function = target
-                          Precedence = precedence
-                          Associativity = associativity }
+                    resolvedOperators[name.Value] <- {
+                        Name = own name.Value
+                        Function = target
+                        Precedence = precedence
+                        Associativity = associativity
+                    }
             | _ -> ()
 
     // ---- Ports, header and exports
@@ -1197,25 +1232,27 @@ type private Resolver(context: ModuleContext, written: Module) =
         let add (name: Identifier) kind (scheme: Scheme) (problems: DiagnosticId list) =
             if statics.ContainsKey name.Value then
                 report "R004" name.Range "unique top-level name" $"duplicate '{name.Value}'" [] |> ignore
-            statics[name.Value] <-
-                { Name = own name.Value
-                  Kind = ValueKind.External kind
-                  Scheme = if problems.IsEmpty then scheme else { Variables = []; Body = Type.Poison problems } }
+            statics[name.Value] <- {
+                Name = own name.Value
+                Kind = ValueKind.External kind
+                Scheme = if problems.IsEmpty then scheme else { Variables = []; Body = Type.Poison problems }
+            }
         for declaration in tree.Declarations do
             match declaration.Value with
             | TypeAnnotation(name, written) when isForeign ->
                 let scheme, problems = declared.Annotation written
                 let problems =
                     match problems, unsupported scheme.Body with
-                    | [], Some kind ->
-                        [ report
-                              "R016"
-                              written.Range
-                              "type with a .NET form"
-                              (TypeText.mono
-                                  (scheme.Variables |> List.map (fun variable -> variable.Id, variable) |> Map.ofList)
-                                  kind)
-                              [] ]
+                    | [], Some kind -> [
+                        report
+                            "R016"
+                            written.Range
+                            "type with a .NET form"
+                            (TypeText.mono
+                                (scheme.Variables |> List.map (fun variable -> variable.Id, variable) |> Map.ofList)
+                                kind)
+                            []
+                      ]
                     | _ -> problems
                 add name $"{context.Source.Id.Package} {dotted context.Source.Id.Name}.{name.Value}" scheme problems
             | CustomType(_, _, first :: _) when isForeign ->
@@ -1240,24 +1277,27 @@ type private Resolver(context: ModuleContext, written: Module) =
                         match payloads with
                         | [] -> [ report "R011" written.Range "supported port shape" (shown scheme.Body) [] ]
                         | payload :: _ when serialisable payload -> []
-                        | payload :: _ ->
-                            [ report "R011" written.Range "closed serialisable port payload" (shown payload) [] ]
+                        | payload :: _ -> [
+                            report "R011" written.Range "closed serialisable port payload" (shown payload) []
+                          ]
                 add name $"port:{name.Value}" scheme problems
             | _ -> ()
 
     let exports (values: Set<string>) : ExportSelection =
-        let everything =
-            { Values = Set.union values (Set.ofSeq statics.Keys)
-              Types =
+        let everything = {
+            Values = Set.union values (Set.ofSeq statics.Keys)
+            Types =
                 declared.Types
                 |> Map.toList
                 |> List.map (fun (name, info) -> name.Name, isOpen info.Shape)
                 |> Map.ofList
-              Operators = Set.ofSeq resolvedOperators.Keys }
+            Operators = Set.ofSeq resolvedOperators.Keys
+        }
         match tree.Header.Value.Exposing.Value with
-        | ExposeAll ->
-            { everything with
-                Values = everything.Values |> Set.filter (fun name -> not (context.AddedValues.ContainsKey name)) }
+        | ExposeAll -> {
+            everything with
+                Values = everything.Values |> Set.filter (fun name -> not (context.AddedValues.ContainsKey name))
+          }
         | Explicit items ->
             let seen = Dictionary<string, Identifier>()
             let once (name: Identifier) =
@@ -1291,8 +1331,10 @@ type private Resolver(context: ModuleContext, written: Module) =
                     match Map.tryFind (own name.Value) declared.Types with
                     | None -> missing "type" name (damagedType name.Value)
                     | Some info ->
-                        chosen <-
-                            { chosen with Types = chosen.Types.Add(name.Value, constructors && isOpen info.Shape) }
+                        chosen <- {
+                            chosen with
+                                Types = chosen.Types.Add(name.Value, constructors && isOpen info.Shape)
+                        }
                         match info.Shape with
                         | TypeShape.Union cases ->
                             if constructors then
@@ -1319,28 +1361,26 @@ type private Resolver(context: ModuleContext, written: Module) =
     let origins () =
         let place (range: SourceRange) message origin =
             origin, { Path = path; Range = range; Message = message; Origin = Some origin }
-        Map.ofList
-            [ for declaration in List.rev tree.Declarations do
-                  match declaration.Value with
-                  | ValueDeclaration(Named(name, _), _)
-                  | PortDeclaration(name, _)
-                  | TypeAnnotation(name, _) -> place name.Range "Value declared here." (OriginKey.Value(own name.Value))
-                  | TypeAlias(name, _, _) -> place name.Range "Type declared here." (OriginKey.Type(own name.Value))
-                  | CustomType(name, _, cases) ->
-                      place name.Range "Type declared here." (OriginKey.Type(own name.Value))
-                      for case in cases do
-                          place
-                              case.Value.Name.Range
-                              "Value declared here."
-                              (OriginKey.Value(own case.Value.Name.Value))
-                  | InfixDeclaration(_, _, name, _) ->
-                      place name.Range "Operator declared here." (OriginKey.Operator(own name.Value))
-                  | _ -> ()
-              for KeyValue(name, (info, written)) in declared.Constructors do
-                  match info.Kind with
-                  | ValueKind.RecordConstructor _ ->
-                      place written.Range "Value declared here." (OriginKey.Value(own name))
-                  | _ -> () ]
+        Map.ofList [
+            for declaration in List.rev tree.Declarations do
+                match declaration.Value with
+                | ValueDeclaration(Named(name, _), _)
+                | PortDeclaration(name, _)
+                | TypeAnnotation(name, _) -> place name.Range "Value declared here." (OriginKey.Value(own name.Value))
+                | TypeAlias(name, _, _) -> place name.Range "Type declared here." (OriginKey.Type(own name.Value))
+                | CustomType(name, _, cases) ->
+                    place name.Range "Type declared here." (OriginKey.Type(own name.Value))
+                    for case in cases do
+                        place case.Value.Name.Range "Value declared here." (OriginKey.Value(own case.Value.Name.Value))
+                | InfixDeclaration(_, _, name, _) ->
+                    place name.Range "Operator declared here." (OriginKey.Operator(own name.Value))
+                | _ -> ()
+            for KeyValue(name, (info, written)) in declared.Constructors do
+                match info.Kind with
+                | ValueKind.RecordConstructor _ ->
+                    place written.Range "Value declared here." (OriginKey.Value(own name))
+                | _ -> ()
+        ]
 
     /// The names that definitions do not cover.
     let declarations () =
@@ -1363,16 +1403,19 @@ type private Resolver(context: ModuleContext, written: Module) =
         headerAndPorts ()
         let groups, scope = definitions true Map.empty tree.Declarations
         let selected = exports (scope |> Map.keys |> Set.ofSeq)
-        { Value =
-            { Context = context
-              Surface = surface context.Source.Id tree
-              Exports = selected
-              Types = declared.Types
-              Operators = resolvedOperators |> Seq.map (fun entry -> entry.Key, entry.Value) |> Map.ofSeq
-              StaticValues = statics |> Seq.map (fun entry -> entry.Key, entry.Value) |> Map.ofSeq
-              Origins = origins ()
-              Groups = groups
-              Mentions = mentions.ToArray() }
-          Diagnostics = diagnostics.All }
+        {
+            Value = {
+                Context = context
+                Surface = surface context.Source.Id tree
+                Exports = selected
+                Types = declared.Types
+                Operators = resolvedOperators |> Seq.map (fun entry -> entry.Key, entry.Value) |> Map.ofSeq
+                StaticValues = statics |> Seq.map (fun entry -> entry.Key, entry.Value) |> Map.ofSeq
+                Origins = origins ()
+                Groups = groups
+                Mentions = mentions.ToArray()
+            }
+            Diagnostics = diagnostics.All
+        }
 
 let run context tree = Resolver(context, tree).Run()
