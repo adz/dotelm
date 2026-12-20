@@ -37,6 +37,7 @@
     <Compile Include="CoreTests.fs" />
     <Compile Include="GenerateTests.fs" />
     <Compile Include="BuildTests.fs" />
+    <Compile Include="DebuggingTests.fs" />
     <Compile Include="ChecksTests.fs" />
     <Compile Include="ChecksSafetyTests.fs" />
     <Compile Include="ChecksSolverTests.fs" />
@@ -50,8 +51,12 @@
     <Compile Include="PackageTests.fs" />
     <Compile Include="../Termacy.Elm.Speed/Editor.fs" />
     <Compile Include="EditorTests.fs" />
+    <Compile Include="AotClientTests.fs" />
+    <Compile Include="InspectTests.fs" />
+    <ProjectReference Include="../Termacy.Elm.DebugHost/Termacy.Elm.DebugHost.csproj" />
     <ProjectReference Include="../../src/Termacy.Elm.Compiler/Termacy.Elm.Compiler.fsproj" />
     <ProjectReference Include="../../src/Termacy.Elm.Cli/Termacy.Elm.Cli.fsproj" />
+    <ProjectReference Include="../../src/Termacy.Elm.Cli.Client/Termacy.Elm.Cli.Client.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../src/Termacy.Elm.Core/Termacy.Elm.Core.csproj" />
     <PackageReference Include="Microsoft.ILVerification" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />

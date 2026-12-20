@@ -78,7 +78,8 @@ type private Part =
 type private Bound = { Part: Part; Assembly: Assembly; Methods: Map<string, MethodInfo>; Classes: Map<GlobalName, System.Type> }
 type private LinkKey =
     { Name: string; Roots: GlobalName list; Main: GlobalName option; Eager: GlobalName list
-      Api: Map<ModuleId, obj>; Uses: Map<string, ModuleId * string * SourceRange> }
+      Api: Map<ModuleId, obj>; Uses: Map<string, ModuleId * string * SourceRange>
+      AliasSources: Map<ModuleId, string * byte array> }
 type Cache =
     private { Descriptions: Map<ModuleId, Description>; Parts: Map<ModuleId, Part>; Bound: Map<ModuleId, Bound>
               Link: (LinkKey * byte array) option
@@ -171,7 +172,7 @@ let private signatures (stamp: ModuleId -> obj) (methods: Map<GlobalName, Flat.M
     methods |> Map.map (fun _ item -> signature item)
 
 /// The module ids returned are those whose IL was generated, not those whose cached bytes were loaded again.
-let build name library contents (modules: Map<ModuleId, Module>) (roots: GlobalName list) (main: GlobalName option) (publicTypes: Map<ModuleId, Set<string>>) (cache: Cache) : Result<Cache * Bundle * ModuleId list, string list> =
+let build name library contents (modules: Map<ModuleId, Module>) (roots: GlobalName list) (main: GlobalName option) (publicTypes: Map<ModuleId, Set<string>>) (cache: Cache) (valueMain: bool) : Result<Cache * Bundle * ModuleId list, string list> =
     Deep.run (fun () ->
         let descriptions =
             modules |> Map.map (fun id core ->
@@ -237,7 +238,7 @@ let build name library contents (modules: Map<ModuleId, Module>) (roots: GlobalN
                             let links = { Emit.unlinked with Methods = methods; Classes = classes; Shapes = Some shapeAssembly; Part = true }
                             let own = Map.ofList [ id, description.Core ]
                             let roots = [ for _, definitions in description.Core.Definitions do for definition in definitions -> definition.Name ]
-                            Emit.linked (partName id) library contents own schemes imports layouts roots [] None links Map.empty
+                            Emit.linked (partName id) library contents own schemes imports layouts roots [] None links Map.empty false
                             |> Result.map (fun (bytes, program) ->
                                 compiled.Add id
                                 let methods =
@@ -281,7 +282,8 @@ let build name library contents (modules: Map<ModuleId, Module>) (roots: GlobalN
                     let reusable =
                         Map.tryFind id cache.Bound |> Option.filter (fun old ->
                             shapes = cache.Shapes &&
-                            (obj.ReferenceEquals(old.Part, part) || (obj.ReferenceEquals(old.Part.Stamp, part.Stamp) && old.Part.Dependencies = part.Dependencies)))
+                            // Equal public signatures do not guarantee that private aliases and types still exist.
+                            obj.ReferenceEquals(old.Part, part))
                     let found =
                         match reusable with
                         | Some old ->
@@ -350,14 +352,20 @@ let build name library contents (modules: Map<ModuleId, Module>) (roots: GlobalN
             let uses = uses |> Seq.map (|KeyValue|) |> Map.ofSeq
             let key =
                 { Name = name; Roots = roots; Main = main; Eager = eager; Api = parts |> Map.map (fun _ part -> part.Stamp)
-                  Uses = uses |> Map.map (fun _ struct (home, owner, site) -> home.Id, owner, home.Sites[site]) }
+                  Uses = uses |> Map.map (fun _ struct (home, owner, site) -> home.Id, owner, home.Sites[site])
+                  // Alias initialisers are emitted again in the entry image, whose PDB must follow their source too.
+                  AliasSources =
+                    imports |> Map.toSeq |> Seq.choose (fun (_, item) ->
+                        match item.Definition.Value.Body.Form with
+                        | Form.Global _ | Form.External _ | Form.Constructor _ -> Some(item.Home.Id, (item.Home.Path, item.Home.SourceHash))
+                        | _ -> None) |> Map.ofSeq }
             let entry =
                 match cache.Link with
                 | Some(old, bytes) when old = key -> Ok bytes
                 | _ ->
                     let methods, classes = bind context library imports layouts
                     let links = { Emit.unlinked with Methods = methods; Classes = classes; Shapes = Some shapeAssembly }
-                    Emit.linked name library contents Map.empty schemes imports layouts (roots @ eager |> List.distinct) roots main links uses |> Result.map fst
+                    Emit.linked name library contents Map.empty schemes imports layouts (roots @ eager |> List.distinct) roots main links uses valueMain |> Result.map fst
             entry |> Result.map (fun entry ->
                 let assemblies = Map.ofList [ yield shapeName, shapeBytes
                                               for KeyValue(id, part) in parts do yield partName id, part.Bytes

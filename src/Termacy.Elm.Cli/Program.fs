@@ -3,15 +3,17 @@ module Termacy.Elm.Cli.Program
 open System
 open System.IO
 open System.Text.Json
+open System.Text.Json.Nodes
 open System.Text.RegularExpressions
 open System.Threading
 open Termacy.Elm.Compiler
 open Termacy.Elm.Compiler.Checking
 
 let private usage = """termacy-elm build --project DIR --out FILE [--main Main.main] [--name NAME] [--format text|msbuild] [--library DIR]... [--assembly FILE]...
-    [--libraries DIR]
+    [--libraries DIR] [--short-paths]
     Makes a .NET assembly: a program that runs the value after --main, or without it one that .NET code calls. A library is a folder
-    with elm.json, and an assembly is the .NET code of one.
+    with elm.json, and an assembly is the .NET code of one. Debuggers find the sources by their whole paths; with --short-paths the
+    same sources give the same bytes in any folder.
 termacy-elm build --project DIR --pipe NAME [--main Main.main] [--name NAME] [--format text|json]
     Checks, builds and loads a development image in the running compiler. The last good version stays when a build fails.
 termacy-elm prove --project DIR [--full] [--format text|json] [--library DIR]... [--libraries DIR]
@@ -23,6 +25,10 @@ termacy-elm check --project DIR (--pipe NAME | --fresh) [--format text|json] [--
     Checks DIR/src, with the running compiler or from nothing. Exits with 1 when there are errors in the code.
 termacy-elm language-server [--project DIR] [--library DIR]... [--libraries DIR]
     Serves an editor over standard input and output. Without --project it finds the elm.json around what the editor opens.
+termacy-elm mcp --project DIR [--library DIR]... [--assembly FILE]... [--libraries DIR]
+    Serves the look, uses, run, check and prove tools as an MCP server over standard input and output.
+termacy-elm inspect --project DIR [--format text|json] (look|uses|run|check|prove) [JSON-arguments]
+    One inspect operation as a command. The JSON arguments are the same object the MCP tools take.
 """
 
 type private Options = Map<string, string>
@@ -33,7 +39,7 @@ let private options (arguments: string list) : Options option =
     let rec read (found: Options) arguments =
         match arguments with
         | [] -> Some found
-        | ("--fresh" | "--full" | "--background" as name) :: rest -> read (found.Add(name, "")) rest
+        | ("--fresh" | "--full" | "--background" | "--short-paths" as name) :: rest -> read (found.Add(name, "")) rest
         | ("--library" | "--assembly" as name) :: value :: rest ->
             read (found.Add(name, match Map.tryFind name found with Some earlier -> $"{earlier}{between}{value}" | None -> value)) rest
         | ("--project" | "--out" | "--main" | "--name" | "--pipe" | "--libraries" | "--format" | "--review" | "--propose-lock" | "--rules-lock" | "--rules-signature" | "--rules-key" as name) :: value :: rest -> read (found.Add(name, value)) rest
@@ -49,6 +55,13 @@ let private catalog (options: Options) () =
 let private problem (message: string) =
     eprintfn "%s" (message.TrimEnd())
     2
+
+/// Reads the application's sources, or reports the file that could not be read.
+let private read (what: unit -> SourceFile list) =
+    try what ()
+    with :? UnauthorizedAccessException | :? IOException as e ->
+        eprintfn "%s" e.Message
+        exit 2
 
 /// Errors as MSBuild wants them, so that a build reports each at its place.
 let private forMsBuild (project: string) (problems: string) =
@@ -79,6 +92,40 @@ let private assemblies options =
         (several "--assembly" options |> List.map (Path.GetFullPath >> Reflection.Assembly.LoadFrom)
          |> List.filter (fun found -> found <> typeof<Termacy.Elm.Core.Order>.Assembly && found.IsDefined(typeof<Termacy.Elm.ElmPackageAttribute>, false)))
 
+let private runInspect (arguments: string list) : int =
+    let rec read (found: Options) arguments =
+        match arguments with
+        | ("--project" | "--format") as name :: value :: rest -> read (found.Add(name, value)) rest
+        | ("--library" | "--assembly") as name :: value :: rest ->
+            read (found.Add(name, match Map.tryFind name found with Some earlier -> $"{earlier}{between}{value}" | None -> value)) rest
+        | "--full" :: rest -> read (found.Add("--full", "")) rest
+        | tool :: rest when not (tool.StartsWith("-", StringComparison.Ordinal)) -> Some(found, tool, rest)
+        | _ -> None
+    let one (options: Options) tool (argumentsJson: string) format =
+        match Inspect.start options["--project"] (assemblies options) (catalog options) with
+        | Error problems -> problem (Diagnostics.text problems)
+        | Ok state ->
+            use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L)
+            let arguments =
+                try JsonNode.Parse argumentsJson
+                with :? JsonException -> JsonObject()
+            match Inspect.call state runner tool arguments |> snd with
+            | Inspect.Outcome.Bad message -> problem message
+            | Inspect.Outcome.Good node ->
+                if format = "json" then printfn "%s" (node.ToJsonString())
+                else printfn "%s" (node.ToJsonString(JsonSerializerOptions(WriteIndented = true)))
+                0
+    match read Map.empty arguments with
+    | Some(options, tool, rest) when options.ContainsKey "--project" ->
+        let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
+        if format <> "text" && format <> "json" then problem usage
+        else
+            match rest with
+            | [] -> one options tool "{}" format
+            | [ argumentsJson ] -> one options tool argumentsJson format
+            | _ -> problem usage
+    | _ -> problem usage
+
 let private showBuild format reply =
     use document = JsonDocument.Parse(reply: string)
     let root = document.RootElement
@@ -95,6 +142,7 @@ let private showBuild format reply =
 let main arguments =
     match List.ofArray arguments with
     | [ "--internal-check-replay"; image; home; methodName ] -> ChecksReplay.worker image home methodName
+    | "inspect" :: rest -> runInspect rest
     | command :: rest ->
         match command, options rest with
         | "serve", Some options when options.ContainsKey "--project" && options.ContainsKey "--pipe" ->
@@ -112,13 +160,24 @@ let main arguments =
             use input = Console.OpenStandardInput()
             use output = Console.OpenStandardOutput()
             LanguageServer.run input output (Map.tryFind "--project" options) libraries (catalog options)
+        | "mcp", Some options when options.ContainsKey "--project" ->
+            match Inspect.start options["--project"] (assemblies options) (catalog options) with
+            | Error problems -> problem (Diagnostics.text problems)
+            | Ok state ->
+                use input = Console.OpenStandardInput()
+                use output = Console.OpenStandardOutput()
+                use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L)
+                Mcp.run input output state runner
+        | "inspect-evaluate", Some _ ->
+            Evaluate.serve (Console.OpenStandardInput()) (Console.OpenStandardOutput())
         | "build", Some options when options.ContainsKey "--project" && options.ContainsKey "--pipe" && not (options.ContainsKey "--out") ->
             let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
             if format <> "text" && format <> "json" then problem usage
             else
+                let sources = read (fun () -> Project.sources options["--project"])
                 try
                     use client = new Service.Client(options["--pipe"])
-                    Service.build client (Project.sources options["--project"]) (options |> Map.tryFind "--name" |> Option.defaultValue "Program") (Map.tryFind "--main" options)
+                    Service.build client sources (options |> Map.tryFind "--name" |> Option.defaultValue "Program") (Map.tryFind "--main" options)
                     |> showBuild format
                 with :? IOException | :? TimeoutException ->
                     problem $"""No compiler is running on the pipe "{options["--pipe"]}". Start one with termacy-elm serve."""
@@ -127,7 +186,8 @@ let main arguments =
             | Error problems -> problem (Diagnostics.text problems)
             | Ok catalog ->
                 let purpose = match Map.tryFind "--main" options with Some main -> Build.Purpose.Run main | None -> Build.Purpose.Call
-                match Build.program (options |> Map.tryFind "--name" |> Option.defaultValue "Program") catalog (assemblies options) (Project.sources options["--project"]) purpose with
+                let place = if options.ContainsKey "--short-paths" then id else Project.place options["--project"]
+                match Build.programAt place (options |> Map.tryFind "--name" |> Option.defaultValue "Program") catalog (assemblies options) (read (fun () -> Project.sources options["--project"])) purpose with
                 | Ok image ->
                     File.WriteAllBytes(options["--out"], image)
                     0
@@ -136,7 +196,7 @@ let main arguments =
                     1
         | "prove", Some options when options.ContainsKey "--project" ->
             let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
-            let sources = Project.checks options["--project"]
+            let sources = read (fun () -> Project.checks options["--project"])
             if format <> "text" && format <> "json" then problem usage
             elif options.ContainsKey "--background" && not (options.ContainsKey "--full") then problem "Background analysis requires --full; it never delays a quick answer."
             elif [ "--review"; "--propose-lock" ] |> List.exists (fun output ->
@@ -166,7 +226,7 @@ let main arguments =
                         if report.Answers |> List.forall (fun answer -> answer.Verdict = Checks.Verdict.Proved) then 0 else 1
         | "check", Some options when options.ContainsKey "--project" && options.ContainsKey "--pipe" <> options.ContainsKey "--fresh" ->
             let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
-            let sources = Project.sources options["--project"]
+            let sources = read (fun () -> Project.sources options["--project"])
             if format <> "text" && format <> "json" then problem usage
             elif sources.IsEmpty then problem $"""There are no Elm files under {Path.Combine(options["--project"], "src")}."""
             elif options.ContainsKey "--fresh" then

@@ -6,9 +6,12 @@
       <ElmLibrary Include="../money;../stock" />   folders of the libraries it uses
 
     The .NET side of a library is an ordinary reference of this project.
+    Elm assemblies embed their portable PDBs; copying the assembly also copies its source locations.
   -->
   <PropertyGroup>
     <ElmCompiler Condition="'$(ElmCompiler)' == ''">$(MSBuildThisFileDirectory)../src/Termacy.Elm.Cli/bin/$(Configuration)/net10.0/termacy-elm.dll</ElmCompiler>
+    <!-- As for C#: whole source paths for a debugger, except where a build must not depend on its folder. -->
+    <ElmPaths Condition="'$(ContinuousIntegrationBuild)' == 'true'">--short-paths</ElmPaths>
   </PropertyGroup>
   <Target Name="FindElm" AfterTargets="ResolveProjectReferences" BeforeTargets="ResolveAssemblyReferences" Condition="'@(ElmProject)' != ''">
     <ItemGroup>
@@ -21,7 +24,7 @@
   <Target Name="CompileElm" AfterTargets="FindElm" BeforeTargets="ResolveAssemblyReferences" Condition="'@(ElmProject)' != ''"
           Inputs="@(ElmInput);@(ElmAssembly);$(ElmCompiler)" Outputs="%(ElmOutput.Identity)">
     <MakeDir Directories="$(IntermediateOutputPath)elm" />
-    <Exec Command="dotnet &quot;$(ElmCompiler)&quot; build --format msbuild --project &quot;%(ElmOutput.Project)&quot; --name %(ElmOutput.AssemblyName) --out &quot;%(ElmOutput.FullPath)&quot; @(ElmLibrary->'--library &quot;%(FullPath)&quot;', ' ') @(ElmAssembly->'--assembly &quot;%(FullPath)&quot;', ' ')" StandardOutputImportance="low" />
+    <Exec Command="dotnet &quot;$(ElmCompiler)&quot; build --format msbuild --project &quot;%(ElmOutput.Project)&quot; --name %(ElmOutput.AssemblyName) --out &quot;%(ElmOutput.FullPath)&quot; @(ElmLibrary->'--library &quot;%(FullPath)&quot;', ' ') @(ElmAssembly->'--assembly &quot;%(FullPath)&quot;', ' ') $(ElmPaths)" StandardOutputImportance="low" />
   </Target>
   <Target Name="ReferenceElm" AfterTargets="CompileElm" BeforeTargets="ResolveAssemblyReferences" Condition="'@(ElmProject)' != ''">
     <ItemGroup>

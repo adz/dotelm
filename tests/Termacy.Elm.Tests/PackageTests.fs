@@ -68,6 +68,29 @@ let private shows definitions (wanted: (string * string) list) =
     Assert.True(wrong.IsEmpty, String.Join("\n", wrong))
 
 [<Fact>]
+let ``Bytes are equal when they hold the same bytes, unlike in a browser`` () =
+    shows "" [
+        "BE.encode (BE.unsignedInt8 1) == BE.encode (BE.unsignedInt8 2)", "False"
+        "BE.encode (BE.sequence []) == BE.encode (BE.unsignedInt8 1)", "False"
+        "BE.encode (BE.unsignedInt8 1) == BE.encode (BE.unsignedInt8 1)", "True"
+    ]
+
+[<Fact>]
+let ``janitor json array and alternative cases retain the public Elm semantics`` () =
+    // pr-9/22 extend browser-only array-likes; plain JSON still distinguishes arrays from indexed objects.
+    // pr-22/32 distinguish linked alternatives from map argument arrays in the private virtual-DOM equality helper.
+    shows "" [
+        "D.decodeString (D.list D.int) \"[1,2]\"", "Ok [1,2]"
+        "D.decodeString (D.array D.int) \"[]\"", "Ok (Array.fromList [])"
+        "D.decodeString (D.list D.int) \"{\\\"0\\\":1,\\\"length\\\":1}\" |> Result.toMaybe", "Nothing"
+        "D.decodeString (D.oneOf [ D.fail \"first\", D.int ]) \"7\"", "Ok 7"
+        "D.decodeString (D.oneOf []) \"7\" |> Result.toMaybe", "Nothing"
+        "D.decodeString (D.oneOf [ D.int ]) \"true\" |> Result.toMaybe", "Nothing"
+        "D.decodeString (D.map2 (+) (D.index 0 D.int) (D.index 1 D.int)) \"[2,3]\"", "Ok 5"
+        "D.decodeString (D.map2 (+) (D.index 0 D.int) (D.index 1 D.int)) \"[2,true]\" |> Result.toMaybe", "Nothing"
+    ]
+
+[<Fact>]
 let ``JSON is written as JavaScript writes it`` () =
     shows "" [
         "E.encode 0 (E.object [ ( \"name\", E.string \"Tom\" ), ( \"age\", E.int 42 ), ( \"name\", E.string \"Ann\" ) ])", "\"{\\\"name\\\":\\\"Ann\\\",\\\"age\\\":42}\""

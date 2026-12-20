@@ -33,7 +33,7 @@ let ``cached module code binds an unchanged importer to a changed dependency`` (
     let snapshot, reply = Session.empty catalog |> Session.update 1L [ Session.Replace(a 1); Session.Replace b ]
     let roots = [ { Module = b.Id; Name = "it" } ]
     let build snapshot (reply: Session.Reply) cache =
-        match Build.incremental "Program" Generated.library catalog snapshot reply.Interfaces roots None cache with
+        match Build.incremental "Program" Generated.library catalog snapshot reply.Interfaces roots None cache false with
         | Ok result -> result
         | Error problems -> failwith (String.Join("\n", problems))
     let cache, first, _ = build snapshot reply Build.empty
@@ -66,7 +66,7 @@ let ``adding private generic code and types does not compile importers`` () =
     let first, reply = Session.empty catalog |> Session.update 1L [ Session.Replace a; Session.Replace b ]
     let roots = [ { Module = b.Id; Name = "it" } ]
     let build snapshot (reply: Session.Reply) cache =
-        match Build.incremental "Program" Generated.library catalog snapshot reply.Interfaces roots None cache with
+        match Build.incremental "Program" Generated.library catalog snapshot reply.Interfaces roots None cache false with
         | Ok result -> result
         | Error problems -> failwith (String.Join("\n", problems))
     let cache, _, _ = build first reply Build.empty
@@ -94,7 +94,7 @@ let ``module assemblies are cold identical after seeded shape and dependency edi
         Assert.Empty reply.Diagnostics
         let roots = [ { Module = b.Id; Name = "it" } ]
         let build snapshot (reply: Session.Reply) cache =
-            match Build.incremental "Program" Generated.library catalog snapshot reply.Interfaces roots None cache with
+            match Build.incremental "Program" Generated.library catalog snapshot reply.Interfaces roots None cache false with
             | Ok result -> result
             | Error problems -> failwith (String.Join("\n", problems))
         let updated, incremental, _ = build next reply cache
@@ -157,7 +157,7 @@ let ``edits along a chain of modules give what a cold build gives`` (seed: int) 
     let random = Random seed
     let roots = [ { Module = (source "C" "").Id; Name = "it" } ]
     let build snapshot (reply: Session.Reply) cache =
-        match Build.incremental "Program" Generated.library catalog snapshot reply.Interfaces roots None cache with
+        match Build.incremental "Program" Generated.library catalog snapshot reply.Interfaces roots None cache false with
         | Ok result -> result
         | Error problems -> failwith (String.Join("\n", problems))
     let chosen = choices |> List.map (fun (name, _) -> name, 0) |> dict |> System.Collections.Generic.Dictionary

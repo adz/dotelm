@@ -13,6 +13,8 @@ open Termacy.Elm.Compiler.Generate
 type State =
     { Catalog: unit -> Result<Bootstrap.Catalog, Diagnostic list>
       Snapshot: Session.Snapshot; Version: int64; Sources: Map<ModuleId, SourceFile>
+      /// The digest of each source, kept so a status request never hashes unchanged files again.
+      Digests: Map<ModuleId, string>
       CurrentCatalog: Bootstrap.Catalog; Library: Library.Library; BuildCache: Build.Cache; Loaded: Incremental.Loaded option }
 
 type Failure = { Code: string; Message: string }
@@ -87,7 +89,7 @@ let private status state =
             writer.WriteString("package", id.Package)
             writer.WriteString("module", dotted id.Name)
             writer.WriteString("path", source.Path)
-            writer.WriteString("digest", digest source.Text)
+            writer.WriteString("digest", state.Digests[id])
             writer.WriteEndObject()
         writer.WriteEndArray())
 
@@ -108,7 +110,7 @@ let startWith (assemblies: Reflection.Assembly list) (catalog: unit -> Result<Bo
     catalog () |> Result.bind (fun found ->
         let snapshot, reply = Session.update 0L [] (Session.empty found)
         if reply.Diagnostics.IsEmpty then
-            Ok { Catalog = catalog; Snapshot = snapshot; Version = 0L; Sources = Map.empty
+            Ok { Catalog = catalog; Snapshot = snapshot; Version = 0L; Sources = Map.empty; Digests = Map.empty
                  CurrentCatalog = found; Library = Library.load assemblies; BuildCache = Build.empty; Loaded = None }
         else Error reply.Diagnostics)
 
@@ -144,7 +146,7 @@ let private compile (state: State) (reply: Session.Reply) name main roots =
         match targets with
         | Error problem -> answer noWork false [ problem ]
         | Ok(roots, main) ->
-            match Build.incremental name state.Library state.CurrentCatalog state.Snapshot reply.Interfaces roots main state.BuildCache with
+            match Build.incremental name state.Library state.CurrentCatalog state.Snapshot reply.Interfaces roots main state.BuildCache false with
             | Error problems -> answer noWork false problems
             | Ok(cache, bundle, work) ->
                 let loaded = match state.Loaded with Some previous -> Incremental.replace previous bundle | None -> Incremental.load bundle
@@ -200,13 +202,13 @@ let handle (state: State) (line: string) : State * string =
                 else state.CurrentCatalog, []
             let version = state.Version + 1L
             let snapshot, reply = Session.update version (reload @ edits) state.Snapshot
-            let sources =
-                (state.Sources, edits) ||> List.fold (fun sources edit ->
+            let sources, digests =
+                ((state.Sources, state.Digests), edits) ||> List.fold (fun (sources, digests) edit ->
                     match edit with
-                    | Session.Replace source -> sources.Add(source.Id, source)
-                    | Session.Remove id -> sources.Remove id
-                    | Session.Reconfigure _ -> sources)
-            let next = { state with Snapshot = snapshot; Version = version; Sources = sources; CurrentCatalog = catalog }
+                    | Session.Replace source -> sources.Add(source.Id, source), digests.Add(source.Id, digest source.Text)
+                    | Session.Remove id -> sources.Remove id, digests.Remove id
+                    | Session.Reconfigure _ -> sources, digests)
+            let next = { state with Snapshot = snapshot; Version = version; Sources = sources; Digests = digests; CurrentCatalog = catalog }
             match configuration with
             | None -> next, answer sources reply None
             | Some(name, main, roots) -> compile next reply name main roots

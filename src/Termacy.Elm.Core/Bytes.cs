@@ -12,6 +12,7 @@ public sealed class Bytes(ReadOnlyMemory<byte> memory) : ElmValue
     internal readonly byte[] Target;
     internal Bytes(byte[] target) : this(target.AsMemory()) => Target = target;
     public ReadOnlyMemory<byte> Memory => memory;
+    // Elm in a browser finds any two Bytes equal, whatever they hold. That is a bug there, and silent, so it is not copied.
     public override bool Same(ElmValue other, Equality work) => memory.Span.SequenceEqual(((Bytes)other).Memory.Span);
     public override void Show(Display to) => to.Text($"<{memory.Length} bytes>");
 }

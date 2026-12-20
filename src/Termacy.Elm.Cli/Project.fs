@@ -19,6 +19,11 @@ let private inFolder (root: string) (part: string) : SourceFile list =
             { Id = { Package = package; Name = relative.Substring(0, relative.Length - 4).Split '/' |> List.ofArray }
               Path = part + "/" + relative; Text = File.ReadAllText path } ]
 
+/// The whole path of a source, for a debugger. The packages that come with the tool have no file, and keep their short one.
+let place root (path: string) =
+    let own = Path.Combine(root, path)
+    if File.Exists own then Path.GetFullPath own elif File.Exists path then Path.GetFullPath path else path
+
 /// Every Elm file under the project's `src`, named by where it is.
 let sources root = inFolder root "src"
 

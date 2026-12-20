@@ -14,6 +14,10 @@ type Work = { Lowered: ModuleId list; Compiled: ModuleId list }
 
 let empty = { Catalog = None; Modules = Map.empty; Library = None; Generated = Incremental.empty }
 
+/// Keeps the lowered modules but not anything generated. A run evaluates a private value whose code changes between calls,
+/// so generated parts and the linked entry must not be reused, while the lowered core of unchanged modules may be.
+let withoutGenerated (cache: Cache) = { cache with Generated = Incremental.empty }
+
 /// Keeps core for modules whose checking inputs have not changed. Old caches remain usable with old snapshots.
 let prepare catalog (snapshot: Session.Snapshot) interfaces (cache: Cache) =
     let worked = ResizeArray<ModuleId>()
@@ -29,7 +33,7 @@ let prepare catalog (snapshot: Session.Snapshot) interfaces (cache: Cache) =
     { Catalog = Some catalog; Modules = modules; Library = cache.Library; Generated = if sameCatalog then cache.Generated else Incremental.empty }, Map.map (fun _ (_, core) -> core) modules, List.ofSeq worked
 
 /// A development image made of cached module assemblies. Release builds still use `run`.
-let incremental name library catalog snapshot interfaces (roots: GlobalName list) (main: GlobalName option) cache =
+let incremental name library catalog snapshot interfaces (roots: GlobalName list) (main: GlobalName option) cache (valueMain: bool) =
     let cache, modules, lowered = prepare catalog snapshot interfaces cache
     let missing =
         roots @ Option.toList main |> List.filter (fun name ->
@@ -47,7 +51,7 @@ let incremental name library catalog snapshot interfaces (roots: GlobalName list
                     (contract.Types |> Map.toList |> List.map fst |> Set.ofList)
                     (contract.ReferencedTypes |> Map.toList |> List.map fst
                      |> List.filter (fun name -> name.Module = id) |> List.map _.Name |> Set.ofList))
-        Incremental.build name library (Bootstrap.contents catalog) modules roots main publicTypes generated
+        Incremental.build name library (Bootstrap.contents catalog) modules roots main publicTypes generated valueMain
         |> Result.map (fun (generated, bundle, compiled) ->
             { cache with Library = Some library; Generated = generated }, bundle, { Lowered = lowered; Compiled = compiled })
 
@@ -63,11 +67,14 @@ type Purpose =
     /// An assembly for other .NET code, with everything that the application's modules expose.
     | Call
 
-/// Checks an application and makes an assembly of it. Otherwise, every problem as text.
-let program (name: string) (catalog: Bootstrap.Catalog) (assemblies: Reflection.Assembly list) (sources: SourceFile list) (purpose: Purpose) : Result<byte array, string> =
+/// Checks an application and makes an assembly of it. Otherwise, every problem as text. `place` gives a debugger the file of
+/// a source path: an editor sets a breakpoint by the whole path. Faults keep the short one.
+let programAt (place: string -> string) (name: string) (catalog: Bootstrap.Catalog) (assemblies: Reflection.Assembly list) (sources: SourceFile list) (purpose: Purpose) : Result<byte array, string> =
     let snapshot, reply = Session.empty catalog |> Session.update 1L (List.map Session.Replace sources)
     let make roots main =
-        run name (Library.load assemblies) catalog snapshot reply.Interfaces roots main
+        let _, modules, _ = prepare catalog snapshot reply.Interfaces empty
+        let modules = modules |> Map.map (fun _ item -> { item with Document = place item.Path })
+        Emit.run name (Library.load assemblies) (Bootstrap.contents catalog) modules roots main
         |> Result.mapError (fun problems -> String.Join("\n", problems) + "\n")
     if not reply.Diagnostics.IsEmpty then Error(Diagnostics.text reply.Diagnostics)
     else
@@ -83,6 +90,9 @@ let program (name: string) (catalog: Bootstrap.Catalog) (assemblies: Reflection.
             match sources |> List.tryFind (fun source -> source.Id.Name = home) with
             | Some source when reply.Interfaces[source.Id].Values.ContainsKey value -> make [] (Some { Module = source.Id; Name = value })
             | _ -> Error $"There is no exposed value {main}.\n"
+
+/// The same with the short source paths, so that equal sources give equal bytes wherever they are.
+let program name catalog assemblies sources purpose = programAt id name catalog assemblies sources purpose
 
 /// Retains lowered modules as well as answers. Recreate it when the library catalog or bindings change; call it serially.
 type PropertySession(catalog: Bootstrap.Catalog, assemblies: Reflection.Assembly list) =

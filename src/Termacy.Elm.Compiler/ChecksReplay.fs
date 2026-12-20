@@ -13,7 +13,7 @@ let private fault (error: ElmFault) =
     let struct (line, column) = error.Start
     $"{error.Code}: {error.Found} at {error.Place}:{line}:{column}"
 
-/// An implementation detail of the command host. It has no project loader and accepts only a generated replay image.
+/// An implementation detail of the check host. It has no project loader and accepts only a generated replay image.
 let worker image home methodName =
     try
         let context = new AssemblyLoadContext("isolated-property", true)

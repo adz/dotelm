@@ -250,7 +250,7 @@ let internal importers (snapshot: Snapshot) id : ModuleId list =
 
 /// All that can be found out about one module, whatever errors it has. Its text need not be what the project has, and the
 /// snapshot does not change.
-let internal examine (snapshot: Snapshot) (source: SourceFile) : ParseReport * Candidate option =
+let examine (snapshot: Snapshot) (source: SourceFile) : ParseReport * Candidate option =
     let report =
         match Map.tryFind source.Id snapshot.Entries with
         | Some entry when entry.Source = source -> entry.Report

@@ -248,6 +248,37 @@ type Answers(snapshot: Session.Snapshot, application: string) =
                     for item in item :: item.Inside do
                         if item.Name.Contains(text, StringComparison.OrdinalIgnoreCase) then source, item ]
 
+    /// The modules this one imports, in order, by their full names.
+    member _.Imports id : string list =
+        match Session.report snapshot id |> Option.bind _.Tree with
+        | None -> []
+        | Some tree -> tree.Imports |> List.map (fun item -> dotted item.Value.Name.Value)
+
+    /// The other modules whose names this module uses, whatever it imports.
+    member _.Uses id : string list =
+        match view id with
+        | None -> []
+        | Some view ->
+            view.Mentions
+            |> Array.choose (fun item ->
+                match item.Meaning with
+                | Meaning.Global key when (nameOf key).Module <> id -> Some(dotted (nameOf key).Module.Name)
+                | Meaning.Home home when home <> id -> Some(dotted home.Name)
+                | _ -> None)
+            |> Array.distinct |> Array.sort |> List.ofArray
+
+    /// The modules that import this one.
+    member _.Importers id : ModuleId list = Session.importers snapshot id
+
+    /// This module and everything that would have to be checked again if it changed.
+    member _.Affected id : ModuleId list =
+        let rec grow seen = function
+            | [] -> seen
+            | next ->
+                let more = next |> List.collect (Session.importers snapshot) |> List.filter (fun item -> not (Set.contains item seen))
+                grow (Set.union seen (Set.ofList more)) more
+        grow (Set.ofList [ id ]) [ id ] |> Set.toList |> List.sortBy (fun (item: ModuleId) -> dotted item.Name)
+
     /// What can be written at an offset. The file may be in the middle of a change: the unfinished word is taken to be a
     /// name, so that all around it can be read.
     member _.Complete(id, offset) : Item list =
