@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Render retained observations, not a second benchmark implementation."""
+
 import csv
 import platform
 import statistics
@@ -17,24 +18,83 @@ for row in rows:
     groups[row["kind"], row["backend"], row["program"]].append(row)
 assert all(len(group) == 20 for group in groups.values())
 
+
 def numbers(kind, backend, program, column="ms", scale=1):
     return [float(row[column]) / scale for row in groups[kind, backend, program]]
+
 
 def cell(values, decimals=2):
     return f"{statistics.median(values):.{decimals}f} [{min(values):.{decimals}f}–{max(values):.{decimals}f}]"
 
-def table(headers, rows):
-    return "\n".join(["| " + " | ".join(headers) + " |", "|" + "|".join("---" for _ in headers) + "|"] + ["| " + " | ".join(row) + " |" for row in rows])
 
-sizes = sorted({p for k,b,p in groups if k == "reload"}, key=int)
-reload_table = table(["Elm lines", "Warm IL ms", "Warm Roslyn ms", "First-process IL ms", "First-process Roslyn ms"],
-    [[size] + [cell(numbers(k,b,size)) for k,b in [("reload","IL"),("reload","CSharp"),("cold","IL"),("cold","CSharp")]] for size in sizes])
-labels = {"runList":"List (1,000,000)", "runTree":"AVL dictionary (100,000)", "runUpdate":"Messages (1,000,000)", "runArithmetic":"Arithmetic (1,000,000)"}
+def table(headers, rows):
+    return "\n".join(
+        [
+            "| " + " | ".join(headers) + " |",
+            "|" + "|".join("---" for _ in headers) + "|",
+        ]
+        + ["| " + " | ".join(row) + " |" for row in rows]
+    )
+
+
+sizes = sorted({p for k, b, p in groups if k == "reload"}, key=int)
+reload_table = table(
+    [
+        "Elm lines",
+        "Warm IL ms",
+        "Warm Roslyn ms",
+        "First-process IL ms",
+        "First-process Roslyn ms",
+    ],
+    [
+        [size]
+        + [
+            cell(numbers(k, b, size))
+            for k, b in [
+                ("reload", "IL"),
+                ("reload", "CSharp"),
+                ("cold", "IL"),
+                ("cold", "CSharp"),
+            ]
+        ]
+        for size in sizes
+    ],
+)
+labels = {
+    "runList": "List (1,000,000)",
+    "runTree": "AVL dictionary (100,000)",
+    "runUpdate": "Messages (1,000,000)",
+    "runArithmetic": "Arithmetic (1,000,000)",
+}
+
+
 def program_table(kind):
-    return table(["Program", "IL ms", "Roslyn ms", "Handwritten C# ms"],
-        [[label] + [cell(numbers(kind,b,name)) if (kind,b,name) in groups else "—" for b in ("IL","CSharp","HandCSharp")] for name,label in labels.items()])
-allocation_table = table(["Program", "IL bytes", "Roslyn bytes", "Handwritten C# bytes"],
-    [[label] + [cell(numbers("steady",b,name,"bytes"),0) if ("steady",b,name) in groups else "—" for b in ("IL","CSharp","HandCSharp")] for name,label in labels.items()])
+    return table(
+        ["Program", "IL ms", "Roslyn ms", "Handwritten C# ms"],
+        [
+            [label]
+            + [
+                cell(numbers(kind, b, name)) if (kind, b, name) in groups else "—"
+                for b in ("IL", "CSharp", "HandCSharp")
+            ]
+            for name, label in labels.items()
+        ],
+    )
+
+
+allocation_table = table(
+    ["Program", "IL bytes", "Roslyn bytes", "Handwritten C# bytes"],
+    [
+        [label]
+        + [
+            cell(numbers("steady", b, name, "bytes"), 0)
+            if ("steady", b, name) in groups
+            else "—"
+            for b in ("IL", "CSharp", "HandCSharp")
+        ]
+        for name, label in labels.items()
+    ],
+)
 with (results / "unloading.csv").open() as f:
     unloading = list(csv.DictReader(f))
 assert all(int(r["alive"]) == 0 and int(r["reloads"]) == 200 for r in unloading)
@@ -42,11 +102,30 @@ u = unloading[0]
 verification = (results / "ilverify.txt").read_text()
 assert "Verified." in verification and "Error" not in verification
 verified = verification.count("Verified.")
-source_files = ["Core.fs", "Programs.fs", "Lower.fs", "IL.fs", "CSharp.fs", "Harness.fs", "reference/Programs.cs"]
-line_table = table(["File", "Lines (including blanks/comments)"], [[name,str(len((root/name).read_text().splitlines()))] for name in source_files])
-cpu = next(line.split(":",1)[1].strip() for line in (results/"machine.txt").read_text().splitlines() if line.startswith("Model name:"))
-runtime = (results/"runtime.txt").read_text().strip()
-ratios = [statistics.median(numbers("reload","CSharp",s))/statistics.median(numbers("reload","IL",s)) for s in sizes]
+source_files = [
+    "Core.fs",
+    "Programs.fs",
+    "Lower.fs",
+    "IL.fs",
+    "CSharp.fs",
+    "Harness.fs",
+    "reference/Programs.cs",
+]
+line_table = table(
+    ["File", "Lines (including blanks/comments)"],
+    [[name, str(len((root / name).read_text().splitlines()))] for name in source_files],
+)
+cpu = next(
+    line.split(":", 1)[1].strip()
+    for line in (results / "machine.txt").read_text().splitlines()
+    if line.startswith("Model name:")
+)
+runtime = (results / "runtime.txt").read_text().strip()
+ratios = [
+    statistics.median(numbers("reload", "CSharp", s))
+    / statistics.median(numbers("reload", "IL", s))
+    for s in sizes
+]
 text = f"""# Backend trial
 
 ## Recommendation
@@ -159,8 +238,8 @@ random MVID and PE timestamp chosen by `PersistedAssemblyBuilder`; it changes no
 200 complete small-module reloads **per backend**, alternating in the same process; collection every ten pairs and after the
 last pair. **IL: 0/200 contexts alive; Roslyn: 0/200 alive**, asserted via weak references from a non-inlined unload boundary.
 No assembly, delegate or reflected type is retained by the host. The shared managed heap before/after is
-**{int(u['managedBefore']):,} / {int(u['managedAfter']):,} bytes**; process private memory is
-**{int(u['privateBefore']):,} / {int(u['privateAfter']):,} bytes**. These are combined process snapshots, not per-backend
+**{int(u["managedBefore"]):,} / {int(u["managedAfter"]):,} bytes**; process private memory is
+**{int(u["privateBefore"]):,} / {int(u["privateAfter"]):,} bytes**. These are combined process snapshots, not per-backend
 attribution. Runtime/native allocator caches can retain committed pages after successful assembly collection; weak-context
 collection is the unloading criterion, not an assertion that RSS returns to its starting value.
 
@@ -189,5 +268,7 @@ host; emitted programs use direct methods, fields and delegates, with no reflect
   WebAssembly, non-self tail recursion, extensible records, large real-package mixes, or PGO-enabled performance. This is a
   deliberately small design trial, not production core or backend code to move into the compiler unchanged.
 """
-(root/"RESULTS.md").write_text(text)
-print(f"Warm reload ratios: {ratios[0]:.1f}x / {ratios[1]:.1f}x; verified IL variants: {verified}")
+(root / "RESULTS.md").write_text(text)
+print(
+    f"Warm reload ratios: {ratios[0]:.1f}x / {ratios[1]:.1f}x; verified IL variants: {verified}"
+)
