@@ -359,12 +359,19 @@ main =
     )
     Assert.Equal<string list>([ "/there"; "c.txt text/plain cé"; "d  dd" ], List.sort (List.ofSeq saved))
 
-/// A server on this machine that says what it was sent.
-let private served (work: string -> 'a) : 'a =
-    let port =
+let private httpTestPort () =
+    match Environment.GetEnvironmentVariable "TERMACY_COMPARE_HTTP_PORT" with
+    | null
+    | "" ->
         use probe = new Sockets.TcpListener(IPAddress.Loopback, 0)
         probe.Start()
         (probe.LocalEndpoint :?> IPEndPoint).Port
+    // Comparison runs need identical Elm input, including the server URL embedded in it.
+    | port -> Int32.Parse port
+
+/// A server on this machine that says what it was sent.
+let private served (work: string -> 'a) : 'a =
+    let port = httpTestPort ()
     use listener = new HttpListener()
     listener.Prefixes.Add $"http://127.0.0.1:{port}/"
     listener.Start()

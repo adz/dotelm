@@ -1,36 +1,48 @@
 # Readability pass 2
-
-Reference: 138bb62. No push; vendor/ and corpus held/ untouched.
-Done: ensures-only polymorphism diagnostic fix (ChecksContracts.fs, CLI regression tests).
-ChecksContracts.fs: named predicate/postcondition/safety/entry/call stages; typed call uses;
-immutable preparation state; named proof-local range. Every function is at most 60 lines.
-Validation after refactor: solution build, 135 affected tests, 19 identical assembly images.
-Checks.fs (partial): named property preparation, quick sampling/diagram/solver scheduling,
-full sampling/proof/replay steps; ProofInputs/PropertyPreparation/ProofRequest records;
-typed proof attempts; search/work/replay limits named once. RunCore 795 -> 378 lines.
-Removed a type traversal that had no effects. Scheduling, bounds and diagnostics retained.
-Validation: solution build, 135 affected tests, 19 identical assembly images.
-Cause: empty requires conjunction generated an unnecessary satisfiability obligation;
-unsupported polymorphic input generation then hid the actual postcondition limitation.
-Both CLI regression cases failed before the fix and pass after it. Original
-prove-attacks3-poly same and prove-attacks3 wrongFirst now name only the actual limitation.
-Validation: warnings-as-errors solution build; 37 affected tests passed;
-19 example/case assemblies byte-for-byte identical to the reference compiler.
-Comparison command: scripts/compare-emitted.py OUTPUT --compare REFERENCE [--cases CASES].
-Capture REFERENCE with --cli pointing to a built 138bb62 CLI; use sibling output directories
-so generated source paths (embedded in debug information) stay identical.
-Syntax-tree measurement (F#/C#, including locals): functions over 60 lines 108 -> 105;
-source lines over 120 columns 491 -> 478. ChecksContracts: 2 -> 0 oversized functions.
-Gate: tools/Readability uses SDK F# and C# syntax trees; checks local functions too.
-Line widths cover F#, C#, Python, shell and Elm outside vendor/build outputs.
-One exception list, tools/readability-exceptions.json; --tighten can only reduce budgets
-and occurrence counts. New/longer/duplicated exceptions fail. No packages downloaded.
-mise run check includes the gate and self-tests (not invoked as a combined command here).
-Measured gate 3.68 s. Oversized-function/line fixture failed; corrected fixture passed.
-Speed / cases: baseline is readable-1 report; fresh middle/end measurements pending.
-Left: Checks replay construction, RunRules and contract propagation; ChecksSymbolic,
-ChecksZ3, ChecksTranslate,
-RulesReview, Emit, Flat, Lower, Parser, Resolve, Bootstrap,
-CoreCheck, Incremental, remaining src, C# client, test helpers.
-Bugs found: empty-requires consistency obligation above. Uncertain names: none yet.
-Temporary validation artifacts: /tmp/readable-2. /home remains above 1.5 GB free.
+Reference: 138bb62. No push; vendor/ and corpus held/ untouched. /home stays above 1.5 GB free.
+Done: ChecksContracts.fs; proof preparation/search portions of Checks.fs; comparison tools; 60/120 gate.
+ChecksContracts: named predicate/postcondition/safety/entry/call stages, typed call uses, immutable state;
+all functions <=60 lines. Checks: named preparation, quick sample/diagram/solver and full sample/proof/replay;
+request/input records, typed proof attempts, named bounds. RunCore 795 -> 378 lines; no-op type walk removed.
+Bug (separate commit): an empty requires conjunction generated a spurious consistency check, hiding
+ensures-only polymorphism. Both CLI regressions failed before/pass after; original same and wrongFirst fixed.
+Each compiler refactor: warnings-as-errors solution build, 135 affected tests, 19 byte-identical example/case images.
+Expanded comparison: all 652 current test-project tests passed (650 with reference compiler; new CLI bug tests
+only on current). 383 emitted/verified/loaded helper images byte-identical to 138bb62. Corrupting one fails.
+HTTP tests reuse one free port only under comparison so both compilers receive identical source URLs;
+ordinary tests still allocate ports, and every real-server assertion remains unchanged.
+Commands: scripts/compare-emitted.py OUTPUT --compare REFERENCE [--cases CASES]; capture REFERENCE
+with --cli pointing to a built 138bb62 CLI. Sibling outputs keep generated debug-document paths identical.
+scripts/compare-test-emitted.py OUTPUT --reference-compiler BUILT_REFERENCE --dotnet DOTNET;
+repeat against that capture with a fresh OUTPUT and --reuse-reference PREVIOUS_OUTPUT.
+Coverage: helpers and 19 project builds, not internal prover/replay temporary assemblies.
+Syntax tree (F#/C#, locals included): functions >60 lines 108 -> 105; source lines >120 columns 491 -> 478.
+ChecksContracts oversized functions 2 -> 0. Checks still has 5 (down from 6).
+Gate: SDK F#/C# syntax trees; widths also cover Python/shell/Elm; vendor and build output excluded.
+One list: tools/readability-exceptions.json. --tighten only reduces sizes/counts; new/longer/duplicated entries fail.
+mise run check includes gate/self-tests; combined check not invoked here. Gate 3.68 s, no downloads.
+Oversized-function/line fixture fails, corrected fixture passes. Gate unit self-tests pass.
+Middle: whole test project, speed gates and cases ran separately, without overlapping our commands.
+Speed medians ms (readable-1 baseline | middle | end):
+private edit 10.2 | 8.8 | pending; private error 8.7 | 9.3 | pending;
+public edit 373.0 | 337.9 | pending; public errors 322.2 | 309.5 | pending;
+typing 23.4 | 25.6 | pending; edit-to-running 45.1 | 46.3 | pending.
+Cold process/service ms 2622/1293 | 2576/1301 | pending; memory MB 1532/1167 | 1369/1179 | pending.
+Scores: right/missed and median/worst seconds; all wrong/silent counts zero, other categories unchanged.
+| Case/mode | Before | Middle | End |
+|---|---|---|---|
+| contracts quick | 30/2 1.47/2.28 | 30/2 1.50/2.31 | pending |
+| contracts full | 32/0 1.86/3.05 | 32/0 1.86/3.01 | pending |
+| etna-bst quick | 8/7 1.07/1.12 | 8/7 1.06/1.08 | pending |
+| etna-bst full | 15/0 2.43/2.74 | 15/0 2.50/2.75 | pending |
+| etna-rbt quick | 0/3 1.06/1.07 | 0/3 1.05/1.07 | pending |
+| etna-rbt full | 8/0 2.18/2.23 | 8/0 2.15/2.22 | pending |
+| liquid quick | 14/0 0.83/1.18 | 14/0 0.83/1.19 | pending |
+| liquid full | 14/0 0.83/2.00 | 14/0 0.82/1.99 | pending |
+| own quick | 47/13 1.06/1.42 | 47/13 1.04/1.43 | pending |
+| own full | 74/0 2.42/4.29 | 74/0 2.68/4.21 | pending |
+Own full median needs a fresh reference run to distinguish noise from regression.
+Left: Checks replay construction, RunRules, contract propagation; ChecksSymbolic, ChecksZ3, ChecksTranslate,
+RulesReview, Emit, Flat, Lower, Parser, Resolve, Bootstrap, CoreCheck, Incremental, remaining src,
+C# client and remaining test-helper readability. No other bugs found; no uncertain names yet.
+Artifacts: /tmp/readable-2. End validation pending.

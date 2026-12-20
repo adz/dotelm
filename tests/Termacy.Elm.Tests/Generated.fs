@@ -8,6 +8,7 @@ open System.Reflection
 open System.Reflection.Metadata
 open System.Reflection.PortableExecutable
 open System.Runtime.Loader
+open System.Security.Cryptography
 open ILVerify
 open Termacy.Elm
 open Termacy.Elm.Compiler
@@ -15,6 +16,19 @@ open Termacy.Elm.Compiler.Checking
 open Termacy.Elm.Compiler.Generate
 
 let library = Library.load [ typeof<Termacy.Elm.Core.Order>.Assembly ]
+
+let private captureLock = obj ()
+let private captureImage (image: byte array) =
+    match Environment.GetEnvironmentVariable "TERMACY_COMPARE_IMAGES" with
+    | null
+    | "" -> ()
+    | folder ->
+        // Content names make capture independent of xUnit's parallel test order.
+        let name = Convert.ToHexStringLower(SHA256.HashData image) + ".dll"
+        lock captureLock (fun () ->
+            Directory.CreateDirectory folder |> ignore
+            let path = Path.Combine(folder, name)
+            if not (File.Exists path) then File.WriteAllBytes(path, image))
 
 let private known = ConcurrentDictionary<string, PEReader>()
 let private resolver =
@@ -34,6 +48,8 @@ let private resolver =
 
 /// What .NET's verifier says against an assembly. Nothing is let through.
 let verifyReferences (references: Map<string, byte array>) (image: byte array) : string list =
+    captureImage image
+    references |> Map.iter (fun _ bytes -> captureImage bytes)
     let readers = references |> Map.map (fun _ bytes -> new PEReader(new MemoryStream(bytes)))
     let resolver =
         { new IResolver with
@@ -66,6 +82,7 @@ let verifyReferences (references: Map<string, byte array>) (image: byte array) :
 let verify image = verifyReferences Map.empty image
 
 let private load image =
+    captureImage image
     let context = AssemblyLoadContext("program", true)
     context, context.LoadFromStream(new MemoryStream(image: byte array))
 
@@ -74,6 +91,7 @@ type Running private (loaded: AssemblyLoadContext * Assembly) =
     let program = Activator.CreateInstance(assembly.GetType "Image") :?> ElmImage
     new(image: byte array) = Running(load image)
     new(bundle: Incremental.Bundle) =
+        bundle.Assemblies |> Map.iter (fun _ bytes -> captureImage bytes)
         let loaded = Incremental.load bundle
         Running((loaded.Context, loaded.Assembly))
     member _.Assembly = assembly
@@ -97,7 +115,9 @@ type Running private (loaded: AssemblyLoadContext * Assembly) =
 let image contents modules roots =
     match Emit.run "Program" library contents modules roots None with
     | Error problems -> failwith (String.Join("\n", problems))
-    | Ok image -> image
+    | Ok image ->
+        captureImage image
+        image
 
 let bundle contents modules roots =
     match Incremental.build "Program" library contents modules roots None Map.empty Incremental.empty false with
