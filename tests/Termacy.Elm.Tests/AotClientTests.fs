@@ -64,6 +64,26 @@ let private project () =
 let private write (folder: string) (name: string) (text: string) =
     File.WriteAllText(Path.Combine(folder, "src", name), text)
 
+[<Fact>]
+let ``a compiler started where the shell turns the server collector off uses it all the same`` () =
+    let folder = project ()
+    let start = ProcessStartInfo(Environment.ProcessPath, WorkingDirectory = folder, RedirectStandardOutput = true, UseShellExecute = false)
+    for argument in [ cliDll; "serve"; "--project"; folder; "--pipe"; $"collector {Guid.NewGuid():N}" ] do start.ArgumentList.Add argument
+    for name in List.ofSeq start.Environment.Keys do
+        if name.StartsWith("DOTNET_GC", StringComparison.OrdinalIgnoreCase) then start.Environment.Remove name |> ignore
+    start.Environment["DOTNET_gcServer"] <- "0"
+    start.Environment["TERMACY_KEPT"] <- "an é value"
+    let server = Process.Start start
+    try
+        Assert.Equal("ready", server.StandardOutput.ReadLine())
+        if OperatingSystem.IsLinux() then
+            let environment = File.ReadAllText($"/proc/{server.Id}/environ").Split '\000'
+            Assert.DoesNotContain(environment, fun item -> item.StartsWith("DOTNET_gcServer", StringComparison.OrdinalIgnoreCase))
+            Assert.Contains("TERMACY_KEPT=an é value", environment)
+    finally
+        stop server
+        Directory.Delete(folder, true)
+
 /// Runs both tools once each against a fresh server, in text and JSON, and compares byte for byte.
 let private agree (folder: string) (command: string list -> string list) =
     let runOne (tool: string list -> string -> string -> (string * string * int)) (cache: string) =

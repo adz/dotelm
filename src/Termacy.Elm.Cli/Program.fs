@@ -132,6 +132,9 @@ let private showBuild format reply =
 [<EntryPoint>]
 let main arguments =
     match List.ofArray arguments with
+    | ("serve" | "language-server" | "mcp") :: _ -> Collector.ensure ()
+    | _ -> ()
+    match List.ofArray arguments with
     | "inspect" :: rest -> runInspect rest
     | command :: rest ->
         match command, options rest with

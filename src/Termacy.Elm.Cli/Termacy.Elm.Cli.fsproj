@@ -6,6 +6,7 @@
     <ServerGarbageCollection>true</ServerGarbageCollection>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="Collector.fs" />
     <Compile Include="Project.fs" />
     <Compile Include="Protocol.fs" />
     <Compile Include="Service.fs" />
