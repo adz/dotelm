@@ -213,7 +213,9 @@ and [<RequireQualifiedAccess>] BindingHead<'t> =
 and Binding<'t> =
     { Id: BindingId; Range: SourceRange; Head: BindingHead<'t>; Body: Expr<'t>
       Annotation: Scheme option; AnnotationProblems: DiagnosticId list
-      SourceAnnotation: Located<TypeSyntax> option }
+      SourceAnnotation: Located<TypeSyntax> option
+      Conditions: BindingCondition<'t> list }
+and BindingCondition<'t> = { Kind: ConditionKind; Range: SourceRange; Body: Expr<'t>; Result: Binder option }
 and BindingGroup<'t> = { Recursive: bool; Bindings: Binding<'t> list }
 
 type ExportSelection =

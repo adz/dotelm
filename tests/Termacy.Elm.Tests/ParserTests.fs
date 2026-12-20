@@ -22,6 +22,22 @@ let ``a module has typed positioned syntax and keeps comments`` () =
     Assert.Equal("-- documentation", tree.Comments.Head.Value.Text)
     Assert.Equal(3, tree.Comments.Head.Range.Start.Line)
 
+[<Fact>]
+let ``conditions precede a top level body and survive printing`` () =
+    let tree = parsed "module Example exposing (..)\nwithdraw amount =\n    requires amount > 0\n    ensures result == amount\n    amount\n"
+    let printed = Printer.printModule tree
+    Assert.Contains("\n    requires ", printed)
+    Assert.Contains("\n    ensures ", printed)
+    Assert.True(SyntaxAssertions.withoutPositions tree = (printed |> parsed |> SyntaxAssertions.withoutPositions))
+
+[<Theory>]
+[<InlineData("requires")>]
+[<InlineData("ensures")>]
+[<InlineData("invariant")>]
+let ``condition words remain ordinary Elm names`` (word: string) =
+    let tree = parsed ($"module Example exposing (..)\n{word} value = value\nanswer = {word} True\nreference = {word}\n")
+    Assert.All(tree.Declarations, fun declaration -> match declaration.Value with ValueDeclaration _ -> () | _ -> failwith "Changed an ordinary Elm binding")
+
 let vendorFiles () =
     Directory.GetFiles(Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, "../../vendor")), "*.elm", SearchOption.AllDirectories)
     |> Array.sort

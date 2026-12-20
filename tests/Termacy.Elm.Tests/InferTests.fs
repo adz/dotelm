@@ -103,6 +103,26 @@ let private infers body expected =
     Assert.DoesNotContain((Checker.checkModule (application [] text) (parse text)).Diagnostics, fun item -> not (item.Code.StartsWith 'C'))
     for name, scheme in expected do Assert.Equal($"{name} : {scheme}", $"{name} : {schemeOf name candidate}")
 
+[<Fact>]
+let ``conditions share argument and return types but not body locals`` () =
+    infers "withdraw : Int -> Int\nwithdraw amount =\n    requires amount > 0\n    ensures result == amount\n    amount" [ "withdraw", "Int -> Int" ]
+    let _, wrongType = run "withdraw : Int -> Int\nwithdraw amount =\n    requires amount\n    amount"
+    Assert.Contains(wrongType, fun diagnostic -> diagnostic.Code = "T001")
+    let _, hiddenLocal = run "withdraw amount =\n    ensures result == hidden\n    let\n        hidden = amount\n    in\n    hidden"
+    Assert.Contains(hiddenLocal, fun diagnostic -> diagnostic.Found.Contains "hidden")
+    let _, shadowed = run "withdraw result =\n    ensures result == result\n    result"
+    Assert.Contains(shadowed, fun diagnostic -> diagnostic.Hint.Contains "Rename")
+
+[<Fact>]
+let ``invariants guard only their own opaque custom type and return Bool`` () =
+    let valid = "module Example exposing (Account, zero)\ntype Account = Account Int\ninvariant (Account balance) -> balance > 0\nzero = Account 0\n"
+    let _, diagnostics = runIn (application [] valid)
+    Assert.Empty diagnostics
+    let _, invalid = runIn (application [] (valid.Replace("balance > 0", "balance")))
+    Assert.Contains(invalid, fun diagnostic -> diagnostic.Code = "T001")
+    let _, transparent = runIn (application [] (valid.Replace("(Account, zero)", "(Account(..), zero)")))
+    Assert.Contains(transparent, fun diagnostic -> diagnostic.Expected.Contains "opaque")
+
 let private rejects body expected =
     let fixture = inModule body
     sameErrors fixture expected (snd (runIn (application [] fixture.Text)))

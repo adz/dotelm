@@ -79,11 +79,15 @@ and Group = { Recursive: bool; Bindings: Binding list }
 
 type Definition = { Name: GlobalName; Quantified: TypeVariable list; Body: Expr }
 type TypeDefinition = { Name: GlobalName; Parameters: TypeVariable list; Cases: (Constructor * Type list) list }
+type Condition = { Function: GlobalName; Kind: ConditionKind; Number: int; Predicate: Expr; Text: string; Range: SourceRange }
+type Invariant = { Definition: Definition; Target: Type; Text: string }
 
 type Module =
     { Id: ModuleId; Path: string
       SourceText: string
       Annotations: Map<GlobalName, Located<TypeSyntax>>
+      Conditions: Condition list
+      Invariants: Invariant list
       /// SHA-256 of the UTF-8 source, retained without rereading a possibly edited file.
       SourceHash: byte array
       /// Where a debugger finds the source. The same as Path, unless the files are known to stay where they are.

@@ -515,13 +515,34 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
                 Map.ofList
                     [ for _, members in heads do
                         for binder, _, _ in members do binder.Id, Entry.Top(binder.Global.Value, quantifiers binder.Id) ] }
+        let invariantHeads = heads |> List.collect snd |> List.filter (fun (binder, _, _) -> binder.Name.StartsWith("$invariant/", System.StringComparison.Ordinal))
+        let heads = heads |> List.map (fun (recursive, members) -> recursive, members |> List.filter (fun (binder, _, _) -> not (binder.Name.StartsWith("$invariant/", System.StringComparison.Ordinal)))) |> List.filter (snd >> List.isEmpty >> not)
         let definitions =
             heads |> List.map (fun (recursive, members) ->
                 recursive,
                 members |> List.map (fun (binder, parameters, binding) ->
                     let quantified, inner = quantify scope (quantifiers binder.Id)
                     ({ Name = binder.Global.Value; Quantified = quantified; Body = functionBody inner binding parameters }: Definition)))
+        let conditions =
+            [ for _, members in heads do
+                for binder, parameters, binding in members do
+                    let _, inner = quantify scope (quantifiers binder.Id)
+                    for kind in [ Requires; Ensures ] do
+                        for number, condition in binding.Conditions |> List.filter (fun condition -> condition.Kind = kind) |> List.indexed do
+                            let parameters = parameters @ (condition.Result |> Option.toList |> List.map (fun result ->
+                                ({ Id = -1; Range = condition.Range; Type = binding.Body.Type; Form = PatternForm.Bind result }: Pattern<Type>)))
+                            let predicate = functionBody inner { binding with Body = condition.Body } parameters
+                            let text = source.Source.Text.Substring(condition.Body.Range.Start.Offset, condition.Body.Range.End.Offset - condition.Body.Range.Start.Offset)
+                            yield { Function = binder.Global.Value; Kind = kind; Number = number + 1; Predicate = { predicate with Site = site condition.Range }; Text = text; Range = condition.Range } ]
+        let invariants =
+            invariantHeads |> List.map (fun (binder, parameters, binding) ->
+                let quantified, inner = quantify scope (quantifiers binder.Id)
+                let body = functionBody inner binding parameters
+                let name = { binder.Global.Value with Name = binder.Name.Substring("$invariant/".Length) }
+                { Definition = { Name = name; Quantified = quantified; Body = body }; Target = fst (Arrows.split body.Type) |> List.head
+                  Text = source.Source.Text.Substring(binding.Body.Range.Start.Offset, binding.Body.Range.End.Offset - binding.Body.Range.Start.Offset) })
         { Id = home; Path = source.Source.Path; Document = source.Source.Path; Definitions = definitions; Sites = sites.ToArray()
+          Conditions = conditions; Invariants = invariants
           SourceText = source.Source.Text
           SourceHash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes source.Source.Text)
           Annotations =

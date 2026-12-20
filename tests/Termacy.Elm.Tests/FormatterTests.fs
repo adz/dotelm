@@ -121,6 +121,10 @@ and private normalizeDeclaration (declaration: Located<Declaration>) : Located<D
             | Named (id, arguments) -> Named (id, List.map normalizePattern arguments)
             | Destructuring pattern -> Destructuring (normalizePattern pattern)
         rebuild (ValueDeclaration (head, normalizeExpression body))
+    | ConditionedValue (head, conditions, body) ->
+        let head = match head with Named(name, arguments) -> Named(name, List.map normalizePattern arguments) | Destructuring argument -> Destructuring(normalizePattern argument)
+        rebuild (ConditionedValue(head, conditions |> List.map (fun condition -> { condition with Value = { condition.Value with Body = normalizeExpression condition.Value.Body } }), normalizeExpression body))
+    | InvariantDeclaration (target, argument, body) -> rebuild (InvariantDeclaration(target, normalizePattern argument, normalizeExpression body))
     | TypeAnnotation _ | TypeAlias _ | CustomType _ | PortDeclaration _ | InfixDeclaration _ -> declaration
 
 let private shape tree =

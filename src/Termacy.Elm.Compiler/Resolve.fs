@@ -24,7 +24,7 @@ let surface (id: ModuleId) (tree: Module) : Surface =
         Set.ofList
             [ for declaration in declared do
                 match declaration with
-                | ValueDeclaration(Named(name, _), _) | PortDeclaration(name, _) ->
+                | ValueDeclaration(Named(name, _), _) | ConditionedValue(Named(name, _), _, _) | PortDeclaration(name, _) ->
                     if shown (function ExposedValue other -> other.Value = name.Value | _ -> false) then name.Value
                 | TypeAnnotation(name, _) when isForeign ->
                     if shown (function ExposedValue other -> other.Value = name.Value | _ -> false) then name.Value
@@ -83,11 +83,45 @@ type private Use = { Target: BindingId; Delayed: bool }
 
 type private Local = Map<string, Binder>
 
-type private Resolver(context: ModuleContext, tree: Module) =
+type private Resolver(context: ModuleContext, written: Module) =
+    let conditions =
+        written.Declarations |> List.choose (fun declaration ->
+            match declaration.Value with
+            | ConditionedValue(_, conditions, body) -> Some(body.Range.Start.Offset, conditions)
+            | _ -> None) |> Map.ofList
+    let tree =
+        let numbers = Dictionary<string, int>()
+        let declarations = written.Declarations |> List.collect (fun declaration ->
+            match declaration.Value with
+            | ConditionedValue(head, _, body) -> [ { declaration with Value = ValueDeclaration(head, body) } ]
+            | InvariantDeclaration(target, argument, body) ->
+                let number = (match numbers.TryGetValue target.Value with true, previous -> previous | _ -> 0) + 1
+                numbers[target.Value] <- number
+                let name = { target with Value = "$invariant/" + target.Value + ".invariant" + string number; Range = declaration.Range }
+                let located value = { Value = value; Range = declaration.Range }
+                let parameters = written.Declarations |> List.pick (fun declaration -> match declaration.Value with CustomType(name, parameters, _) when name.Value = target.Value -> Some parameters | _ -> None)
+                let targetType = located (TypeName { Value = [ target.Value ]; Range = target.Range })
+                let targetType = if parameters.IsEmpty then targetType else located (TypeApplication(targetType, parameters |> List.map (TypeVariable >> located)))
+                let boolean = located (TypeName { Value = [ "Basics"; "Bool" ]; Range = target.Range })
+                [ located (TypeAnnotation(name, located (FunctionType(targetType, boolean))))
+                  located (ValueDeclaration(Named(name, [ argument ]), body)) ]
+            | _ -> [ declaration ])
+        { written with Declarations = declarations }
     let path = context.Source.Path
     let own name = { Module = context.Source.Id; Name = name }
     let diagnostics = Diagnostics.Collector(path, context.Problems)
     let report = diagnostics.Report
+    do
+        for declaration in written.Declarations do
+            match declaration.Value with
+            | InvariantDeclaration(target, _, _) ->
+                let isOpaque =
+                    match written.Header.Value.Exposing.Value with
+                    | Explicit items -> not (items |> List.exists (fun item -> match item.Value with ExposedType(name, true) -> name.Value = target.Value | _ -> false))
+                    | ExposeAll -> false
+                if not isOpaque || written.Header.Value.Kind = ModuleKind.Foreign then
+                    report "R018" declaration.Range "invariant on an opaque custom type declared in this module" "exported constructors or foreign type" [] |> ignore
+            | _ -> ()
     let isForeign = tree.Header.Value.Kind = ModuleKind.Foreign
     let duplicate expected (name: Identifier) first =
         report "R004" name.Range expected $"duplicate '{name.Value}'" [ ResolveTypes.firstBinding path first ]
@@ -283,7 +317,12 @@ type private Resolver(context: ModuleContext, tree: Module) =
             | None ->
                 let doubts =
                     unknownBindings @ (match uncertain.TryGetValue "" with | true, ids -> ids | _ -> [])
-                if doubts.IsEmpty then Error [ report "R001" name.Range $"{kind} in scope" $"unknown {kind} '{written}'" [] ]
+                if doubts.IsEmpty then
+                    if kind = "value" && (text = "requires" || text = "ensures") then
+                        Error [ report "R017" name.Range "body after the conditions, or an ordinary function in scope" $"unknown value '{written}'" [] ]
+                    elif kind = "value" && text = "invariant" then
+                        Error [ report "R018" name.Range "invariant immediately after its custom type" $"unknown value '{written}'" [] ]
+                    else Error [ report "R001" name.Range $"{kind} in scope" $"unknown {kind} '{written}'" [] ]
                 else Error(List.distinct doubts)
         | parts ->
             let qualifier = dotted parts
@@ -695,16 +734,27 @@ type private Resolver(context: ModuleContext, tree: Module) =
                         match declared.Annotation kind with
                         | scheme, [] -> Some scheme, []
                         | _, ids -> None, ids
-                let head, body =
+                let writtenConditions = Map.tryFind body.Range.Start.Offset conditions |> Option.defaultValue []
+                let head, body, resolvedConditions =
                     match head with
                     | Choice1Of2(created: Binder, arguments) ->
                         if isGlobal then topName <- created.Name
                         let arguments, inner = parameters scope arguments
                         let read () = expression inner body
-                        BindingHead.Function(created, arguments), (if arguments.IsEmpty then read () else delayed read)
-                    | Choice2Of2 resolved -> BindingHead.Destructure resolved, expression scope body
+                        let resolvedBody = if arguments.IsEmpty then read () else delayed read
+                        let resolvedConditions = writtenConditions |> List.map (fun condition ->
+                            let result, conditionScope =
+                                if condition.Value.Kind = Ensures then
+                                    if Map.containsKey "result" inner then
+                                        report "R004" condition.Range "unambiguous result in ensures" "argument or module name 'result'" [] |> ignore
+                                    let result = binder false { Value = "result"; Range = condition.Range }
+                                    Some result, Map.add "result" result inner
+                                else None, inner
+                            { Kind = condition.Value.Kind; Range = condition.Range; Body = delayed (fun () -> expression conditionScope condition.Value.Body); Result = result })
+                        BindingHead.Function(created, arguments), resolvedBody, resolvedConditions
+                    | Choice2Of2 resolved -> BindingHead.Destructure resolved, expression scope body, []
                 needs[index] <- uses.ToArray()
-                { Id = id; Range = range; Head = head; Body = body; Annotation = annotation; AnnotationProblems = problems; SourceAnnotation = sourceAnnotation })
+                { Id = id; Range = range; Head = head; Body = body; Annotation = annotation; AnnotationProblems = problems; SourceAnnotation = sourceAnnotation; Conditions = resolvedConditions })
         uses <- outerUses
         depth <- outerDepth
         for found in needs do

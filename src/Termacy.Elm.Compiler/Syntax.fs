@@ -41,6 +41,8 @@ type Pattern =
     | ConsPattern of Located<Pattern> * Located<Pattern>
     | AliasPattern of Located<Pattern> * Identifier
 
+type ConditionKind = Requires | Ensures
+
 type Expression =
     | Reference of QualifiedName
     | NumberLiteral of NumericLiteral
@@ -66,12 +68,15 @@ and CaseBranch = { Pattern: Located<Pattern>; Body: Located<Expression> }
 and BindingHead = Named of Identifier * Located<Pattern> list | Destructuring of Located<Pattern>
 and Declaration =
     | ValueDeclaration of BindingHead * Located<Expression>
+    | ConditionedValue of BindingHead * Located<Condition> list * Located<Expression>
+    | InvariantDeclaration of Identifier * Located<Pattern> * Located<Expression>
     | TypeAnnotation of Identifier * Located<TypeSyntax>
     | TypeAlias of Identifier * Identifier list * Located<TypeSyntax>
     /// In a foreign module it has no constructors.
     | CustomType of Identifier * Identifier list * Located<Constructor> list
     | PortDeclaration of Identifier * Located<TypeSyntax>
     | InfixDeclaration of Associativity * int * Identifier * Identifier
+and Condition = { Kind: ConditionKind; Body: Located<Expression> }
 and Constructor = { Name: Identifier; Arguments: Located<TypeSyntax> list }
 and Associativity = Left | Right | Non
 

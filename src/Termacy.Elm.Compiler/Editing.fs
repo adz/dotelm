@@ -232,12 +232,13 @@ type Answers(snapshot: Session.Snapshot, application: string) =
                     | TypeAnnotation(name, _), ({ Value = ValueDeclaration(Named(defined, arguments), _) } as next) :: rest when defined.Value = name.Value ->
                         { Name = name.Value; Kind = (if arguments.IsEmpty then Kind.Value else Kind.Function); Whole = { Start = first.Range.Start; End = next.Range.End }; Range = defined.Range; Inside = [] } :: read rest
                     | (TypeAnnotation(name, _) | PortDeclaration(name, _)), _ -> one name Kind.Function first.Range.Start [] :: read rest
+                    | ConditionedValue(Named(name, arguments), _, _), _
                     | ValueDeclaration(Named(name, arguments), _), _ -> one name (if arguments.IsEmpty then Kind.Value else Kind.Function) first.Range.Start [] :: read rest
                     | TypeAlias(name, _, _), _ -> one name Kind.Type first.Range.Start [] :: read rest
                     | CustomType(name, _, cases), _ ->
                         let cases = cases |> List.map (fun case -> { Name = case.Value.Name.Value; Kind = Kind.Constructor; Whole = case.Range; Range = case.Value.Name.Range; Inside = [] })
                         one name Kind.Type first.Range.Start cases :: read rest
-                    | (InfixDeclaration _ | ValueDeclaration _), _ -> read rest
+                    | (InfixDeclaration _ | ValueDeclaration _ | ConditionedValue _ | InvariantDeclaration _), _ -> read rest
             read tree.Declarations
 
     /// The application's declarations with these letters in their names.

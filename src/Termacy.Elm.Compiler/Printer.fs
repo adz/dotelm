@@ -109,6 +109,11 @@ module Printer =
                     | Named (id, arguments) -> join " " (id.Value :: List.map patternText arguments)
                     | Destructuring pattern -> patternText pattern
                 head + " =\n" + pad (indent + 4) + expressionText (indent + 4) body
+            | ConditionedValue (head, conditions, body) ->
+                let head = match head with Named(name, arguments) -> join " " (name.Value :: List.map patternText arguments) | Destructuring argument -> patternText argument
+                head + " =\n" + (conditions |> List.map (fun condition -> pad (indent + 4) + (if condition.Value.Kind = Requires then "requires " else "ensures ") + expressionText (indent + 4) condition.Value.Body) |> join "\n")
+                + "\n" + pad (indent + 4) + expressionText (indent + 4) body
+            | InvariantDeclaration (_, argument, body) -> "invariant " + patternText argument + " -> " + expressionText indent body
             | TypeAnnotation (id, syntax) -> id.Value + " : " + typeText syntax
             | TypeAlias (id, variables, syntax) -> "type alias " + join " " (id.Value :: List.map (fun id -> id.Value) variables) + " = " + typeText syntax
             | CustomType (id, variables, []) -> "type " + join " " (id.Value :: List.map (fun id -> id.Value) variables)

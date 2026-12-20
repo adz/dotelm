@@ -63,6 +63,10 @@ and private declaration syntax =
                 | Named (name, args) -> Named (id name, List.map pattern args)
                 | Destructuring inner -> Destructuring (pattern inner)
             ValueDeclaration (head, expression body)
+        | ConditionedValue (head, conditions, body) ->
+            let head = match head with Named(name, arguments) -> Named(id name, List.map pattern arguments) | Destructuring argument -> Destructuring(pattern argument)
+            ConditionedValue(head, conditions |> List.map (clean (fun condition -> { Kind = condition.Kind; Body = expression condition.Body })), expression body)
+        | InvariantDeclaration (target, argument, body) -> InvariantDeclaration(id target, pattern argument, expression body)
         | TypeAnnotation (name, inner) -> TypeAnnotation (id name, typeSyntax inner)
         | TypeAlias (name, variables, inner) -> TypeAlias (id name, List.map id variables, typeSyntax inner)
         | CustomType (name, variables, constructors) -> CustomType (id name, List.map id variables, constructors |> List.map (clean (fun constructor -> { Name = id constructor.Name; Arguments = List.map typeSyntax constructor.Arguments })))

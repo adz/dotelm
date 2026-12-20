@@ -405,7 +405,31 @@ module Parser =
                             Named (id, List.ofSeq arguments)
                         | Destructuring _ -> head
                     skip "="
-                    ValueDeclaration (head, expression indent inWord)
+                    let bodyStart, bodyDepth = index, depth
+                    let conditions = ResizeArray<Located<Condition>>()
+                    let mutable reading = is "requires" || is "ensures"
+                    try
+                        while reading do
+                            let conditionStart = (current ()).Range.Start
+                            let kind = if is "requires" then Requires else Ensures
+                            take () |> ignore
+                            let body = expression conditionStart.Column inWord
+                            conditions.Add(located conditionStart { Kind = kind; Body = body })
+                            reading <- not (ended ()) && (current ()).Range.Start.Column > indent && (is "requires" || is "ensures")
+                    with Lexer.InvalidSyntax _ ->
+                        conditions.Clear()
+                        index <- bodyStart
+                        depth <- bodyDepth
+                    if conditions.Count > 0 && not (ended ()) && (current ()).Range.Start.Column > indent then
+                        if indent <> 1 then problem "conditions at the start of a top-level definition" "Move requires and ensures out of this local definition."
+                        match head with
+                        | Named(_, []) when conditions |> Seq.exists (fun condition -> condition.Value.Kind = Requires) ->
+                            problem "requires on a function with arguments" "Use ensures for a value without arguments."
+                        | _ -> ()
+                        ConditionedValue(head, List.ofSeq conditions, expression indent inWord)
+                    else
+                        index <- bodyStart
+                        ValueDeclaration (head, expression indent inWord)
             located start value
         /// Set once the header has been read: there, a type may be only a name.
         let inForeign = ref false
@@ -601,6 +625,21 @@ module Parser =
                     allowImports <- false
                     let declaration =
                         if is "type" then typeDeclaration ()
+                        elif is "invariant" && (tokens |> Seq.skip (index + 1) |> Seq.takeWhile (fun token -> token.Kind <> Lexer.Kind.End && (token.Range.Start.Line = (current ()).Range.Start.Line || token.Range.Start.Column > 1)) |> Seq.tryFind (fun token -> token.Text = "=" || token.Text = ":" || token.Text = "->") |> Option.exists (fun token -> token.Text = "->")) then
+                            let start = (current ()).Range.Start
+                            let target =
+                                declarations |> Seq.rev |> Seq.tryPick (fun declaration ->
+                                    match declaration.Value with
+                                    | InvariantDeclaration(target, _, _) -> Some(Some target)
+                                    | CustomType(target, _, _) -> Some(Some target)
+                                    | _ -> Some None) |> Option.flatten
+                            match target with
+                            | None -> problem "invariant immediately after its custom type" "Place invariant PATTERN -> CONDITION after a custom type, not an alias or a value."
+                            | Some target ->
+                                skip "invariant"
+                                let argument = pattern 1 (Set.singleton "->")
+                                skip "->"
+                                located start (InvariantDeclaration(target, argument, expression 1 Set.empty))
                         elif is "infix" then infixDeclaration ()
                         elif is "port" then
                             let start = (current ()).Range.Start

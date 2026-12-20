@@ -24,7 +24,7 @@ let ``both solvers are measured on thirty two realistic rules and replay their a
     let bridge = appModule "SolverReplay"
     let wrappers = List.zip roots plans |> List.mapi (fun i (root, plan) -> Checks.wrapper bridge i owner root plan)
     let adapter : Module =
-        { Id = bridge; Path = "checks/SolverReplay"; SourceText = ""; Annotations = Map.empty; Document = "checks/SolverReplay"; SourceHash = [||]
+        { Id = bridge; Path = "checks/SolverReplay"; SourceText = ""; Annotations = Map.empty; Conditions = []; Invariants = []; Document = "checks/SolverReplay"; SourceHash = [||]
           Sites = roots |> List.map (fun d -> owner.Sites[d.Body.Site]) |> List.toArray
           Types = []; Definitions = [ false, wrappers ]; Exports = wrappers |> List.map (fun d -> d.Name.Name) |> Set.ofList
           Externals = modules |> Map.values |> Seq.collect (fun m -> m.Externals |> Map.toSeq) |> Map.ofSeq }

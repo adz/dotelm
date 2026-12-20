@@ -1,6 +1,7 @@
 # Working in this repository
 
-This is a compiler from Elm 0.19 to .NET, and nothing else. Servers, sign-in, storage, clustering and user interfaces belong
+This is a compiler from Elm 0.19 to .NET, and nothing else. The only application-language additions are `requires`,
+`ensures` and `invariant`: proof conditions that never change execution. Servers, sign-in, storage, clustering and user interfaces belong
 to projects that use it.
 
 ## Before you start

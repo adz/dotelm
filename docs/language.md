@@ -22,8 +22,20 @@ Kernel types and the core bootstrap are explicit trusted package data, not unche
 particular effects; see [kernel-types.md](kernel-types.md). Ports have their Elm static checks, but no runtime implementation
 in milestone 3. Foreign declarations do not change rank-1 inference.
 
-**There is no extra syntax in application code.** The one addition is for library authors: foreign modules, in
-[architecture.md](architecture.md). New syntax needs evidence that it helps people or models write correct programs.
+Application code adds only proof conditions: `requires`, `ensures` and `invariant`. They never change execution.
+Library authors can also declare foreign modules, in [architecture.md](architecture.md).
+
+`requires CONDITION` and `ensures CONDITION` precede the body of a top-level definition, in any order. Each condition
+ends at the next token on a later line at or left of its keyword's column; deeper lines continue it. Conditions see
+arguments and module names, not the body's local bindings. They must have type `Bool`. Only `ensures` binds `result`
+to the returned value; rename any argument or module binding named `result` when using it. An argumentless value may
+have `ensures`, but not `requires`.
+
+`invariant PATTERN -> CONDITION` follows its opaque custom type at column one. Several invariants may follow one type.
+Aliases, foreign types and types whose constructors are exposed cannot have invariants.
+
+The words remain ordinary Elm names. In particular, a lone `requires expression` body is an ordinary function call,
+not a condition without a body. If that function is absent, the diagnostic asks for the missing body or an ordinary definition.
 
 ## Parser
 
