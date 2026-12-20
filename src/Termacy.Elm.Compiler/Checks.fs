@@ -59,76 +59,95 @@ exception private Unsupported of Module * Site * string
 
 let private native = lazy (Library.load [ typeof<Termacy.Elm.Core.Order>.Assembly ])
 
+// These bounds keep proof search from monopolizing an interactive request or a replay worker.
+module private Limits =
+    let coreNesting = 128
+    let expandedExpressions = 20000
+    let shrinkTrials = 1024
+    let quickMilliseconds = 850L
+    let quickSolverMilliseconds = 150
+    let fullSolverMilliseconds = 2000
+    let quickPropertyWork = 200
+    let quickInputWords = 8
+    let quickCompilationWork = 15000
+    let compilationWorkPerWord = 8
+    let quickSampleBatch = 8
+    let quickDiagramNodes = 6000
+    let minimumDiagramShare = 100
+    let minimumSolverMilliseconds = 50L
+    let fullDiagramNodes = 30000
+    let fullScalarSamples = 64
+    let fullRecursiveSamples = 4096
+    let samplesPerShape = 71
+    let fullSamplingMilliseconds = 2000L
+    let quickReplayMilliseconds = 200
+    let fullReplayMilliseconds = 1000
+    let quickListElements = 1
+    let fullListElements = 3
+    // Recursive definitions are cut off here; isolated sampling enforces their runtime bound.
+    let recursiveCallWork = 4
+
 type private Work = { Compilation: int; Evaluation: int }
 
-let private dependencies
-    (trusted: Set<string>)
-    (reviewed: Set<string>)
-    (opaque: Set<GlobalName>)
-    (modules: Map<ModuleId, Module>)
-    (definitions: Map<GlobalName, Definition>)
-    (root: Definition)
-    (known: Set<GlobalName>)
-    =
+type private ProofInputs =
+    { Modules: Map<ModuleId, Module>
+      Definitions: Map<GlobalName, Definition>
+      Types: Map<GlobalName, TypeDefinition>
+      Rules: Map<Type, Expr list>
+      Trusted: Set<string>
+      Reviewed: Set<string>
+      Opaque: Set<GlobalName> }
+
+let private dependencies inputs (root: Definition) (alreadyReached: Set<GlobalName>) =
     let reached = HashSet<GlobalName>()
     let active = HashSet<GlobalName>()
     let costs = Dictionary<GlobalName, Work>()
     let expressions count = { Compilation = count; Evaluation = count }
     let isOpaque =
         function
-        | Type.Named(name, _) -> opaque.Contains name
+        | Type.Named(name, _) -> inputs.Opaque.Contains name
         | _ -> false
-    let rec kind owner site =
-        function
-        | Type.Named(name, _) when opaque.Contains name -> ()
-        | Type.Named(_, items)
-        | Type.Tuple items -> List.iter (kind owner site) items
-        | Type.Function(a, b) ->
-            kind owner site a
-            kind owner site b
-        | Type.Record(fields, _) -> fields |> Map.iter (fun _ t -> kind owner site t)
-        | _ -> ()
-    let rec top depth name =
+    let rec visitDefinition depth name =
         match costs.TryGetValue name with
-        | _ when known.Contains name -> expressions 0
-        | _ when active.Contains name -> expressions 4
+        | _ when alreadyReached.Contains name -> expressions 0
+        | _ when active.Contains name -> expressions Limits.recursiveCallWork
         // Code is compiled once, but calling a shared function still evaluates its body again.
         | true, cost -> { cost with Compilation = 1 }
         | _ ->
             active.Add name |> ignore
             reached.Add name |> ignore
-            let cost = expr modules[name.Module] depth definitions[name].Body
+            let cost = visitExpression inputs.Modules[name.Module] depth inputs.Definitions[name].Body
             costs[name] <- cost
             active.Remove name |> ignore
             cost
-    and expr owner depth (item: Expr) =
-        if depth > 128 then
+    and visitExpression owner depth (item: Expr) =
+        if depth > Limits.coreNesting then
             raise (Unsupported(owner, item.Site, "core nesting exceeds the checker's 128-level work bound"))
-        kind owner item.Site item.Type
-        let all items =
-            (expressions 1, items)
-            ||> List.fold (fun cost item ->
-                let more = expr owner (depth + 1) item
+        let childrenWork children =
+            (expressions 1, children)
+            ||> List.fold (fun cost child ->
+                let more = visitExpression owner (depth + 1) child
                 let cost =
                     { Compilation = cost.Compilation + more.Compilation
                       Evaluation = cost.Evaluation + more.Evaluation }
-                if cost.Evaluation > 20000 then
+                if cost.Evaluation > Limits.expandedExpressions then
                     raise (
                         Unsupported(
                             owner,
-                            item.Site,
+                            child.Site,
                             "expanded computation exceeds the 20000-expression sampling bound"
                         )
                     )
                 cost)
         match item.Form with
-        | Core.Form.Global(name, _) -> top (depth + 1) name
+        | Core.Form.Global(name, _) -> visitDefinition (depth + 1) name
         | Core.Form.External(view, _) when
-            not (trusted.Contains view) && not (reviewed.Contains view && isOpaque (snd (Arrows.split item.Type)))
+            not (inputs.Trusted.Contains view)
+            && not (inputs.Reviewed.Contains view && isOpaque (snd (Arrows.split item.Type)))
             ->
             raise (Unsupported(owner, item.Site, $"foreign function {view} is not modelled"))
-        | _ -> all (Exprs.children item.Form)
-    let cost = top 0 root.Name
+        | _ -> childrenWork (Exprs.children item.Form)
+    let cost = visitDefinition 0 root.Name
     Set.ofSeq reached, cost
 
 let private diagnostic (owner: Module) site name verdict reason =
@@ -165,7 +184,7 @@ let private bounded owner definition =
             None
             "proved up to 3 list elements (bounded); not a proof for arbitrary lists"
     { result with
-        Bound = Some 3
+        Bound = Some Limits.fullListElements
         Diagnostic = { result.Diagnostic with Code = "Q004"; Id = result.Diagnostic.Id.Replace(":Q003:", ":Q004:") } }
 
 let private quoteCondition (modules: Map<ModuleId, Module>) (answer: Answer) =
@@ -382,7 +401,7 @@ let private shrink (plan: Plan) (attempt: int64 array -> string option) (origina
     let values = Array.copy original
     let mutable changed = true
     let mutable trials = 0
-    while changed && trials < 1024 && not (expired ()) do
+    while changed && trials < Limits.shrinkTrials && not (expired ()) do
         changed <- false
         for index in 0 .. values.Length - 1 do
             let before = values[index]
@@ -392,12 +411,17 @@ let private shrink (plan: Plan) (attempt: int64 array -> string option) (origina
                 elif plan.Bits[index] then
                     [ 0L ]
                 else
-                    let rec halves n = if n = 0L then [] else n :: halves (n / 2L)
+                    let rec halves value = if value = 0L then [] else value :: halves (value / 2L)
                     0L :: 1L :: -1L :: (halves (before / 2L) |> List.rev)
             let mutable smaller = false
             for candidate in candidates do
                 // Each accepted step decreases shape rank or magnitude; retry shapes after payloads change.
-                if not smaller && trials < 1024 && not (expired ()) && abs (bigint candidate) < abs (bigint before) then
+                if
+                    not smaller
+                    && trials < Limits.shrinkTrials
+                    && not (expired ())
+                    && abs (bigint candidate) < abs (bigint before)
+                then
                     trials <- trials + 1
                     values[index] <- candidate
                     if (attempt values).IsSome then
@@ -406,6 +430,328 @@ let private shrink (plan: Plan) (attempt: int64 array -> string option) (origina
                     else
                         values[index] <- before
     values
+
+type private PropertyPreparation =
+    { Inputs: ProofInputs
+      Quick: bool
+      Expired: unit -> bool
+      Producers: Lazy<Map<GlobalName, Definition>>
+      Assumptions: Map<GlobalName, Expr>
+      Witnesses: Set<GlobalName> }
+
+type private PreparedProperty = { Plan: Plan; Reached: Set<GlobalName>; Work: Work; CompilationCharge: int }
+
+let private selectedProperties modules (forced: Set<GlobalName>) = seq {
+    for KeyValue(_, owner) in modules do
+        if selected owner || forced |> Set.exists (fun name -> name.Module = owner.Id) then
+            for definition in Definitions.ofModule owner do
+                let arguments, result = arrows definition.Body.Type
+                if
+                    (selected owner || forced.Contains definition.Name)
+                    && owner.Exports.Contains definition.Name.Name
+                    && result = boolType
+                then
+                    yield owner, definition, arguments
+}
+
+let private sampledPlan preparation (definition: Definition) arguments =
+    let generators () =
+        if preparation.Quick then
+            preparation.Producers.Value
+            |> Map.filter (fun _ definition ->
+                match definition.Body.Type with
+                | Type.Function _ -> false
+                | _ -> true)
+        else
+            preparation.Producers.Value
+    let size = if preparation.Quick then Limits.quickListElements else Limits.fullListElements
+    match makeSampledUsing preparation.Inputs.Types generators arguments size with
+    | Ok plan -> plan
+    | Error reason ->
+        raise (Unsupported(preparation.Inputs.Modules[definition.Name.Module], definition.Body.Site, reason))
+
+let private includeGeneratedDependencies preparation (definition: Definition) plan reachedWork =
+    let extra =
+        match Map.tryFind definition.Name preparation.Assumptions with
+        | Some { Form = Core.Form.Global(name, _) } -> Set.add name (globals plan)
+        | _ -> globals plan
+    let extra =
+        extra
+        + (ChecksInput.functionRuleOutputs preparation.Inputs.Rules plan
+           |> List.collect snd
+           |> List.map ChecksContracts.references
+           |> Set.unionMany)
+    (reachedWork, extra)
+    ||> Set.fold (fun (reached, cost) name ->
+        let more, expense = dependencies preparation.Inputs preparation.Inputs.Definitions[name] reached
+        Set.union reached more,
+        { Compilation = cost.Compilation + expense.Compilation; Evaluation = cost.Evaluation + expense.Evaluation })
+
+let private prepareProperty preparation pendingCost (definition: Definition) arguments =
+    let owner = preparation.Inputs.Modules[definition.Name.Module]
+    if preparation.Expired() then
+        raise (Unsupported(owner, definition.Body.Site, "quick request time budget exhausted"))
+    let reachedWork = dependencies preparation.Inputs definition Set.empty
+    if not definition.Quantified.IsEmpty then
+        raise (
+            Unsupported(
+                owner,
+                definition.Body.Site,
+                "checking every possible argument type of this polymorphic function is not supported; give the function a concrete annotation to check one type"
+            )
+        )
+    let plan = sampledPlan preparation definition arguments
+    let reached, cost = includeGeneratedDependencies preparation definition plan reachedWork
+    let charge = cost.Compilation + plan.Bits.Length * Limits.compilationWorkPerWord
+    // A consistency witness needs one successful case; closed propositions can use diagrams without sampling.
+    if
+        preparation.Quick
+        && (cost.Compilation > Limits.quickPropertyWork
+            || (plan.Bits.Length > 0
+                && not (preparation.Witnesses.Contains definition.Name)
+                && cost.Evaluation > Limits.quickPropertyWork)
+            || plan.Bits.Length > Limits.quickInputWords
+            || pendingCost + charge > Limits.quickCompilationWork)
+    then
+        raise (
+            Unsupported(
+                owner,
+                definition.Body.Site,
+                "quick request compilation-work budget exhausted; use a full check"
+            )
+        )
+    { Plan = plan; Reached = reached; Work = cost; CompilationCharge = charge }
+
+type private ProofRequest =
+    { Inputs: ProofInputs
+      Solver: ChecksZ3.Z3
+      Clock: unit -> int64
+      Started: int64
+      Expired: unit -> bool
+      Replayed: unit -> unit }
+
+type private ProofAttempt =
+    | Established of string
+    | Candidate of int64 array
+    | Limited of GlobalName * Site * string
+    | NeedsSolver
+
+let private functionBasis plan =
+    if ChecksInput.functionResults plan |> List.isEmpty then
+        ""
+    else
+        "; passed functions are arbitrary total extensional functions"
+
+let private solveDiagram request maximum (slot: Slot) =
+    let inputs = request.Inputs
+    match
+        ChecksSymbolic.solveWith
+            Map.empty
+            inputs.Types
+            maximum
+            inputs.Trusted
+            inputs.Reviewed
+            inputs.Opaque
+            inputs.Definitions
+            slot.Definition
+            slot.Plan
+            request.Expired
+    with
+    | ChecksSymbolic.Valid ->
+        Established
+            "all signed 64-bit inputs and all constructors; reduced Boolean diagrams include every overflow path"
+    | ChecksSymbolic.Counterexample values -> Candidate values
+    | ChecksSymbolic.Incomplete(_, _, reason) when
+        reason.StartsWith("Boolean diagram work", StringComparison.Ordinal)
+        || reason.StartsWith("arbitrary function inputs", StringComparison.Ordinal)
+        ->
+        NeedsSolver
+    | ChecksSymbolic.Incomplete(name, site, reason) -> Limited(name, site, reason)
+
+let private solveZ3 request configuration (slot: Slot) =
+    let inputs = request.Inputs
+    match
+        ChecksZ3.solveWith
+            inputs.Rules
+            Map.empty
+            inputs.Types
+            configuration
+            inputs.Trusted
+            inputs.Reviewed
+            inputs.Opaque
+            inputs.Definitions
+            slot.Definition
+            slot.Plan
+    with
+    | ChecksZ3.Valid ->
+        Established(
+            "all signed 64-bit inputs and all constructors; z3 checked bit-vector overflow" + functionBasis slot.Plan
+        )
+    | ChecksZ3.Counterexample values -> Candidate values
+    | ChecksZ3.Incomplete(name, site, reason) -> Limited(name, site, reason)
+
+let private shrinkFailure expired (slot: Slot) values =
+    let failure values =
+        match slot.Attempt values with
+        | Failed text -> Some text
+        | Passed
+        | Discarded
+        | Unavailable _ -> None
+    shrink slot.Plan failure values expired
+
+let private confirmQuickSample expired (slot: Slot) values =
+    let smaller = if expired () then values else shrinkFailure expired slot values
+    confirmTrial slot.Attempt slot.Owner slot.Definition slot.Plan smaller
+
+let private confirmFullSample expired (slot: Slot) values =
+    let smaller = shrinkFailure expired slot values
+    confirmTrial slot.Attempt slot.Owner slot.Definition slot.Plan smaller
+
+let private countReplay request result =
+    if result.Verdict = Verdict.Refuted then request.Replayed()
+    result
+
+let private interpretProof request confirm (slot: Slot) =
+    function
+    | Established reason when not slot.Plan.Bounded -> answer slot.Owner slot.Definition Verdict.Proved None reason
+    | Established _ -> bounded slot.Owner slot.Definition
+    | Candidate values ->
+        match slot.Attempt values with
+        | Failed _ -> confirm slot values |> countReplay request
+        | Unavailable reason -> answer slot.Owner slot.Definition Verdict.Unknown None reason
+        | Passed
+        | Discarded ->
+            answer
+                slot.Owner
+                slot.Definition
+                Verdict.Unknown
+                None
+                "prover bug: symbolic counterexample did not reproduce in compiled code"
+    | Limited(name, site, reason) ->
+        let owner = Map.tryFind name.Module request.Inputs.Modules |> Option.defaultValue slot.Owner
+        { answer slot.Owner slot.Definition Verdict.Unknown None reason with
+            Diagnostic = diagnostic owner site slot.Definition.Name.Name Verdict.Unknown reason }
+    | NeedsSolver -> invalidOp "A deferred diagram must be handed to the solver before interpreting its answer."
+
+let private withCoverage (slot: Slot) result =
+    let found = result.Diagnostic.Found + coverage slot.Plan slot.Samples slot.Accepted
+    { result with Samples = slot.Samples; Diagnostic = { result.Diagnostic with Found = found } }
+
+let private sampleQuick request (slot: Slot) round =
+    slot.Samples <- slot.Samples + 1
+    let values = ChecksInput.sample slot.Plan round slot.Random
+    match slot.Attempt values with
+    | Failed _ ->
+        slot.Accepted <- slot.Accepted + 1
+        slot.Result <- Some(confirmQuickSample request.Expired slot values |> countReplay request)
+    | Unavailable reason -> slot.Result <- Some(answer slot.Owner slot.Definition Verdict.Unknown None reason)
+    | Passed -> slot.Accepted <- slot.Accepted + 1
+    | Discarded -> ()
+
+let private quickDiagram request (slots: Slot array) (slot: Slot) =
+    let remaining = slots |> Array.filter (fun slot -> slot.Result.IsNone && not slot.NeedsZ3) |> Array.length
+    let share = max Limits.minimumDiagramShare (Limits.quickDiagramNodes / max 1 remaining)
+    let outcome =
+        if slot.Plan.Sizes.Length > 0 then
+            Limited(
+                slot.Definition.Name,
+                slot.Definition.Body.Site,
+                $"recursive inputs sampled through size {slot.Plan.Sizes |> Array.take (min slot.Samples slot.Plan.Sizes.Length) |> Array.fold max 0}; induction is not established"
+            )
+        else
+            solveDiagram request share slot
+    match outcome with
+    | NeedsSolver -> slot.NeedsZ3 <- true
+    | outcome -> slot.Result <- Some(interpretProof request (confirmQuickSample request.Expired) slot outcome)
+
+let private quickSolver request (slots: Slot array) =
+    let ordered =
+        slots
+        |> Array.filter (fun slot -> slot.NeedsZ3 && slot.Result.IsNone)
+        |> Array.sortBy (fun slot -> slot.Plan.Bits.Length)
+    if ordered.Length > 0 && not (request.Expired()) then
+        // Parallel queries share one deadline; none may claim the whole request budget afresh.
+        let remaining =
+            max Limits.minimumSolverMilliseconds (Limits.quickMilliseconds - (request.Clock() - request.Started))
+        let configuration = { request.Solver with Timeout = int (min (int64 Limits.quickSolverMilliseconds) remaining) }
+        let outcomes = ordered |> Array.Parallel.map (fun slot -> slot, solveZ3 request configuration slot)
+        for slot, outcome in outcomes do
+            if slot.Result.IsNone then
+                slot.Result <- Some(interpretProof request (confirmQuickSample request.Expired) slot outcome)
+
+let private runQuick request (workCosts: Dictionary<GlobalName, int>) (slots: Slot array) save =
+    let ordered = slots |> Array.sortBy (fun slot -> slot.Plan.Bits.Length, workCosts[slot.Definition.Name])
+    // Finish a small sample batch and diagram share before paying to start another replay worker.
+    for slot in ordered do
+        let mutable round = 0
+        while round < Limits.quickSampleBatch
+              && slot.Plan.Bits.Length > 0
+              && slot.Result.IsNone
+              && not (request.Expired()) do
+            sampleQuick request slot round
+            round <- round + 1
+        if slot.Result.IsNone && not slot.NeedsZ3 && not (request.Expired()) then quickDiagram request slots slot
+        // Closed propositions try diagrams before starting a worker, but an unknown still needs replay.
+        if
+            slot.Plan.Bits.Length = 0
+            && (slot.Result |> Option.forall (fun result -> result.Verdict = Verdict.Unknown))
+            && not (request.Expired())
+        then
+            sampleQuick request slot 0
+    quickSolver request slots
+    for slot in slots do
+        let result =
+            match slot.Result with
+            | Some result -> result
+            | None ->
+                let result =
+                    answer slot.Owner slot.Definition Verdict.Unknown None "quick request time budget exhausted"
+                { result with
+                    Diagnostic = { result.Diagnostic with Hint = "Run a full check to settle this property." } }
+        save slot (withCoverage slot result)
+
+let private sampleFull request (slot: Slot) =
+    let limit =
+        if slot.Plan.Sizes.Length = 0 then
+            Limits.fullScalarSamples
+        else
+            min Limits.fullRecursiveSamples (slot.Plan.Sizes.Length * Limits.samplesPerShape)
+    let started = request.Clock()
+    let expired () = request.Clock() - started >= Limits.fullSamplingMilliseconds
+    let mutable found = None
+    let mutable unavailable = None
+    while slot.Samples < limit && found.IsNone && unavailable.IsNone && not (expired ()) do
+        let values = ChecksInput.sample slot.Plan slot.Samples slot.Random
+        match slot.Attempt values with
+        | Failed _ ->
+            slot.Accepted <- slot.Accepted + 1
+            found <- Some values
+        | Unavailable reason -> unavailable <- Some reason
+        | Passed -> slot.Accepted <- slot.Accepted + 1
+        | Discarded -> ()
+        slot.Samples <- slot.Samples + 1
+    if slot.Samples < limit && found.IsNone && unavailable.IsNone then
+        unavailable <- Some "per-property sampling time budget exhausted (2000 ms)"
+    found, unavailable, expired
+
+let private runFull request (slots: Slot array) save =
+    for slot in slots do
+        let found, unavailable, samplingExpired = sampleFull request slot
+        let result =
+            match found, unavailable with
+            | Some values, _ -> confirmFullSample samplingExpired slot values |> countReplay request
+            | None, Some reason -> answer slot.Owner slot.Definition Verdict.Unknown None reason
+            | None, None when slot.Plan.Sizes.Length > 0 ->
+                let size = Array.max slot.Plan.Sizes
+                let reason = $"recursive inputs sampled through size {size}; induction is not established"
+                { answer slot.Owner slot.Definition Verdict.Unknown None reason with Bound = Some size }
+            | None, None ->
+                let outcome =
+                    match solveDiagram request Limits.fullDiagramNodes slot with
+                    | NeedsSolver -> solveZ3 request request.Solver slot
+                    | outcome -> outcome
+                interpretProof request (confirmFullSample samplingExpired) slot outcome
+        save slot (withCoverage slot result)
 
 /// Owns cached answers, not generated values or live images. Dependencies are tracked conservatively per core module.
 type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?clock: unit -> int64) =
@@ -437,9 +783,11 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
         ) : Report =
         let quick = defaultArg quick false
         let started = clock ()
-        let expired () = quick && clock () - started >= 850L
+        let expired () = quick && clock () - started >= Limits.quickMilliseconds
         let mutable pendingCost = 0
-        let z3 = { ChecksZ3.Z3.Path = ChecksZ3.findZ3 (); ChecksZ3.Z3.Timeout = if quick then 150 else 2000 }
+        let z3 =
+            { ChecksZ3.Z3.Path = ChecksZ3.findZ3 ()
+              ChecksZ3.Z3.Timeout = if quick then Limits.quickSolverMilliseconds else Limits.fullSolverMilliseconds }
         let definitions =
             modules |> Map.values |> Seq.collect Definitions.ofModule |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
         let typeKey = modules |> Map.map (fun _ item -> item.Types) |> Map.filter (fun _ types -> not types.IsEmpty)
@@ -468,11 +816,21 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                           t.Name ]
             |> Set.ofList
             |> Set.union foreignTypes
-        let functionBasis plan =
-            if ChecksInput.functionResults plan |> List.isEmpty then
-                ""
-            else
-                "; passed functions are arbitrary total extensional functions"
+        let proofInputs =
+            { Modules = modules
+              Definitions = definitions
+              Types = inputTypes
+              Rules = inputRules
+              Trusted = trusted
+              Reviewed = reviewed
+              Opaque = opaque }
+        let preparation =
+            { Inputs = proofInputs
+              Quick = quick
+              Expired = expired
+              Producers = producers
+              Assumptions = assumptions
+              Witnesses = witnesses }
         let typeMatches = Dictionary<obj, bool>(ReferenceEqualityComparer.Instance)
         let moduleMatches = Dictionary<obj, bool>(ReferenceEqualityComparer.Instance)
         let sameTypes types =
@@ -505,107 +863,26 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
             |> Seq.distinct
             |> Seq.map (fun id -> modules[id])
             |> List.ofSeq
-        for KeyValue(_, owner) in modules do
-            if selected owner || forced |> Set.exists (fun name -> name.Module = owner.Id) then
-                for _, members in owner.Definitions do
-                    for definition in members do
-                        let arguments, result = arrows definition.Body.Type
-                        if
-                            (selected owner || forced.Contains definition.Name)
-                            && owner.Exports.Contains definition.Name.Name
-                            && result = boolType
-                        then
-                            match cache.TryGetValue definition.Name with
-                            | true, ((before, types, wasQuick), result) when
-                                (quick || not wasQuick || result.Verdict <> Verdict.Unknown)
-                                && sameTypes types
-                                && before |> List.forall sameModule
-                                ->
-                                reused <- reused + 1
-                                answers[definition.Name] <- result
-                            | _ ->
-                                try
-                                    if expired () then
-                                        raise (
-                                            Unsupported(
-                                                owner,
-                                                definition.Body.Site,
-                                                "quick request time budget exhausted"
-                                            )
-                                        )
-                                    let reached, cost =
-                                        dependencies trusted reviewed opaque modules definitions definition Set.empty
-                                    if not definition.Quantified.IsEmpty then
-                                        raise (
-                                            Unsupported(
-                                                owner,
-                                                definition.Body.Site,
-                                                "checking every possible argument type of this polymorphic function is not supported; give the function a concrete annotation to check one type"
-                                            )
-                                        )
-                                    let generators () =
-                                        if quick then
-                                            producers.Value
-                                            |> Map.filter (fun _ d ->
-                                                match d.Body.Type with
-                                                | Type.Function _ -> false
-                                                | _ -> true)
-                                        else
-                                            producers.Value
-                                    match makeSampledUsing inputTypes generators arguments (if quick then 1 else 3) with
-                                    | Error reason -> raise (Unsupported(owner, definition.Body.Site, reason))
-                                    | Ok plan ->
-                                        let extra =
-                                            match Map.tryFind definition.Name assumptions with
-                                            | Some { Form = Core.Form.Global(name, _) } -> Set.add name (globals plan)
-                                            | _ -> globals plan
-                                        let extra =
-                                            extra
-                                            + (ChecksInput.functionRuleOutputs inputRules plan
-                                               |> List.collect snd
-                                               |> List.map ChecksContracts.references
-                                               |> Set.unionMany)
-                                        let reached, cost =
-                                            ((reached, cost), extra)
-                                            ||> Set.fold (fun (reached, cost) name ->
-                                                let more, expense =
-                                                    dependencies
-                                                        trusted
-                                                        reviewed
-                                                        opaque
-                                                        modules
-                                                        definitions
-                                                        definitions[name]
-                                                        reached
-                                                Set.union reached more,
-                                                { Compilation = cost.Compilation + expense.Compilation
-                                                  Evaluation = cost.Evaluation + expense.Evaluation })
-                                        // A consistency witness needs only one successful compiled case; closed
-                                        // propositions can take a bounded diagram path without sampling at all.
-                                        if
-                                            quick
-                                            && (cost.Compilation > 200
-                                                || (plan.Bits.Length > 0
-                                                    && not (witnesses.Contains definition.Name)
-                                                    && cost.Evaluation > 200)
-                                                || plan.Bits.Length > 8
-                                                || pendingCost + cost.Compilation + plan.Bits.Length * 8 > 15000)
-                                        then
-                                            raise (
-                                                Unsupported(
-                                                    owner,
-                                                    definition.Body.Site,
-                                                    "quick request compilation-work budget exhausted; use a full check"
-                                                )
-                                            )
-                                        pendingCost <- pendingCost + cost.Compilation + plan.Bits.Length * 8
-                                        pending.Add(owner, definition, plan, reached)
-                                        workCosts[definition.Name] <- cost.Compilation
-                                with Unsupported(at, site, reason) ->
-                                    let result =
-                                        { answer owner definition Verdict.Unknown None reason with
-                                            Diagnostic = diagnostic at site definition.Name.Name Verdict.Unknown reason }
-                                    save (modules |> Map.values |> List.ofSeq) result
+        for owner, definition, arguments in selectedProperties modules forced do
+            match cache.TryGetValue definition.Name with
+            | true, ((before, types, wasQuick), result) when
+                (quick || not wasQuick || result.Verdict <> Verdict.Unknown)
+                && sameTypes types
+                && before |> List.forall sameModule
+                ->
+                reused <- reused + 1
+                answers[definition.Name] <- result
+            | _ ->
+                try
+                    let prepared = prepareProperty preparation pendingCost definition arguments
+                    pendingCost <- pendingCost + prepared.CompilationCharge
+                    pending.Add(owner, definition, prepared.Plan, prepared.Reached)
+                    workCosts[definition.Name] <- prepared.Work.Compilation
+                with Unsupported(at, site, reason) ->
+                    let result =
+                        { answer owner definition Verdict.Unknown None reason with
+                            Diagnostic = diagnostic at site definition.Name.Name Verdict.Unknown reason }
+                    save (modules |> Map.values |> List.ofSeq) result
         if pending.Count > 0 then
             let mutable bridge = { Package = "app"; Name = [ "TermacyChecks" ] }
             while modules.ContainsKey bridge do
@@ -767,7 +1044,10 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                                                         image,
                                                         bridge.Name.Head,
                                                         wrappers[index].Name.Name,
-                                                        if quick then 200 else 1000
+                                                        if quick then
+                                                            Limits.quickReplayMilliseconds
+                                                        else
+                                                            Limits.fullReplayMilliseconds
                                                     )
                                                 worker <- Some client
                                                 client
@@ -812,366 +1092,15 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                               Attempt = attempts[index]
                               Random = Random 0 })
 
-                    if quick then
-                        let tryAttempt (slot: Slot) values =
-                            match slot.Attempt values with
-                            | Failed text -> Some text
-                            | _ -> None
-                        let confirmSlot (slot: Slot) values =
-                            let smaller =
-                                if expired () then values else shrink slot.Plan (tryAttempt slot) values expired
-                            let result = confirmTrial slot.Attempt slot.Owner slot.Definition slot.Plan smaller
-                            if result.Verdict = Verdict.Refuted then replayed <- replayed + 1
-                            result
-                        let sample (slot: Slot) (round: int) =
-                            slot.Samples <- slot.Samples + 1
-                            ChecksInput.sample slot.Plan round slot.Random
-                        let solved (slot: Slot) verdict reason = answer slot.Owner slot.Definition verdict None reason
-
-                        let cheapFirst =
-                            slots |> Array.sortBy (fun slot -> slot.Plan.Bits.Length, workCosts[slot.Definition.Name])
-
-                        // Each property gets only a small sample batch and diagram share, so a hard proof
-                        // cannot consume the request before the next cheap property gets a turn.
-                        let remainingDiagram () =
-                            slots |> Array.filter (fun s -> s.Result.IsNone && not s.NeedsZ3) |> Array.length
-                        for slot in cheapFirst do
-                            let mutable round = 0
-                            // A closed proposition can be proved without starting a replay worker.
-                            while round < 8 && slot.Plan.Bits.Length > 0 && slot.Result.IsNone && not (expired ()) do
-                                let values = sample slot round
-                                match slot.Attempt values with
-                                | Failed _ ->
-                                    slot.Accepted <- slot.Accepted + 1
-                                    slot.Result <- Some(confirmSlot slot values)
-                                | Unavailable reason -> slot.Result <- Some(solved slot Verdict.Unknown reason)
-                                | Passed -> slot.Accepted <- slot.Accepted + 1
-                                | Discarded -> ()
-                                round <- round + 1
-
-                            if slot.Result.IsNone && not slot.NeedsZ3 && not (expired ()) then
-                                let count = max 1 (remainingDiagram ())
-                                let share = max 100 (6000 / count)
-                                let outcome =
-                                    if slot.Plan.Sizes.Length > 0 then
-                                        ChecksSymbolic.Incomplete(
-                                            slot.Definition.Name,
-                                            slot.Definition.Body.Site,
-                                            $"recursive inputs sampled through size {slot.Plan.Sizes |> Array.take (min slot.Samples slot.Plan.Sizes.Length) |> Array.fold max 0}; induction is not established"
-                                        )
-                                    else
-                                        ChecksSymbolic.solveWith
-                                            Map.empty
-                                            inputTypes
-                                            share
-                                            trusted
-                                            reviewed
-                                            opaque
-                                            definitions
-                                            slot.Definition
-                                            slot.Plan
-                                            expired
-                                match outcome with
-                                | ChecksSymbolic.Valid when not slot.Plan.Bounded ->
-                                    slot.Result <-
-                                        Some(
-                                            solved
-                                                slot
-                                                Verdict.Proved
-                                                "all signed 64-bit inputs and all constructors; reduced Boolean diagrams include every overflow path"
-                                        )
-                                | ChecksSymbolic.Valid -> slot.Result <- Some(bounded slot.Owner slot.Definition)
-                                | ChecksSymbolic.Counterexample values ->
-                                    match slot.Attempt values with
-                                    | Failed _ -> slot.Result <- Some(confirmSlot slot values)
-                                    | Unavailable reason -> slot.Result <- Some(solved slot Verdict.Unknown reason)
-                                    | Passed
-                                    | Discarded ->
-                                        slot.Result <-
-                                            Some(
-                                                solved
-                                                    slot
-                                                    Verdict.Unknown
-                                                    "prover bug: symbolic counterexample did not reproduce in compiled code"
-                                            )
-                                | ChecksSymbolic.Incomplete(_, _, reason) when
-                                    reason.StartsWith("Boolean diagram work", StringComparison.Ordinal)
-                                    || reason.StartsWith("arbitrary function inputs", StringComparison.Ordinal)
-                                    ->
-                                    slot.NeedsZ3 <- true
-                                | ChecksSymbolic.Incomplete(name, site, reason) ->
-                                    let at =
-                                        match Map.tryFind name.Module modules with
-                                        | Some found -> found
-                                        | None -> slot.Owner
-                                    slot.Result <-
-                                        Some(
-                                            { answer slot.Owner slot.Definition Verdict.Unknown None reason with
-                                                Diagnostic =
-                                                    diagnostic at site slot.Definition.Name.Name Verdict.Unknown reason }
-                                        )
-
-                            if
-                                slot.Plan.Bits.Length = 0
-                                && (slot.Result |> Option.forall (fun result -> result.Verdict = Verdict.Unknown))
-                                && not (expired ())
-                            then
-                                let values = sample slot 0
-                                match slot.Attempt values with
-                                | Failed _ ->
-                                    slot.Accepted <- slot.Accepted + 1
-                                    slot.Result <- Some(confirmSlot slot values)
-                                | Unavailable reason -> slot.Result <- Some(solved slot Verdict.Unknown reason)
-                                | Passed -> slot.Accepted <- slot.Accepted + 1
-                                | Discarded -> ()
-
-                        // Phase 3: z3 for what diagrams could not settle, simplest queries first, in parallel
-                        // within the time left. Each query shares the same deadline; together they must not overrun it.
-                        let z3Order =
-                            slots
-                            |> Array.filter (fun s -> s.NeedsZ3 && s.Result.IsNone)
-                            |> Array.sortBy (fun s -> s.Plan.Bits.Length)
-                        if z3Order.Length > 0 && not (expired ()) then
-                            let left = max 50L (850L - (clock () - started))
-                            let outcomes =
-                                z3Order
-                                |> Array.Parallel.map (fun slot ->
-                                    slot,
-                                    ChecksZ3.solveWith
-                                        inputRules
-                                        Map.empty
-                                        inputTypes
-                                        { z3 with Timeout = int (min 150L left) }
-                                        trusted
-                                        reviewed
-                                        opaque
-                                        definitions
-                                        slot.Definition
-                                        slot.Plan)
-                            for slot, outcome in outcomes do
-                                if slot.Result.IsNone then
-                                    match outcome with
-                                    | ChecksZ3.Valid when not slot.Plan.Bounded ->
-                                        slot.Result <-
-                                            Some(
-                                                solved
-                                                    slot
-                                                    Verdict.Proved
-                                                    ("all signed 64-bit inputs and all constructors; z3 checked bit-vector overflow"
-                                                     + functionBasis slot.Plan)
-                                            )
-                                    | ChecksZ3.Valid -> slot.Result <- Some(bounded slot.Owner slot.Definition)
-                                    | ChecksZ3.Counterexample values ->
-                                        match slot.Attempt values with
-                                        | Failed _ -> slot.Result <- Some(confirmSlot slot values)
-                                        | Unavailable reason -> slot.Result <- Some(solved slot Verdict.Unknown reason)
-                                        | Passed
-                                        | Discarded ->
-                                            slot.Result <-
-                                                Some(
-                                                    solved
-                                                        slot
-                                                        Verdict.Unknown
-                                                        "prover bug: symbolic counterexample did not reproduce in compiled code"
-                                                )
-                                    | ChecksZ3.Incomplete(name, site, reason) ->
-                                        let at =
-                                            match Map.tryFind name.Module modules with
-                                            | Some found -> found
-                                            | None -> slot.Owner
-                                        slot.Result <-
-                                            Some(
-                                                { answer slot.Owner slot.Definition Verdict.Unknown None reason with
-                                                    Diagnostic =
-                                                        diagnostic
-                                                            at
-                                                            site
-                                                            slot.Definition.Name.Name
-                                                            Verdict.Unknown
-                                                            reason }
-                                            )
-
-                        // Phase 4: what is left keeps the cases it ran and points at a full check.
-                        for slot in slots do
-                            match slot.Result with
-                            | Some result ->
-                                let result = { result with Samples = slot.Samples }
-                                let result =
-                                    { result with
-                                        Diagnostic =
-                                            { result.Diagnostic with
-                                                Found =
-                                                    result.Diagnostic.Found
-                                                    + coverage slot.Plan slot.Samples slot.Accepted } }
-                                save (homes slot.Reached) result
-                            | None ->
-                                let result =
-                                    answer
-                                        slot.Owner
-                                        slot.Definition
-                                        Verdict.Unknown
-                                        None
-                                        "quick request time budget exhausted"
-                                let result =
-                                    { result with
-                                        Samples = slot.Samples
-                                        Diagnostic =
-                                            { result.Diagnostic with
-                                                Found =
-                                                    result.Diagnostic.Found
-                                                    + coverage slot.Plan slot.Samples slot.Accepted
-                                                Hint = "Run a full check to settle this property." } }
-                                save (homes slot.Reached) result
-                    else
-                        // Full tier: each property gets the whole budget, as before, because there is no aggregate deadline.
-                        for index in 0 .. pending.Count - 1 do
-                            let owner, definition, plan, reached = pending[index]
-                            let attempt = attempts[index]
-                            let attemptOpt values =
-                                match attempt values with
-                                | Failed text -> Some text
-                                | _ -> None
-                            let mutable trial, accepted = 0, 0
-                            let mutable found = None
-                            let mutable unavailable = None
-                            let random = Random 0
-                            let limit = if plan.Sizes.Length = 0 then 64 else min 4096 (plan.Sizes.Length * 71)
-                            let sampleStarted = clock ()
-                            let samplingExpired () = clock () - sampleStarted >= 2000L
-                            while trial < limit && found.IsNone && unavailable.IsNone && not (samplingExpired ()) do
-                                let values = ChecksInput.sample plan trial random
-                                match attempt values with
-                                | Failed text ->
-                                    accepted <- accepted + 1
-                                    found <- Some(values, text)
-                                | Unavailable reason -> unavailable <- Some reason
-                                | Passed -> accepted <- accepted + 1
-                                | Discarded -> ()
-                                trial <- trial + 1
-                            if trial < limit && found.IsNone && unavailable.IsNone then
-                                unavailable <- Some "per-property sampling time budget exhausted (2000 ms)"
-                            let mutable result = answer owner definition Verdict.Unknown None "testing is not a proof"
-                            if found.IsNone then
-                                match unavailable with
-                                | Some reason -> result <- answer owner definition Verdict.Unknown None reason
-                                | None when plan.Sizes.Length > 0 ->
-                                    result <-
-                                        { answer
-                                              owner
-                                              definition
-                                              Verdict.Unknown
-                                              None
-                                              $"recursive inputs sampled through size {Array.max plan.Sizes}; induction is not established" with
-                                            Bound = Some(Array.max plan.Sizes) }
-                                | None ->
-                                    match
-                                        ChecksSymbolic.solveWith
-                                            Map.empty
-                                            inputTypes
-                                            30000
-                                            trusted
-                                            reviewed
-                                            opaque
-                                            definitions
-                                            definition
-                                            plan
-                                            (fun () -> false)
-                                    with
-                                    | ChecksSymbolic.Valid when not plan.Bounded ->
-                                        result <-
-                                            answer
-                                                owner
-                                                definition
-                                                Verdict.Proved
-                                                None
-                                                "all signed 64-bit inputs and all constructors; reduced Boolean diagrams include every overflow path"
-                                    | ChecksSymbolic.Valid -> result <- bounded owner definition
-                                    | ChecksSymbolic.Counterexample values ->
-                                        match attempt values with
-                                        | Failed text -> found <- Some(values, text)
-                                        | Unavailable reason ->
-                                            result <- answer owner definition Verdict.Unknown None reason
-                                        | Passed
-                                        | Discarded ->
-                                            result <-
-                                                answer
-                                                    owner
-                                                    definition
-                                                    Verdict.Unknown
-                                                    None
-                                                    "prover bug: symbolic counterexample did not reproduce in compiled code"
-                                    | ChecksSymbolic.Incomplete(_, _, reason) when
-                                        reason.StartsWith("Boolean diagram work", StringComparison.Ordinal)
-                                        || reason.StartsWith("arbitrary function inputs", StringComparison.Ordinal)
-                                        ->
-                                        match
-                                            ChecksZ3.solveWith
-                                                inputRules
-                                                Map.empty
-                                                inputTypes
-                                                z3
-                                                trusted
-                                                reviewed
-                                                opaque
-                                                definitions
-                                                definition
-                                                plan
-                                        with
-                                        | ChecksZ3.Valid when not plan.Bounded ->
-                                            result <-
-                                                answer
-                                                    owner
-                                                    definition
-                                                    Verdict.Proved
-                                                    None
-                                                    ("all signed 64-bit inputs and all constructors; z3 checked bit-vector overflow"
-                                                     + functionBasis plan)
-                                        | ChecksZ3.Valid -> result <- bounded owner definition
-                                        | ChecksZ3.Counterexample values ->
-                                            match attempt values with
-                                            | Failed text -> found <- Some(values, text)
-                                            | Unavailable reason ->
-                                                result <- answer owner definition Verdict.Unknown None reason
-                                            | Passed
-                                            | Discarded ->
-                                                result <-
-                                                    answer
-                                                        owner
-                                                        definition
-                                                        Verdict.Unknown
-                                                        None
-                                                        "prover bug: symbolic counterexample did not reproduce in compiled code"
-                                        | ChecksZ3.Incomplete(name, site, reason) ->
-                                            let at =
-                                                match Map.tryFind name.Module modules with
-                                                | Some found -> found
-                                                | None -> owner
-                                            result <-
-                                                { answer owner definition Verdict.Unknown None reason with
-                                                    Diagnostic =
-                                                        diagnostic at site definition.Name.Name Verdict.Unknown reason }
-                                    | ChecksSymbolic.Incomplete(name, site, reason) ->
-                                        let at =
-                                            match Map.tryFind name.Module modules with
-                                            | Some found -> found
-                                            | None -> owner
-                                        result <-
-                                            { answer owner definition Verdict.Unknown None reason with
-                                                Diagnostic =
-                                                    diagnostic at site definition.Name.Name Verdict.Unknown reason }
-                            match found with
-                            | Some(values, _) ->
-                                let smaller = shrink plan attemptOpt values samplingExpired
-                                result <- confirmTrial attempt owner definition plan smaller
-                                if result.Verdict = Verdict.Refuted then replayed <- replayed + 1
-                            | None -> ()
-                            let result = { result with Samples = trial }
-                            let result =
-                                { result with
-                                    Diagnostic =
-                                        { result.Diagnostic with
-                                            Found = result.Diagnostic.Found + coverage plan trial accepted } }
-                            save (homes reached) result
+                    let request =
+                        { Inputs = proofInputs
+                          Solver = z3
+                          Clock = clock
+                          Started = started
+                          Expired = expired
+                          Replayed = fun () -> replayed <- replayed + 1 }
+                    let saveSlot (slot: Slot) result = save (homes slot.Reached) result
+                    if quick then runQuick request workCosts slots saveSlot else runFull request slots saveSlot
                 with error ->
                     unavailable ("compiled check unavailable: " + error.Message)
         for key in cache.Keys |> Array.ofSeq do
@@ -1759,7 +1688,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                                                 Map.empty
                                                 known
                                                 inputTypes
-                                                { Path = ChecksZ3.findZ3 (); Timeout = 2000 }
+                                                { Path = ChecksZ3.findZ3 (); Timeout = Limits.fullSolverMilliseconds }
                                                 trusted
                                                 reviewed
                                                 opaque
