@@ -912,14 +912,7 @@
   {
     "File": "src/Termacy.Elm.Compiler/Checks.fs",
     "Name": "\u0022Make requires jointly satisfiable and safe for every type-valid argument before relying on the contract.\u0022",
-    "Size": 154,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Checks.fs",
-    "Name": "\u0022Make the type rules jointly satisfiable without faulting before relying on their assumptions.\u0022",
-    "Size": 139,
+    "Size": 142,
     "Count": 1,
     "Kind": "line"
   },
@@ -933,14 +926,14 @@
   {
     "File": "src/Termacy.Elm.Compiler/Checks.fs",
     "Name": "\u0022proved: signed 64-bit inputs and checked overflow; caller uses proved contracts without expanding their bodies\u0022",
-    "Size": 172,
+    "Size": 148,
     "Count": 1,
     "Kind": "line"
   },
   {
     "File": "src/Termacy.Elm.Compiler/Checks.fs",
     "Name": "\u0022unknown: contract coverage contains bounded lists, recursion or function-valued escapes; no complete result contract is established\u0022",
-    "Size": 177,
+    "Size": 161,
     "Count": 1,
     "Kind": "line"
   },
@@ -953,73 +946,10 @@
   },
   {
     "File": "src/Termacy.Elm.Compiler/Checks.fs",
-    "Name": "$\u0022the forwarding expression keeps the type rules by the proved contracts of {names}\u0022 with",
-    "Size": 125,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Checks.fs",
-    "Name": "$\u0022{qualified target} contract {property.Name.Split(\u0027/\u0027) |\u003E Array.last} is {a.Verdict.ToString().ToLowerInvariant()}: fix that first\u0022",
-    "Size": 168,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Checks.fs",
     "Name": "$\u0022{{\\\u0022version\\\u0022:1{notice},\\\u0022diagnostics\\\u0022:{Diagnostics.jsonArray lineAt (report.Answers |\u003E List.map _.Diagnostic)}}}\\n\u0022",
     "Size": 123,
     "Count": 1,
     "Kind": "line"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Checks.fs",
-    "Name": "// A type whose constructors are not exported can only be made by a reviewed foreign function; its values are opaque.",
-    "Size": 125,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Checks.fs",
-    "Name": "// Int, Float, Char, String and Never have hidden constructors in elm/core too, but are language primitives, not opaque data.",
-    "Size": 133,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Checks.fs",
-    "Name": "_.RunCore",
-    "Size": 400,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Checks.fs",
-    "Name": "this.Run",
-    "Size": 323,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Checks.fs",
-    "Name": "this.RunRules",
-    "Size": 302,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Checks.fs",
-    "Name": "this.RunRules/normalize",
-    "Size": 74,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Checks.fs",
-    "Name": "this.RunRules/resolve",
-    "Size": 70,
-    "Count": 1,
-    "Kind": "function"
   },
   {
     "File": "src/Termacy.Elm.Compiler/ChecksInduction.fs",
