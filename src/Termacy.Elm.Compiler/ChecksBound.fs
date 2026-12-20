@@ -21,7 +21,9 @@ let safeToSample (types: Map<GlobalName, TypeDefinition>) (definitions: Map<Glob
                     d.Cases |> List.forall (fun (_, fields) -> fields |> List.forall (Types.instantiate d.Parameters given >> data (Set.add name active)))
                 | _ -> true
         | _ -> false
-    let rec kind = function Type.Function(a, b) -> data Set.empty a && kind b | t -> data Set.empty t
+    let kind kind =
+        let arguments, result = Arrows.split kind
+        List.forall (data Set.empty) (result :: arguments)
     let memo = System.Collections.Generic.Dictionary<GlobalName, bool>()
     let mutable active = Set.empty
     let rec top name =
@@ -42,13 +44,7 @@ let safeToSample (types: Map<GlobalName, TypeDefinition>) (definitions: Map<Glob
         | Form.Global(name, _) -> name <> current && top name
         | Form.Apply(head, args) ->
             (match head.Form with Form.Global _ | Form.External _ | Form.Constructor _ | Form.Lambda _ -> true | _ -> false) && all (head :: args)
-        | Form.Lambda(parameters, body) -> parameters |> List.forall (fun p -> data Set.empty p.Type) && all [ body ]
-        | Form.Tuple items | Form.List items -> all items
-        | Form.Record fields -> all (List.map snd fields)
-        | Form.Update(target, fields) -> all (target :: List.map snd fields)
-        | Form.Part(target, _) | Form.Negate target -> all [ target ]
-        | Form.If(a, b, c) -> all [ a; b; c ]
-        | Form.Let(group, body) -> not group.Recursive && all (body :: List.map (fun (b: Binding) -> b.Body) group.Bindings)
-        | Form.Match(subject, _, branches) -> all (subject :: List.map (fun (b: Branch) -> b.Body) branches)
-        | _ -> true
+        | Form.Lambda(parameters, _) -> parameters |> List.forall (fun parameter -> data Set.empty parameter.Type) && all (Exprs.children expr.Form)
+        | Form.Let(group, _) -> not group.Recursive && all (Exprs.children expr.Form)
+        | _ -> all (Exprs.children expr.Form)
     reached |> Set.forall top

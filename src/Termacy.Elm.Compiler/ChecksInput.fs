@@ -5,10 +5,12 @@ open System
 open Termacy.Elm.Compiler.Checking
 open Termacy.Elm.Compiler.Core
 
-let private core name home = { Module = { Package = "elm/core@1.0.5"; Name = [ home ] }; Name = name }
-let intType = Type.Named(core "Int" "Basics", [])
-let boolType = Type.Named(core "Bool" "Basics", [])
-let listType = Type.Named(core "List" "List", [ intType ])
+let private core primitive =
+    let _, home, name = Language.primitives |> List.find (fun (kind, _, _) -> kind = primitive)
+    { Module = { Package = Language.corePackage + "@1.0.5"; Name = home }; Name = name }
+let intType = Type.Named(core Primitive.Int, [])
+let boolType = Type.Named(core Primitive.Bool, [])
+let listType = Type.Named(core Primitive.List, [ intType ])
 
 type Shape = { Type: Type; Form: Form }
 and Form =
@@ -60,13 +62,12 @@ let make (types: Map<GlobalName, TypeDefinition>) (arguments: Type list) =
             | t when t = boolType -> Bit(slot true)
             | Type.Unit -> Unit
             | Type.Function _ ->
-                let rec arrows args = function Type.Function(a, b) -> arrows (a :: args) b | result -> List.rev args, result
-                let args, result = arrows [] kind
+                let args, result = Arrows.split kind
                 if not (List.forall (comparable types Set.empty) args) then raise (Unsupported "function domains containing functions are not generated")
                 Function(List.map (build active) args, build active result, build active result)
             | Type.Tuple items -> Tuple(List.map (build active) items)
             | Type.Record(fields, None) -> Record(fields |> Map.toList |> List.map (fun (name, t) -> name, build active t))
-            | Type.Named(name, [ element ]) when name = core "List" "List" ->
+            | Type.Named(name, [ element ]) when Language.primitive name = Some Primitive.List ->
                 bounded <- true
                 let rec list length =
                     let nil = { Type = kind; Form = Nil }
@@ -76,8 +77,8 @@ let make (types: Map<GlobalName, TypeDefinition>) (arguments: Type list) =
                         let head = build active element
                         { Type = kind; Form = Select(select, nil, { Type = kind; Form = Cons(head, list (length - 1)) }) }
                 (list 3).Form
-            | Type.Named(name, _) when name = core "String" "String" -> Text(slot false)
-            | Type.Named(name, _) when name.Module.Package = "elm/core@1.0.5" && List.contains name.Name [ "Float"; "Char" ] ->
+            | Type.Named(name, _) when Language.primitive name = Some Primitive.String -> Text(slot false)
+            | Type.Named(name, _) when Language.primitive name |> Option.exists (fun p -> p = Primitive.Float || p = Primitive.Char) ->
                 raise (Unsupported $"input type {CoreText.typeText kind} is not generated")
             | Type.Named(name, given) ->
                 if Set.contains kind active then raise (Unsupported "recursive input type has no finite bound")
@@ -111,12 +112,12 @@ let makeSampledUsing (types: Map<GlobalName, TypeDefinition>) (producers: unit -
                     if work > 20000 then raise (Unsupported "recursive input productivity exceeds the 20000-part bound")
                     let active = Set.add kind active
                     match kind with
-                    | t when t = intType || t = boolType || t = Type.Named(core "String" "String", []) -> true
+                    | t when t = intType || t = boolType || t = Type.Named(core Primitive.String, []) -> true
                     | Type.Unit -> true
                     | Type.Function(a, b) -> finite active a && finite active b
                     | Type.Tuple items -> List.forall (finite active) items
                     | Type.Record(fields, None) -> fields |> Map.forall (fun _ t -> finite active t)
-                    | Type.Named(name, _) when name = core "List" "List" -> true
+                    | Type.Named(name, _) when Language.primitive name = Some Primitive.List -> true
                     | Type.Named(name, given) ->
                         match Map.tryFind name types with
                         | Some d -> d.Cases |> List.exists (fun (_, fields) -> fields |> List.forall (Types.instantiate d.Parameters given >> finite active))
@@ -144,18 +145,17 @@ let makeSampledUsing (types: Map<GlobalName, TypeDefinition>) (producers: unit -
                         match kind with
                         | t when t = intType -> [ shape (Whole -1), 0 ]
                         | t when t = boolType -> [ shape (Bit -1), 0 ]
-                        | t when t = Type.Named(core "String" "String", []) -> [ shape (Text -1), 0 ]
+                        | t when t = Type.Named(core Primitive.String, []) -> [ shape (Text -1), 0 ]
                         | Type.Unit -> [ shape Unit, 0 ]
                         | Type.Function _ ->
-                            let rec arrows args = function Type.Function(a, b) -> arrows (a :: args) b | result -> List.rev args, result
-                            let args, result = arrows [] kind
+                            let args, result = Arrows.split kind
                             if not (List.forall (comparable types Set.empty) args) then raise (Unsupported "function domains containing functions are not generated")
                             fields fuel (args @ [ result; result ]) |> List.map (fun (items, size) -> shape (Function(List.take args.Length items, items[args.Length], items[args.Length + 1])), size)
                         | Type.Tuple items -> fields fuel items |> List.map (fun (items, size) -> shape (Tuple items), size)
                         | Type.Record(items, None) ->
                             let names, kinds = Map.toList items |> List.unzip
                             fields fuel kinds |> List.map (fun (items, size) -> shape (Record(List.zip names items)), size)
-                        | Type.Named(name, [ element ]) when name = core "List" "List" ->
+                        | Type.Named(name, [ element ]) when Language.primitive name = Some Primitive.List ->
                             (shape Nil, 0) ::
                             (if fuel = 0 then [] else fields (fuel - 1) [ element; kind ] |> List.map (fun (items, size) -> shape (Cons(items[0], items[1])), size + 1))
                         | Type.Named(name, given) ->
@@ -171,9 +171,6 @@ let makeSampledUsing (types: Map<GlobalName, TypeDefinition>) (producers: unit -
                     let result = capped result
                     memo[(kind, fuel)] <- result
                     result
-            let arrows kind =
-                let rec go args = function Type.Function(a, b) -> go (a :: args) b | result -> List.rev args, result
-                go [] kind
             let producers = producers ()
             let producerMemo = System.Collections.Generic.Dictionary<Type * int, (Shape * int) list>()
             let rec produced fuel kind =
@@ -182,12 +179,12 @@ let makeSampledUsing (types: Map<GlobalName, TypeDefinition>) (producers: unit -
                 | _ ->
                     let home =
                         match kind with
-                        | Type.Named(name, _) when name.Module.Package = "elm/core@1.0.5" -> None
+                        | Type.Named(name, _) when Language.isCorePackage name.Module.Package -> None
                         | Type.Named(name, _) when Map.tryFind name types |> Option.exists (fun d -> not d.Cases.IsEmpty) -> Some name.Module
                         | _ -> None
                     let result =
                         [ for KeyValue(name, definition) in producers do
-                            let args, result = arrows definition.Body.Type
+                            let args, result = Arrows.split definition.Body.Type
                             if Some name.Module = home && result = kind && definition.Quantified.IsEmpty && not (args |> List.exists (function Type.Function _ -> true | _ -> false)) then
                                 let recursive = args |> List.filter ((=) kind) |> List.length
                                 let cost = if args.IsEmpty then 0 else 1
@@ -348,10 +345,10 @@ let decode (input: Expr) (shape: Shape) =
             | Tuple items -> Core.Form.Tuple(List.map build items)
             | Record fields -> Core.Form.Record(fields |> List.map (fun (name, item) -> name, build item))
             | Call(name, items) ->
-                let head = expr (List.foldBack (fun (item: Shape) rest -> Type.Function(item.Type, rest)) items shape.Type) (Core.Form.Global(name, []))
+                let head = expr (Arrows.make (List.map (fun (item: Shape) -> item.Type) items) shape.Type) (Core.Form.Global(name, []))
                 if items.IsEmpty then head.Form else Core.Form.Apply(head, List.map build items)
             | Case(constructor, types, items) ->
-                let head = expr (List.foldBack (fun (item: Shape) rest -> Type.Function(item.Type, rest)) items shape.Type) (Core.Form.Constructor(constructor, types))
+                let head = expr (Arrows.make (List.map (fun (item: Shape) -> item.Type) items) shape.Type) (Core.Form.Constructor(constructor, types))
                 if items.IsEmpty then head.Form else Core.Form.Apply(head, List.map build items)
             | Nil -> Core.Form.List []
             | Cons(head, tail) ->

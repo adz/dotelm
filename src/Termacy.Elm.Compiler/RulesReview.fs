@@ -81,15 +81,13 @@ let propose (before: Entry array) (after: Entry array) =
         if parts.Length = 3 then $"- {parts[1]} can now also change or request `{parts[2]}` ({parts[0]})" else "- " + item) |> String.concat "\n"
     "# Rule review — proposal only\n\n" + body + "\n## What steps may touch\n" + added + "\n\n## Current rules\n" + (after |> Array.filter (fun e -> e.Kind = "rule") |> Array.map (fun e -> $"- {e.Type}: {e.Name} — {e.Status}") |> String.concat "\n") + "\n"
 
-let private arrows kind =
-    let rec loop args = function Type.Function(a, b) -> loop (a :: args) b | result -> List.rev args, result
-    loop [] kind
+let private arrows = Arrows.split
 
 let touches (modules: Map<ModuleId, Module>) =
-    let definitions = modules |> Map.values |> Seq.collect (fun m -> m.Definitions |> List.collect snd) |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
+    let definitions = modules |> Map.values |> Seq.collect Definitions.ofModule |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
     let output = ResizeArray<Touch>()
-    let rec result = function Type.Function(_, t) -> result t | t -> t
-    let primitive (t: GlobalName) = t.Module.Package = "elm/core@1.0.5" && List.contains t.Name [ "Int"; "Bool"; "Float"; "String"; "Char"; "List"; "Maybe"; "Result" ]
+    let result = Arrows.split >> snd
+    let primitive (t: GlobalName) = Language.primitive t |> Option.isSome
     let rec opaque = function
         | Type.Tuple items -> items |> List.exists opaque
         | Type.Record(fields, _) -> fields |> Map.exists (fun _ kind -> opaque kind)
@@ -108,17 +106,6 @@ let touches (modules: Map<ModuleId, Module>) =
                         let allFields = fields |> Map.keys |> Set.ofSeq
                         let values = HashSet<string>()
                         let mutable conservative = false
-                        let rec children (expr: Expr) =
-                            match expr.Form with
-                            | Form.Tuple xs | Form.List xs -> xs
-                            | Form.Apply(f, xs) -> f :: xs
-                            | Form.If(a, b, c) -> [ a; b; c ]
-                            | Form.Lambda(_, body) | Form.Part(body, _) | Form.Negate body -> [ body ]
-                            | Form.Record fs -> List.map snd fs
-                            | Form.Update(a, fs) -> a :: List.map snd fs
-                            | Form.Let(g, body) -> body :: List.map (fun (b: Binding) -> b.Body) g.Bindings
-                            | Form.Match(subject, _, branches) -> subject :: List.map (fun (b: Branch) -> b.Body) branches
-                            | _ -> []
                         let rec producers active (expr: Expr) =
                             match expr.Form with
                             | Form.Global(g, _) when not (Set.contains g active) ->
@@ -128,7 +115,7 @@ let touches (modules: Map<ModuleId, Module>) =
                             | Form.Constructor(ctor, _) when otherResults |> List.exists (function Type.Named(t, _) -> t = ctor.Type | _ -> false) -> values.Add(name ctor.Type + "." + ctor.Name) |> ignore
                             | Form.Apply({ Form = Form.Local _ }, _) -> conservative <- true; values.Add "*" |> ignore
                             | _ -> ()
-                            children expr |> List.iter (producers active)
+                            Exprs.children expr.Form |> List.iter (producers active)
                         let rec changed active env (expr: Expr) =
                             let self = changed active env
                             match expr.Form with
@@ -194,7 +181,7 @@ let snapshot modules (report: Checks.Report) =
     let obligations = report.Answers |> List.choose (fun answer ->
         let owner = modules[answer.Property.Module]
         let original = { answer.Property with Name = answer.Property.Name.Split('/')[0] }
-        let definition = owner.Definitions |> List.collect snd |> List.tryFind (fun d -> d.Name = original)
+        let definition = Definitions.tryFind owner original
         definition |> Option.map (fun definition ->
             let range = owner.Sites[definition.Body.Site]
             let start = owner.Annotations |> Map.tryFind original |> Option.map (fun a -> a.Range.Start.Offset) |> Option.defaultValue range.Start.Offset
@@ -227,12 +214,8 @@ let background (checker: Checks.Checker) (modules: Map<ModuleId, Module>) millis
             if answer.Verdict = Checks.Verdict.Proved then
                 let unconditional = prepared.Rules |> List.exists (fun r -> r.Definition.Name = answer.Property && always r.Definition.Body)
                 findings.Add($"{name answer.Property} accepts every encoded value" + (if unconditional then " and is true for any implementation" else "; it may give false comfort"))
-    let definitions = modules |> Map.values |> Seq.collect (fun m -> m.Definitions |> List.collect snd) |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
-    let comparisons =
-        [ "Elm.Kernel.Utils.ge", "Elm.Kernel.Utils.gt", ">=", ">"
-          "Elm.Kernel.Utils.gt", "Elm.Kernel.Utils.ge", ">", ">="
-          "Elm.Kernel.Utils.le", "Elm.Kernel.Utils.lt", "<=", "<"
-          "Elm.Kernel.Utils.lt", "Elm.Kernel.Utils.le", "<", "<=" ]
+    let definitions = modules |> Map.values |> Seq.collect Definitions.ofModule |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
+    let comparisons = ChecksPrimitives.comparisonMutations
     let externalName view = definitions |> Map.toSeq |> Seq.tryPick (fun (name, d) -> match d.Body.Form with Form.External(v, _) when v = view -> Some name | _ -> None)
     let rec mutations (home: Module) (expr: Expr) = seq {
         let text (expr: Expr) =
@@ -254,8 +237,10 @@ let background (checker: Checks.Checker) (modules: Map<ModuleId, Module>) millis
         | Form.Apply(head, args) ->
             yield! rebuild head (fun fresh -> Form.Apply(fresh, args))
             for i in 0 .. args.Length - 1 do yield! rebuild args[i] (fun a -> Form.Apply(head, List.updateAt i a args))
-        | Form.Tuple items | Form.List items ->
-            for i in 0 .. items.Length - 1 do yield! rebuild items[i] (fun a -> match expr.Form with Form.Tuple _ -> Form.Tuple(List.updateAt i a items) | _ -> Form.List(List.updateAt i a items))
+        | Form.Tuple items ->
+            for i in 0 .. items.Length - 1 do yield! rebuild items[i] (fun a -> Form.Tuple(List.updateAt i a items))
+        | Form.List items ->
+            for i in 0 .. items.Length - 1 do yield! rebuild items[i] (fun a -> Form.List(List.updateAt i a items))
         | Form.Record fields ->
             for i in 0 .. fields.Length - 1 do yield! rebuild (snd fields[i]) (fun a -> Form.Record(List.updateAt i (fst fields[i], a) fields))
         | Form.Update(target, fields) ->
@@ -267,8 +252,15 @@ let background (checker: Checks.Checker) (modules: Map<ModuleId, Module>) millis
             yield! rebuild y (fun a -> Form.If(c, a, n))
             yield! rebuild n (fun a -> Form.If(c, y, a))
         | Form.Match(s, t, bs) ->
+            yield! rebuild s (fun a -> Form.Match(a, t, bs))
             for i in 0 .. bs.Length - 1 do yield! rebuild bs[i].Body (fun a -> Form.Match(s, t, List.updateAt i { bs[i] with Body = a } bs))
-        | _ -> () }
+        | Form.Part(target, step) -> yield! rebuild target (fun a -> Form.Part(a, step))
+        | Form.Negate target -> yield! rebuild target Form.Negate
+        | Form.Let(group, body) ->
+            yield! rebuild body (fun a -> Form.Let(group, a))
+            for i in 0 .. group.Bindings.Length - 1 do
+                yield! rebuild group.Bindings[i].Body (fun a -> Form.Let({ group with Bindings = List.updateAt i { group.Bindings[i] with Body = a } group.Bindings }, body))
+        | Form.Constant _ | Form.Local _ | Form.Global _ | Form.External _ | Form.Constructor _ -> () }
     let candidates = seq {
         for KeyValue(_, home) in modules do
             if home.Id.Package = "app" then

@@ -26,17 +26,10 @@ type private Slot =
       mutable Samples: int; mutable Accepted: int; mutable Result: Answer option; mutable NeedsZ3: bool
       Attempt: int64 array -> Trial; mutable Random: Random }
 
-let private arrows kind =
-    let rec loop made = function Type.Function(a, b) -> loop (a :: made) b | result -> List.rev made, result
-    loop [] kind
+let private arrows = Arrows.split
 let private selected (item: Module) =
     item.Path.Replace('\\', '/').Split('/') |> Array.exists (fun part -> part = "checks" || part = "tests")
-let private supported =
-    set [ "Elm.Kernel.Basics.add"; "Elm.Kernel.Basics.sub"; "Elm.Kernel.Basics.mul"
-          "Elm.Kernel.Basics.idiv"; "Elm.Kernel.Basics.modBy"; "Elm.Kernel.Basics.remainderBy"; "Elm.Kernel.Basics.pow"
-          "Elm.Kernel.Basics.not"; "Elm.Kernel.Basics.and"; "Elm.Kernel.Basics.or"; "Elm.Kernel.Basics.xor"
-          "Elm.Kernel.Utils.equal"; "Elm.Kernel.Utils.notEqual"; "Elm.Kernel.Utils.lt"; "Elm.Kernel.Utils.gt"
-          "Elm.Kernel.Utils.le"; "Elm.Kernel.Utils.ge"; "Elm.Kernel.List.cons" ]
+let private supported = ChecksPrimitives.views
 
 exception private Unsupported of Module * Site * string
 
@@ -46,7 +39,6 @@ let private dependencies (trusted: Set<string>) (reviewed: Set<string>) (opaque:
     let reached = HashSet<GlobalName>()
     let active = HashSet<GlobalName>()
     let costs = Dictionary<GlobalName, int>()
-    let rec result = function Type.Function(_, rest) -> result rest | kind -> kind
     let isOpaque = function Type.Named(name, _) -> opaque.Contains name | _ -> false
     let rec kind owner site = function
         | Type.Named(name, _) when opaque.Contains name -> ()
@@ -76,18 +68,9 @@ let private dependencies (trusted: Set<string>) (reviewed: Set<string>) (opaque:
                 cost)
         match item.Form with
         | Core.Form.Global(name, _) -> top (depth + 1) name
-        | Core.Form.External(view, _) when not (trusted.Contains view) && not (reviewed.Contains view && isOpaque (result item.Type)) ->
+        | Core.Form.External(view, _) when not (trusted.Contains view) && not (reviewed.Contains view && isOpaque (snd (Arrows.split item.Type))) ->
             raise (Unsupported(owner, item.Site, $"foreign function {view} is not modelled"))
-        | Core.Form.Tuple items | Core.Form.List items -> all items
-        | Core.Form.Record fields -> all (List.map snd fields)
-        | Core.Form.Update(target, fields) -> all (target :: List.map snd fields)
-        | Core.Form.Part(target, _) | Core.Form.Negate target | Core.Form.Lambda(_, target) -> all [ target ]
-        | Core.Form.Apply(head, items) -> all (head :: items)
-        | Core.Form.If(a, b, c) -> all [ a; b; c ]
-        | Core.Form.Let(group, body) ->
-            all (body :: List.map (fun (binding: Binding) -> binding.Body) group.Bindings)
-        | Core.Form.Match(subject, _, branches) -> all (subject :: List.map (fun (branch: Branch) -> branch.Body) branches)
-        | _ -> 1
+        | _ -> all (Exprs.children item.Form)
     let cost = top 0 root.Name
     Set.ofSeq reached, cost
 
@@ -216,14 +199,15 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
         let expired () = quick && clock () - started >= 850L
         let mutable pendingCost = 0
         let z3 = { ChecksZ3.Z3.Path = ChecksZ3.findZ3 (); ChecksZ3.Z3.Timeout = if quick then 150 else 2000 }
-        let definitions = modules |> Seq.collect (fun entry -> [ for _, members in entry.Value.Definitions do for item in members -> item.Name, item ]) |> Map.ofSeq
+        let definitions = modules |> Map.values |> Seq.collect Definitions.ofModule |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
         let typeKey = modules |> Map.map (fun _ item -> item.Types) |> Map.filter (fun _ types -> not types.IsEmpty)
         let producers = lazy (definitions |> Map.filter (fun name _ -> modules[name.Module].Exports.Contains name.Name))
         let inputTypes = typeKey |> Map.values |> Seq.collect id |> Seq.filter (fun t -> not (foreignTypes.Contains t.Name)) |> Seq.map (fun t -> t.Name, t) |> Map.ofSeq
         // A type whose constructors are not exported can only be made by a reviewed foreign function; its values are opaque.
         // Int, Float, Char, String and Never have hidden constructors in elm/core too, but are language primitives, not opaque data.
         let primitive (name: GlobalName) =
-            name.Module.Package = "elm/core@1.0.5" && List.contains name.Name [ "Int"; "Float"; "Char"; "String"; "Never" ]
+            Language.primitive name |> Option.exists ((<>) Primitive.List)
+            || (Language.isCorePackage name.Module.Package && name.Module.Name = [ "Basics" ] && name.Name = "Never")
         let opaque =
             [ for KeyValue(_, item) in modules do
                 for t in item.Types do
@@ -409,7 +393,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                                 let share = max 100 (6000 / count)
                                 let outcome =
                                     if slot.Plan.Sizes.Length > 0 then ChecksSymbolic.Incomplete(slot.Definition.Name, slot.Definition.Body.Site, $"recursive inputs sampled through size {slot.Plan.Sizes |> Array.take (min slot.Samples slot.Plan.Sizes.Length) |> Array.fold max 0}; induction is not established")
-                                    else ChecksSymbolic.solve share trusted reviewed opaque definitions slot.Definition slot.Plan expired
+                                    else ChecksSymbolic.solveWith Map.empty inputTypes share trusted reviewed opaque definitions slot.Definition slot.Plan expired
                                 match outcome with
                                 | ChecksSymbolic.Valid when not slot.Plan.Bounded -> slot.Result <- Some(solved slot Verdict.Proved "all signed 64-bit inputs and all constructors; reduced Boolean diagrams include every overflow path")
                                 | ChecksSymbolic.Valid -> slot.Result <- Some(bounded slot.Owner slot.Definition)
@@ -481,7 +465,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                                 | None when plan.Sizes.Length > 0 ->
                                     result <- { answer owner definition Verdict.Unknown None $"recursive inputs sampled through size {Array.max plan.Sizes}; induction is not established" with Bound = Some(Array.max plan.Sizes) }
                                 | None ->
-                                    match ChecksSymbolic.solve 30000 trusted reviewed opaque definitions definition plan (fun () -> false) with
+                                    match ChecksSymbolic.solveWith Map.empty inputTypes 30000 trusted reviewed opaque definitions definition plan (fun () -> false) with
                                     | ChecksSymbolic.Valid when not plan.Bounded -> result <- answer owner definition Verdict.Proved None "all signed 64-bit inputs and all constructors; reduced Boolean diagrams include every overflow path"
                                     | ChecksSymbolic.Valid -> result <- bounded owner definition
                                     | ChecksSymbolic.Counterexample values ->
@@ -536,7 +520,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
         // at the caller's own inputs. Conditional contract answers are resolved afresh below.
         let inputRules = prepared.Rules |> List.groupBy _.Target |> List.map (fun (kind, rs) -> kind, rs |> List.map (fun r -> { Type = r.Definition.Body.Type; Site = r.Definition.Body.Site; Form = Core.Form.Global(r.Definition.Name, []) })) |> Map.ofList
         let report = this.RunCore(prepared.Modules, prepared.Forced + forced, prepared.Assumptions, inputRules, ?quick = quick)
-        let definitions = prepared.Modules |> Map.values |> Seq.collect (fun m -> m.Definitions |> List.collect snd) |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
+        let definitions = prepared.Modules |> Map.values |> Seq.collect Definitions.ofModule |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
         let consistency =
             report.Answers |> List.choose (fun a -> prepared.Consistency |> Map.tryFind a.Property |> Option.map (fun target ->
                 let a = if a.Verdict = Verdict.Refuted && not (a.Diagnostic.Found.Contains "returned False in compiled code") then { a with Verdict = Verdict.Unknown } else a
@@ -696,7 +680,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                     | Some(target, reason) ->
                         Some { result with Verdict = Verdict.Unknown; Counterexample = None; Diagnostic = { result.Diagnostic with Code = "Q003"; Found = "unknown: " + String.concat "." (target.Module.Name @ [ target.Name ]) + ": " + reason; Hint = "Make requires jointly satisfiable and safe for every type-valid argument before relying on the contract." } })
             let qualified (name: GlobalName) = String.concat "." (name.Module.Name @ [ name.Name ])
-            let definitions = prepared.Modules |> Map.values |> Seq.collect (fun m -> m.Definitions |> List.collect snd) |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
+            let definitions = prepared.Modules |> Map.values |> Seq.collect Definitions.ofModule |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
             let answersByName = answers |> List.map (fun a -> a.Property, a) |> Map.ofList
             let closures = Dictionary<GlobalName, Set<GlobalName>>()
             let reached name =
@@ -754,11 +738,12 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                     if prerequisite Set.empty name |> Option.isNone then Some(name, cs |> List.map (fun c -> c.Requires, c.Ensures)) else None) |> Map.ofList
             let modular = lazy (
                 let rules = ChecksRules.prepareWith prepared.Forced prepared.Premises prepared.Modules
-                rules.Modules |> Map.values |> Seq.collect (fun m -> m.Definitions |> List.collect snd) |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq)
+                rules.Modules |> Map.values |> Seq.collect Definitions.ofModule |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq)
             let inputTypes = prepared.Modules |> Map.values |> Seq.collect _.Types |> Seq.filter (fun t -> not (foreignTypes.Contains t.Name)) |> Seq.map (fun t -> t.Name, t) |> Map.ofSeq
             let opaque =
                 prepared.Modules |> Map.values |> Seq.collect (fun m -> m.Types |> List.choose (fun kind ->
-                    let primitive = kind.Name.Module.Package = "elm/core@1.0.5" && List.contains kind.Name.Name [ "Int"; "Float"; "Char"; "String"; "Never" ]
+                    let primitive = Language.primitive kind.Name |> Option.exists ((<>) Primitive.List)
+                                    || (Language.isCorePackage kind.Name.Module.Package && kind.Name.Module.Name = [ "Basics" ] && kind.Name.Name = "Never")
                     if not primitive && not kind.Cases.IsEmpty && kind.Cases |> List.forall (fun (c, _) -> not (m.Exports.Contains c.Name)) then Some kind.Name else None)) |> Set.ofSeq |> Set.union foreignTypes
             let answers = answers |> List.map (fun result ->
                 if result.Verdict = Verdict.Refuted then result

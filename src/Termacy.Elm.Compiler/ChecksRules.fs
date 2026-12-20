@@ -6,9 +6,7 @@ open Termacy.Elm.Compiler.Checking
 open Termacy.Elm.Compiler.Core
 
 let private boolType = ChecksInput.boolType
-let private arrows kind =
-    let rec loop args = function Type.Function(a, b) -> loop (a :: args) b | result -> List.rev args, result
-    loop [] kind
+let private arrows = Arrows.split
 
 type Rule = { Definition: Definition; Target: Type; Text: string }
 type Problem = { Definition: Definition; Reason: string; Hint: string }
@@ -29,7 +27,7 @@ let hasRules (modules: Map<ModuleId, Module>) =
     modules |> Map.exists (fun _ owner -> owner.Annotations |> Map.exists (fun _ annotation -> annotated annotation))
 
 let prepareWith (forcedProperties: Set<GlobalName>) (preconditions: Map<GlobalName, Expr>) (modules: Map<ModuleId, Module>) =
-    let definitions = modules |> Map.values |> Seq.collect (fun m -> m.Definitions |> List.collect snd) |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
+    let definitions = modules |> Map.values |> Seq.collect Definitions.ofModule |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
     let types = modules |> Map.values |> Seq.collect _.Types |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
     let rules = ResizeArray<Rule>()
     let problems = ResizeArray<Problem>()
@@ -98,7 +96,7 @@ let prepareWith (forcedProperties: Set<GlobalName>) (preconditions: Map<GlobalNa
             match value.Type with
             | Type.Tuple items -> items |> List.mapi (fun i t -> at t (Step.Item i)) |> conjunction site
             | Type.Record(fields, None) -> fields |> Map.toList |> List.map (fun (label, t) -> at t (Step.Label label)) |> conjunction site
-            | Type.Named(name, given) when name.Module.Name = [ "List" ] && name.Module.Package = "elm/core@1.0.5" ->
+            | Type.Named(name, given) when Language.primitive name = Some Primitive.List ->
                 let element = given.Head
                 let head = { Local = fresh (); Name = "item"; Type = element }
                 let tail = { Local = fresh (); Name = "rest"; Type = value.Type }
@@ -124,7 +122,7 @@ let prepareWith (forcedProperties: Set<GlobalName>) (preconditions: Map<GlobalNa
             | Type.Function _ -> true
             | Type.Tuple items -> items |> List.exists (incomplete active)
             | Type.Record(fields, _) -> fields |> Map.exists (fun _ t -> incomplete active t)
-            | Type.Named(name, given) when name.Module.Name = [ "List" ] && name.Module.Package = "elm/core@1.0.5" -> true
+            | Type.Named(name, _) when Language.primitive name = Some Primitive.List -> true
             | Type.Named(name, given) when not (grouped.ContainsKey kind) ->
                 match Map.tryFind name types with
                 | Some d -> d.Cases |> List.exists (fun (_, fields) -> fields |> List.exists (Types.instantiate d.Parameters given >> incomplete active))
@@ -135,15 +133,7 @@ let prepareWith (forcedProperties: Set<GlobalName>) (preconditions: Map<GlobalNa
         let rec go (e: Expr) =
             match e.Form with
             | Form.Local(local, _) -> Set.singleton local
-            | Form.Global _ | Form.External _ | Form.Constructor _ | Form.Constant _ -> Set.empty
-            | Form.Apply(head, args) -> Set.unionMany (List.map go (head :: args))
-            | Form.Tuple items | Form.List items -> Set.unionMany (List.map go items)
-            | Form.Record fields -> Set.unionMany (List.map (snd >> go) fields)
-            | Form.Update(target, fields) -> Set.unionMany (List.map go (target :: List.map snd fields))
-            | Form.Lambda(_, body) | Form.Part(body, _) | Form.Negate body -> go body
-            | Form.If(a, b, c) -> go a + go b + go c
-            | Form.Let(group, body) -> Set.unionMany (List.map go (body :: List.map (fun (b: Binding) -> b.Body) group.Bindings))
-            | Form.Match(subject, _, branches) -> Set.unionMany (List.map go (subject :: List.map (fun (b: Branch) -> b.Body) branches))
+            | _ -> Exprs.children e.Form |> List.map go |> Set.unionMany
         go item
     /// Guarded values handed to a function-valued head: they get out through the caller's function, so each must keep the rules.
     let rec handedOff (item: Expr) : Expr list =
@@ -154,15 +144,8 @@ let prepareWith (forcedProperties: Set<GlobalName>) (preconditions: Map<GlobalNa
                     match head.Form with
                     | Form.Global _ | Form.External _ | Form.Constructor _ -> []
                     | _ -> args |> List.filter (fun a -> grouped.ContainsKey a.Type)
-                here @ List.collect go (head :: args)
-            | Form.Tuple items | Form.List items -> List.collect go items
-            | Form.Record fields -> List.collect (snd >> go) fields
-            | Form.Update(target, fields) -> go target @ List.collect (snd >> go) fields
-            | Form.Lambda(_, body) | Form.Part(body, _) | Form.Negate body -> go body
-            | Form.If(a, b, c) -> go a @ go b @ go c
-            | Form.Let(group, body) -> go body @ List.collect (fun (b: Binding) -> go b.Body) group.Bindings
-            | Form.Match(subject, _, branches) -> go subject @ List.collect (fun (b: Branch) -> go b.Body) branches
-            | _ -> []
+                here @ List.collect go (Exprs.children e.Form)
+            | _ -> Exprs.children e.Form |> List.collect go
         match item.Form with Form.Lambda(_, body) -> go body | _ -> go item
     for KeyValue(target, rs) in grouped do
         let home = rs.Head.Definition.Name.Module
@@ -188,15 +171,7 @@ let prepareWith (forcedProperties: Set<GlobalName>) (preconditions: Map<GlobalNa
                                 | Some called when callee.Module <> owner.Id && contains None Set.empty (snd (arrows called.Body.Type)) -> Set.singleton callee
                                 | Some called when callee.Module = owner.Id -> providers (active.Add callee) called.Body
                                 | _ -> Set.empty
-                            | Form.Apply(head, args) -> (head :: args) |> List.map (providers active) |> Set.unionMany
-                            | Form.Tuple items | Form.List items -> items |> List.map (providers active) |> Set.unionMany
-                            | Form.Record fields -> fields |> List.map (snd >> providers active) |> Set.unionMany
-                            | Form.Update(value, fields) -> providers active value + (fields |> List.map (snd >> providers active) |> Set.unionMany)
-                            | Form.Lambda(_, body) | Form.Part(body, _) | Form.Negate body -> providers active body
-                            | Form.If(a, b, c) -> [ a; b; c ] |> List.map (providers active) |> Set.unionMany
-                            | Form.Let(g, body) -> providers active body + (g.Bindings |> List.map (fun b -> providers active b.Body) |> Set.unionMany)
-                            | Form.Match(value, _, branches) -> providers active value + (branches |> List.map (fun b -> providers active b.Body) |> Set.unionMany)
-                            | _ -> Set.empty
+                            | _ -> Exprs.children body.Form |> List.map (providers active) |> Set.unionMany
                         let cross = providers Set.empty body
                         let site = definition.Body.Site
                         let dataParameters = parameters |> List.filter (fun p -> not (isFunction p.Type))

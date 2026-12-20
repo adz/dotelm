@@ -4,9 +4,7 @@ module internal Termacy.Elm.Compiler.ChecksContracts
 open Termacy.Elm.Compiler.Checking
 open Termacy.Elm.Compiler.Core
 
-let private arrows kind =
-    let rec go args = function Type.Function(a, b) -> go (a :: args) b | result -> List.rev args, result
-    go [] kind
+let private arrows = Arrows.split
 
 let private annotated (annotation: Located<TypeSyntax>) =
     match annotation.Value with
@@ -14,18 +12,9 @@ let private annotated (annotation: Located<TypeSyntax>) =
     | _ -> false
 
 let rec references (item: Expr) : Set<GlobalName> =
-    let all items = items |> List.map references |> Set.unionMany
     match item.Form with
     | Form.Global(name, _) -> Set.singleton name
-    | Form.Apply(head, args) -> all (head :: args)
-    | Form.Lambda(_, body) | Form.Negate body | Form.Part(body, _) -> references body
-    | Form.Tuple items | Form.List items -> all items
-    | Form.Record fields -> all (List.map snd fields)
-    | Form.Update(value, fields) -> all (value :: List.map snd fields)
-    | Form.If(a, b, c) -> all [ a; b; c ]
-    | Form.Let(group, body) -> all (body :: List.map (fun (b: Binding) -> b.Body) group.Bindings)
-    | Form.Match(subject, _, branches) -> all (subject :: List.map (fun (b: Branch) -> b.Body) branches)
-    | _ -> Set.empty
+    | _ -> Exprs.children item.Form |> List.map references |> Set.unionMany
 
 let hasContracts (modules: Map<ModuleId, Module>) =
     modules |> Map.exists (fun _ m -> m.Annotations |> Map.exists (fun _ a -> annotated a))
@@ -37,7 +26,7 @@ type Prepared =
       Premises: Map<GlobalName, Expr> }
 
 let prepare (modules: Map<ModuleId, Module>) =
-    let definitions = modules |> Map.values |> Seq.collect (fun m -> m.Definitions |> List.collect snd) |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
+    let definitions = modules |> Map.values |> Seq.collect Definitions.ofModule |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
     let contracts = ResizeArray<Contract>()
     let problems = ResizeArray<ChecksRules.Problem>()
     for KeyValue(_, owner) in modules do
@@ -74,7 +63,7 @@ let prepare (modules: Map<ModuleId, Module>) =
         if forcedProperty then forced <- forced.Add definition.Name
     let lambda site parameters body =
         if List.isEmpty parameters then body
-        else expr site (List.foldBack (fun (p: Parameter) rest -> Type.Function(p.Type, rest)) parameters body.Type) (Form.Lambda(parameters, body))
+        else expr site (Arrows.make (List.map (fun (p: Parameter) -> p.Type) parameters) body.Type) (Form.Lambda(parameters, body))
     let contracts = contracts |> Seq.map (fun contract ->
         let predicate label body =
             let name = { contract.Declaration.Name with Name = "$" + label + "/" + contract.Declaration.Name.Name }
@@ -96,7 +85,7 @@ let prepare (modules: Map<ModuleId, Module>) =
         let ensures = call site contract.Ensures (requireArgs contract args @ [ expr site actual.Type (Form.Local(result.Local, [])) ])
         let check = expr site ChecksInput.boolType (Form.Let({ Recursive = false; Bindings = [ result ] }, ensures))
         let guarded = guarded site requires check
-        let kind = List.foldBack (fun (p: Parameter) rest -> Type.Function(p.Type, rest)) parameters ChecksInput.boolType
+        let kind = Arrows.make (List.map (fun (p: Parameter) -> p.Type) parameters) ChecksInput.boolType
         let name = { Module = home; Name = contract.Function.Name.Name + "/" + declaration.Name.Name }
         let definition = { Name = name; Quantified = []; Body = expr site kind (Form.Lambda(parameters, guarded)) }
         emit true definition
@@ -129,7 +118,7 @@ let prepare (modules: Map<ModuleId, Module>) =
         [ match c.Requires.Form with Form.Global(name, _) -> yield name, (c, false) | _ -> ()
           match c.Ensures.Form with Form.Global(name, _) -> yield name, (c, true) | _ -> () ]) |> Map.ofList
     let inspected = modules |> Map.map (fun id owner ->
-        let predicates = made[id].Definitions |> List.collect snd |> List.filter (fun d -> predicateOwners.ContainsKey d.Name)
+        let predicates = Definitions.ofModule made[id] |> List.filter (fun d -> predicateOwners.ContainsKey d.Name)
         { owner with Definitions = owner.Definitions @ [ false, predicates ] })
     for KeyValue(_, owner) in inspected do
         for _, members in owner.Definitions do
@@ -177,11 +166,7 @@ let prepare (modules: Map<ModuleId, Module>) =
                                         let checkedBranches = branches |> List.mapi (fun j branch -> { branch with Body = if i = j then check else truth item.Site })
                                         expr item.Site ChecksInput.boolType (Form.Match(subject, tree, checkedBranches))) ]
                             uses subject @ branchUses
-                        | Form.Tuple items | Form.List items -> all items
-                        | Form.Record fields -> all (List.map snd fields)
-                        | Form.Update(value, fields) -> all (value :: List.map snd fields)
-                        | Form.Part(value, _) | Form.Negate value -> uses value
-                        | _ -> []
+                        | _ -> all (Exprs.children item.Form)
                     for index, (contract, site, extra, check) in uses body |> List.indexed do
                         let name = { Module = owner.Id; Name = definition.Name.Name + "/requires/" + contract.Declaration.Name.Name + "@" + string index }
                         let check = guarded site (conjunction site premises) check

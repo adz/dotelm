@@ -12,10 +12,11 @@ let prove z3 trusted reviewed opaque (types: Map<GlobalName, TypeDefinition>) (d
     let expr site kind form : Expr = { Site = site; Type = kind; Form = form }
     let conjunction site a b = expr site ChecksInput.boolType (Form.If(a, b, expr site ChecksInput.boolType (Form.Constant(Constant.Bool false))))
     let apply site (head: Expr) args =
-        let result = (head.Type, args) ||> List.fold (fun kind _ -> match kind with Type.Function(_, rest) -> rest | _ -> raise Unsupported)
-        expr site result (Form.Apply(head, args))
+        let kinds, result = Arrows.split head.Type
+        if List.length args > kinds.Length then raise Unsupported
+        expr site (Arrows.make (List.skip (List.length args) kinds) result) (Form.Apply(head, args))
     let primary = function
-        | Type.Named(name, _) when name.Module.Package = "elm/core@1.0.5" && name.Module.Name = [ "List" ] -> true
+        | Type.Named(name, _) when Language.primitive name = Some Primitive.List -> true
         | Type.Named(name, _) -> types |> Map.tryFind name |> Option.exists (fun t -> not t.Cases.IsEmpty)
         | _ -> false
     match root.Body.Form with
@@ -98,7 +99,7 @@ let prove z3 trusted reviewed opaque (types: Map<GlobalName, TypeDefinition>) (d
                                         match bound.TryGetValue p.Local with true, Some d -> Map.add p.Local d scope | _ -> Map.remove p.Local scope)
                                     { branch with Body = rewrite (depth + 1) scope branch.Body })
                                 Form.Match(go subject, tree, branches)
-                            | _ -> item.Form
+                            | Form.Constant _ | Form.Local _ | Form.Global _ | Form.External _ | Form.Constructor _ -> item.Form
                         { item with Form = form }
                     let rewritten = { root with Body = { root.Body with Form = Form.Lambda(parameters, rewrite 0 (Map.ofList [ parameter.Local, 0 ]) body) } }
                     if replaced = 0 || unresolved then None
@@ -107,7 +108,7 @@ let prove z3 trusted reviewed opaque (types: Map<GlobalName, TypeDefinition>) (d
                             if numeric then [ None ]
                             else
                                 match parameter.Type with
-                                | Type.Named(name, _) when name.Module.Name = [ "List" ] && name.Module.Package = "elm/core@1.0.5" -> [ Some None; Some(Some None) ]
+                                | Type.Named(name, _) when Language.primitive name = Some Primitive.List -> [ Some None; Some(Some None) ]
                                 | Type.Named(name, _) -> types[name].Cases |> List.map (fun case -> Some(Some(Some case)))
                                 | _ -> raise Unsupported
                         if alternatives.Length > 16 then raise Unsupported
@@ -129,7 +130,7 @@ let prove z3 trusted reviewed opaque (types: Map<GlobalName, TypeDefinition>) (d
                                         | Type.Unit -> ChecksInput.Unit
                                         | Type.Tuple items -> ChecksInput.Tuple(List.map (input active) items)
                                         | Type.Record(fields, None) -> ChecksInput.Record(fields |> Map.toList |> List.map (fun (label, kind) -> label, input active kind))
-                                        | Type.Named(name, _) when name.Module.Package = "elm/core@1.0.5" && List.contains name.Name [ "String"; "List" ] -> ChecksInput.Text(slot false)
+                                        | Type.Named(name, _) when Language.primitive name |> Option.exists (fun p -> p = Primitive.String || p = Primitive.List) -> ChecksInput.Text(slot false)
                                         | Type.Named(name, given) ->
                                             match Map.tryFind name types with
                                             | Some definition when not definition.Cases.IsEmpty ->
