@@ -34,8 +34,14 @@ functions with direct calls, strict applications, lets, records, constructors, p
 structural equality and checked add/subtract/multiply/negate. Division, remainder, modulus and power can be refuted by compiled
 sampling but do not yet have symbolic models. String, Char and Float literals are modelled as values a rule does not look at:
 equal literals are equal, different String or Char literals are different, and anything else about Float stays unknown. Float,
-text operations/Char, custom equality projections, recursive input types, recursion, and calls through function values can be unknown as
-inputs or operations. Replacing a reviewed primitive binding disables its model. A full check is still deliberately incomplete.
+text operations/Char, custom equality projections, recursion, and calls through function values can be unknown as
+inputs or operations. Recursive data is also sampled in compiled code, in a killable worker. Shapes are ordered by total
+non-nullary constructors and list cells, up to size 3 in full checks and size 1 in quick checks. The shared bound covers the
+whole argument tuple, including mutually recursive/parameterised types and recursion through lists, Maybe, records and tuples.
+Scalar assignments include equal and neighbouring integers. No finite value, no value within the bound, and enumeration work
+limits are separate unknowns. Recursive sampling is never an induction proof; an unknown names cases run and size reached.
+Enumeration is limited to 512 shapes and 20,000 parts. A bounded symbolic tree proof is not yet attempted: the shared shape-tag
+encoding is for compiled generation only, and admitting it as an unbounded symbolic input would be unsound. Replacing a reviewed primitive binding disables its model. A full check is still deliberately incomplete.
 
 ## Opaque values
 
@@ -107,7 +113,8 @@ speed, which is what lets 1,000 fresh laws still fit the 1 s gate. When it exhau
 to z3 with 64-bit bit-vectors that include overflow; that fallback is what answers the account rules in milestone 9b. z3 is a
 separate process per query with a wall-clock timeout covering input transmission; on expiry the whole process tree is killed and reaped.
 SMT terms are shared with `define-fun`, bounded to 1 MiB of term text and 20,000 terms, and z3 has a 256 MiB allocation limit.
-Data carrying function values is rejected before compiled execution: its indirect calls have no established termination bound.
+Function-valued inputs are rejected before compiled execution: no generator for arbitrary functions is established.
+Reached recursive, indirect or function-valued-data computations run in a killable worker, including mutually recursive calls.
 Direct nonrecursive functions passed to higher-order helpers remain supported. Unknowns after sampling state the number of generated cases.
 
 On an Intel i5-10310U, 8 logical CPUs, Linux x86_64, .NET 10.0.13: 31-sample medians for 1,000 fresh Int identity laws beside the

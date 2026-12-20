@@ -22,8 +22,9 @@ and Form =
     | Nil
     | Cons of Shape * Shape
     | Select of int * Shape * Shape
+    | Pick of int * Shape list
 
-type Plan = { Arguments: Shape list; Bits: bool array; Bounded: bool }
+type Plan = { Arguments: Shape list; Bits: bool array; Bounded: bool; Sizes: int array }
 exception private Unsupported of string
 
 let private texts = [| ""; "a"; "b" |]
@@ -70,8 +71,135 @@ let make (types: Map<GlobalName, TypeDefinition>) (arguments: Type list) =
                 | _ -> raise (Unsupported $"input type {CoreText.typeText kind} is not generated")
             | _ -> raise (Unsupported $"input type {CoreText.typeText kind} needs a concrete, closed data annotation")
         { Type = kind; Form = form }
-    try Ok { Arguments = List.map (build Set.empty) arguments; Bits = slots.ToArray(); Bounded = bounded }
+    try Ok { Arguments = List.map (build Set.empty) arguments; Bits = slots.ToArray(); Bounded = bounded; Sizes = [||] }
     with Unsupported reason -> Error reason
+
+/// Recursive data is enumerated by total constructor/list-cell count, not depth. A shared tag
+/// chooses a complete argument tuple; scalar slots are reused between mutually exclusive shapes.
+let makeSampled (types: Map<GlobalName, TypeDefinition>) arguments maximum =
+    match make types arguments with
+    | Ok plan -> Ok plan
+    | Error reason when reason.Contains "recursive input" ->
+        try
+            let mutable work = 0
+            let rec finite active kind =
+                if Set.contains kind active then false
+                else
+                    work <- work + 1
+                    if work > 20000 then raise (Unsupported "recursive input productivity exceeds the 20000-part bound")
+                    let active = Set.add kind active
+                    match kind with
+                    | t when t = intType || t = boolType || t = Type.Named(core "String" "String", []) -> true
+                    | Type.Unit -> true
+                    | Type.Tuple items -> List.forall (finite active) items
+                    | Type.Record(fields, None) -> fields |> Map.forall (fun _ t -> finite active t)
+                    | Type.Named(name, _) when name = core "List" "List" -> true
+                    | Type.Named(name, given) ->
+                        match Map.tryFind name types with
+                        | Some d -> d.Cases |> List.exists (fun (_, fields) -> fields |> List.forall (Types.instantiate d.Parameters given >> finite active))
+                        | None -> false
+                    | _ -> false
+            if not (List.forall (finite Set.empty) arguments) then raise (Unsupported "recursive input type has no finite value")
+            let memo = System.Collections.Generic.Dictionary<Type * int, (Shape * int) list>()
+            let capped items =
+                work <- work + List.length items
+                if work > 20000 || List.length items > 512 then raise (Unsupported "recursive shape enumeration exceeds its 512-shape / 20000-part bound")
+                items
+            let rec fields fuel kinds =
+                match kinds with
+                | [] -> [ [], 0 ]
+                | first :: rest ->
+                    [ for head, used in values fuel first do
+                        for tail, more in fields (fuel - used) rest do
+                            yield head :: tail, used + more ] |> capped
+            and values fuel kind =
+                match memo.TryGetValue((kind, fuel)) with
+                | true, found -> found
+                | _ ->
+                    let shape form = { Type = kind; Form = form }
+                    let result =
+                        match kind with
+                        | t when t = intType -> [ shape (Whole -1), 0 ]
+                        | t when t = boolType -> [ shape (Bit -1), 0 ]
+                        | t when t = Type.Named(core "String" "String", []) -> [ shape (Text -1), 0 ]
+                        | Type.Unit -> [ shape Unit, 0 ]
+                        | Type.Tuple items -> fields fuel items |> List.map (fun (items, size) -> shape (Tuple items), size)
+                        | Type.Record(items, None) ->
+                            let names, kinds = Map.toList items |> List.unzip
+                            fields fuel kinds |> List.map (fun (items, size) -> shape (Record(List.zip names items)), size)
+                        | Type.Named(name, [ element ]) when name = core "List" "List" ->
+                            (shape Nil, 0) ::
+                            (if fuel = 0 then [] else fields (fuel - 1) [ element; kind ] |> List.map (fun (items, size) -> shape (Cons(items[0], items[1])), size + 1))
+                        | Type.Named(name, given) ->
+                            match Map.tryFind name types with
+                            | Some d ->
+                                [ for ctor, items in d.Cases do
+                                    let cost = if items.IsEmpty then 0 else 1
+                                    if cost <= fuel then
+                                        for items, size in fields (fuel - cost) (List.map (Types.instantiate d.Parameters given) items) do
+                                            yield shape (Case(ctor, given, items)), size + cost ]
+                            | None -> raise (Unsupported $"input type {CoreText.typeText kind} is not generated")
+                        | _ -> raise (Unsupported $"input type {CoreText.typeText kind} needs a concrete, closed data annotation")
+                    let result = capped result
+                    memo[(kind, fuel)] <- result
+                    result
+            let variants = fields maximum arguments |> List.sortBy snd
+            if variants.IsEmpty then raise (Unsupported $"no finite input within generated size {maximum}; increase the bound")
+            let mutable width = 1
+            let allocate (items, size) =
+                let mutable next = 0
+                let slot () = next <- next + 1; next
+                let rec assign shape =
+                    let form =
+                        match shape.Form with
+                        | Whole _ -> Whole(slot ())
+                        | Bit _ -> Bit(slot ())
+                        | Text _ -> Text(slot ())
+                        | Tuple items -> Tuple(List.map assign items)
+                        | Record items -> Record(items |> List.map (fun (name, item) -> name, assign item))
+                        | Case(c, ts, items) -> Case(c, ts, List.map assign items)
+                        | Cons(h, t) -> Cons(assign h, assign t)
+                        | other -> other
+                    { shape with Form = form }
+                let items = List.map assign items
+                width <- max width (next + 1)
+                items, size
+            let variants = variants |> List.map allocate
+            let shapes = arguments |> List.mapi (fun index kind -> { Type = kind; Form = Pick(0, variants |> List.map (fun (items, _) -> items[index])) })
+            Ok { Arguments = shapes; Bits = Array.create width false; Bounded = true; Sizes = variants |> List.map snd |> List.toArray }
+        with Unsupported reason -> Error reason
+    | Error reason -> Error reason
+
+let sample (plan: Plan) round (random: Random) =
+    let edge = [| 0L; 1L; -1L; Int64.MinValue; Int64.MaxValue; 2L; -2L |]
+    if plan.Sizes.Length = 0 then
+        plan.Bits |> Array.mapi (fun b bit ->
+            if bit then int64 ((round + b) % 2)
+            elif round < edge.Length then edge[(round + b) % edge.Length]
+            else random.NextInt64(Int64.MinValue, Int64.MaxValue))
+    else
+        let variant = round % plan.Sizes.Length
+        let mode = round / plan.Sizes.Length
+        let result = Array.zeroCreate plan.Bits.Length
+        let rec fill shape =
+            match shape.Form with
+            | Whole index ->
+                result[index] <-
+                    match mode with
+                    | 0 -> 0L | 1 -> 1L | 2 -> -1L
+                    | 3 -> int64 (index % 3 - 1)
+                    | 4 -> int64 (1 - index % 3)
+                    | 5 -> 2L | 6 -> -2L
+                    | _ -> edge[(mode + index) % edge.Length]
+            | Bit index -> result[index] <- int64 (mode % 2)
+            | Text index -> result[index] <- int64 (mode % 3)
+            | Pick(index, items) -> result[index] <- int64 variant; fill items[variant]
+            | Tuple items | Case(_, _, items) -> List.iter fill items
+            | Record items -> items |> List.iter (snd >> fill)
+            | Cons(h, t) -> fill h; fill t
+            | _ -> ()
+        List.iter fill plan.Arguments
+        result
 
 let decode (input: Expr) (shape: Shape) =
     let expr kind form : Expr = { Type = kind; Site = 0; Form = form }
@@ -107,6 +235,12 @@ let decode (input: Expr) (shape: Shape) =
                 let external' = expr (Type.Function(head.Type, Type.Function(tail.Type, tail.Type))) (Core.Form.External("Elm.Kernel.List.cons", [ head.Type ]))
                 Core.Form.Apply(external', [ build head; build tail ])
             | Select(index, yes, no) -> Core.Form.If(bit index, build no, build yes)
+            | Pick(index, items) ->
+                let equal = expr (Type.Function(intType, Type.Function(intType, boolType))) (Core.Form.External("Elm.Kernel.Utils.equal", [ intType ]))
+                let rec pick n =
+                    if n = items.Length - 1 then build items[n]
+                    else expr shape.Type (Core.Form.If(expr boolType (Core.Form.Apply(equal, [ word index; expr intType (Core.Form.Constant(Constant.Number(Integer(bigint n)))) ])), build items[n], pick (n + 1)))
+                (pick 0).Form
         expr shape.Type form
     build shape
 
@@ -123,6 +257,7 @@ let show (plan: Plan) (values: int64 array) =
         | Case(constructor, _, items) -> "(" + String.Join(" ", constructor.Name :: List.map value items) + ")"
         | Nil | Cons _ -> "[" + String.Join(", ", elements shape) + "]"
         | Select(index, yes, no) -> value (if values[index] = 1L then no else yes)
+        | Pick(index, items) -> value items[if values[index] >= 0L && values[index] < int64 (items.Length - 1) then int values[index] else items.Length - 1]
     and elements shape : string list =
         match shape.Form with
         | Nil -> []

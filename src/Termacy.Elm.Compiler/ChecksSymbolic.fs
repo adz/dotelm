@@ -259,6 +259,7 @@ let solve maximum (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<Gl
             | ChecksInput.Nil -> List []
             | ChecksInput.Cons(head, tail) -> lift (function List rest -> List(input head :: rest) | _ -> unknown "list input") (input tail)
             | ChecksInput.Select(slot, yes, no) -> choose (d.Variable slot) (input no) (input yes)
+            | ChecksInput.Pick _ -> unknown "recursive inputs are sampled, not proved by induction"
         let values = List.map input plan.Arguments
         let head, safe = run root.Name Map.empty root.Body
         let value, more = apply head values

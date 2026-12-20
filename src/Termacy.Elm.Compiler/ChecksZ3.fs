@@ -422,6 +422,7 @@ let solve (z3: Z3) (trusted: Set<string>) (reviewed: Set<string>) (opaque: Set<G
         | ChecksInput.Nil -> ZList []
         | ChecksInput.Cons(head, tail) -> lift (function ZList rest -> ZList(input head :: rest) | _ -> unknown "list input") (input tail)
         | ChecksInput.Select(slot, yes, no) -> choose $"v{slot}" (input no) (input yes)
+        | ChecksInput.Pick _ -> unknown "recursive inputs are sampled, not proved by induction"
     try
         let values = List.map input plan.Arguments
         let head, safe = run root.Name Map.empty root.Body

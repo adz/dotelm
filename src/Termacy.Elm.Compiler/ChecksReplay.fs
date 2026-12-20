@@ -55,10 +55,10 @@ type internal Client(image: byte array, home: string, methodName: string, timeou
         let next = child.StandardOutput.ReadLineAsync()
         if not (next.Wait timeout) then
             stop ()
-            Error "compiled evaluation exceeded its per-property time limit; reduce its work or add a bound"
+            Error "compiled evaluation exceeded its per-property time limit; recursion or indirect calls need a bound"
         else
             match next.Result with
-            | null -> Error "compiled evaluation stopped unexpectedly; use a bounded direct computation"
+            | null -> Error "compiled evaluation stopped unexpectedly; recursion or indirect calls need a bound"
             | text -> Ok text
     do
         try

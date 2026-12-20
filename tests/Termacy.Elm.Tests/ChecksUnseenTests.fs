@@ -97,6 +97,41 @@ let ``sampling text cannot prove that its finite vocabulary covers every string`
     Assert.Equal(Checks.Verdict.Unknown, answer.Verdict)
     Assert.True(answer.Samples > 0)
 
+[<Theory>]
+[<InlineData(false)>]
+[<InlineData(true)>]
+let ``recursive inputs run compiled cases without pretending induction`` quick =
+    let laws = { source "Laws" "module Laws exposing (.. )\ntype Tree a = Empty | Fork (Tree a) a (Tree a)\nsize t = case t of\n    Empty -> 0\n    Fork l _ r -> 1 + size l + size r\nbad : Tree Int -> Bool\nbad t = size t /= 1\ngood : Tree Int -> Bool\ngood t = size t >= 0\n" with Path = "checks/Laws.elm" }
+    let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run(lower [ laws ], quick = quick)
+    let bad = report.Answers |> List.find (fun a -> a.Property.Name = "bad")
+    Assert.Equal(Checks.Verdict.Refuted, bad.Verdict)
+    Assert.Contains("Fork", bad.Counterexample.Value)
+    let good = report.Answers |> List.find (fun a -> a.Property.Name = "good")
+    Assert.Equal(Checks.Verdict.Unknown, good.Verdict)
+    Assert.True(good.Samples > 0, good.Diagnostic.Found)
+    Assert.Contains("size", good.Diagnostic.Found)
+
+[<Theory>]
+[<InlineData("type Nest = Stop | More (List Nest)", "More [Stop]")>]
+[<InlineData("type Nest = Stop | More (Maybe Nest)", "More (Just Stop)")>]
+[<InlineData("type Nest = Stop | More { child : Nest }", "More { child = Stop }")>]
+[<InlineData("type Nest = Stop | More (Int, Nest)", "More (0, Stop)")>]
+[<InlineData("type Nest = Stop | More Other\\ntype Other = Next Nest", "More (Next Stop)")>]
+let ``small recursive shapes include recursion through data wrappers`` (declaration: string) example =
+    let declaration = declaration.Replace("\\n", "\n")
+    let laws = { source "Laws" ($"module Laws exposing (.. )\n{declaration}\nbad : Nest -> Bool\nbad value = value /= ({example})\n") with Path = "checks/Laws.elm" }
+    let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run(lower [ laws ])
+    let bad = report.Answers |> List.find (fun a -> a.Property.Name = "bad")
+    Assert.Equal(Checks.Verdict.Refuted, bad.Verdict)
+
+[<Fact>]
+let ``a recursive type with no finite value says so without looping`` () =
+    let laws = { source "Laws" "module Laws exposing (.. )\ntype Loop = Again Loop\np : Loop -> Bool\np x = x == x\n" with Path = "checks/Laws.elm" }
+    let answer = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run(lower [ laws ]).Answers |> Assert.Single
+    Assert.Equal(Checks.Verdict.Unknown, answer.Verdict)
+    Assert.Contains("no finite value", answer.Diagnostic.Found)
+    Assert.Equal(0, answer.Samples)
+
 let private contractChain implementation relay =
     [ rule
       source "Cell" ("module Cell exposing (Cell, make, zero)\nimport Rule exposing (Rule)\ntype Cell = Cell Int\nnonnegative : Rule Cell\nnonnegative (Cell n) = n >= 0\nzero : Cell\nzero = Cell 0\nmake : Int -> Cell\nmake n = " + implementation + "\n")

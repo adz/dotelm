@@ -56,7 +56,6 @@ let private dependencies (trusted: Set<string>) (reviewed: Set<string>) (opaque:
         | Type.Record(fields, _) -> fields |> Map.iter (fun _ t -> kind owner site t)
         | _ -> ()
     let rec top depth name =
-        if active.Contains name && (visiting <> name || not (ChecksBound.structural definitions[name])) then raise (Unsupported(modules[name.Module], definitions[name].Body.Site, "recursion has no established bound"))
         match costs.TryGetValue name with
         | _ when active.Contains name -> 4
         | true, cost -> cost
@@ -89,7 +88,6 @@ let private dependencies (trusted: Set<string>) (reviewed: Set<string>) (opaque:
         | Core.Form.Apply(head, items) -> all (head :: items)
         | Core.Form.If(a, b, c) -> all [ a; b; c ]
         | Core.Form.Let(group, body) ->
-            if group.Recursive then raise (Unsupported(owner, item.Site, "local recursion has no established bound"))
             all (body :: List.map (fun (binding: Binding) -> binding.Body) group.Bindings)
         | Core.Form.Match(subject, _, branches) -> all (subject :: List.map (fun (branch: Branch) -> branch.Body) branches)
         | _ -> 1
@@ -231,7 +229,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                                     if expired () then raise (Unsupported(owner, definition.Body.Site, "quick request time budget exhausted"))
                                     let reached, cost = dependencies trusted reviewed opaque modules definitions definition
                                     if not definition.Quantified.IsEmpty then raise (Unsupported(owner, definition.Body.Site, "polymorphic property: add a concrete annotation"))
-                                    match make inputTypes arguments with
+                                    match makeSampled inputTypes arguments (if quick then 1 else 3) with
                                     | Error reason -> raise (Unsupported(owner, definition.Body.Site, reason))
                                     | Ok plan ->
                                         if quick && (cost > 200 || plan.Bits.Length > 8 || pendingCost + cost + plan.Bits.Length * 8 > 15000) then
@@ -319,7 +317,6 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                         { Owner = owner; Definition = definition; Plan = plan; Reached = reached
                           Samples = 0; Result = None; NeedsZ3 = false; Attempt = attempts[index]; Random = Random 0 })
 
-                    let edge = [| 0L; 1L; -1L; Int64.MinValue; Int64.MaxValue; 2L; -2L |]
                     if quick then
                         let tryAttempt (slot: Slot) values = match slot.Attempt values with Failed text -> Some text | _ -> None
                         let confirmSlot (slot: Slot) values =
@@ -329,10 +326,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                             result
                         let sample (slot: Slot) (round: int) =
                             slot.Samples <- slot.Samples + 1
-                            slot.Plan.Bits |> Array.mapi (fun b bit ->
-                                if bit then int64 ((round + b) % 2)
-                                elif round < edge.Length then edge[(round + b) % edge.Length]
-                                else slot.Random.NextInt64(Int64.MinValue, Int64.MaxValue))
+                            ChecksInput.sample slot.Plan round slot.Random
                         let solved (slot: Slot) verdict reason = answer slot.Owner slot.Definition verdict None reason
 
                         // Phase 1: a few generated cases for every property, in rounds, so a refutable law never
@@ -354,7 +348,10 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                             if slot.Result.IsNone && not slot.NeedsZ3 && not (expired ()) then
                                 let count = max 1 (remainingDiagram ())
                                 let share = max 100 (6000 / count)
-                                match ChecksSymbolic.solve share trusted reviewed opaque definitions slot.Definition slot.Plan expired with
+                                let outcome =
+                                    if slot.Plan.Sizes.Length > 0 then ChecksSymbolic.Incomplete(slot.Definition.Name, slot.Definition.Body.Site, $"recursive inputs sampled through size {slot.Plan.Sizes |> Array.take (min slot.Samples slot.Plan.Sizes.Length) |> Array.fold max 0}; induction is not established")
+                                    else ChecksSymbolic.solve share trusted reviewed opaque definitions slot.Definition slot.Plan expired
+                                match outcome with
                                 | ChecksSymbolic.Valid when not slot.Plan.Bounded -> slot.Result <- Some(solved slot Verdict.Proved "all signed 64-bit inputs and all constructors; reduced Boolean diagrams include every overflow path")
                                 | ChecksSymbolic.Valid -> slot.Result <- Some(bounded slot.Owner slot.Definition)
                                 | ChecksSymbolic.Counterexample values ->
@@ -406,11 +403,9 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                             let mutable found = None
                             let mutable unavailable = None
                             let random = Random 0
-                            while trial < 64 && found.IsNone && unavailable.IsNone do
-                                let values = plan.Bits |> Array.mapi (fun b bit ->
-                                    if bit then int64 ((trial + b) % 2)
-                                    elif trial < edge.Length then edge[(trial + b) % edge.Length]
-                                    else random.NextInt64(Int64.MinValue, Int64.MaxValue))
+                            let limit = if plan.Sizes.Length = 0 then 64 else min 4096 (plan.Sizes.Length * 9)
+                            while trial < limit && found.IsNone && unavailable.IsNone do
+                                let values = ChecksInput.sample plan trial random
                                 match attempt values with
                                 | Failed text -> found <- Some(values, text)
                                 | Unavailable reason -> unavailable <- Some reason
@@ -420,6 +415,8 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                             if found.IsNone then
                                 match unavailable with
                                 | Some reason -> result <- answer owner definition Verdict.Unknown None reason
+                                | None when plan.Sizes.Length > 0 ->
+                                    result <- { answer owner definition Verdict.Unknown None $"recursive inputs sampled through size {Array.max plan.Sizes}; induction is not established" with Bound = Some(Array.max plan.Sizes) }
                                 | None ->
                                     match ChecksSymbolic.solve 30000 trusted reviewed opaque definitions definition plan (fun () -> false) with
                                     | ChecksSymbolic.Valid when not plan.Bounded -> result <- answer owner definition Verdict.Proved None "all signed 64-bit inputs and all constructors; reduced Boolean diagrams include every overflow path"

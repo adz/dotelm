@@ -26,11 +26,24 @@ let safeToSample (types: Map<GlobalName, TypeDefinition>) (definitions: Map<Glob
                 | _ -> true
         | _ -> false
     let rec kind = function Type.Function(a, b) -> data Set.empty a && kind b | t -> data Set.empty t
-    let rec safe current (expr: Expr) =
+    let memo = System.Collections.Generic.Dictionary<GlobalName, bool>()
+    let mutable active = Set.empty
+    let rec top name =
+        if Set.contains name active then false
+        else
+            match memo.TryGetValue name with
+            | true, result -> result
+            | _ ->
+                active <- Set.add name active
+                let result = safe name definitions[name].Body
+                active <- Set.remove name active
+                memo[name] <- result
+                result
+    and safe current (expr: Expr) =
         let all items = items |> List.forall (safe current)
         kind expr.Type &&
         match expr.Form with
-        | Form.Global(name, _) -> name <> current
+        | Form.Global(name, _) -> name <> current && top name
         | Form.Apply(head, args) ->
             (match head.Form with Form.Global _ | Form.External _ | Form.Constructor _ | Form.Lambda _ -> true | _ -> false) && all (head :: args)
         | Form.Lambda(parameters, body) -> parameters |> List.forall (fun p -> data Set.empty p.Type) && all [ body ]
@@ -42,7 +55,7 @@ let safeToSample (types: Map<GlobalName, TypeDefinition>) (definitions: Map<Glob
         | Form.Let(group, body) -> not group.Recursive && all (body :: List.map (fun (b: Binding) -> b.Body) group.Bindings)
         | Form.Match(subject, _, branches) -> all (subject :: List.map (fun (b: Branch) -> b.Body) branches)
         | _ -> true
-    reached |> Set.forall (fun name -> safe name definitions[name].Body)
+    reached |> Set.forall top
 
 let structural (definition: Definition) =
     match definition.Body.Form with
