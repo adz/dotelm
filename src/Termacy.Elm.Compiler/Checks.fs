@@ -106,7 +106,9 @@ let private quoteCondition (modules: Map<ModuleId, Module>) (answer: Answer) =
                     Some(condition.Range, condition.Text)
                 else None)
             let invariant = owner.Invariants |> List.tryPick (fun invariant ->
-                if answer.Property.Name.EndsWith("/" + invariant.Definition.Name.Name, StringComparison.Ordinal) then
+                let qualified = String.concat "." (invariant.Definition.Name.Module.Name @ [ invariant.Definition.Name.Name ])
+                let labels = [ invariant.Definition.Name.Name; qualified; invariant.Definition.Name.Module.Package + "::" + qualified ]
+                if labels |> List.exists (fun label -> answer.Property.Name.EndsWith("/" + label, StringComparison.Ordinal)) then
                     Some(owner.Sites[invariant.Definition.Body.Site], invariant.Text)
                 else None)
             postcondition |> Option.orElse invariant |> Option.map (fun (range, text) -> owner.Path, range, text))
@@ -841,9 +843,11 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
             let quoteCall (answer: Answer) =
                 match Map.tryFind answer.Property prepared.Locations with
                 | None -> answer
-                | Some condition ->
-                    let owner = modules[condition.Function.Module]
-                    { answer with Diagnostic = { answer.Diagnostic with Path = owner.Path; Range = condition.Range; Found = answer.Diagnostic.Found + "; condition: `" + condition.Text + "`" } }
+                | Some conditions ->
+                    let first = List.head conditions
+                    let owner = modules[first.Function.Module]
+                    let quoted = conditions |> List.map (fun condition -> "`" + condition.Text + "`") |> String.concat "; "
+                    { answer with Diagnostic = { answer.Diagnostic with Path = owner.Path; Range = first.Range; Found = answer.Diagnostic.Found + "; condition: " + quoted } }
             { report with Answers = (errors @ answers) |> List.filter (fun answer -> not (answer.Property.Name.EndsWith("/$entry", StringComparison.Ordinal))) |> List.map (finish >> quoteCondition modules >> quoteCall) } |> withNotices modules
         elif ChecksRules.hasRules modules then this.RunRules(modules, Set.empty, Map.empty, ?quick = quick) |> withNotices modules
         else this.RunCore(modules, Set.empty, Map.empty, Map.empty, ?quick = quick) |> withNotices modules

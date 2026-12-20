@@ -8,7 +8,7 @@ open Termacy.Elm.Compiler.Core
 let private boolType = ChecksInput.boolType
 let private arrows = Arrows.split
 
-type Rule = { Definition: Definition; Target: Type; Text: string }
+type Rule = { Definition: Definition; Target: Type; Text: string; Label: string }
 type Problem = { Definition: Definition; Reason: string; Hint: string }
 type Prepared =
     { Modules: Map<ModuleId, Module>; Forced: Set<GlobalName>; Consistency: Map<GlobalName, Type>
@@ -29,7 +29,16 @@ let prepareWith (forcedProperties: Set<GlobalName>) (preconditions: Map<GlobalNa
     let problems = ResizeArray<Problem>()
     for KeyValue(_, owner) in modules do
         for invariant in owner.Invariants do
-            rules.Add { Definition = invariant.Definition; Target = invariant.Target; Text = invariant.Text }
+            rules.Add { Definition = invariant.Definition; Target = invariant.Target; Text = invariant.Text; Label = invariant.Definition.Name.Name }
+    let shortNames = rules |> Seq.countBy _.Label |> Map.ofSeq
+    let qualified (rule: Rule) = String.concat "." (rule.Definition.Name.Module.Name @ [ rule.Definition.Name.Name ])
+    let qualifiedNames = rules |> Seq.countBy qualified |> Map.ofSeq
+    let rules = rules |> Seq.map (fun rule ->
+        let label =
+            if shortNames[rule.Label] = 1 then rule.Label
+            elif qualifiedNames[qualified rule] = 1 then qualified rule
+            else rule.Definition.Name.Module.Package + "::" + qualified rule
+        { rule with Label = label }) |> List.ofSeq
     let grouped = rules |> Seq.groupBy _.Target |> Seq.map (fun (t, rs) -> t, List.ofSeq rs) |> Map.ofSeq
     let mutable nextLocal = 1000000
     let fresh () = nextLocal <- nextLocal + 1; nextLocal
@@ -183,7 +192,7 @@ let prepareWith (forcedProperties: Set<GlobalName>) (preconditions: Map<GlobalNa
                                     let check = conjunction site checks
                                     let wrapped = expr site boolType (Form.If(chosenAssumptions, check, truth site))
                                     let kind = List.foldBack (fun (p: Parameter) rest -> Type.Function(p.Type, rest)) chosen boolType
-                                    let name = { Module = owner.Id; Name = definition.Name.Name + "/" + rule.Definition.Name.Name }
+                                    let name = { Module = owner.Id; Name = definition.Name.Name + "/" + rule.Label }
                                     let body' = if chosen.IsEmpty then wrapped else expr site kind (Form.Lambda(chosen, wrapped))
                                     emit owner.Id { Name = name; Quantified = (if involves then definition.Quantified else []); Body = body' }
                                     assumptions <- assumptions.Add(name, if chosen.IsEmpty then chosenAssumptions else expr site kind (Form.Lambda(chosen, chosenAssumptions)))

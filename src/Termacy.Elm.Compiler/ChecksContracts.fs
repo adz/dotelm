@@ -18,7 +18,7 @@ type Contract = { Declaration: Definition; Function: Definition; Requires: Expr;
 type Prepared =
     { Modules: Map<ModuleId, Module>; Forced: Set<GlobalName>; Contracts: Contract list; Problems: ChecksRules.Problem list
       Consistency: Map<GlobalName, GlobalName>; Safety: Map<GlobalName, GlobalName>; Depends: Map<GlobalName, Set<GlobalName>>
-      Premises: Map<GlobalName, Expr>; Locations: Map<GlobalName, Condition> }
+      Premises: Map<GlobalName, Expr>; Locations: Map<GlobalName, Condition list> }
 
 let prepare (modules: Map<ModuleId, Module>) =
     let definitions = modules |> Map.values |> Seq.collect Definitions.ofModule |> Seq.map (fun d -> d.Name, d) |> Map.ofSeq
@@ -149,10 +149,14 @@ let prepare (modules: Map<ModuleId, Module>) =
                         let wrap transform obligations = obligations |> List.map (fun (c, site, ps, check) -> c, site, ps, transform check)
                         let target head arguments =
                             match head.Form with
-                            | Form.Global(name, _) when byFunction.ContainsKey name ->
-                                [ for combined in byFunction[name] |> List.truncate 1 do
-                                  for condition in combined.Preconditions do
-                                    let contract = { combined with Requires = condition.Predicate; Declaration = { combined.Declaration with Name = { name with Name = "requires" + string condition.Number } } }
+                            | Form.Global(name, given) when byFunction.ContainsKey name ->
+                                [ for contract in byFunction[name] |> List.truncate 1 |> List.filter (fun contract -> not contract.Preconditions.IsEmpty) do
+                                    let contract =
+                                        if given.IsEmpty then contract
+                                        else
+                                            let instantiate = Types.instantiate contract.Function.Quantified given
+                                            let form = match contract.Requires.Form with Form.Global(predicate, arguments) -> Form.Global(predicate, List.map instantiate arguments) | form -> form
+                                            { contract with Requires = { contract.Requires with Type = instantiate contract.Requires.Type; Form = form } }
                                     let kinds = fst (arrows contract.Requires.Type)
                                     let supplied = arguments |> List.truncate kinds.Length
                                     let rest = kinds |> List.skip supplied.Length |> List.mapi (fun i kind -> { Local = fresh (); Name = $"remaining{i + 1}"; Type = kind })
@@ -186,13 +190,11 @@ let prepare (modules: Map<ModuleId, Module>) =
     for caller, calls in pendingCalls |> Seq.groupBy (fun (caller, _, _, _, _, _) -> caller) do
         let owner = modules[caller.Module]
         let ordered =
-            calls |> Seq.distinctBy (fun (_, _, _, _, contract, site) -> owner.Sites[site].Start.Offset, contract.Function.Name, contract.Declaration.Name.Name)
-            |> Seq.sortBy (fun (_, _, _, _, contract, site) -> owner.Sites[site].Start.Offset, int (contract.Declaration.Name.Name.Substring("requires".Length)))
+            calls |> Seq.sortBy (fun (_, _, _, _, _, site) -> owner.Sites[site].Start.Offset, owner.Sites[site].End.Offset)
         for index, (_, definition, parameters, check, contract, site) in ordered |> Seq.indexed do
             let target = String.concat "." (contract.Function.Name.Module.Name @ [ contract.Function.Name.Name ])
             let name = { caller with Name = caller.Name + "/requires" + string (index + 1) + " of " + target }
             emit true { Name = name; Quantified = definition.Quantified; Body = lambda site parameters check }
-            let condition = contract.Preconditions |> List.find (fun condition -> "requires" + string condition.Number = contract.Declaration.Name.Name)
-            locations <- locations.Add(name, condition)
+            locations <- locations.Add(name, contract.Preconditions)
             depends <- depends.Add(name, Set.ofList [ caller; contract.Function.Name ])
     { Modules = made; Forced = forced; Contracts = contracts; Problems = List.ofSeq problems; Consistency = consistency; Safety = safety; Depends = depends; Premises = premises; Locations = locations }

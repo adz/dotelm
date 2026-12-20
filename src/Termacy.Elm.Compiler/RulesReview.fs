@@ -171,7 +171,7 @@ let snapshot modules (report: Checks.Report) =
     let prepared = ChecksRules.prepare modules
     let touched = touches modules |> Array.collect (fun t -> Array.append t.Fields t.Values |> Array.map (fun field -> $"{t.Function}|{t.Message}|{field}"))
     let rules = prepared.Rules |> List.map (fun rule ->
-        let relevant = report.Answers |> List.filter (fun a -> a.Property.Name.EndsWith("/" + rule.Definition.Name.Name, StringComparison.Ordinal))
+        let relevant = report.Answers |> List.filter (fun a -> a.Property.Name.EndsWith("/" + rule.Label, StringComparison.Ordinal))
         let status =
             if relevant.IsEmpty then "unknown: no exposed producer"
             elif relevant |> List.exists (fun a -> a.Verdict = Checks.Verdict.Refuted) then "refuted"

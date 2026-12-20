@@ -9,6 +9,107 @@ let private checker () = Checks.Checker(Generated.library, Bootstrap.contents ca
 let private contracts text = lower [ source "Counter" ("module Counter exposing (increment)\n" + text) ]
 let private check text = (checker ()).Run(contracts text)
 
+let private attackSources fixture =
+    let root = System.IO.Path.Combine(__SOURCE_DIRECTORY__, "fixtures", fixture)
+    System.IO.Directory.GetFiles(root, "*.elm", System.IO.SearchOption.AllDirectories)
+    |> Array.sort
+    |> Array.map (fun path -> { source (System.IO.Path.GetFileNameWithoutExtension path) (System.IO.File.ReadAllText path) with Path = System.IO.Path.GetRelativePath(root, path) }) |> List.ofArray
+
+[<Fact>]
+let ``piped calls with a shared start never hide the broken first call`` () =
+    let report = (checker ()).Run(lower (attackSources "prove-attacks4"))
+    for caller in [ "hidden"; "hiddenFrom" ] do
+        let calls = report.Answers |> List.filter (fun answer -> answer.Property.Name.StartsWith(caller + "/requires"))
+        Assert.Equal(2, calls.Length)
+        Assert.Contains(calls, fun answer -> answer.Verdict = Checks.Verdict.Refuted)
+
+[<Fact>]
+let ``four piped calls have four obligations combining every required condition`` () =
+    let report = (checker ()).Run(lower (attackSources "prove-attacks3"))
+    let calls = report.Answers |> List.filter (fun answer -> answer.Property.Name.StartsWith("chained/requires"))
+    Assert.Equal(4, calls.Length)
+    Assert.Contains(calls, fun answer -> answer.Verdict = Checks.Verdict.Refuted)
+
+type private CallProgram =
+    | Number of int
+    | Nested of CallProgram
+    | Piped of CallProgram
+    | PartlyApplied of CallProgram
+    | Repeated of CallProgram * CallProgram
+    | Branch of bool * CallProgram * CallProgram
+    | Binding of CallProgram
+
+let rec private countCalls = function
+    | Number _ -> 0
+    | Nested argument | Piped argument | PartlyApplied argument -> 1 + countCalls argument
+    | Repeated(left, right) | Branch(_, left, right) -> countCalls left + countCalls right
+    | Binding value -> countCalls value
+
+let rec private runCalls = function
+    | Number value -> value, false
+    | Nested argument | Piped argument ->
+        let value, broken = runCalls argument
+        value + 1, broken || value < 0 || value >= 100
+    | PartlyApplied argument ->
+        let value, _ = runCalls argument
+        value + 1, true
+    | Repeated(left, right) ->
+        let leftValue, leftBroken = runCalls left
+        let rightValue, rightBroken = runCalls right
+        leftValue + rightValue, leftBroken || rightBroken
+    | Branch(chooseLeft, left, right) -> runCalls (if chooseLeft then left else right)
+    | Binding value -> runCalls value
+
+[<Fact>]
+let ``generated call programs keep every obligation and never hide a broken call`` () =
+    let random = System.Random 314159
+    let rec generate depth =
+        if depth = 0 then Number(random.Next(-2, 3))
+        else
+            match random.Next 7 with
+            | 0 -> Nested(generate (depth - 1))
+            | 1 -> Piped(generate (depth - 1))
+            | 2 -> PartlyApplied(generate (depth - 1))
+            | 3 -> Repeated(generate (depth - 1), generate (depth - 1))
+            | 4 -> Branch(random.Next(2) = 0, generate (depth - 1), generate (depth - 1))
+            | 5 -> Binding(generate (depth - 1))
+            | _ -> Number(random.Next(-2, 3))
+    let mutable nextName = 0
+    let freshName prefix = nextName <- nextName + 1; prefix + string nextName
+    let rec render = function
+        | Number value -> if value < 0 then "(" + string value + ")" else string value
+        | Nested argument -> "bump 0 (" + render argument + ")"
+        | Piped argument ->
+            let rec pipeline = function Piped before -> pipeline before + " |> bump 0" | value -> render value
+            "(" + pipeline argument + " |> bump 0)"
+        | PartlyApplied argument ->
+            let name = freshName "change"
+            "((\\" + name + " -> " + name + " (" + render argument + ")) (bump 0))"
+        | Repeated(left, right) -> "(" + render left + " + " + render right + ")"
+        | Branch(chooseLeft, left, right) -> "(if " + (if chooseLeft then "True" else "False") + " then " + render left + " else " + render right + ")"
+        | Binding value ->
+            let name = freshName "stored"
+            "(let " + name + " = " + render value + " in " + name + ")"
+    let programs = Piped(Piped(Number -1)) :: [ for _ in 1..64 -> generate 4 ]
+    let definitions = programs |> List.mapi (fun index program -> $"sample{index} : Int\nsample{index} = {render program}\n") |> String.concat "\n"
+    let code = "module GeneratedCalls exposing (bump)\nbump : Int -> Int -> Int\nbump ignored number =\n    requires number >= 0\n    requires number < 100\n    ensures result == number + 1\n    number + 1\n" + definitions
+    let report = (checker ()).Run(lower [ source "GeneratedCalls" code ])
+    for index, program in programs |> List.indexed do
+        let calls = report.Answers |> List.filter (fun answer -> answer.Property.Name.StartsWith($"sample{index}/requires"))
+        Assert.True(calls.Length = countCalls program, $"sample{index}: expected {countCalls program} calls, found {calls.Length}; {render program}\n{Checks.text report}")
+        if snd (runCalls program) then
+            Assert.True(calls |> List.exists (fun answer -> answer.Verdict = Checks.Verdict.Refuted), $"Broken call hidden in sample{index}: {render program}\n{Checks.text report}")
+
+[<Fact>]
+let ``same named invariant types in different modules keep both obligations`` () =
+    let owner = source "First" "module First exposing (Box, make)\nimport Second\ntype Box = Box Int\ninvariant (Box number) -> number >= 0\nmake : (Box, Second.Box)\nmake = (Box (-1), Second.zero)"
+    let other = source "Second" "module Second exposing (Box, zero)\ntype Box = Box Int\ninvariant (Box number) -> number >= 0\nzero : Box\nzero = Box 0"
+    let report = (checker ()).Run(lower [ owner; other ])
+    let answers = report.Answers |> List.filter (fun answer -> answer.Property.Module = owner.Id && answer.Property.Name.StartsWith "make/")
+    Assert.Equal(2, answers.Length)
+    Assert.Contains(answers, fun answer -> answer.Property.Name = "make/First.Box.invariant1" && answer.Verdict = Checks.Verdict.Refuted)
+    Assert.Contains(answers, fun answer -> answer.Property.Name = "make/Second.Box.invariant1" && answer.Verdict = Checks.Verdict.Proved)
+
 [<Fact>]
 let ``values can promise results and requires-only functions expose no synthetic answers`` () =
     let valueReport = check "increment : Int\nincrement =\n    ensures result == 3\n    3"
