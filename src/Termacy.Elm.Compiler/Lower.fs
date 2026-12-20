@@ -25,9 +25,73 @@ and private Wanted = {
 }
 
 type private Scope = { Entries: Map<BindingId, Entry>; Types: Map<int, Type>; Visible: Set<int> }
+type private DefinitionHead = { Binder: Binder; Parameters: Pattern<Type> list; Binding: Binding<Type> }
+type private DefinitionGroup = { Recursive: bool; Heads: DefinitionHead list }
 
 /// One line of a match that has not been decided yet: the tests still to pass, and what is bound so far.
 type private Row = { Tests: (Place * Pattern<Type>) list; Bound: Map<BindingId, Place>; Branch: int }
+
+// Temporary gift variables descend from the top of the id range, apart from checked source variables.
+let private highestCheckedVariable = System.Int32.MaxValue / 2
+
+let private instantiate variables body =
+    let variables = Map.ofList variables
+    Types.substitute (fun id -> variables[id]) body
+
+type private GiftInference() =
+    let substitutions = Dictionary<int, Type>()
+    let mutable nextVariable = System.Int32.MaxValue
+
+    member _.Fresh(variables: TypeVariable list) =
+        variables
+        |> List.map (fun variable ->
+            nextVariable <- nextVariable - 1
+            variable.Id, Type.Variable nextVariable)
+
+    member this.Settle(kind) =
+        kind
+        |> Types.substitute (fun id ->
+            match substitutions.TryGetValue id with
+            | true, kind -> this.Settle kind
+            | false, _ -> Type.Variable id)
+
+    member this.Equal(left, right) =
+        match this.Settle left, this.Settle right with
+        | Type.Variable id, other
+        | other, Type.Variable id when id > highestCheckedVariable ->
+            if other <> Type.Variable id then substitutions[id] <- other
+        | Type.Named(_, left), Type.Named(_, right)
+        | Type.Tuple left, Type.Tuple right -> List.iter2 (fun left right -> this.Equal(left, right)) left right
+        | Type.Function(leftArgument, leftResult), Type.Function(rightArgument, rightResult) ->
+            this.Equal(leftArgument, rightArgument)
+            this.Equal(leftResult, rightResult)
+        | Type.Record(left, None), Type.Record(right, None) ->
+            for KeyValue(name, kind) in left do
+                this.Equal(kind, right[name])
+        // every other form: the checker has already established agreement; only temporary variables need solving.
+        | _ -> ()
+
+    member this.Decide(kind) =
+        this.Settle kind
+        |> Types.substitute (fun id ->
+            // Nothing depends on a temporary variable that is still open here.
+            if id <= highestCheckedVariable then Type.Variable id else Type.Unit)
+
+type private GivenFunction = { Reference: Type list -> Form; Variables: (int * Type) list; Type: Type }
+
+let rec private flattenRecordArguments kind =
+    match kind with
+    | Type.Function(Type.Record(fields, None), result) ->
+        Map.foldBack (fun _ field result -> Type.Function(field, result)) fields (flattenRecordArguments result)
+    | Type.Function(argument, result) -> Type.Function(argument, flattenRecordArguments result)
+    // every other form: only function arguments can be flattened.
+    | _ -> kind
+
+let private givenFunctionType (supplied: GivenFunction) =
+    match supplied.Reference [] with
+    | Form.Constructor _ -> flattenRecordArguments supplied.Type
+    // every other form: only constructor gifts receive records as separate fields.
+    | _ -> supplied.Type
 
 type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, source: CheckedModule) =
     let home = source.Source.Id
@@ -88,7 +152,7 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
         | _ -> []
 
     let make kind range form : Expr = { Type = kind; Site = site range; Form = form }
-    let like (expr: Expr) kind form : Expr = { Type = kind; Site = expr.Site; Form = form }
+    let like (original: Expr) kind form : Expr = { Type = kind; Site = original.Site; Form = form }
 
     // ---- Names
 
@@ -113,138 +177,117 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
           }
         | other -> invalidOp $"{other} is not a constructor"
 
-    /// An external that has already had what its module gives it.
-    let given' (gift: Gift) view kind range : Expr =
-        // The types all say what one another are, and are known once they are made equal.
-        let found = Dictionary<int, Type>()
-        let mutable next = System.Int32.MaxValue
-        let fresh (variables: TypeVariable list) =
-            variables
-            |> List.map (fun variable ->
-                next <- next - 1
-                variable.Id, Type.Variable next)
-        let instance given body = let given = Map.ofList given in Types.substitute (fun id -> given[id]) body
-        let rec settle kind =
-            kind
-            |> Types.substitute (fun id ->
-                match found.TryGetValue id with
-                | true, kind -> settle kind
-                | _ -> Type.Variable id)
-        let rec equal left right =
-            match settle left, settle right with
-            | Type.Variable id, other
-            | other, Type.Variable id when id > System.Int32.MaxValue / 2 ->
-                if other <> Type.Variable id then found[id] <- other
-            | Type.Named(_, these), Type.Named(_, those)
-            | Type.Tuple these, Type.Tuple those -> List.iter2 equal these those
-            | Type.Function(argument, result), Type.Function(argument', result') ->
-                equal argument argument'
-                equal result result'
-            | Type.Record(these, None), Type.Record(those, None) ->
-                for KeyValue(name, kind) in these do
-                    equal kind those[name]
-            | _ -> ()
-        let own = fresh gift.Scheme.Variables
-        let functions =
-            gift.Functions
-            |> List.map (fun (other, name) ->
-                match other with
-                | Some id when id <> home ->
-                    let info = interfaces[id].Values[name]
-                    let given = fresh info.Scheme.Variables
-                    let form types =
-                        match info.Kind with
-                        | ValueKind.Definition -> Form.Global(info.Name, types)
-                        | other -> invalidOp $"{name} is {other}, which cannot be given"
-                    form, given, instance given info.Scheme.Body
-                | _ ->
-                    let case =
-                        source.Types
-                        |> Seq.tryPick (fun entry ->
-                            match entry.Value.Shape with
-                            | TypeShape.Union cases ->
-                                cases
-                                |> List.tryFind (fun case -> case.Name.Name = name)
-                                |> Option.map (fun case -> entry.Key, case)
-                            | _ -> None)
-                    match case with
-                    | Some(owner, case) ->
-                        let given = fresh case.Scheme.Variables
-                        let form types =
-                            Form.Constructor(
-                                { Type = owner; Index = case.Index; Name = name; Arity = case.Arguments.Length },
-                                types
-                            )
-                        form, given, instance given case.Scheme.Body
-                    | None ->
-                        let binder =
-                            source.Groups
-                            |> List.pick (fun group ->
-                                group.Bindings
-                                |> List.tryPick (fun binding ->
-                                    match binding.Head with
-                                    | BindingHead.Function(binder, _) when binder.Name = name -> Some binder
-                                    | _ -> None))
-                        let scheme = source.Schemes[binder.Id]
-                        let given = fresh scheme.Variables
-                        (fun types -> Form.Global(binder.Global.Value, types)), given, instance given scheme.Body)
+    let localGiven name =
+        let case =
+            source.Types
+            |> Seq.tryPick (fun entry ->
+                match entry.Value.Shape with
+                | TypeShape.Union cases ->
+                    cases
+                    |> List.tryFind (fun case -> case.Name.Name = name)
+                    |> Option.map (fun case -> entry.Key, case)
+                | TypeShape.Alias _
+                | TypeShape.Opaque
+                | TypeShape.Intrinsic -> None)
+        match case with
+        | Some(owner, case) ->
+            let form types =
+                Form.Constructor(
+                    { Type = owner; Index = case.Index; Name = name; Arity = case.Arguments.Length },
+                    types
+                )
+            form, case.Scheme
+        | None ->
+            let binder =
+                source.Groups
+                |> List.pick (fun group ->
+                    group.Bindings
+                    |> List.tryPick (fun binding ->
+                        match binding.Head with
+                        | BindingHead.Function(binder, _) when binder.Name = name -> Some binder
+                        | _ -> None))
+            (fun types -> Form.Global(binder.Global.Value, types)), source.Schemes[binder.Id]
+
+    let givenFunction (inference: GiftInference) (other, name) =
+        let form, scheme =
+            match other with
+            | Some id when id <> home ->
+                let info = interfaces[id].Values[name]
+                let form types =
+                    match info.Kind with
+                    | ValueKind.Definition -> Form.Global(info.Name, types)
+                    | other -> invalidOp $"{name} is {other}, which cannot be given"
+                form, info.Scheme
+            | Some _
+            | None -> localGiven name
+        let variables = inference.Fresh scheme.Variables
+        { Reference = form; Variables = variables; Type = instantiate variables scheme.Body }
+
+    let givenArgument (inference: GiftInference) range (supplied: GivenFunction) =
+        let plain =
+            make
+                (inference.Decide supplied.Type)
+                range
+                (supplied.Reference(supplied.Variables |> List.map (snd >> inference.Decide)))
+        if givenFunctionType supplied = supplied.Type then
+            plain
+        else
+            let parts =
+                (Arrows.split plain.Type |> fst)
+                |> List.mapi (fun index argument ->
+                    let parameter name kind = { Local = local (); Name = name; Type = kind }
+                    let useParameter (parameter: Parameter) =
+                        make parameter.Type range (Form.Local(parameter.Local, []))
+                    match argument with
+                    | Type.Record(fields, None) ->
+                        let parameters = fields |> Map.toList |> List.map (fun (name, kind) -> parameter name kind)
+                        parameters,
+                        make
+                            argument
+                            range
+                            (Form.Record(parameters |> List.map (fun item -> item.Name, useParameter item)))
+                    | _ ->
+                        let parameter = parameter $"given{index}" argument
+                        [ parameter ], useParameter parameter)
+            make
+                (flattenRecordArguments plain.Type)
+                range
+                (Form.Lambda(
+                    List.collect fst parts,
+                    make (Arrows.split plain.Type |> snd) range (Form.Apply(plain, List.map snd parts))
+                ))
+
+    let givenExternal (gift: Gift) view kind range : Expr =
+        let inference = GiftInference()
+        let own = inference.Fresh gift.Scheme.Variables
+        let functions = gift.Functions |> List.map (givenFunction inference)
         let text = Type.Named(source.Primitives[Primitive.String], [])
-        let rec fields kind =
-            match kind with
-            | Type.Function(Type.Record(found, None), result) ->
-                Map.foldBack (fun _ field result -> Type.Function(field, result)) found (fields result)
-            | Type.Function(argument, result) -> Type.Function(argument, fields result)
-            | _ -> kind
-        let isConstructor form =
-            match form [] with
-            | Form.Constructor _ -> true
-            | _ -> false
-        let fielded form kind = if isConstructor form then fields kind else kind
         let whole =
-            List.foldBack
-                (fun (form, _, argument) result -> Type.Function(fielded form argument, result))
-                functions
-                kind
+            List.foldBack (fun supplied result -> Type.Function(givenFunctionType supplied, result)) functions kind
         let whole = if gift.Named then Type.Function(text, whole) else whole
-        equal (instance own gift.Scheme.Body) whole
-        let decided kind =
-            settle kind
-            |> Types.substitute (fun id ->
-                // Nothing depends on a type that is still open here.
-                if id <= System.Int32.MaxValue / 2 then Type.Variable id else Type.Unit)
-        let arguments =
-            functions
-            |> List.map (fun (form, given, kind) ->
-                let plain = make (decided kind) range (form (given |> List.map (snd >> decided)))
-                if fielded form kind = kind then
-                    plain
-                else
-                    let parts =
-                        (Arrows.split plain.Type |> fst)
-                        |> List.mapi (fun index argument ->
-                            let parameter name kind = { Local = local (); Name = name; Type = kind }
-                            let use' (parameter: Parameter) =
-                                make parameter.Type range (Form.Local(parameter.Local, []))
-                            match argument with
-                            | Type.Record(fields, None) ->
-                                let parameters =
-                                    fields |> Map.toList |> List.map (fun (name, kind) -> parameter name kind)
-                                parameters,
-                                make
-                                    argument
-                                    range
-                                    (Form.Record(parameters |> List.map (fun item -> item.Name, use' item)))
-                            | _ -> let parameter = parameter $"given{index}" argument in [ parameter ], use' parameter)
-                    make
-                        (fields plain.Type)
-                        range
-                        (Form.Lambda(
-                            List.collect fst parts,
-                            make (Arrows.split plain.Type |> snd) range (Form.Apply(plain, List.map snd parts))
-                        )))
+        inference.Equal(instantiate own gift.Scheme.Body, whole)
+        let arguments = functions |> List.map (givenArgument inference range)
         let name = make text range (Form.Constant(Constant.String(System.String.Join(".", home.Name))))
-        let head = make (decided whole) range (Form.External(view, own |> List.map (snd >> decided)))
+        let head = make (inference.Decide whole) range (Form.External(view, own |> List.map (snd >> inference.Decide)))
         make kind range (Form.Apply(head, (if gift.Named then name :: arguments else arguments)))
+
+    let recordConstructor kind (fields: string list) =
+        let parameters =
+            (Arrows.split kind |> fst)
+            |> List.truncate fields.Length
+            |> List.map2 (fun name kind -> { Local = local (); Name = name; Type = kind }) fields
+        let rec result count kind =
+            match kind with
+            | Type.Function(_, rest) when count > 0 -> result (count - 1) rest
+            | _ -> kind
+        let field (parameter: Parameter) =
+            parameter.Name, { Type = parameter.Type; Site = sites.Count; Form = Form.Local(parameter.Local, []) }
+        let record = {
+            Type = result fields.Length kind
+            Site = sites.Count
+            Form = Form.Record(List.map field parameters)
+        }
+        if fields.IsEmpty then record.Form else Form.Lambda(parameters, record)
 
     let reference scope id kind range target : Expr =
         let given =
@@ -279,7 +322,7 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
                 match Map.tryFind view meanings.Gifts with
                 | Some gift ->
                     externals[view] <- gift.Scheme
-                    given' gift view kind range
+                    givenExternal gift view kind range
                 | None ->
                     externals[view] <- info.Scheme
                     make (Form.External(view, given))
@@ -293,24 +336,7 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
                     | Type.Named(_, types) -> types
                     | other -> invalidOp $"a constructor makes {other}"
                 make (Form.Constructor(constructor info, result kind))
-            | ValueKind.RecordConstructor fields ->
-                let parameters =
-                    (Arrows.split kind |> fst)
-                    |> List.truncate fields.Length
-                    |> List.map2 (fun name kind -> { Local = local (); Name = name; Type = kind }) fields
-                let rec result count kind =
-                    match kind with
-                    | Type.Function(_, rest) when count > 0 -> result (count - 1) rest
-                    | _ -> kind
-                let use' (parameter: Parameter) =
-                    parameter.Name,
-                    { Type = parameter.Type; Site = sites.Count; Form = Form.Local(parameter.Local, []) }
-                let record = {
-                    Type = result fields.Length kind
-                    Site = sites.Count
-                    Form = Form.Record(List.map use' parameters)
-                }
-                make (if fields.IsEmpty then record.Form else Form.Lambda(parameters, record))
+            | ValueKind.RecordConstructor fields -> make (recordConstructor kind fields)
         | Reference.Broken _ -> invalidOp "a checked module has no broken names"
 
     // ---- Application
@@ -514,20 +540,20 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
 
     // ---- Expressions
 
-    let rec expression scope (expr: Expr<Type>) : Expr =
-        let kind = typeIn scope expr.Type
-        let make = make kind expr.Range
+    let rec expression scope (syntax: Expr<Type>) : Expr =
+        let kind = typeIn scope syntax.Type
+        let make = make kind syntax.Range
         let all = List.map (expression scope)
         let fields items = items |> List.map (fun (name: Identifier, item) -> name.Value, expression scope item)
-        match expr.Form with
-        | ExprForm.Value target -> reference scope expr.Id kind expr.Range target
+        match syntax.Form with
+        | ExprForm.Value target -> reference scope syntax.Id kind syntax.Range target
         | ExprForm.Literal value -> make (Form.Constant(constant value))
         | ExprForm.Unit -> make (Form.Constant Constant.Unit)
         | ExprForm.Tuple items -> make (Form.Tuple(all items))
         | ExprForm.List items -> make (Form.List(all items))
         | ExprForm.Record items -> make (Form.Record(fields items))
         | ExprForm.Update(target, items) ->
-            let target = reference scope expr.Id kind expr.Range target
+            let target = reference scope syntax.Id kind syntax.Range target
             make (Form.Update(target, fields items))
         | ExprForm.Access(target, name) -> make (Form.Part(expression scope target, Step.Label name.Value))
         | ExprForm.Accessor name ->
@@ -549,59 +575,66 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
         | ExprForm.Negate inner -> make (Form.Negate(expression scope inner))
         | ExprForm.Apply(head, arguments) ->
             let head = expression scope head
-            apply kind expr.Range head (all arguments)
-        | ExprForm.If(condition, yes, no) ->
-            make (Form.If(expression scope condition, expression scope yes, expression scope no))
-        | ExprForm.Infix(operator, left, right) ->
-            let name =
-                match operator.Function with
-                | Reference.Global info -> Some info.Name
-                | Reference.Local binding ->
-                    (match scope.Entries[binding] with
-                     | Entry.Top(name, _) -> Some name
-                     | _ -> None)
-                | Reference.Broken _ -> None
-            match name |> Option.bind (fun name -> Map.tryFind name operators) with
-            | Some(OperatorMeaning.StopsAt answer) ->
-                let left, right = expression scope left, expression scope right
-                let settled = make (Form.Constant(Constant.Bool answer))
-                make (if answer then Form.If(left, settled, right) else Form.If(left, right, settled))
-            | Some OperatorMeaning.AppliesLeft ->
-                let head = expression scope left
-                apply kind expr.Range head [ expression scope right ]
-            | Some OperatorMeaning.AppliesRight ->
-                let argument = expression scope left
-                apply kind expr.Range (expression scope right) [ argument ]
-            | None ->
-                let left, right = expression scope left, expression scope right
-                // The checker keeps the operator's types with the whole expression.
-                let functionType = Type.Function(left.Type, Type.Function(right.Type, kind))
-                apply kind expr.Range (reference scope expr.Id functionType expr.Range operator.Function) [
-                    left
-                    right
-                ]
-        | ExprForm.Lambda(parameters, body) -> lambda scope expr.Range kind parameters body
+            apply kind syntax.Range head (all arguments)
+        | ExprForm.If(condition, whenTrue, whenFalse) ->
+            make (Form.If(expression scope condition, expression scope whenTrue, expression scope whenFalse))
+        | ExprForm.Infix(operator, left, right) -> infix scope kind syntax (operator, left, right)
+        | ExprForm.Lambda(parameters, body) -> lambda scope syntax.Range kind parameters body
         | ExprForm.Let(groups, body) -> definitions scope groups body
-        | ExprForm.Case(subject, items) ->
-            let subject = expression scope subject
-            let bound = items |> List.map (fst >> binders) |> Array.ofList
-            let rows =
-                items
-                |> List.mapi (fun index (pattern, _) ->
-                    simplify scope { Tests = [ Place.Subject, pattern ]; Bound = Map.empty; Branch = index })
-            let tree = decide scope (bound |> Array.map (List.map (fst >> _.Id))) rows
-            let branches =
-                items
-                |> List.mapi (fun index (_, body) ->
-                    let parameters =
-                        bound[index]
-                        |> List.map (fun (binder, kind) ->
-                            binder.Id, { Local = local (); Name = binder.Name; Type = typeIn scope kind })
-                    let inner =
-                        (scope, parameters)
-                        ||> List.fold (fun scope (id, parameter) -> enter id (Entry.Local parameter.Local) scope)
-                    { Parameters = List.map snd parameters; Body = expression inner body })
-            make (Form.Match(subject, tree, branches))
+        | ExprForm.Case(subject, items) -> caseExpression scope kind syntax.Range subject items
+
+    and caseExpression scope kind range subject items =
+        let subject = expression scope subject
+        let bound = items |> List.map (fst >> binders) |> Array.ofList
+        let rows =
+            items
+            |> List.mapi (fun index (pattern, _) ->
+                simplify scope { Tests = [ Place.Subject, pattern ]; Bound = Map.empty; Branch = index })
+        let tree = decide scope (bound |> Array.map (List.map (fst >> _.Id))) rows
+        let branches =
+            items
+            |> List.mapi (fun index (_, body) ->
+                let parameters =
+                    bound[index]
+                    |> List.map (fun (binder, kind) ->
+                        binder.Id, { Local = local (); Name = binder.Name; Type = typeIn scope kind })
+                let inner =
+                    (scope, parameters)
+                    ||> List.fold (fun scope (id, parameter) -> enter id (Entry.Local parameter.Local) scope)
+                { Parameters = List.map snd parameters; Body = expression inner body })
+        make kind range (Form.Match(subject, tree, branches))
+
+    and infix scope kind (syntax: Expr<Type>) (operator: ResolvedOperator, left, right) =
+        let make = make kind syntax.Range
+        let name =
+            match operator.Function with
+            | Reference.Global info -> Some info.Name
+            | Reference.Local binding ->
+                match scope.Entries[binding] with
+                | Entry.Top(name, _) -> Some name
+                | Entry.Local _
+                | Entry.General _
+                | Entry.Value _ -> None
+            | Reference.Broken _ -> None
+        match name |> Option.bind (fun name -> Map.tryFind name operators) with
+        | Some(OperatorMeaning.StopsAt answer) ->
+            let left, right = expression scope left, expression scope right
+            let settled = make (Form.Constant(Constant.Bool answer))
+            make (if answer then Form.If(left, settled, right) else Form.If(left, right, settled))
+        | Some OperatorMeaning.AppliesLeft ->
+            let head = expression scope left
+            apply kind syntax.Range head [ expression scope right ]
+        | Some OperatorMeaning.AppliesRight ->
+            let argument = expression scope left
+            apply kind syntax.Range (expression scope right) [ argument ]
+        | None ->
+            let left, right = expression scope left, expression scope right
+            // The checker keeps the operator's types with the whole expression.
+            let functionType = Type.Function(left.Type, Type.Function(right.Type, kind))
+            apply kind syntax.Range (reference scope syntax.Id functionType syntax.Range operator.Function) [
+                left
+                right
+            ]
 
     /// A function of these patterns. What they take apart is read at the start of the body.
     and lambda scope range kind (patterns: Pattern<Type> list) body : Expr =
@@ -657,36 +690,7 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
                 (fun scope -> expression scope binding.Body)
                 (fun entry -> definitions (enter binder.Id entry scope) rest body)
         | { Recursive = false; Bindings = [ { Head = BindingHead.Destructure pattern } as binding ] } :: rest ->
-            let bound = binders pattern
-            let quantified = bound |> List.collect (fun (binder, _) -> quantifiers binder.Id) |> List.distinct
-            let whole =
-                match pattern.Form with
-                | PatternForm.Bind binder
-                | PatternForm.Alias(_, binder) -> binder.Name
-                | _ -> "_"
-            bindValue scope whole quantified (fun scope -> expression scope binding.Body) (fun subject ->
-                let rec each scope (remaining: (Binder * Type) list) =
-                    match remaining with
-                    | [] -> definitions scope rest body
-                    | (binder, _) :: others ->
-                        let build (inner: Scope) =
-                            // The whole value, at this name's types. The other names' variables do not matter here.
-                            let target =
-                                match subject with
-                                | Entry.Local target -> Form.Local(target, [])
-                                | _ ->
-                                    (reference
-                                        (enter binder.Id subject inner)
-                                        -1
-                                        Type.Unit
-                                        pattern.Range
-                                        (Reference.Local binder.Id))
-                                        .Form
-                            let subject = make (typeIn inner pattern.Type) pattern.Range target
-                            read subject (Map.find binder.Id (places inner pattern))
-                        bindValue scope binder.Name (quantifiers binder.Id) build (fun entry ->
-                            each (enter binder.Id entry scope) others)
-                each scope bound)
+            destructure scope binding pattern rest body
         | group :: rest ->
             let targets =
                 group.Bindings
@@ -711,106 +715,175 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
             let rest = definitions inner rest body
             like rest rest.Type (Form.Let({ Recursive = group.Recursive; Bindings = bindings }, rest))
 
+    and destructure scope (binding: Binding<Type>) (pattern: Pattern<Type>) rest body =
+        let bound = binders pattern
+        let quantified = bound |> List.collect (fun (binder, _) -> quantifiers binder.Id) |> List.distinct
+        let name =
+            match pattern.Form with
+            | PatternForm.Bind binder
+            | PatternForm.Alias(_, binder) -> binder.Name
+            | _ -> "_"
+        bindValue scope name quantified (fun scope -> expression scope binding.Body) (fun subject ->
+            let rec bindEach scope (remaining: (Binder * Type) list) =
+                match remaining with
+                | [] -> definitions scope rest body
+                | (binder, _) :: others ->
+                    let build (inner: Scope) =
+                        // Other binders' variables do not matter to this name's view of the whole value.
+                        let target =
+                            match subject with
+                            | Entry.Local target -> Form.Local(target, [])
+                            | Entry.General _
+                            | Entry.Top _
+                            | Entry.Value _ ->
+                                (reference
+                                    (enter binder.Id subject inner)
+                                    -1
+                                    Type.Unit
+                                    pattern.Range
+                                    (Reference.Local binder.Id))
+                                    .Form
+                        let subject = make (typeIn inner pattern.Type) pattern.Range target
+                        read subject (Map.find binder.Id (places inner pattern))
+                    bindValue scope binder.Name (quantifiers binder.Id) build (fun entry ->
+                        bindEach (enter binder.Id entry scope) others)
+            bindEach scope bound)
+
     // ---- The module
 
-    member _.Run() : Module =
-        let heads =
-            source.Groups
-            |> List.map (fun group ->
-                group.Recursive,
+    let moduleHeads () =
+        source.Groups
+        |> List.map (fun group -> {
+            Recursive = group.Recursive
+            Heads =
                 group.Bindings
                 |> List.map (fun binding ->
                     match binding.Head with
-                    | BindingHead.Function(binder, parameters) -> binder, parameters, binding
-                    | BindingHead.Destructure _ -> invalidOp "a pattern cannot be defined at the top of a module"))
-        let scope = {
-            Types = Map.empty
-            Visible = Set.empty
-            Entries =
-                Map.ofList [
-                    for _, members in heads do
-                        for binder, _, _ in members do
-                            binder.Id, Entry.Top(binder.Global.Value, quantifiers binder.Id)
-                ]
+                    | BindingHead.Function(binder, parameters) -> {
+                        Binder = binder
+                        Parameters = parameters
+                        Binding = binding
+                      }
+                    | BindingHead.Destructure _ -> invalidOp "a pattern cannot be defined at the top of a module")
+        })
+
+    let moduleScope heads = {
+        Types = Map.empty
+        Visible = Set.empty
+        Entries =
+            Map.ofList [
+                for group in heads do
+                    for head in group.Heads do
+                        head.Binder.Id, Entry.Top(head.Binder.Global.Value, quantifiers head.Binder.Id)
+            ]
+    }
+
+    let isInvariant head = head.Binder.Name.StartsWith("$invariant/", System.StringComparison.Ordinal)
+
+    let moduleDefinitions scope (conditionScopes: Dictionary<BindingId, Scope>) heads =
+        heads
+        |> List.map (fun group ->
+            group.Recursive,
+            group.Heads
+            |> List.map (fun head ->
+                let quantified, inner = quantify scope (quantifiers head.Binder.Id)
+                if not head.Binding.Conditions.IsEmpty then conditionScopes[head.Binder.Id] <- inner
+                ({
+                    Name = head.Binder.Global.Value
+                    Quantified = quantified
+                    Body = functionBody inner head.Binding head.Parameters
+                }
+                : Definition)))
+
+    let moduleCondition scope head number (condition: BindingCondition<Type>) : Condition =
+        let parameters =
+            head.Parameters
+            @ (condition.Result
+               |> Option.toList
+               |> List.map (fun result ->
+                   ({ Id = -1; Range = condition.Range; Type = head.Binding.Body.Type; Form = PatternForm.Bind result }
+                   : Pattern<Type>)))
+        let predicate = functionBody scope { head.Binding with Body = condition.Body } parameters
+        let text =
+            source.Source.Text.Substring(
+                condition.Body.Range.Start.Offset,
+                condition.Body.Range.End.Offset - condition.Body.Range.Start.Offset
+            )
+        {
+            Function = head.Binder.Global.Value
+            Kind = condition.Kind
+            Number = number + 1
+            Predicate = { predicate with Site = site condition.Range }
+            Text = text
+            Range = condition.Range
         }
-        let invariantHeads =
-            heads
-            |> List.collect snd
-            |> List.filter (fun (binder, _, _) ->
-                binder.Name.StartsWith("$invariant/", System.StringComparison.Ordinal))
-        let heads =
-            heads
-            |> List.map (fun (recursive, members) ->
-                recursive,
-                members
-                |> List.filter (fun (binder, _, _) ->
-                    not (binder.Name.StartsWith("$invariant/", System.StringComparison.Ordinal))))
-            |> List.filter (snd >> List.isEmpty >> not)
-        let conditionScopes = Dictionary<BindingId, Scope>()
-        let definitions =
-            heads
-            |> List.map (fun (recursive, members) ->
-                recursive,
-                members
-                |> List.map (fun (binder, parameters, binding) ->
-                    let quantified, inner = quantify scope (quantifiers binder.Id)
-                    if not binding.Conditions.IsEmpty then conditionScopes[binder.Id] <- inner
-                    ({
-                        Name = binder.Global.Value
-                        Quantified = quantified
-                        Body = functionBody inner binding parameters
-                    }
-                    : Definition)))
-        let conditions = [
-            for _, members in heads do
-                for binder, parameters, binding in
-                    members |> List.filter (fun (_, _, binding) -> not binding.Conditions.IsEmpty) do
-                    let inner = conditionScopes[binder.Id]
-                    for kind in [ Requires; Ensures ] do
-                        for number, condition in
-                            binding.Conditions |> List.filter (fun condition -> condition.Kind = kind) |> List.indexed do
-                            let parameters =
-                                parameters
-                                @ (condition.Result
-                                   |> Option.toList
-                                   |> List.map (fun result ->
-                                       ({
-                                           Id = -1
-                                           Range = condition.Range
-                                           Type = binding.Body.Type
-                                           Form = PatternForm.Bind result
-                                       }
-                                       : Pattern<Type>)))
-                            let predicate = functionBody inner { binding with Body = condition.Body } parameters
-                            let text =
-                                source.Source.Text.Substring(
-                                    condition.Body.Range.Start.Offset,
-                                    condition.Body.Range.End.Offset - condition.Body.Range.Start.Offset
-                                )
-                            yield {
-                                Function = binder.Global.Value
-                                Kind = kind
-                                Number = number + 1
-                                Predicate = { predicate with Site = site condition.Range }
-                                Text = text
-                                Range = condition.Range
-                            }
+
+    let moduleConditions (scopes: Dictionary<BindingId, Scope>) heads = [
+        for group in heads do
+            for head in group.Heads |> List.filter (fun head -> not head.Binding.Conditions.IsEmpty) do
+                let inner = scopes[head.Binder.Id]
+                for kind in [ Requires; Ensures ] do
+                    let conditions = head.Binding.Conditions |> List.filter (fun condition -> condition.Kind = kind)
+                    for number, condition in List.indexed conditions do
+                        moduleCondition inner head number condition
+    ]
+
+    let moduleInvariants scope heads =
+        heads
+        |> List.map (fun head ->
+            let quantified, inner = quantify scope (quantifiers head.Binder.Id)
+            let body = functionBody inner head.Binding head.Parameters
+            let name = { head.Binder.Global.Value with Name = head.Binder.Name.Substring("$invariant/".Length) }
+            {
+                Definition = { Name = name; Quantified = quantified; Body = body }
+                Target = fst (Arrows.split body.Type) |> List.head
+                Text =
+                    source.Source.Text.Substring(
+                        head.Binding.Range.Start.Offset,
+                        head.Binding.Range.End.Offset - head.Binding.Range.Start.Offset
+                    )
+            })
+
+    let moduleAnnotations heads =
+        [
+            for group in heads do
+                for head in group.Heads do
+                    match head.Binding.SourceAnnotation with
+                    | Some annotation -> yield head.Binder.Global.Value, annotation
+                    | None -> ()
         ]
-        let invariants =
-            invariantHeads
-            |> List.map (fun (binder, parameters, binding) ->
-                let quantified, inner = quantify scope (quantifiers binder.Id)
-                let body = functionBody inner binding parameters
-                let name = { binder.Global.Value with Name = binder.Name.Substring("$invariant/".Length) }
-                {
-                    Definition = { Name = name; Quantified = quantified; Body = body }
-                    Target = fst (Arrows.split body.Type) |> List.head
-                    Text =
-                        source.Source.Text.Substring(
-                            binding.Range.Start.Offset,
-                            binding.Range.End.Offset - binding.Range.Start.Offset
-                        )
-                })
+        |> Map.ofList
+
+    let moduleTypes () = [
+        for KeyValue(name, info) in source.Types do
+            match info.Shape with
+            | TypeShape.Alias _ -> ()
+            | TypeShape.Union cases when name <> boolType -> {
+                Name = name
+                Parameters = info.Parameters
+                Cases =
+                    cases
+                    |> List.map (fun case ->
+                        { Type = name; Index = case.Index; Name = case.Name.Name; Arity = case.Arguments.Length },
+                        case.Arguments)
+              }
+            | TypeShape.Union _
+            | TypeShape.Opaque
+            | TypeShape.Intrinsic -> { Name = name; Parameters = info.Parameters; Cases = [] }
+    ]
+
+    member _.Run() : Module =
+        let allHeads = moduleHeads ()
+        let scope = moduleScope allHeads
+        let invariantHeads = allHeads |> List.collect _.Heads |> List.filter isInvariant
+        let heads =
+            allHeads
+            |> List.map (fun group -> { group with Heads = group.Heads |> List.filter (isInvariant >> not) })
+            |> List.filter (fun group -> not group.Heads.IsEmpty)
+        let conditionScopes = Dictionary<BindingId, Scope>()
+        let definitions = moduleDefinitions scope conditionScopes heads
+        let conditions = moduleConditions conditionScopes heads
+        let invariants = moduleInvariants scope invariantHeads
         {
             Id = home
             Path = source.Source.Path
@@ -822,39 +895,10 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
             SourceText = source.Source.Text
             SourceHash =
                 System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes source.Source.Text)
-            Annotations =
-                [
-                    for _, members in heads do
-                        for binder, _, binding in members do
-                            match binding.SourceAnnotation with
-                            | Some annotation -> yield binder.Global.Value, annotation
-                            | None -> ()
-                ]
-                |> Map.ofList
+            Annotations = moduleAnnotations heads
             Exports = source.Interface.Values.Keys |> Set.ofSeq
             Externals = externals |> Seq.map (fun entry -> entry.Key, entry.Value) |> Map.ofSeq
-            Types = [
-                for KeyValue(name, info) in source.Types do
-                    match info.Shape with
-                    | TypeShape.Alias _ -> ()
-                    | TypeShape.Union cases when name <> boolType -> {
-                        Name = name
-                        Parameters = info.Parameters
-                        Cases =
-                            cases
-                            |> List.map (fun case ->
-                                {
-                                    Type = name
-                                    Index = case.Index
-                                    Name = case.Name.Name
-                                    Arity = case.Arguments.Length
-                                },
-                                case.Arguments)
-                      }
-                    | TypeShape.Union _
-                    | TypeShape.Opaque
-                    | TypeShape.Intrinsic -> { Name = name; Parameters = info.Parameters; Cases = [] }
-            ]
+            Types = moduleTypes ()
         }
 
 /// `interfaces` is what the module's imports offer, and `meanings` what the library catalog says.

@@ -1316,48 +1316,6 @@
     "Kind": "line"
   },
   {
-    "File": "src/Termacy.Elm.Compiler/Lower.fs",
-    "Name": "_.Run",
-    "Size": 143,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Lower.fs",
-    "Name": "binding.Conditions |\u003E List.filter (fun condition -\u003E condition.Kind = kind) |\u003E List.indexed do",
-    "Size": 121,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Lower.fs",
-    "Name": "definitions",
-    "Size": 68,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Lower.fs",
-    "Name": "expression",
-    "Size": 88,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Lower.fs",
-    "Name": "given\u0027",
-    "Size": 132,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Lower.fs",
-    "Name": "reference",
-    "Size": 66,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
     "File": "src/Termacy.Elm.Compiler/Parser.fs",
     "Name": "/// Parses what it can. Declarations with an error are left out of the tree, and \u0060Damage\u0060 says what they may have defined.",
     "Size": 126,
