@@ -18,7 +18,7 @@ type Verdict = Proved | Refuted | Unknown
 type Answer =
     { Property: GlobalName; Verdict: Verdict; Counterexample: string option; Diagnostic: Diagnostic; Samples: int; Bound: int option }
 
-type Report = { Answers: Answer list; Replayed: int; Reused: int }
+type Report = { Answers: Answer list; Replayed: int; Reused: int; Notice: string option }
 
 type private Trial = Passed | Discarded | Failed of string | Unavailable of string
 type private Slot =
@@ -536,7 +536,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                 | Some basis ->
                     { result with Verdict = Verdict.Proved; Bound = None; Diagnostic = diagnostic modules[result.Property.Module] definition.Body.Site result.Property.Name Verdict.Proved basis }
                 | None -> result
-        { Answers = answers.Values |> Seq.map complete |> Seq.map induct |> Seq.map finish |> List.ofSeq; Replayed = replayed; Reused = reused }
+        { Answers = answers.Values |> Seq.map complete |> Seq.map induct |> Seq.map finish |> List.ofSeq; Replayed = replayed; Reused = reused; Notice = ChecksZ3.missingNotice () }
 
     member private this.RunRules(modules: Map<ModuleId, Module>, forced: Set<GlobalName>, preconditions: Map<GlobalName, Expr>, ?quick: bool) : Report =
         let prepared = ChecksRules.prepareWith forced preconditions modules
@@ -808,5 +808,9 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
         elif ChecksRules.hasRules modules then this.RunRules(modules, Set.empty, Map.empty, ?quick = quick)
         else this.RunCore(modules, Set.empty, Map.empty, Map.empty, ?quick = quick)
 
-let text (report: Report) = report.Answers |> List.map _.Diagnostic |> Diagnostics.text
-let json lineAt (report: Report) = report.Answers |> List.map _.Diagnostic |> Diagnostics.json lineAt
+let text (report: Report) =
+    let notice = report.Notice |> Option.map (fun n -> n + "\n") |> Option.defaultValue ""
+    notice + (report.Answers |> List.map _.Diagnostic |> Diagnostics.text)
+let json lineAt (report: Report) =
+    let notice = report.Notice |> Option.map (fun n -> ",\"notice\":" + System.Text.Json.JsonSerializer.Serialize n) |> Option.defaultValue ""
+    $"{{\"version\":1{notice},\"diagnostics\":{Diagnostics.jsonArray lineAt (report.Answers |> List.map _.Diagnostic)}}}\n"

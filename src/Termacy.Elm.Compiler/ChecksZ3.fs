@@ -15,6 +15,10 @@ type Outcome = Valid | Counterexample of int64 array | Incomplete of GlobalName 
 /// copy, then the copy a publish places beside the tool, then PATH.
 let findZ3 () = Bundled.find "TERMACY_Z3" "z3" "z3"
 
+/// The one notice a prove run shows when z3 was not found beside the tool.
+let missingNotice () =
+    if findZ3 () = "z3" then Some "z3 was not found beside the tool; run scripts/restore-z3.sh or set TERMACY_Z3 to its path before a full check." else None
+
 type Z3 = { Path: string; Timeout: int }
 
 let private runZ3 (configuration: Z3) (script: string) : Result<string, string> =

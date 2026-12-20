@@ -435,14 +435,19 @@ let private proveGiven (state: State) (rule: string) : Outcome =
         match session.Run(snapshot, reply) with
         | Error problems -> Bad(Diagnostics.text problems)
         | Ok report ->
+            let notice = match report.Notice with Some n -> [ "notice", text n ] | None -> []
             match report.Answers with
-            | [ answer ] -> Good(answerJson answer)
-            | _ -> Good(object' [ "answers", array' (report.Answers |> List.map answerJson); "replayed", number report.Replayed; "reused", number report.Reused ])
+            | [ answer ] ->
+                let fields = [ "property", text (dotted answer.Property.Module.Name + "." + answer.Property.Name); "verdict", text (verdictName answer.Verdict); "reason", text answer.Diagnostic.Found ]
+                Good(object' (fields @ (match answer.Counterexample with Some found -> [ "counterexample", text found ] | None -> []) @ notice))
+            | _ -> Good(object' (["answers", array' (report.Answers |> List.map answerJson); "replayed", number report.Replayed; "reused", number report.Reused] @ notice))
 
 let private proveNamed (state: State) (full: bool) : Outcome =
     match Build.properties state.CurrentCatalog state.Assemblies (not full) (Project.checks state.Project) with
     | Error problems -> Bad(Diagnostics.text problems)
-    | Ok report -> Good(object' [ "answers", array' (report.Answers |> List.map answerJson); "replayed", number report.Replayed; "reused", number report.Reused ])
+    | Ok report ->
+        let notice = match report.Notice with Some n -> [ "notice", text n ] | None -> []
+        Good(object' (["answers", array' (report.Answers |> List.map answerJson); "replayed", number report.Replayed; "reused", number report.Reused] @ notice))
 
 let private prove (state: State) (arguments: JsonNode) : Outcome =
     let rule = str arguments["rule"]
