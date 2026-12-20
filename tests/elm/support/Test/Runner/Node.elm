@@ -1,6 +1,7 @@
 module Test.Runner.Node exposing (TestProgram, run)
 
-{-| elm/core's tests import this and do not use it. -}
+{-| elm/core's tests import this and do not use it.
+-}
 
 
 type TestProgram

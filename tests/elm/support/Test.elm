@@ -1,6 +1,7 @@
 module Test exposing (Report, Test, describe, fuzz, fuzz2, reports, test)
 
-{-| As much of elm-test as elm/core's own tests use. -}
+{-| As much of elm-test as elm/core's own tests use.
+-}
 
 import Expect exposing (Expectation)
 import Fuzz exposing (Fuzzer)

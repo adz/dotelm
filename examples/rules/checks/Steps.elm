@@ -1,4 +1,4 @@
-module Steps exposing (closedStaysClosed, counterRises, conserved, consistent, idsStayKnown, requestsMatch)
+module Steps exposing (closedStaysClosed, conserved, consistent, counterRises, idsStayKnown, requestsMatch)
 
 import Step exposing (Id(..), Model, Msg(..), Request(..))
 
@@ -24,8 +24,11 @@ counterRises message model =
 conserved : Msg -> Model -> Bool
 conserved message model =
     if valid model then
-        let next = Tuple.first (Step.step message model)
-        in next.left + next.right == model.left + model.right
+        let
+            next =
+                Tuple.first (Step.step message model)
+        in
+        next.left + next.right == model.left + model.right
 
     else
         True
@@ -34,8 +37,11 @@ conserved message model =
 consistent : Msg -> Model -> Bool
 consistent message model =
     if valid model then
-        let next = Tuple.first (Step.step message model)
-        in next.cents == next.units * 100
+        let
+            next =
+                Tuple.first (Step.step message model)
+        in
+        next.cents == next.units * 100
 
     else
         True
@@ -58,9 +64,14 @@ requestsMatch : Msg -> Model -> Bool
 requestsMatch message model =
     if valid model then
         case message of
-            Close -> Tuple.second (Step.step message model) == ClosedRequested
-            Add id -> Tuple.second (Step.step message model) == AddedRequested id
-            _ -> Tuple.second (Step.step message model) == NothingRequested
+            Close ->
+                Tuple.second (Step.step message model) == ClosedRequested
+
+            Add id ->
+                Tuple.second (Step.step message model) == AddedRequested id
+
+            _ ->
+                Tuple.second (Step.step message model) == NothingRequested
 
     else
         True
