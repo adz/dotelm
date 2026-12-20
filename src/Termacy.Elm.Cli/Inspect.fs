@@ -325,7 +325,9 @@ let private runOne (state: State) (runner: Evaluate.Runner) (id: ModuleId) (expr
         if not before.IsEmpty then
             object' [ "expression", text expr; "error", text ("The module does not check: " + Diagnostics.text before) ], cache
         elif not inExpr.IsEmpty then
-            object' [ "expression", text expr; "errors", array' (inExpr |> List.choose (mappedDiagnostic span)) ], cache
+            match inExpr |> List.choose (mappedDiagnostic span) with
+            | [] -> object' [ "expression", text expr; "error", text "This is not one expression. Give a single Elm expression, without declarations of its own; use let for names." ], cache
+            | found -> object' [ "expression", text expr; "errors", array' found ], cache
         else
             let root = { Module = id; Name = name }
             match Build.incremental "Program" state.Library state.CurrentCatalog snapshot reply.Interfaces [] (Some root) cache true with

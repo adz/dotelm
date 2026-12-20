@@ -100,6 +100,8 @@ let run (input: Stream) (output: Stream) (state: Inspect.State) (runner: Evaluat
                 try
                     let message = JsonNode.Parse line
                     let id = message["id"]
-                    if not (isNull id) then send (fail id -32700 problem.Message)
-                with _ -> ()
+                    if not (isNull id) then send (fail id -32602 problem.Message)
+                with _ ->
+                    // Not a JSON object, so there is no id to answer to; the protocol asks for null.
+                    send (object' [ "jsonrpc", text "2.0"; "id", null; "error", object' [ "code", number -32700; "message", text "This line is not a JSON-RPC message." ] ])
     0

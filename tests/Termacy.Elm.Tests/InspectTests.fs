@@ -62,6 +62,10 @@ type private Session(files: (string * string) list) =
         input.WriteLine(message.ToJsonString())
         input.Flush()
         JsonDocument.Parse(output.ReadLine()).RootElement.Clone()
+    member _.Line(text': string) : JsonElement =
+        input.WriteLine text'
+        input.Flush()
+        JsonDocument.Parse(output.ReadLine()).RootElement.Clone()
     member _.Notify(method: string) =
         let message = JsonObject()
         message["jsonrpc"] <- "2.0"
@@ -158,3 +162,19 @@ let ``a module outside the project is refused`` () =
     let ran = session.Ask(2, "tools/call", """{"name":"run","arguments":{"module":"Elsewhere","expressions":["1"]}}""")
     Assert.True(isError ran)
     Assert.Contains("no module 'Elsewhere'", textOf ran)
+
+[<Fact>]
+let ``text that is not one expression says so`` () =
+    use session = ready [ "Main.elm", mainSource ]
+    let ran = parsed (session.Ask(2, "tools/call", """{"name":"run","arguments":{"module":"Main","expressions":["","1\n\nother : Int\nother = 2"]}}"""))
+    for item in (property "results" ran).EnumerateArray() do
+        Assert.Contains("not one expression", item |> property "error" |> text)
+
+[<Fact>]
+let ``a line that is not a message is answered and the server goes on`` () =
+    use session = ready [ "Main.elm", mainSource ]
+    for line in [ "{bad json"; "[]" ] do
+        let answer = session.Line line
+        Assert.Equal(JsonValueKind.Null, (property "id" answer).ValueKind)
+        Assert.Equal(-32700, answer |> property "error" |> property "code" |> whole)
+    Assert.Equal(JsonValueKind.Object, (session.Ask(2, "ping", "") |> property "result").ValueKind)
