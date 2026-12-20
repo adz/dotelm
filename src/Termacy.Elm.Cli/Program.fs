@@ -54,6 +54,13 @@ let private problem (message: string) =
     eprintfn "%s" (message.TrimEnd())
     2
 
+/// Reads the application's sources, or reports the file that could not be read.
+let private read (what: unit -> SourceFile list) =
+    try what ()
+    with :? UnauthorizedAccessException | :? IOException as e ->
+        eprintfn "%s" e.Message
+        exit 2
+
 /// Errors as MSBuild wants them, so that a build reports each at its place.
 let private forMsBuild (project: string) (problems: string) =
     Regex.Replace(problems, @"^(\S+\.elm):(\d+):(\d+): (\w+): ", (fun found ->
@@ -156,9 +163,10 @@ let main arguments =
             let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
             if format <> "text" && format <> "json" then problem usage
             else
+                let sources = read (fun () -> Project.sources options["--project"])
                 try
                     use client = new Service.Client(options["--pipe"])
-                    Service.build client (Project.sources options["--project"]) (options |> Map.tryFind "--name" |> Option.defaultValue "Program") (Map.tryFind "--main" options)
+                    Service.build client sources (options |> Map.tryFind "--name" |> Option.defaultValue "Program") (Map.tryFind "--main" options)
                     |> showBuild format
                 with :? IOException | :? TimeoutException ->
                     problem $"""No compiler is running on the pipe "{options["--pipe"]}". Start one with termacy-elm serve."""
@@ -167,7 +175,7 @@ let main arguments =
             | Error problems -> problem (Diagnostics.text problems)
             | Ok catalog ->
                 let purpose = match Map.tryFind "--main" options with Some main -> Build.Purpose.Run main | None -> Build.Purpose.Call
-                match Build.program (options |> Map.tryFind "--name" |> Option.defaultValue "Program") catalog (assemblies options) (Project.sources options["--project"]) purpose with
+                match Build.program (options |> Map.tryFind "--name" |> Option.defaultValue "Program") catalog (assemblies options) (read (fun () -> Project.sources options["--project"])) purpose with
                 | Ok image ->
                     File.WriteAllBytes(options["--out"], image)
                     0
@@ -176,7 +184,7 @@ let main arguments =
                     1
         | "prove", Some options when options.ContainsKey "--project" ->
             let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
-            let sources = Project.checks options["--project"]
+            let sources = read (fun () -> Project.checks options["--project"])
             if format <> "text" && format <> "json" then problem usage
             elif sources |> List.groupBy _.Id |> List.exists (fun (_, files) -> files.Length > 1) then
                 problem "Module names must be unique across src/, checks/ and tests/. Rename a duplicate module."
@@ -194,7 +202,7 @@ let main arguments =
                         if report.Answers |> List.forall (fun answer -> answer.Verdict = Checks.Verdict.Proved) then 0 else 1
         | "check", Some options when options.ContainsKey "--project" && options.ContainsKey "--pipe" <> options.ContainsKey "--fresh" ->
             let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
-            let sources = Project.sources options["--project"]
+            let sources = read (fun () -> Project.sources options["--project"])
             if format <> "text" && format <> "json" then problem usage
             elif sources.IsEmpty then problem $"""There are no Elm files under {Path.Combine(options["--project"], "src")}."""
             elif options.ContainsKey "--fresh" then

@@ -23,6 +23,9 @@ for (int i = 0; i < args.Length; i++)
         case "--format": format = args[++i]; break;
         case "--name": name = args[++i]; break;
         case "--main": main = args[++i]; break;
+        default:
+            Console.Error.WriteLine("usage: termacy-aot-client check|build --project DIR --pipe NAME [--format text|json] [--name NAME] [--main Main.main]");
+            return 2;
     }
 }
 if (project.Length == 0 || pipe.Length == 0)
@@ -46,9 +49,9 @@ if (Directory.Exists(root))
 }
 
 // Digests are remembered by full path, size and last-write time so an unchanged file is
-// neither read nor hashed. A missed change would need a different content of the same size
-// written within the same 100 ns tick of the timestamp; .NET reads ext4's nanosecond mtime,
-// so two distinct writes always differ, and a changed size always invalidates the entry.
+// neither read nor hashed. A digest is only remembered when the file's time is at least
+// two seconds older than the moment it was read (Git's rule), so a file written just now
+// is read again next time even if a coarse clock would give a later write the same stamp.
 var cacheDir = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
 if (string.IsNullOrEmpty(cacheDir))
     cacheDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache");
@@ -70,11 +73,17 @@ try
 catch { cache.Clear(); }
 
 var texts = new Dictionary<string, string>();
+string ReadFile(string path)
+{
+    try { return File.ReadAllText(path); }
+    catch (UnauthorizedAccessException e) { Console.Error.WriteLine(e.Message); Environment.Exit(2); throw; }
+    catch (IOException e) { Console.Error.WriteLine(e.Message); Environment.Exit(2); throw; }
+}
 string DigestOf(string path)
 {
     if (!texts.TryGetValue(path, out var text))
     {
-        text = File.ReadAllText(path);
+        text = ReadFile(path);
         texts[path] = text;
     }
     return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
@@ -85,13 +94,17 @@ foreach (var (id, rel) in files)
 {
     var full = Path.Combine(project, rel);
     var info = new FileInfo(full);
-    var mtime = info.LastWriteTimeUtc.Ticks;
-    if (cache.TryGetValue(full, out var entry) && entry.size == info.Length && entry.mtime == mtime)
+    var mtime = info.LastWriteTimeUtc;
+    if (cache.TryGetValue(full, out var entry) && entry.size == info.Length && entry.mtime == mtime.Ticks)
         sources.Add((id, rel, entry.digest));
     else
     {
         var digest = DigestOf(full);
-        cache[full] = (info.Length, mtime, digest);
+        // Remember it only once it can no longer be racing a write: two seconds old.
+        if (DateTime.UtcNow - mtime >= TimeSpan.FromSeconds(2))
+            cache[full] = (info.Length, mtime.Ticks, digest);
+        else
+            cache.Remove(full);
         sources.Add((id, rel, digest));
     }
 }
@@ -149,7 +162,7 @@ try
             {
                 var full = Path.Combine(project, s.path);
                 w.WriteStartObject(); w.WriteString("op", "replace"); w.WriteString("package", "app"); w.WriteString("module", s.id);
-                w.WriteString("path", s.path); w.WriteString("text", texts.TryGetValue(full, out var t) ? t : File.ReadAllText(full)); w.WriteEndObject();
+                w.WriteString("path", s.path); w.WriteString("text", texts.TryGetValue(full, out var t) ? t : ReadFile(full)); w.WriteEndObject();
             }
         }
         w.WriteEndArray();
@@ -195,7 +208,10 @@ try
         w.WriteEndObject();
         w.Flush();
     }
-    File.WriteAllText(cachePath, Encoding.UTF8.GetString(ms.ToArray()));
+    // Write beside the cache and rename, so a reader never sees half a file.
+    var tmp = cachePath + "." + Environment.ProcessId + ".tmp";
+    File.WriteAllText(tmp, Encoding.UTF8.GetString(ms.ToArray()));
+    File.Move(tmp, cachePath, overwrite: true);
 }
 catch { /* a cache write failure must not change the answer */ }
 
