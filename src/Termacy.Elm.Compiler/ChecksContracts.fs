@@ -105,11 +105,14 @@ let prepare (modules: Map<ModuleId, Module>) =
         let definition = { Name = name; Quantified = contract.Function.Quantified; Body = lambda site parameters guarded }
         emit true definition
         depends <- depends.Add(name, Set.singleton contract.Function.Name)
-        let safeName = { declaration.Name with Name = "$requiresSafe/" + declaration.Name.Name }
-        let predicate = call site contract.Requires (requireArgs contract args)
-        let evaluated = { Local = fresh (); Name = "condition"; Quantified = []; Body = predicate }
-        emit true { Name = safeName; Quantified = contract.Function.Quantified; Body = lambda site parameters (expr site ChecksInput.boolType (Form.Let({ Recursive = false; Bindings = [ evaluated ] }, truth site))) }
-        safety <- safety.Add(safeName, contract.Function.Name)
+        // No preconditions means there is nothing that can fault, so a safety obligation
+        // would only repeat whatever stopped the postcondition itself.
+        if not contract.Preconditions.IsEmpty then
+            let safeName = { declaration.Name with Name = "$requiresSafe/" + declaration.Name.Name }
+            let predicate = call site contract.Requires (requireArgs contract args)
+            let evaluated = { Local = fresh (); Name = "condition"; Quantified = []; Body = predicate }
+            emit true { Name = safeName; Quantified = contract.Function.Quantified; Body = lambda site parameters (expr site ChecksInput.boolType (Form.Let({ Recursive = false; Bindings = [ evaluated ] }, truth site))) }
+            safety <- safety.Add(safeName, contract.Function.Name)
     for KeyValue(target, cs) in byFunction do
         let first = cs.Head
         let site = first.Declaration.Body.Site

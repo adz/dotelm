@@ -417,3 +417,12 @@ allAbove k t = case t of
     let report = (checker ()).Run(modules, quick = true)
     let answer = report.Answers |> List.find (fun answer -> answer.Property.Name = "empty/Tree.invariant1")
     Assert.True(answer.Verdict = Checks.Verdict.Proved, Checks.text report)
+
+[<Fact>]
+let ``a polymorphic ensures with no requires names only the missing proof`` () =
+    let modules = lower [ source "Generic" "module Generic exposing (wrongFirst)\nwrongFirst : a -> a -> Bool\nwrongFirst left right =\n    ensures result == (left == right)\n    left == right\n" ]
+    let report = (checker ()).Run modules
+    let answer = report.Answers |> List.find (fun answer -> answer.Property.Name = "wrongFirst/ensures1")
+    Assert.Equal(Checks.Verdict.Unknown, answer.Verdict)
+    Assert.Contains("every possible argument type", answer.Diagnostic.Found)
+    Assert.DoesNotContain("requires condition", answer.Diagnostic.Found)
