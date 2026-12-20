@@ -89,3 +89,14 @@ let ``a refuted value without arguments omits the arguments part`` () =
     Assert.Equal(Checks.Verdict.Refuted, answer.Verdict)
     Assert.DoesNotContain("arguments", answer.Diagnostic.Found)
     Assert.True(answer.Counterexample.IsNone)
+
+[<Fact>]
+let ``cheap properties placed after an expensive one are still answered in the quick tier`` () =
+    let laws = { source "Laws" "module Laws exposing (..)\nexpensive : Int -> Int -> Bool\nexpensive a b = not (a > 0 && b > 0 && a < 1000 && b < 1000) || a * b == b * a\ncheapProved : Int -> Bool\ncheapProved n = n == n\ncheapRefuted : Int -> Bool\ncheapRefuted n = n /= 1\ncheapAlsoProved : Int -> Bool\ncheapAlsoProved n = not (n > 100) || n > 0\n" with Path = "checks/Laws.elm" }
+    let checker = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value)
+    let report = checker.Run(lower [ laws ], quick = true)
+    let verdict name = (report.Answers |> List.find (fun a -> a.Property.Name = name)).Verdict
+    Assert.Equal(Checks.Verdict.Proved, verdict "cheapProved")
+    Assert.Equal(Checks.Verdict.Refuted, verdict "cheapRefuted")
+    Assert.Equal(Checks.Verdict.Proved, verdict "cheapAlsoProved")
+    Assert.DoesNotContain(report.Answers, fun a -> a.Property.Name.StartsWith "cheap" && a.Diagnostic.Found.Contains "budget exhausted")
