@@ -39,6 +39,12 @@ module Reason =
         | Reason.SolverFailure detail -> detail
         | Reason.ProverBug detail -> "prover bug: " + detail
 
+    /// A z3 time-out in the quick tier only means the full tier, with more time, has not run yet.
+    let inTier quick reason =
+        match reason with
+        | Reason.SolverTimeout when quick -> Reason.QuickTimeBudget
+        | other -> other
+
     let isDeferred =
         function
         | Reason.QuickTimeBudget

@@ -641,3 +641,15 @@ let ``a type rule holds for values made only by functions proved to keep it``
     )
     let maker = report.Answers |> List.find (fun answer -> answer.Property.Name = "make/Gauge.invariant1")
     Assert.Equal(Checks.Verdict.Proved, maker.Verdict)
+
+[<Fact>]
+let ``a z3 time-out is still checking in the quick tier and tested not proved in the full tier`` () =
+    Assert.Equal(
+        ChecksOutcome.Reason.QuickTimeBudget,
+        ChecksOutcome.Reason.inTier true ChecksOutcome.Reason.SolverTimeout
+    )
+    Assert.Equal(
+        ChecksOutcome.Reason.SolverTimeout,
+        ChecksOutcome.Reason.inTier false ChecksOutcome.Reason.SolverTimeout
+    )
+    Assert.True(ChecksOutcome.Reason.isDeferred (ChecksOutcome.Reason.inTier true ChecksOutcome.Reason.SolverTimeout))
