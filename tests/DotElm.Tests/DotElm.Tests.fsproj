@@ -12,6 +12,7 @@
     <Compile Include="VendorTests.fs" />
     <Compile Include="SyntaxAssertions.fs" />
     <Compile Include="ToolsTests.fs" />
+    <Compile Include="OwnThreadsTests.fs" />
     <Compile Include="FormatterTests.fs" />
     <Compile Include="ParserTests.fs" />
     <Compile Include="ParserErrorTests.fs" />

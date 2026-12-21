@@ -2,7 +2,6 @@
 module internal DotElm.Compiler.MutationReplay
 
 open System
-open System.Threading.Tasks
 open DotElm.Compiler.Checking
 open DotElm.Compiler.Core
 open DotElm.Compiler.Generate
@@ -273,11 +272,8 @@ let inspect library contents assumed (prepared: Map<ModuleId, Module>) (report: 
             Problem = finding.Problem
         }
     let decided = report.Answers |> List.filter (fun answer -> answer.Verdict <> Checks.Verdict.Unknown) |> Array.ofList
-    let observations = Array.zeroCreate decided.Length
     // Each answer has a process of its own. With more of them at once, some would start too slowly.
-    let atOnce = ParallelOptions(MaxDegreeOfParallelism = min 4 Environment.ProcessorCount)
-    Parallel.For(0, decided.Length, atOnce, (fun index -> observations[index] <- observe decided[index])) |> ignore
-    List.ofArray observations
+    decided |> OwnThreads.map (min 4 Environment.ProcessorCount) observe |> List.ofArray
 
 let audit library contents modules report seed tier =
     let _, rules = prepare modules

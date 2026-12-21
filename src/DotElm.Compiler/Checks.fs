@@ -700,7 +700,8 @@ let private quickSolver request (slots: Slot array) =
         let remaining =
             max Limits.minimumSolverMilliseconds (Limits.quickMilliseconds - (request.Clock() - request.Started))
         let configuration = { request.Solver with Timeout = int (min (int64 Limits.quickSolverMilliseconds) remaining) }
-        let outcomes = ordered |> Array.Parallel.map (fun slot -> slot, solveZ3 request configuration slot)
+        let solve slot = slot, solveZ3 request configuration slot
+        let outcomes = ordered |> OwnThreads.map Environment.ProcessorCount solve
         for slot, outcome in outcomes do
             if slot.Result.IsNone then
                 slot.Result <- Some(interpretProof request (confirmQuickSample request.Expired) slot outcome)
