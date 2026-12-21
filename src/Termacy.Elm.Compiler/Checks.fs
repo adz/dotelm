@@ -1215,22 +1215,26 @@ let private tryInduction (preparation: PropertyPreparation) solver lemmas result
 /// with lemmas, so no proof rests on itself.
 let private withLemmas (preparation: PropertyPreparation) solver (answers: Answer list) =
     let inputs = preparation.Inputs
-    let lemmas =
+    let isOpen (result: Answer) =
+        result.Verdict = Verdict.Unknown && result.Samples > 0 && not (selected inputs.Modules[result.Property.Module])
+    let lemmas () =
+        let known = ChecksInduction.facts inputs.Definitions
         answers
         |> List.filter (fun result ->
             result.Verdict = Verdict.Proved && selected inputs.Modules[result.Property.Module])
         |> List.choose (fun result ->
             let premise = Map.tryFind result.Property preparation.Assumptions
-            ChecksInduction.lemma inputs.Definitions premise inputs.Definitions[result.Property])
+            ChecksInduction.lemma inputs.Definitions known premise inputs.Definitions[result.Property])
         |> List.groupBy fst
         |> List.map (fun (target, found) -> target, List.map snd found)
         |> Map.ofList
+    let lemmas = if preparation.Quick || not (List.exists isOpen answers) then Map.empty else lemmas ()
     if lemmas.IsEmpty then
         answers
     else
         answers
         |> List.map (fun result ->
-            if selected inputs.Modules[result.Property.Module] then
+            if not (isOpen result) then
                 result
             else
                 let reached = (inputs.Definitions[result.Property].Body |> ChecksInduction.references)

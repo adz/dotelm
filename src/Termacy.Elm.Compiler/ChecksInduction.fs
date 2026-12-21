@@ -721,8 +721,12 @@ let private lemmaBody site (eligibility: Expr option) (original: Obligation) ens
     let types = List.map (fun (p: Parameter) -> p.Type) original.Parameters @ [ result.Type ]
     expr site (Arrows.make types ChecksInput.boolType) (Form.Lambda(original.Parameters @ [ result ], holds))
 
-let lemma (definitions: Map<GlobalName, Definition>) (eligibility: Expr option) (check: Definition) =
-    let known = facts definitions
+let lemma
+    (definitions: Map<GlobalName, Definition>)
+    (known: Set<GlobalName>)
+    (eligibility: Expr option)
+    (check: Definition)
+    =
     match peel check with
     | None -> None
     | Some original ->
