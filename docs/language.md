@@ -12,13 +12,15 @@ increment number =
     number + 1
 ```
 
-This is the increment function in [examples/contracts](../examples/contracts). See [checks.md](checks.md) for proving it.
+This is the increment function in [examples/contracts](../examples/contracts).
+See [checks.md](checks.md) for proving it.
 
 ## Accepted Elm
 
-Elm 0.19 as its own compiler accepts it: syntax and indentation, modules and exposing lists, opaque types, type inference
-with let-polymorphism, extensible records, constrained type variables (`number`, `comparable`, `appendable`, `compappend`)
-and exhaustive `case`. The compatibility oracle is the official Elm **0.19.1** compiler, pinned independently.
+Elm 0.19 as its own compiler accepts it: syntax and indentation, modules and exposing lists, opaque types, inference
+with let-polymorphism, extensible records, constrained type variables (`number`, `comparable`, `appendable`,
+`compappend`) and exhaustive `case`. The compatibility oracle is the official Elm **0.19.1** compiler,
+pinned independently.
 
 The elm/\* packages in `vendor/` compile from unmodified source, except for their JavaScript implementations and effect
 managers. Both are replaced through the .NET boundary. As in Elm, only elm/\* packages may declare operators.
@@ -65,7 +67,7 @@ outside the BMP are accepted. Numeric digits and operators are ASCII; decimal li
 A field name follows its dot immediately, without whitespace or comments. Record updates and extensible record types
 need at least one field after `|`. An omitted module header means `Main exposing (..)`.
 
-Errors give a range, what was expected, what was found and a likely fix. Independent errors are reported together as text
+Errors give a range, what was expected, what was found and a likely fix. Independent errors appear together as text
 or versioned JSON. A damaged declaration contributes one parser diagnostic; later declarations can still be checked.
 Continuations must be indented beyond their declaration; sibling let bindings and case branches start at their block's
 column. Tokens within patterns and lambda arguments obey continuation indentation too.
