@@ -13,7 +13,7 @@ The answer includes the value `5` with type `Int`. Private names in the selected
 
 | Tool | Arguments | Answers |
 | --- | --- | --- |
-| `look` | `module`, or `query` with `by` `name`/`type`, or none | Modules; declarations, types, docs and invariants; name/type search |
+| `look` | `module`, or `query` and `by`, or none | Modules; declarations, types, docs and invariants; search |
 | `uses` | `module`, `name` | Uses, imports, and what a change would affect |
 | `run` | `module`, `expressions` | Expressions evaluated in the module's scope and shown as Elm values |
 | `check` | none | Current compiler errors |
@@ -21,6 +21,7 @@ The answer includes the value `5` with type `Int`. Private names in the selected
 | `mutate` | `count`, `seed`, `full` (optional) | Code changes caught by conditions, missed changes and prover bugs |
 | `format` | `text`, or `files` | Formatted text, or files formatted in place with the changed paths |
 
+For `look` searches, `by` is `name` or `type`.
 The one-shot command takes the tool name and its JSON arguments. The optional `--format` selects `text` or `json`.
 To let an agent call these tools repeatedly, start the `mcp` subcommand with the same `--project` selection. It serves
 MCP over standard input and output: one UTF-8 JSON-RPC message per line, with nothing else on the output.
@@ -32,7 +33,7 @@ Both interfaces use the same tools and JSON arguments.
 state stays between calls. An invalid expression gets an ordinary compiler error with positions in that expression,
 not in generated code. A large answer is cut with its real size.
 
-`format` is the tool that writes: `files` formats those files in place, while `text` formats in memory and writes nothing.
+`format` with `files` formats those files in place. With `text`, it formats in memory and writes nothing.
 
 Evaluation has time, memory and output limits and runs without your environment. An endless loop, deep recursion or
 huge list gets a diagnostic and leaves the server working. `prove` uses the same protected checker as the CLI, so a
