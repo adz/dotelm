@@ -44,6 +44,24 @@ let ``ordinary catalogs never parse or check test package modules`` () =
     Assert.False((Bootstrap.read Libraries.root).ContainsKey "vendor/elm-explorations-test/src/Test.elm")
 
 [<Fact>]
+let ``the fuzz adapter has verified IL and direct calls rather than reflective test discovery`` () =
+    let source =
+        Libraries.moduleOf
+            """module Spec exposing (suite)
+import Expect
+import Fuzz
+import Test exposing (fuzz)
+suite = fuzz (Fuzz.intRange 10 50) "broken" (\value -> Expect.equal 0 value)
+"""
+    let source = { source with Path = "tests/Spec.elm" }
+    let prepared =
+        TestAdapter.prepare (realCatalog ()) [ typeof<DotElm.Core.Order>.Assembly ] [ source ]
+        |> Result.defaultWith (Diagnostics.text >> failwith)
+    let image = TestAdapter.image prepared prepared.Roots.Head |> Result.defaultWith (String.concat "\n" >> failwith)
+    let problems = Generated.verify image
+    Assert.True(problems.IsEmpty, String.concat "\n" problems)
+
+[<Fact>]
 let ``runThunk returns only Elm faults and preserves their message`` () =
     let fault = ElmFault("F006", "tests/M.elm M.value", 0L, "finished code", "todo", "Write it.")
     let thunk =

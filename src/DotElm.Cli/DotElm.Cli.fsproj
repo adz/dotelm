@@ -18,6 +18,10 @@
     <Compile Include="Mcp.fs" />
     <Compile Include="ReleaseGate.fs" />
     <Compile Include="Verification.fs" />
+    <Compile Include="TestAdapter.fs" />
+    <Compile Include="TestWorker.fs" />
+    <Compile Include="TestSuite.fs" />
+    <EmbeddedResource Include="verification/Runner.elm" LogicalName="DotElm.TestBridge.elm" />
     <Compile Include="Program.fs" />
     <ProjectReference Include="../DotElm.Compiler/DotElm.Compiler.fsproj" />
     <ProjectReference Include="../DotElm.Core/DotElm.Core.csproj" />

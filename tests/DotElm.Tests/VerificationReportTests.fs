@@ -42,17 +42,8 @@ let internal report results = {
     RequestError = None
 }
 
-let rec private facts prefix (node: JsonNode) =
-    match node with
-    | :? JsonObject as fields when fields.Count > 0 ->
-        fields
-        |> Seq.collect (fun field -> facts (if prefix = "" then field.Key else prefix + "." + field.Key) field.Value)
-    | :? JsonArray as items when items.Count > 0 ->
-        items |> Seq.mapi (fun index item -> facts ($"{prefix}[{index}]") item) |> Seq.concat
-    | _ -> Seq.singleton (prefix, if isNull node then "null" else node.ToJsonString())
-
 [<Fact>]
-let ``mixed text and version two JSON have every fact and the same decisions`` () =
+let ``text and version two JSON agree about a mixed report`` () =
     let mixed =
         report [
             finding Kind.Unit "V001" "M.suite/good"
@@ -64,11 +55,18 @@ let ``mixed text and version two JSON have every fact and the same decisions`` (
     Assert.Equal(2, node["version"].GetValue<int>())
     Assert.Equal(1, exitCode mixed)
     Assert.False(releaseDecision mixed)
-    let fromText =
-        (text mixed).Split('\n', System.StringSplitOptions.RemoveEmptyEntries)
-        |> Array.map (fun line -> let separator = line.IndexOf(": ") in line[.. separator - 1], line[separator + 2 ..])
-        |> Map.ofArray
-    Assert.Equal<Map<string, string>>(facts "" node |> Map.ofSeq, fromText)
+    let written = text mixed
+    // Everything that did not pass, with its evidence, and the same counts.
+    for code, identifier in [ "V002", "M.suite/broken"; "V008", "M.suite/snapshot"; "Q004", "M.law" ] do
+        Assert.Contains($"tests/M.elm:2:3: {code}: ", written)
+        Assert.Contains("    evidence for " + identifier, written)
+    Assert.Contains("    with (0, \"small\")", written)
+    Assert.Contains("    -old\n    +new\n", written)
+    Assert.DoesNotContain("M.suite/good", written)
+    let counts =
+        "4 results: 1 passed, 1 failed, 1 different from the approved snapshot, "
+        + "1 passed on samples (12 cases by default, seed -17; not proved)"
+    Assert.Contains(counts, written)
     Assert.Equal(4, node["counts"].["total"].GetValue<int>())
     for kind in [ "unit"; "fuzz"; "snapshot"; "proof" ] do
         Assert.Equal(1, node["counts"].["byKind"].[kind].GetValue<int>())
@@ -118,3 +116,12 @@ let ``empty invalid incomplete and selected reports cannot authorize release`` (
     Assert.False(releaseDecision { good with Complete = false })
     Assert.Equal(0, exitCode { good with Scope = Scope.Selected "M.suite/good" })
     Assert.False(releaseDecision { good with Scope = Scope.Selected "M.suite/good" })
+
+[<Fact>]
+let ``the text counts every state in words`` () =
+    for number in 1..12 do
+        let code = $"V%03d{number}"
+        let written = text (report [ finding Kind.Unit code "M.suite/item" ])
+        Assert.Matches("(?m)^1 test: 1 [a-z]", written)
+        Assert.Equal(number <> 1, written.Contains $" {code}: ")
+    Assert.Equal("error: No tests or obligations found.\n", text (report []))

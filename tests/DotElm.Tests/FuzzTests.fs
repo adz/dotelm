@@ -1,0 +1,85 @@
+[<Xunit.Collection("serial")>]
+module DotElm.Tests.FuzzTests
+
+open System.IO
+open System.Text.Json.Nodes
+open DotElm.Tests.VerificationTests
+open Xunit
+
+let private source first second =
+    "module Spec exposing (suite)\nimport Expect\nimport Fuzz\nimport Test exposing (describe, fuzz)\n"
+    + "suite = describe \"streams\" [ "
+    + first
+    + ", "
+    + second
+    + " ]\n"
+
+let private sample = "fuzz Fuzz.int \"sample\" (\\value -> Expect.equal value value)"
+let private other = "fuzz Fuzz.int \"other\" (\\value -> Expect.equal value value)"
+let private sampleResult output =
+    JsonNode.Parse(output: string).["results"].AsArray()
+    |> Seq.find (fun result -> result["id"].GetValue<string>().EndsWith("/sample"))
+
+[<Fact>]
+let ``sample streams depend on seed and leaf identity not discovery order or filtering`` () =
+    project (source sample other) (fun folder ->
+        let arguments = [ "test"; "--project"; folder; "--count"; "12"; "--seed"; "41"; "--format"; "json" ]
+        let code, all, errors = invoke arguments
+        Assert.True((code = 0), all + errors)
+        let code, selected, _ = invoke (arguments @ [ "--test"; "Spec.suite/streams/sample" ])
+        Assert.Equal(0, code)
+        Assert.Equal((sampleResult all).ToJsonString(), (sampleResult selected).ToJsonString())
+        File.WriteAllText(Path.Combine(folder, "tests/Spec.elm"), source other sample)
+        let code, reordered, _ = invoke arguments
+        Assert.Equal(0, code)
+        Assert.Equal(
+            (sampleResult all).["basis"].GetValue<string>(),
+            (sampleResult reordered).["basis"].GetValue<string>()
+        )
+        let code, changed, _ = invoke (arguments @ [ "--seed"; "42" ])
+        Assert.Equal(0, code)
+        Assert.NotEqual<string>(
+            (sampleResult all).["basis"].GetValue<string>(),
+            (sampleResult changed).["basis"].GetValue<string>()
+        ))
+
+[<Theory>]
+[<InlineData("Fuzz.custom (Random.map (\\_ -> loop 0) (Random.constant ())) Shrink.noShrink")>]
+[<InlineData("Fuzz.custom (Random.constant 5) loop")>]
+let ``hanging fuzz generation and shrinking fail while the next leaf still runs`` fuzzer =
+    let body =
+        "module Spec exposing (suite)\nimport Expect\nimport Fuzz\nimport Random\nimport Shrink\n"
+        + "import Test exposing (describe, test, fuzz)\nloop value = loop value\n"
+        + "suite = describe \"bounded\" [ fuzz ("
+        + fuzzer
+        + ") \"hang\" (\\_ -> Expect.fail \"fail\"), "
+        + "test \"after\" (\\_ -> Expect.pass) ]\n"
+    project body (fun folder ->
+        let code, output, errors = invoke [ "test"; "--project"; folder; "--count"; "1"; "--format"; "json" ]
+        Assert.True((code = 1), output + errors)
+        let found =
+            JsonNode.Parse(output).["results"].AsArray()
+            |> Seq.map (fun result -> result["id"].GetValue<string>(), result["code"].GetValue<string>())
+            |> Map.ofSeq
+        Assert.True(found.ContainsKey "Spec.suite/bounded/hang", output)
+        Assert.Equal("V004", found["Spec.suite/bounded/hang"])
+        Assert.Equal("V001", found["Spec.suite/bounded/after"]))
+
+[<Theory>]
+[<InlineData("Fuzz.int", "Expect.atMost 100 value", "101", "shrinking completed")>]
+[<InlineData("Fuzz.custom (Random.constant 5) (\\n -> Shrink.map (always (n + 1)) (Shrink.bool True))",
+             "Expect.fail \"no\"",
+             "",
+             "a smaller failing value may exist")>]
+let ``a failure found by sampling stays a failure however long shrinking takes`` fuzzer body given shrink =
+    let source =
+        "module Spec exposing (suite)\nimport Expect\nimport Fuzz\nimport Random\nimport Shrink\n"
+        + "import Test exposing (fuzz)\n"
+        + $"suite = fuzz ({fuzzer}) \"found\" (\\value -> {body})\n"
+    project source (fun folder ->
+        let code, output, errors = invoke [ "test"; "--project"; folder; "--format"; "json" ]
+        Assert.True((code = 1), output + errors)
+        let result = JsonNode.Parse(output).["results"].[0]
+        Assert.True((result["code"].GetValue<string>() = "V002"), output)
+        Assert.Contains(given, result["arguments"].GetValue<string>())
+        Assert.Contains(shrink, result["shrink"].GetValue<string>()))

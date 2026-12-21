@@ -2,6 +2,32 @@ namespace DotElm.Core;
 
 public static class Testing
 {
+    public static System.Action<ElmFault> Faulted { get; set; }
+    public static System.Action<string> PhaseChanged { get; set; }
+    public static System.Action<string> Sampled { get; set; }
+
+    /// Says whether shrinking may take another step.
+    public static System.Func<bool> Shrinking { get; set; }
+
+    [Elm("Elm.Kernel.Test.phase")]
+    public static Unit Phase(string phase)
+    {
+        PhaseChanged?.Invoke(phase);
+        return default;
+    }
+
+    [Elm("Elm.Kernel.Test.sample")]
+    public static Unit Sample<A>(A value)
+    {
+        Sampled?.Invoke(Display.Of(value));
+        return default;
+    }
+
+    /// The next smaller value to try, or none once the limit is reached, which keeps the smallest failure found so far.
+    [Elm("Elm.Kernel.Test.shrinkStep")]
+    public static Maybe<A> ShrinkStep<A>(Maybe<A> next) =>
+        next is Maybe<A>.Just && Shrinking?.Invoke() == false ? Maybe<A>.Nothing.Value : next;
+
     [Elm("Elm.Kernel.Test.runThunk")]
     public static Result<string, A> RunThunk<A>(Fn<Unit, A> thunk)
     {
@@ -11,6 +37,7 @@ public static class Testing
         }
         catch (ElmFault fault)
         {
+            Faulted?.Invoke(fault);
             return new Result<string, A>.Err(fault.Message);
         }
     }

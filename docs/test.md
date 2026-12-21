@@ -1,0 +1,71 @@
+# Elm tests
+
+`dotelm test --project DIR` runs tests written for
+[elm-explorations/test](https://package.elm-lang.org/packages/elm-explorations/test/1.2.1/), version 1.2.1. The package comes
+with dotelm; there is nothing to install. Put the tests in `tests/`, and expose each suite:
+
+```elm
+module PriceTest exposing (suite)
+
+import Expect
+import Fuzz
+import Price
+import Test exposing (Test, describe, fuzz, test)
+
+
+suite : Test
+suite =
+    describe "discounted"
+        [ test "takes a quarter off" (\_ -> Price.discounted 25 200 |> Expect.equal 150)
+        , fuzz Fuzz.int "never costs less than nothing" (\percent -> Price.discounted percent 100 |> Expect.atLeast 0)
+        ]
+```
+
+```text
+tests/PriceTest.elm:11:5: V002: failed: PriceTest.suite/discounted/never%20costs%20less%20than%20nothing
+    -1
+    ╵
+    │ Expect.atLeast
+    ╷
+    0
+    with 101
+    shrinking completed after 1257 steps
+
+2 tests: 1 passed, 1 failed
+Run one test again with --test and its name.
+```
+
+The command exits 0 when everything passed, 1 when anything did not, and 2 when there was nothing to run or an option was
+wrong. Passed tests are only counted. `--format json` gives every result, with its code from [codes.md](codes.md).
+
+| Answer | Meaning |
+| --- | --- |
+| passed | the test ran and its expectation held |
+| passed on samples | a fuzz test held for every value tried; this is not a proof ([checks.md](checks.md) has those) |
+| failed | the expectation did not hold; for a fuzz test, with the smallest failing value found |
+| crashed | the program stopped with a fault, such as an overflow or `Debug.todo` |
+| timeout | the test took more than 5 seconds, 256 MB, or 16 KB of printed text |
+| not-run, skipped | a `todo`, a `skip`, or left out by `only`; these also exit 1 |
+| invalid-suite | an empty suite, two tests with one name, or a test that no exposed suite uses, so it never runs |
+
+A test that crashes or never ends does not stop the others: tests run in a separate process, which is replaced.
+
+## Fuzz tests
+
+Each fuzz test tries 100 values. `--count N` changes that, unless the test uses `fuzzWith`. `--seed N` picks other values;
+the default is 0, so two runs give the same answers. A test's values depend on the seed and its name, not on which other
+tests run. A failure is run again in a new process, and is reported as `inconsistent` if it does not fail the same way.
+
+Generating values may take 2 seconds and shrinking another 2, or 100,000 steps. When shrinking stops early the failure is
+still reported, and says that a smaller failing value may exist.
+
+## One test
+
+`--test NAME` runs one suite or one test, by the name shown in the report, such as `PriceTest.suite/discounted`
+followed by `/takes%20a%20quarter%20off`.
+
+## Not yet
+
+- `Test.Html` needs `elm/html` and `elm/virtual-dom`, which dotelm does not have. Importing it is an error that says so.
+- `dotelm build --release` does not run these tests. Run `dotelm test` as well.
+- `dotelm mutate` does not use them to catch changes.

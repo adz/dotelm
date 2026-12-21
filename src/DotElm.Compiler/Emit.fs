@@ -1094,7 +1094,8 @@ type private Writer
         this.Serialize()
 
 /// An assembly with what the roots and `main` reach, or what the libraries do not provide. .NET code can use the roots.
-let run
+let private assemble
+    valueMain
     (name: string)
     (library: Library)
     (contents: Map<GlobalName, GlobalName>)
@@ -1133,7 +1134,7 @@ let run
                 for view in used.Keys do
                     yield! writer.Problems view
             ]
-            @ writer.MainProblems()
+            @ (if valueMain then [] else writer.MainProblems())
         with
         | [] ->
             (try
@@ -1141,6 +1142,12 @@ let run
              with Unbound what ->
                  Error [ $"No library provides {what}." ])
         | problems -> Error problems)
+
+/// A program entry whose value implements the host's statically known calling convention.
+let value name library contents modules root = assemble true name library contents modules [] (Some root)
+
+/// An assembly with callable exports and an optional runnable program entry.
+let run name library contents modules roots main = assemble false name library contents modules roots main
 
 let internal linked
     name

@@ -23,6 +23,8 @@ dotelm mutate --project DIR [--count N] [--seed N] [--full] [--format text|json]
     Changes the code and its conditions one small step at a time and proves each changed version. Says which
     changes were caught, which passed every condition (a condition is missing there), and any prover bug.
     Fails only on a prover bug.
+dotelm test --project DIR [--test ID] [--seed N] [--count N] [--format text|json]
+    Runs exposed Test.Test values under tests/ with the bundled upstream package in isolated, bounded workers.
 dotelm prove --project DIR [--full] [--format text|json] [--library DIR]... [--libraries DIR]
     [--review FILE [--since REF]] [--background --full]
     Checks type rules and exposed Bool properties. --review writes what changed in rules, conditions and checks since
@@ -65,7 +67,8 @@ let private options (arguments: string list) : Options option =
                 ))
                 rest
         | ("--project" | "--out" | "--main" | "--name" | "--pipe" | "--libraries" | "--format" as name) :: value :: rest
-        | ("--count" | "--seed" | "--review" | "--since" as name) :: value :: rest -> read (found.Add(name, value)) rest
+        | ("--count" | "--seed" | "--test" | "--review" | "--since" as name) :: value :: rest ->
+            read (found.Add(name, value)) rest
         | _ -> None
     read Map.empty arguments
 
@@ -220,6 +223,35 @@ let private mutate (options: Options) =
                 printf "%s" (if format = "json" then MutationTesting.json report else MutationTesting.text report)
                 if MutationTesting.hasBugs report then 1 else 0
 
+let private test (options: Options) =
+    let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
+    let selection = Map.tryFind "--test" options
+    let whole name fallback =
+        match Map.tryFind name options with
+        | None -> Some fallback
+        | Some value ->
+            match Int32.TryParse value with
+            | true, number -> Some number
+            | _ -> None
+    let render report =
+        printf "%s" (if format = "json" then Verification.json report else Verification.text report)
+        Verification.exitCode report
+    let invalid message = render (TestSuite.invalid Verification.defaults selection message)
+    let allowed =
+        Set.ofList [ "--project"; "--test"; "--seed"; "--count"; "--format"; "--library"; "--libraries"; "--assembly" ]
+    if format <> "text" && format <> "json" then
+        invalid "--format must be text or json."
+    elif options.Keys |> Seq.exists (allowed.Contains >> not) then
+        invalid "An option is not supported by test."
+    else
+        match whole "--seed" 0, whole "--count" 100 with
+        | Some seed, Some count ->
+            let settings = { Verification.defaults with Seed = seed; Count = count }
+            match verificationCatalog options () with
+            | Error problems -> invalid (Diagnostics.text problems)
+            | Ok catalog -> TestSuite.run catalog (assemblies options) options["--project"] selection settings |> render
+        | _ -> invalid "--seed and --count must be signed 32-bit integers."
+
 /// `build --release` first runs the full check: it goes on only when every condition and check is proved or is an
 /// approved exception, and names each approved one. Anything that blocks is printed with what to do about it.
 /// Writes an output file, making its folders first, as `elm make` and `dotnet build` do.
@@ -313,6 +345,14 @@ let main arguments =
     | _ -> ()
     match List.ofArray arguments with
     | [ "--internal-check-replay"; image; home; methodName ] -> ChecksReplay.worker image home methodName
+    | [ "--internal-value-replay"; image; evaluation; memory; output; fuzz; shrink ] ->
+        TestWorker.serve image {
+            EvaluationMilliseconds = Int32.Parse evaluation
+            MemoryBytes = Int64.Parse memory
+            OutputBytes = Int32.Parse output
+            FuzzMilliseconds = Int32.Parse fuzz
+            ShrinkMilliseconds = Int32.Parse shrink
+        }
     | "inspect" :: rest -> runInspect rest
     | "format" :: rest -> Format.run rest
     | "convert" :: rest -> Format.convert rest
@@ -449,6 +489,7 @@ let main arguments =
                             else
                                 1
         | "mutate", Some options when options.ContainsKey "--project" -> mutate options
+        | "test", Some options when options.ContainsKey "--project" -> test options
         | "check", Some options when
             options.ContainsKey "--project" && options.ContainsKey "--pipe" <> options.ContainsKey "--fresh"
             ->

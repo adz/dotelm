@@ -93,6 +93,9 @@ let run
     let _, modules, _ = prepare catalog snapshot interfaces empty
     Emit.run name library (Bootstrap.contents catalog) modules roots main
 
+/// Emits a generated adapter with a statically typed value entry, without imposing a program interpreter.
+let value name library catalog modules root = Emit.value name library (Bootstrap.contents catalog) modules root
+
 [<RequireQualifiedAccess>]
 type Purpose =
     /// A program that runs this value, such as `Main.main`.

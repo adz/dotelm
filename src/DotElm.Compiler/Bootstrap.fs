@@ -783,6 +783,27 @@ let add (folder: string) (catalog: Catalog) : Result<Catalog, Diagnostic list> =
     |> Map.ofList
     |> fun files -> extend name files catalog
 
+/// Adds fresh tooling modules to an existing package in a separate catalog, never mutating pinned source files.
+let generated (sources: SourceFile list) (catalog: Catalog) =
+    (Ok catalog, sources)
+    ||> List.fold (fun found source ->
+        found
+        |> Result.bind (fun catalog ->
+            match Map.tryFind source.Id.Package catalog.Packages with
+            | None -> invalidArg (nameof sources) $"Unknown package {source.Id.Package}."
+            | Some package when package.Sources.ContainsKey source.Id ->
+                invalidArg (nameof sources) $"Generated module {dotted source.Id.Name} already exists."
+            | Some package ->
+                Parser.parseModule source.Text
+                |> Result.mapError (Diagnostics.syntax source.Path)
+                |> Result.map (fun tree ->
+                    let changed = {
+                        package with
+                            Sources = package.Sources.Add(source.Id, (source, tree))
+                            Text = package.Text + "\n" + source.Text
+                    }
+                    { catalog with Packages = catalog.Packages.Add(source.Id.Package, changed) })))
+
 // ---- What a module may see
 
 /// The pinned library sources, with the trees that loading already made of them.

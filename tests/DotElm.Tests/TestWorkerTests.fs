@@ -1,0 +1,113 @@
+[<Xunit.Collection("serial")>]
+module DotElm.Tests.TestWorkerTests
+
+open System
+open System.Diagnostics
+open System.IO
+open System.Text.Json.Nodes
+open DotElm.Cli
+open DotElm.Tests.VerificationTests
+open Xunit
+
+let private foreign folder =
+    let library = Path.Combine(folder, "test-library")
+    Directory.CreateDirectory(Path.Combine(library, "src")) |> ignore
+    File.WriteAllText(
+        Path.Combine(library, "elm.json"),
+        """{
+"type":"package", "name":"demo/things", "version":"1.0.0", "exposed-modules":["Verification"],
+"dependencies":{"elm/core":"1.0.0 <= v < 2.0.0"}}
+    """
+    )
+    File.WriteAllText(
+        Path.Combine(library, "src/Verification.elm"),
+        """foreign module Verification exposing (..)
+crash : () -> Bool
+die : () -> Bool
+hang : () -> Bool
+flood : () -> Bool
+memory : () -> Bool
+environment : () -> Bool
+children : String -> Bool
+    """
+    )
+    [ "--library"; library; "--assembly"; typeof<WorkerFixtures.Adversary>.Assembly.Location ]
+
+let private source expression =
+    "module Spec exposing (suite)\nimport Expect\nimport Test exposing (describe, test)\nimport Verification\n"
+    + "recursive : Int -> Int\nrecursive n = if n < 0 then 0 else 1 + recursive (n + 1)\n"
+    + "endless n = endless n\nsuite = describe \"safety\"\n"
+    + "    [ test \"broken\" (\\_ -> "
+    + expression
+    + ")\n    , test \"after\" (\\_ -> Expect.pass)\n    ]\n"
+
+let private results (text: string) =
+    JsonNode.Parse(text).["results"].AsArray() |> Seq.map (fun item -> item["id"].GetValue<string>(), item) |> Map.ofSeq
+
+[<Theory>]
+[<InlineData("Expect.true \"False\" False", "V002", "False")>]
+[<InlineData("Debug.todo \"fault\"", "V003", "F006")>]
+[<InlineData("Expect.true \"crash\" (Verification.crash ())", "V003", "thrown in isolated worker")>]
+[<InlineData("Expect.true \"died\" (Verification.die ())", "V003", "stopped unexpectedly")>]
+[<InlineData("Expect.equal 0 (recursive 0)", "V003", "F007")>]
+[<InlineData("endless 0", "V004", "time limit")>]
+[<InlineData("Expect.true \"hang\" (Verification.hang ())", "V004", "time limit")>]
+[<InlineData("Expect.true \"flood\" (Verification.flood ())", "V004", "output limit")>]
+[<InlineData("Expect.true \"memory\" (Verification.memory ())", "V004", "memory limit")>]
+let ``an unsafe leaf fails with its own code without hiding its sibling`` expression expected detail =
+    project (source expression) (fun folder ->
+        let code, output, errors = invoke ([ "test"; "--project"; folder; "--format"; "json" ] @ foreign folder)
+        Assert.True((code = 1), output + errors)
+        let found = results output
+        Assert.True(found.ContainsKey "Spec.suite/safety/broken", output)
+        Assert.Equal(expected, found["Spec.suite/safety/broken"].["code"].GetValue<string>())
+        Assert.Contains(detail, found["Spec.suite/safety/broken"].["found"].GetValue<string>())
+        Assert.Equal("V001", found["Spec.suite/safety/after"].["code"].GetValue<string>()))
+
+[<Fact>]
+let ``a timeout kills and reaps the worker descendants`` () =
+    project (source "Expect.pass") (fun folder ->
+        let path = Path.Combine(folder, "children.txt")
+        let expression =
+            "Expect.true \"children\" (Verification.children " + System.Text.Json.JsonSerializer.Serialize path + ")"
+        File.WriteAllText(Path.Combine(folder, "tests/Spec.elm"), source expression)
+        let code, output, errors = invoke ([ "test"; "--project"; folder; "--format"; "json" ] @ foreign folder)
+        Assert.True((code = 1), output + errors)
+        Assert.Equal("V004", (results output).["Spec.suite/safety/broken"].["code"].GetValue<string>())
+        Assert.True(File.Exists path, output)
+        let identifiers =
+            File.ReadAllText(path).Split(' ', StringSplitOptions.RemoveEmptyEntries ||| StringSplitOptions.TrimEntries)
+        Assert.Equal(2, identifiers.Length)
+        for identifier in identifiers do
+            let exited () =
+                try
+                    use child = Process.GetProcessById(Int32.Parse identifier) in child.HasExited
+                with :? ArgumentException ->
+                    true
+            Assert.True(Threading.SpinWait.SpinUntil(exited, 2000), "descendant survived: " + identifier))
+
+[<Fact>]
+let ``the worker receives no application environment`` () =
+    let before = Environment.GetEnvironmentVariable "DOTELM_VERIFY_SENTINEL"
+    Environment.SetEnvironmentVariable("DOTELM_VERIFY_SENTINEL", "private application value")
+    try
+        project (source "Expect.true \"environment\" (Verification.environment ())") (fun folder ->
+            let code, output, errors = invoke ([ "test"; "--project"; folder; "--format"; "json" ] @ foreign folder)
+            Assert.True((code = 0), output + errors))
+    finally
+        Environment.SetEnvironmentVariable("DOTELM_VERIFY_SENTINEL", before)
+
+[<Fact>]
+let ``a root discovery fault does not prevent other independent roots`` () =
+    project """module Spec exposing (broken, good)
+import Expect
+import Test exposing (Test, test)
+broken : Test
+broken = Debug.todo "root discovery"
+good = test "good" (\_ -> Expect.pass)
+    """ (fun folder ->
+        let code, output, errors = invoke [ "test"; "--project"; folder; "--format"; "json" ]
+        Assert.True((code = 1), output + errors)
+        let found = results output
+        Assert.Equal("V003", found["Spec.broken"].["code"].GetValue<string>())
+        Assert.Equal("V001", found["Spec.good/good"].["code"].GetValue<string>()))

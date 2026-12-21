@@ -193,6 +193,10 @@ let private counts results =
         |> object
     ]
 
+let private ordered report =
+    report.Results
+    |> List.sortBy (fun item -> item.Diagnostic.Path, item.Diagnostic.Range.Start.Offset, item.Diagnostic.Id)
+
 let private document report =
     let scope =
         match report.Scope with
@@ -211,11 +215,7 @@ let private document report =
         "configurationFingerprint", optional string report.ConfigurationFingerprint
         "options", options report.Options
         "complete", truth report.Complete
-        "results",
-        report.Results
-        |> List.sortBy (fun item -> item.Diagnostic.Path, item.Diagnostic.Range.Start.Offset, item.Diagnostic.Id)
-        |> Seq.map finding
-        |> array
+        "results", ordered report |> Seq.map finding |> array
         "counts", counts report.Results
         "work",
         object [
@@ -235,19 +235,85 @@ let private document report =
 
 let json report = (document report).ToJsonString() + "\n"
 
+/// What a count of each state is called in the summary.
+let private counted = [
+    "passed", "passed"
+    "failed", "failed"
+    "crashed", "crashed"
+    "timeout", "timed out or ran out of memory or output"
+    "not-run", "still to do"
+    "skipped", "skipped"
+    "missing", "without an approved snapshot"
+    "changed", "different from the approved snapshot"
+    "inconsistent", "not reproduced"
+    "invalid-approval", "with an invalid approval"
+    "invalid-suite", "not a valid suite"
+    "infrastructure", "not run because of a problem in dotelm"
+    "proved", "proved"
+    "refuted", "disproved"
+    "prover-bug", "stopped by a prover bug"
+    "checking", "still checking"
+    "unchecked", "not checked"
+    "advisory", "proved without depending on the code"
+    "error", "not compiled"
+]
+
+let private indented (value: string) = value.TrimEnd().Split '\n' |> Seq.map (fun line -> ("    " + line).TrimEnd())
+
+/// Nothing is said about what passed, except in the counts.
+let private detail item =
+    let diagnostic = item.Diagnostic
+    let place = diagnostic.Range.Start
+    let quiet = List.contains diagnostic.Code [ "V001"; "Q001" ] || (item.Kind = Kind.Fuzz && diagnostic.Code = "Q004")
+    [
+        if not quiet then
+            let position = $"{diagnostic.Path}:{place.Line}:{place.Column}"
+            // A source error has no name that a person could use.
+            let name = if state diagnostic.Code = "error" then "" else ": " + diagnostic.Id
+            $"{position}: {diagnostic.Code}: {state diagnostic.Code}{name}"
+            yield! indented diagnostic.Found
+            for arguments in Option.toList item.Arguments do
+                yield! indented ("with " + arguments)
+            for shrink in Option.toList item.Shrink do
+                yield! indented shrink
+            for diff in Option.toList item.Diff do
+                yield! indented diff
+            // A test's hint would repeat the last line of the report; a source error's says what to change.
+            if state diagnostic.Code = "error" then yield! indented ("expected " + diagnostic.Expected)
+            if state diagnostic.Code = "error" || item.Kind = Kind.Proof then yield! indented diagnostic.Hint
+            for related in diagnostic.Related do
+                $"    {related.Path}:{related.Range.Start.Line}:{related.Range.Start.Column}: {related.Message}"
+            ""
+    ]
+
+let private summary report =
+    let states = report.Results |> List.countBy (fun item -> state item.Diagnostic.Code) |> Map.ofList
+    let tests = report.Results |> List.forall (fun item -> item.Kind = Kind.Unit || item.Kind = Kind.Fuzz)
+    let noun = if tests then "test" else "result"
+    let count = report.Results.Length
+    let cases = if report.Options.Count = 1 then "1 case" else $"{report.Options.Count} cases"
+    let parts = [
+        for name, words in counted do
+            match Map.tryFind name states with
+            | Some number -> $"{number} {words}"
+            | None -> ()
+        match Map.tryFind "sampled" states with
+        | Some number -> $"{number} passed on samples ({cases} by default, seed {report.Options.Seed}; not proved)"
+        | None -> ()
+    ]
+    let plural = if count = 1 then "" else "s"
+    $"""{count} {noun}{plural}: {String.Join(", ", parts)}"""
+
+/// For a person: what did not pass and why, then the counts. JSON has every fact.
 let text report =
-    let rec lines prefix (node: JsonNode) =
-        match node with
-        | :? JsonObject as fields when fields.Count > 0 ->
-            fields
-            |> Seq.collect (fun field ->
-                lines (if prefix = "" then field.Key else prefix + "." + field.Key) field.Value)
-        | :? JsonArray as items when items.Count > 0 ->
-            items |> Seq.mapi (fun index item -> lines ($"{prefix}[{index}]") item) |> Seq.concat
-        | _ -> Seq.singleton (prefix, if isNull node then "null" else node.ToJsonString())
-    lines "" (document report)
-    |> Seq.sortBy (fun (name, value) ->
-        if value <> "null" && (name.EndsWith(".arguments") || name.EndsWith(".diff")) then 0 else 1)
-    |> Seq.map (fun (name, value) -> name + ": " + value)
+    [
+        match requestError report with
+        | Some message -> "error: " + message
+        | None ->
+            yield! ordered report |> Seq.collect detail
+            summary report
+            if not report.Complete then "The run did not finish."
+            if exitCode report <> 0 then "Run one test again with --test and its name."
+    ]
     |> String.concat "\n"
     |> fun rendered -> rendered + "\n"
