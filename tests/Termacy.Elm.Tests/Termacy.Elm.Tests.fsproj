@@ -41,7 +41,6 @@
     <Compile Include="GenerateTests.fs" />
     <Compile Include="BuildTests.fs" />
     <Compile Include="DebuggingTests.fs" />
-    <Compile Include="Mutation.fs" />
     <Compile Include="MutationTests.fs" />
     <Compile Include="ChecksTests.fs" />
     <Compile Include="ChecksSafetyTests.fs" />

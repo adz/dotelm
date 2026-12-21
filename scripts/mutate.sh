@@ -31,6 +31,6 @@ fi
 status=0
 "$runner" test tests/Termacy.Elm.Tests -v q -m:1 -nr:false -p:UseSharedCompilation=false --filter 'FullyQualifiedName~MutationTests.seeded mutations' || status=$?
 if [ -f "$TERMACY_MUTATION_OUTPUT/results.jsonl" ]; then
-	python3 scripts/mutation-report.py "$TERMACY_MUTATION_OUTPUT"
+	echo "Per-project/kind scores, weak spots and slowest mutants: $TERMACY_MUTATION_OUTPUT/summary.md"
 fi
 exit "$status"

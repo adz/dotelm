@@ -1,10 +1,11 @@
 /// Deterministic syntax mutations, including proof conditions rather than just executable bodies.
-module Termacy.Elm.Tests.Mutation
+module Termacy.Elm.Compiler.Mutations
 
 open System
 open Termacy.Elm.Compiler
 
 type Change = { Kind: string; Line: int; Column: int; Before: string; After: string; Source: string }
+type Observation = { Tier: string; Property: string; Verdict: string; Trials: int; Failure: string option; Counterexample: string; Reproduced: bool option; Problem: string }
 
 let rec private mapExpression transform (expression: Located<Expression>) =
     let descend = mapExpression transform
@@ -42,8 +43,13 @@ let generate (source: string) =
     | Error _ -> []
     | Ok tree ->
         let changes = ResizeArray<Change>()
-        let text (expression: Located<Expression>) =
-            source.Substring(expression.Range.Start.Offset, expression.Range.End.Offset - expression.Range.Start.Offset)
+        let original = Printer.printModule tree
+        let difference (changed: string) =
+            let mutable prefix = 0
+            while prefix < min original.Length changed.Length && original[prefix] = changed[prefix] do prefix <- prefix + 1
+            let mutable suffix = 0
+            while suffix < min original.Length changed.Length - prefix && original[original.Length - suffix - 1] = changed[changed.Length - suffix - 1] do suffix <- suffix + 1
+            original.Substring(prefix, original.Length - prefix - suffix), changed.Substring(prefix, changed.Length - prefix - suffix)
         let visit (expression: Located<Expression>) =
             let add kind replacement =
                 let replace (candidate: Located<Expression>) = if candidate.Range = expression.Range then { candidate with Value = replacement } else candidate
@@ -51,7 +57,8 @@ let generate (source: string) =
                 match Parser.parseModule changed with
                 | Error _ -> ()
                 | Ok _ ->
-                    changes.Add { Kind = kind; Line = expression.Range.Start.Line; Column = expression.Range.Start.Column; Before = text expression; After = sprintf "%A" replacement; Source = changed }
+                    let before, after = difference changed
+                    changes.Add { Kind = kind; Line = expression.Range.Start.Line; Column = expression.Range.Start.Column; Before = before; After = after; Source = changed }
             match expression.Value with
             | NumberLiteral(Integer number) ->
                 for difference in [ -1I; 1I ] do add "literal-bound" (NumberLiteral(Integer(number + difference)))

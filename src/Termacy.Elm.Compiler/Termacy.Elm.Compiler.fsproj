@@ -6,6 +6,7 @@
     <Compile Include="Parser.fs" />
     <Compile Include="Conditions.fs" />
     <Compile Include="Printer.fs" />
+    <Compile Include="Mutations.fs" />
     <Compile Include="SyntaxMeaning.fs" />
     <Compile Include="CheckingTypes.fs" />
     <Compile Include="Codes.fs" />
@@ -44,6 +45,9 @@
     <Compile Include="ChecksContracts.fs" />
     <Compile Include="ChecksReplay.fs" />
     <Compile Include="Checks.fs" />
+    <Compile Include="MutationReplay.fs" />
+    <Compile Include="MutationValues.fs" />
+    <Compile Include="MutationTesting.fs" />
     <Compile Include="RulesReview.fs" />
     <Compile Include="Build.fs" />
   </ItemGroup>
