@@ -149,7 +149,9 @@ distinct = Cmd.none /= Cmd.none
 [<InlineData("p : Result Bool Int -> Bool\np value = case value of\n    Ok n -> n == n\n    Err b -> b == b",
              "Proved",
              "constructors")>]
-[<InlineData("p : List Int -> Bool\np xs = case xs of\n    [] -> True\n    a :: rest -> a == a", "Unknown", "bounded")>]
+[<InlineData("p : List Int -> Bool\np xs = case xs of\n    [] -> True\n    a :: rest -> a == a",
+             "Proved",
+             "cases of argument")>]
 [<InlineData("p : Float -> Bool\np x = x == x", "Unknown", "Float")>]
 [<InlineData("again n = again n\np : Int -> Bool\np n = again n == n", "Unknown", "recursion")>]
 [<InlineData("p : Int -> Bool\np n = Debug.todo \"later\"", "Unknown", "foreign")>]
