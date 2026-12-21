@@ -73,6 +73,7 @@ let private tree value =
         Body = lambda
         Annotation = None
         AnnotationProblems = []
+        AnnotationNames = Map.empty
         SourceAnnotation = None
         Conditions = []
     }

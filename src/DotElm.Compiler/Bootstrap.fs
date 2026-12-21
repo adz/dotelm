@@ -110,7 +110,7 @@ let private scheme (types: Map<string list, TypeInfo>) (text: string) : Result<S
                 match item.Value with
                 | TypeAnnotation(_, kind) -> Some kind
                 | _ -> None)
-        let found, _ = declared.Annotation written
+        let found, _, _ = declared.Annotation written
         match problem with
         | Some problem -> Error problem
         | None -> Ok found)

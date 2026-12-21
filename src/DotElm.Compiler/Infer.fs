@@ -24,21 +24,6 @@ type private Scope = { Level: int; Names: Map<string, Type> }
 
 let private deeper scope = { scope with Level = scope.Level + 1 }
 
-let private annotationNames (binding: Binding<unit>) =
-    let rec names (written: Located<TypeSyntax>) =
-        match written.Value with
-        | TypeVariable name -> [ name.Value ]
-        | TypeApplication(head, arguments) -> names head @ List.collect names arguments
-        | FunctionType(argument, result) -> names argument @ names result
-        | TupleType items -> List.collect names items
-        | RecordType(tail, fields) ->
-            (tail |> Option.map _.Value |> Option.toList)
-            @ (fields |> List.collect (fun field -> names field.Value.Type))
-        | _ -> []
-    binding.SourceAnnotation
-    |> Option.map (names >> List.distinct >> List.indexed >> Map.ofList)
-    |> Option.defaultValue Map.empty
-
 type private Inference(resolved: ResolvedModule) =
     let context = resolved.Context
     let arena = Solve.create ()
@@ -162,7 +147,7 @@ type private Inference(resolved: ResolvedModule) =
         | Literal.Character _ -> char
 
     let prepareAnnotation outer scope (binding: Binding<unit>) (scheme: Scheme) =
-        let names = annotationNames binding
+        let names = binding.AnnotationNames
         let shared =
             scheme.Variables
             |> List.choose (fun variable ->
@@ -187,7 +172,7 @@ type private Inference(resolved: ResolvedModule) =
             |> List.choose (function
                 | Type.Variable identifier -> Some identifier
                 | _ -> None)
-        let names = annotationNames binding
+        let names = binding.AnnotationNames
         let named =
             List.zip scheme.Variables variables
             |> List.map (fun (variable, kind) -> names[variable.Id], kind)
@@ -653,6 +638,7 @@ type private Inference(resolved: ResolvedModule) =
                 Body = finish binding.Body
                 Annotation = binding.Annotation
                 AnnotationProblems = binding.AnnotationProblems
+                AnnotationNames = binding.AnnotationNames
                 SourceAnnotation = binding.SourceAnnotation
                 Conditions =
                     binding.Conditions

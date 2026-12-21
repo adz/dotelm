@@ -439,6 +439,30 @@ f record =
     """) [ "f", "{ r | value : a } -> { r | value : a }" ]
 
 [<Fact>]
+let ``a nested record annotation keeps each name's own meaning`` () =
+    infers ("""
+f : a -> { r | value : a } -> a
+f first record =
+    let
+        read : { r | value : a } -> a
+        read item = if True then item.value else first
+        same : { r | value : a } -> { r | value : a }
+        same item = record
+    in
+    read (same record)
+    """) [ "f", "a -> { r | value : a } -> a" ]
+    infers ("""
+type alias Tagged tag item = { item : item, tag : tag }
+f : item -> tag -> Tagged tag item -> ( item, tag )
+f item tag tagged =
+    let
+        both : Tagged tag item -> tag -> ( item, tag )
+        both other ignored = ( if True then other.item else item, tag )
+    in
+    both tagged tag
+    """) [ "f", "a -> b -> { item : a, tag : b } -> (a, b)" ]
+
+[<Fact>]
 let ``destructuring lets retain annotation scope without generalising captures`` () =
     infers ("""
 f : a -> (a, a)

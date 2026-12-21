@@ -121,6 +121,15 @@ type private Scope<'a>() =
     member _.Unqualified name = find unqualified name
     member _.Qualified(qualifier, name) = find qualified (struct (qualifier, name))
 
+/// An annotation's type with what its variables are called, or only its errors.
+let private usableAnnotation (declared: ResolveTypes.Declared) annotation =
+    match annotation with
+    | None -> None, Map.empty, []
+    | Some(_, kind) ->
+        match declared.Annotation kind with
+        | scheme, names, [] -> Some scheme, names, []
+        | _, _, problems -> None, Map.empty, problems
+
 /// A reference made while reading a definition. `Delayed` means it is only needed once some function is called.
 [<Struct>]
 type private Use = { Target: BindingId; Delayed: bool }
@@ -1003,13 +1012,7 @@ type private Resolver(context: ModuleContext, written: Module) =
                 uses <- ResizeArray()
                 depth <- 0
                 let sourceAnnotation = annotation |> Option.map snd
-                let annotation, problems =
-                    match annotation with
-                    | None -> None, []
-                    | Some(_, kind) ->
-                        match declared.Annotation kind with
-                        | scheme, [] -> Some scheme, []
-                        | _, ids -> None, ids
+                let annotation, names, problems = usableAnnotation declared annotation
                 let writtenConditions = Map.tryFind body.Range.Start.Offset conditions |> Option.defaultValue []
                 let head, body, resolvedConditions =
                     match head with
@@ -1064,6 +1067,7 @@ type private Resolver(context: ModuleContext, written: Module) =
                     Head = head
                     Body = body
                     Annotation = annotation
+                    AnnotationNames = names
                     AnnotationProblems = problems
                     SourceAnnotation = sourceAnnotation
                     Conditions = resolvedConditions
@@ -1240,7 +1244,7 @@ type private Resolver(context: ModuleContext, written: Module) =
         for declaration in tree.Declarations do
             match declaration.Value with
             | TypeAnnotation(name, written) when isForeign ->
-                let scheme, problems = declared.Annotation written
+                let scheme, _, problems = declared.Annotation written
                 let problems =
                     match problems, unsupported scheme.Body with
                     | [], Some kind -> [
@@ -1264,7 +1268,7 @@ type private Resolver(context: ModuleContext, written: Module) =
                     []
                 |> ignore
             | PortDeclaration(name, written) ->
-                let scheme, problems = declared.Annotation written
+                let scheme, _, problems = declared.Annotation written
                 let shown =
                     TypeText.mono (scheme.Variables |> List.map (fun variable -> variable.Id, variable) |> Map.ofList)
                 let problems =

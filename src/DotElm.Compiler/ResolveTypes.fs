@@ -13,7 +13,8 @@ type Declared = {
     Types: Map<GlobalName, TypeInfo>
     /// Constructors of unions and of closed record aliases.
     Constructors: Map<string, ValueInfo * Identifier>
-    Annotation: Located<TypeSyntax> -> Scheme * DiagnosticId list
+    /// The type, the name each of its variables was written with, and the errors in it.
+    Annotation: Located<TypeSyntax> -> Scheme * Map<int, string> * DiagnosticId list
 }
 
 let private constraintOf (name: string) =
@@ -78,6 +79,10 @@ let close (variables: TypeVariable list) body =
                 |> Option.map (fun variable -> { variable with RecordOnly = variable.RecordOnly || rests.Contains id }))
         Body = body
     }
+
+/// What each variable was written as, by its number.
+let private namesOf (scope: Dictionary<string, TypeVariable>) =
+    scope |> Seq.map (fun entry -> entry.Value.Id, entry.Key) |> Map.ofSeq
 
 let declare
     (source: SourceFile)
@@ -299,7 +304,7 @@ let declare
                 scope[name.Value] <- { Id = scope.Count; Constraint = constraintOf name.Value; RecordOnly = false }
             Type.Variable scope[name.Value].Id
         let body = elaborate [] variable written
-        close (List.ofSeq scope.Values) body, List.distinct (poisonOf body)
+        close (List.ofSeq scope.Values) body, namesOf scope, List.distinct (poisonOf body)
 
     {
         Types = finished |> Seq.map (fun entry -> own entry.Key, entry.Value) |> Map.ofSeq

@@ -254,6 +254,8 @@ and Binding<'t> = {
     Head: BindingHead<'t>
     Body: Expr<'t>
     Annotation: Scheme option
+    /// What each of the annotation's variables is called, by its number.
+    AnnotationNames: Map<int, string>
     AnnotationProblems: DiagnosticId list
     SourceAnnotation: Located<TypeSyntax> option
     Conditions: BindingCondition<'t> list
