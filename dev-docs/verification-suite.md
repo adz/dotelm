@@ -1,5 +1,9 @@
 # Verification suite: design for `dotelm test`
 
+**What was built differs in three ways.** Approval keeps no candidates, run ids or manifests: `approve` runs the tests and
+writes the files, and git shows the change. Failing arguments are not stored, because the seed is fixed unless given. A
+passed fuzz test does not need a release exception. The user's view is in [test.md](../docs/test.md).
+
 Implementation design, not an existing command: unchanged Elm tests, useful counterexamples and explicit approvals.
 No new Elm syntax, runtime reflection, compiler knowledge of effects, or network dependency is introduced.
 

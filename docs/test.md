@@ -46,6 +46,7 @@ wrong. Passed tests are only counted. `--format json` gives every result, with i
 | crashed | the program stopped with a fault, such as an overflow or `Debug.todo` |
 | timeout | the test took more than 5 seconds, 256 MB, or 16 KB of printed text |
 | not-run, skipped | a `todo`, a `skip`, or left out by `only`; these also exit 1 |
+| missing, changed | a snapshot has no approved file, or differs from it |
 | invalid-suite | an empty suite, two tests with one name, or a test that no exposed suite uses, so it never runs |
 
 A test that crashes or never ends does not stop the others: tests run in a separate process, which is replaced.
@@ -59,6 +60,34 @@ tests run. A failure is run again in a new process, and is reported as `inconsis
 Generating values may take 2 seconds and shrinking another 2, or 100,000 steps. When shrinking stops early the failure is
 still reported, and says that a smaller failing value may exist.
 
+## Snapshots
+
+A snapshot compares text that a test makes, such as a rendered page, with a file that you approved:
+
+```elm
+import DotElm.Snapshot as Snapshot
+
+suite =
+    test "receipt" (\_ -> Snapshot.text "two items" (Receipt.render order))
+```
+
+The first run says that nothing is approved. `dotelm approve --project DIR` runs the tests and writes the text to
+`tests/snapshots/`, in a folder named after the test. Add `--test NAME` to approve one test. Nothing else writes these files,
+so commit them and review their changes in git. When the text changes, the test fails and shows the lines that differ:
+
+```text
+tests/Spec.elm:6:9: V008: changed: Spec.suite/receipt
+    The snapshot changed. Run dotelm approve --project . --test Spec.suite/receipt if this is right.
+    tests/snapshots/Spec.suite/receipt/two%20items.txt
+     Tea 3
+    -Total 5
+    +Total 6
+```
+
+Every character counts, spaces and line endings included; if git changes line endings, mark the folder `-text` in
+`.gitattributes`. For a value that is not text, use `Debug.toString`. A test that failed for another reason has nothing to
+approve. Files that no test uses any more are listed, and kept until you delete them. One test may record 1 MiB.
+
 ## One test
 
 `--test NAME` runs one suite or one test, by the name shown in the report, such as `PriceTest.suite/discounted`
@@ -69,7 +98,8 @@ followed by `/takes%20a%20quarter%20off`.
 `dotelm build --release` runs the tests with the default seed and count, and builds only when every one passed.
 [`dotelm mutate`](mutate.md) runs them on each change that the conditions let through, so it also shows what your tests miss.
 
+The MCP server offers the `test` tool, with `test`, `count` and `seed`. It has no tool for approving snapshots.
+
 ## Not yet
 
 - `Test.Html` needs `elm/html` and `elm/virtual-dom`, which dotelm does not have. Importing it is an error that says so.
-- Snapshots, and keeping failing fuzz values to try first next time.

@@ -105,9 +105,25 @@ let ``initialize ping and tools list work`` () =
     Assert.Equal(JsonValueKind.Object, (property "result" ping).ValueKind)
     let tools = session.Ask(3, "tools/list", "") |> property "result" |> property "tools"
     Assert.Equal<string list>(
-        [ "look"; "uses"; "run"; "check"; "prove"; "mutate"; "format" ],
+        [ "look"; "uses"; "run"; "check"; "prove"; "test"; "mutate"; "format" ],
         [ for item in tools.EnumerateArray() -> item |> property "name" |> text ]
     )
+
+[<Fact>]
+let ``the test tool runs the project's Elm tests as they are now`` () =
+    let spec wanted =
+        "module Spec exposing (suite)\nimport Expect\nimport Main\nimport Test exposing (test)\n"
+        + $"suite = test \"doubles\" (\\_ -> Expect.equal {wanted} (Main.double 2))\n"
+    use session = ready [ "Main.elm", mainSource; "../tests/Spec.elm", spec 5 ]
+    let answer number arguments =
+        parsed (session.Ask(number, "tools/call", $"""{{"name":"test","arguments":{arguments}}}"""))
+    let failed = answer 2 "{}"
+    Assert.False(failed |> property "passed" |> boolean)
+    Assert.Contains("V002: failed: Spec.suite/doubles", failed |> property "report" |> text)
+    session.Write("tests/Spec.elm", spec 4)
+    let passed = answer 3 """{"test":"Spec.suite/doubles"}"""
+    Assert.True(passed |> property "passed" |> boolean)
+    Assert.Contains("1 test: 1 passed", passed |> property "report" |> text)
 
 [<Fact>]
 let ``look uses check and prove answer about the project`` () =

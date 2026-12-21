@@ -42,6 +42,22 @@ let private mutateTool =
         ]
     ]
 
+let private testTool =
+    object' [
+        "name", text "test"
+        "description",
+        text (
+            "Run the project's Elm tests, or one by its name. The report has what did not pass, then the counts. "
+            + "It cannot approve a changed snapshot: a person does that with dotelm approve."
+        )
+        "inputSchema",
+        schema [
+            "test", object' [ "type", text "string" ]
+            "count", object' [ "type", text "integer" ]
+            "seed", object' [ "type", text "integer" ]
+        ]
+    ]
+
 let private tools () =
     array' [
         object' [
@@ -86,6 +102,7 @@ let private tools () =
             "inputSchema",
             schema [ "rule", object' [ "type", text "string" ]; "full", object' [ "type", text "boolean" ] ]
         ]
+        testTool
         mutateTool
         object' [
             "name", text "format"

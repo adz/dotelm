@@ -316,6 +316,8 @@ let text report =
         | None ->
             yield! ordered report |> Seq.collect detail
             summary report
+            for path in report.Artifacts do
+                "Not used by any test: " + path
             if not report.Complete then "The run did not finish."
             if exitCode report <> 0 then "Run one test again with --test and its name."
     ]

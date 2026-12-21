@@ -699,11 +699,28 @@ let private mutate (state: State) (arguments: JsonNode) : Outcome =
         |> Result.mapError Diagnostics.text
         |> Result.bind (fun catalog ->
             let sources = Project.checks state.Project
-            let tests = TestSuite.forMutation catalog state.Assemblies sources
+            let tests = TestSuite.forMutation state.Project catalog state.Assemblies sources
             MutationTesting.run catalog state.Library tests sources settings)
     with
     | Error reason -> Bad reason
     | Ok report -> Good(JsonNode.Parse(MutationTesting.json report))
+
+// ---- test
+
+/// The report as text, which costs a model far less to read than every fact about tests that passed.
+let private test (state: State) (arguments: JsonNode) : Outcome =
+    let whole (name: string) fallback = if isNull arguments[name] then fallback else arguments[name].GetValue<int>()
+    let settings = { Verification.defaults with Seed = whole "seed" 0; Count = whole "count" 100 }
+    match Project.withTests state.CurrentCatalog with
+    | Error problems -> Bad(Diagnostics.text problems)
+    | Ok catalog ->
+        let report =
+            TestSuite.run catalog state.Assemblies state.Project (Option.ofObj (str arguments["test"])) settings
+        match report.RequestError with
+        | Some reason -> Bad reason
+        | None ->
+            let passed: JsonNode = JsonValue.Create((Verification.exitCode report = 0))
+            Good(object' [ "passed", passed; "report", text (Verification.text report) ])
 
 // ---- format
 
@@ -765,7 +782,8 @@ let call (state: State) (runner: Evaluate.Runner) (tool: string) (arguments: Jso
         | "prove" -> state, prove state arguments
         | "format" -> state, formatTool state arguments
         | "mutate" -> state, mutate state arguments
-        | _ -> state, Bad $"There is no tool '{tool}'. Try look, uses, run, check, prove, format or mutate."
+        | "test" -> state, test state arguments
+        | _ -> state, Bad $"There is no tool '{tool}'. Try look, uses, run, check, prove, test, format or mutate."
     let notices = Conditions.notices (state.Sources.Values |> Seq.map (fun source -> source.Path, source.Text))
     match outcome with
     | Good(:? JsonObject as node) when tool <> "prove" && not notices.IsEmpty ->

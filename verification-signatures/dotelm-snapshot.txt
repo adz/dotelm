@@ -1,0 +1,4 @@
+package dotelm/snapshot 1.0.0 in verification-support
+module DotElm.Snapshot f6229a289fd108ae766a4533cb56a7f3b6151966cc379b4c529bb557439ed101
+Elm.Kernel.Test.record : String.String -> String.String -> Basics.Bool
+    in DotElm.Snapshot.text

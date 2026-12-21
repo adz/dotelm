@@ -25,6 +25,8 @@ dotelm mutate --project DIR [--count N] [--seed N] [--full] [--format text|json]
     Fails only on a prover bug.
 dotelm test --project DIR [--test ID] [--seed N] [--count N] [--format text|json]
     Runs exposed Test.Test values under tests/ with the bundled upstream package in isolated, bounded workers.
+dotelm approve --project DIR [--test ID]
+    Runs the tests and writes what DotElm.Snapshot recorded to tests/snapshots/. Nothing else writes those files.
 dotelm prove --project DIR [--full] [--format text|json] [--library DIR]... [--libraries DIR]
     [--review FILE [--since REF]] [--background --full]
     Checks type rules and exposed Bool properties. --review writes what changed in rules, conditions and checks since
@@ -216,7 +218,8 @@ let private mutate (options: Options) =
         | Error problems -> problem (Diagnostics.text problems)
         | Ok catalog ->
             let library = Generate.Library.load [ typeof<DotElm.Core.Order>.Assembly ]
-            let tests = TestSuite.forMutation catalog [ typeof<DotElm.Core.Order>.Assembly ] sources
+            let tests =
+                TestSuite.forMutation options["--project"] catalog [ typeof<DotElm.Core.Order>.Assembly ] sources
             let settings: MutationTesting.Options = { Count = count; Seed = seed; Full = options.ContainsKey "--full" }
             match MutationTesting.run catalog library tests sources settings with
             | Error reason -> problem reason
@@ -252,6 +255,27 @@ let private test (options: Options) =
             | Error problems -> invalid (Diagnostics.text problems)
             | Ok catalog -> TestSuite.run catalog (assemblies options) options["--project"] selection settings |> render
         | _ -> invalid "--seed and --count must be signed 32-bit integers."
+
+/// The only command that writes snapshot files. Reviewing them is reviewing the change in git.
+let private approve (options: Options) =
+    match verificationCatalog options () with
+    | Error problems -> problem (Diagnostics.text problems)
+    | Ok catalog ->
+        try
+            let written, unfinished =
+                TestSuite.approve catalog (assemblies options) options["--project"] (Map.tryFind "--test" options)
+            for snapshot in written do
+                printfn "%s %s" (if snapshot.Approved.IsSome then "changed" else "added") snapshot.Path
+            match unfinished with
+            | Some report ->
+                eprintf "%s" (Verification.text report)
+                Verification.exitCode report
+            | None ->
+                if written.IsEmpty then printfn "Every snapshot already matches."
+                0
+        with
+        | :? IOException
+        | :? UnauthorizedAccessException as error -> problem ("A snapshot could not be written: " + error.Message)
 
 /// `build --release` first runs the full check: it goes on only when every condition and check is proved or is an
 /// approved exception, and names each approved one. Anything that blocks is printed with what to do about it.
@@ -503,6 +527,7 @@ let main arguments =
                             else
                                 1
         | "mutate", Some options when options.ContainsKey "--project" -> mutate options
+        | "approve", Some options when options.ContainsKey "--project" -> approve options
         | "test", Some options when options.ContainsKey "--project" -> test options
         | "check", Some options when
             options.ContainsKey "--project" && options.ContainsKey "--pipe" <> options.ContainsKey "--fresh"

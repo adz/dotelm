@@ -9,6 +9,16 @@ public static class Testing
     /// Says whether shrinking may take another step.
     public static System.Func<bool> Shrinking { get; set; }
 
+    public static System.Action<string, string> Recorded { get; set; }
+
+    /// Gives a snapshot to the program that runs the tests, or says that none is listening.
+    [Elm("Elm.Kernel.Test.record")]
+    public static bool Record(string name, string content)
+    {
+        Recorded?.Invoke(name, content);
+        return Recorded != null;
+    }
+
     [Elm("Elm.Kernel.Test.phase")]
     public static Unit Phase(string phase)
     {

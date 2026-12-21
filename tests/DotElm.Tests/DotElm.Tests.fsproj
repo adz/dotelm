@@ -53,6 +53,7 @@
     <Compile Include="VerificationTests.fs" />
     <Compile Include="VerificationSelectionTests.fs" />
     <Compile Include="FuzzTests.fs" />
+    <Compile Include="SnapshotTests.fs" />
     <Compile Include="TestWorkerTests.fs" />
     <Compile Include="ChecksSafetyTests.fs" />
     <Compile Include="ChecksTranslationTests.fs" />

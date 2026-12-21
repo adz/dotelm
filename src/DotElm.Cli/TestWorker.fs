@@ -40,6 +40,10 @@ type private OutputBudget(limit: int) =
 [<Literal>]
 let private mostShrinks = 100000
 
+/// Bytes of snapshots that one test may record.
+[<Literal>]
+let private mostRecorded = 1048576
+
 type private Trace(limits: Verification.Limits, fuzz: bool) =
     let clock = Stopwatch.StartNew()
     let digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256)
@@ -49,6 +53,9 @@ type private Trace(limits: Verification.Limits, fuzz: bool) =
     let mutable generated = 0
     let mutable shrinks = 0
     let mutable stopped = ""
+    let snapshots = JsonObject()
+    let mutable recorded = 0
+    let mutable conflict: string option = None
     let mutable fault: string option = None
     let spentIn () = clock.ElapsedMilliseconds - since + (Map.tryFind phase spent |> Option.defaultValue 0L)
     let check () =
@@ -77,6 +84,14 @@ type private Trace(limits: Verification.Limits, fuzz: bool) =
             elif spentIn () >= int64 limits.ShrinkMilliseconds then stopped <- "time"
             else shrinks <- shrinks + 1
         stopped = ""
+    member _.Record (name: string) (content: string) =
+        recorded <- recorded + Encoding.UTF8.GetByteCount content
+        if recorded > mostRecorded then
+            raise (ResourceLimit "the test's snapshots are over 1 MiB; keep only what matters")
+        match snapshots[name] with
+        | null -> snapshots[name] <- text content
+        | earlier when earlier.GetValue<string>() <> content -> conflict <- Some name
+        | _ -> ()
     member _.Fault(error: ElmFault) = fault <- Some error.Message
     member _.Finish value =
         check ()
@@ -86,6 +101,8 @@ type private Trace(limits: Verification.Limits, fuzz: bool) =
             "admitted", number generated
             "shrinks", number shrinks
             "stopped", text stopped
+            "snapshots", snapshots
+            "conflict", conflict |> Option.map text |> Option.defaultValue null
             "caseDigest", text (Convert.ToHexStringLower(digest.GetHashAndReset()))
             "fault", fault |> Option.map text |> Option.defaultValue null
         ]
@@ -102,6 +119,7 @@ let private evaluate limits (values: ElmList<int64>) run =
         Console.SetError budget
         DotElm.Core.Debugging.Log <- Action<string>(budget.WriteLine)
         DotElm.Core.Testing.Faulted <- Action<ElmFault>(trace.Fault)
+        DotElm.Core.Testing.Recorded <- Action<string, string>(fun name content -> trace.Record name content)
         DotElm.Core.Testing.PhaseChanged <- Action<string>(trace.Phase)
         DotElm.Core.Testing.Sampled <- Action<string>(trace.Sample)
         DotElm.Core.Testing.Shrinking <- Func<bool>(trace.Shrink)
@@ -118,6 +136,7 @@ let private evaluate limits (values: ElmList<int64>) run =
         DotElm.Core.Debugging.Log <- log
         DotElm.Core.Testing.Faulted <- null
         DotElm.Core.Testing.PhaseChanged <- null
+        DotElm.Core.Testing.Recorded <- null
         DotElm.Core.Testing.Sampled <- null
         DotElm.Core.Testing.Shrinking <- null
     |> fun node -> node.ToJsonString()

@@ -69,7 +69,13 @@ type private Discovery = {
     Mode: string
     Leaves: Leaf list
 }
-type private Executed = { Finding: Finding; Generated: int option; Admitted: int option; Replayed: int }
+type private Executed = {
+    Finding: Finding
+    Generated: int option
+    Admitted: int option
+    Replayed: int
+    Snapshots: Snapshots.Snapshot list
+}
 
 let private rootFinding (root: TestAdapter.Root) code message =
     finding Kind.Unit root.Id root.Path root.Range code message "isolated root discovery"
@@ -197,7 +203,34 @@ let private same (first: JsonNode) (second: JsonNode) =
     else
         first.ToJsonString() = second.ToJsonString()
 
-let private execute (settings: Options) (discovery: Discovery) (leaf: Leaf) =
+/// A test that passed still has to match its approved files.
+let private compared project (result: Finding) (response: JsonNode) =
+    let changed code found diff = {
+        result with
+            Diagnostic = { result.Diagnostic with Code = code; Found = found }
+            Diff = diff
+    }
+    let snapshots =
+        response["snapshots"].AsObject()
+        |> Seq.map (fun item -> Snapshots.read project result.Diagnostic.Id item.Key (item.Value.GetValue<string>()))
+        |> List.ofSeq
+    let different = snapshots |> List.filter (Snapshots.matches >> not)
+    let told (snapshot: Snapshots.Snapshot) = snapshot.Path + "\n" + Snapshots.diff snapshot
+    let diff = different |> List.map told |> String.concat "\n"
+    let approve = $"Run dotelm approve --project {project} --test {result.Diagnostic.Id} if this is right."
+    if not (List.contains result.Diagnostic.Code [ "V001"; "Q004" ]) then
+        result, []
+    elif not (isNull response["conflict"]) then
+        let name = response["conflict"].GetValue<string>()
+        changed "V011" $"Two snapshots named '{name}' have different content. Give each its own name." None, []
+    elif different.IsEmpty then
+        result, snapshots
+    elif different |> List.exists (fun snapshot -> snapshot.Approved.IsSome) then
+        changed "V008" ("The snapshot changed. " + approve) (Some diff), snapshots
+    else
+        changed "V007" ("Nothing is approved yet. " + approve) (Some diff), snapshots
+
+let private execute project (settings: Options) (discovery: Discovery) (leaf: Leaf) =
     let seed = leafSeed leaf.Id settings.Seed
     let words = [
         1L
@@ -212,6 +245,7 @@ let private execute (settings: Options) (discovery: Discovery) (leaf: Leaf) =
         Generated = None
         Admitted = None
         Replayed = 0
+        Snapshots = []
     }
     match attempt () with
     | Error failure -> failed failure
@@ -239,15 +273,17 @@ let private execute (settings: Options) (discovery: Discovery) (leaf: Leaf) =
                                     Found = "The final fresh-worker rerun did not reproduce the same failure."
                             }
                       }
+            let result, snapshots = compared project result response
             {
                 Finding = result
                 Generated = Some(response["generated"].GetValue<int>())
                 Admitted = Some(response["admitted"].GetValue<int>())
                 Replayed = if replayed then 1 else 0
+                Snapshots = snapshots
             }
 
 /// Each result is worked out when it is asked for.
-let private runLeaves settings (selection: string option) (discoveries: Discovery list) =
+let private runLeaves project settings (selection: string option) (discoveries: Discovery list) =
     let focused = discoveries |> List.exists (fun suite -> suite.Mode = "only")
     seq {
         for discovery in discoveries do
@@ -269,9 +305,10 @@ let private runLeaves settings (selection: string option) (discoveries: Discover
                             Generated = Some 0
                             Admitted = Some 0
                             Replayed = 0
+                            Snapshots = []
                         }
                     else
-                        yield execute settings discovery leaf
+                        yield execute project settings discovery leaf
     }
 
 let private combined counts =
@@ -296,7 +333,7 @@ let private discoverAll prepared settings roots =
             | Error finding -> good, finding :: bad)
         ([], [])
 
-let private campaign (prepared: TestAdapter.Prepared) settings selection (sources: SourceFile list) =
+let private campaign project (prepared: TestAdapter.Prepared) settings selection (sources: SourceFile list) =
     let chosen =
         prepared.Roots
         |> List.filter (fun root ->
@@ -306,7 +343,7 @@ let private campaign (prepared: TestAdapter.Prepared) settings selection (source
     let discoveries, failures = discoverAll prepared settings chosen
     let executed =
         try
-            runLeaves settings selection (List.rev discoveries) |> List.ofSeq
+            runLeaves project settings selection (List.rev discoveries) |> List.ofSeq
         finally
             for discovery in discoveries do
                 (discovery.Session :> IDisposable).Dispose()
@@ -319,6 +356,15 @@ let private campaign (prepared: TestAdapter.Prepared) settings selection (source
         |> hashText
     let configuration =
         discoveries |> List.sortBy (fun suite -> suite.Root.Id) |> List.map (fun suite -> hash suite.Image)
+    let snapshots = executed |> List.collect _.Snapshots
+    // Only a whole run in which every test got as far as its snapshots knows which files nothing uses.
+    let complete =
+        results |> List.forall (fun item -> List.contains item.Diagnostic.Code [ "V001"; "Q004"; "V007"; "V008" ])
+    let abandoned =
+        if selection.IsNone && complete then
+            Snapshots.unused project (snapshots |> List.map _.Path |> Set.ofList)
+        else
+            []
     let next =
         results
         |> List.filter (fun result -> result.Diagnostic.Code <> "V001" && result.Diagnostic.Code <> "Q004")
@@ -329,6 +375,7 @@ let private campaign (prepared: TestAdapter.Prepared) settings selection (source
             SourceFingerprint = Some sourceHash
             ConfigurationFingerprint = Some(hashText (String.concat "\000" configuration))
             Next = next
+            Artifacts = abandoned
             Work = {
                 Replayed = Some(executed |> List.sumBy _.Replayed)
                 Generated = if failures.IsEmpty then combined (executed |> List.map _.Generated) else None
@@ -338,15 +385,15 @@ let private campaign (prepared: TestAdapter.Prepared) settings selection (source
             }
     }
     if results.IsEmpty then
-        { report with RequestError = Some "No exposed Test.Test values matched under tests/." }
+        { report with RequestError = Some "No exposed Test.Test values matched under tests/." }, []
     else
-        report
+        report, snapshots
 
-let run catalog assemblies project selection settings =
+let private runAll catalog assemblies project selection settings =
     if settings.Count < 1 || settings.Count > 100000 then
-        invalid settings selection "--count must be between 1 and 100000."
+        invalid settings selection "--count must be between 1 and 100000.", []
     elif selection = Some "" then
-        invalid settings selection "--test needs an exact root or leaf ID."
+        invalid settings selection "--test needs an exact root or leaf ID.", []
     else
         try
             let sources = Project.checks project
@@ -365,18 +412,30 @@ let run catalog assemblies project selection settings =
                                 diagnostic.Found
                                 "source checking"
                         { item with Diagnostic = diagnostic })
-                { empty settings selection with Results = results }
-            | Ok prepared -> campaign prepared settings selection sources
-        with error -> {
-            empty settings selection with
-                Results = [
-                    finding Kind.Unit "verification" project nowhere "V012" error.Message "verification infrastructure"
-                ]
-        }
+                { empty settings selection with Results = results }, []
+            | Ok prepared -> campaign project prepared settings selection sources
+        with error ->
+            let problem =
+                finding Kind.Unit "verification" project nowhere "V012" error.Message "verification infrastructure"
+            { empty settings selection with Results = [ problem ] }, []
+
+let run catalog assemblies project selection settings = runAll catalog assemblies project selection settings |> fst
+
+/// Runs the tests, then writes the snapshots that differ from their approved files. Gives the paths it wrote, and what
+/// the run found apart from them. A test that did not pass has nothing to approve.
+let approve catalog assemblies project selection =
+    let report, snapshots = runAll catalog assemblies project selection defaults
+    let written = snapshots |> List.filter (Snapshots.matches >> not)
+    for snapshot in written do
+        Snapshots.approve project snapshot
+    let others =
+        report.Results
+        |> List.filter (fun item -> not (List.contains item.Diagnostic.Code [ "V001"; "Q004"; "V007"; "V008" ]))
+    written, (if report.RequestError.IsSome || not others.IsEmpty then Some { report with Results = others } else None)
 
 /// The tests as mutation testing uses them, or none when the project has no suite.
-let forMutation catalog assemblies (sources: SourceFile list) : MutationTesting.Tests option =
-    let fails (item: Finding) = List.contains item.Diagnostic.Code [ "V002"; "V003"; "V004" ]
+let forMutation project catalog assemblies (sources: SourceFile list) : MutationTesting.Tests option =
+    let fails (item: Finding) = List.contains item.Diagnostic.Code [ "V002"; "V003"; "V004"; "V008" ]
     let ready (sources: SourceFile list) =
         match TestAdapter.prepare catalog assemblies sources with
         | Error _ -> None
@@ -385,7 +444,7 @@ let forMutation catalog assemblies (sources: SourceFile list) : MutationTesting.
     let results (prepared: TestAdapter.Prepared) use' =
         let discoveries, failures = discoverAll prepared defaults prepared.Roots
         try
-            Seq.append failures (runLeaves defaults None (List.rev discoveries) |> Seq.map _.Finding)
+            Seq.append failures (runLeaves project defaults None (List.rev discoveries) |> Seq.map _.Finding)
             |> Seq.filter fails
             |> Seq.map _.Diagnostic.Id
             |> use'
