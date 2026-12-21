@@ -18,6 +18,11 @@ type Binding = {
 }
 type Library = { Functions: Map<string, Binding>; Types: Map<GlobalName, System.Type> }
 
+let private withLiteral (method: MethodInfo) =
+    method.GetCustomAttribute<WithLiteralAttribute>()
+    |> Option.ofObj
+    |> Option.map (fun mark -> method.DeclaringType.GetMethod mark.Method)
+
 let load (assemblies: Assembly list) : Library =
     let functions = Dictionary<string, Binding>()
     let types = Dictionary<GlobalName, System.Type>()
@@ -61,10 +66,7 @@ let load (assemblies: Assembly list) : Library =
                             && (range.Name, range.ParameterType) = ("range", typeof<int64>))
                     let binding = {
                         Method = method
-                        WithLiteral =
-                            method.GetCustomAttribute<WithLiteralAttribute>()
-                            |> Option.ofObj
-                            |> Option.map (fun mark -> kind.GetMethod mark.Method)
+                        WithLiteral = withLiteral method
                         Filled = (if placed then parameters.Length - 2 else parameters.Length)
                         Placed = placed
                         Needs = [ for need in method.GetCustomAttributes<NeedsAttribute>() -> need.Service ]

@@ -268,8 +268,8 @@ public sealed class ElmTypeIsAttribute(string name, Type type) : Attribute
 }
 
 /// <summary>
-/// Names the method to call instead when the last argument is an <c>Int</c> written in the code. It is in the same class,
-/// with the same signature and answers, and is quicker because .NET works out part of it while compiling.
+/// Names the method to call instead when the last argument is an <c>Int</c> written in the code. It is in the same
+/// class, with the same signature and answers, and is quicker because .NET works out part of it while compiling.
 /// </summary>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class WithLiteralAttribute(string method) : Attribute
