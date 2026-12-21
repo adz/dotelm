@@ -259,37 +259,51 @@ let ``the CLI discovers check folders and writes diagnostic JSON`` () =
         Console.SetOut previous
         IO.Directory.Delete(folder.FullName, true)
 
+/// Both Int extrema, values around them and ±100, and 256 random values.
+let private differentialInputs () =
+    let random = Random 913
+    [ Int64.MinValue; Int64.MinValue + 1L; Int64.MaxValue; Int64.MaxValue - 1L; -101L; -100L; -1L; 0L; 1L; 100L; 101L ]
+    @ [ for _ in 1..256 -> random.NextInt64(Int64.MinValue, Int64.MaxValue) ]
+
+/// Elm's `//` at its edges: by 0, by -1 at the smallest Int, and truncation toward zero.
+let private divisions = [
+    yield "n // 0 == 0"
+    yield "n // 1 == n"
+    yield "if n == -9223372036854775808 then n // (-1) == n else True"
+    yield "if n == -9223372036854775807 then n // (-1) == 9223372036854775807 else True"
+    yield "n // n == 1"
+    yield "if n /= 0 then n // n == 1 else True"
+    for c in -4 .. 4 do
+        let literal = if c < 0 then $"({c})" else string c
+        yield $"n // {literal} <= n"
+        yield $"if n >= 0 then n // {literal} <= n else True"
+        yield $"if n >= 0 then n // {literal} >= 0 else True"
+        yield $"{literal} // n == 0"
+]
+
 [<Theory>]
 [<InlineData(false)>]
 [<InlineData(true)>]
 let ``generated expressions agree with compiled execution including both Int extrema`` useZ3 =
-    let expressions = [
-        yield "n + 0 == n"
-        yield "n - 0 == n"
-        yield "n * 1 == n"
-        yield "n * 0 == 0"
-        yield "if n == -9223372036854775808 then n * (-1) == n else True"
-        yield "if n == 9223372036854775807 then n * 2 == n else True"
-        yield "if n == -9223372036854775808 then -n == n else True"
-        yield "if n == 9223372036854775807 then n + 1 == n else True"
-        yield "n // 0 == 0"
-        yield "n // 1 == n"
-        yield "if n == -9223372036854775808 then n // (-1) == n else True"
-        yield "if n == -9223372036854775807 then n // (-1) == 9223372036854775807 else True"
-        yield "n // n == 1"
-        yield "if n /= 0 then n // n == 1 else True"
-        for c in -4 .. 4 do
-            let literal = if c < 0 then $"({c})" else string c
-            yield $"if n >= -100 && n <= 100 then n + {literal} - {literal} == n else True"
-            yield $"if n >= -100 && n <= 100 then n * {literal} == {literal} * n else True"
-            yield $"n + {literal} > n"
-            yield $"n - {literal} < n"
-            yield $"n == {literal}"
-            yield $"n // {literal} <= n"
-            yield $"if n >= 0 then n // {literal} <= n else True"
-            yield $"if n >= 0 then n // {literal} >= 0 else True"
-            yield $"{literal} // n == 0"
-    ]
+    let expressions =
+        divisions
+        @ [
+            yield "n + 0 == n"
+            yield "n - 0 == n"
+            yield "n * 1 == n"
+            yield "n * 0 == 0"
+            yield "if n == -9223372036854775808 then n * (-1) == n else True"
+            yield "if n == 9223372036854775807 then n * 2 == n else True"
+            yield "if n == -9223372036854775808 then -n == n else True"
+            yield "if n == 9223372036854775807 then n + 1 == n else True"
+            for c in -4 .. 4 do
+                let literal = if c < 0 then $"({c})" else string c
+                yield $"if n >= -100 && n <= 100 then n + {literal} - {literal} == n else True"
+                yield $"if n >= -100 && n <= 100 then n * {literal} == {literal} * n else True"
+                yield $"n + {literal} > n"
+                yield $"n - {literal} < n"
+                yield $"n == {literal}"
+        ]
     let text =
         expressions
         |> List.mapi (fun index expression -> $"p{index} : Int -> Bool\np{index} n = {expression}")
@@ -307,22 +321,7 @@ let ``generated expressions agree with compiled execution including both Int ext
     let running = Generated.Running(Generated.image (Bootstrap.contents catalog.Value) modules roots |> verified)
     try
         running.Start()
-        let random = Random 913
-        let inputs =
-            [
-                Int64.MinValue
-                Int64.MinValue + 1L
-                Int64.MaxValue
-                Int64.MaxValue - 1L
-                -101L
-                -100L
-                -1L
-                0L
-                1L
-                100L
-                101L
-            ]
-            @ [ for _ in 1..256 -> random.NextInt64(Int64.MinValue, Int64.MaxValue) ]
+        let inputs = differentialInputs ()
         let mutable proved, refuted = 0, 0
         for name in roots do
             let run = running.Assembly.GetType("Properties").GetMethod(name.Name).CreateDelegate<Func<int64, bool>>()
@@ -626,8 +625,9 @@ let private gauge (name: string) body =
          + "bad : Int -> Gauge\nbad n = Gauge n\n"
          + body)
 
-/// A value made only by functions proved to keep the invariant keeps it, even when the rest of the function is not modelled;
-/// a value from anywhere else (a passed-in function, a direct construction, an unproved maker) is never proved this way.
+/// A value made only by functions proved to keep the invariant keeps it, even when the rest of the function is not
+/// modelled; a value from anywhere else (a passed-in function, a direct construction, an unproved maker) is never
+/// proved this way.
 [<Theory>]
 [<InlineData("load : String -> Maybe Gauge\nload text = String.toInt text |> Maybe.andThen make\n", "load", true)>]
 [<InlineData("given : (Int -> Gauge) -> String -> Maybe Gauge\ngiven f text = String.toInt text |> Maybe.map f\n",
@@ -635,7 +635,8 @@ let private gauge (name: string) body =
              false)>]
 [<InlineData("built : String -> Maybe Gauge\nbuilt text = String.toInt text |> Maybe.map Gauge\n", "built", false)>]
 [<InlineData("viaBad : String -> Maybe Gauge\nviaBad text = String.toInt text |> Maybe.map bad\n", "viaBad", false)>]
-[<InlineData("again : String -> Maybe Gauge\nagain text = String.toInt text |> Maybe.andThen (\\n -> again (String.fromInt n))\n",
+[<InlineData("again : String -> Maybe Gauge\n"
+             + "again text = String.toInt text |> Maybe.andThen (\\n -> again (String.fromInt n))",
              "again",
              false)>]
 let ``a type rule holds for values made only by functions proved to keep it``

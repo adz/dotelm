@@ -1379,9 +1379,9 @@ module private RuleAnswers =
                 | _ -> false))
 
     /// The functions that a type-rule obligation's values of `target` come from, when every such value comes from the
-    /// function's own inputs (assumed valid) or from a call to a function with its own obligation for `target`: it never
-    /// builds one, and never gets one from a function value it did not define. Polymorphic library functions only move
-    /// the values they are given. None when a value of `target` may come from anywhere else.
+    /// function's own inputs (assumed valid) or from a call to a function with its own obligation for `target`: it
+    /// never builds one, and never gets one from a function value it did not define. Polymorphic library functions
+    /// only move the values they are given. None when a value of `target` may come from anywhere else.
     let private builtOnlyBy (context: Context) (property: GlobalName) =
         match Map.tryFind property context.Prepared.Obligations with
         | Some(Type.Named(guarded, _) as target, _) ->
@@ -1711,9 +1711,8 @@ module private ContractAnswers =
             |> Seq.collect callChecks
             |> Seq.tryFind (fun result -> result.Verdict <> Verdict.Proved)
             |> Option.map (fun result ->
-                fromAnswer
-                    $"depends on {qualified target} meeting {result.Property.Name}, which is not proved: {result.Diagnostic.Found}"
-                    result)
+                let dependency = $"depends on {qualified target} meeting {result.Property.Name}"
+                fromAnswer $"{dependency}, which is not proved: {result.Diagnostic.Found}" result)
         let ruleFailure (target: GlobalName) =
             answers
             |> List.tryFind (fun result ->
@@ -1722,9 +1721,8 @@ module private ContractAnswers =
                 && not (result.Property.Name.Contains "/requires")
                 && result.Verdict <> Verdict.Proved)
             |> Option.map (fun result ->
-                fromAnswer
-                    $"depends on {qualified target} keeping {result.Property.Name}, which is not proved: {result.Diagnostic.Found}"
-                    result)
+                let dependency = $"depends on {qualified target} keeping {result.Property.Name}"
+                fromAnswer $"{dependency}, which is not proved: {result.Diagnostic.Found}" result)
         let rec prerequisite active target =
             match state.TryGetValue target with
             | true, found -> found
