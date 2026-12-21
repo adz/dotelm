@@ -4,8 +4,8 @@
 module DotElm.Cli.Format
 
 open System
-open System.Diagnostics
 open System.IO
+open System.Text
 open System.Text.Json
 open DotElm.Compiler
 
@@ -17,36 +17,12 @@ let private missing path =
 
 // ---- Running elm-format
 
-let private runElmFormat
-    (input: string option)
-    (arguments: string list)
-    (working: string)
-    : Result<int * string * string, string> =
-    let start = ProcessStartInfo(elmFormat.Value, UseShellExecute = false, WorkingDirectory = working)
-    start.RedirectStandardOutput <- true
-    start.RedirectStandardError <- true
-    if input.IsSome then start.RedirectStandardInput <- true
-    for argument in arguments do
-        start.ArgumentList.Add argument
-    use proc = new Process(StartInfo = start)
-    try
-        if not (proc.Start()) then
-            Error "elm-format did not start"
-        else
-            // Read both pipes concurrently so a full pipe can never deadlock, and only then write
-            // standard input, so a large file cannot block on a full output pipe.
-            let outputTask = proc.StandardOutput.ReadToEndAsync()
-            let errorTask = proc.StandardError.ReadToEndAsync()
-            match input with
-            | Some text ->
-                proc.StandardInput.Write text
-                proc.StandardInput.Close()
-            | None -> ()
-            proc.WaitForExit()
-            Ok(proc.ExitCode, outputTask.GetAwaiter().GetResult(), errorTask.GetAwaiter().GetResult())
-    with
-    | :? System.ComponentModel.Win32Exception -> Error(missing elmFormat.Value)
-    | :? IOException as error -> Error("elm-format could not run: " + error.Message)
+let private runElmFormat (text: string) : Result<string, string> =
+    match Tools.run elmFormat.Value [ "--stdin"; version ] (Directory.GetCurrentDirectory()) text with
+    | Ok output -> Ok(Encoding.UTF8.GetString output)
+    | Error(Tools.Problem.Refused errors) -> Error errors
+    | Error(Tools.Problem.NotStarted _) -> Error(missing elmFormat.Value)
+    | Error(Tools.Problem.Interrupted reason) -> Error("elm-format could not run: " + reason)
 
 // ---- Saying what the compiler says
 
@@ -192,14 +168,10 @@ let rec formatText (text: string) : TextOutcome =
             if remaining = 0 then
                 { Text = current; Left = None; Problem = None }
             else
-                match runElmFormat (Some current) [ "--stdin"; version ] (Directory.GetCurrentDirectory()) with
+                match runElmFormat current with
                 | Error problem -> { Text = current; Left = None; Problem = Some problem }
-                | Ok(exit, output, errors) when exit = 0 ->
-                    if output = current then
-                        { Text = output; Left = None; Problem = None }
-                    else
-                        settle (remaining - 1) output
-                | Ok(_, _, errors) -> { Text = current; Left = None; Problem = Some(errors.Trim()) }
+                | Ok output when output = current -> { Text = output; Left = None; Problem = None }
+                | Ok output -> settle (remaining - 1) output
         settle 3 text
 
 type FileOutcome = { Path: string; Changed: bool; Left: string option; Problem: string option }

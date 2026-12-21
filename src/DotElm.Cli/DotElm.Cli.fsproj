@@ -8,6 +8,7 @@
   <ItemGroup>
     <Compile Include="Collector.fs" />
     <Compile Include="Project.fs" />
+    <Compile Include="Tools.fs" />
     <Compile Include="Format.fs" />
     <Compile Include="Json.fs" />
     <Compile Include="Protocol.fs" />
@@ -24,6 +25,7 @@
     <Compile Include="ReleaseGate.fs" />
     <EmbeddedResource Include="verification/Runner.elm" LogicalName="DotElm.TestBridge.elm" />
     <Compile Include="Program.fs" />
+    <PackageReference Include="Axial.Process" />
     <ProjectReference Include="../DotElm.Compiler/DotElm.Compiler.fsproj" />
     <ProjectReference Include="../DotElm.Core/DotElm.Core.csproj" />
     <ProjectReference Include="../DotElm.Runtime/DotElm.Runtime.csproj" />

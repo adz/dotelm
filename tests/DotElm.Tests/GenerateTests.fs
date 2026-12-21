@@ -281,7 +281,8 @@ let ``records keep their other fields`` () =
     shows "(1,\"x\")" "get f r = (f r, r.name)\nit = get .id { id = 1, name = \"x\" }"
 
 let internal nestedRecords =
-    "type alias Named r = { r | name : String }\ntype alias Aged r = { r | age : Int }\ntype alias Both r = Named (Aged r)\n"
+    "type alias Named r = { r | name : String }\ntype alias Aged r = { r | age : Int }\n"
+    + "type alias Both r = Named (Aged r)\n"
     + "type alias Three r = Both { r | city : String }\ntype alias Holder r = { inner : Named (Aged r), extra : Int }\n"
     + "older : Both r -> Both r\nolder p = { p | age = p.age + 1 }\n"
     + "twice : (Both r -> Both r) -> Both r -> Both r\ntwice f p = f (f p)\n"

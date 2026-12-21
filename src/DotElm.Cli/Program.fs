@@ -38,7 +38,7 @@ dotelm check --project DIR (--pipe NAME | --fresh) [--format text|json] [--libra
 dotelm language-server [--project DIR] [--library DIR]... [--libraries DIR]
     Serves an editor over standard input and output. Without --project it finds the elm.json around what the editor opens.
 dotelm mcp --project DIR [--library DIR]... [--assembly FILE]... [--libraries DIR]
-    Serves the look, uses, run, check, prove, test, mutate and format tools as an MCP server over standard input and output.
+    Serves the look, uses, run, check, prove, test, mutate and format tools as an MCP server over stdin and stdout.
 dotelm inspect --project DIR [--format text|json] (look|uses|run|check|prove|test|mutate) [JSON-arguments]
     One inspect operation as a command. The JSON arguments are the same object the MCP tools take.
 dotelm format --project DIR [--check] [FILE ...]
@@ -292,17 +292,12 @@ let private reviewBefore (options: Options) catalog : Result<RulesReview.Entry a
     | None -> Ok([||], "every rule, as no --since commit was given")
     | Some reference ->
         let project = options["--project"]
-        let git (arguments: string list) =
-            let start = Diagnostics.ProcessStartInfo("git", RedirectStandardOutput = true, RedirectStandardError = true)
-            start.WorkingDirectory <- project
-            for argument in arguments do
-                start.ArgumentList.Add argument
-            use command = Diagnostics.Process.Start start
-            use output = new MemoryStream()
-            command.StandardOutput.BaseStream.CopyTo output
-            let errors = command.StandardError.ReadToEnd()
-            command.WaitForExit()
-            if command.ExitCode = 0 then Ok(output.ToArray()) else Error(errors.Trim())
+        let git arguments =
+            Tools.run "git" arguments project ""
+            |> Result.mapError (function
+                | Tools.Problem.NotStarted reason -> "git could not be started: " + reason
+                | Tools.Problem.Refused reason
+                | Tools.Problem.Interrupted reason -> reason)
         let folder = Directory.CreateTempSubdirectory "dotelm-review-"
         try
             git [ "rev-parse"; "--show-prefix" ]
