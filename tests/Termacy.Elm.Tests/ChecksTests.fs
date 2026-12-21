@@ -674,3 +674,43 @@ let ``integer division is modelled exactly`` text expected =
     let report = (checker ()).Run(lower [ property text ])
     let answer = Assert.Single report.Answers
     Assert.True((answer.Verdict.ToString() = expected), answer.Diagnostic.Found)
+
+/// A recursive function's own promise, assumed at its recursive calls on strictly smaller arguments, proves it by
+/// induction; a call that is not smaller, a false base case, or a changed other argument never proves it.
+[<Theory>]
+[<InlineData("firstPositive : List Int -> Int\nfirstPositive xs =\n    ensures result > 0\n    case xs of\n        [] ->\n            1\n\n        x :: rest ->\n            if x > 0 then x else firstPositive rest",
+             "firstPositive",
+             "Proved")>]
+[<InlineData("minimumOr : Int -> List Int -> Int\nminimumOr d xs =\n    ensures result <= d\n    case xs of\n        [] ->\n            d\n\n        x :: rest ->\n            min x (minimumOr d rest)",
+             "minimumOr",
+             "Proved")>]
+[<InlineData("type Tree\n    = Leaf\n    | Node Tree Int Tree\n\n\nlowest : Tree -> Int\nlowest t =\n    ensures result <= 0\n    case t of\n        Leaf ->\n            0\n\n        Node l v r ->\n            min v (min (lowest l) (lowest r))",
+             "lowest",
+             "Proved")>]
+[<InlineData("loop : List Int -> Int\nloop xs =\n    ensures result > 0\n    case xs of\n        [] ->\n            1\n\n        x :: rest ->\n            loop (x :: rest)",
+             "loop",
+             "Unknown")>]
+[<InlineData("firstPositive : List Int -> Int\nfirstPositive xs =\n    ensures result > 0\n    case xs of\n        [] ->\n            0\n\n        x :: rest ->\n            if x > 0 then x else firstPositive rest",
+             "firstPositive",
+             "Refuted")>]
+[<InlineData("shifted : Int -> List Int -> Int\nshifted d xs =\n    requires d < 1000\n    ensures result <= d\n    case xs of\n        [] ->\n            d\n\n        x :: rest ->\n            shifted (d + 1) rest",
+             "shifted",
+             "Refuted")>]
+[<InlineData("down : Int -> List Int -> Int\ndown n xs =\n    requires n > 0\n    ensures result > 0\n    case xs of\n        [] ->\n            n\n\n        x :: rest ->\n            down (n - 1) rest",
+             "down",
+             "NotProved")>]
+[<InlineData("countdown : Int -> Int\ncountdown n =\n    ensures result == 0\n    if n <= 0 then\n        0\n\n    else\n        countdown (n - 1)",
+             "countdown",
+             "Proved")>]
+[<InlineData("zeroAt : Int -> Int\nzeroAt n =\n    ensures result == 0\n    if n == 0 then\n        0\n\n    else\n        zeroAt (n - 1)",
+             "zeroAt",
+             "NotProved")>]
+[<InlineData("ping : List Int -> Int\nping xs =\n    ensures result > 0\n    case xs of\n        [] ->\n            1\n\n        x :: rest ->\n            pong rest\n\n\npong : List Int -> Int\npong xs =\n    ping (0 :: xs)",
+             "ping",
+             "NotProved")>]
+let ``a recursive function's own promise is proved by induction only over smaller arguments`` text name expected =
+    let report = (checker ()).Run(lower [ source "Recursive" ("module Recursive exposing (..)\n\n\n" + text + "\n") ])
+    let answer = report.Answers |> List.find (fun answer -> answer.Property.Name = name + "/ensures1")
+    match expected with
+    | "NotProved" -> Assert.True(answer.Verdict <> Checks.Verdict.Proved, answer.Diagnostic.Found)
+    | expected -> Assert.True((answer.Verdict.ToString() = expected), answer.Diagnostic.Found)

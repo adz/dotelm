@@ -390,15 +390,20 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
                     // Congruence is a global property of the function, so compare the
                     // arguments and results without narrowing them by the path that
                     // happened to reach this call.
-                    let argumentsEqual =
-                        under alwaysTrue (fun () ->
-                            List.fold2
-                                (fun holds left right -> solver.And holds (equalValues left right))
-                                alwaysTrue
-                                previousArguments
-                                arguments)
-                    let resultsEqual = under alwaysTrue (fun () -> equalValues previousResult result)
-                    solver.Assume(solver.Or (solver.Not argumentsEqual) resultsEqual)
+                    // When the arguments or results cannot be compared (two opaque values), the call is simply
+                    // not tied to the earlier one: a missing assumption never proves anything false.
+                    try
+                        let argumentsEqual =
+                            under alwaysTrue (fun () ->
+                                List.fold2
+                                    (fun holds left right -> solver.And holds (equalValues left right))
+                                    alwaysTrue
+                                    previousArguments
+                                    arguments)
+                        let resultsEqual = under alwaysTrue (fun () -> equalValues previousResult result)
+                        solver.Assume(solver.Or (solver.Not argumentsEqual) resultsEqual)
+                    with Unknown _ ->
+                        ()
             evaluatedCalls.Add(name, arguments, result)
             result
     let evaluateAll evaluate expressions =

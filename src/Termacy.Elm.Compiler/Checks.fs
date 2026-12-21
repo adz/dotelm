@@ -1158,12 +1158,11 @@ let private tryInduction (preparation: PropertyPreparation) solver result =
     else
         let inputs = preparation.Inputs
         let definition = inputs.Definitions[result.Property]
+        let context = translationContext inputs
+        let premise = Map.tryFind result.Property preparation.Assumptions
         match
-            ChecksInduction.prove
-                (translationContext inputs)
-                solver
-                (Map.tryFind result.Property preparation.Assumptions)
-                definition
+            ChecksInduction.prove context solver premise definition
+            |> Option.orElseWith (fun () -> ChecksInduction.proveRecursive context solver premise definition)
         with
         | Some basis -> {
             result with
