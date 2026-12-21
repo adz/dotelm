@@ -1357,6 +1357,75 @@ module private RuleAnswers =
         | Some { Quantified = []; Body = body } -> safe Set.empty body
         | _ -> false
 
+    /// True when values of type `target` can sit inside a value of this type, through fields and type arguments.
+    let rec private holds (types: Map<GlobalName, TypeDefinition>) target active kind =
+        kind = target
+        || (not (Set.contains kind active)
+            && (let active = Set.add kind active
+                match kind with
+                | Type.Function(_, result) -> holds types target active result
+                | Type.Tuple items -> List.exists (holds types target active) items
+                | Type.Record(fields, _) -> fields |> Map.exists (fun _ field -> holds types target active field)
+                | Type.Named(name, given) ->
+                    match Map.tryFind name types with
+                    | Some definition ->
+                        definition.Cases
+                        |> List.exists (fun (_, fields) ->
+                            List.exists
+                                (Types.instantiate definition.Parameters given >> holds types target active)
+                                fields)
+                    | None -> List.exists (holds types target active) given
+                | _ -> false))
+
+    /// The functions that a type-rule obligation's values of `target` come from, when every such value comes from the
+    /// function's own inputs (assumed valid) or from a call to a function with its own obligation for `target`: it never
+    /// builds one, and never gets one from a function value it did not define. Polymorphic library functions only move
+    /// the values they are given. None when a value of `target` may come from anywhere else.
+    let private builtOnlyBy (context: Context) (property: GlobalName) =
+        match Map.tryFind property context.Prepared.Obligations with
+        | Some(Type.Named(guarded, _) as target, _) ->
+            let original = { property with Name = property.Name.Split('/')[0] }
+            let holdsTarget = holds context.Types target Set.empty
+            let isFunction =
+                function
+                | Type.Function _ -> true
+                | _ -> false
+            let hasObligation (name: GlobalName) =
+                context.Prepared.Obligations
+                |> Map.exists (fun key (kind, _) ->
+                    key.Module = name.Module
+                    && key.Name.StartsWith(name.Name + "/", StringComparison.Ordinal)
+                    && kind = target)
+            let rec scan (active: Set<GlobalName>) (providers: Set<GlobalName>) (value: Expr) : Set<GlobalName> option =
+                let children () =
+                    (Some providers, Exprs.children value.Form)
+                    ||> List.fold (fun found child -> found |> Option.bind (fun found -> scan active found child))
+                let opaqueHead (head: Expr) =
+                    match head.Form with
+                    | Core.Form.Global _
+                    | Core.Form.External _
+                    | Core.Form.Constructor _
+                    | Core.Form.Lambda _ -> false
+                    | _ -> true
+                match value.Form with
+                | Core.Form.Constructor(constructor, _) when constructor.Type = guarded -> None
+                | Core.Form.Record _
+                | Core.Form.Update _ when value.Type = target -> None
+                | Core.Form.Apply(head, _) when opaqueHead head && holdsTarget value.Type -> None
+                | Core.Form.Local _
+                | Core.Form.Part _ when isFunction value.Type && holdsTarget value.Type -> None
+                | Core.Form.Global(name, _) when name <> original && hasObligation name -> Some(Set.add name providers)
+                | Core.Form.Global(name, _) when name = original -> None
+                | Core.Form.Global(name, _) ->
+                    match Map.tryFind name context.Definitions with
+                    | Some definition when not (Set.contains name active) ->
+                        scan (Set.add name active) providers definition.Body
+                    | _ -> Some providers
+                | _ -> children ()
+            Map.tryFind original context.Definitions
+            |> Option.bind (fun definition -> scan (Set.singleton original) Set.empty definition.Body)
+        | _ -> None
+
     type Resolution(context: Context, current: Map<GlobalName, Answer>) =
         let resolved = Dictionary<GlobalName, Answer * (GlobalName * string * Verdict) option>()
         let guarded =
@@ -1393,6 +1462,23 @@ module private RuleAnswers =
             }
             let candidate = normalize context candidate |> Option.defaultValue actual
             if candidate.Verdict = Verdict.Proved then candidate else actual
+        let madeBy (actual: Answer) (property: GlobalName) (providers: Set<GlobalName>) =
+            let source =
+                if providers.IsEmpty then
+                    "its inputs"
+                else
+                    "its inputs and " + (providers |> Seq.map qualified |> String.concat ", ")
+            let candidate = {
+                answer
+                    context.Prepared.Modules[property.Module]
+                    context.Definitions[property]
+                    Verdict.Proved
+                    None
+                    $"every value it returns of this type comes from {source}, which keep the type rules" with
+                    Samples = actual.Samples
+            }
+            let candidate = normalize context candidate |> Option.defaultValue actual
+            if candidate.Verdict = Verdict.Proved then candidate else actual
         let blocked actual blocker =
             match blocker with
             | Some(provider, rule, verdict) when actual.Verdict <> Verdict.Refuted ->
@@ -1408,9 +1494,18 @@ module private RuleAnswers =
             | true, result -> result
             | _ ->
                 let actual = current[property]
+                let provenance =
+                    if actual.Verdict = Verdict.Unknown && not (Set.contains property active) then
+                        builtOnlyBy context property
+                        |> Option.filter (fun providers ->
+                            prerequisites (Set.add property active) property providers |> List.isEmpty)
+                    else
+                        None
                 let result =
                     if Set.contains property active then
                         unknown actual "cyclic result contracts have no established proof", None
+                    elif provenance.IsSome then
+                        madeBy actual property provenance.Value, None
                     elif not (context.Prepared.CrossCalls.Contains property) then
                         actual, None
                     else

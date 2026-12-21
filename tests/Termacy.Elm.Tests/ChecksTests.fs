@@ -607,3 +607,37 @@ let ``resident checked snapshots keep property answers across edits`` () =
     let report = run next reply
     Assert.Equal(0, report.Reused)
     Assert.Equal(Checks.Verdict.Refuted, report.Answers.Head.Verdict)
+
+let private gauge (name: string) body =
+    source
+        "Gauge"
+        ($"module Gauge exposing (Gauge, make, bad, {name})\ntype Gauge = Gauge Int\ninvariant (Gauge n) -> n >= 0\n"
+         + "make : Int -> Maybe Gauge\nmake n =\n    if n >= 0 then Just (Gauge n) else Nothing\n"
+         + "bad : Int -> Gauge\nbad n = Gauge n\n"
+         + body)
+
+/// A value made only by functions proved to keep the invariant keeps it, even when the rest of the function is not modelled;
+/// a value from anywhere else (a passed-in function, a direct construction, an unproved maker) is never proved this way.
+[<Theory>]
+[<InlineData("load : String -> Maybe Gauge\nload text = String.toInt text |> Maybe.andThen make\n", "load", true)>]
+[<InlineData("given : (Int -> Gauge) -> String -> Maybe Gauge\ngiven f text = String.toInt text |> Maybe.map f\n",
+             "given",
+             false)>]
+[<InlineData("built : String -> Maybe Gauge\nbuilt text = String.toInt text |> Maybe.map Gauge\n", "built", false)>]
+[<InlineData("viaBad : String -> Maybe Gauge\nviaBad text = String.toInt text |> Maybe.map bad\n", "viaBad", false)>]
+[<InlineData("again : String -> Maybe Gauge\nagain text = String.toInt text |> Maybe.andThen (\\n -> again (String.fromInt n))\n",
+             "again",
+             false)>]
+let ``a type rule holds for values made only by functions proved to keep it``
+    (body: string)
+    (name: string)
+    (proved: bool)
+    =
+    let report = (checker ()).Run(lower [ gauge name body ])
+    let answer = report.Answers |> List.find (fun answer -> answer.Property.Name = name + "/Gauge.invariant1")
+    Assert.True(
+        (answer.Verdict = Checks.Verdict.Proved) = proved,
+        sprintf "%A: %s" answer.Verdict answer.Diagnostic.Found
+    )
+    let maker = report.Answers |> List.find (fun answer -> answer.Property.Name = "make/Gauge.invariant1")
+    Assert.Equal(Checks.Verdict.Proved, maker.Verdict)
