@@ -13,6 +13,24 @@ public static class Lists
     [Elm("Elm.Kernel.List.toArray")]
     public static JsArray<A> ToArray<A>(ElmList<A> items) => new(items.ToArray());
 
+    /// <summary><c>List.foldl step made (List.reverse items)</c> without the reversed list.</summary>
+    /// <remarks>
+    /// An array is one object, where a reversed copy is one for each item. Copying them is most of what collecting
+    /// garbage costs a program that maps long lists.
+    /// </remarks>
+    [Elm("Elm.Kernel.List.foldReversed")]
+    public static B FoldReversed<A, B>(Fn<A, Fn<B, B>> step, B made, ElmList<A> items)
+    {
+        var all = items.ToArray();
+        if (step is Fn2<A, B, B> both)
+            for (var index = all.Length - 1; index >= 0; index--)
+                made = both.Call(all[index], made);
+        else
+            for (var index = all.Length - 1; index >= 0; index--)
+                made = step.Call(all[index]).Call(made);
+        return made;
+    }
+
     [Elm("Elm.Kernel.List.map2")]
     public static ElmList<R> Map2<A, B, R>(Fn<A, Fn<B, R>> function, ElmList<A> a, ElmList<B> b)
     {

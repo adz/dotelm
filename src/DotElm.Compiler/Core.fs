@@ -137,6 +137,30 @@ module Exprs =
         | Form.Let(group, body) -> (group.Bindings |> List.map _.Body) @ [ body ]
         | Form.Match(subject, _, branches) -> subject :: (branches |> List.map _.Body)
 
+    /// Rebuilds a form from new children, given in the order `children` lists them.
+    let withChildren (form: Form) (items: Expr list) =
+        match form, items with
+        | (Form.Constant _ | Form.Local _ | Form.Global _ | Form.External _ | Form.Constructor _), _ -> form
+        | Form.Tuple _, _ -> Form.Tuple items
+        | Form.List _, _ -> Form.List items
+        | Form.Record fields, _ -> Form.Record(List.map2 (fun (name, _) item -> name, item) fields items)
+        | Form.Update(_, fields), target :: rest ->
+            Form.Update(target, List.map2 (fun (name, _) item -> name, item) fields rest)
+        | Form.Part(_, step), [ target ] -> Form.Part(target, step)
+        | Form.Lambda(parameters, _), [ body ] -> Form.Lambda(parameters, body)
+        | Form.Apply _, head :: rest -> Form.Apply(head, rest)
+        | Form.Negate _, [ item ] -> Form.Negate item
+        | Form.If _, [ condition; yes; no ] -> Form.If(condition, yes, no)
+        | Form.Let(group, _), _ ->
+            let bodies, body = List.splitAt group.Bindings.Length items
+            Form.Let(
+                { group with Bindings = List.map2 (fun (b: Binding) e -> { b with Body = e }) group.Bindings bodies },
+                List.head body
+            )
+        | Form.Match(_, tree, branches), subject :: rest ->
+            Form.Match(subject, tree, List.map2 (fun (b: Branch) e -> { b with Body = e }) branches rest)
+        | _ -> failwith "withChildren: the children do not fit the form"
+
 /// Looking definitions up by name, in one module or across them.
 module Definitions =
     /// Every definition of a module, flattened out of its groups.

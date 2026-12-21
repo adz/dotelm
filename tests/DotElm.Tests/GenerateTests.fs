@@ -320,3 +320,28 @@ let ``elm/core passes its own tests`` () =
                 if problem <> "Nothing" then name
         ]
     )
+
+[<Fact>]
+let ``folding a reversed list builds no reversed list`` () =
+    let body = "module M exposing (..)\nit = List.foldl (+) 0 (List.reverse (List.range 1 200000))"
+    let running = Generated.Running(compile [ source "M" body ])
+    let before = GC.GetAllocatedBytesForCurrentThread()
+    // Starting works out the module's values.
+    running.Start()
+    let bytes = GC.GetAllocatedBytesForCurrentThread() - before
+    Assert.Equal("20000100000", running.Show("M", "it"))
+    // The list is 6,400,000 bytes, and a reversed copy would be as much again.
+    Assert.InRange(bytes, 6_400_000L, 9_000_000L)
+
+[<Fact>]
+let ``folding a reversed list keeps Elm's order, whatever the function's shape`` () =
+    let folds list =
+        shows "[1,2,3]" $"it = List.foldl (::) [] (List.reverse {list}) |> List.take 3"
+        shows "[1,2,3]" $"it = List.foldl (\\x -> let f rest = x :: rest in f) [] (List.reverse {list}) |> List.take 3"
+        shows "[2,3,4]" $"it = List.map (\\x -> x + 1) {list} |> List.take 3"
+    folds "[ 1, 2, 3 ]"
+    folds "(List.range 1 9000)"
+    shows "0" "it = List.foldl (+) 0 (List.reverse [])"
+    // Of two items that fail, the later one is reached first.
+    let step = "\\x -> if x == 5000 then Debug.todo \"early\" else if x == 8000 then Debug.todo \"late\" else x"
+    Assert.Contains("late", fault $"it = List.map ({step}) (List.range 1 9000)")

@@ -236,6 +236,15 @@ let private signatures (stamp: ModuleId -> obj) (methods: Map<GlobalName, Flat.M
         }
     methods |> Map.map (fun _ item -> signature item)
 
+/// The modules with their descriptions, kept for a module that has not changed.
+let private described (cache: Cache) (modules: Map<ModuleId, Module>) =
+    modules,
+    modules
+    |> Map.map (fun id core ->
+        match Map.tryFind id cache.Descriptions with
+        | Some old when obj.ReferenceEquals(old.Core, core) -> old
+        | _ -> describe core)
+
 /// The module ids returned are those whose IL was generated, not those whose cached bytes were loaded again.
 let build
     name
@@ -249,12 +258,7 @@ let build
     (valueMain: bool)
     : Result<Cache * Bundle * ModuleId list, string list> =
     Deep.run (fun () ->
-        let descriptions =
-            modules
-            |> Map.map (fun id core ->
-                match Map.tryFind id cache.Descriptions with
-                | Some old when obj.ReferenceEquals(old.Core, core) -> old
-                | _ -> describe core)
+        let modules, descriptions = described cache (Shortcuts.run library modules)
         let required = HashSet<ModuleId>()
         let rec require id =
             if descriptions.ContainsKey id && required.Add id then

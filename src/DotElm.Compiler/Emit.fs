@@ -1103,6 +1103,7 @@ let run
     (main: GlobalName option)
     : Result<byte array, string list> =
     Deep.run (fun () ->
+        let modules = Shortcuts.run library modules
         let schemes =
             Map.ofList [
                 for KeyValue(_, item) in modules do

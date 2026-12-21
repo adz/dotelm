@@ -463,30 +463,6 @@ let private occurrences target (item: Expr) =
 /// outermost first, the binding of the call's result, and the promise.
 type private Obligation = { Parameters: Parameter list; Guards: Expr list; Result: Binding; Ensures: Expr }
 
-/// Rebuilds a form from new children, given in the order `Exprs.children` lists them.
-let private withChildren (form: Form) (items: Expr list) =
-    match form, items with
-    | (Form.Constant _ | Form.Local _ | Form.Global _ | Form.External _ | Form.Constructor _), _ -> form
-    | Form.Tuple _, _ -> Form.Tuple items
-    | Form.List _, _ -> Form.List items
-    | Form.Record fields, _ -> Form.Record(List.map2 (fun (name, _) item -> name, item) fields items)
-    | Form.Update(_, fields), target :: rest ->
-        Form.Update(target, List.map2 (fun (name, _) item -> name, item) fields rest)
-    | Form.Part(_, step), [ target ] -> Form.Part(target, step)
-    | Form.Lambda(parameters, _), [ body ] -> Form.Lambda(parameters, body)
-    | Form.Apply _, head :: rest -> Form.Apply(head, rest)
-    | Form.Negate _, [ item ] -> Form.Negate item
-    | Form.If _, [ condition; yes; no ] -> Form.If(condition, yes, no)
-    | Form.Let(group, _), _ ->
-        let bodies, body = List.splitAt group.Bindings.Length items
-        Form.Let(
-            { group with Bindings = List.map2 (fun (b: Binding) e -> { b with Body = e }) group.Bindings bodies },
-            List.head body
-        )
-    | Form.Match(_, tree, branches), subject :: rest ->
-        Form.Match(subject, tree, List.map2 (fun (b: Branch) e -> { b with Body = e }) branches rest)
-    | _ -> failwith "withChildren: the children do not fit the form"
-
 /// A type rule's obligation or a check names a function's result directly (`rule (f x y)`), where an ensures binds
 /// it first: the one call, with a result that is not a Bool, of a function on distinct parameters of the obligation
 /// becomes a `result` binding.
@@ -512,7 +488,7 @@ let private boundResult (parameters: Parameter list) (conclusion: Expr) =
             if onParameters item then
                 { item with Form = Form.Local(result.Local, []) }
             else
-                { item with Form = withChildren item.Form (List.map replace (Exprs.children item.Form)) }
+                { item with Form = Exprs.withChildren item.Form (List.map replace (Exprs.children item.Form)) }
         Some(result, replace conclusion)
     | _ -> None
 
@@ -681,7 +657,7 @@ let private calledWithFixed definitions (obligation: Definition) (parts: Obligat
                     ->
                     let callHead = { callHead with Type = extended callHead.Type }
                     { item with Form = Form.Apply(callHead, locals fresh @ List.map passOn callArgs) }
-                | form -> { item with Form = withChildren form (List.map passOn (Exprs.children form)) }
+                | form -> { item with Form = Exprs.withChildren form (List.map passOn (Exprs.children form)) }
             let name = { target with Name = target.Name + "$fixed" }
             let widened = {
                 callee with
