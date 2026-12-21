@@ -164,9 +164,15 @@ let ``what is opened just as its process is stopped is closed`` () =
         Work.Now(fun _ ->
             Task.Delay(20).ContinueWith(fun (_: Task) -> gate.SetResult()) |> ignore
             Unit())
+    // Real time, so that the other process has begun to open it.
+    let wait: Work<Unit> =
+        Work.Start(fun _ _ -> task {
+            do! Task.Delay 20
+            return Result<string, Unit>.Ok(Unit()) :> Result<string, Unit>
+        })
     let steps =
         spawn slow
-        |> andThen (fun id -> log.Say "go" |> andThen (fun _ -> release) |> andThen (fun _ -> kill id))
+        |> andThen (fun id -> wait |> andThen (fun _ -> log.Say "go") |> andThen (fun _ -> release) |> andThen (fun _ -> kill id))
         |> andThen (fun _ -> log.Say "stopped")
     run steps |> ignore
     Assert.Equal<string list>([ "go"; "open late"; "close late"; "stopped" ], log.Lines)

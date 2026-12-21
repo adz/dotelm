@@ -1,6 +1,6 @@
 # Using .NET libraries from Elm
 
-The design agreed on 22 December 2026 for milestone 16 of [plan.md](plan.md). Scopes are being built; the rest is not.
+The design agreed on 22 December 2026 for milestone 16 of [plan.md](plan.md). Scopes are built; the rest is not.
 What works today is in [the boundary guide](../docs/boundary.md).
 
 The question: how does a program use any .NET library without losing what Elm promises? A .NET method does not say
