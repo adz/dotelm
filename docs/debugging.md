@@ -1,7 +1,7 @@
 # Elm source debugging
 
 `Emit` embeds portable PDBs in the assemblies it returns. Release and development builds use the same writer, as does
-`build/Termacy.Elm.targets`. Copying or loading an assembly preserves its symbols. .NET can resolve surviving stack frames
+`build/DotElm.targets`. Copying or loading an assembly preserves its symbols. .NET can resolve surviving stack frames
 and source breakpoints through the embedded PDB without a sidecar. `dotelm build --out` and the MSBuild targets write whole source paths, since an editor sets a breakpoint by the whole
 path; `--short-paths`, which the targets pass when `ContinuousIntegrationBuild` is true, keeps equal sources giving equal bytes
 in any folder. Keep the original Elm sources available at the document
@@ -24,7 +24,7 @@ Other exception types have only the surviving physical frames, as with optimised
 `DebuggingTests` reads the PDBs through `System.Reflection.Metadata`, checks source hashes, executable lines, local/argument
 names, deterministic bytes, comment-only edits and warm/cold development equivalence. It also calls emitted functions from
 a C# fixture and inspects real stack frames in callbacks. `BoundaryTests` checks task callbacks in release and development
-images. `DebuggingTests.Measurements` reports warm 1001-line edits; setting `TERMACY_DEBUG_MEASURE` writes IL fingerprints and
+images. `DebuggingTests.Measurements` reports warm 1001-line edits; setting `DOTELM_DEBUG_MEASURE` writes IL fingerprints and
 assemblies for comparison outside the timed section. Breakpoints were tried by hand with
 netcoredbg: one set by the whole path of an Elm file stops there and shows arguments. Code stays optimised, so stepping can skip
 lines and a local that the JIT removed has no value.

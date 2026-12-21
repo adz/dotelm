@@ -13,9 +13,9 @@ Ordinary tests consume checked-in fixture/oracle data and need neither Elm nor t
 the oracle observations. Custom-operator fixtures run as an authorised elm/* test package, not as application code.
 
 Our English errors intentionally differ from Elm's. The **language verdict and principal scheme** come from Elm; exact
-Termacy diagnostic fields come from the specifications below. Elm reporting only its first error does not limit our error
+dotelm diagnostic fields come from the specifications below. Elm reporting only its first error does not limit our error
 count: run each independent bad obligation separately as well as combined. Package/kernel catalog diagnostics and target
-representations are Termacy rules, not claims about the reference compiler.
+representations are dotelm rules, not claims about the reference compiler.
 
 `«text»` marks the primary range, after removing the guillemets. It denotes the entire marked text, exclusive end. Multiple
 marks are numbered `«1:text»`, `«2:text»`. A fixture helper calculates expected UTF-16 offsets and code-point columns directly

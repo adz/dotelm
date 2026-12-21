@@ -8,7 +8,7 @@ if [ "${1:-}" = "--check" ]; then check=true; fi
 
 cd "$(dirname "$0")/.."
 
-cli="src/Termacy.Elm.Cli/bin/Debug/net10.0/dotelm"
+cli="src/DotElm.Cli/bin/Debug/net10.0/dotelm"
 
 exclude=(-not -path './vendor/*' -not -path './build/*' -not -path '*/bin/*' -not -path '*/obj/*' -not -path './.git/*')
 
@@ -19,7 +19,7 @@ mapfile -t shell < <(find . -name '*.sh' "${exclude[@]}" | sort)
 mapfile -t elm < <(find . -name '*.elm' "${exclude[@]}" | sort)
 
 if [ ! -x "$cli" ]; then
-	dotnet build src/Termacy.Elm.Cli/Termacy.Elm.Cli.fsproj -v q -m:1 -nr:false -p:UseSharedCompilation=false -warnaserror >/dev/null
+	dotnet build src/DotElm.Cli/DotElm.Cli.fsproj -v q -m:1 -nr:false -p:UseSharedCompilation=false -warnaserror >/dev/null
 fi
 
 if $check; then

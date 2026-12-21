@@ -4,7 +4,7 @@
 
 This was an experiment to choose a design; its code has been removed. **Result:** direct IL through `PersistedAssemblyBuilder`
 reloaded 23.6 times faster for a small module and 22.0 times for a large one; running speed was the same within noise.
-The handwritten C# reference programs it used remain in `tests/Termacy.Elm.Speed/Reference`.
+The handwritten C# reference programs it used remain in `tests/DotElm.Speed/Reference`.
 
 **Build**
 

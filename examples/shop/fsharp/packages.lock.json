@@ -99,27 +99,27 @@
           "xunit.extensibility.core": "[2.9.3]"
         }
       },
+      "dotelm.core": {
+        "type": "Project",
+        "dependencies": {
+          "DotElm.Runtime": "[1.0.0, )"
+        }
+      },
+      "dotelm.runtime": {
+        "type": "Project"
+      },
       "example.money": {
         "type": "Project",
         "dependencies": {
-          "Termacy.Elm.Core": "[1.0.0, )"
+          "DotElm.Core": "[1.0.0, )"
         }
       },
       "example.stock": {
         "type": "Project",
         "dependencies": {
-          "FSharp.Core": "[10.1.204, )",
-          "Termacy.Elm.Core": "[1.0.0, )"
+          "DotElm.Core": "[1.0.0, )",
+          "FSharp.Core": "[10.1.204, )"
         }
-      },
-      "termacy.elm.core": {
-        "type": "Project",
-        "dependencies": {
-          "Termacy.Elm.Runtime": "[1.0.0, )"
-        }
-      },
-      "termacy.elm.runtime": {
-        "type": "Project"
       }
     }
   }

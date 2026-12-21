@@ -10,7 +10,7 @@ A C# or F# project compiles an Elm project as part of its own build, and calls i
   <ProjectReference Include="../money/Example.Money.csproj" />
   <ProjectReference Include="../stock/Example.Stock.fsproj" />
 </ItemGroup>
-<Import Project="../../../build/Termacy.Elm.targets" />
+<Import Project="../../../build/DotElm.targets" />
 ```
 
 `ElmProject` is the folder with `elm.json`, and its name becomes the assembly's. The .NET side of a library is an ordinary reference. The

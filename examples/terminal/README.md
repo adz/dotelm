@@ -19,7 +19,7 @@ ignores broken pipes. Input memory is bounded by the current line/document, not 
 From the repository root, with a .NET 10 SDK, Python 3, and the Native AOT prerequisites (clang and zlib headers):
 
 ```sh
-dotnet build src/Termacy.Elm.Cli -c Release
+dotnet build src/DotElm.Cli -c Release
 dotnet publish examples/terminal/host -c Release -o /tmp/terminal-jit
 dotnet publish examples/terminal/host -c Release -r linux-x64 -p:PublishAot=true \
   -p:RestoreLockedMode=false -o /tmp/terminal-aot
@@ -48,7 +48,7 @@ Linux x64 reference measurement (warm cache, shared machine; timings are observa
 The same-runtime native comparison is about 17.5× faster to complete this tiny command and 35× smaller.
 These figures do not predict sustained throughput or cold-disk startup.
 
-The host imports `build/Termacy.Elm.targets`, sets `ElmMain`, and directly constructs the generated `Image`.
+The host imports `build/DotElm.targets`, sets `ElmMain`, and directly constructs the generated `Image`.
 Native publishing consumes the compiled Elm assembly; neither the compiler nor a loader ships in the result.
 In managed builds only, the host's build-only project reference builds the compiler first; build it explicitly
 before native/self-contained publishing. Where commands must use a dotnet wrapper, also pass
@@ -57,7 +57,7 @@ before native/self-contained publishing. Where commands must use a dotnet wrappe
 For example, feed the real compiler's JSON output (one complete document, not JSON fragments) to the command:
 
 ```sh
-dotnet src/Termacy.Elm.Cli/bin/Release/net10.0/dotelm.dll check --fresh --project examples/terminal/app --format json \
+dotnet src/DotElm.Cli/bin/Release/net10.0/dotelm.dll check --fresh --project examples/terminal/app --format json \
   --library examples/terminal/library --assembly examples/terminal/library/bin/Release/net10.0/Example.Terminal.dll \
   | /tmp/terminal-aot/elm-diagnostics
 ```

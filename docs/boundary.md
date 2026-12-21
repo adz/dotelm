@@ -46,7 +46,7 @@ type, is an error that shows both types.
 | `Int`, `Float`, `Bool`, `String`, `Char` | `long`, `double`, `bool`, `string`, `Rune` |
 | `()`, tuples, `List a` | `Unit`, `ElmTuple`, `ElmList<A>` |
 | `a -> b` | `Fn<A, B>`, called with `Call`, or `Apply.Call2` and so on for several arguments |
-| `Maybe`, `Result`, `Order` | classes of the same names in `Termacy.Elm.Core` |
+| `Maybe`, `Result`, `Order` | classes of the same names in `DotElm.Core` |
 | a type variable | a type parameter of the method; they may come in any order |
 | a type of the foreign module | the class marked with its name |
 | a record, as a whole argument | its fields, one parameter each, in the order of their names |
@@ -75,7 +75,7 @@ compiler lists them for every foreign function that the program can reach, inclu
 step. `Host.Run` compares that list with what it was given before it works out even the program's own values:
 
 ```text
-src/Main.elm:13:46: B001: expected a service of type Termacy.Elm.Core.IClock for Elm.Kernel.Process.sleep; found none. Add one with services.With<IClock>(...).
+src/Main.elm:13:46: B001: expected a service of type DotElm.Core.IClock for Elm.Kernel.Process.sleep; found none. Add one with services.With<IClock>(...).
 ```
 
 The list is every need that could arise, so a program that never reaches a branch still has to be given what the branch needs.

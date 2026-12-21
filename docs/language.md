@@ -54,7 +54,7 @@ conditions win in that layout, and elm-format never writes it.
 ## Parser
 
 `Parser.parseModule : string -> Result<Module, Error list>` produces the typed F# syntax in
-`src/Termacy.Elm.Compiler/Syntax.fs`. Operator chains remain flat; function application binds more tightly. Parentheses that
+`src/DotElm.Compiler/Syntax.fs`. Operator chains remain flat; function application binds more tightly. Parentheses that
 only group syntax do not introduce extra nodes. No name resolution or cross-module precedence is performed here. An omitted
 module header defaults to `Main exposing (..)`; the synthesized header and its parts have zero-width ranges at the start of
 the source.

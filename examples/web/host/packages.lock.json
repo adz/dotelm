@@ -34,24 +34,24 @@
           "SQLitePCLRaw.core": "2.1.14"
         }
       },
+      "dotelm.core": {
+        "type": "Project",
+        "dependencies": {
+          "DotElm.Runtime": "[1.0.0, )"
+        }
+      },
+      "dotelm.runtime": {
+        "type": "Project"
+      },
       "example.web": {
         "type": "Project",
         "dependencies": {
+          "DotElm.Core": "[1.0.0, )",
+          "DotElm.Runtime": "[1.0.0, )",
           "FSharp.Core": "[10.1.204, )",
           "Microsoft.Data.Sqlite": "[10.0.0, )",
-          "SQLitePCLRaw.bundle_e_sqlite3": "[2.1.14, )",
-          "Termacy.Elm.Core": "[1.0.0, )",
-          "Termacy.Elm.Runtime": "[1.0.0, )"
+          "SQLitePCLRaw.bundle_e_sqlite3": "[2.1.14, )"
         }
-      },
-      "termacy.elm.core": {
-        "type": "Project",
-        "dependencies": {
-          "Termacy.Elm.Runtime": "[1.0.0, )"
-        }
-      },
-      "termacy.elm.runtime": {
-        "type": "Project"
       },
       "Microsoft.Data.Sqlite": {
         "type": "CentralTransitive",

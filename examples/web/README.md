@@ -10,7 +10,7 @@ Customers in a SQLite file, shown and renamed in a browser. It listens on this m
 From the top of the repository, after `mise run check`:
 
 ```sh
-dotnet src/Termacy.Elm.Cli/bin/Debug/net10.0/dotelm.dll build --project examples/web/app --main Main.main --out /tmp/customers.dll \
+dotnet src/DotElm.Cli/bin/Debug/net10.0/dotelm.dll build --project examples/web/app --main Main.main --out /tmp/customers.dll \
   --library examples/web/library --assembly examples/web/library/bin/Debug/net10.0/Example.Web.dll
 sqlite3 /tmp/customers.db "create table customer (id integer primary key, name text not null); insert into customer values (1, 'Ada')"
 dotnet examples/web/host/bin/Debug/net10.0/Example.Web.Host.dll /tmp/customers.dll /tmp/customers.db 5080

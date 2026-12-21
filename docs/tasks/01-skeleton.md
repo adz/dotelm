@@ -4,8 +4,8 @@
 
 **Build**
 
-- `src/Termacy.Elm.Compiler` (F#), `src/Termacy.Elm.Runtime` (C#, no dependencies), `src/Termacy.Elm.Cli` (F#, command
-  `dotelm`), and `tests/Termacy.Elm.Tests`.
+- `src/DotElm.Compiler` (F#), `src/DotElm.Runtime` (C#, no dependencies), `src/DotElm.Cli` (F#, command
+  `dotelm`), and `tests/DotElm.Tests`.
 - One common test framework from NuGet, with versions pinned centrally and lock files on.
 - `mise run check`: build with warnings as errors, then run all tests.
 - A test that checks every file listed in `vendor/*/SHA256SUMS`, and fails if a file is missing, changed or not listed

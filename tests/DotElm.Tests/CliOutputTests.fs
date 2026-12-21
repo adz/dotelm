@@ -1,0 +1,76 @@
+/// Tests that call the tool's entry point and read what it prints: they replace the process's console, so they run
+/// alone.
+[<Xunit.Collection("serial")>]
+module DotElm.Tests.CliOutputTests
+
+open System
+open DotElm.Compiler
+open Xunit
+
+[<Fact>]
+let ``the CLI proves a src update whose command is opaque`` () =
+    let folder = IO.Directory.CreateTempSubdirectory("dotelm-checks-")
+    let previous = Console.Out
+    use output = new IO.StringWriter()
+    try
+        IO.Directory.CreateDirectory(IO.Path.Combine(folder.FullName, "src")) |> ignore
+        IO.Directory.CreateDirectory(IO.Path.Combine(folder.FullName, "checks")) |> ignore
+        IO.File.WriteAllText(
+            IO.Path.Combine(folder.FullName, "src/Counter.elm"),
+            ("module Counter exposing (Model(..), Msg(..), update)\n\n"
+             + "import Platform.Cmd exposing (Cmd)\n\n"
+             + "type Model = Model Int\n"
+             + "type Msg = Increment | Decrement\n\n"
+             + "update : Msg -> Model -> ( Model, Cmd Msg )\n"
+             + "update msg model =\n"
+             + "    case msg of\n"
+             + "        Increment -> ( model, Cmd.none )\n"
+             + "        Decrement -> ( model, Cmd.none )\n")
+        )
+        IO.File.WriteAllText(
+            IO.Path.Combine(folder.FullName, "checks/CounterChecks.elm"),
+            ("module CounterChecks exposing (step, commandSelf)\n\n"
+             + "import Counter exposing (Model(..), Msg(..), update)\n\n"
+             + "step : Msg -> Model -> Bool\nstep msg model = Tuple.first (update msg model) == model\n\n"
+             + "commandSelf : Msg -> Model -> Bool\ncommandSelf msg model =\n"
+             + "    let\n"
+             + "        ( _, cmd ) = update msg model\n"
+             + "    in\n"
+             + "    cmd == cmd\n")
+        )
+        Console.SetOut output
+        let code = DotElm.Cli.Program.main [| "prove"; "--project"; folder.FullName; "--full"; "--format"; "json" |]
+        Assert.Equal(0, code)
+        use json = System.Text.Json.JsonDocument.Parse(output.ToString())
+        let codes =
+            json.RootElement.GetProperty("diagnostics").EnumerateArray()
+            |> Seq.map (fun d -> d.GetProperty("code").GetString())
+            |> Seq.toList
+        Assert.Equal<string list>([ "Q001"; "Q001" ], codes)
+    finally
+        Console.SetOut previous
+        IO.Directory.Delete(folder.FullName, true)
+
+[<Fact>]
+let ``the CLI discovers check folders and writes diagnostic JSON`` () =
+    let folder = IO.Directory.CreateTempSubdirectory("dotelm-checks-")
+    let previous = Console.Out
+    use output = new IO.StringWriter()
+    try
+        IO.Directory.CreateDirectory(IO.Path.Combine(folder.FullName, "checks")) |> ignore
+        IO.File.WriteAllText(
+            IO.Path.Combine(folder.FullName, "checks/Property.elm"),
+            "module Property exposing (p)\np : Int -> Bool\np n = n == n"
+        )
+        Console.SetOut output
+        let code = DotElm.Cli.Program.main [| "prove"; "--project"; folder.FullName; "--format"; "json" |]
+        Assert.Equal(0, code)
+        use json = System.Text.Json.JsonDocument.Parse(output.ToString())
+        let diagnostic = json.RootElement.GetProperty("diagnostics")[0]
+        Assert.Equal("Q001", diagnostic.GetProperty("code").GetString())
+        Assert.Equal("checks/Property.elm", diagnostic.GetProperty("path").GetString())
+        Assert.Contains("proved", diagnostic.GetProperty("found").GetString())
+        Assert.False(String.IsNullOrWhiteSpace(diagnostic.GetProperty("hint").GetString()))
+    finally
+        Console.SetOut previous
+        IO.Directory.Delete(folder.FullName, true)

@@ -5,7 +5,7 @@ shfmt = "3.15.0"
 
 [env]
 # The proof corpus checked by scripts/scores.sh: cases/ only, never held/.
-TERMACY_CORPUS = "{{env.HOME}}/projects/scratch/termacy-corpus"
+DOTELM_CORPUS = "{{env.HOME}}/projects/scratch/termacy-corpus"
 
 [tasks.format]
 description = "Format every language in the repository, vendor/ excluded"
@@ -18,16 +18,16 @@ scripts/format.sh --check
 dotnet build tools/Readability -v q -m:1 -nr:false
 dotnet tools/Readability/bin/Debug/net10.0/Readability.dll --self-test
 dotnet tools/Readability/bin/Debug/net10.0/Readability.dll --check . tools/readability-exceptions.json
-dotnet build Termacy.Elm.slnx -v q -m:1 -nr:false -p:UseSharedCompilation=false -warnaserror
-dotnet test Termacy.Elm.slnx --no-build --no-restore -v q -m:1 -nr:false
+dotnet build DotElm.slnx -v q -m:1 -nr:false -p:UseSharedCompilation=false -warnaserror
+dotnet test DotElm.slnx --no-build --no-restore -v q -m:1 -nr:false
 scripts/scores.sh
-dotnet build tests/Termacy.Elm.Speed -c Release -v q -m:1 -nr:false -p:UseSharedCompilation=false -warnaserror
-dotnet tests/Termacy.Elm.Speed/bin/Release/net10.0/Termacy.Elm.Speed.dll
+dotnet build tests/DotElm.Speed -c Release -v q -m:1 -nr:false -p:UseSharedCompilation=false -warnaserror
+dotnet tests/DotElm.Speed/bin/Release/net10.0/DotElm.Speed.dll
 """
 
 [tasks.accept]
 description = "Record the current prover answers and emitted-code hashes as expected; review the diff before committing"
-run = "TERMACY_ACCEPT=1 dotnet test tests/Termacy.Elm.Tests -v q -m:1 -nr:false --filter 'FullyQualifiedName~AnswerTests|FullyQualifiedName~EmittedTests'"
+run = "DOTELM_ACCEPT=1 dotnet test tests/DotElm.Tests -v q -m:1 -nr:false --filter 'FullyQualifiedName~AnswerTests|FullyQualifiedName~EmittedTests'"
 
 [tasks.mutate]
 description = "Mutation testing of the fixture projects; fails on a prover bug (mise run mutate -- --full --count 200)"
@@ -35,4 +35,4 @@ run = "bash scripts/mutate.sh"
 
 [tasks.publish-aot-client]
 description = "Publish the native-AOT check --pipe client"
-run = "dotnet publish src/Termacy.Elm.Cli.Client -c Release -v q -m:1 -nr:false"
+run = "dotnet publish src/DotElm.Cli.Client -c Release -v q -m:1 -nr:false"

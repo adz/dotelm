@@ -5,8 +5,8 @@ open System
 open System.IO
 open System.Threading
 open Example.Web
-open Termacy.Elm
-open Termacy.Elm.Core
+open DotElm
+open DotElm.Core
 
 [<EntryPoint>]
 let main arguments =

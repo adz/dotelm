@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Nullable>disable</Nullable>
+    <RootNamespace>DotElm</RootNamespace>
+    <!-- Programs spend their time in here, so it is optimised in every configuration. -->
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+</Project>

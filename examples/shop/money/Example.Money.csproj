@@ -3,6 +3,6 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../src/Termacy.Elm.Core/Termacy.Elm.Core.csproj" />
+    <ProjectReference Include="../../../src/DotElm.Core/DotElm.Core.csproj" />
   </ItemGroup>
 </Project>

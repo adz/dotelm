@@ -3,8 +3,8 @@ module Example.Shop.Tests.ShopTests
 
 open Example.Money
 open Example.Stock
-open Termacy.Elm
-open Termacy.Elm.Core
+open DotElm
+open DotElm.Core
 open Xunit
 
 let private order lines =

@@ -4,8 +4,8 @@ open System
 open System.Threading
 open System.Threading.Tasks
 open Microsoft.Data.Sqlite
-open Termacy.Elm
-open Termacy.Elm.Core
+open DotElm
+open DotElm.Core
 
 /// Which database the program's queries are about.
 type IDatabase =
@@ -81,7 +81,7 @@ type Sqlite =
     [<Elm("Sqlite.query"); Needs(typeof<IDatabase>)>]
     static member Query<'X>
         (problem: Fn<string, 'X>, statement: string, values: ElmList<Value>)
-        : Termacy.Elm.Core.Task<'X, ElmList<ElmList<Value>>> =
+        : DotElm.Core.Task<'X, ElmList<ElmList<Value>>> =
         Sqlite.Do(
             problem,
             statement,
@@ -105,7 +105,7 @@ type Sqlite =
     [<Elm("Sqlite.change"); Needs(typeof<IDatabase>)>]
     static member Change<'X>
         (problem: Fn<string, 'X>, statement: string, values: ElmList<Value>)
-        : Termacy.Elm.Core.Task<'X, int64> =
+        : DotElm.Core.Task<'X, int64> =
         Sqlite.Do(
             problem,
             statement,

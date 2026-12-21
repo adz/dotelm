@@ -1,6 +1,6 @@
 using System.Globalization;
-using Termacy.Elm;
-using Termacy.Elm.Core;
+using DotElm;
+using DotElm.Core;
 
 [assembly: ElmPackage("example/money@1.0.0")]
 

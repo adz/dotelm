@@ -1,8 +1,8 @@
 using System.Threading.Tasks;
+using DotElm;
+using DotElm.Core;
 using Example.Money;
 using Example.Stock;
-using Termacy.Elm;
-using Termacy.Elm.Core;
 using Xunit;
 using Line = Record_count_name_pence<long, string, long>;
 

@@ -9,15 +9,15 @@ open System.Net.Http
 open System.Threading
 open Example.Web
 open Microsoft.Data.Sqlite
-open Termacy.Elm
-open Termacy.Elm.Core
-open Termacy.Elm.Compiler
-open Termacy.Elm.Compiler.Checking
+open DotElm
+open DotElm.Core
+open DotElm.Compiler
+open DotElm.Compiler.Checking
 open Xunit
 
 let private root =
     let rec up folder =
-        if File.Exists(Path.Combine(folder, "Termacy.Elm.slnx")) then folder else up (Path.GetDirectoryName folder)
+        if File.Exists(Path.Combine(folder, "DotElm.slnx")) then folder else up (Path.GetDirectoryName folder)
     up AppContext.BaseDirectory
 let private web = Path.Combine(root, "examples", "web")
 let private catalog =

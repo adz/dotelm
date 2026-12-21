@@ -22,12 +22,12 @@ while [ "$#" -gt 0 ]; do
 	esac
 done
 if [ "${#projects[@]}" -eq 0 ]; then
-	projects=(tests/Termacy.Elm.Tests/fixtures/mutation/*/)
+	projects=(tests/DotElm.Tests/fixtures/mutation/*/)
 fi
-dotnet build src/Termacy.Elm.Cli -v q -m:1 -nr:false -p:UseSharedCompilation=false
+dotnet build src/DotElm.Cli -v q -m:1 -nr:false -p:UseSharedCompilation=false
 status=0
 for project in "${projects[@]}"; do
 	echo "== $project"
-	dotnet src/Termacy.Elm.Cli/bin/Debug/net10.0/dotelm.dll mutate --project "$project" "${options[@]}" || status=1
+	dotnet src/DotElm.Cli/bin/Debug/net10.0/dotelm.dll mutate --project "$project" "${options[@]}" || status=1
 done
 exit "$status"

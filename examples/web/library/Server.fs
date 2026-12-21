@@ -9,8 +9,8 @@ open Microsoft.AspNetCore.Builder
 open Microsoft.AspNetCore.Hosting
 open Microsoft.AspNetCore.Http
 open Microsoft.Extensions.Logging
-open Termacy.Elm
-open Termacy.Elm.Core
+open DotElm
+open DotElm.Core
 
 [<assembly: ElmPackage("example/web@1.0.0")>]
 do ()
@@ -32,7 +32,7 @@ type WebApp
                 string,
                 Fn<
                     ElmList<ElmTuple<string, string>>,
-                    Termacy.Elm.Core.Task<Never, ElmTuple<int64, ElmList<ElmTuple<string, string>>, string>>
+                    DotElm.Core.Task<Never, ElmTuple<int64, ElmList<ElmTuple<string, string>>, string>>
                  >
              >
          >) =

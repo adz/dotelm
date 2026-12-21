@@ -4,14 +4,13 @@ open System
 open System.IO
 open System.Threading
 open Example.Terminal
-open Termacy.Elm
-open Termacy.Elm.Compiler
-open Termacy.Elm.Compiler.Checking
+open DotElm
+open DotElm.Compiler
+open DotElm.Compiler.Checking
 open Xunit
 
 let private root =
-    let rec up path =
-        if File.Exists(Path.Combine(path, "Termacy.Elm.slnx")) then path else up (Path.GetDirectoryName path)
+    let rec up path = if File.Exists(Path.Combine(path, "DotElm.slnx")) then path else up (Path.GetDirectoryName path)
     up AppContext.BaseDirectory
 let private folder = Path.Combine(root, "examples", "terminal")
 let private image =
@@ -31,7 +30,7 @@ let private image =
              Build.program
                  "TerminalProof"
                  catalog
-                 [ typeof<Terminal>.Assembly; typeof<Termacy.Elm.Core.Order>.Assembly ]
+                 [ typeof<Terminal>.Assembly; typeof<DotElm.Core.Order>.Assembly ]
                  [ source ]
                  (Build.Purpose.Run "Main.main")
          with

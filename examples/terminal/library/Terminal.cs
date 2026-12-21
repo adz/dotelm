@@ -1,5 +1,5 @@
-using Termacy.Elm;
-using Termacy.Elm.Core;
+using DotElm;
+using DotElm.Core;
 
 [assembly: ElmPackage("example/terminal@1.0.0")]
 
@@ -110,7 +110,7 @@ public sealed class SimulatedTerminal(string[] arguments, string input) : ITermi
 }
 
 [ElmType("Terminal.Command")]
-public sealed class Command(Termacy.Elm.Core.Task<string, long> work) : ElmValue, IElmProgram
+public sealed class Command(DotElm.Core.Task<string, long> work) : ElmValue, IElmProgram
 {
     public override bool Same(ElmValue other, Equality equality) => ReferenceEquals(this, other);
 
@@ -139,7 +139,7 @@ public sealed class Command(Termacy.Elm.Core.Task<string, long> work) : ElmValue
 
 public static class Terminal
 {
-    static Termacy.Elm.Core.Task<string, A> IO<A>(Func<ITerminal, CancellationToken, ValueTask<A>> work) =>
+    static DotElm.Core.Task<string, A> IO<A>(Func<ITerminal, CancellationToken, ValueTask<A>> work) =>
         Work.Start<string, A>(
             async (services, stop) =>
             {
@@ -159,14 +159,14 @@ public static class Terminal
         );
 
     [Elm("Terminal.command"), Needs(typeof(ITerminal))]
-    public static Command Command(Termacy.Elm.Core.Task<string, long> work) => new(work);
+    public static Command Command(DotElm.Core.Task<string, long> work) => new(work);
 
     [Elm("Terminal.arguments"), Needs(typeof(ITerminal))]
-    public static Termacy.Elm.Core.Task<string, ElmList<string>> Arguments() =>
+    public static DotElm.Core.Task<string, ElmList<string>> Arguments() =>
         IO<ElmList<string>>((terminal, _) => ValueTask.FromResult(ElmList<string>.Of(terminal.Arguments)));
 
     [Elm("Terminal.readLine"), Needs(typeof(ITerminal))]
-    public static Termacy.Elm.Core.Task<string, Maybe<string>> ReadLine() =>
+    public static DotElm.Core.Task<string, Maybe<string>> ReadLine() =>
         IO<Maybe<string>>(
             async (terminal, stop) =>
                 await terminal.ReadLine(stop) is string line
@@ -175,10 +175,9 @@ public static class Terminal
         );
 
     [Elm("Terminal.readAll"), Needs(typeof(ITerminal))]
-    public static Termacy.Elm.Core.Task<string, string> ReadAll() =>
-        IO<string>((terminal, stop) => terminal.ReadAll(stop));
+    public static DotElm.Core.Task<string, string> ReadAll() => IO<string>((terminal, stop) => terminal.ReadAll(stop));
 
-    static Termacy.Elm.Core.Task<string, Unit> Write(string text, bool error) =>
+    static DotElm.Core.Task<string, Unit> Write(string text, bool error) =>
         IO<Unit>(
             async (terminal, stop) =>
             {
@@ -188,8 +187,8 @@ public static class Terminal
         );
 
     [Elm("Terminal.write"), Needs(typeof(ITerminal))]
-    public static Termacy.Elm.Core.Task<string, Unit> Write(string text) => Write(text, false);
+    public static DotElm.Core.Task<string, Unit> Write(string text) => Write(text, false);
 
     [Elm("Terminal.writeError"), Needs(typeof(ITerminal))]
-    public static Termacy.Elm.Core.Task<string, Unit> WriteError(string text) => Write(text, true);
+    public static DotElm.Core.Task<string, Unit> WriteError(string text) => Write(text, true);
 }

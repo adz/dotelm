@@ -3,6 +3,6 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../src/Termacy.Elm.Core/Termacy.Elm.Core.csproj" />
+    <ProjectReference Include="../../../src/DotElm.Core/DotElm.Core.csproj" />
   </ItemGroup>
 </Project>

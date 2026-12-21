@@ -1,8 +1,8 @@
 namespace Example.Stock
 
 open System.Collections.Generic
-open Termacy.Elm
-open Termacy.Elm.Core
+open DotElm
+open DotElm.Core
 
 [<assembly: ElmPackage("example/stock@1.0.0")>]
 do ()

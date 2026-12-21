@@ -11,7 +11,7 @@ parser report data types (no parser implementation), fixture marker/oracle tooli
   Validate the corpus's language assertions, especially import precedence/default replacement, record-alias constructors,
   annotated recursion, constrained prefixes and type-changing updates. Store reference verdicts/types independently.
   A reference disagreement is a defect in the design to correct with evidence, not permission to derive expected output
-  from Termacy. Tests run offline from checked-in oracle fixtures; fetching/setup is a separate explicit command.
+  from dotelm. Tests run offline from checked-in oracle fixtures; fetching/setup is a separate explicit command.
 - Give the test assembly friend access to internal checker components; the CLI uses only public session/catalog/rendering APIs.
 - Freeze shared signatures before parallel work. The implementation file compiles actual data types and renderers only;
   the later entry-point signatures remain contracts in docs until their implementations exist.

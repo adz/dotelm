@@ -1,0 +1,20 @@
+<Solution>
+  <Project Path="src/DotElm.Compiler/DotElm.Compiler.fsproj" />
+  <Project Path="src/DotElm.Runtime/DotElm.Runtime.csproj" />
+  <Project Path="src/DotElm.Core/DotElm.Core.csproj" />
+  <Project Path="src/DotElm.Cli/DotElm.Cli.fsproj" />
+  <Project Path="tools/Readability/Readability.fsproj" />
+  <Project Path="tests/DotElm.Speed/DotElm.Speed.fsproj" />
+  <Project Path="tests/DotElm.Tests/DotElm.Tests.fsproj" />
+  <Project Path="tests/DotElm.DebugHost/DotElm.DebugHost.csproj" />
+  <Project Path="examples/terminal/library/Example.Terminal.csproj" />
+  <Project Path="examples/terminal/host/Example.Terminal.Host.csproj" />
+  <Project Path="examples/terminal/tests/Example.Terminal.Tests.fsproj" />
+  <Project Path="examples/web/library/Example.Web.fsproj" />
+  <Project Path="examples/web/host/Example.Web.Host.fsproj" />
+  <Project Path="examples/web/tests/Example.Web.Tests.fsproj" />
+  <Project Path="examples/shop/money/Example.Money.csproj" />
+  <Project Path="examples/shop/stock/Example.Stock.fsproj" />
+  <Project Path="examples/shop/csharp/Example.Shop.CSharp.Tests.csproj" />
+  <Project Path="examples/shop/fsharp/Example.Shop.FSharp.Tests.fsproj" />
+</Solution>

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Workload.fs" />
+    <Compile Include="Editor.fs" />
+    <Compile Include="Programs.fs" />
+    <Compile Include="Program.fs" />
+    <Content Include="Programs.elm" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="../../src/DotElm.Cli/DotElm.Cli.fsproj" />
+    <ProjectReference Include="../../src/DotElm.Core/DotElm.Core.csproj" />
+    <ProjectReference Include="Reference/Reference.csproj" />
+  </ItemGroup>
+</Project>

@@ -4,6 +4,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Stock.fs" />
-    <ProjectReference Include="../../../src/Termacy.Elm.Core/Termacy.Elm.Core.csproj" />
+    <ProjectReference Include="../../../src/DotElm.Core/DotElm.Core.csproj" />
   </ItemGroup>
 </Project>

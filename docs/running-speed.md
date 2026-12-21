@@ -1,8 +1,8 @@
 # How fast compiled programs run
 
-Repeat with `DOTNET_TieredCompilation=0 dotnet tests/Termacy.Elm.Speed/bin/Release/net10.0/Termacy.Elm.Speed.dll programs`
+Repeat with `DOTNET_TieredCompilation=0 dotnet tests/DotElm.Speed/bin/Release/net10.0/DotElm.Speed.dll programs`
 after a Release build, with nothing else running. These are the backend trial's four programs, written in Elm
-([Programs.elm](../tests/Termacy.Elm.Speed/Programs.elm)) and compiled by the real compiler, beside the same algorithms in C# by
+([Programs.elm](../tests/DotElm.Speed/Programs.elm)) and compiled by the real compiler, beside the same algorithms in C# by
 hand. Median of 20 runs in milliseconds, 20 December 2026, Intel i5-10310U, .NET 10.0.
 
 | Program | Elm | C# by hand | Ratio |

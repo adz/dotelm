@@ -18,7 +18,7 @@ increment n =
 ## Answers and their basis
 
 - **Proved (Q001):** the model has no input returning False or faulting. This rests on the checked core's meaning, the compiler
-  and runtime implementing it, the reviewed primitive implementations in `Termacy.Elm.Core`, and the reduced ordered Boolean
+  and runtime implementing it, the reviewed primitive implementations in `DotElm.Core`, and the reduced ordered Boolean
   diagram implementation. It is not an independently certified proof. There is no assumption that Int arithmetic is unbounded:
   every Int is 64 bits; add/subtract/negate retain overflow conditions and multiplication uses a signed 128-bit intermediate.
 - **Fails (Q002):** concrete arguments returned False or raised `ElmFault` in compiled code, including eager dependencies.
@@ -186,7 +186,7 @@ includes dependency discovery, adapters, emit/load/JIT, compiled sampling, symbo
 checking/lowering. The test enforces 1,000 ms for both medians. This is a simple-law throughput gate, not a claim that 1,000
 arbitrarily difficult properties can all be proved in a second. Speed tests run without other test collections competing.
 
-On the milestone 9b account properties (`tests/Termacy.Elm.Tests/fixtures/account`), the full tier settles four true rules
+On the milestone 9b account properties (`tests/DotElm.Tests/fixtures/account`), the full tier settles four true rules
 and eleven false rules with compiled counterexamples. A contended quick tier may exhaust its time or work budget and says so;
 a full run replaces those unknowns. The two list rules stay explicitly bounded rather than proving arbitrary lists. `Maybe.map` with a known function is answered. The two-unknown
 multiplication rule is refuted by compiled sampling before any solver runs. The Boolean-diagram tier is measured in

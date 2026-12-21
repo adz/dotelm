@@ -55,13 +55,13 @@
           "SQLitePCLRaw.core": "2.1.14"
         }
       },
-      "termacy.elm.core": {
+      "dotelm.core": {
         "type": "Project",
         "dependencies": {
-          "Termacy.Elm.Runtime": "[1.0.0, )"
+          "DotElm.Runtime": "[1.0.0, )"
         }
       },
-      "termacy.elm.runtime": {
+      "dotelm.runtime": {
         "type": "Project"
       }
     }

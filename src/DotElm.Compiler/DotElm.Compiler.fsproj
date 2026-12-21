@@ -1,0 +1,62 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="Bundled.fs" />
+    <Compile Include="Syntax.fs" />
+    <Compile Include="Lexer.fs" />
+    <Compile Include="Parser.fs" />
+    <Compile Include="Conditions.fs" />
+    <Compile Include="Printer.fs" />
+    <Compile Include="Mutations.fs" />
+    <Compile Include="SyntaxMeaning.fs" />
+    <Compile Include="CheckingTypes.fs" />
+    <Compile Include="Codes.fs" />
+    <Compile Include="TypeText.fs" />
+    <Compile Include="Diagnostics.fs" />
+    <Compile Include="Solve.fs" />
+    <Compile Include="Graph.fs" />
+    <Compile Include="ResolveTypes.fs" />
+    <Compile Include="Resolve.fs" />
+    <Compile Include="Infer.fs" />
+    <Compile Include="Coverage.fs" />
+    <Compile Include="Bootstrap.fs" />
+    <Compile Include="Interfaces.fs" />
+    <Compile Include="Checker.fs" />
+    <Compile Include="Session.fs" />
+    <Compile Include="Core.fs" />
+    <Compile Include="Editing.fs" />
+    <Compile Include="CoreCheck.fs" />
+    <Compile Include="CoreText.fs" />
+    <Compile Include="Lower.fs" />
+    <Compile Include="Flat.fs" />
+    <Compile Include="Library.fs" />
+    <Compile Include="EmitMethod.fs" />
+    <Compile Include="Emit.fs" />
+    <Compile Include="Incremental.fs" />
+    <Compile Include="ChecksBits.fs" />
+    <Compile Include="ChecksInput.fs" />
+    <Compile Include="ChecksPrimitives.fs" />
+    <Compile Include="ChecksOutcome.fs" />
+    <Compile Include="ChecksTranslate.fs" />
+    <Compile Include="ChecksSymbolic.fs" />
+    <Compile Include="ChecksZ3.fs" />
+    <Compile Include="ChecksBound.fs" />
+    <Compile Include="ChecksInduction.fs" />
+    <Compile Include="ChecksRules.fs" />
+    <Compile Include="ChecksContracts.fs" />
+    <Compile Include="ChecksReplay.fs" />
+    <Compile Include="Checks.fs" />
+    <Compile Include="MutationReplay.fs" />
+    <Compile Include="MutationValues.fs" />
+    <Compile Include="MutationTesting.fs" />
+    <Compile Include="RulesReview.fs" />
+    <Compile Include="Build.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../DotElm.Runtime/DotElm.Runtime.csproj" />
+    <ProjectReference Include="../DotElm.Core/DotElm.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="DotElm.Tests" />
+    <InternalsVisibleTo Include="DotElm.Speed" />
+  </ItemGroup>
+</Project>

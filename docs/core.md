@@ -6,7 +6,7 @@ Decisions for milestone 4; implementation order is [05a](tasks/05a-core.md) → 
 
 ## Core owns meaning
 
-`Lower.run` turns a successful `CheckedModule` into a `Core.Module` ([Core.fs](../src/Termacy.Elm.Compiler/Core.fs)), which
+`Lower.run` turns a successful `CheckedModule` into a `Core.Module` ([Core.fs](../src/DotElm.Compiler/Core.fs)), which
 keeps names, types, definitions, exports, the views it needs from outside and a table of source places. Nothing of the
 syntax or the checker's numbering survives. Imported opaque types come from their own module's core, not from a wider
 interface. Types are the checker's, with no CLR types, boxing decisions or instructions.

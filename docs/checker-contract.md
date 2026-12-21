@@ -1,7 +1,7 @@
 # Checker contracts
 
 Normative for task 04. These are F# signatures, not pseudocode. Put the shared definitions in
-`CheckingTypes.fs`, after `Syntax.fs`, under `Termacy.Elm.Compiler.Checking`. The public surface is `Checker`, `Session`,
+`CheckingTypes.fs`, after `Syntax.fs`, under `DotElm.Compiler.Checking`. The public surface is `Checker`, `Session`,
 `Bootstrap.load`/`Catalog`, text/diagnostic renderers and immutable results. Other stage entry points are internal (tests have
 friend-assembly access). No stage exposes a solver cell.
 
@@ -11,7 +11,7 @@ Add these immutable types in the existing syntax namespace, not the checking nam
 entry in 04h; keep `parseModule`'s existing all-or-error behaviour. Error indexes refer to `ParseReport.Errors`.
 
 ```fsharp
-namespace Termacy.Elm.Compiler
+namespace DotElm.Compiler
 
 type ParseDamage =
     { Range: SourceRange; ErrorIndex: int
