@@ -121,10 +121,10 @@ A subsequent status request returns:
 ## Disk-backed requests
 
 `check` takes only `project`, a full path made absolute in the client's folder. The compiler reads `src/*.elm`, reading
-only files whose size or last-write time changed. It returns `diagnostics`, `types`, `work` and finished `text`, the text
-printed by the CLI's text format. `buildProject` does the same, then builds and loads a development image. It also takes
-`name`, `main` and `roots`. Neither request carries `version`: the compiler owns the difference between disk and its
-sources, so it cannot be stale.
+only files whose size or last-write time changed. It returns `diagnostics`, `types`, `work` and finished `text`,
+as printed by the CLI's text format. `buildProject` does the same, then builds and loads a development image.
+It also takes `name`, `main` and `roots`. Neither request carries `version`.
+The compiler owns the difference between disk and its sources, so it cannot be stale.
 
 ## Development images
 

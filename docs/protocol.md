@@ -27,7 +27,7 @@ reloaded through the wire protocol.
 
 The build subcommand also accepts `--pipe` with a project selection, assembly name and optional main value. It checks,
 builds, loads and starts a development image before replying. A failed check or an image that cannot start leaves the
-last good image in place. The first build compiles everything reached by the roots; later builds reuse unchanged modules.
+last good image in place. The first build compiles every module reached by the roots; later builds reuse unchanged ones.
 
 ## Connect another tool
 
