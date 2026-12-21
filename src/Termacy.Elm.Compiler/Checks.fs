@@ -27,6 +27,8 @@ type Answer = {
     Samples: int
     Bound: int option
     Reason: Reason option
+    /// Proved checks the proof used as lemmas: it stands only while each of them is proved.
+    Lemmas: GlobalName list
 }
 
 type Report = { Answers: Answer list; Replayed: int; Reused: int; Notice: string option }
@@ -188,6 +190,7 @@ let private answer owner (definition: Definition) verdict counterexample reason 
     Samples = 0
     Bound = None
     Reason = None
+    Lemmas = []
     Diagnostic = diagnostic owner definition.Body.Site definition.Name.Name verdict reason
 }
 
@@ -587,6 +590,7 @@ let private translationContext (inputs: ProofInputs) : ChecksTranslate.Context =
     Contracts = Map.empty
     InputRules = inputs.Rules
     Facts = Set.empty
+    Lemmas = Map.empty
 }
 
 let private solveDiagram request maximum (slot: Slot) =
@@ -1153,13 +1157,15 @@ let private completeCoverage (inputs: ProofInputs) result =
           }
         | _ -> result
 
-let private tryInduction (preparation: PropertyPreparation) solver result =
+let private qualified (name: GlobalName) = String.concat "." (name.Module.Name @ [ name.Name ])
+
+let private tryInduction (preparation: PropertyPreparation) solver lemmas result =
     if preparation.Quick || result.Verdict <> Verdict.Unknown || result.Samples = 0 then
         result
     else
         let inputs = preparation.Inputs
         let definition = inputs.Definitions[result.Property]
-        let context = translationContext inputs
+        let context = { translationContext inputs with Lemmas = lemmas }
         let premise = Map.tryFind result.Property preparation.Assumptions
         let recursive = lazy (ChecksInduction.proveRecursive context solver premise definition)
         let proved =
@@ -1169,12 +1175,21 @@ let private tryInduction (preparation: PropertyPreparation) solver result =
                 | Some(ChecksInduction.Induction.Proved basis) -> Some basis
                 | _ -> None)
             |> Option.orElseWith (fun () -> ChecksInduction.proveByCases context solver definition)
-        match proved with
+        let used = lemmas |> Map.toList |> List.collect (snd >> List.map _.Name)
+        let basis =
+            match used with
+            | [] -> proved
+            | _ ->
+                proved
+                |> Option.map (fun basis ->
+                    basis + "; using the proved checks " + String.concat ", " (List.map qualified used))
+        match basis with
         | Some basis -> {
             result with
                 Verdict = Verdict.Proved
                 Bound = None
                 Reason = None
+                Lemmas = used
                 Diagnostic =
                     diagnostic
                         inputs.Modules[result.Property.Module]
@@ -1195,7 +1210,36 @@ let private tryInduction (preparation: PropertyPreparation) solver result =
                 { result with Diagnostic = { result.Diagnostic with Found = found } }
             | _ -> result
 
-let private qualified (name: GlobalName) = String.concat "." (name.Module.Name @ [ name.Name ])
+/// A second attempt at the rules of recursive functions, with every proved check that reads as a lemma about a
+/// function (ChecksInduction.lemma). Lemmas come only from this run's proved checks, and checks are never proved
+/// with lemmas, so no proof rests on itself.
+let private withLemmas (preparation: PropertyPreparation) solver (answers: Answer list) =
+    let inputs = preparation.Inputs
+    let lemmas =
+        answers
+        |> List.filter (fun result ->
+            result.Verdict = Verdict.Proved && selected inputs.Modules[result.Property.Module])
+        |> List.choose (fun result ->
+            let premise = Map.tryFind result.Property preparation.Assumptions
+            ChecksInduction.lemma inputs.Definitions premise inputs.Definitions[result.Property])
+        |> List.groupBy fst
+        |> List.map (fun (target, found) -> target, List.map snd found)
+        |> Map.ofList
+    if lemmas.IsEmpty then
+        answers
+    else
+        answers
+        |> List.map (fun result ->
+            if selected inputs.Modules[result.Property.Module] then
+                result
+            else
+                let reached = (inputs.Definitions[result.Property].Body |> ChecksInduction.references)
+                let relevant = lemmas |> Map.filter (fun target _ -> reached.Contains target)
+                if relevant.IsEmpty then
+                    result
+                else
+                    let retried = tryInduction preparation solver relevant result
+                    if retried.Verdict = Verdict.Proved then retried else result)
 
 let private problemAnswers (modules: Map<ModuleId, Module>) (problems: ChecksRules.Problem list) =
     problems
@@ -1866,6 +1910,25 @@ module private ContractAnswers =
             | _ -> result
         | None -> result
 
+    /// A proof that used a lemma stands only while that lemma is proved in the final answers.
+    let private withdrawLemmaProofs (answers: Answer list) =
+        let verdicts = answers |> List.map (fun result -> result.Property, result.Verdict) |> Map.ofList
+        answers
+        |> List.map (fun result ->
+            let failed = result.Lemmas |> List.tryFind (fun name -> Map.tryFind name verdicts <> Some Verdict.Proved)
+            match failed with
+            | Some name when result.Verdict = Verdict.Proved -> {
+                result with
+                    Verdict = Verdict.Unknown
+                    Diagnostic = {
+                        result.Diagnostic with
+                            Code = "Q003"
+                            Found = $"unknown: the proof used {qualified name}, which is not proved"
+                            Hint = "Fix the check the proof relies on."
+                    }
+              }
+            | _ -> result)
+
     let private propagate proofs (propagation: Propagation) result =
         if result.Verdict = Verdict.Refuted then
             result
@@ -1920,7 +1983,7 @@ module private ContractAnswers =
             Summaries = propagation.Summaries
             Quick = quick
         }
-        let answers = propagation.Answers |> List.map (propagate proofs propagation)
+        let answers = propagation.Answers |> List.map (propagate proofs propagation) |> withdrawLemmaProofs
         let errors = problemAnswers modules prepared.Problems
         {
             report with
@@ -2002,8 +2065,10 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
         {
             Answers =
                 answers.RetainAnswers()
-                |> Seq.map (completeCoverage inputs >> tryInduction preparation solver >> finish)
+                |> Seq.map (completeCoverage inputs >> tryInduction preparation solver Map.empty)
                 |> List.ofSeq
+                |> withLemmas preparation solver
+                |> List.map finish
             Replayed = replayed
             Reused = answers.Reused
             Notice = ChecksZ3.missingNotice ()

@@ -18,7 +18,7 @@ let private apply site (head: Expr) args =
     if List.length args > kinds.Length then raise Unsupported
     expr site (Arrows.make (List.skip (List.length args) kinds) result) (Form.Apply(head, args))
 
-let private references (item: Expr) =
+let references (item: Expr) =
     let names = HashSet<GlobalName>()
     let rec walk (item: Expr) =
         match item.Form with
@@ -487,14 +487,21 @@ let private withChildren (form: Form) (items: Expr list) =
         Form.Match(subject, tree, List.map2 (fun (b: Branch) e -> { b with Body = e }) branches rest)
     | _ -> failwith "withChildren: the children do not fit the form"
 
-/// A type rule's obligation names the function's result directly (`rule (f x y)`), where an ensures binds it first:
-/// the one call of a function on exactly the obligation's parameters becomes a `result` binding.
+/// A type rule's obligation or a check names a function's result directly (`rule (f x y)`), where an ensures binds
+/// it first: the one call, with a result that is not a Bool, of a function on distinct parameters of the obligation
+/// becomes a `result` binding.
 let private boundResult (parameters: Parameter list) (conclusion: Expr) =
     let onParameters (item: Expr) =
         match item.Form with
-        | Form.Apply({ Form = Form.Global _ }, args) ->
-            args.Length = parameters.Length
-            && List.forall2 (fun (arg: Expr) (p: Parameter) -> arg.Form = Form.Local(p.Local, [])) args parameters
+        | Form.Apply({ Form = Form.Global _ }, args) when item.Type <> ChecksInput.boolType ->
+            let locals =
+                args
+                |> List.choose (fun (arg: Expr) ->
+                    match arg.Form with
+                    | Form.Local(local, []) when List.exists (fun (p: Parameter) -> p.Local = local) parameters ->
+                        Some local
+                    | _ -> None)
+            locals.Length = args.Length && (List.distinct locals).Length = locals.Length
         | _ -> false
     let rec calls (item: Expr) =
         (if onParameters item then [ item ] else []) @ List.collect calls (Exprs.children item.Form)
@@ -516,9 +523,7 @@ let private peel (obligation: Definition) =
             inward parameters (condition :: guards) rest
         | Form.Let({ Recursive = false; Bindings = [ result ] }, ensures) when not guards.IsEmpty ->
             Some(List.rev guards, result, ensures)
-        | _ when not guards.IsEmpty ->
-            boundResult parameters item |> Option.map (fun (result, ensures) -> List.rev guards, result, ensures)
-        | _ -> None
+        | _ -> boundResult parameters item |> Option.map (fun (result, ensures) -> List.rev guards, result, ensures)
     match obligation.Body.Form with
     | Form.Lambda(parameters, body) ->
         inward parameters [] body
@@ -610,7 +615,7 @@ let private rebuilt (obligation: Definition) (parts: Obligation) requires =
 
 /// The contract of the induction hypothesis: for arguments that meet the obligation's assumptions, its requires and,
 /// for Int induction, non-negativity of the inducted argument, the result keeps the promise.
-let private hypothesis site (parts: Obligation) eligibility requires numeric index =
+let private hypothesis site (parts: Obligation) (original: Parameter list) eligibility requires numeric index =
     let local (p: Parameter) = expr site p.Type (Form.Local(p.Local, []))
     let types = parts.Parameters |> List.map (fun (p: Parameter) -> p.Type)
     let nonNegative =
@@ -619,10 +624,7 @@ let private hypothesis site (parts: Obligation) eligibility requires numeric ind
         apply site (expr site kind (Form.External("Elm.Kernel.Utils.ge", []))) [ local parts.Parameters[index]; zero ]
     let allowed =
         [
-            yield!
-                eligibility
-                |> Option.map (fun guard -> apply site guard (List.map local parts.Parameters))
-                |> Option.toList
+            yield! eligibility |> Option.map (fun guard -> apply site guard (List.map local original)) |> Option.toList
             yield requires
             if numeric then yield nonNegative
         ]
@@ -645,6 +647,133 @@ let private calledOnce definitions (obligation: Definition) (parts: Obligation) 
         Map.tryFind target definitions |> Option.map (fun callee -> callee, head, instantiation)
     | _ -> None
 
+/// A call of a recursive function on some of the obligation's parameters, each once, the others staying fixed (a
+/// bound b in `not (below b t) || below b (insert k t)`). The function gets the fixed ones as extra leading
+/// parameters that its recursive calls pass on unchanged, so its promise for smaller arguments holds for the same
+/// fixed values; the obligation's parameters are put in the same order.
+let private calledWithFixed definitions (obligation: Definition) (parts: Obligation) =
+    match parts.Result.Body.Form with
+    | Form.Apply({ Form = Form.Global(target, instantiation) } as head, args) when
+        occurrences target obligation.Body = 1
+        && not (reenters definitions obligation.Name target (set [ target; obligation.Name ]))
+        ->
+        let position (arg: Expr) =
+            match arg.Form with
+            | Form.Local(local, []) -> List.tryFind (fun (p: Parameter) -> p.Local = local) parts.Parameters
+            | _ -> None
+        let given = List.choose position args
+        match Map.tryFind target definitions with
+        | Some({ Body = { Form = Form.Lambda(calleeParameters, body) } } as callee) when
+            given.Length = args.Length
+            && args.Length = calleeParameters.Length
+            && (List.distinct given).Length = given.Length
+            && given <> parts.Parameters
+            ->
+            let fixedParameters = parts.Parameters |> List.filter (fun p -> not (List.contains p given))
+            let site = obligation.Body.Site
+            let fresh = fixedParameters |> List.mapi (fun index (p: Parameter) -> { p with Local = 3950000 + index })
+            let locals (ps: Parameter list) = ps |> List.map (fun p -> expr site p.Type (Form.Local(p.Local, [])))
+            let extended (kind: Type) = Arrows.make (List.map (fun (p: Parameter) -> p.Type) fixedParameters) kind
+            let rec passOn (item: Expr) =
+                match item.Form with
+                | Form.Apply({ Form = Form.Global(name, _) } as callHead, callArgs) when
+                    name = target && callArgs.Length = calleeParameters.Length
+                    ->
+                    let callHead = { callHead with Type = extended callHead.Type }
+                    { item with Form = Form.Apply(callHead, locals fresh @ List.map passOn callArgs) }
+                | form -> { item with Form = withChildren form (List.map passOn (Exprs.children form)) }
+            let name = { target with Name = target.Name + "$fixed" }
+            let widened = {
+                callee with
+                    Name = name
+                    Body = {
+                        callee.Body with
+                            Type = extended callee.Body.Type
+                            Form = Form.Lambda(fresh @ calleeParameters, passOn body)
+                    }
+            }
+            let head = { head with Type = extended head.Type; Form = Form.Global(name, instantiation) }
+            let call = { parts.Result.Body with Form = Form.Apply(head, locals fixedParameters @ args) }
+            let parts = { parts with Parameters = fixedParameters @ given; Result = { parts.Result with Body = call } }
+            Some(widened, target, head, instantiation, parts)
+        | _ -> None
+    | _ -> None
+
+/// A check that a function f keeps a fact about its result for every value of its other parameters, such as
+/// `not (below b t && k < b) || below b (insert k t)`, read as a lemma about f: used when a proof applies the fact
+/// to an opaque result of f, with b read from that application. Only a proved check is offered as one.
+/// A lemma as one function of the check's parameters and the result: its assumptions imply what it says.
+let private lemmaBody site (eligibility: Expr option) (original: Obligation) ensures (result: Parameter) =
+    let local (p: Parameter) = expr site p.Type (Form.Local(p.Local, []))
+    let assumptions = [
+        yield!
+            eligibility
+            |> Option.map (fun guard -> apply site guard (List.map local original.Parameters))
+            |> Option.toList
+        yield! original.Guards
+    ]
+    let holds =
+        match assumptions with
+        | [] -> ensures
+        | _ ->
+            let condition = List.reduceBack (conjunction site) assumptions
+            expr site ChecksInput.boolType (Form.If(condition, ensures, truth site))
+    let types = List.map (fun (p: Parameter) -> p.Type) original.Parameters @ [ result.Type ]
+    expr site (Arrows.make types ChecksInput.boolType) (Form.Lambda(original.Parameters @ [ result ], holds))
+
+let lemma (definitions: Map<GlobalName, Definition>) (eligibility: Expr option) (check: Definition) =
+    let known = facts definitions
+    match peel check with
+    | None -> None
+    | Some original ->
+        match calledWithFixed definitions check original with
+        | None -> None
+        | Some(_, target, _, _, parts) ->
+            let callArguments =
+                match original.Result.Body.Form with
+                | Form.Apply(_, args) -> args.Length
+                | _ -> 0
+            let fixedParameters, given = List.splitAt (parts.Parameters.Length - callArguments) parts.Parameters
+            let isLocal (p: Parameter) (item: Expr) = item.Form = Form.Local(p.Local, [])
+            let rec calls (item: Expr) =
+                (match item.Form with
+                 | Form.Apply({ Form = Form.Global(fact, _) }, args) when known.Contains fact -> [ fact, args ]
+                 | _ -> [])
+                @ List.collect calls (Exprs.children item.Form)
+            let result = { Local = parts.Result.Local; Name = parts.Result.Name; Type = parts.Result.Body.Type }
+            let site = check.Body.Site
+            calls parts.Ensures
+            |> List.tryPick (fun (fact, args) ->
+                let resultAt = args |> List.tryFindIndex (isLocal result)
+                let fixedAt = fixedParameters |> List.map (fun p -> List.tryFindIndex (isLocal p) args)
+                match resultAt with
+                | Some resultAt when List.forall Option.isSome fixedAt ->
+                    let order =
+                        original.Parameters
+                        |> List.map (fun p ->
+                            match List.tryFindIndex ((=) p) fixedParameters with
+                            | Some m -> Choice1Of2 m
+                            | None -> Choice2Of2(List.findIndex ((=) p) given))
+                    Some(
+                        target,
+                        ({
+                            Name = check.Name
+                            Order = order
+                            Predicate = fact
+                            ResultAt = resultAt
+                            FixedAt = List.choose id fixedAt
+                            Body = lemmaBody site eligibility original parts.Ensures result
+                        }
+                        : ChecksTranslate.Lemma)
+                    )
+                | _ -> None)
+
+/// The function an obligation is about, called on all its parameters or on some of them with the others fixed.
+let private called definitions obligation parts =
+    match calledOnce definitions obligation parts with
+    | Some(callee, head, instantiation) -> Some(callee, callee.Name, head, instantiation, parts)
+    | None -> calledWithFixed definitions obligation parts
+
 /// What induction over a recursive function's calls found.
 [<RequireQualifiedAccess>]
 type Induction =
@@ -659,19 +788,17 @@ type Induction =
 let proveRecursive (context: ChecksTranslate.Context) z3 (eligibility: Expr option) (obligation: Definition) =
     let definitions = context.Definitions
     let always = always definitions
-    match
-        peel obligation
-        |> Option.bind (fun parts -> calledOnce definitions obligation parts |> Option.map (fun c -> parts, c))
-    with
+    let original = peel obligation |> Option.map _.Parameters |> Option.defaultValue []
+    match peel obligation |> Option.bind (called definitions obligation) with
     | None -> None
-    | Some(parts, (callee, head, instantiation)) ->
+    | Some(callee, target, head, instantiation, parts) ->
         let site = obligation.Body.Site
         let eligibility = eligibility |> Option.filter (always >> not)
         let requires =
             match List.filter (always >> not) parts.Guards with
             | [] -> truth site
             | kept -> List.reduceBack (conjunction site) kept
-        let smaller = { callee.Name with Name = callee.Name.Name + "$smaller" }
+        let smaller = { target with Name = target.Name + "$smaller" }
         let mutable descent = None
         let mutable breaks = false
         let replaceCall _ numeric index _ (item: Expr) (arguments: Expr list) =
@@ -681,8 +808,8 @@ let proveRecursive (context: ChecksTranslate.Context) z3 (eligibility: Expr opti
             match descent with
             | None -> false
             | Some(numeric, index) ->
-                let contract = hypothesis site parts eligibility requires numeric index
-                let program = definitions.Add(callee.Name, rewritten)
+                let contract = hypothesis site parts original eligibility requires numeric index
+                let program = definitions.Add(rewritten.Name, rewritten)
                 let step =
                     solveCases
                         context
@@ -693,8 +820,8 @@ let proveRecursive (context: ChecksTranslate.Context) z3 (eligibility: Expr opti
                         plans
                 if step = Step.Breaks then breaks <- true
                 step = Step.Holds
-        let name = String.concat "." (callee.Name.Module.Name @ [ callee.Name.Name ])
-        match induct context callee callee.Name replaceCall solve with
+        let name = String.concat "." (target.Module.Name @ [ target.Name ])
+        match induct context callee target replaceCall solve with
         | Some basis ->
             Some(
                 Induction.Proved(

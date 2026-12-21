@@ -741,3 +741,25 @@ let ``a tree rule kept by a recursive function is proved by induction over the t
     match expected with
     | "NotProved" -> Assert.True(answer.Verdict <> Checks.Verdict.Proved, answer.Diagnostic.Found)
     | expected -> Assert.True((answer.Verdict.ToString() = expected), answer.Diagnostic.Found)
+
+/// A search-tree rule needs facts about insert's result for every bound: proved checks such as insertBelow are used
+/// as lemmas, and the answer names them. A missing lemma, a false one, or an insert that breaks the order leaves
+/// the rule unproved; a false lemma is refuted and never used.
+[<Theory>]
+[<InlineData("Bst", "Both", "Proved")>]
+[<InlineData("Bst", "OneSide", "NotProved")>]
+[<InlineData("Bst", "Loose", "NotProved")>]
+[<InlineData("Swapped", "Both", "NotProved")>]
+let ``proved checks about a function are lemmas for its type rules`` tree lemmas expected =
+    let read name = IO.File.ReadAllText(IO.Path.Combine(__SOURCE_DIRECTORY__, "fixtures", "lemmas", name + ".elm"))
+    let checks = { source "Lemmas" (read lemmas) with Path = "checks/Lemmas.elm" }
+    let report = (checker ()).Run(lower [ source "Bst" (read tree); checks ])
+    let answer = report.Answers |> List.find (fun answer -> answer.Property.Name = "insert/Tree.invariant1")
+    match expected with
+    | "NotProved" -> Assert.True(answer.Verdict <> Checks.Verdict.Proved, answer.Diagnostic.Found)
+    | expected ->
+        Assert.True((answer.Verdict.ToString() = expected), answer.Diagnostic.Found)
+        Assert.Contains("using the proved checks Lemmas.insertAbove, Lemmas.insertBelow", answer.Diagnostic.Found)
+    if lemmas = "Loose" then
+        let loose = report.Answers |> List.find (fun answer -> answer.Property.Name = "insertBelow")
+        Assert.Equal(Checks.Verdict.Refuted, loose.Verdict)

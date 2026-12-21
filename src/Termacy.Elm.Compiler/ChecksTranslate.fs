@@ -36,6 +36,20 @@ type Algebra<'boolean, 'integer> = {
     LimitReason: exn -> Reason option
 }
 
+/// A proved check about a function f, used where a proof applies Predicate to an opaque result of f: Body is the
+/// check over its parameters and that result, true for every value (an implication from the check's assumptions).
+type Lemma = {
+    Name: GlobalName
+    /// For each parameter of Body before the result: the m-th fixed value (Choice1Of2 m) or the i-th argument of
+    /// the call of f (Choice2Of2 i).
+    Order: Choice<int, int> list
+    Predicate: GlobalName
+    /// Where Predicate takes the result, and for each fixed value its position among Predicate's arguments.
+    ResultAt: int
+    FixedAt: int list
+    Body: Expr
+}
+
 type Context = {
     Definitions: Map<GlobalName, Definition>
     Types: Map<GlobalName, TypeDefinition>
@@ -47,6 +61,8 @@ type Context = {
     /// Predicates that are total and never fault (ChecksInduction.facts). Applied to an opaque value, one is an
     /// unknown but consistent Bool, and a value of a type with no model is opaque.
     Facts: Set<GlobalName>
+    /// Proved lemmas by the function whose result they speak about.
+    Lemmas: Map<GlobalName, Lemma list>
 }
 
 let context definitions : Context = {
@@ -58,6 +74,7 @@ let context definitions : Context = {
     Contracts = Map.empty
     InputRules = Map.empty
     Facts = Set.empty
+    Lemmas = Map.empty
 }
 
 [<RequireQualifiedAccess>]
@@ -96,6 +113,9 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
     let mutable pathCondition = alwaysTrue
     let mutable contractsBeingOpened = Set.empty
     let globalValues = Dictionary<GlobalName * Type list, Value<'boolean, 'integer> * 'boolean>()
+    /// The call of a contract that each opaque result came from, for lemmas about it.
+    let produced = Dictionary<int, GlobalName * Value<'boolean, 'integer> list>()
+    let mutable instantiating = false
     let evaluatedCalls = ResizeArray<GlobalName * Value<'boolean, 'integer> list * Value<'boolean, 'integer>>()
     let incomplete reason = let name, site = currentPlace in raise (Unknown(name, site, reason))
     let unknown detail = incomplete (Reason.Unsupported detail)
@@ -534,7 +554,9 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
         // A choice between values is split first, so each side that is opaque gets its own consistent answer.
         let rec applyFact (values: Value<'boolean, 'integer> list) =
             if List.exists isOpaque values then
-                evaluateCall fact values (fun () -> Boolean(solver.FreshBoolean())), alwaysTrue
+                let answer = evaluateCall fact values (fun () -> Boolean(solver.FreshBoolean()))
+                if not instantiating then instantiate fact values
+                answer, alwaysTrue
             else
                 let choice =
                     values
@@ -561,11 +583,47 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
                     value, solver.And headNeverFaults applicationNeverFaults
         applyFact values
 
+    /// Assumes each proved lemma about the call that produced an opaque argument of this fact, with its fixed
+    /// values read from the fact's arguments. A lemma that cannot be evaluated is left out.
+    and instantiate fact (values: Value<'boolean, 'integer> list) =
+        for position, value in List.indexed values do
+            match value with
+            | Opaque id when produced.ContainsKey id ->
+                let callee, arguments = produced[id]
+                let owner =
+                    if callee.Name.EndsWith("$smaller", StringComparison.Ordinal) then
+                        { callee with Name = callee.Name.Substring(0, callee.Name.Length - "$smaller".Length) }
+                    else
+                        callee
+                for lemma in Map.tryFind owner context.Lemmas |> Option.defaultValue [] do
+                    if lemma.Predicate = fact && lemma.ResultAt = position then
+                        let fixedValues = lemma.FixedAt |> List.map (fun at -> values[at])
+                        let inputs =
+                            lemma.Order
+                            |> List.map (function
+                                | Choice1Of2 m -> fixedValues[m]
+                                | Choice2Of2 i -> arguments[i])
+                        instantiating <- true
+                        try
+                            try
+                                under alwaysTrue (fun () ->
+                                    let body, _ = evaluate lemma.Name Map.empty lemma.Body
+                                    let holds, _ = applyFunction body (inputs @ [ value ])
+                                    solver.Assume(expectBoolean holds))
+                            with Unknown _ ->
+                                ()
+                        finally
+                            instantiating <- false
+            | _ -> ()
+
     and evaluateContract callee result values =
         if contractsBeingOpened.Contains callee then unknown "a contract predicate depends cyclically on its function"
         contractsBeingOpened <- contractsBeingOpened.Add callee
         try
             let value = evaluateCall callee values (fun () -> arbitraryValue Set.empty result)
+            match value with
+            | Opaque id -> produced[id] <- (callee, values)
+            | _ -> ()
             let mutable neverFaults, requiresHold, ensuresHold = alwaysTrue, alwaysTrue, alwaysTrue
             for requires, ensures in context.Contracts[callee] do
                 let inputs = List.take (fst (Arrows.split requires.Type)).Length values
