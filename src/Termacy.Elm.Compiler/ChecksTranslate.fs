@@ -44,6 +44,9 @@ type Context = {
     Opaque: Set<GlobalName>
     Contracts: Map<GlobalName, (Expr * Expr) list>
     InputRules: Map<Type, Expr list>
+    /// Predicates that are total and never fault (ChecksInduction.facts). Applied to an opaque value, one is an
+    /// unknown but consistent Bool, and a value of a type with no model is opaque.
+    Facts: Set<GlobalName>
 }
 
 let context definitions : Context = {
@@ -54,6 +57,7 @@ let context definitions : Context = {
     Opaque = Set.empty
     Contracts = Map.empty
     InputRules = Map.empty
+    Facts = Set.empty
 }
 
 [<RequireQualifiedAccess>]
@@ -327,6 +331,7 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
                     | head :: tail -> chooseValue (solver.FreshBoolean()) head (select tail)
                     | [] -> unknown "abstract result has no finite constructors"
                 select choices
+            | _ when not context.Facts.IsEmpty -> freshOpaque ()
             | _ -> unknown "abstract result has no established symbolic model"
         | _ -> unknown "recursive or function-valued abstract results have no established symbolic model"
     let project target value step =
@@ -495,6 +500,10 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
         | Form.Lambda(parameters, body) ->
             Function(parameters.Length, fun values -> evaluate name (bindArguments environment parameters values) body),
             alwaysTrue
+        | Form.Apply({ Form = Form.Global(fact, _) }, arguments) when context.Facts.Contains fact ->
+            let values, argumentsNeverFault = evaluateAll arguments
+            let value, applicationNeverFaults = evaluateFact fact values
+            value, solver.And argumentsNeverFault applicationNeverFaults
         | Form.Apply(head, arguments) ->
             let head, headNeverFaults = inner head
             let arguments, argumentsNeverFault = evaluateAll arguments
@@ -515,6 +524,42 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
             let value, neverFaults = inner target in project expression.Type value step, neverFaults
         | Form.Let(group, body) -> evaluateBindings name environment group body
         | Form.Match(subject, tree, branches) -> evaluateMatch name environment subject tree branches
+
+    /// A fact applied to an opaque value is an unknown but consistent Bool; any other call runs as written.
+    and evaluateFact fact (values: Value<'boolean, 'integer> list) =
+        let isOpaque =
+            function
+            | Opaque _ -> true
+            | _ -> false
+        // A choice between values is split first, so each side that is opaque gets its own consistent answer.
+        let rec applyFact (values: Value<'boolean, 'integer> list) =
+            if List.exists isOpaque values then
+                evaluateCall fact values (fun () -> Boolean(solver.FreshBoolean())), alwaysTrue
+            else
+                let choice =
+                    values
+                    |> List.tryFindIndex (function
+                        | Choice _ -> true
+                        | _ -> false)
+                match choice with
+                | Some index ->
+                    match values[index] with
+                    | Choice(condition, whenTrue, whenFalse) ->
+                        let side condition item =
+                            under (solver.And pathCondition condition) (fun () ->
+                                applyFact (List.updateAt index item values))
+                        let yes, yesNeverFaults = side condition whenTrue
+                        let no, noNeverFaults = side (solver.Not condition) whenFalse
+                        chooseValue condition yes no,
+                        solver.Or
+                            (solver.And condition yesNeverFaults)
+                            (solver.And (solver.Not condition) noNeverFaults)
+                    | _ -> unknown "a choice was expected"
+                | None ->
+                    let head, headNeverFaults = evaluateGlobal fact []
+                    let value, applicationNeverFaults = applyFunction head values
+                    value, solver.And headNeverFaults applicationNeverFaults
+        applyFact values
 
     and evaluateContract callee result values =
         if contractsBeingOpened.Contains callee then unknown "a contract predicate depends cyclically on its function"

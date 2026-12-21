@@ -299,6 +299,82 @@ let private induct (context: ChecksTranslate.Context) (root: Definition) target 
 
 /// Solves the rewritten program for every case of the inducted argument, within two seconds in all. Its models are
 /// never replay witnesses: a case need not be reachable.
+let private isComparison (name: GlobalName) =
+    name.Module.Name = [ "Basics" ]
+    && List.contains name.Name [ "lt"; "le"; "gt"; "ge"; "eq"; "neq"; "not"; "and"; "or" ]
+
+let private isPlain (item: Expr) =
+    match item.Form with
+    | Form.Local _
+    | Form.Constant(Constant.Bool _)
+    | Form.Constant(Constant.Number(Integer _)) -> true
+    | _ -> false
+
+/// Whether a predicate's body stays within what a fact may do (see `facts`). `callee` vouches for another function
+/// it calls; each call of itself adds the parameter positions where it passes a part of that same parameter.
+let private factBody callee (name: GlobalName) (parameters: Parameter list) (descents: ResizeArray<Set<int>>) body =
+    let scalar (item: Expr) = item.Type = ChecksInput.intType || item.Type = ChecksInput.boolType
+    let shrinking parts (args: Expr list) =
+        args
+        |> List.indexed
+        |> List.choose (fun (index, arg) ->
+            match arg.Form with
+            | Form.Local(local, _) when Map.tryFind local parts = Some index -> Some index
+            | _ -> None)
+        |> Set.ofList
+    let rec walk (parts: Map<Local, int>) (item: Expr) =
+        match item.Form with
+        | Form.Constant(Constant.Bool _)
+        | Form.Constant(Constant.Number(Integer _))
+        | Form.Local _ -> true
+        | Form.If(condition, yes, no) -> walk parts condition && walk parts yes && walk parts no
+        | Form.Match({ Form = Form.Local(subject, _) }, _, branches) ->
+            let origin =
+                match List.tryFindIndex (fun (p: Parameter) -> p.Local = subject) parameters with
+                | Some index -> Some index
+                | None -> Map.tryFind subject parts
+            let within (branch: Branch) =
+                match origin with
+                | Some index -> branch.Parameters |> List.fold (fun parts p -> Map.add p.Local index parts) parts
+                | None -> parts
+            branches |> List.forall (fun branch -> walk (within branch) branch.Body)
+        | Form.Apply({ Form = Form.Global(other, _) }, args) when isComparison other ->
+            List.forall (fun arg -> scalar arg && (isPlain arg || walk parts arg)) args
+        | Form.Apply({ Form = Form.Global(other, _) }, args) when other = name ->
+            args.Length = parameters.Length
+            && List.forall isPlain args
+            && (descents.Add(shrinking parts args)
+                true)
+        | Form.Apply({ Form = Form.Global(other, _) }, args) -> List.forall isPlain args && callee other
+        | _ -> false
+    walk Map.empty body
+
+/// The Bool functions that are total and never fault, so an unknown but consistent answer stands for their call on
+/// a value that is not modelled: each is a Lambda over a Match on its parameters' parts, If, Bool and Int constants,
+/// comparisons of Ints or Bools (never faulting, unlike Float or function equality), and calls of such functions
+/// whose arguments are plain values; its calls of itself all take a part of one fixed parameter there, so it ends.
+/// Only those that call themselves are returned: any other one is evaluated as written, so a rule and the
+/// recursive predicate it names stay one fact.
+let facts (definitions: Map<GlobalName, Definition>) =
+    let recursive = System.Collections.Generic.HashSet<GlobalName>()
+    let rec qualifies (accepted: Set<GlobalName>) (visiting: Set<GlobalName>) (name: GlobalName) =
+        match Map.tryFind name definitions with
+        | _ when visiting.Contains name -> false
+        | Some { Body = { Form = Form.Lambda(parameters, body) } } when body.Type = ChecksInput.boolType ->
+            let descents = ResizeArray()
+            let callee other = accepted.Contains other || qualifies accepted (visiting.Add name) other
+            let ends =
+                factBody callee name parameters descents body
+                && (descents.Count = 0 || not (Set.isEmpty (Set.intersectMany descents)))
+            if ends && descents.Count > 0 then recursive.Add name |> ignore
+            ends
+        | _ -> false
+    definitions
+    |> Map.fold
+        (fun accepted name _ -> if qualifies accepted Set.empty name then Set.add name accepted else accepted)
+        Set.empty
+    |> Set.filter recursive.Contains
+
 /// How the cases of an induction came out: all hold, one breaks (z3 found a case, maybe unreachable, where the step
 /// fails), or neither was settled.
 [<RequireQualifiedAccess>]
@@ -321,6 +397,7 @@ let private solveCases
             Types = Map.empty
             InputRules = Map.empty
             Contracts = contracts
+            Facts = facts definitions
     }
     let started = System.Environment.TickCount64
     let rec each plans =
@@ -386,16 +463,65 @@ let private occurrences target (item: Expr) =
 /// outermost first, the binding of the call's result, and the promise.
 type private Obligation = { Parameters: Parameter list; Guards: Expr list; Result: Binding; Ensures: Expr }
 
-let private peel (obligation: Definition) =
-    let rec inward guards (item: Expr) =
+/// Rebuilds a form from new children, given in the order `Exprs.children` lists them.
+let private withChildren (form: Form) (items: Expr list) =
+    match form, items with
+    | (Form.Constant _ | Form.Local _ | Form.Global _ | Form.External _ | Form.Constructor _), _ -> form
+    | Form.Tuple _, _ -> Form.Tuple items
+    | Form.List _, _ -> Form.List items
+    | Form.Record fields, _ -> Form.Record(List.map2 (fun (name, _) item -> name, item) fields items)
+    | Form.Update(_, fields), target :: rest ->
+        Form.Update(target, List.map2 (fun (name, _) item -> name, item) fields rest)
+    | Form.Part(_, step), [ target ] -> Form.Part(target, step)
+    | Form.Lambda(parameters, _), [ body ] -> Form.Lambda(parameters, body)
+    | Form.Apply _, head :: rest -> Form.Apply(head, rest)
+    | Form.Negate _, [ item ] -> Form.Negate item
+    | Form.If _, [ condition; yes; no ] -> Form.If(condition, yes, no)
+    | Form.Let(group, _), _ ->
+        let bodies, body = List.splitAt group.Bindings.Length items
+        Form.Let(
+            { group with Bindings = List.map2 (fun (b: Binding) e -> { b with Body = e }) group.Bindings bodies },
+            List.head body
+        )
+    | Form.Match(_, tree, branches), subject :: rest ->
+        Form.Match(subject, tree, List.map2 (fun (b: Branch) e -> { b with Body = e }) branches rest)
+    | _ -> failwith "withChildren: the children do not fit the form"
+
+/// A type rule's obligation names the function's result directly (`rule (f x y)`), where an ensures binds it first:
+/// the one call of a function on exactly the obligation's parameters becomes a `result` binding.
+let private boundResult (parameters: Parameter list) (conclusion: Expr) =
+    let onParameters (item: Expr) =
         match item.Form with
-        | Form.If(condition, rest, { Form = Form.Constant(Constant.Bool true) }) -> inward (condition :: guards) rest
+        | Form.Apply({ Form = Form.Global _ }, args) ->
+            args.Length = parameters.Length
+            && List.forall2 (fun (arg: Expr) (p: Parameter) -> arg.Form = Form.Local(p.Local, [])) args parameters
+        | _ -> false
+    let rec calls (item: Expr) =
+        (if onParameters item then [ item ] else []) @ List.collect calls (Exprs.children item.Form)
+    match calls conclusion with
+    | [ call ] ->
+        let result = { Local = 3900000; Name = "result"; Quantified = []; Body = call }
+        let rec replace (item: Expr) =
+            if onParameters item then
+                { item with Form = Form.Local(result.Local, []) }
+            else
+                { item with Form = withChildren item.Form (List.map replace (Exprs.children item.Form)) }
+        Some(result, replace conclusion)
+    | _ -> None
+
+let private peel (obligation: Definition) =
+    let rec inward parameters guards (item: Expr) =
+        match item.Form with
+        | Form.If(condition, rest, { Form = Form.Constant(Constant.Bool true) }) ->
+            inward parameters (condition :: guards) rest
         | Form.Let({ Recursive = false; Bindings = [ result ] }, ensures) when not guards.IsEmpty ->
             Some(List.rev guards, result, ensures)
+        | _ when not guards.IsEmpty ->
+            boundResult parameters item |> Option.map (fun (result, ensures) -> List.rev guards, result, ensures)
         | _ -> None
     match obligation.Body.Form with
     | Form.Lambda(parameters, body) ->
-        inward [] body
+        inward parameters [] body
         |> Option.map (fun (guards, result, ensures) -> {
             Parameters = parameters
             Guards = guards
@@ -580,8 +706,9 @@ let proveRecursive (context: ChecksTranslate.Context) z3 (eligibility: Expr opti
             Some(
                 Induction.Breaks(
                     $"induction over the recursive calls of {name} does not go through: a case can break the promise "
-                    + "even when the smaller calls keep it, for example by overflowing; add a bound (such as a maximum "
-                    + "depth in the type's rule) or a stronger promise"
+                    + "even when the smaller calls keep it, for example by overflowing or through a fact about the "
+                    + "result that no promise states; add a bound (such as a maximum depth in the type's rule) or a "
+                    + "stronger promise"
                 )
             )
         | None -> None

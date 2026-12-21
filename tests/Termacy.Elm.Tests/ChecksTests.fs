@@ -722,3 +722,22 @@ let ``a recursive count that may overflow says the induction step breaks`` () =
     Assert.NotEqual(Checks.Verdict.Proved, answer.Verdict)
     Assert.Contains("does not go through", answer.Diagnostic.Found)
     Assert.Contains("overflowing", answer.Diagnostic.Found)
+
+/// A type rule kept by a recursive function is proved by induction over the tree, where a recursive predicate on a
+/// part it cannot see is an unknown but consistent fact. A predicate counts as such a fact only when it can never
+/// fault and its recursion only takes parts; anything else, a missing requires, or a rule the function breaks stays
+/// unproved.
+[<Theory>]
+[<InlineData("positive", "Proved")>]
+[<InlineData("unguarded", "Refuted")>]
+[<InlineData("notSmaller", "NotProved")>]
+[<InlineData("arithmetic", "NotProved")>]
+[<InlineData("wrongRule", "Refuted")>]
+[<InlineData("search", "NotProved")>]
+let ``a tree rule kept by a recursive function is proved by induction over the tree`` name expected =
+    let text = IO.File.ReadAllText(IO.Path.Combine(__SOURCE_DIRECTORY__, "fixtures", "trees", name + ".elm"))
+    let report = (checker ()).Run(lower [ source "Recursive" text ])
+    let answer = report.Answers |> List.find (fun answer -> answer.Property.Name = "insert/Tree.invariant1")
+    match expected with
+    | "NotProved" -> Assert.True(answer.Verdict <> Checks.Verdict.Proved, answer.Diagnostic.Found)
+    | expected -> Assert.True((answer.Verdict.ToString() = expected), answer.Diagnostic.Found)

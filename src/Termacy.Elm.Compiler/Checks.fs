@@ -586,6 +586,7 @@ let private translationContext (inputs: ProofInputs) : ChecksTranslate.Context =
     Opaque = inputs.Opaque
     Contracts = Map.empty
     InputRules = inputs.Rules
+    Facts = Set.empty
 }
 
 let private solveDiagram request maximum (slot: Slot) =
