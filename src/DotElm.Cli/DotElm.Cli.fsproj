@@ -17,6 +17,7 @@
     <Compile Include="Inspect.fs" />
     <Compile Include="Mcp.fs" />
     <Compile Include="ReleaseGate.fs" />
+    <Compile Include="Verification.fs" />
     <Compile Include="Program.fs" />
     <ProjectReference Include="../DotElm.Compiler/DotElm.Compiler.fsproj" />
     <ProjectReference Include="../DotElm.Core/DotElm.Core.csproj" />

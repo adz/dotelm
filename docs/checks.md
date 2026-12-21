@@ -239,6 +239,19 @@ A full check is deliberately incomplete. Reaching a limit gives an unproved answ
 Full checks omit aggregate quick limits. Source checking/lowering takes additional time. Solver implementation,
 resident APIs, cache rules and measurements are in [prover.md](../dev-docs/prover.md).
 
+## Verification report contract
+
+Executable verification uses a separate version-2 report, with unit, fuzz, snapshot and proof evidence. Text writes
+JSON-encoded facts as `field.path: value`; JSON carries the same fields, counts, exit decision and release decision.
+Missing evidence is `null`, never an invented zero. Every result retains its complete source range, expected/found/hint,
+evidence basis, dependencies and any seed, arguments, shrink bounds, diff or reviewed exception reason.
+
+An executed success is V001; a sampled fuzz success remains Q004, not a proof. Failures, crashes, resource exhaustion,
+skips and incomplete execution exit 1 and block release. Invalid requests, including an empty suite, exit 2. Proof-only
+unknowns warn without failing executable verification, but need reviewed release exceptions. Only Q004–Q006 properties
+can use such exceptions; refutations and harness bugs cannot. A selected or incomplete report never authorizes release.
+This model does not change the version-1 output or stricter exit policy of `prove`, `mutate` or `inspect`.
+
 ## Release builds
 
 The build option `--release` runs full checks before building. Every condition, type rule and check must be proved:

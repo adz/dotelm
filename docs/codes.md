@@ -57,6 +57,18 @@ missing cases and others) improved on it, so none was kept.
 | Q005 | Still checking |
 | Q006 | Not checked |
 | Q007 | Proved, but it does not depend on the code |
+| V001 | Executed unit passed or approved snapshot matched |
+| V002 | Expectation failed |
+| V003 | Compiled test crashed |
+| V004 | Compiled test timed out or exhausted a resource limit |
+| V005 | Test was not run |
+| V006 | Test was explicitly skipped or focused out |
+| V007 | Snapshot baseline is absent |
+| V008 | Snapshot baseline changed |
+| V009 | Final replay is inconsistent |
+| V010 | Approval request is invalid or stale |
+| V011 | Suite or persistence is invalid |
+| V012 | Verification infrastructure failed |
 | N001 | Commented proof conditions are not checked; convert them with dotelm convert --from-comments FILE. |
 | S001 | Invalid JSON. |
 | S002 | Unsupported protocol version. |
