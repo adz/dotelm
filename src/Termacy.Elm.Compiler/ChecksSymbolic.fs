@@ -37,6 +37,8 @@ let private scalarAlgebra (diagram: Diagram) inputWords expired =
         Add = ChecksBits.add diagram false
         Subtract = ChecksBits.add diagram true
         Multiply = ChecksBits.multiply diagram
+        // No division circuit: the diagram gives the property to z3, as for any other exhausted budget.
+        Divide = fun _ _ -> raise Limit
         EqualInteger = ChecksBits.equal diagram
         Less = ChecksBits.less diagram
         FreshBoolean = unavailable

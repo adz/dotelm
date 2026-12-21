@@ -217,6 +217,20 @@ let private multiply terms left right =
     | other, Whole 1L -> other, True
     | _ -> checkedArithmetic terms "bvmul" "bvsmulo" left right
 
+/// Elm's `//` as Numbers.DivideWhole runs it. bvsdiv truncates toward zero like .NET; only division by 0 and the
+/// smallest Int divided by -1 differ from it.
+let private divide terms left right =
+    let equal left right = if left = right then True else share terms Boolean $"(= {termText left} {termText right})"
+    match left, right with
+    | _, Whole 0L -> Whole 0L, True
+    | other, Whole 1L -> other, True
+    | Whole number, Whole divisor when divisor <> -1L -> Whole(number / divisor), True
+    | _ ->
+        let quotient = share terms Integer $"(bvsdiv {termText left} {termText right})"
+        let byZero = equal right (Whole 0L)
+        let faults = conjoin terms (equal left (Whole Int64.MinValue)) (equal right (Whole -1L))
+        choose terms Integer byZero (Whole 0L) quotient, negate terms faults
+
 let private freshUnknown terms prefix () =
     terms.Unknowns <- terms.Unknowns + 1
     Named(prefix + string terms.Unknowns)
@@ -242,6 +256,7 @@ let private scalarAlgebra terms : ChecksTranslate.Algebra<Term, Term> = {
     Add = add terms
     Subtract = subtract terms
     Multiply = multiply terms
+    Divide = divide terms
     EqualInteger =
         fun left right ->
             match left, right with

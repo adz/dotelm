@@ -6,6 +6,8 @@ type Operation =
     | Add
     | Subtract
     | Multiply
+    /// Elm's `//` as the runtime runs it: by 0 gives 0; by -1 negates, faulting on the smallest Int; else truncates.
+    | Divide
     | Not
     | And
     | Or
@@ -24,7 +26,7 @@ let entries =
         "Elm.Kernel.Basics.add", Operation.Add, None
         "Elm.Kernel.Basics.sub", Operation.Subtract, None
         "Elm.Kernel.Basics.mul", Operation.Multiply, None
-        "Elm.Kernel.Basics.idiv", Operation.SamplingOnly, None
+        "Elm.Kernel.Basics.idiv", Operation.Divide, None
         "Elm.Kernel.Basics.modBy", Operation.SamplingOnly, None
         "Elm.Kernel.Basics.remainderBy", Operation.SamplingOnly, None
         "Elm.Kernel.Basics.pow", Operation.SamplingOnly, None
@@ -59,6 +61,7 @@ let comparisonMutations =
         | Operation.Add, _
         | Operation.Subtract, _
         | Operation.Multiply, _
+        | Operation.Divide, _
         | Operation.Not, _
         | Operation.And, _
         | Operation.Or, _

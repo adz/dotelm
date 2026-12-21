@@ -272,6 +272,12 @@ let ``generated expressions agree with compiled execution including both Int ext
         yield "if n == 9223372036854775807 then n * 2 == n else True"
         yield "if n == -9223372036854775808 then -n == n else True"
         yield "if n == 9223372036854775807 then n + 1 == n else True"
+        yield "n // 0 == 0"
+        yield "n // 1 == n"
+        yield "if n == -9223372036854775808 then n // (-1) == n else True"
+        yield "if n == -9223372036854775807 then n // (-1) == 9223372036854775807 else True"
+        yield "n // n == 1"
+        yield "if n /= 0 then n // n == 1 else True"
         for c in -4 .. 4 do
             let literal = if c < 0 then $"({c})" else string c
             yield $"if n >= -100 && n <= 100 then n + {literal} - {literal} == n else True"
@@ -279,6 +285,10 @@ let ``generated expressions agree with compiled execution including both Int ext
             yield $"n + {literal} > n"
             yield $"n - {literal} < n"
             yield $"n == {literal}"
+            yield $"n // {literal} <= n"
+            yield $"if n >= 0 then n // {literal} <= n else True"
+            yield $"if n >= 0 then n // {literal} >= 0 else True"
+            yield $"{literal} // n == 0"
     ]
     let text =
         expressions
@@ -653,3 +663,13 @@ let ``a z3 time-out is still checking in the quick tier and tested not proved in
         ChecksOutcome.Reason.inTier false ChecksOutcome.Reason.SolverTimeout
     )
     Assert.True(ChecksOutcome.Reason.isDeferred (ChecksOutcome.Reason.inTier true ChecksOutcome.Reason.SolverTimeout))
+
+/// Elm's `//` as the runtime runs it: by 0 gives 0, the smallest Int by -1 faults, otherwise it truncates toward zero.
+[<Theory>]
+[<InlineData("p : Int -> Int -> Bool\np a b = if a >= 0 && b > 0 then a // b <= a else True", "Proved")>]
+[<InlineData("p : Int -> Int -> Bool\np a b = a // b <= a", "Refuted")>]
+[<InlineData("p : Int -> Bool\np a = a // (-1) /= 0 || a == 0", "Refuted")>]
+let ``integer division is modelled exactly`` text expected =
+    let report = (checker ()).Run(lower [ property text ])
+    let answer = Assert.Single report.Answers
+    Assert.True((answer.Verdict.ToString() = expected), answer.Diagnostic.Found)

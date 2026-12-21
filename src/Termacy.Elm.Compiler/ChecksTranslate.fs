@@ -23,6 +23,7 @@ type Algebra<'boolean, 'integer> = {
     Add: 'integer -> 'integer -> 'integer * 'boolean
     Subtract: 'integer -> 'integer -> 'integer * 'boolean
     Multiply: 'integer -> 'integer -> 'integer * 'boolean
+    Divide: 'integer -> 'integer -> 'integer * 'boolean
     EqualInteger: 'integer -> 'integer -> 'boolean
     Less: 'integer -> 'integer -> 'boolean
     FreshBoolean: unit -> 'boolean
@@ -259,6 +260,9 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
                 Number value, neverFaults
             | Some ChecksPrimitives.Operation.Multiply, [ left; right ] ->
                 let value, neverFaults = solver.Multiply (expectNumber left) (expectNumber right)
+                Number value, neverFaults
+            | Some ChecksPrimitives.Operation.Divide, [ left; right ] ->
+                let value, neverFaults = solver.Divide (expectNumber left) (expectNumber right)
                 Number value, neverFaults
             | Some ChecksPrimitives.Operation.Not, [ value ] -> Boolean(solver.Not(expectBoolean value)), alwaysTrue
             | Some ChecksPrimitives.Operation.And, [ left; right ] ->
