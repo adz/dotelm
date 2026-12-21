@@ -1,8 +1,8 @@
 # The .NET boundary
 
-Everything outside pure Elm goes through one mechanism: an Elm signature without a body, and a .NET method that implements it.
-elm/core's primitives, a clock, a database, a web server and the loop that runs a program all use it. The compiler knows none of
-them by name.
+Write a library with an Elm API and a .NET implementation to use clocks, storage or other services from Elm.
+The same boundary serves elm/core's primitives and program interpreters; none is built into the compiler by name.
+For example, a clock library can expose a task that reads the current time:
 
 ## Foreign modules
 
@@ -19,12 +19,12 @@ now : Task x Int
 inZone : Zone -> Int -> String
 ```
 
-A foreign module has imports, aliases, types without constructors and signatures without definitions, and nothing else (R016).
-Only a library may have one (R010); an application is ordinary Elm 0.19. Elm code that belongs with it goes in an ordinary module of
-the same library, and that is usually the one to expose.
+A foreign module has imports, aliases, types without constructors and signatures without definitions, and nothing else
+(R016). Only a library may have one (R010); applications use ordinary Elm 0.19. Put associated Elm code in an ordinary
+module of the same library, usually the one to expose.
 
-A library is a folder with `elm.json` and `src`, and an assembly. The assembly names the package, and its methods name what they
-implement:
+A library is a folder with `elm.json` and `src`, and an assembly. The assembly names the package; its methods name what
+they implement:
 
 ```fsharp
 [<assembly: ElmPackage("demo/clock@1.0.0")>]
@@ -38,8 +38,8 @@ type Clocks =
         Work.Now(fun services -> int64 (services.Get<IClock>().Now))
 ```
 
-When a program is made, every foreign function it can reach is compared with its method. A missing method, or one with another
-type, is an error that shows both types.
+When a program is made, every foreign function it can reach is compared with its method. A missing method, or one with
+another type, is an error that shows both types.
 
 | Elm | .NET |
 | --- | --- |
@@ -51,34 +51,31 @@ type, is an error that shows both types.
 | a type of the foreign module | the class marked with its name |
 | a record, as a whole argument | its fields, one parameter each, in the order of their names |
 
-Nothing else crosses: no other records, and no custom types written in Elm, because their classes exist only in the program. A
-library takes them apart in Elm, or is given a function that makes them, such as `query : (String -> problem) -> ...`. A method
-that wants to say where it was called ends with `string place, long range`.
-
-**Rejected:** generating .NET interfaces from each foreign module, for authors to implement, with keys, request classes and
-resolvers for effects. It moves the type error from this compiler's message to the .NET compiler's. For that it needs a build step
-before the library can be written at all, and several public types for each function.
+Nothing else crosses: no other records, and no custom types written in Elm, because their classes exist only in the
+program. A library takes them apart in Elm, or is given a function that makes them, such as
+`query : (String -> problem) -> ...`.
+A method that wants to say where it was called ends with `string place, long range`.
 
 ## Effects are data
 
-A function that asks for something to be done returns a **description** and does nothing. `Task x a` is such a description; a library can
-have others. What it describes happens when an interpreter runs it, with the services of that run:
+A function that asks for something to be done returns a **description** and does nothing. `Task x a` is one such
+description; a library can have others. What it describes happens when an interpreter runs it, with that run's services:
 
 - `Work.Now` describes work done at once, such as reading a clock.
 - `Work.Start` describes work that takes time, and can fail or be stopped.
 
-Both get a `Services`, where the real things are: `services.Get<IClock>()`. So one program runs against a real clock, a simulated one
-or a log by being given another service. Nothing is read from static state, and nothing is captured when the description is made.
+Both get a `Services`, where the real things are: `services.Get<IClock>()`. Give another service to run against a real
+clock, a simulated one or a log. Nothing is read from static state or captured when the description is made.
 
-**A program cannot start without what it needs.** `[Needs(typeof(IClock))]` on a method says which services its work asks for. The
-compiler lists them for every foreign function that the program can reach, including ones reached only in a branch or a later
-step. `Host.Run` compares that list with what it was given before it works out even the program's own values:
+**A program cannot start without what it needs.** `[Needs(typeof(IClock))]` on a method names the services its work asks
+for. The compiler lists them for every reachable foreign function, including ones reached only in a branch or later
+step. `Host.Run` compares the list with what it was given before evaluating even the program's own values.
 
-```text
-src/Main.elm:13:46: B001: expected a service of type DotElm.Core.IClock for Elm.Kernel.Process.sleep; found none. Add one with services.With<IClock>(...).
-```
+For example, a call to `Elm.Kernel.Process.sleep` at `src/Main.elm`, line 13, column 46, would get B001 if
+`DotElm.Core.IClock` were missing. The diagnostic names the expected service, says none was found, and asks you to
+add it with `services.With<IClock>(...)`.
 
-The list is every need that could arise, so a program that never reaches a branch still has to be given what the branch needs.
+The list covers every possible need: even a program that never reaches a branch must be given what the branch needs.
 .NET code can lie about its needs or read the clock itself: this is a check, not a sandbox.
 
 ## A program is data too
@@ -90,43 +87,30 @@ let services = Services.None.With<IClock>(SystemClock())
 Host.Run(image, services)
 ```
 
-It never calls `init` or `update`. Elm's own `Program` is a class in the library for elm/core, holding its three functions, which only its
-interpreter calls. A `Task` can be `main` as well. A fixed cycle with no messages, or a web server, is another class in another
-library, run by the same host. A `main` of any other type is an error when the program is made.
+It never calls `init` or `update`. Elm's `Program` is a class in the library for elm/core. It holds three functions,
+called only by its interpreter. A `Task` can be `main` too. A fixed cycle with no messages, or a web server, is another
+class in another library, run by the same host. A `main` of any other type is an error when the program is made.
 
 ## How elm/core's programs run
 
-One process runs at a time, until it waits or ends. Whatever comes from outside joins a queue. Timers belong to the
-scheduler, which asks the clock to wait until the next is due, so a simulated clock moves on only when nothing else can happen. It
-also lets work that takes real time finish first. Equal services therefore give equal runs. Two real HTTP requests that finish in
-another order are different inputs.
+One process runs at a time until it waits or ends. Outside inputs join a queue. The scheduler asks the clock to wait
+until the next timer is due, so a simulated clock moves only when nothing else can happen. Work taking real time can
+finish first. Equal services give equal runs. Two real HTTP requests finishing in another order are different inputs.
 
-- A program ends when nothing more can happen: no work, no timers, nothing subscribed to. Stopping it stops all its work.
+- A program ends when no work, timers or subscriptions remain. Stopping it stops all its work.
 - Messages of one batch come in the order written. Elm promises none.
 - `Random` gets its seed from the clock as in Elm, so a simulated clock also decides it.
 
-Elm's effect modules run unchanged. Their managers handle messages of any program, which Elm's types cannot say, so the profile
-(`library-signatures/profile.txt`) describes how a command or subscription is made: the library method gets the module's own functions at a type that stands
-for any message, and one of them turns a program's effect into that. No function name of a manager is in the compiler.
-
-**What JavaScript imports from Elm** works the same way. A signature can list functions of its module that its method gets first:
-
-```text
-Elm.Kernel.Time.here : () -> Platform.Task x Time.Zone
-    given customZone : (Basics.Int -> List.List era -> zone) -> () -> Platform.Task x zone
-    in Time.here
-```
-
-A name may be another module's, such as `Dict.fromList`. A constructor with a record in it takes the record's fields instead, in the order
-of their names. `given : SCHEME` with no names only says the type more generally.
+Elm's effect modules run unchanged. Their binding profile and the design choices behind foreign binding are described
+in [dev-docs/boundary.md](../dev-docs/boundary.md).
 
 Ports have no .NET side; a program that uses one is told so when it is made.
 
 ## Routes
 
-`</>` cannot be used for a new kind of route: the operator belongs to elm/url's parser type, and Elm lets only its own packages declare
-operators. A named function does it. An omitted argument is also legal Elm, a function waiting for it, so the error comes
-where a link's `String` is needed.
+`</>` cannot be used for a new kind of route: it belongs to elm/url's parser type, and only Elm's own packages may
+declare operators. Use a named function. An omitted argument is legal Elm, a function waiting for it, so the error
+comes where a link's `String` is needed.
 
 One value both matches and builds, in ordinary Elm:
 
@@ -144,6 +128,6 @@ link : Path a String -> a
 get : Path a (Task Problem Response) -> a -> Route
 ```
 
-`int` matches by reading a segment and giving the number to the function; it builds by taking a number and giving on its text.
-`slash` matches one after the other and joins what they build. `get` keeps the path and its handler together in a `Route`, which no longer
-shows the handler's type, so routes of any shape are in one list.
+`int` matches by reading a segment and giving the number to the function; it builds by taking a number and giving on
+its text. `slash` matches one after the other and joins what they build. `get` keeps the path and handler together in a
+`Route` that no longer shows the handler's type, so routes of any shape are in one list.

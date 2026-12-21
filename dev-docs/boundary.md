@@ -1,0 +1,36 @@
+# Foreign binding design
+
+The library-author guide and public boundary are in [boundary.md](../docs/boundary.md).
+
+## Binding and service discovery
+
+Everything outside pure Elm uses an Elm signature without a body and a .NET method that implements it. The compiler
+knows no particular clock, database, server, primitive or program loop by name. When making a program it compares every
+reached foreign signature with its method and reports both types on a mismatch or missing binding.
+
+Service discovery includes every reachable foreign function, even a later step or a branch not taken in a particular
+run. `Host.Run` checks that complete list before evaluating the program's own values. This is a check, not a sandbox:
+.NET code can misdeclare its needs or read services directly.
+
+**Rejected:** generating .NET interfaces from each foreign module, for authors to implement, with keys, request classes
+and resolvers for effects. It moves type errors from this compiler's message to the .NET compiler's.
+It needs a build step before the library can be written at all, and several public types for each function.
+
+## Effect-manager profile
+
+Elm's effect modules run unchanged. Their managers handle messages of any program, which Elm's types cannot say, so
+`library-signatures/profile.txt` describes how a command or subscription is made: the library method gets the module's
+own functions at a type that stands for any message. One turns a program's effect into that.
+No function name of a manager is in the compiler.
+
+What JavaScript imports from Elm uses the same binding mechanism. A signature can list module functions that its method
+gets first:
+
+```text
+Elm.Kernel.Time.here : () -> Platform.Task x Time.Zone
+    given customZone : (Basics.Int -> List.List era -> zone) -> () -> Platform.Task x zone
+    in Time.here
+```
+
+A name may be another module's, such as `Dict.fromList`. A constructor with a record in it takes the record's fields
+instead, in the order of their names. `given : SCHEME` with no names only says the type more generally.
