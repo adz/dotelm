@@ -186,6 +186,24 @@ let private rejects body expected =
 let private mismatch mark wanted found = error mark "T001" wanted found
 
 [<Fact>]
+let ``nested aliases of extended records keep every field and what the inner one extends`` () =
+    let aliases =
+        "type alias Named r = { r | name : String }\ntype alias Aged r = { r | age : Int }\n"
+        + "type alias Both r = Named (Aged r)\nage : Both {} -> Int\nage p = p.age\n"
+    let both extra = "{ age : Int, " + extra + " }"
+    for body, expected in
+        [
+            "no : Both { city : String } -> Both { town : String }\nno p = «p»",
+            mismatch 1 (both "name : String, town : String") (both "city : String, name : String")
+            "no : Both r -> String\nno p = p.«city»", error 1 "T003" "field 'city'" "fields 'age', 'name'"
+            "no = age «{ name = \"x\", age = 3, city = \"y\" }»",
+            mismatch 1 (both "name : String") "{ age : number, city : String, name : String }"
+            "no : Both r -> Both s -> Both r\nno a b = «b»",
+            mismatch 1 "{ r | age : Int, name : String }" "{ s | age : Int, name : String }"
+        ] do
+        rejects (aliases + body) [ expected ]
+
+[<Fact>]
 let ``the types of small definitions`` () =
     for body, name, scheme in
         [

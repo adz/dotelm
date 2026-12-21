@@ -38,8 +38,8 @@ dotelm check --project DIR (--pipe NAME | --fresh) [--format text|json] [--libra
 dotelm language-server [--project DIR] [--library DIR]... [--libraries DIR]
     Serves an editor over standard input and output. Without --project it finds the elm.json around what the editor opens.
 dotelm mcp --project DIR [--library DIR]... [--assembly FILE]... [--libraries DIR]
-    Serves the look, uses, run, check, prove, format and mutate tools as an MCP server over standard input and output.
-dotelm inspect --project DIR [--format text|json] (look|uses|run|check|prove|mutate) [JSON-arguments]
+    Serves the look, uses, run, check, prove, test, mutate and format tools as an MCP server over standard input and output.
+dotelm inspect --project DIR [--format text|json] (look|uses|run|check|prove|test|mutate) [JSON-arguments]
     One inspect operation as a command. The JSON arguments are the same object the MCP tools take.
 dotelm format --project DIR [--check] [FILE ...]
     Formats src/, checks/ and tests/, or the given files, with the pinned elm-format.

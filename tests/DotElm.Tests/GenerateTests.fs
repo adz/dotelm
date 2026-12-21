@@ -280,6 +280,23 @@ let ``records keep their other fields`` () =
         "type Outer r a = Outer (Box r) a\ntype Box r = Box { r | v : Int }\nnext (Outer (Box r) a) = Outer (Box { r | v = r.v + 1 }) a\nit = next (Outer (Box { v = 1, w = 0 }) 1)"
     shows "(1,\"x\")" "get f r = (f r, r.name)\nit = get .id { id = 1, name = \"x\" }"
 
+let internal nestedRecords =
+    "type alias Named r = { r | name : String }\ntype alias Aged r = { r | age : Int }\ntype alias Both r = Named (Aged r)\n"
+    + "type alias Three r = Both { r | city : String }\ntype alias Holder r = { inner : Named (Aged r), extra : Int }\n"
+    + "older : Both r -> Both r\nolder p = { p | age = p.age + 1 }\n"
+    + "twice : (Both r -> Both r) -> Both r -> Both r\ntwice f p = f (f p)\n"
+
+/// Elm before 0.19.3 lost what an inner alias extends.
+[<Fact>]
+let ``aliases of extended records may be nested`` () =
+    shows
+        "(\"Ada London\",38,5)"
+        (nestedRecords
+         + "three : Three r -> String\nthree p = p.name ++ \" \" ++ p.city\n"
+         + "held : Holder { city : String } -> Int\nheld h = h.inner.age + h.extra + String.length h.inner.city\n"
+         + "ada : { name : String, age : Int, city : String }\nada = { name = \"Ada\", age = 36, city = \"London\" }\n"
+         + "it = ( three ada, (twice older ada).age, held { inner = { ada | age = -2 }, extra = 1 } )")
+
 [<Fact>]
 let ``faults say what went wrong and where`` () =
     Assert.Equal(
