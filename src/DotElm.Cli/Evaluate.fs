@@ -3,15 +3,13 @@
 module DotElm.Cli.Evaluate
 
 open System
-open System.Collections.Concurrent
-open System.Diagnostics
 open System.IO
 open System.Text
 open System.Text.Json
 open System.Text.Json.Nodes
-open System.Threading
 open DotElm
 open DotElm.Compiler
+open DotElm.Programs
 
 let private encoding = Json.serializer
 
@@ -78,110 +76,63 @@ let serve (input: Stream) (output: Stream) : int =
                 write writer [ "error", JsonValue.Create("The request could not be read: " + problem.Message) ]
     0
 
+let private seen = [ "PATH"; "HOME"; "DOTNET_ROOT"; "DOTNET_ROOT_X64" ]
+
 /// A warm child process that runs one bundle at a time. A run that faults, errs or times out replaces the process, so nothing
 /// of it remains for the next run.
 type Runner(seconds: int, memoryBytes: int64) =
     let gate = obj ()
-    let mutable child: Process option = None
-    let mutable writer: StreamWriter option = None
-    let mutable replies: BlockingCollection<string> option = None
-
-    let kill () =
-        match child with
-        | Some running ->
-            try
-                if not running.HasExited then running.Kill true
-            with _ ->
-                ()
-            running.Dispose()
-        | None -> ()
+    let mutable child: Conversation option = None
+    let stop () =
+        child |> Option.iter (fun running -> (running :> IDisposable).Dispose())
         child <- None
-        writer <- None
-        replies <- None
-
     let start () =
-        let launch =
-            ProcessStartInfo(
-                Environment.ProcessPath,
-                RedirectStandardOutput = true,
-                RedirectStandardInput = true,
-                RedirectStandardError = true
+        let program, first =
+            if Path.GetFileNameWithoutExtension Environment.ProcessPath = "dotnet" then
+                Environment.ProcessPath, [ Path.Combine(AppContext.BaseDirectory, "dotelm.dll") ]
+            else
+                Path.Combine(AppContext.BaseDirectory, "dotelm"), []
+        let made =
+            new Conversation(
+                {
+                    Program = program
+                    Arguments = first @ [ "inspect-evaluate" ]
+                    // Only what the runtime needs; nothing else of the user's environment reaches untrusted code.
+                    Environment = [
+                        for name in seen do
+                            match Environment.GetEnvironmentVariable name with
+                            | null -> ()
+                            | value -> name, value
+                        "DOTNET_GCHeapHardLimit", "0x" + Convert.ToString(memoryBytes, 16)
+                        "DOTNET_gcServer", "0"
+                    ]
+                    MemoryBytes = None
+                    ReplyCharacters = 64 * 1024 * 1024
+                    ErrorBytes = 1024L * 1024L
+                }
             )
-        if Path.GetFileNameWithoutExtension Environment.ProcessPath = "dotnet" then
-            launch.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "dotelm.dll"))
-        else
-            launch.FileName <- Path.Combine(AppContext.BaseDirectory, "dotelm")
-        launch.ArgumentList.Add "inspect-evaluate"
-        // Only what the runtime needs is passed on; nothing of the user's environment reaches untrusted code.
-        launch.Environment.Clear()
-        for name in [ "PATH"; "HOME"; "DOTNET_ROOT"; "DOTNET_ROOT_X64" ] do
-            match Environment.GetEnvironmentVariable name with
-            | null -> ()
-            | value -> launch.Environment[name] <- value
-        launch.Environment["DOTNET_GCHeapHardLimit"] <- "0x" + Convert.ToString(memoryBytes, 16)
-        launch.Environment["DOTNET_gcServer"] <- "0"
-        let running = Process.Start launch
-        let made = new BlockingCollection<string>()
-        let listen () =
-            try
-                while true do
-                    let line = running.StandardOutput.ReadLine()
-                    if isNull line then made.CompleteAdding() else made.Add line
-            with _ ->
-                made.CompleteAdding()
-        let thread = Thread(listen, IsBackground = true)
-        thread.Start()
-        // The child writes only JSON to its output, but its standard error must still be drained so it can never fill a buffer.
-        let drain () =
-            try
-                running.StandardError.ReadToEnd() |> ignore
-            with _ ->
-                ()
-        let discarding = Thread(drain, IsBackground = true)
-        discarding.Start()
-        child <- Some running
-        writer <-
-            Some(
-                new StreamWriter(
-                    running.StandardInput.BaseStream,
-                    UTF8Encoding false,
-                    65536,
-                    leaveOpen = true,
-                    NewLine = "\n"
-                )
-            )
-        replies <- Some made
+        child <- Some made
+        made
 
     interface IDisposable with
-        member _.Dispose() = lock gate kill
+        member _.Dispose() = lock gate stop
 
     /// Runs one bundle and gives the child's reply. The process is replaced after anything but a clean value.
     member _.Run(folder: string, entry: string, limit: int) : JsonNode =
         lock gate (fun () ->
-            match child, writer, replies with
-            | Some running, Some output, Some queue when not running.HasExited -> ()
-            | _ ->
-                kill ()
-                start ()
             let request = JsonObject()
             request["dir"] <- folder
             request["entry"] <- entry
             request["limit"] <- limit
-            let output = writer.Value
-            output.WriteLine(request.ToJsonString encoding)
-            output.Flush()
-            let mutable reply = ""
-            if replies.Value.TryTake(&reply, seconds * 1000) then
+            let running = child |> Option.defaultWith start
+            match running.Ask(request.ToJsonString encoding, seconds * 1000) with
+            | Ok reply ->
                 let parsed = JsonNode.Parse reply
-                match parsed["value"] with
-                | null ->
-                    // A fault or an error leaves the evaluator in a state we do not want to trust for the next run.
-                    kill ()
-                    parsed
-                | _ -> parsed
-            elif replies.Value.IsCompleted then
-                kill ()
-                JsonNode.Parse """{"error":"The evaluator stopped."}"""
-            else
-                kill ()
-                JsonNode.Parse """{"error":"The evaluation ran out of time."}""")
+                // A fault or an error leaves the evaluator in a state we do not want to trust for the next run.
+                if isNull parsed["value"] then stop ()
+                parsed
+            | Error reason ->
+                stop ()
+                match reason with
+                | Ended.NoReplyInTime -> JsonNode.Parse """{"error":"The evaluation ran out of time."}"""
+                | _ -> JsonNode.Parse """{"error":"The evaluator stopped."}""")

@@ -27,7 +27,10 @@ in Elm where the cost allows, so that proofs can see them. Then the formatter, i
 
 **15: Packages** beyond the vendored ones.
 
-**16: Foreign code.** Effects run on Axial, and code is upgraded and unloaded without a separate process.
+**16: Foreign code.** Effects run on Axial, and code is upgraded and unloaded without a separate process. Bindings
+generated from a .NET library give each call as a `Task`, so that steps in order are one function and one message. They
+record the effects of each call, and the compiler reports them for every function that reaches it. Whether steps in order
+need syntax of their own is decided on a real sequence written with these, not before.
 
 **17: A limit on recursion** with a fault of its own. It never supports a proof.
 

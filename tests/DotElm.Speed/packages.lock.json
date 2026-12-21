@@ -43,9 +43,9 @@
       "dotelm": {
         "type": "Project",
         "dependencies": {
-          "Axial.Process": "[0.17.0, )",
           "DotElm.Compiler": "[1.0.0, )",
           "DotElm.Core": "[1.0.0, )",
+          "DotElm.Programs": "[1.0.0, )",
           "DotElm.Runtime": "[1.0.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
@@ -54,6 +54,7 @@
         "type": "Project",
         "dependencies": {
           "DotElm.Core": "[1.0.0, )",
+          "DotElm.Programs": "[1.0.0, )",
           "DotElm.Runtime": "[1.0.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
@@ -62,6 +63,13 @@
         "type": "Project",
         "dependencies": {
           "DotElm.Runtime": "[1.0.0, )"
+        }
+      },
+      "dotelm.programs": {
+        "type": "Project",
+        "dependencies": {
+          "Axial.Process": "[0.17.0, )",
+          "FSharp.Core": "[10.1.204, )"
         }
       },
       "dotelm.runtime": {

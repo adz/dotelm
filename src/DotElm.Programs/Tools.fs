@@ -1,6 +1,6 @@
 /// Runs another program to its end. Axial.Process reads both outputs while it writes the input, and stops the program
 /// and everything it started if this one is stopped.
-module DotElm.Cli.Tools
+module DotElm.Programs.Tools
 
 open Axial
 open Axial.Process

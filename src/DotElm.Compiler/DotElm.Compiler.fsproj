@@ -56,6 +56,7 @@
   <ItemGroup>
     <ProjectReference Include="../DotElm.Runtime/DotElm.Runtime.csproj" />
     <ProjectReference Include="../DotElm.Core/DotElm.Core.csproj" />
+    <ProjectReference Include="../DotElm.Programs/DotElm.Programs.fsproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="DotElm.Tests" />

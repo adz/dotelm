@@ -2,14 +2,12 @@
 module DotElm.Compiler.ChecksReplay
 
 open System
-open System.Diagnostics
-open System.Collections.Concurrent
-open System.Text
 open System.Threading
 open System.IO
 open System.Runtime.Loader
 open System.Text.Json
 open DotElm
+open DotElm.Programs
 
 let internal discarded = "__dotelm_assumptions_not_satisfied__"
 
@@ -85,60 +83,56 @@ let mutable private processes = 0
 /// How many worker processes this one has started.
 let started () = Volatile.Read &processes
 
-let private launch arguments =
+let private seen = [ "PATH"; "HOME"; "DOTNET_ROOT"; "DOTNET_ROOT_X64"; "SystemRoot"; "TEMP"; "TMP" ]
+
+/// A reply lists a whole suite, or shows two large values, so the limit on what a program prints is too small for it.
+let private replyCharacters = 8 * 1024 * 1024
+
+let private settings arguments (memoryBytes: int64) (outputBytes: int) =
     let host =
         match Environment.GetEnvironmentVariable "DOTELM_CHECKS_HOST" with
         | null
         | "" -> Path.Combine(AppContext.BaseDirectory, if OperatingSystem.IsWindows() then "dotelm.exe" else "dotelm")
         | value -> value
-    let start =
-        ProcessStartInfo(
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false
+    let program, arguments =
+        if OperatingSystem.IsWindows() then
+            host, arguments
+        else
+            // A worker that crashes on purpose must not leave a core file.
+            "/bin/sh", [ "-c"; "ulimit -c 0; exec \"$@\""; "check-replay"; host ] @ arguments
+    {
+        Program = program
+        Arguments = arguments
+        Environment = [
+            for name in seen do
+                match Environment.GetEnvironmentVariable name with
+                | null -> ()
+                | value -> name, value
+            "DOTNET_gcServer", "0"
+            "COMPlus_DbgEnableMiniDump", "0"
+            "DOTNET_GCHeapHardLimit", "0x" + Convert.ToString(memoryBytes, 16)
+        ]
+        MemoryBytes = Some memoryBytes
+        ReplyCharacters = replyCharacters
+        ErrorBytes = int64 outputBytes
+    }
+
+let private failureOf =
+    function
+    | Ended.NoReplyInTime ->
+        WorkerFailure.Timeout
+            "compiled evaluation exceeded its per-property time limit; recursion or indirect calls need a bound"
+    | Ended.TooMuchMemory -> WorkerFailure.Resource "compiled evaluation exceeded its memory limit"
+    | Ended.TooMuchOutput -> WorkerFailure.Resource "compiled evaluation exceeded its output limit"
+    | Ended.UnaskedLine -> WorkerFailure.Resource "compiled evaluation flooded its output channel"
+    | Ended.NotStarted reason ->
+        WorkerFailure.Infrastructure(
+            "compiled replay worker unavailable; install dotelm or set DOTELM_CHECKS_HOST: " + reason
         )
-    if OperatingSystem.IsWindows() then
-        start.FileName <- host
-    else
-        start.FileName <- "/bin/sh"
-        for argument in [ "-c"; "ulimit -c 0; exec \"$@\""; "check-replay"; host ] do
-            start.ArgumentList.Add argument
-    for argument in arguments do
-        start.ArgumentList.Add argument
-    start.Environment.Clear()
-    for name in [ "PATH"; "HOME"; "DOTNET_ROOT"; "DOTNET_ROOT_X64"; "SystemRoot"; "TEMP"; "TMP" ] do
-        match Environment.GetEnvironmentVariable name with
-        | null -> ()
-        | value -> start.Environment[name] <- value
-    start.Environment["DOTNET_gcServer"] <- "0"
-    start.Environment["COMPlus_DbgEnableMiniDump"] <- "0"
-    start
+    | Ended.Stopped _ ->
+        WorkerFailure.Crash "compiled evaluation stopped unexpectedly; recursion or indirect calls need a bound"
 
-let private descendants identifier =
-    let rec visit identifier = [
-        let path = $"/proc/{identifier}/task/{identifier}/children"
-        let children =
-            try
-                if File.Exists path then
-                    File.ReadAllText(path).Split(' ', StringSplitOptions.RemoveEmptyEntries)
-                else
-                    [||]
-            with :? IOException -> [||]
-        for child in children do
-            match Int32.TryParse child with
-            | true, child ->
-                yield! visit child
-                yield child
-            | _ -> ()
-    ]
-    visit identifier
-
-/// The most a reply may hold. It lists a whole suite, or shows two large values, so the limit on what a program prints
-/// is too small for it.
-let private replyBytes = 8 * 1024 * 1024
-
-/// One killable transport for all generated adapters. Replies and errors are bounded before their lines are kept.
+/// A process that runs one generated image. After any failure every later attempt gives that failure.
 type Worker
     (
         image: byte array,
@@ -149,144 +143,39 @@ type Worker
         references: string list
     ) =
     let folder = Directory.CreateTempSubdirectory("dotelm-replay-")
-    let child = new Process()
-    let replies = new BlockingCollection<string>(1)
-    let gate = obj ()
-    let mutable failed: WorkerFailure option = None
-    let mutable started = false
-    let mutable stopped = false
-    let pumps = ResizeArray<Thread>()
-    let fail reason = lock gate (fun () -> if failed.IsNone then failed <- Some reason)
-    let stop () =
-        if started && not stopped then
-            stopped <- true
-            let children = descendants child.Id
-            let kill (running: Process) =
-                try
-                    if not running.HasExited then running.Kill true
-                with
-                | :? InvalidOperationException
-                | :? System.ComponentModel.Win32Exception -> ()
-            for identifier in children do
-                try
-                    use running = Process.GetProcessById identifier in kill running
-                with :? ArgumentException ->
-                    ()
-            kill child
-            try
-                child.WaitForExit()
-            with :? InvalidOperationException ->
-                ()
-            for identifier in children do
-                try
-                    use running = Process.GetProcessById identifier in running.WaitForExit(1000) |> ignore
-                with
-                | :? ArgumentException
-                | :? InvalidOperationException -> ()
-    let pump (reader: StreamReader) protocol =
-        // A thread of its own: the prover can keep every shared one busy for longer than a reply may take.
-        let read () =
-            // Read one decoded character: StreamReader.Read(buffer, count) can wait to fill count on a live pipe.
-            let buffer = Array.zeroCreate<char> 1
-            let line = StringBuilder()
-            let most = if protocol then replyBytes else outputBytes
-            let mutable output = 0
-            try
-                let mutable count = reader.Read(buffer, 0, buffer.Length)
-                while count > 0 && not stopped do
-                    let bytes = Encoding.UTF8.GetByteCount(buffer, 0, count)
-                    output <- output + bytes
-                    if output > most then
-                        fail (WorkerFailure.Resource "compiled evaluation exceeded its output limit")
-                    elif protocol then
-                        for index in 0 .. count - 1 do
-                            match buffer[index] with
-                            | '\n' ->
-                                if not (replies.TryAdd(line.ToString().TrimEnd('\r'))) then
-                                    fail (WorkerFailure.Resource "compiled evaluation flooded its output channel")
-                                line.Clear() |> ignore
-                                output <- 0
-                            | value -> line.Append value |> ignore
-                    count <- reader.Read(buffer, 0, buffer.Length)
-            with
-            | :? IOException
-            | :? ObjectDisposedException -> ()
-        let thread = Thread(read, IsBackground = true)
-        thread.Start()
-        thread
-    let receive timeout =
-        let clock = Stopwatch.StartNew()
-        let mutable reply = null
-        while isNull reply && failed.IsNone && clock.ElapsedMilliseconds < int64 timeout do
-            let mutable next = null
-            if replies.TryTake(&next, 10) then
-                reply <- next
-            elif child.HasExited then
-                fail (
-                    WorkerFailure.Crash
-                        "compiled evaluation stopped unexpectedly; recursion or indirect calls need a bound"
-                )
-            else
-                child.Refresh()
-                if child.WorkingSet64 > memoryBytes then
-                    fail (WorkerFailure.Resource "compiled evaluation exceeded its memory limit")
-        if isNull reply && failed.IsNone then
-            fail (
-                WorkerFailure.Timeout
-                    "compiled evaluation exceeded its per-property time limit; recursion or indirect calls need a bound"
-            )
-        match failed with
-        | Some reason ->
-            stop ()
-            Error reason
-        | None -> Ok reply
-    do
-        try
-            let path = Path.Combine(folder.FullName, "Replay.dll")
-            File.WriteAllBytes(path, image)
-            for reference in references do
-                File.Copy(reference, Path.Combine(folder.FullName, Path.GetFileName reference), true)
-            let arguments = arguments.Head :: path :: arguments.Tail
-            let start = launch arguments
-            start.Environment["DOTNET_GCHeapHardLimit"] <- "0x" + Convert.ToString(memoryBytes, 16)
-            child.StartInfo <- start
-            Interlocked.Increment &processes |> ignore
-            started <- child.Start()
-            if not started then
-                fail (WorkerFailure.Infrastructure "compiled replay worker did not start")
-            else
-                pumps.Add(pump child.StandardOutput true)
-                pumps.Add(pump child.StandardError false)
-                match receive timeout with
-                | Ok "ready" -> ()
-                | Ok _ -> fail (WorkerFailure.Infrastructure "compiled replay worker sent an invalid greeting")
-                | Error _ -> ()
-        with error ->
-            fail (
-                WorkerFailure.Infrastructure(
-                    "compiled replay worker unavailable; install dotelm or set DOTELM_CHECKS_HOST: " + error.Message
-                )
-            )
+    let conversation =
+        let path = Path.Combine(folder.FullName, "Replay.dll")
+        File.WriteAllBytes(path, image)
+        for reference in references do
+            File.Copy(reference, Path.Combine(folder.FullName, Path.GetFileName reference), true)
+        Interlocked.Increment &processes |> ignore
+        new Conversation(settings (arguments.Head :: path :: arguments.Tail) memoryBytes outputBytes)
+    let mutable failed =
+        match conversation.Hear timeout with
+        | Ok "ready" -> None
+        | Ok _ -> Some(WorkerFailure.Infrastructure "compiled replay worker sent an invalid greeting")
+        | Error reason -> Some(failureOf reason)
+    let fail reason =
+        failed <- Some reason
+        Error reason
     member _.Attempt(values: int64 array, limit: int) =
         match failed with
         | Some reason -> Error reason
         | None ->
-            try
-                child.StandardInput.WriteLine(JsonSerializer.Serialize values)
-                child.StandardInput.Flush()
-                receive limit |> Result.map (fun text -> JsonSerializer.Deserialize<string> text)
-            with error ->
-                let reason = WorkerFailure.Crash("compiled replay worker stopped: " + error.Message)
-                fail reason
-                stop ()
-                Error reason
+            match conversation.Ask(JsonSerializer.Serialize values, limit) with
+            | Error reason -> fail (failureOf reason)
+            | Ok text ->
+                try
+                    Ok(JsonSerializer.Deserialize<string> text)
+                with :? JsonException ->
+                    let last = text.Substring(0, min 200 text.Length)
+                    fail (
+                        WorkerFailure.Crash
+                            $"compiled evaluation stopped unexpectedly, and the last it said was: {last}"
+                    )
     interface IDisposable with
         member _.Dispose() =
-            stop ()
-            for pump in pumps do
-                pump.Join 1000 |> ignore
-            child.Dispose()
-            replies.Dispose()
+            (conversation :> IDisposable).Dispose()
             Directory.Delete(folder.FullName, true)
 
 type internal Client(image: byte array, home: string, methodName: string, timeout: int) =

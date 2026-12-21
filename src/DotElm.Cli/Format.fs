@@ -8,6 +8,7 @@ open System.IO
 open System.Text
 open System.Text.Json
 open DotElm.Compiler
+open DotElm.Programs
 
 let private elmFormat = lazy (Bundled.find "DOTELM_FORMATTER" "elm-format" "elm-format")
 let private version = "--elm-version=0.19"

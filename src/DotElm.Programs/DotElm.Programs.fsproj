@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="Tools.fs" />
+    <Compile Include="Conversation.fs" />
+    <PackageReference Include="Axial.Process" />
+  </ItemGroup>
+</Project>

@@ -3,7 +3,7 @@ module DotElm.Tests.ToolsTests
 open System
 open System.IO
 open System.Text
-open DotElm.Cli
+open DotElm.Programs
 open Xunit
 
 let private run script input = Tools.run "/bin/sh" [ "-c"; script ] (Path.GetTempPath()) input

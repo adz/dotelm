@@ -7,6 +7,7 @@ open System.Text.Json.Nodes
 open System.Text.RegularExpressions
 open System.Threading
 open DotElm.Compiler
+open DotElm.Programs
 open DotElm.Compiler.Checking
 
 let private usage =
