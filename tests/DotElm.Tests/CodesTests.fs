@@ -39,3 +39,17 @@ let ``docs/codes.md agrees with the table`` () =
                 if parts.Length = 2 then parts[0], parts[1]
     ]
     Assert.Equal<list<string * string>>(List.sort Codes.all, List.sort documented)
+
+/// The table of primitives in docs/checks.md is the prover's own table: one row per kernel function, saying how proofs
+/// treat it, in the words `ChecksPrimitives.describe` gives.
+[<Fact>]
+let ``docs/checks.md lists every primitive as the prover models it`` () =
+    let documented = [
+        for line in File.ReadAllLines(Path.Combine(root, "docs/checks.md")) do
+            let trimmed = line.Trim()
+            if trimmed.StartsWith "| `Elm.Kernel." then
+                let parts = trimmed.Trim('|').Split('|') |> Array.map _.Trim()
+                if parts.Length = 2 then parts[0].Trim('`'), parts[1]
+    ]
+    let expected = [ for entry in ChecksPrimitives.entries -> entry.View, ChecksPrimitives.describe entry.Operation ]
+    Assert.Equal<list<string * string>>(expected, documented)

@@ -6,7 +6,7 @@ open System.Security.Cryptography
 open Xunit
 
 let private vendorRoot =
-    match Environment.GetEnvironmentVariable "DOTELM_ELM_TEST_VENDOR" with
+    match Environment.GetEnvironmentVariable "DOTELM_TEST_VENDOR" with
     | null
     | "" -> Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, "../../vendor"))
     | path -> Path.GetFullPath path

@@ -215,29 +215,77 @@ let private divisions = [
         yield $"{literal} // n == 0"
 ]
 
+/// The expressions the model is compared with compiled code on: every modelled primitive must appear in one.
+let private differentialExpressions () =
+    divisions
+    @ [
+        yield "n + 0 == n"
+        yield "n - 0 == n"
+        yield "n * 1 == n"
+        yield "n * 0 == 0"
+        yield "if n == -9223372036854775808 then n * (-1) == n else True"
+        yield "if n == 9223372036854775807 then n * 2 == n else True"
+        yield "if n == -9223372036854775808 then -n == n else True"
+        yield "if n == 9223372036854775807 then n + 1 == n else True"
+        // The Boolean primitives and (::) as functions, so the kernel version runs rather than a branch.
+        yield "not (n < 0) == (n >= 0)"
+        yield "not (n < 0) == (n > 0)"
+        yield "xor (n > 0) (n < 0) == (n /= 0)"
+        yield "xor (n > 0) (n >= 0) == (n == 0)"
+        yield "List.foldl (&&) True [ n > 0, n < 10 ] == (n > 0 && n < 10)"
+        yield "List.foldl (&&) True [ n > 0, n < 10 ] == (n > 0)"
+        yield "List.foldl (||) False [ n > 0, n < 0 ] == (n /= 0)"
+        yield "List.foldl (||) False [ n > 0, n < 0 ] == (n > 0)"
+        yield "List.foldr (::) [] [ n ] == [ n ]"
+        yield "List.foldr (::) [] [ n, 0 ] == [ 0, n ]"
+        for c in -4 .. 4 do
+            let literal = if c < 0 then $"({c})" else string c
+            yield $"if n >= -100 && n <= 100 then n + {literal} - {literal} == n else True"
+            yield $"if n >= -100 && n <= 100 then n * {literal} == {literal} * n else True"
+            yield $"n + {literal} > n"
+            yield $"n - {literal} < n"
+            yield $"n == {literal}"
+    ]
+
+/// Every primitive the prover models exactly is in the expressions compared with compiled code, so no trusted model
+/// goes untested against the runtime. The list comes from the prover's own table.
+[<Fact>]
+let ``every modelled primitive is compared with compiled execution`` () =
+    let expressions = differentialExpressions ()
+    let text =
+        expressions
+        |> List.mapi (fun index expression -> $"p{index} : Int -> Bool\np{index} n = {expression}")
+        |> String.concat "\n"
+    let modules = lower [ property text ]
+    let definitions =
+        modules.Values
+        |> Seq.collect (fun item -> item.Definitions |> List.collect snd)
+        |> Seq.map (fun definition -> definition.Name, definition)
+        |> Map.ofSeq
+    let used = Collections.Generic.HashSet<string>()
+    // A primitive is used directly, or through the elm/core function that only forwards to it (`+` is Basics.add).
+    let rec walk follow (item: Expr) =
+        match item.Form with
+        | Form.External(view, _) -> used.Add view |> ignore
+        | Form.Global(name, _) when follow ->
+            definitions |> Map.tryFind name |> Option.iter (fun definition -> walk false definition.Body)
+        | _ -> ()
+        Exprs.children item.Form |> List.iter (walk follow)
+    for _, properties in modules[appModule "Properties"].Definitions do
+        for definition in properties do
+            walk true definition.Body
+    let missing = [
+        for entry in ChecksPrimitives.entries do
+            if entry.Operation <> ChecksPrimitives.Operation.SamplingOnly && not (used.Contains entry.View) then
+                entry.View
+    ]
+    Assert.Empty missing
+
 [<Theory>]
 [<InlineData(false)>]
 [<InlineData(true)>]
 let ``generated expressions agree with compiled execution including both Int extrema`` useZ3 =
-    let expressions =
-        divisions
-        @ [
-            yield "n + 0 == n"
-            yield "n - 0 == n"
-            yield "n * 1 == n"
-            yield "n * 0 == 0"
-            yield "if n == -9223372036854775808 then n * (-1) == n else True"
-            yield "if n == 9223372036854775807 then n * 2 == n else True"
-            yield "if n == -9223372036854775808 then -n == n else True"
-            yield "if n == 9223372036854775807 then n + 1 == n else True"
-            for c in -4 .. 4 do
-                let literal = if c < 0 then $"({c})" else string c
-                yield $"if n >= -100 && n <= 100 then n + {literal} - {literal} == n else True"
-                yield $"if n >= -100 && n <= 100 then n * {literal} == {literal} * n else True"
-                yield $"n + {literal} > n"
-                yield $"n - {literal} < n"
-                yield $"n == {literal}"
-        ]
+    let expressions = differentialExpressions ()
     let text =
         expressions
         |> List.mapi (fun index expression -> $"p{index} : Int -> Bool\np{index} n = {expression}")

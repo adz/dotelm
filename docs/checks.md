@@ -83,6 +83,33 @@ Abstract counterexamples are not program failures: only real compiled replay can
 result rules and reached precondition obligations must be proved first, transitively; changes invalidate conditional answers.
 Recursive/list-valued summaries are not established by this abstraction and remain explicitly unknown.
 
+## Primitives
+
+Proofs know the meaning of these elm/core kernel functions and nothing else implemented in .NET. Every exact one is
+compared with the compiled runtime on both Int extremes, the values around them and 256 random values, by a test that
+fails if a primitive is added here without being compared.
+
+| Kernel function | In proofs |
+| --- | --- |
+| `Elm.Kernel.Basics.add` | exact on 64-bit Int; a result outside the Int range is a fault |
+| `Elm.Kernel.Basics.sub` | exact on 64-bit Int; a result outside the Int range is a fault |
+| `Elm.Kernel.Basics.mul` | exact on 64-bit Int, through a 128-bit product; a result outside the Int range is a fault |
+| `Elm.Kernel.Basics.idiv` | exact: by 0 gives 0, by -1 negates (a fault on the smallest Int), otherwise truncates toward 0 |
+| `Elm.Kernel.Basics.modBy` | not modelled: a property that uses it is tested by running it, never proved |
+| `Elm.Kernel.Basics.remainderBy` | not modelled: a property that uses it is tested by running it, never proved |
+| `Elm.Kernel.Basics.pow` | not modelled: a property that uses it is tested by running it, never proved |
+| `Elm.Kernel.Basics.not` | exact |
+| `Elm.Kernel.Basics.and` | exact |
+| `Elm.Kernel.Basics.or` | exact |
+| `Elm.Kernel.Basics.xor` | exact |
+| `Elm.Kernel.Utils.equal` | exact on the values a proof models |
+| `Elm.Kernel.Utils.notEqual` | exact on the values a proof models |
+| `Elm.Kernel.Utils.lt` | exact on Int, signed |
+| `Elm.Kernel.Utils.gt` | exact on Int, signed |
+| `Elm.Kernel.Utils.le` | exact on Int, signed |
+| `Elm.Kernel.Utils.ge` | exact on Int, signed |
+| `Elm.Kernel.List.cons` | exact |
+
 ## Opaque values
 
 Hidden-constructor and foreign types are opaque values in a proof. A value of such a type is produced by a reviewed core

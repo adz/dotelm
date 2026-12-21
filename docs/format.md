@@ -7,7 +7,7 @@ There are no style options.
 - `--check` changes nothing, names the files that differ and exits 1.
 - `--stdin` reads one file and writes it to standard output, for editors and agents.
 
-The program is found the same way as z3: the `DOTELM_ELM_FORMAT` environment variable, the repository's
+The program is found the same way as z3: the `DOTELM_FORMATTER` environment variable, the repository's
 `tools/elm-format/`, the copy a publish places beside the tool, then `PATH`. Missing it says to run
 `scripts/restore-elm-format.sh`.
 

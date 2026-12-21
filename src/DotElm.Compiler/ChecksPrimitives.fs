@@ -44,6 +44,24 @@ let entries =
     ]
     |> List.map (fun (view, operation, spelling) -> { View = view; Operation = operation; Spelling = spelling })
 
+/// How proofs treat an operation, as docs/checks.md states it.
+let describe operation =
+    match operation with
+    | Operation.Add
+    | Operation.Subtract -> "exact on 64-bit Int; a result outside the Int range is a fault"
+    | Operation.Multiply -> "exact on 64-bit Int, through a 128-bit product; a result outside the Int range is a fault"
+    | Operation.Divide ->
+        "exact: by 0 gives 0, by -1 negates (a fault on the smallest Int), otherwise truncates toward 0"
+    | Operation.Not
+    | Operation.And
+    | Operation.Or
+    | Operation.Xor -> "exact"
+    | Operation.Equal
+    | Operation.NotEqual -> "exact on the values a proof models"
+    | Operation.Compare _ -> "exact on Int, signed"
+    | Operation.Cons -> "exact"
+    | Operation.SamplingOnly -> "not modelled: a property that uses it is tested by running it, never proved"
+
 let byView = entries |> List.map (fun entry -> entry.View, entry.Operation) |> Map.ofList
 let views = byView |> Map.keys |> Set.ofSeq
 

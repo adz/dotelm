@@ -9,11 +9,11 @@ open System.IO
 open System.Text.Json
 open DotElm.Compiler
 
-let private elmFormat = lazy (Bundled.find "DOTELM_ELM_FORMAT" "elm-format" "elm-format")
+let private elmFormat = lazy (Bundled.find "DOTELM_FORMATTER" "elm-format" "elm-format")
 let private version = "--elm-version=0.19"
 
 let private missing path =
-    $"elm-format was not found at {path}; run scripts/restore-elm-format.sh or set DOTELM_ELM_FORMAT to its path"
+    $"elm-format was not found at {path}; run scripts/restore-elm-format.sh or set DOTELM_FORMATTER to its path"
 
 // ---- Running elm-format
 
