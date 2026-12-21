@@ -1,4 +1,3 @@
-[<Xunit.Collection("serial")>]
 module DotElm.Tests.VerificationSelectionTests
 
 open System
@@ -135,21 +134,6 @@ let ``the text says what failed and why, then counts everything`` () =
             Assert.Contains(expected, output)
         Assert.DoesNotContain("parity/good", output)
         Assert.DoesNotContain("fingerprint", output.ToLowerInvariant()))
-
-[<Fact>]
-let ``a long suite does not start a process for each test`` () =
-    let tests = [ for index in 1..200 -> $"test \"{index}\" (\\_ -> Expect.equal {index} {index})" ]
-    let body =
-        "module Spec exposing (suite)\nimport Expect\nimport Test exposing (describe, test)\n"
-        + "suite = describe \"long\"\n    [ "
-        + String.Join("\n    , ", tests)
-        + "\n    ]\n"
-    project body (fun folder ->
-        let before = ChecksReplay.started ()
-        let code, output, errors = invoke [ "test"; "--project"; folder ]
-        Assert.True((code = 0), output + errors)
-        Assert.Contains("200 tests: 200 passed", output)
-        Assert.InRange(ChecksReplay.started () - before, 1, 3))
 
 [<Fact>]
 let ``a label that looks like a made up name still runs its test`` () =

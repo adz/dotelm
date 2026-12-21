@@ -8,15 +8,14 @@ open DotElm.Tests.Libraries
 open DotElm.Tests.Evaluator
 open Xunit
 
+let private app = { Package = "app"; Name = [ "M" ] }
+
 /// Every module of a project as core, which must hold together.
 let private lower (application: SourceFile list) =
-    let catalog = build (files ())
-    let snapshot, reply = Session.empty catalog |> Session.update 1L (List.map Session.Replace application)
-    Assert.Equal("", Diagnostics.text reply.Diagnostics)
-    let modules =
-        Session.modules snapshot |> Map.map (fun _ item -> Lower.run (Bootstrap.meanings catalog) reply.Interfaces item)
-    for KeyValue(_, item) in modules do
-        match CoreCheck.run reply.Interfaces item with
+    let modules, interfaces = coreOf application
+    // The libraries' own core is looked at once, by the test without an application.
+    for KeyValue(id, item) in modules do
+        match (if application.IsEmpty || id.Package = app.Package then CoreCheck.run interfaces item else []) with
         | [] -> ()
         | problems ->
             let line (problem: CoreCheck.Problem) =
@@ -24,7 +23,6 @@ let private lower (application: SourceFile list) =
             failwith
                 $"""{problems.Length} problems: {String.Join("\n", problems |> List.truncate 8 |> List.map (line >> fun text -> text.Substring(0, min 400 text.Length)))}"""
     modules
-let private app = { Package = "app"; Name = [ "M" ] }
 let private inM body = moduleOf ("module M exposing (..)\n" + body)
 let private textOf body = CoreText.write (Map.find app (lower [ inM body ]))
 
@@ -34,7 +32,7 @@ let private gives (expected: Value, log: string) body =
     let modules = lower [ inM body ]
     let it = { Module = app; Name = "it" }
     Assert.Equal((expected, log), (Evaluator(modules.Values, heard.Add).Value it, String.Join("", heard)))
-    let image = Generated.image (Bootstrap.contents (build (files ()))) modules [ it ]
+    let image = Generated.image (Bootstrap.contents catalog.Value) modules [ it ]
     Assert.Equal("", String.Join("\n", Generated.verify image))
     heard.Clear()
     DotElm.Core.Debugging.Log <- fun line -> heard.Add(line.Substring(0, line.IndexOf ':'))

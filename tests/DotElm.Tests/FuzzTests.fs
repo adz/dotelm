@@ -1,4 +1,3 @@
-[<Xunit.Collection("serial")>]
 module DotElm.Tests.FuzzTests
 
 open System.IO

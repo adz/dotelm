@@ -5,6 +5,7 @@ module DotElm.Tests.CliOutputTests
 
 open System
 open DotElm.Compiler
+open DotElm.Tests.VerificationTests
 open Xunit
 
 [<Fact>]
@@ -98,3 +99,19 @@ let ``a build makes the folder its output goes in`` () =
         Assert.True(IO.File.Exists out)
     finally
         IO.Directory.Delete(folder.FullName, true)
+
+/// Alone, because it counts what this whole process starts.
+[<Fact>]
+let ``a long suite does not start a process for each test`` () =
+    let tests = [ for index in 1..200 -> $"test \"{index}\" (\\_ -> Expect.equal {index} {index})" ]
+    let body =
+        "module Spec exposing (suite)\nimport Expect\nimport Test exposing (describe, test)\n"
+        + "suite = describe \"long\"\n    [ "
+        + String.Join("\n    , ", tests)
+        + "\n    ]\n"
+    project body (fun folder ->
+        let before = ChecksReplay.started ()
+        let code, output, errors = invoke [ "test"; "--project"; folder ]
+        Assert.True((code = 0), output + errors)
+        Assert.Contains("200 tests: 200 passed", output)
+        Assert.InRange(ChecksReplay.started () - before, 1, 3))

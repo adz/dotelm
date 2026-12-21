@@ -1,4 +1,3 @@
-[<Xunit.Collection("serial")>]
 module DotElm.Tests.SnapshotTests
 
 open System.IO

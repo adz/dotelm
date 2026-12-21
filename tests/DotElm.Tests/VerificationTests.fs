@@ -1,4 +1,3 @@
-[<Xunit.Collection("serial")>]
 module DotElm.Tests.VerificationTests
 
 open System
@@ -15,18 +14,7 @@ open Xunit
 let ``leaf streams have fixed UTF8 length and signed seed vectors`` identifier seed expected =
     Assert.Equal(expected, TestSuite.leafSeed identifier seed)
 
-let internal invoke arguments =
-    let previous, errors = Console.Out, Console.Error
-    use output = new StringWriter()
-    use problems = new StringWriter()
-    try
-        Console.SetOut output
-        Console.SetError problems
-        let code = Program.main (List.toArray arguments)
-        code, output.ToString(), problems.ToString()
-    finally
-        Console.SetOut previous
-        Console.SetError errors
+let internal invoke arguments = Screen.capture (fun () -> Program.main (List.toArray arguments))
 
 let internal project (body: string) action =
     let folder = Directory.CreateTempSubdirectory("dotelm-suite-")

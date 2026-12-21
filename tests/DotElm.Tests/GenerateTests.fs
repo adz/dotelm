@@ -11,12 +11,8 @@ open DotElm.Compiler.Generate
 open DotElm.Tests.Libraries
 open Xunit
 
-let internal catalog = lazy build (files ())
-let internal lower (application: SourceFile list) =
-    let snapshot, reply = Session.empty catalog.Value |> Session.update 1L (List.map Session.Replace application)
-    Assert.Equal("", Diagnostics.text reply.Diagnostics)
-    Session.modules snapshot
-    |> Map.map (fun _ item -> Lower.run (Bootstrap.meanings catalog.Value) reply.Interfaces item)
+let internal catalog = Libraries.catalog
+let internal lower (application: SourceFile list) = fst (coreOf application)
 let internal appModule name = { Package = "app"; Name = [ name ] }
 let internal source name text = { Id = appModule name; Path = $"src/{name}.elm"; Text = text }
 let internal verified image =

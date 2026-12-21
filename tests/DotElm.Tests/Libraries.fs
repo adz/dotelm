@@ -15,6 +15,33 @@ let build files =
     match Bootstrap.create files with
     | Ok catalog -> catalog
     | Error problems -> failwith (Diagnostics.text problems)
+
+/// The pinned libraries, for every test that does not change them. Nothing here can be changed, so tests share it.
+let catalog = lazy build (files ())
+let private checkedLibraries =
+    lazy
+        (let snapshot, reply = Session.empty catalog.Value |> Session.update 0L []
+         if not reply.Diagnostics.IsEmpty then failwith (Diagnostics.text reply.Diagnostics)
+         snapshot,
+         Session.modules snapshot
+         |> Map.map (fun _ item -> Core.Lower.run (Bootstrap.meanings catalog.Value) reply.Interfaces item))
+
+/// The libraries checked, ready for an application to be added.
+let withLibraries () = fst checkedLibraries.Value
+
+/// The core of the libraries and of these application modules, with their interfaces.
+let coreOf (application: SourceFile list) =
+    let libraries, core = checkedLibraries.Value
+    let snapshot, reply = Session.update 1L (List.map Session.Replace application) libraries
+    if not reply.Diagnostics.IsEmpty then failwith (Diagnostics.text reply.Diagnostics)
+    let modules =
+        Session.modules snapshot
+        |> Map.map (fun id item ->
+            match Map.tryFind id core with
+            | Some known -> known
+            | None -> Core.Lower.run (Bootstrap.meanings catalog.Value) reply.Interfaces item)
+    modules, reply.Interfaces
+
 let problemsOf files =
     match Bootstrap.create files with
     | Ok _ -> []

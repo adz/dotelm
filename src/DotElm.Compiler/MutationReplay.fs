@@ -2,6 +2,7 @@
 module internal DotElm.Compiler.MutationReplay
 
 open System
+open System.Threading.Tasks
 open DotElm.Compiler.Checking
 open DotElm.Compiler.Core
 open DotElm.Compiler.Generate
@@ -235,6 +236,16 @@ let private examine library contents assumed prepared definitions types (answer:
                 use client = new ChecksReplay.Client(image, home, name, 1000)
                 replay client answer arguments plan seed
 
+let private nameOf (answer: Checks.Answer) = String.concat "." (answer.Property.Module.Name @ [ answer.Property.Name ])
+
+/// The same answer about the same code is given the same inputs, so what was seen of it still holds.
+let seenBefore (before: Observation list) (answer: Checks.Answer) =
+    before
+    |> List.tryFind (fun seen ->
+        seen.Property = nameOf answer
+        && seen.Verdict = string answer.Verdict
+        && seen.Counterexample = defaultArg answer.Counterexample "")
+
 /// Checks every decided answer against compiled code: a proved property must not fail, a counterexample must reproduce.
 let inspect library contents assumed (prepared: Map<ModuleId, Module>) (report: Checks.Report) seed tier =
     let definitions =
@@ -249,21 +260,24 @@ let inspect library contents assumed (prepared: Map<ModuleId, Module>) (report: 
         |> Seq.collect _.Types
         |> Seq.map (fun definition -> definition.Name, definition)
         |> Map.ofSeq
-    [
-        for answer in report.Answers do
-            if answer.Verdict <> Checks.Verdict.Unknown then
-                let finding = examine library contents assumed prepared definitions types answer seed
-                yield {
-                    Tier = tier
-                    Property = String.concat "." (answer.Property.Module.Name @ [ answer.Property.Name ])
-                    Verdict = string answer.Verdict
-                    Trials = finding.Trials
-                    Failure = finding.Failure
-                    Counterexample = defaultArg answer.Counterexample ""
-                    Reproduced = finding.Reproduced
-                    Problem = finding.Problem
-                }
-    ]
+    let observe (answer: Checks.Answer) =
+        let finding = examine library contents assumed prepared definitions types answer seed
+        {
+            Tier = tier
+            Property = nameOf answer
+            Verdict = string answer.Verdict
+            Trials = finding.Trials
+            Failure = finding.Failure
+            Counterexample = defaultArg answer.Counterexample ""
+            Reproduced = finding.Reproduced
+            Problem = finding.Problem
+        }
+    let decided = report.Answers |> List.filter (fun answer -> answer.Verdict <> Checks.Verdict.Unknown) |> Array.ofList
+    let observations = Array.zeroCreate decided.Length
+    // Each answer has a process of its own. With more of them at once, some would start too slowly.
+    let atOnce = ParallelOptions(MaxDegreeOfParallelism = min 4 Environment.ProcessorCount)
+    Parallel.For(0, decided.Length, atOnce, (fun index -> observations[index] <- observe decided[index])) |> ignore
+    List.ofArray observations
 
 let audit library contents modules report seed tier =
     let _, rules = prepare modules

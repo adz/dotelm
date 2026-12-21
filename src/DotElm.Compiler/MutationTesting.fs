@@ -115,7 +115,18 @@ let private examineProofs (context: Context) seed modules =
     let quick = prove true
     let complete = if context.Options.Full then prove false else quick
     let audit report tier = MutationReplay.audit context.Library context.Contents modules report seed tier
-    let audits = audit quick "quick" @ (if context.Options.Full then audit complete "full" else [])
+    let first = audit quick "quick"
+    let again =
+        if context.Options.Full then
+            let seen, unseen =
+                complete.Answers
+                |> List.map (fun answer -> answer, MutationReplay.seenBefore first answer)
+                |> List.partition (fun (_, before) -> before.IsSome)
+            (seen |> List.map (fun (_, before) -> { before.Value with Tier = "full" }))
+            @ audit { complete with Answers = List.map fst unseen } "full"
+        else
+            []
+    let audits = first @ again
     let unknowns =
         complete.Answers
         |> List.filter (fun answer -> answer.Verdict = Checks.Verdict.Unknown)
@@ -189,17 +200,20 @@ let run catalog library (tests: Tests option) (sources: SourceFile list) (option
         if not reply.Diagnostics.IsEmpty then
             Error(Diagnostics.text reply.Diagnostics)
         else
+            let lowerOne interfaces owner = Lower.run (Bootstrap.meanings catalog) interfaces owner
+            let original = Session.modules snapshot |> Map.map (fun _ owner -> lowerOne reply.Interfaces owner)
+            let own = sources |> List.map _.Id |> Set.ofList
+            // No change is made in a library, so the core of its modules stays the same.
             let lower snapshot interfaces =
                 Session.modules snapshot
-                |> Map.map (fun _ owner -> Lower.run (Bootstrap.meanings catalog) interfaces owner)
-            let original = lower snapshot reply.Interfaces
+                |> Map.map (fun id owner -> if own.Contains id then lowerOne interfaces owner else original[id])
             let context = {
                 Library = library
                 Contents = Bootstrap.contents catalog
                 Lower = lower
                 Snapshot = snapshot
                 Original = original
-                Own = sources |> List.map _.Id |> Set.ofList
+                Own = own
                 Baseline = Set.empty
                 Options = options
                 Tests = tests
