@@ -953,15 +953,15 @@
   },
   {
     "File": "src/Termacy.Elm.Compiler/ChecksInduction.fs",
-    "Name": "prove",
-    "Size": 364,
+    "Name": "induct",
+    "Size": 265,
     "Count": 1,
     "Kind": "function"
   },
   {
     "File": "src/Termacy.Elm.Compiler/ChecksInduction.fs",
-    "Name": "prove/rewrite",
-    "Size": 129,
+    "Name": "induct/rewrite",
+    "Size": 86,
     "Count": 2,
     "Kind": "function"
   },

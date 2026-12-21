@@ -316,7 +316,14 @@ let private induct (context: ChecksTranslate.Context) (root: Definition) target 
 
 /// Solves the rewritten program for every case of the inducted argument, within two seconds in all. Its models are
 /// never replay witnesses: a case need not be reachable.
-let private solveCases (context: ChecksTranslate.Context) z3 definitions contracts (obligation: Definition) plans =
+let private solveCases
+    (context: ChecksTranslate.Context)
+    (z3: ChecksZ3.Z3)
+    definitions
+    contracts
+    (obligation: Definition)
+    plans
+    =
     let context = {
         context with
             Definitions = definitions
@@ -329,7 +336,8 @@ let private solveCases (context: ChecksTranslate.Context) z3 definitions contrac
     |> List.forall (fun plan ->
         let remaining = 2000L - (System.Environment.TickCount64 - started)
         remaining > 0L
-        && ChecksZ3.solve context { z3 with Timeout = min z3.Timeout (max 1 (int remaining / 2)) } obligation plan = ChecksOutcome.Valid)
+        && (let limit = min z3.Timeout (max 1 (int remaining / 2))
+            ChecksZ3.solve context { z3 with Timeout = limit } obligation plan = ChecksOutcome.Valid))
 
 /// A check that calls itself: each recursive call on a smaller argument is assumed true when that argument meets the
 /// check's assumptions.
@@ -375,143 +383,139 @@ let private occurrences target (item: Expr) =
         own + (Exprs.children item.Form |> List.sumBy count)
     count item
 
-/// The `ensures` obligation of a recursive function, `\args -> if requires then let result = f args in ensures`:
-/// f is unfolded once, and each of its recursive calls on a strictly smaller argument becomes a fresh value that
-/// keeps the same promise, provided that call meets f's requires and the obligation's assumptions (otherwise it
-/// faults, and nothing is proved). The obligation must call f once, on its own parameters, and nothing else it
-/// reaches may call f, so the promise is never assumed for an argument that is not smaller.
-let proveRecursive (context: ChecksTranslate.Context) z3 (eligibility: Expr option) (obligation: Definition) =
-    let definitions = context.Definitions
-    // Guards `if c then rest else True`, outermost first, down to the binding of the call's result.
-    let rec peel guards (item: Expr) =
+/// An obligation `\args -> if g1 then (if g2 then ... let result = f args in ensures) else True`: its guards,
+/// outermost first, the binding of the call's result, and the promise.
+type private Obligation = { Parameters: Parameter list; Guards: Expr list; Result: Binding; Ensures: Expr }
+
+let private peel (obligation: Definition) =
+    let rec inward guards (item: Expr) =
         match item.Form with
-        | Form.If(condition, rest, { Form = Form.Constant(Constant.Bool true) }) -> peel (condition :: guards) rest
+        | Form.If(condition, rest, { Form = Form.Constant(Constant.Bool true) }) -> inward (condition :: guards) rest
         | Form.Let({ Recursive = false; Bindings = [ result ] }, ensures) when not guards.IsEmpty ->
             Some(List.rev guards, result, ensures)
         | _ -> None
     match obligation.Body.Form with
     | Form.Lambda(parameters, body) ->
-        match peel [] body with
-        | None -> None
-        | Some(guards, result, ensures) ->
-            // A guard that is true for every value (an input-rules check whose branches all end in True) says nothing
-            // about a smaller argument, and an opaque one cannot be taken apart: the hypothesis leaves it out.
-            // True for every value and never faults: only constants, conditions that are themselves always true, and
-            // matches or predicate calls on plain locals and their parts.
-            let rec plain (item: Expr) =
-                match item.Form with
-                | Form.Local _ -> true
-                | Form.Part(target, _) -> plain target
-                | _ -> false
-            let rec always seen (item: Expr) =
-                match item.Form with
-                | Form.Constant(Constant.Bool true) -> true
-                | Form.If(condition, whenTrue, _) -> always seen condition && always seen whenTrue
-                | Form.Match(subject, _, branches) ->
-                    plain subject && branches |> List.forall (fun branch -> always seen branch.Body)
-                | Form.Lambda(_, body) -> always seen body
-                | Form.Apply({ Form = Form.Global(name, _) }, arguments) when List.forall plain arguments ->
-                    called seen name
-                | Form.Global(name, _) -> called seen name
-                | _ -> false
-            and called seen name =
-                not (Set.contains name seen)
-                && (match Map.tryFind name definitions with
-                    | Some predicate -> always (Set.add name seen) predicate.Body
-                    | None -> false)
-            let always = always Set.empty
-            let eligibility = eligibility |> Option.filter (always >> not)
-            let requires =
-                match List.filter (always >> not) guards with
-                | [] -> truth obligation.Body.Site
-                | kept -> List.reduceBack (conjunction obligation.Body.Site) kept
-            let simplified = {
-                obligation with
-                    Body = {
-                        obligation.Body with
-                            Form =
-                                Form.Lambda(
-                                    parameters,
-                                    expr
-                                        body.Site
-                                        body.Type
-                                        (Form.If(
-                                            requires,
-                                            expr
-                                                body.Site
-                                                body.Type
-                                                (Form.Let({ Recursive = false; Bindings = [ result ] }, ensures)),
-                                            truth body.Site
-                                        ))
-                                )
-                    }
-            }
-            match result.Body.Form with
-            | Form.Apply({ Form = Form.Global(target, instantiation) } as head, args) when
-                args.Length = parameters.Length
-                && List.forall2 (fun (arg: Expr) (p: Parameter) -> arg.Form = Form.Local(p.Local, [])) args parameters
-                && occurrences target obligation.Body = 1
-                && not (reenters definitions obligation.Name target (set [ target; obligation.Name ]))
-                ->
-                match Map.tryFind target definitions with
-                | Some callee ->
-                    let hypothesis = { target with Name = target.Name + "$smaller" }
-                    let mutable descent = None
-                    let replaceCall _ numeric index _ (item: Expr) (arguments: Expr list) =
-                        descent <- Some(numeric, index)
-                        Form.Apply(
-                            { head with Site = item.Site; Form = Form.Global(hypothesis, instantiation) },
-                            arguments
-                        )
-                    let site = obligation.Body.Site
-                    let local (p: Parameter) = expr site p.Type (Form.Local(p.Local, []))
-                    let solve (rewritten: Definition) plans =
-                        match descent with
-                        | None -> false
-                        | Some(numeric, index) ->
-                            let nonNegative =
-                                let kind =
-                                    Type.Function(
-                                        ChecksInput.intType,
-                                        Type.Function(ChecksInput.intType, ChecksInput.boolType)
-                                    )
-                                let zero = expr site ChecksInput.intType (Form.Constant(Constant.Number(Integer 0I)))
-                                apply site (expr site kind (Form.External("Elm.Kernel.Utils.ge", []))) [
-                                    local parameters[index]
-                                    zero
-                                ]
-                            let allowed =
-                                [
-                                    yield!
-                                        eligibility
-                                        |> Option.map (fun guard -> apply site guard (List.map local parameters))
-                                        |> Option.toList
-                                    yield requires
-                                    if numeric then yield nonNegative
-                                ]
-                                |> List.reduceBack (conjunction site)
-                            let kind =
-                                Arrows.make (List.map (fun (p: Parameter) -> p.Type) parameters) ChecksInput.boolType
-                            let promise =
-                                let output = { Local = result.Local; Name = result.Name; Type = result.Body.Type }
-                                expr
-                                    site
-                                    (Arrows.make
-                                        (List.map (fun (p: Parameter) -> p.Type) parameters @ [ result.Body.Type ])
-                                        ChecksInput.boolType)
-                                    (Form.Lambda(parameters @ [ output ], ensures))
-                            let contract = expr site kind (Form.Lambda(parameters, allowed)), promise
-                            solveCases
-                                context
-                                z3
-                                (definitions.Add(target, rewritten))
-                                (Map.ofList [ hypothesis, [ contract ] ])
-                                simplified
-                                plans
-                    induct context callee target replaceCall solve
-                    |> Option.map (fun basis ->
-                        let name = String.concat "." (target.Module.Name @ [ target.Name ])
-                        $"induction over the recursive calls of {name}, assuming its promise for smaller arguments; {basis}")
-                | None -> None
-            | _ -> None
+        inward [] body
+        |> Option.map (fun (guards, result, ensures) -> {
+            Parameters = parameters
+            Guards = guards
+            Result = result
+            Ensures = ensures
+        })
     | _ -> None
+
+/// True for every value and never faults: constants, conditions that are themselves always true, and matches or
+/// predicate calls on plain locals and their parts. Such a guard says nothing about a smaller argument, and an
+/// opaque one cannot be taken apart, so induction leaves it out.
+let private always (definitions: Map<GlobalName, Definition>) item =
+    let rec plain (item: Expr) =
+        match item.Form with
+        | Form.Local _ -> true
+        | Form.Part(target, _) -> plain target
+        | _ -> false
+    let rec holds seen (item: Expr) =
+        match item.Form with
+        | Form.Constant(Constant.Bool true) -> true
+        | Form.If(condition, whenTrue, _) -> holds seen condition && holds seen whenTrue
+        | Form.Match(subject, _, branches) ->
+            plain subject && branches |> List.forall (fun branch -> holds seen branch.Body)
+        | Form.Lambda(_, body) -> holds seen body
+        | Form.Apply({ Form = Form.Global(name, _) }, arguments) when List.forall plain arguments -> called seen name
+        | Form.Global(name, _) -> called seen name
+        | _ -> false
+    and called seen name =
+        not (Set.contains name seen)
+        && (match Map.tryFind name definitions with
+            | Some predicate -> holds (Set.add name seen) predicate.Body
+            | None -> false)
+    holds Set.empty item
+
+/// The obligation again, without the guards that always hold: `requires` is what is left of them.
+let private rebuilt (obligation: Definition) (parts: Obligation) requires =
+    let body =
+        match obligation.Body.Form with
+        | Form.Lambda(_, body) -> body
+        | _ -> obligation.Body
+    let binding = expr body.Site body.Type (Form.Let({ Recursive = false; Bindings = [ parts.Result ] }, parts.Ensures))
+    let guarded = expr body.Site body.Type (Form.If(requires, binding, truth body.Site))
+    { obligation with Body = { obligation.Body with Form = Form.Lambda(parts.Parameters, guarded) } }
+
+/// The contract of the induction hypothesis: for arguments that meet the obligation's assumptions, its requires and,
+/// for Int induction, non-negativity of the inducted argument, the result keeps the promise.
+let private hypothesis site (parts: Obligation) eligibility requires numeric index =
+    let local (p: Parameter) = expr site p.Type (Form.Local(p.Local, []))
+    let types = parts.Parameters |> List.map (fun (p: Parameter) -> p.Type)
+    let nonNegative =
+        let kind = Type.Function(ChecksInput.intType, Type.Function(ChecksInput.intType, ChecksInput.boolType))
+        let zero = expr site ChecksInput.intType (Form.Constant(Constant.Number(Integer 0I)))
+        apply site (expr site kind (Form.External("Elm.Kernel.Utils.ge", []))) [ local parts.Parameters[index]; zero ]
+    let allowed =
+        [
+            yield!
+                eligibility
+                |> Option.map (fun guard -> apply site guard (List.map local parts.Parameters))
+                |> Option.toList
+            yield requires
+            if numeric then yield nonNegative
+        ]
+        |> List.reduceBack (conjunction site)
+    let output = { Local = parts.Result.Local; Name = parts.Result.Name; Type = parts.Result.Body.Type }
+    let promiseType = Arrows.make (types @ [ parts.Result.Body.Type ]) ChecksInput.boolType
+    expr site (Arrows.make types ChecksInput.boolType) (Form.Lambda(parts.Parameters, allowed)),
+    expr site promiseType (Form.Lambda(parts.Parameters @ [ output ], parts.Ensures))
+
+/// The function an obligation proves something about, when it calls it once, on its own parameters, and nothing
+/// else it reaches calls it again.
+let private calledOnce definitions (obligation: Definition) (parts: Obligation) =
+    match parts.Result.Body.Form with
+    | Form.Apply({ Form = Form.Global(target, instantiation) } as head, args) when
+        args.Length = parts.Parameters.Length
+        && List.forall2 (fun (arg: Expr) (p: Parameter) -> arg.Form = Form.Local(p.Local, [])) args parts.Parameters
+        && occurrences target obligation.Body = 1
+        && not (reenters definitions obligation.Name target (set [ target; obligation.Name ]))
+        ->
+        Map.tryFind target definitions |> Option.map (fun callee -> callee, head, instantiation)
+    | _ -> None
+
+/// The `ensures` obligation of a recursive function f: f is unfolded once, and each of its recursive calls on a
+/// strictly smaller argument becomes a fresh value that keeps the same promise, provided that call meets f's
+/// requires and the obligation's assumptions (otherwise it faults, and nothing is proved). The promise is never
+/// assumed for an argument that is not smaller.
+let proveRecursive (context: ChecksTranslate.Context) z3 (eligibility: Expr option) (obligation: Definition) =
+    let definitions = context.Definitions
+    let always = always definitions
+    match
+        peel obligation
+        |> Option.bind (fun parts -> calledOnce definitions obligation parts |> Option.map (fun c -> parts, c))
+    with
+    | None -> None
+    | Some(parts, (callee, head, instantiation)) ->
+        let site = obligation.Body.Site
+        let eligibility = eligibility |> Option.filter (always >> not)
+        let requires =
+            match List.filter (always >> not) parts.Guards with
+            | [] -> truth site
+            | kept -> List.reduceBack (conjunction site) kept
+        let smaller = { callee.Name with Name = callee.Name.Name + "$smaller" }
+        let mutable descent = None
+        let replaceCall _ numeric index _ (item: Expr) (arguments: Expr list) =
+            descent <- Some(numeric, index)
+            Form.Apply({ head with Site = item.Site; Form = Form.Global(smaller, instantiation) }, arguments)
+        let solve (rewritten: Definition) plans =
+            match descent with
+            | None -> false
+            | Some(numeric, index) ->
+                let contract = hypothesis site parts eligibility requires numeric index
+                let program = definitions.Add(callee.Name, rewritten)
+                solveCases
+                    context
+                    z3
+                    program
+                    (Map.ofList [ smaller, [ contract ] ])
+                    (rebuilt obligation parts requires)
+                    plans
+        induct context callee callee.Name replaceCall solve
+        |> Option.map (fun basis ->
+            let name = String.concat "." (callee.Name.Module.Name @ [ callee.Name.Name ])
+            $"induction over the recursive calls of {name}, assuming its promise for smaller arguments; " + basis)
