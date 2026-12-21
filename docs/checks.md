@@ -241,15 +241,15 @@ resident APIs, cache rules and measurements are in [prover.md](../dev-docs/prove
 
 ## Verification report contract
 
-Executable verification uses a separate version-2 report, with unit, fuzz, snapshot and proof evidence. Text writes
-JSON-encoded facts as `field.path: value`; JSON carries the same fields, counts, exit decision and release decision.
+`dotelm test` ([test.md](test.md)) uses a separate version-2 report, with unit, fuzz, snapshot and proof evidence. Text
+says what did not pass and counts the rest; JSON has every fact, with the exit decision and the release decision.
 Missing evidence is `null`, never an invented zero. Every result retains its complete source range, expected/found/hint,
 evidence basis, dependencies and any seed, arguments, shrink bounds, diff or reviewed exception reason.
 
 An executed success is V001; a sampled fuzz success remains Q004, not a proof. Failures, crashes, resource exhaustion,
 skips and incomplete execution exit 1 and block release. Invalid requests, including an empty suite, exit 2. Proof-only
-unknowns warn without failing executable verification, but need reviewed release exceptions. Only Q004–Q006 properties
-can use such exceptions; refutations and harness bugs cannot. A selected or incomplete report never authorizes release.
+unknowns warn without failing executable verification, but need reviewed release exceptions; a fuzz test that passed
+needs none. Only Q004–Q006 properties can use such exceptions; refutations and harness bugs cannot. A selected or incomplete report never authorizes release.
 This model does not change the version-1 output or stricter exit policy of `prove`, `mutate` or `inspect`.
 
 ## Release builds
@@ -266,6 +266,7 @@ The build option `--release` runs full checks before building. Every condition, 
 
   Output names every property released this way. A person reviews the file; tools never add to it.
 - An entry for a now-proved or nonexistent property blocks the build until removed, keeping only needed exceptions.
+- When the project has Elm tests ([test.md](test.md)), every one must run and pass. A skipped test blocks the build.
 
 Without `--release`, builds are not gated; an unproved property is a development warning. Select the project with
 `--project` and the output file with `--out`.

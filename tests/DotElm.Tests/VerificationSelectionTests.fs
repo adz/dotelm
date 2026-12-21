@@ -188,3 +188,57 @@ let ``a test that no exposed suite uses fails the run instead of never running``
         Assert.Equal<Map<string, string>>(expected, codes output)
         let code, _, _ = invoke [ "test"; "--project"; folder; "--test"; "Spec.good" ]
         Assert.Equal(0, code))
+
+let private priced =
+    "module Price exposing (discounted, unused)\n\ndiscounted : Int -> Int\ndiscounted price =\n"
+    + "    if price > 100 then\n        price - 10\n\n    else\n        price\n\n"
+    + "unused : Int -> Int\nunused price =\n    price + 7\n"
+
+[<Fact>]
+let ``mutate counts a change that only a test notices as caught and leaves the tests alone`` () =
+    let body =
+        "module Spec exposing (suite)\nimport Expect\nimport Price\nimport Test exposing (describe, test)\n"
+        + "suite = describe \"price\"\n    [ test \"high\" (\\_ -> Expect.equal 191 (Price.discounted 201))\n"
+        + "    , test \"already wrong\" (\\_ -> Expect.equal 0 (Price.discounted 5))\n    ]\n"
+    project body (fun folder ->
+        let source = System.IO.Path.Combine(folder, "src")
+        System.IO.Directory.CreateDirectory source |> ignore
+        System.IO.File.WriteAllText(System.IO.Path.Combine(source, "Price.elm"), priced)
+        let code, output, errors = invoke [ "mutate"; "--project"; folder; "--count"; "40"; "--format"; "json" ]
+        Assert.True((code = 0), output + errors)
+        let report = JsonNode.Parse output
+        let mutants = report["mutants"].AsArray()
+        let text (item: JsonNode) (name: string) = item[name].GetValue<string>()
+        Assert.All(mutants, fun mutant -> Assert.Equal("src/Price.elm", text mutant "File"))
+        let outcomes line =
+            mutants
+            |> Seq.filter (fun mutant -> mutant["Line"].GetValue<int>() = line)
+            |> Seq.map (fun mutant -> text mutant "Outcome", text mutant "Detail")
+            |> Set.ofSeq
+        // The test at 201 sees the amount taken off, and nothing sees `unused`.
+        Assert.Contains(("KILLED-BY-TEST", "Spec.suite/price/high"), outcomes 6)
+        Assert.Contains(("MISSED", ""), outcomes 13)
+        Assert.DoesNotContain(outcomes 13, fun (outcome, _) -> outcome = "KILLED-BY-TEST")
+        Assert.DoesNotContain(mutants, fun mutant -> text mutant "Detail" = "Spec.suite/price/already%20wrong")
+        Assert.Contains("already%20wrong", report["baselineFailures"].ToJsonString()))
+
+[<Theory>]
+[<InlineData("Test.test \"unit\" (\\_ -> Expect.equal 8 (Price.unused 1))", true, "1 test: 1 passed")>]
+[<InlineData("Test.fuzz Fuzz.int \"sampled\" (\\n -> Expect.equal n n)", true, "1 passed on samples")>]
+[<InlineData("Test.test \"unit\" (\\_ -> Expect.equal 9 (Price.unused 1))", false, "V002: failed: Spec.suite/unit")>]
+[<InlineData("Test.skip (Test.test \"unit\" (\\_ -> Expect.pass))", false, "1 skipped")>]
+let ``a release is built only when every test ran and passed`` suite builds said =
+    let body =
+        "module Spec exposing (suite)\nimport Expect\nimport Fuzz\nimport Price\nimport Test\nsuite = " + suite + "\n"
+    project body (fun folder ->
+        let source = System.IO.Path.Combine(folder, "src")
+        System.IO.Directory.CreateDirectory source |> ignore
+        System.IO.File.WriteAllText(System.IO.Path.Combine(source, "Price.elm"), priced)
+        let out = System.IO.Path.Combine(folder, "out.dll")
+        let code, output, errors = invoke [ "build"; "--project"; folder; "--out"; out; "--release" ]
+        Assert.True((code = 0) = builds, output + errors)
+        Assert.Equal(builds, System.IO.File.Exists out)
+        Assert.Contains(said, errors)
+        // An ordinary build does not wait for the tests.
+        let code, _, errors = invoke [ "build"; "--project"; folder; "--out"; out ]
+        Assert.True((code = 0), errors))

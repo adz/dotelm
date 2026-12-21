@@ -157,6 +157,29 @@ let private sameLaw
     let name = { definition.Name with Name = "$mutationSame/" + definition.Name.Name }
     { Name = name; Quantified = []; Body = body }
 
+/// The claim that a law holds, for the replay to look for an input that breaks it.
+let private asserted (owner: Module) (law: Definition) : Checks.Answer = {
+    Property = law.Name
+    Verdict = Checks.Verdict.Proved
+    Counterexample = None
+    Diagnostic = {
+        Id = law.Name.Name
+        Code = "Q001"
+        Path = owner.Path
+        Range =
+            let start = { Offset = 0; Line = 1; Column = 1 }
+            { Start = start; End = start }
+        Expected = "the same result as before the change"
+        Found = ""
+        Hint = ""
+        Related = []
+    }
+    Samples = 0
+    Bound = None
+    Reason = None
+    Lemmas = []
+}
+
 /// For each exposed function that changed, runs original and changed side by side on generated inputs.
 let compare
     library
@@ -164,7 +187,6 @@ let compare
     (own: Set<ModuleId>)
     (original: Map<ModuleId, Module>)
     (changed: Map<ModuleId, Module>)
-    (example: Checks.Answer)
     seed
     =
     let contracts, rules = MutationReplay.prepare original
@@ -197,12 +219,7 @@ let compare
                 | Some(_, mutant) when mutant.Body.Type = definition.Body.Type ->
                     let law = sameLaw contracts rules.Rules names definition
                     let updated = { combined[home] with Definitions = combined[home].Definitions @ [ false, [ law ] ] }
-                    let answer = {
-                        example with
-                            Property = law.Name
-                            Verdict = Checks.Verdict.Proved
-                            Counterexample = None
-                    }
+                    let answer = asserted owner law
                     let report: Checks.Report = { Answers = [ answer ]; Replayed = 0; Reused = 0; Notice = None }
                     yield!
                         MutationReplay.inspect

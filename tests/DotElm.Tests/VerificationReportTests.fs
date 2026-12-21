@@ -98,10 +98,11 @@ let ``every policy row has an explicit exit and release decision`` code exit acc
     Assert.Equal(accepted, releaseDecision evidence)
 
 [<Fact>]
-let ``only unproved properties admit a reviewed release exception`` () =
+let ``only unproved properties admit a reviewed release exception, and a passed fuzz test needs none`` () =
     for code in [ "Q004"; "Q005"; "Q006" ] do
-        let item = { finding Kind.Fuzz code "M.law" with ExceptionReason = Some "reviewed domain argument" }
+        let item = { finding Kind.Proof code "M.law" with ExceptionReason = Some "reviewed domain argument" }
         Assert.True(releaseDecision (report [ item ]))
+        Assert.Equal((code = "Q004"), releaseDecision (report [ finding Kind.Fuzz code "M.suite/sampled" ]))
     for code in [ "V002"; "V003"; "V004"; "V006"; "Q002"; "Q003" ] do
         let item = { finding Kind.Unit code "M.law" with ExceptionReason = Some "cannot waive this" }
         Assert.False(releaseDecision (report [ item ]))

@@ -216,8 +216,9 @@ let private mutate (options: Options) =
         | Error problems -> problem (Diagnostics.text problems)
         | Ok catalog ->
             let library = Generate.Library.load [ typeof<DotElm.Core.Order>.Assembly ]
+            let tests = TestSuite.forMutation catalog [ typeof<DotElm.Core.Order>.Assembly ] sources
             let settings: MutationTesting.Options = { Count = count; Seed = seed; Full = options.ContainsKey "--full" }
-            match MutationTesting.run catalog library sources settings with
+            match MutationTesting.run catalog library tests sources settings with
             | Error reason -> problem reason
             | Ok report ->
                 printf "%s" (if format = "json" then MutationTesting.json report else MutationTesting.text report)
@@ -299,6 +300,17 @@ let private reviewBefore (options: Options) catalog : Result<RulesReview.Entry a
         finally
             folder.Delete true
 
+/// The project's tests, when it has any: a release needs every one of them to run and pass.
+let private releaseTests (options: Options) catalog sources =
+    if not (List.exists TestAdapter.isSuite sources) then
+        true
+    else
+        let report = TestSuite.run catalog (assemblies options) options["--project"] None Verification.defaults
+        eprintf "%s" (Verification.text report)
+        let accepted = Verification.releaseDecision report
+        if not accepted then eprintfn "Release blocked: a test did not pass."
+        accepted
+
 let private releaseGate (options: Options) catalog =
     let sources = read false (fun () -> Project.checks options["--project"])
     match ReleaseGate.read options["--project"] with
@@ -308,18 +320,20 @@ let private releaseGate (options: Options) catalog =
     | Ok exceptions ->
         match
             Project.withTests catalog
-            |> Result.bind (fun catalog -> Build.properties catalog (assemblies options) false sources)
+            |> Result.bind (fun catalog ->
+                Build.properties catalog (assemblies options) false sources
+                |> Result.map (fun report -> report, catalog))
         with
         | Error problems ->
             eprintf "%s" (Diagnostics.text problems)
             false
-        | Ok report ->
+        | Ok(report, catalog) ->
             eprintfn "%s" (ReleaseGate.evidence report)
             match ReleaseGate.judge report.Answers exceptions with
             | Ok approved ->
                 for line in approved do
                     eprintfn "%s" line
-                true
+                releaseTests options catalog sources
             | Error blocking ->
                 eprintfn "Release blocked:"
                 for line in blocking do

@@ -16,8 +16,8 @@ They must run in real use, and what they show up must be fixed here.
 
 **12: Every kind of verification in the command.** Elm's own tests run unchanged beside checks and conditions, with
 fuzzing that shrinks and replays failures, snapshots changed only by an explicit command, and one report.
-`dotelm test` runs unit and fuzz tests. Still to do: snapshots, saved failures, release builds and the MCP server; and
-`mutate` should use these tests to catch changes instead of changing the tests.
+`dotelm test` runs unit and fuzz tests, `mutate` catches changes with them and a release build needs them to pass. Still
+to do: snapshots, saved failures and the MCP server.
 
 **13: Speed.** Compiled programs at least as fast as C# written by hand; proofs that did not change are not run again.
 

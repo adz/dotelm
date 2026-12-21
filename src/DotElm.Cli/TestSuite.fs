@@ -246,9 +246,10 @@ let private execute (settings: Options) (discovery: Discovery) (leaf: Leaf) =
                 Replayed = if replayed then 1 else 0
             }
 
+/// Each result is worked out when it is asked for.
 let private runLeaves settings (selection: string option) (discoveries: Discovery list) =
     let focused = discoveries |> List.exists (fun suite -> suite.Mode = "only")
-    [
+    seq {
         for discovery in discoveries do
             for leaf in discovery.Leaves do
                 if selection.IsNone || selection = Some discovery.Root.Id || selection = Some leaf.Id then
@@ -271,7 +272,7 @@ let private runLeaves settings (selection: string option) (discoveries: Discover
                         }
                     else
                         yield execute settings discovery leaf
-    ]
+    }
 
 let private combined counts =
     if counts |> List.exists Option.isNone then None else counts |> List.sumBy Option.get |> Some
@@ -284,6 +285,17 @@ let private unused (prepared: TestAdapter.Prepared) (selection: string option) =
             |> rootFinding root "V011"
 ]
 
+/// Both in reverse order.
+let private discoverAll prepared settings roots =
+    roots
+    |> List.map (discover prepared settings)
+    |> List.fold
+        (fun (good, bad) outcome ->
+            match outcome with
+            | Ok suite -> suite :: good, bad
+            | Error finding -> good, finding :: bad)
+        ([], [])
+
 let private campaign (prepared: TestAdapter.Prepared) settings selection (sources: SourceFile list) =
     let chosen =
         prepared.Roots
@@ -291,18 +303,10 @@ let private campaign (prepared: TestAdapter.Prepared) settings selection (source
             match selection with
             | None -> true
             | Some selected -> selected = root.Id || selected.StartsWith(root.Id + "/", StringComparison.Ordinal))
-    let discoveries, failures =
-        chosen
-        |> List.map (discover prepared settings)
-        |> List.fold
-            (fun (good, bad) outcome ->
-                match outcome with
-                | Ok suite -> suite :: good, bad
-                | Error finding -> good, finding :: bad)
-            ([], [])
+    let discoveries, failures = discoverAll prepared settings chosen
     let executed =
         try
-            runLeaves settings selection (List.rev discoveries)
+            runLeaves settings selection (List.rev discoveries) |> List.ofSeq
         finally
             for discovery in discoveries do
                 (discovery.Session :> IDisposable).Dispose()
@@ -369,3 +373,30 @@ let run catalog assemblies project selection settings =
                     finding Kind.Unit "verification" project nowhere "V012" error.Message "verification infrastructure"
                 ]
         }
+
+/// The tests as mutation testing uses them, or none when the project has no suite.
+let forMutation catalog assemblies (sources: SourceFile list) : MutationTesting.Tests option =
+    let fails (item: Finding) = List.contains item.Diagnostic.Code [ "V002"; "V003"; "V004" ]
+    let ready (sources: SourceFile list) =
+        match TestAdapter.prepare catalog assemblies sources with
+        | Error _ -> None
+        | Ok prepared when prepared.Roots.IsEmpty -> None
+        | Ok prepared -> Some prepared
+    let results (prepared: TestAdapter.Prepared) use' =
+        let discoveries, failures = discoverAll prepared defaults prepared.Roots
+        try
+            Seq.append failures (runLeaves defaults None (List.rev discoveries) |> Seq.map _.Finding)
+            |> Seq.filter fails
+            |> Seq.map _.Diagnostic.Id
+            |> use'
+        finally
+            for discovery in discoveries do
+                (discovery.Session :> IDisposable).Dispose()
+    ready sources
+    |> Option.map (fun prepared ->
+        let baseline = results prepared Set.ofSeq
+        {
+            Holds = TestAdapter.isSuite
+            Baseline = Set.toList baseline
+            Failing = ready >> Option.bind (fun prepared -> results prepared (Seq.tryFind (baseline.Contains >> not)))
+        })

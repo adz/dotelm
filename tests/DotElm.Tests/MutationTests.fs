@@ -18,7 +18,7 @@ let private sample () =
     |> List.ofArray
 
 let private run count full sources =
-    MutationTesting.run catalog.Value Generated.library sources {
+    MutationTesting.run catalog.Value Generated.library None sources {
         MutationTesting.defaults with
             Count = count
             Full = full
@@ -159,7 +159,6 @@ value number =
     ensures result == number
     if number < 0 then 0 else number"""
         ]
-    let answer = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run(original).Answers.Head
     let differences =
         MutationValues.compare
             Generated.library
@@ -167,7 +166,6 @@ value number =
             (Set.singleton (appModule "Guarded"))
             original
             changed
-            answer
             217
     Assert.NotEmpty differences
     Assert.All(differences, fun audit -> Assert.True(audit.Failure.IsNone, sprintf "%A" audit))
@@ -176,7 +174,7 @@ value number =
 let ``mutation options reject counts outside the work bound`` () =
     for count in [ 0; 2001 ] do
         let result =
-            MutationTesting.run catalog.Value Generated.library (sample ()) {
+            MutationTesting.run catalog.Value Generated.library None (sample ()) {
                 MutationTesting.defaults with
                     Count = count
             }

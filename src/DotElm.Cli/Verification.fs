@@ -108,8 +108,12 @@ let private releaseBlocks report =
     let resultBlocks item =
         let code = item.Diagnostic.Code
         let reviewed = item.ExceptionReason |> Option.exists (String.IsNullOrWhiteSpace >> not)
-        let property = item.Kind = Kind.Proof || item.Kind = Kind.Fuzz
-        let accepted = if unknown code then property && reviewed else succeeds code && item.ExceptionReason.IsNone
+        // A fuzz test that passed is a test, not a claim that still needs a proof.
+        let sampled = item.Kind = Kind.Fuzz && code = "Q004"
+        let accepted =
+            if sampled then true
+            elif unknown code then item.Kind = Kind.Proof && reviewed
+            else succeeds code && item.ExceptionReason.IsNone
         if accepted then None else Some(item.Diagnostic.Id + ": " + code + ": " + item.Diagnostic.Found)
     [
         yield! requestError report |> Option.toList

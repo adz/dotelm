@@ -698,7 +698,9 @@ let private mutate (state: State) (arguments: JsonNode) : Outcome =
         Project.withTests state.CurrentCatalog
         |> Result.mapError Diagnostics.text
         |> Result.bind (fun catalog ->
-            MutationTesting.run catalog state.Library (Project.checks state.Project) settings)
+            let sources = Project.checks state.Project
+            let tests = TestSuite.forMutation catalog state.Assemblies sources
+            MutationTesting.run catalog state.Library tests sources settings)
     with
     | Error reason -> Bad reason
     | Ok report -> Good(JsonNode.Parse(MutationTesting.json report))

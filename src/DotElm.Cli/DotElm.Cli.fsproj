@@ -14,13 +14,13 @@
     <Compile Include="Service.fs" />
     <Compile Include="LanguageServer.fs" />
     <Compile Include="Evaluate.fs" />
-    <Compile Include="Inspect.fs" />
-    <Compile Include="Mcp.fs" />
-    <Compile Include="ReleaseGate.fs" />
     <Compile Include="Verification.fs" />
     <Compile Include="TestAdapter.fs" />
     <Compile Include="TestWorker.fs" />
     <Compile Include="TestSuite.fs" />
+    <Compile Include="Inspect.fs" />
+    <Compile Include="Mcp.fs" />
+    <Compile Include="ReleaseGate.fs" />
     <EmbeddedResource Include="verification/Runner.elm" LogicalName="DotElm.TestBridge.elm" />
     <Compile Include="Program.fs" />
     <ProjectReference Include="../DotElm.Compiler/DotElm.Compiler.fsproj" />

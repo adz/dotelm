@@ -214,6 +214,15 @@ let private instrumentation (modules: Map<ModuleId, Core.Module>) =
         ||> Map.fold (fun found view signature -> found.Add(view, signature))
     modules.Add(identifier, { owner with Definitions = definitions; Externals = views })
 
+/// A file that uses the test package, by its imports.
+let isSuite (source: SourceFile) =
+    source.Path.Replace('\\', '/').StartsWith("tests/", StringComparison.Ordinal)
+    && (match Parser.parseModule source.Text with
+        | Ok tree ->
+            tree.Imports
+            |> List.exists (fun item -> List.contains item.Value.Name.Value [ [ "Test" ]; [ "Expect" ]; [ "Fuzz" ] ])
+        | Error _ -> false)
+
 let prepare catalog assemblies sources =
     let snapshot, reply = Session.empty catalog |> Session.update 1L (List.map Session.Replace sources)
     if not reply.Diagnostics.IsEmpty then

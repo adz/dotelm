@@ -23,6 +23,15 @@ type Mutant = {
     Audits: Mutations.Observation list
     Unknowns: string list
 }
+/// The project's own tests, run by the caller because the compiler does not know the test package.
+type Tests = {
+    /// Files of tests, which are never changed: a changed test says nothing about the code.
+    Holds: SourceFile -> bool
+    /// Tests that already fail, which cannot catch anything.
+    Baseline: string list
+    /// The first test that fails on the changed sources and did not before.
+    Failing: SourceFile list -> string option
+}
 type Report = { Seed: int; Requested: int; Valid: int; BaselineFailures: string list; Mutants: Mutant list }
 
 let private qualified (name: GlobalName) = String.concat "." (name.Module.Name @ [ name.Name ])
@@ -49,15 +58,16 @@ type private Context = {
     Own: Set<ModuleId>
     Baseline: Set<string>
     Options: Options
+    Tests: Tests option
 }
 
-let private refused (sources: SourceFile list) (options: Options) =
+let private refused (tests: Tests option) (sources: SourceFile list) (options: Options) =
     if options.Count < 1 || options.Count > 2000 then
         Some "Mutation count must be between 1 and 2000; reduce --count."
-    elif not (List.exists hasClaims sources) then
+    elif tests.IsNone && not (List.exists hasClaims sources) then
         Some(
-            "No proof conditions or checks/ properties were found. "
-            + "Add requires, ensures, invariant or an exposed Bool property."
+            "No proof conditions, checks/ properties or tests were found. "
+            + "Add requires, ensures, invariant, an exposed Bool property or an exposed Test."
         )
     elif sources |> List.countBy _.Id |> List.exists (fun (_, count) -> count > 1) then
         Some "Module names must be unique across source roots. Rename a duplicate module."
@@ -89,11 +99,11 @@ let private judge (context: Context) (audits: Mutations.Observation list) detail
         Some "KILLED"
     | _ when any refuted -> Some "BASELINE-FAILS"
     | _ when not unknowns.IsEmpty -> Some "SURVIVED-UNKNOWN"
-    | _ when audits.IsEmpty -> Some "NO-OBLIGATIONS"
+    | _ when audits.IsEmpty && context.Tests.IsNone -> Some "NO-OBLIGATIONS"
     | _ -> None
 
 /// Proves a changed program that compiles, and replays every answer in compiled code.
-let private examine (context: Context) seed modules =
+let private examineProofs (context: Context) seed modules =
     let checker = Checks.Checker(context.Library, context.Contents)
     let mutable detail = ""
     let prove quick =
@@ -110,28 +120,31 @@ let private examine (context: Context) seed modules =
         complete.Answers
         |> List.filter (fun answer -> answer.Verdict = Checks.Verdict.Unknown)
         |> List.map _.Diagnostic.Found
-    match judge context audits detail unknowns with
-    | Some outcome -> outcome, detail, audits, unknowns
-    | None ->
+    judge context audits detail unknowns, detail, audits, unknowns
+
+let private examine (context: Context) seed changed modules =
+    let outcome, detail, audits, unknowns = examineProofs context seed modules
+    let undecided = outcome |> Option.forall (fun name -> List.contains name [ "SURVIVED-UNKNOWN"; "BASELINE-FAILS" ])
+    let failing = if undecided then context.Tests |> Option.bind (fun tests -> tests.Failing changed) else None
+    match failing, outcome with
+    | Some test, _ -> "KILLED-BY-TEST", test, audits, unknowns
+    | None, Some outcome -> outcome, detail, audits, unknowns
+    | None, None ->
         let differences =
-            MutationValues.compare
-                context.Library
-                context.Contents
-                context.Own
-                context.Original
-                modules
-                complete.Answers.Head
-                seed
+            MutationValues.compare context.Library context.Contents context.Own context.Original modules seed
         let outcome =
             if differences |> List.exists (fun audit -> audit.Failure.IsSome) then "MISSED" else "POSSIBLY-EQUIVALENT"
         outcome, detail, audits @ differences, unknowns
 
-let private attempt (context: Context) index (source: SourceFile) (change: Mutations.Change) =
+let private attempt (context: Context) sources index (source: SourceFile) (change: Mutations.Change) =
+    let after = { source with Text = change.Source }
     let watch = Stopwatch.StartNew()
-    let snapshot, reply = Session.update 2L [ Session.Replace { source with Text = change.Source } ] context.Snapshot
+    let snapshot, reply = Session.update 2L [ Session.Replace after ] context.Snapshot
     let outcome, detail, audits, unknowns =
         if reply.Diagnostics.IsEmpty then
-            examine context (context.Options.Seed + index) (context.Lower snapshot reply.Interfaces)
+            let changed =
+                sources |> List.map (fun (file: SourceFile) -> if file.Path = source.Path then after else file)
+            examine context (context.Options.Seed + index) changed (context.Lower snapshot reply.Interfaces)
         else
             "INVALID", Diagnostics.text reply.Diagnostics, [], []
     {
@@ -153,7 +166,8 @@ let private attempt (context: Context) index (source: SourceFile) (change: Mutat
 /// Tries changes in seeded order until `Count` of them compile.
 let private campaign (context: Context) (sources: SourceFile list) =
     let candidates: (SourceFile * Mutations.Change) list = [
-        for source in sources |> List.sortBy (fun (file: SourceFile) -> file.Path) do
+        let fixedFile file = context.Tests |> Option.exists (fun tests -> tests.Holds file)
+        for source in sources |> List.filter (fixedFile >> not) |> List.sortBy (fun (file: SourceFile) -> file.Path) do
             for change in Mutations.generate source.Text do
                 yield source, change
     ]
@@ -161,14 +175,14 @@ let private campaign (context: Context) (sources: SourceFile list) =
     let rec next valid index remaining found =
         match remaining with
         | (source, change) :: rest when valid < context.Options.Count ->
-            let mutant = attempt context index source change
+            let mutant = attempt context sources index source change
             let valid = if mutant.Outcome = "INVALID" then valid else valid + 1
             next valid (index + 1) rest (mutant :: found)
         | _ -> valid, List.rev found
     next 0 0 selected []
 
-let run catalog library (sources: SourceFile list) (options: Options) =
-    match refused sources options with
+let run catalog library (tests: Tests option) (sources: SourceFile list) (options: Options) =
+    match refused tests sources options with
     | Some reason -> Error reason
     | None ->
         let snapshot, reply = Session.empty catalog |> Session.update 1L (List.map Session.Replace sources)
@@ -188,6 +202,7 @@ let run catalog library (sources: SourceFile list) (options: Options) =
                 Own = sources |> List.map _.Id |> Set.ofList
                 Baseline = Set.empty
                 Options = options
+                Tests = tests
             }
             let context = { context with Baseline = failures context original }
             let valid, mutants = campaign context sources
@@ -195,7 +210,8 @@ let run catalog library (sources: SourceFile list) (options: Options) =
                 Seed = options.Seed
                 Requested = options.Count
                 Valid = valid
-                BaselineFailures = Set.toList context.Baseline
+                BaselineFailures =
+                    Set.toList context.Baseline @ (tests |> Option.map _.Baseline |> Option.defaultValue [])
                 Mutants = mutants
             }
 
@@ -225,7 +241,8 @@ let text report =
             match mutant.Outcome with
             | "SURVIVED-PROVED" -> "PROVER BUG: answered proved, but compiled code fails"
             | "FALSE-COUNTEREXAMPLE" -> "PROVER BUG: the reported counterexample does not reproduce"
-            | "MISSED" -> "conditions too weak: changed behavior passed every checked condition"
+            | "MISSED" -> "conditions too weak: changed behavior passed every checked condition and test"
+            | "KILLED-BY-TEST" -> $"caught: a test fails: {mutant.Detail}"
             | "KILLED" -> "caught: a condition fails and its counterexample reproduces"
             | "POSSIBLY-EQUIVALENT" ->
                 "may be equivalent: no bounded input distinguished it; not a proof of equivalence"

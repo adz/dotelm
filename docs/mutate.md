@@ -6,14 +6,14 @@ a branch or case result is swapped. Each changed version is proved like your own
 compiled code to confirm it.
 
 ```text
-src/Ticket.elm:48:55: arithmetic-bound: `((t).reopened + 1)` -> `(((t).reopened + 1) + -1)`: conditions too weak: changed behavior passed every checked condition
+src/Ticket.elm:48:55: arithmetic-bound: `((t).reopened + 1)` -> `(((t).reopened + 1) + -1)`: conditions too weak: changed behavior passed every checked condition and test
 src/Ticket.elm:48:55: arithmetic-swap: `((t).reopened + 1)` -> `((t).reopened - 1)`: caught: a condition fails and its counterexample reproduces
 ```
 
 | Answer | Meaning | What to do |
 | --- | --- | --- |
-| caught | a condition fails, and the counterexample reproduces | nothing |
-| conditions too weak | the change behaves differently, and still passes every condition | add or tighten a condition here |
+| caught | a condition fails and the counterexample reproduces, or a test fails | nothing |
+| conditions too weak | the change behaves differently, and still passes every condition and test | add or tighten a condition or test here |
 | may be equivalent | no input tried told it apart from your code | often harmless; read it |
 | unknown | the prover could not decide | not evidence either way |
 | invalid | the change does not compile | nothing; not counted |
@@ -21,6 +21,10 @@ src/Ticket.elm:48:55: arithmetic-swap: `((t).reopened + 1)` -> `((t).reopened - 
 | PROVER BUG | answered proved but fails when run, or a counterexample does not reproduce | report it |
 
 Above, a reopen that no longer counts passes: the invariant only bounds `reopened`, it does not say a reopen counts.
+
+[Elm tests](test.md) in `tests/` run on every change that the conditions do not catch. A test that already fails on your own
+code catches nothing and is listed as failing. Files of tests are not changed. A project with tests and no conditions
+works too.
 
 Options: `--count N` (1 to 2000, default 50) changes, `--seed N` picks which, `--full` uses the thorough prover,
 `--format json` for tools. The same runs with the same seed give the same changes. The command exits 1 only on a prover

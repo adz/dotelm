@@ -64,8 +64,12 @@ still reported, and says that a smaller failing value may exist.
 `--test NAME` runs one suite or one test, by the name shown in the report, such as `PriceTest.suite/discounted`
 followed by `/takes%20a%20quarter%20off`.
 
+## Releases and mutation
+
+`dotelm build --release` runs the tests with the default seed and count, and builds only when every one passed.
+[`dotelm mutate`](mutate.md) runs them on each change that the conditions let through, so it also shows what your tests miss.
+
 ## Not yet
 
 - `Test.Html` needs `elm/html` and `elm/virtual-dom`, which dotelm does not have. Importing it is an error that says so.
-- `dotelm build --release` does not run these tests. Run `dotelm test` as well.
-- `dotelm mutate` does not use them to catch changes.
+- Snapshots, and keeping failing fuzz values to try first next time.

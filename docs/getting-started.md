@@ -91,7 +91,7 @@ dotelm mutate --project . --count 20
 For `Stock` it reports, among changes it caught:
 
 ```text
-src/Stock.elm:8:8: comparison: `(wanted >= onShelf)` -> `(wanted == onShelf)`: conditions too weak: changed behavior passed every checked condition
+src/Stock.elm:8:8: comparison: `(wanted >= onShelf)` -> `(wanted == onShelf)`: conditions too weak: changed behavior passed every checked condition and test
 ```
 
 Taking 5 from a shelf of 3 would then leave -2, and nothing said that cannot happen. Add the promise:
