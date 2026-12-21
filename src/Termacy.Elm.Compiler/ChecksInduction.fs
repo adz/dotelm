@@ -778,6 +778,44 @@ let private called definitions obligation parts =
     | Some(callee, head, instantiation) -> Some(callee, callee.Name, head, instantiation, parts)
     | None -> calledWithFixed definitions obligation parts
 
+/// For an unproved obligation about a recursive function f, the lemma checks that would settle it: one per
+/// self-recursive predicate it reaches that takes f's result after one or more other values (a bound), written
+/// `fKeepsP b x = not (P b x) || P b (M.f x)` for the user to complete with the condition under which it holds.
+let suggestLemmas (definitions: Map<GlobalName, Definition>) (obligation: Definition) =
+    match peel obligation |> Option.bind (called definitions obligation) with
+    | Some({ Body = { Form = Form.Lambda(calleeParameters, body) } }, target, _, _, _) ->
+        let known = facts definitions
+        let resultType = body.Type
+        let subject = calleeParameters |> List.tryFind (fun p -> p.Type = resultType)
+        let capital (text: string) = string (System.Char.ToUpperInvariant text[0]) + text.Substring 1
+        let lines =
+            reachable definitions obligation.Name
+            |> Seq.filter known.Contains
+            |> Seq.sort
+            |> Seq.choose (fun name ->
+                match definitions[name].Body.Form, subject with
+                | Form.Lambda(parameters, _), Some subject when
+                    parameters.Length >= 2 && (List.last parameters).Type = resultType
+                    ->
+                    let bounds = parameters |> List.take (parameters.Length - 1) |> List.map _.Name
+                    let given = calleeParameters |> List.map _.Name
+                    let call = String.concat " " ((String.concat "." (target.Module.Name @ [ target.Name ])) :: given)
+                    let predicate = String.concat " " (name.Name :: bounds)
+                    let lemmaName = target.Name + "Keeps" + capital name.Name
+                    let arguments = String.concat " " (bounds @ given)
+                    Some $"{lemmaName} {arguments} = not ({predicate} {subject.Name}) || {predicate} ({call})"
+                | _ -> None)
+            |> List.ofSeq
+        match lines with
+        | [] -> None
+        | _ ->
+            Some(
+                $"State what {target.Name} keeps as checks in checks/ (proved checks are used as lemmas), adding to "
+                + "each the condition under which it holds, for example: "
+                + String.concat "; " lines
+            )
+    | _ -> None
+
 /// What induction over a recursive function's calls found.
 [<RequireQualifiedAccess>]
 type Induction =

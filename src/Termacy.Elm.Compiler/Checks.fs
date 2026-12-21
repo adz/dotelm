@@ -1199,15 +1199,22 @@ let private tryInduction (preparation: PropertyPreparation) solver lemmas result
                         basis
           }
         | None ->
-            match recursive.Value with
-            | Some(ChecksInduction.Induction.Breaks note) ->
-                let found = result.Diagnostic.Found
-                let found =
-                    if found.Contains "induction is not established" then
-                        found.Replace("induction is not established", note)
-                    else
-                        found + "; " + note
-                { result with Diagnostic = { result.Diagnostic with Found = found } }
+            let result =
+                match recursive.Value with
+                | Some(ChecksInduction.Induction.Breaks note) ->
+                    let found = result.Diagnostic.Found
+                    let found =
+                        if found.Contains "induction is not established" then
+                            found.Replace("induction is not established", note)
+                        else
+                            found + "; " + note
+                    { result with Diagnostic = { result.Diagnostic with Found = found } }
+                | _ -> result
+            match ChecksInduction.suggestLemmas inputs.Definitions definition with
+            | Some hint when not (selected inputs.Modules[result.Property.Module]) -> {
+                result with
+                    Diagnostic = { result.Diagnostic with Hint = hint }
+              }
             | _ -> result
 
 /// A second attempt at the rules of recursive functions, with every proved check that reads as a lemma about a

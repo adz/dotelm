@@ -763,3 +763,21 @@ let ``proved checks about a function are lemmas for its type rules`` tree lemmas
     if lemmas = "Loose" then
         let loose = report.Answers |> List.find (fun answer -> answer.Property.Name = "insertBelow")
         Assert.Equal(Checks.Verdict.Refuted, loose.Verdict)
+
+/// An unproved rule of a recursive function suggests the lemma checks that would settle it, written out with the
+/// function's and the predicates' own names, ready to complete with the condition under which each holds.
+[<Fact>]
+let ``an unproved tree rule suggests the lemma checks to write`` () =
+    let text = IO.File.ReadAllText(IO.Path.Combine(__SOURCE_DIRECTORY__, "fixtures", "trees", "search.elm"))
+    let report = (checker ()).Run(lower [ source "Recursive" text ])
+    let answer = report.Answers |> List.find (fun answer -> answer.Property.Name = "insert/Tree.invariant1")
+    Assert.NotEqual(Checks.Verdict.Proved, answer.Verdict)
+    Assert.Contains("checks/", answer.Diagnostic.Hint)
+    Assert.Contains(
+        "insertKeepsAllBelow b k t = not (allBelow b t) || allBelow b (Recursive.insert k t)",
+        answer.Diagnostic.Hint
+    )
+    Assert.Contains(
+        "insertKeepsAllAbove b k t = not (allAbove b t) || allAbove b (Recursive.insert k t)",
+        answer.Diagnostic.Hint
+    )
