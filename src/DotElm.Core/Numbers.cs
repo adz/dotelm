@@ -11,7 +11,7 @@ public static class Numbers
 {
     const MethodImplOptions Inline = MethodImplOptions.AggressiveInlining;
 
-    [Elm("Elm.Kernel.Basics.add"), MethodImpl(Inline)]
+    [Elm("Elm.Kernel.Basics.add"), WithLiteral(nameof(AddLiteral)), MethodImpl(Inline)]
     public static N Add<N>(N a, N b, string place, long range)
     {
         if (typeof(N) != typeof(long))
@@ -23,7 +23,7 @@ public static class Numbers
         return (N)(object)sum;
     }
 
-    [Elm("Elm.Kernel.Basics.sub"), MethodImpl(Inline)]
+    [Elm("Elm.Kernel.Basics.sub"), WithLiteral(nameof(SubtractLiteral)), MethodImpl(Inline)]
     public static N Subtract<N>(N a, N b, string place, long range)
     {
         if (typeof(N) != typeof(long))
@@ -35,7 +35,7 @@ public static class Numbers
         return (N)(object)difference;
     }
 
-    [Elm("Elm.Kernel.Basics.mul"), MethodImpl(Inline)]
+    [Elm("Elm.Kernel.Basics.mul"), WithLiteral(nameof(MultiplyLiteral)), MethodImpl(Inline)]
     public static N Multiply<N>(N a, N b, string place, long range)
     {
         if (typeof(N) != typeof(long))
@@ -45,6 +45,46 @@ public static class Numbers
         if (high != low >> 63)
             Overflow(x, "*", y, place, range);
         return (N)(object)low;
+    }
+
+    // With a known second operand, .NET keeps one comparison of each of these. With an unknown one they would be slower
+    // than those above, because the sign that they branch on is hard to predict.
+
+    [MethodImpl(Inline)]
+    public static N AddLiteral<N>(N a, N b, string place, long range)
+    {
+        if (typeof(N) != typeof(long))
+            return Add(a, b, place, range);
+        var (x, y) = ((long)(object)a, (long)(object)b);
+        var sum = unchecked(x + y);
+        if (y >= 0 ? sum < x : sum > x)
+            Overflow(x, "+", y, place, range);
+        return (N)(object)sum;
+    }
+
+    [MethodImpl(Inline)]
+    public static N SubtractLiteral<N>(N a, N b, string place, long range)
+    {
+        if (typeof(N) != typeof(long))
+            return Subtract(a, b, place, range);
+        var (x, y) = ((long)(object)a, (long)(object)b);
+        var difference = unchecked(x - y);
+        if (y >= 0 ? difference > x : difference < x)
+            Overflow(x, "-", y, place, range);
+        return (N)(object)difference;
+    }
+
+    [MethodImpl(Inline)]
+    public static N MultiplyLiteral<N>(N a, N b, string place, long range)
+    {
+        if (typeof(N) != typeof(long))
+            return Multiply(a, b, place, range);
+        var (x, y) = ((long)(object)a, (long)(object)b);
+        if (y <= 0)
+            return Multiply(a, b, place, range);
+        if (x > long.MaxValue / y || x < long.MinValue / y)
+            Overflow(x, "*", y, place, range);
+        return (N)(object)unchecked(x * y);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

@@ -314,7 +314,11 @@ type Writer(item: Method, instructions: ILGenerator, source, references: Referen
         if binding.Placed then this.Site code
         this.Mark code
         let types = order |> Array.map (fun index -> clr (List.item index given))
-        let method = if types.Length = 0 then binding.Method else binding.Method.MakeGenericMethod types
+        let chosen =
+            match binding.WithLiteral, List.tryLast items with
+            | Some literal, Some { Op = Op.Constant(Constant.Number(Integer _)) } -> literal
+            | _ -> binding.Method
+        let method = if types.Length = 0 then chosen else chosen.MakeGenericMethod types
         instructions.Emit(OpCodes.Call, method)
 
     member private this.Case(code: Code, constructor, items: Code list) =

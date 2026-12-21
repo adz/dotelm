@@ -8,7 +8,14 @@ open DotElm
 open DotElm.Compiler.Checking
 
 /// A method with how many parameters Elm fills, whether it also wants to know where it was called, and the services it needs.
-type Binding = { Method: MethodInfo; Filled: int; Placed: bool; Needs: System.Type list }
+type Binding = {
+    Method: MethodInfo
+    /// What to call instead when the last argument is an Int written in the code.
+    WithLiteral: MethodInfo option
+    Filled: int
+    Placed: bool
+    Needs: System.Type list
+}
 type Library = { Functions: Map<string, Binding>; Types: Map<GlobalName, System.Type> }
 
 let load (assemblies: Assembly list) : Library =
@@ -54,6 +61,10 @@ let load (assemblies: Assembly list) : Library =
                             && (range.Name, range.ParameterType) = ("range", typeof<int64>))
                     let binding = {
                         Method = method
+                        WithLiteral =
+                            method.GetCustomAttribute<WithLiteralAttribute>()
+                            |> Option.ofObj
+                            |> Option.map (fun mark -> kind.GetMethod mark.Method)
                         Filled = (if placed then parameters.Length - 2 else parameters.Length)
                         Placed = placed
                         Needs = [ for need in method.GetCustomAttributes<NeedsAttribute>() -> need.Service ]

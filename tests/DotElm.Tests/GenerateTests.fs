@@ -345,3 +345,67 @@ let ``folding a reversed list keeps Elm's order, whatever the function's shape``
     // Of two items that fail, the later one is reached first.
     let step = "\\x -> if x == 5000 then Debug.todo \"early\" else if x == 8000 then Debug.todo \"late\" else x"
     Assert.Contains("late", fault $"it = List.map ({step}) (List.range 1 9000)")
+
+/// Literals around everything that could make a check with a known operand go wrong.
+let private literals = [
+    Int64.MinValue
+    Int64.MinValue + 1L
+    -4294967296L
+    -17L
+    -2L
+    -1L
+    0L
+    1L
+    2L
+    17L
+    2147483648L
+    3037000500L
+    Int64.MaxValue - 1L
+    Int64.MaxValue
+]
+
+[<Fact>]
+let ``arithmetic with a literal gives the same numbers and faults as without one`` () =
+    let operators = [ "+", (fun (a: bigint) b -> a + b); "-", (fun a b -> a - b); "*", (fun a b -> a * b) ]
+    let cases = [
+        for operator, exact in operators do
+            for literal in literals -> operator, exact, literal
+    ]
+    let functions =
+        cases
+        |> List.mapi (fun index (operator, _, literal) ->
+            $"f{index} : Int -> Int\nf{index} n = n {operator} {literal}\n")
+    let image = compile [ source "M" ("module M exposing (..)\n" + String.Join("", functions)) ]
+    use reader = new System.Reflection.PortableExecutable.PEReader(new IO.MemoryStream(image))
+    let metadata = reader.GetMetadataReader()
+    let called =
+        metadata.MemberReferences
+        |> Seq.map (fun handle -> metadata.GetString(metadata.GetMemberReference(handle).Name))
+        |> Set.ofSeq
+    for name in [ "AddLiteral"; "SubtractLiteral"; "MultiplyLiteral" ] do
+        Assert.Contains(name, called)
+    let running = Generated.Running image
+    running.Start()
+    let home = running.Assembly.GetType "M"
+    let edges = literals |> List.collect (fun edge -> [ edge / 17L; edge / 2L; edge ])
+    cases
+    |> List.iteri (fun index (operator, exact, literal) ->
+        let compiled = home.GetMethod($"f{index}").CreateDelegate<Func<int64, int64>>()
+        for number in
+            List.distinct (
+                edges
+                @ [
+                    for edge in edges do
+                        if edge < Int64.MaxValue then edge + 1L
+                ]
+            ) do
+            let expected = exact (bigint number) (bigint literal)
+            if expected >= bigint Int64.MinValue && expected <= bigint Int64.MaxValue then
+                Assert.Equal(expected, bigint (compiled.Invoke number))
+            else
+                let error = Assert.Throws<ElmFault>(fun () -> compiled.Invoke number |> ignore)
+                Assert.Contains($"found {number} {operator} {literal}.", error.Message))
+
+[<Fact>]
+let ``arithmetic with a literal on Floats stays Float arithmetic`` () =
+    shows "(1e+300,-0.5,3)" "f x = (x * 2, x - 1, x + 2.5)\nit = let (_, b, c) = f 0.5 in (1.0e300, b, c)"
