@@ -24,6 +24,24 @@ let private array' (items: JsonNode seq) : JsonNode = JsonArray(Array.ofSeq item
 let private schema properties =
     object' [ "type", text "object"; "properties", object' (properties |> List.map (fun (name, shape) -> name, shape)) ]
 
+/// Described apart from the other tools: its answers need the most explaining.
+let private mutateTool =
+    object' [
+        "name", text "mutate"
+        "description",
+        text (
+            "Change the code and its conditions one small step at a time and prove each changed version. "
+            + "Caught changes are fine; a change that passes every condition shows where a condition is missing; "
+            + "a proved change that fails when run is a prover bug."
+        )
+        "inputSchema",
+        schema [
+            "count", object' [ "type", text "integer" ]
+            "seed", object' [ "type", text "integer" ]
+            "full", object' [ "type", text "boolean" ]
+        ]
+    ]
+
 let private tools () =
     array' [
         object' [
@@ -68,6 +86,7 @@ let private tools () =
             "inputSchema",
             schema [ "rule", object' [ "type", text "string" ]; "full", object' [ "type", text "boolean" ] ]
         ]
+        mutateTool
         object' [
             "name", text "format"
             "description", text "Format Elm text, or the project's files, with the pinned elm-format."

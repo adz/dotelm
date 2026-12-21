@@ -16,7 +16,8 @@ let prepare modules =
 let private inputs (plan: ChecksInput.Plan) seed = seq {
     let edges = [| 0L; 1L; -1L; Int64.MinValue; Int64.MaxValue; 2L; -2L; 10L; -10L; 11L; -11L |]
     let random = Random seed
-    for round in 0 .. 255 do yield ChecksInput.sample plan round random
+    for round in 0..255 do
+        yield ChecksInput.sample plan round random
     if plan.Sizes.Length > 0 then
         for variant in 0 .. plan.Sizes.Length - 1 do
             for edge in edges do
@@ -36,111 +37,204 @@ let private inputs (plan: ChecksInput.Plan) seed = seq {
     if combinations <= 20000L then
         for index in 0L .. combinations - 1L do
             let mutable remaining = index
-            yield domains |> Array.map (fun domain ->
-                let value = domain[int (remaining % int64 domain.Length)]
-                remaining <- remaining / int64 domain.Length
-                value)
+            yield
+                domains
+                |> Array.map (fun domain ->
+                    let value = domain[int (remaining % int64 domain.Length)]
+                    remaining <- remaining / int64 domain.Length
+                    value)
 }
 
-let counterexampleWords (plan: ChecksInput.Plan) text =
-    let values = Array.zeroCreate plan.Bits.Length
-    let rec encode (shape: ChecksInput.Shape) (syntax: Located<Expression>) =
-        let many (shapes: ChecksInput.Shape list) expressions = shapes.Length = List.length expressions && List.forall2 encode shapes expressions
-        let arguments name =
-            match syntax.Value with
-            | Reference reference when List.last reference.Value = name -> Some []
-            | Application({ Value = Reference reference }, arguments) when List.last reference.Value = name -> Some arguments
-            | _ -> None
-        let attempt shape =
-            let saved = Array.copy values
-            if encode shape syntax then true
-            else
-                Array.blit saved 0 values 0 values.Length
-                false
+let private fitsWord (number: bigint) = number >= bigint Int64.MinValue && number <= bigint Int64.MaxValue
+
+/// The word for a counterexample's literal value, when the shape is one input word: None when it is not such a shape.
+let private literalWord (shape: ChecksInput.Shape) (syntax: Expression) : (int * int64) option option =
+    let texts = [ ""; "a"; "b" ]
+    match shape.Form, syntax with
+    | ChecksInput.Whole index, NumberLiteral(Integer number) ->
+        Some(if fitsWord number then Some(index, int64 number) else None)
+    | ChecksInput.Whole index, Negation { Value = NumberLiteral(Integer number) } ->
+        Some(if fitsWord -number then Some(index, int64 -number) else None)
+    | ChecksInput.Bit index, Reference name when name.Value = [ "True" ] || name.Value = [ "False" ] ->
+        Some(Some(index, (if name.Value = [ "True" ] then 1L else 0L)))
+    | ChecksInput.Text index, StringLiteral text when List.contains text texts ->
+        Some(Some(index, int64 (List.findIndex ((=) text) texts)))
+    | (ChecksInput.Whole _ | ChecksInput.Bit _ | ChecksInput.Text _), _ -> Some None
+    | _ -> None
+
+let private constructorArguments name (syntax: Expression) =
+    match syntax with
+    | Reference reference when List.last reference.Value = name -> Some []
+    | Application({ Value = Reference reference }, arguments) when List.last reference.Value = name -> Some arguments
+    | _ -> None
+
+/// Writes the input words that make the sampler produce this value; false when no words do.
+let rec private encode (values: int64 array) (shape: ChecksInput.Shape) (syntax: Located<Expression>) =
+    let each = encode values
+    let many (shapes: ChecksInput.Shape list) expressions =
+        shapes.Length = List.length expressions && List.forall2 each shapes expressions
+    let attempt shape =
+        let saved = Array.copy values
+        each shape syntax
+        || (Array.blit saved 0 values 0 values.Length
+            false)
+    match literalWord shape syntax.Value with
+    | Some(Some(index, word)) ->
+        values[index] <- word
+        true
+    | Some None -> false
+    | None ->
         match shape.Form, syntax.Value with
-        | ChecksInput.Whole index, NumberLiteral(Integer number) when number >= bigint Int64.MinValue && number <= bigint Int64.MaxValue -> values[index] <- int64 number; true
-        | ChecksInput.Whole index, Negation { Value = NumberLiteral(Integer number) } when -number >= bigint Int64.MinValue && -number <= bigint Int64.MaxValue -> values[index] <- int64 -number; true
-        | ChecksInput.Bit index, Reference name when name.Value = [ "True" ] || name.Value = [ "False" ] -> values[index] <- (if name.Value = [ "True" ] then 1L else 0L); true
-        | ChecksInput.Text index, StringLiteral text when List.contains text [ ""; "a"; "b" ] -> values[index] <- int64 (List.findIndex ((=) text) [ ""; "a"; "b" ]); true
         | ChecksInput.Unit, UnitExpression -> true
         | ChecksInput.Tuple shapes, TupleExpression expressions -> many shapes expressions
-        | ChecksInput.Record shapes, RecordExpression fields -> shapes |> List.forall (fun (name, shape) -> fields |> List.tryFind (fun field -> field.Value.Name.Value = name) |> Option.exists (fun field -> encode shape field.Value.Expression))
+        | ChecksInput.Record shapes, RecordExpression fields ->
+            shapes
+            |> List.forall (fun (name, shape) ->
+                fields
+                |> List.tryFind (fun field -> field.Value.Name.Value = name)
+                |> Option.exists (fun field -> each shape field.Value.Expression))
         | ChecksInput.Nil, ListExpression [] -> true
-        | ChecksInput.Cons(head, tail), ListExpression(first :: rest) -> encode head first && encode tail { syntax with Value = ListExpression rest }
-        | ChecksInput.Case(constructor, _, shapes), _ -> arguments constructor.Name |> Option.exists (many shapes)
-        | ChecksInput.Call(name, shapes), _ -> arguments name.Name |> Option.exists (many shapes)
+        | ChecksInput.Cons(head, tail), ListExpression(first :: rest) ->
+            each head first && each tail { syntax with Value = ListExpression rest }
+        | ChecksInput.Case(constructor, _, shapes), value ->
+            constructorArguments constructor.Name value |> Option.exists (many shapes)
+        | ChecksInput.Call(name, shapes), value -> constructorArguments name.Name value |> Option.exists (many shapes)
         | ChecksInput.Select(index, whenFalse, whenTrue), _ ->
-            if attempt whenFalse then values[index] <- 0L; true
-            elif attempt whenTrue then values[index] <- 1L; true
-            else false
+            let chosen =
+                if attempt whenFalse then Some 0L
+                elif attempt whenTrue then Some 1L
+                else None
+            chosen |> Option.iter (fun word -> values[index] <- word)
+            chosen.IsSome
         | ChecksInput.Pick(index, shapes), _ ->
             let choice = int values[index]
-            choice >= 0 && choice < shapes.Length && encode shapes[choice] syntax
-        | ChecksInput.Function(keys, whenTrue, whenFalse), Lambda(_, { Value = IfExpression({ Value = OperatorChain(_, [ _, key ]) }, yes, no) }) ->
-            let keyExpressions = match key.Value with TupleExpression items -> items | _ -> [ key ]
-            many keys keyExpressions && encode whenTrue yes && encode whenFalse no
+            choice >= 0 && choice < shapes.Length && each shapes[choice] syntax
+        | ChecksInput.Function(keys, whenTrue, whenFalse),
+          Lambda(_, { Value = IfExpression({ Value = OperatorChain(_, [ _, key ]) }, yes, no) }) ->
+            let keyExpressions =
+                match key.Value with
+                | TupleExpression items -> items
+                | _ -> [ key ]
+            many keys keyExpressions && each whenTrue yes && each whenFalse no
         | _ -> false
+
+/// The input words for a counterexample as the prover printed it, so it can be replayed in compiled code.
+let counterexampleWords (plan: ChecksInput.Plan) text =
+    let values = Array.zeroCreate plan.Bits.Length
     match Parser.parseModule ("module Replay exposing (..)\nvalue = replay " + text) with
     | Ok tree ->
         match tree.Declarations.Head.Value with
-        | ValueDeclaration(_, { Value = Application(_, expressions) }) when List.length expressions = plan.Arguments.Length ->
-            [ 0 .. max 0 (plan.Sizes.Length - 1) ] |> List.tryPick (fun variant ->
+        | ValueDeclaration(_, { Value = Application(_, expressions) }) when
+            List.length expressions = plan.Arguments.Length
+            ->
+            [ 0 .. max 0 (plan.Sizes.Length - 1) ]
+            |> List.tryPick (fun variant ->
                 Array.Clear values
                 if plan.Sizes.Length > 0 then values[0] <- int64 variant
-                if List.forall2 encode plan.Arguments expressions then Some(Array.copy values) else None)
+                if List.forall2 (encode values) plan.Arguments expressions then Some(Array.copy values) else None)
         | _ -> None
     | Error _ -> None
 
-let inspect library contents prepared (report: Checks.Report) seed tier =
-    let definitions = prepared |> Map.values |> Seq.collect Definitions.ofModule |> Seq.map (fun definition -> definition.Name, definition) |> Map.ofSeq
-    let types = prepared |> Map.values |> Seq.collect _.Types |> Seq.map (fun definition -> definition.Name, definition) |> Map.ofSeq
+type private Finding = { Trials: int; Failure: string option; Reproduced: bool option; Problem: string }
+let private nothing = { Trials = 0; Failure = None; Reproduced = None; Problem = "" }
+
+/// Compiles the property with a bridge that takes input words, as the checker's own replay does.
+let private compile library contents (prepared: Map<ModuleId, Module>) (definition: Definition) plan =
+    let rec unused name =
+        let bridge = { Package = "app"; Name = [ name ] }
+        if prepared.ContainsKey bridge then unused (name + "_") else bridge
+    let bridge = unused "MutationReplay"
+    let template = prepared[definition.Name.Module]
+    let wrapper = Checks.wrapper bridge 0 template definition plan
+    let adapter = {
+        template with
+            Id = bridge
+            Path = "mutation"
+            Conditions = []
+            Invariants = []
+            Types = []
+            Definitions = [ false, [ wrapper ] ]
+            Exports = Set.singleton wrapper.Name.Name
+    }
+    try
+        Emit.run "MutationReplay" library contents (prepared.Add(bridge, adapter)) [ wrapper.Name ] None
+        |> Result.mapError (String.concat "; ")
+        |> Result.map (fun image -> image, bridge.Name.Head, wrapper.Name.Name)
+    with error ->
+        Error error.Message
+
+/// Runs the reported counterexample, then searches edge and random inputs for a failure.
+let private replay (client: ChecksReplay.Client) (answer: Checks.Answer) arguments plan seed =
+    let reproduced =
+        if answer.Verdict <> Checks.Verdict.Refuted then
+            Ok None
+        else
+            let words =
+                if List.isEmpty arguments then
+                    Some [||]
+                else
+                    answer.Counterexample |> Option.bind (counterexampleWords plan)
+            match words with
+            | None -> Error "counterexample encoding unavailable"
+            | Some words -> client.Attempt words |> Result.map (fun result -> Some result.IsSome)
+    let start =
+        match reproduced with
+        | Ok result -> { nothing with Reproduced = result }
+        | Error reason -> { nothing with Problem = reason }
+    use iterator = (inputs plan seed |> Seq.distinct).GetEnumerator()
+    let rec search (finding: Finding) =
+        if not (iterator.MoveNext()) then
+            finding
+        else
+            let finding = { finding with Trials = finding.Trials + 1 }
+            match client.Attempt iterator.Current with
+            | Error reason -> { finding with Problem = reason }
+            | Ok(Some reason) -> { finding with Failure = Some(ChecksInput.show plan iterator.Current + ": " + reason) }
+            | Ok None -> search finding
+    search start
+
+let private examine library contents prepared definitions types (answer: Checks.Answer) seed =
+    match Map.tryFind answer.Property definitions with
+    | None -> { nothing with Problem = "no executable obligation" }
+    | Some(definition: Definition) ->
+        let arguments, _ = Arrows.split definition.Body.Type
+        match ChecksInput.makeSampledUsing types (fun () -> definitions) arguments 4 with
+        | Error reason -> { nothing with Problem = reason }
+        | Ok plan ->
+            match compile library contents prepared definition plan with
+            | Error reason -> { nothing with Problem = reason }
+            | Ok(image, home, name) ->
+                use client = new ChecksReplay.Client(image, home, name, 1000)
+                replay client answer arguments plan seed
+
+/// Checks every decided answer against compiled code: a proved property must not fail, a counterexample must reproduce.
+let inspect library contents (prepared: Map<ModuleId, Module>) (report: Checks.Report) seed tier =
+    let definitions =
+        prepared
+        |> Map.values
+        |> Seq.collect Definitions.ofModule
+        |> Seq.map (fun definition -> definition.Name, definition)
+        |> Map.ofSeq
+    let types =
+        prepared
+        |> Map.values
+        |> Seq.collect _.Types
+        |> Seq.map (fun definition -> definition.Name, definition)
+        |> Map.ofSeq
     [
         for answer in report.Answers do
             if answer.Verdict <> Checks.Verdict.Unknown then
-                let mutable trials = 0
-                let mutable failure = None
-                let mutable problem = ""
-                let mutable reproduced = None
-                match Map.tryFind answer.Property definitions with
-                | None -> problem <- "no executable obligation"
-                | Some definition ->
-                    let arguments, _ = Arrows.split definition.Body.Type
-                    match ChecksInput.makeSampledUsing types (fun () -> definitions) arguments 4 with
-                    | Error reason -> problem <- reason
-                    | Ok plan ->
-                        let rec unused name =
-                            let bridge = { Package = "app"; Name = [ name ] }
-                            if prepared.ContainsKey bridge then unused (name + "_") else bridge
-                        let bridge = unused "MutationReplay"
-                        let wrapper = Checks.wrapper bridge 0 prepared[definition.Name.Module] definition plan
-                        let template = prepared[definition.Name.Module]
-                        let adapter = { template with Id = bridge; Path = "mutation"; Conditions = []; Invariants = []; Types = []; Definitions = [ false, [ wrapper ] ]; Exports = Set.singleton wrapper.Name.Name }
-                        let image =
-                            try Emit.run "MutationReplay" library contents (prepared.Add(bridge, adapter)) [ wrapper.Name ] None
-                            with error -> Error [ error.Message ]
-                        match image with
-                        | Error errors -> problem <- String.concat "; " errors
-                        | Ok image ->
-                            use client = new ChecksReplay.Client(image, bridge.Name.Head, wrapper.Name.Name, 1000)
-                            if answer.Verdict = Checks.Verdict.Refuted then
-                                let words = if arguments.IsEmpty then Some [||] else answer.Counterexample |> Option.bind (counterexampleWords plan)
-                                match words with
-                                | None -> problem <- "counterexample encoding unavailable"
-                                | Some words ->
-                                    match client.Attempt words with
-                                    | Ok result -> reproduced <- Some result.IsSome
-                                    | Error reason -> problem <- reason
-                            use iterator = (inputs plan seed |> Seq.distinct).GetEnumerator()
-                            let mutable running = true
-                            while running && iterator.MoveNext() do
-                                trials <- trials + 1
-                                match client.Attempt iterator.Current with
-                                | Error reason -> problem <- reason; running <- false
-                                | Ok(Some reason) ->
-                                    failure <- Some(ChecksInput.show plan iterator.Current + ": " + reason)
-                                    running <- false
-                                | Ok None -> ()
-                yield { Tier = tier; Property = String.concat "." (answer.Property.Module.Name @ [ answer.Property.Name ]); Verdict = string answer.Verdict; Trials = trials; Failure = failure; Counterexample = defaultArg answer.Counterexample ""; Reproduced = reproduced; Problem = problem }
+                let finding = examine library contents prepared definitions types answer seed
+                yield {
+                    Tier = tier
+                    Property = String.concat "." (answer.Property.Module.Name @ [ answer.Property.Name ])
+                    Verdict = string answer.Verdict
+                    Trials = finding.Trials
+                    Failure = finding.Failure
+                    Counterexample = defaultArg answer.Counterexample ""
+                    Reproduced = finding.Reproduced
+                    Problem = finding.Problem
+                }
     ]
 
 let audit library contents modules report seed tier =

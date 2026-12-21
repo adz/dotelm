@@ -105,7 +105,7 @@ let ``initialize ping and tools list work`` () =
     Assert.Equal(JsonValueKind.Object, (property "result" ping).ValueKind)
     let tools = session.Ask(3, "tools/list", "") |> property "result" |> property "tools"
     Assert.Equal<string list>(
-        [ "look"; "uses"; "run"; "check"; "prove"; "format" ],
+        [ "look"; "uses"; "run"; "check"; "prove"; "mutate"; "format" ],
         [ for item in tools.EnumerateArray() -> item |> property "name" |> text ]
     )
 

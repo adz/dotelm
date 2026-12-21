@@ -17,6 +17,11 @@ let private usage =
     same sources give the same bytes in any folder.
 termacy-elm build --project DIR --pipe NAME [--main Main.main] [--name NAME] [--format text|json]
     Checks, builds and loads a development image in the running compiler. The last good version stays when a build fails.
+termacy-elm mutate --project DIR [--count N] [--seed N] [--full] [--format text|json]
+    [--library DIR]... [--libraries DIR]
+    Changes the code and its conditions one small step at a time and proves each changed version. Says which
+    changes were caught, which passed every condition (a condition is missing there), and any prover bug.
+    Fails only on a prover bug.
 termacy-elm prove --project DIR [--full] [--format text|json] [--library DIR]... [--libraries DIR]
     [--review FILE] [--propose-lock FILE] [--rules-lock FILE --rules-signature FILE --rules-key FILE] [--background --full]
     Checks type rules and exposed Bool properties. Reviews and lock proposals never approve changes. Exit 0: all proved; 1: refuted or unknown; 2: request error.
@@ -27,8 +32,8 @@ termacy-elm check --project DIR (--pipe NAME | --fresh) [--format text|json] [--
 termacy-elm language-server [--project DIR] [--library DIR]... [--libraries DIR]
     Serves an editor over standard input and output. Without --project it finds the elm.json around what the editor opens.
 termacy-elm mcp --project DIR [--library DIR]... [--assembly FILE]... [--libraries DIR]
-    Serves the look, uses, run, check and prove tools as an MCP server over standard input and output.
-termacy-elm inspect --project DIR [--format text|json] (look|uses|run|check|prove) [JSON-arguments]
+    Serves the look, uses, run, check, prove, format and mutate tools as an MCP server over standard input and output.
+termacy-elm inspect --project DIR [--format text|json] (look|uses|run|check|prove|mutate) [JSON-arguments]
     One inspect operation as a command. The JSON arguments are the same object the MCP tools take.
 termacy-elm format --project DIR [--check] [FILE ...]
     Formats src/, checks/ and tests/, or the given files, with the pinned elm-format.
@@ -56,7 +61,9 @@ let private options (arguments: string list) : Options option =
                     | None -> value
                 ))
                 rest
-        | ("--project" | "--out" | "--main" | "--name" | "--pipe" | "--libraries" | "--format" | "--review" | "--propose-lock" | "--rules-lock" | "--rules-signature" | "--rules-key" as name) :: value :: rest ->
+        | ("--project" | "--out" | "--main" | "--name" | "--pipe" | "--libraries" | "--format" as name) :: value :: rest
+        | ("--count" | "--seed" | "--review" | "--propose-lock" as name) :: value :: rest
+        | ("--rules-lock" | "--rules-signature" | "--rules-key" as name) :: value :: rest ->
             read (found.Add(name, value)) rest
         | _ -> None
     read Map.empty arguments
@@ -201,6 +208,45 @@ let private showBuild format reply =
                 printfn "%s" (error.GetString())
         if built.GetProperty("loaded").GetBoolean() then 0 else 1
 
+/// `mutate`: exits 1 only when a prover bug was found, so that weak conditions never block anyone.
+let private mutate (options: Options) =
+    let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
+    let whole name fallback =
+        match Map.tryFind name options with
+        | None -> Some fallback
+        | Some value ->
+            match Int32.TryParse value with
+            | true, number -> Some number
+            | _ -> None
+    match whole "--count" MutationTesting.defaults.Count, whole "--seed" MutationTesting.defaults.Seed with
+    | _ when format <> "text" && format <> "json" -> problem usage
+    | None, _
+    | _, None -> problem "--count and --seed take whole numbers."
+    | Some count, Some seed ->
+        let sources = read false (fun () -> Project.checks options["--project"])
+        match catalog options () with
+        | Error problems -> problem (Diagnostics.text problems)
+        | Ok catalog ->
+            let library = Generate.Library.load [ typeof<Termacy.Elm.Core.Order>.Assembly ]
+            let settings: MutationTesting.Options = { Count = count; Seed = seed; Full = options.ContainsKey "--full" }
+            match MutationTesting.run catalog library sources settings with
+            | Error reason -> problem reason
+            | Ok report ->
+                printf "%s" (if format = "json" then MutationTesting.json report else MutationTesting.text report)
+                if MutationTesting.hasBugs report then 1 else 0
+
+/// `serve`: keeps the compiler for one project until Ctrl+C.
+let private serve (options: Options) =
+    match Protocol.startWith options["--project"] (assemblies options) (catalog options) with
+    | Error problems -> problem (Diagnostics.text problems)
+    | Ok state ->
+        use stop = new CancellationTokenSource()
+        Console.CancelKeyPress.Add(fun pressed ->
+            pressed.Cancel <- true
+            stop.Cancel())
+        (Service.serve options["--pipe"] state (fun () -> printfn "ready") stop.Token).Wait()
+        0
+
 [<EntryPoint>]
 let main arguments =
     match List.ofArray arguments with
@@ -213,16 +259,7 @@ let main arguments =
     | "convert" :: rest -> Format.convert rest
     | command :: rest ->
         match command, options rest with
-        | "serve", Some options when options.ContainsKey "--project" && options.ContainsKey "--pipe" ->
-            match Protocol.startWith options["--project"] (assemblies options) (catalog options) with
-            | Error problems -> problem (Diagnostics.text problems)
-            | Ok state ->
-                use stop = new CancellationTokenSource()
-                Console.CancelKeyPress.Add(fun pressed ->
-                    pressed.Cancel <- true
-                    stop.Cancel())
-                (Service.serve options["--pipe"] state (fun () -> printfn "ready") stop.Token).Wait()
-                0
+        | "serve", Some options when options.ContainsKey "--project" && options.ContainsKey "--pipe" -> serve options
         | "language-server", Some options ->
             let libraries = options |> Map.tryFind "--libraries" |> Option.defaultValue Project.libraries
             use input = Console.OpenStandardInput()
@@ -362,6 +399,7 @@ let main arguments =
                             0
                         else
                             1
+        | "mutate", Some options when options.ContainsKey "--project" -> mutate options
         | "check", Some options when
             options.ContainsKey "--project" && options.ContainsKey "--pipe" <> options.ContainsKey "--fresh"
             ->

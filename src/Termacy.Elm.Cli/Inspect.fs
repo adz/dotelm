@@ -681,6 +681,19 @@ let private prove (state: State) (arguments: JsonNode) : Outcome =
     let full = not (isNull arguments["full"]) && arguments["full"].GetValue<bool>()
     if not (isNull rule) then proveGiven state rule else proveNamed state full
 
+// ---- mutate
+
+let private mutate (state: State) (arguments: JsonNode) : Outcome =
+    let whole (name: string) fallback = if isNull arguments[name] then fallback else arguments[name].GetValue<int>()
+    let settings: MutationTesting.Options = {
+        Count = whole "count" MutationTesting.defaults.Count
+        Seed = whole "seed" MutationTesting.defaults.Seed
+        Full = not (isNull arguments["full"]) && arguments["full"].GetValue<bool>()
+    }
+    match MutationTesting.run state.CurrentCatalog state.Library (Project.checks state.Project) settings with
+    | Error reason -> Bad reason
+    | Ok report -> Good(JsonNode.Parse(MutationTesting.json report))
+
 // ---- format
 
 /// The tool writes files, so it must not reach beyond the project it was started for.
@@ -740,7 +753,8 @@ let call (state: State) (runner: Evaluate.Runner) (tool: string) (arguments: Jso
         | "check" -> state, check state
         | "prove" -> state, prove state arguments
         | "format" -> state, formatTool state arguments
-        | _ -> state, Bad $"There is no tool '{tool}'. Try look, uses, run, check, prove or format."
+        | "mutate" -> state, mutate state arguments
+        | _ -> state, Bad $"There is no tool '{tool}'. Try look, uses, run, check, prove, format or mutate."
     let notices = Conditions.notices (state.Sources.Values |> Seq.map (fun source -> source.Path, source.Text))
     match outcome with
     | Good(:? JsonObject as node) when tool <> "prove" && not notices.IsEmpty ->

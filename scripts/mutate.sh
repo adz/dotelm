@@ -1,36 +1,33 @@
 #!/usr/bin/env bash
+# Mutation testing of the prover on its fixture projects: exits 1 if any project shows a prover bug.
+# Usage: mise run mutate -- [--count N] [--seed N] [--full] [PROJECT ...]
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export TERMACY_MUTATION_FULL=1
-export TERMACY_MUTATION_COUNT=2000
-export TERMACY_MUTATION_SEED=217
-export TERMACY_MUTATION_OUTPUT="${TMPDIR:-/tmp}/termacy-mutation-run"
+options=()
+projects=()
 while [ "$#" -gt 0 ]; do
 	case "$1" in
-	--sample)
-		export TERMACY_MUTATION_FULL=0
-		export TERMACY_MUTATION_COUNT=50
-		shift
-		;;
-	--count | --seed | --output)
-		if [ "$#" -lt 2 ]; then echo "Missing value for $1" >&2; exit 2; fi
-		case "$1" in
-		--count) export TERMACY_MUTATION_COUNT="$2" ;;
-		--seed) export TERMACY_MUTATION_SEED="$2" ;;
-		--output) export TERMACY_MUTATION_OUTPUT="$2" ;;
-		esac
+	--count | --seed)
+		options+=("$1" "$2")
 		shift 2
 		;;
-	*) echo "Usage: mise run mutate -- [--sample] [--count 1..2000] [--seed NUMBER] [--output DIR]" >&2; exit 2 ;;
+	--full)
+		options+=("$1")
+		shift
+		;;
+	*)
+		projects+=("$1")
+		shift
+		;;
 	esac
 done
-runner="${TERMACY_DOTNET:-dotnet}"
-if [ -z "${TERMACY_DOTNET:-}" ] && [ -x /home/adam/projects/scratch/axial-coord/limits/bin/dotnet ]; then
-	runner=/home/adam/projects/scratch/axial-coord/limits/bin/dotnet
+if [ "${#projects[@]}" -eq 0 ]; then
+	projects=(tests/Termacy.Elm.Tests/fixtures/mutation/*/)
 fi
+dotnet build src/Termacy.Elm.Cli -v q -m:1 -nr:false -p:UseSharedCompilation=false
 status=0
-"$runner" test tests/Termacy.Elm.Tests -v q -m:1 -nr:false -p:UseSharedCompilation=false --filter 'FullyQualifiedName~MutationTests.seeded mutations' || status=$?
-if [ -f "$TERMACY_MUTATION_OUTPUT/results.jsonl" ]; then
-	echo "Per-project/kind scores, weak spots and slowest mutants: $TERMACY_MUTATION_OUTPUT/summary.md"
-fi
+for project in "${projects[@]}"; do
+	echo "== $project"
+	dotnet src/Termacy.Elm.Cli/bin/Debug/net10.0/termacy-elm.dll mutate --project "$project" "${options[@]}" || status=1
+done
 exit "$status"

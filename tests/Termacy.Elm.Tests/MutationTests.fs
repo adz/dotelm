@@ -11,68 +11,175 @@ let private sample () =
     let folder = Path.Combine(__SOURCE_DIRECTORY__, "fixtures/mutation/sample")
     Directory.GetFiles(folder, "*.elm", SearchOption.AllDirectories)
     |> Array.sort
-    |> Array.map (fun path -> { Libraries.moduleOf (File.ReadAllText path) with Path = Path.GetRelativePath(folder, path) })
+    |> Array.map (fun path -> {
+        Libraries.moduleOf (File.ReadAllText path) with
+            Path = Path.GetRelativePath(folder, path)
+    })
     |> List.ofArray
 
 let private run count full sources =
-    MutationTesting.run catalog.Value Generated.library sources { MutationTesting.defaults with Count = count; Full = full }
+    MutationTesting.run catalog.Value Generated.library sources {
+        MutationTesting.defaults with
+            Count = count
+            Full = full
+    }
     |> Result.defaultWith failwith
 
 [<Fact>]
 let ``syntax mutations include claims and every required mutation kind`` () =
     let changes = sample () |> List.collect (fun file -> Mutations.generate file.Text)
-    for kind in [ "comparison"; "literal-bound"; "boolean-swap"; "drop-conjunct"; "add-conjunct"; "arithmetic-swap"; "arithmetic-bound"; "branch-swap"; "argument-swap"; "case-result"; "remove-guard"; "record-field"; "remove-error-check" ] do
+    for kind in
+        [
+            "comparison"
+            "literal-bound"
+            "boolean-swap"
+            "drop-conjunct"
+            "add-conjunct"
+            "arithmetic-swap"
+            "arithmetic-bound"
+            "branch-swap"
+            "argument-swap"
+            "case-result"
+            "remove-guard"
+            "record-field"
+            "remove-error-check"
+        ] do
         Assert.True(changes |> List.exists (fun change -> change.Kind = kind), "Missing mutation kind: " + kind)
     Assert.Contains(changes, fun change -> change.Source.Contains("ensures (result > 0)"))
     Assert.Contains(changes, fun change -> change.Source.Contains("requires (count > 0)"))
     Assert.Contains(changes, fun change -> change.Source.Contains("invariant (Counter count) -> (count > 0)"))
     let inputs = changes |> List.mapi (fun index change -> index, change)
-    let select () = Mutations.spread (fun _ -> "sample") 42 50 inputs |> List.map (fun (index, change) -> index, change.Source)
+    let select () =
+        Mutations.spread (fun _ -> "sample") 42 50 inputs |> List.map (fun (index, change) -> index, change.Source)
     Assert.Equal<(int * string) list>(select (), select ())
 
 [<Fact>]
 let ``recursive argument encodings share their constructor choice`` () =
-    let modules = lower [ { source "Encoding" "module Encoding exposing (..)\ntype Tree = Empty | Node Tree Int Tree\nlaw : Tree -> Tree -> Bool\nlaw first second = first == second" with Path = "checks/Encoding.elm" } ]
-    let types = modules |> Map.values |> Seq.collect _.Types |> Seq.map (fun definition -> definition.Name, definition) |> Map.ofSeq
+    let modules =
+        lower [
+            {
+                source
+                    "Encoding"
+                    """module Encoding exposing (..)
+type Tree = Empty | Node Tree Int Tree
+law : Tree -> Tree -> Bool
+law first second = first == second""" with
+                    Path = "checks/Encoding.elm"
+            }
+        ]
+    let types =
+        modules
+        |> Map.values
+        |> Seq.collect _.Types
+        |> Seq.map (fun definition -> definition.Name, definition)
+        |> Map.ofSeq
     let kind = Type.Named({ Module = appModule "Encoding"; Name = "Tree" }, [])
     let plan = ChecksInput.makeSampled types [ kind; kind ] 3 |> Result.defaultWith failwith
     let example = "(Node Empty 0 Empty) (Node Empty (-1) (Node Empty 0 Empty))"
-    let words = MutationReplay.counterexampleWords plan example |> Option.defaultWith (fun () -> failwith "counterexample was not encoded")
+    let words =
+        MutationReplay.counterexampleWords plan example
+        |> Option.defaultWith (fun () -> failwith "counterexample was not encoded")
     Assert.Equal(example, ChecksInput.show plan words)
 
 [<Fact>]
 let ``compiled audit detects a planted false proof and a false counterexample`` () =
-    let modules = lower [ { source "Oracle" "module Oracle exposing (..)\nfalseLaw : Int -> Bool\nfalseLaw number = number > 0\ntrueLaw : Int -> Bool\ntrueLaw number = number == number" with Path = "checks/Oracle.elm" } ]
+    let modules =
+        lower [
+            {
+                source
+                    "Oracle"
+                    """module Oracle exposing (..)
+falseLaw : Int -> Bool
+falseLaw number = number > 0
+trueLaw : Int -> Bool
+trueLaw number = number == number""" with
+                    Path = "checks/Oracle.elm"
+            }
+        ]
     let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run modules
     let answers =
-        report.Answers |> List.map (fun answer ->
-            if answer.Property.Name = "falseLaw" then { answer with Verdict = Checks.Verdict.Proved }
-            else { answer with Verdict = Checks.Verdict.Refuted; Counterexample = Some "0" })
-    let results = MutationReplay.audit Generated.library (Bootstrap.contents catalog.Value) modules { report with Answers = answers } 217 "full"
+        report.Answers
+        |> List.map (fun answer ->
+            if answer.Property.Name = "falseLaw" then
+                { answer with Verdict = Checks.Verdict.Proved }
+            else
+                { answer with Verdict = Checks.Verdict.Refuted; Counterexample = Some "0" })
+    let results =
+        MutationReplay.audit
+            Generated.library
+            (Bootstrap.contents catalog.Value)
+            modules
+            { report with Answers = answers }
+            217
+            "full"
     Assert.Contains(results, fun result -> result.Property = "Oracle.falseLaw" && result.Failure.IsSome)
     Assert.Contains(results, fun result -> result.Property = "Oracle.trueLaw" && result.Reproduced = Some false)
 
 [<Fact>]
 let ``changed results that satisfy weak conditions are missed rather than equivalent`` () =
-    let report = run 20 true [ source "Weak" "module Weak exposing (value)\nvalue : Int\nvalue =\n    ensures result >= 0\n    1" ]
+    let report =
+        run 20 true [
+            source
+                "Weak"
+                """module Weak exposing (value)
+value : Int
+value =
+    ensures result >= 0
+    1"""
+        ]
     let missed = report.Mutants |> List.filter (fun mutant -> mutant.Outcome = "MISSED")
     Assert.NotEmpty missed
-    Assert.All(missed, fun mutant -> Assert.Contains(mutant.Audits, fun audit -> audit.Tier = "difference" && audit.Failure.IsSome))
+    Assert.All(
+        missed,
+        fun mutant -> Assert.Contains(mutant.Audits, fun audit -> audit.Tier = "difference" && audit.Failure.IsSome)
+    )
     Assert.Contains("conditions too weak", MutationTesting.text report)
 
 [<Fact>]
 let ``a difference outside requires is not a missed condition`` () =
-    let original = lower [ source "Guarded" "module Guarded exposing (value)\nvalue : Int -> Int\nvalue number =\n    requires number >= 0\n    ensures result == number\n    number" ]
-    let changed = lower [ source "Guarded" "module Guarded exposing (value)\nvalue : Int -> Int\nvalue number =\n    requires number >= 0\n    ensures result == number\n    if number < 0 then 0 else number" ]
+    let original =
+        lower [
+            source
+                "Guarded"
+                """module Guarded exposing (value)
+value : Int -> Int
+value number =
+    requires number >= 0
+    ensures result == number
+    number"""
+        ]
+    let changed =
+        lower [
+            source
+                "Guarded"
+                """module Guarded exposing (value)
+value : Int -> Int
+value number =
+    requires number >= 0
+    ensures result == number
+    if number < 0 then 0 else number"""
+        ]
     let answer = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run(original).Answers.Head
-    let differences = MutationValues.compare Generated.library (Bootstrap.contents catalog.Value) (Set.singleton (appModule "Guarded")) original changed answer 217
+    let differences =
+        MutationValues.compare
+            Generated.library
+            (Bootstrap.contents catalog.Value)
+            (Set.singleton (appModule "Guarded"))
+            original
+            changed
+            answer
+            217
     Assert.NotEmpty differences
     Assert.All(differences, fun audit -> Assert.True(audit.Failure.IsNone, sprintf "%A" audit))
 
 [<Fact>]
 let ``mutation options reject counts outside the work bound`` () =
     for count in [ 0; 2001 ] do
-        let result = MutationTesting.run catalog.Value Generated.library (sample ()) { MutationTesting.defaults with Count = count }
+        let result =
+            MutationTesting.run catalog.Value Generated.library (sample ()) {
+                MutationTesting.defaults with
+                    Count = count
+            }
         Assert.Equal(Error "Mutation count must be between 1 and 2000; reduce --count.", result)
 
 [<Fact>]
@@ -80,6 +187,41 @@ let ``fifty fixed mutations never receive a false proof`` () =
     let report = run 50 true (sample ())
     Assert.Equal(50, report.Valid)
     Assert.False(MutationTesting.hasBugs report, MutationTesting.text report)
-    let proved = report.Mutants |> List.collect _.Audits |> List.filter (fun audit -> audit.Verdict = "Proved" && audit.Tier <> "difference")
+    let proved =
+        report.Mutants
+        |> List.collect _.Audits
+        |> List.filter (fun audit -> audit.Verdict = "Proved" && audit.Tier <> "difference")
     Assert.NotEmpty proved
     Assert.All(proved, fun audit -> Assert.True(audit.Trials > 0 && audit.Problem = "", sprintf "%A" audit))
+
+[<Fact>]
+let ``the mutate command reports every change with its place, before and after`` () =
+    let start =
+        System.Diagnostics.ProcessStartInfo("dotnet", RedirectStandardOutput = true, RedirectStandardError = true)
+    if Path.GetFileNameWithoutExtension System.Environment.ProcessPath = "dotnet" then
+        start.FileName <- System.Environment.ProcessPath
+        start.ArgumentList.Add(Path.Combine(System.AppContext.BaseDirectory, "termacy-elm.dll"))
+    else
+        start.FileName <- Path.Combine(System.AppContext.BaseDirectory, "termacy-elm")
+    for argument in
+        [
+            "mutate"
+            "--project"
+            Path.Combine(__SOURCE_DIRECTORY__, "fixtures/mutation/ticket")
+            "--count"
+            "8"
+            "--format"
+            "json"
+        ] do
+        start.ArgumentList.Add argument
+    use command = System.Diagnostics.Process.Start start
+    let output = command.StandardOutput.ReadToEnd()
+    let problems = command.StandardError.ReadToEnd()
+    command.WaitForExit()
+    Assert.True((command.ExitCode = 0), problems + output)
+    let report = System.Text.Json.JsonDocument.Parse(output).RootElement
+    Assert.Equal(8, report.GetProperty("valid").GetInt32())
+    for mutant in report.GetProperty("mutants").EnumerateArray() do
+        Assert.EndsWith(".elm", mutant.GetProperty("File").GetString())
+        Assert.True(mutant.GetProperty("Line").GetInt32() > 0)
+        Assert.NotEqual<string>(mutant.GetProperty("Before").GetString(), mutant.GetProperty("After").GetString())

@@ -199,6 +199,12 @@ module Printer =
                |> join ", ")
         + ")"
 
+    /// One expression on one line, for showing a change.
+    let printExpression (expression: Located<Expression>) =
+        (expressionText 0 expression).Split([| '\n'; '\r' |], StringSplitOptions.RemoveEmptyEntries)
+        |> Array.map (fun line -> line.Trim())
+        |> String.concat " "
+
     let printModule (tree: Module) =
         let header = tree.Header.Value
         let prefix, suffix =

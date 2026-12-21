@@ -20,7 +20,7 @@ dotnet tools/Readability/bin/Debug/net10.0/Readability.dll --check . tools/reada
 """
 
 [tasks.mutate]
-description = "Seeded prover mutations with compiled quick/full replay (up to 2000 candidates)"
+description = "Mutation testing of the fixture projects; fails on a prover bug (mise run mutate -- --full --count 200)"
 run = "bash scripts/mutate.sh"
 
 [tasks.publish-aot-client]
