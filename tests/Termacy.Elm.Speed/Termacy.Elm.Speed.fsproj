@@ -11,6 +11,6 @@
     <Content Include="Programs.elm" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../src/Termacy.Elm.Cli/Termacy.Elm.Cli.fsproj" />
     <ProjectReference Include="../../src/Termacy.Elm.Core/Termacy.Elm.Core.csproj" />
-    <ProjectReference Include="../../experiments/backend/reference/Reference.csproj" />
+    <ProjectReference Include="Reference/Reference.csproj" />
   </ItemGroup>
 </Project>

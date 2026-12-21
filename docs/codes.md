@@ -3,6 +3,10 @@
 Every code the compiler or its generated code reports, and its one meaning. A test fails if a code is missing here, has two
 meanings here, or appears in the sources but not here.
 
+The messages are plain text on purpose. In a trial of 882 repairs by a language model on 42 projects, this text did as well as
+JSON and the official Elm compiler's text, or better; none of the eight variants tried (an error cap, nearest names, fuller
+missing cases and others) improved on it, so none was kept.
+
 | Code | Meaning |
 |------|---------|
 | P001 | The source does not parse. |

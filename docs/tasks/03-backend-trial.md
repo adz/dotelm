@@ -2,8 +2,9 @@
 
 **Read:** `AGENTS.md`, `docs/architecture.md` (Stages), `docs/language.md` (Meaning, Integer overflow).
 
-This is an experiment to choose a design. Its code lives in `experiments/backend/`, outside the solution, and is not shipped. Its
-result is kept.
+This was an experiment to choose a design; its code has been removed. **Result:** direct IL through `PersistedAssemblyBuilder`
+reloaded 23.6 times faster for a small module and 22.0 times for a large one; running speed was the same within noise.
+The handwritten C# reference programs it used remain in `tests/Termacy.Elm.Speed/Reference`.
 
 **Build**
 
@@ -34,5 +35,5 @@ Plain handwritten C# for programs 1, 3 and 4 is the reference for speed.
 - Both generators give the same, correct answers for every program, including a crash on overflow.
 - Every IL assembly passes ILVerify, or the reason it cannot is shown to be harmless.
 - One command repeats the measurements.
-- `experiments/backend/RESULTS.md` gives the machine, the numbers, what was awkward in each generator, its size in lines, and a
+- A results page gives the machine, the numbers, what was awkward in each generator, its size in lines, and a
   recommendation. Say plainly where the two are equal or the result is noisy.
