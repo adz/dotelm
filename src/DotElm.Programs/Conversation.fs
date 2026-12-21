@@ -76,23 +76,34 @@ type Conversation(settings: Conversing) =
     let runner = Thread(run, IsBackground = true)
     do runner.Start()
 
-    let memory () =
-        try
-            use running = Process.GetProcessById(Volatile.Read &identifier)
-            running.WorkingSet64
-        with
-        | :? ArgumentException
-        | :? InvalidOperationException -> 0L
+    /// The memory a process uses now, or none if there is no such process.
+    static member MemoryOf(identifier: int) =
+        // .NET takes process 0, the number of a program that has not started yet, to mean this one.
+        if identifier = 0 then
+            0L
+        else
+            try
+                use running = Process.GetProcessById identifier in running.WorkingSet64
+            with
+            | :? ArgumentException
+            | :? InvalidOperationException -> 0L
 
     /// The next line it prints, which it may do without being asked when it has just started.
     member _.Hear(milliseconds: int) : Result<string, Ended> =
         let clock = Stopwatch.StartNew()
         let mutable reply = null
         while isNull reply && ended.IsNone do
-            if replies.TryTake(&reply, 10) then ()
-            elif clock.ElapsedMilliseconds >= int64 milliseconds then finish Ended.NoReplyInTime
-            elif settings.MemoryBytes |> Option.exists (fun most -> memory () > most) then finish Ended.TooMuchMemory
-        if isNull reply then Error ended.Value else Ok reply
+            if replies.TryTake(&reply, 10) then
+                ()
+            elif clock.ElapsedMilliseconds >= int64 milliseconds then
+                finish Ended.NoReplyInTime
+            elif
+                settings.MemoryBytes
+                |> Option.exists (fun most -> Conversation.MemoryOf(Volatile.Read &identifier) > most)
+            then
+                finish Ended.TooMuchMemory
+        // It may have answered just before it ended.
+        if isNull reply && not (replies.TryTake &reply) then Error ended.Value else Ok reply
 
     member this.Ask(question: string, milliseconds: int) : Result<string, Ended> =
         match ended with
