@@ -224,7 +224,11 @@ let ``recursive inputs rejected by quick compilation limits still report zero co
 [<Fact>]
 let ``full recursive sampling has an aggregate per property deadline`` () =
     let laws = {
-        source "Laws" "module Laws exposing (.. )\ntype Nest = Z | S Int Nest\ngood : Nest -> Bool\ngood x = x == x\n" with
+        // It looks two levels deep, so its cases with an opaque rest cannot prove it: only sampling can answer.
+        source
+            "Laws"
+            ("module Laws exposing (.. )\ntype Nest = Z | S Int Nest\ngood : Nest -> Bool\n"
+             + "good x = case x of\n    S _ (S _ Z) -> True\n    _ -> x == x\n") with
             Path = "checks/Laws.elm"
     }
     let mutable ticks = 0L
