@@ -205,6 +205,13 @@ let compare
                     }
                     let report: Checks.Report = { Answers = [ answer ]; Replayed = 0; Reused = 0; Notice = None }
                     yield!
-                        MutationReplay.inspect library contents (combined.Add(home, updated)) report seed "difference"
+                        MutationReplay.inspect
+                            library
+                            contents
+                            (MutationReplay.assumed rules)
+                            (combined.Add(home, updated))
+                            report
+                            seed
+                            "difference"
                 | _ -> ()
     ]

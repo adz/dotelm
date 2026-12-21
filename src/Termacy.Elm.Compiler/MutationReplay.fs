@@ -135,17 +135,41 @@ let counterexampleWords (plan: ChecksInput.Plan) text =
         | _ -> None
     | Error _ -> None
 
+/// What every property may assume: its own premise (the rules of its inputs, by property) and the rules on values
+/// that input functions return.
+type Assumed = { Premises: Map<GlobalName, Expr>; Inputs: Map<Type, Expr list> }
+
+let assumed (rules: ChecksRules.Prepared) = {
+    Premises = rules.Assumptions
+    Inputs = Checks.RuleAnswers.inputs rules.Rules
+}
+
 type private Finding = { Trials: int; Failure: string option; Reproduced: bool option; Problem: string }
 let private nothing = { Trials = 0; Failure = None; Reproduced = None; Problem = "" }
 
 /// Compiles the property with a bridge that takes input words, as the checker's own replay does.
-let private compile library contents (prepared: Map<ModuleId, Module>) (definition: Definition) plan =
+/// Inputs that break their own assumptions, or fault while those are checked, are discarded by a guard, as the
+/// checker's replay does: such an input is not a counterexample to anything.
+let private compile
+    library
+    contents
+    (assumed: Assumed)
+    (prepared: Map<ModuleId, Module>)
+    (definition: Definition)
+    plan
+    =
     let rec unused name =
         let bridge = { Package = "app"; Name = [ name ] }
         if prepared.ContainsKey bridge then unused (name + "_") else bridge
     let bridge = unused "MutationReplay"
     let template = prepared[definition.Name.Module]
     let wrapper = Checks.wrapper bridge 0 template definition plan
+    let premise = Map.tryFind definition.Name assumed.Premises
+    let guards =
+        if premise.IsNone && (ChecksInput.functionRuleOutputs assumed.Inputs plan).IsEmpty then
+            []
+        else
+            [ Checks.eligibility 0 wrapper plan premise assumed.Inputs ]
     let adapter = {
         template with
             Id = bridge
@@ -153,11 +177,12 @@ let private compile library contents (prepared: Map<ModuleId, Module>) (definiti
             Conditions = []
             Invariants = []
             Types = []
-            Definitions = [ false, [ wrapper ] ]
-            Exports = Set.singleton wrapper.Name.Name
+            Definitions = [ false, wrapper :: guards ]
+            Exports = Set.ofList (wrapper.Name.Name :: List.map (fun (guard: Definition) -> guard.Name.Name) guards)
     }
     try
-        Emit.run "MutationReplay" library contents (prepared.Add(bridge, adapter)) [ wrapper.Name ] None
+        let roots = wrapper.Name :: List.map (fun (guard: Definition) -> guard.Name) guards
+        Emit.run "MutationReplay" library contents (prepared.Add(bridge, adapter)) roots None
         |> Result.mapError (String.concat "; ")
         |> Result.map (fun image -> image, bridge.Name.Head, wrapper.Name.Name)
     with error ->
@@ -176,7 +201,9 @@ let private replay (client: ChecksReplay.Client) (answer: Checks.Answer) argumen
                     answer.Counterexample |> Option.bind (counterexampleWords plan)
             match words with
             | None -> Error "counterexample encoding unavailable"
-            | Some words -> client.Attempt words |> Result.map (fun result -> Some result.IsSome)
+            | Some words ->
+                let reproduces = Option.exists (fun reason -> reason <> ChecksReplay.discarded)
+                client.Attempt words |> Result.map (reproduces >> Some)
     let start =
         match reproduced with
         | Ok result -> { nothing with Reproduced = result }
@@ -189,11 +216,12 @@ let private replay (client: ChecksReplay.Client) (answer: Checks.Answer) argumen
             let finding = { finding with Trials = finding.Trials + 1 }
             match client.Attempt iterator.Current with
             | Error reason -> { finding with Problem = reason }
+            | Ok(Some reason) when reason = ChecksReplay.discarded -> search finding
             | Ok(Some reason) -> { finding with Failure = Some(ChecksInput.show plan iterator.Current + ": " + reason) }
             | Ok None -> search finding
     search start
 
-let private examine library contents prepared definitions types (answer: Checks.Answer) seed =
+let private examine library contents assumed prepared definitions types (answer: Checks.Answer) seed =
     match Map.tryFind answer.Property definitions with
     | None -> { nothing with Problem = "no executable obligation" }
     | Some(definition: Definition) ->
@@ -201,14 +229,14 @@ let private examine library contents prepared definitions types (answer: Checks.
         match ChecksInput.makeSampledUsing types (fun () -> definitions) arguments 4 with
         | Error reason -> { nothing with Problem = reason }
         | Ok plan ->
-            match compile library contents prepared definition plan with
+            match compile library contents assumed prepared definition plan with
             | Error reason -> { nothing with Problem = reason }
             | Ok(image, home, name) ->
                 use client = new ChecksReplay.Client(image, home, name, 1000)
                 replay client answer arguments plan seed
 
 /// Checks every decided answer against compiled code: a proved property must not fail, a counterexample must reproduce.
-let inspect library contents (prepared: Map<ModuleId, Module>) (report: Checks.Report) seed tier =
+let inspect library contents assumed (prepared: Map<ModuleId, Module>) (report: Checks.Report) seed tier =
     let definitions =
         prepared
         |> Map.values
@@ -224,7 +252,7 @@ let inspect library contents (prepared: Map<ModuleId, Module>) (report: Checks.R
     [
         for answer in report.Answers do
             if answer.Verdict <> Checks.Verdict.Unknown then
-                let finding = examine library contents prepared definitions types answer seed
+                let finding = examine library contents assumed prepared definitions types answer seed
                 yield {
                     Tier = tier
                     Property = String.concat "." (answer.Property.Module.Name @ [ answer.Property.Name ])
@@ -239,4 +267,4 @@ let inspect library contents (prepared: Map<ModuleId, Module>) (report: Checks.R
 
 let audit library contents modules report seed tier =
     let _, rules = prepare modules
-    inspect library contents rules.Modules report seed tier
+    inspect library contents (assumed rules) rules.Modules report seed tier

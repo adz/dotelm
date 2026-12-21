@@ -354,7 +354,7 @@ let internal wrapper bridge index (owner: Module) (definition: Definition) (plan
         Body = expr (Type.Function(listType, boolType)) (Core.Form.Lambda([ parameter ], body))
     }
 
-let private eligibility index (adapter: Definition) plan premise rules =
+let internal eligibility index (adapter: Definition) plan premise rules =
     let body =
         match adapter.Body.Form with
         | Core.Form.Lambda(parameters, body) ->
@@ -1189,7 +1189,7 @@ let private problemAnswers (modules: Map<ModuleId, Module>) (problems: ChecksRul
             answer modules[problem.Definition.Name.Module] problem.Definition Verdict.Unknown None problem.Reason
         { result with Diagnostic = { result.Diagnostic with Hint = problem.Hint } })
 
-module private RuleAnswers =
+module internal RuleAnswers =
     type Context = {
         Prepared: ChecksRules.Prepared
         Definitions: Map<GlobalName, Definition>

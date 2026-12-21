@@ -245,3 +245,27 @@ add count meter =
     let printed = Parser.parseModule text |> Result.map Printer.printModule
     Assert.True(printed |> Result.bind Parser.parseModule |> Result.isOk, sprintf "%A" printed)
     Assert.Contains(Mutations.generate text, fun change -> change.Source.Contains "result > before")
+
+/// An input whose own rule faults (`-a.limit` at the smallest Int) does not meet its assumptions, so it is not a
+/// counterexample to a proof: the compiled audit discards it, as the checker's replay does.
+[<Fact>]
+let ``compiled audit discards inputs whose own rules fault`` () =
+    let modules =
+        lower [
+            source
+                "Ledger"
+                """module Ledger exposing (Account, open, same)
+type Account = Account { balance : Int, limit : Int }
+invariant (Account a) -> a.limit >= 0 || a.balance >= -a.limit
+open : Account
+open = Account { balance = 0, limit = 0 }
+same : Account -> Account
+same a = a"""
+        ]
+    let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run(modules, quick = false)
+    let same = report.Answers |> List.find (fun answer -> answer.Property.Name = "same/Account.invariant1")
+    Assert.Equal(Checks.Verdict.Proved, same.Verdict)
+    let results = MutationReplay.audit Generated.library (Bootstrap.contents catalog.Value) modules report 217 "full"
+    let audited = results |> List.find (fun result -> result.Property = "Ledger.same/Account.invariant1")
+    Assert.True(audited.Failure.IsNone, defaultArg audited.Failure "")
+    Assert.True(audited.Trials > 0)
