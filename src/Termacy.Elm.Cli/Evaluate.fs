@@ -108,9 +108,9 @@ type Runner(seconds: int, memoryBytes: int64) =
                 RedirectStandardError = true
             )
         if Path.GetFileNameWithoutExtension Environment.ProcessPath = "dotnet" then
-            launch.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "termacy-elm.dll"))
+            launch.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "dotelm.dll"))
         else
-            launch.FileName <- Path.Combine(AppContext.BaseDirectory, "termacy-elm")
+            launch.FileName <- Path.Combine(AppContext.BaseDirectory, "dotelm")
         launch.ArgumentList.Add "inspect-evaluate"
         // Only what the runtime needs is passed on; nothing of the user's environment reaches untrusted code.
         launch.Environment.Clear()

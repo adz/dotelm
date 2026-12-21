@@ -64,7 +64,7 @@ let private median (sorted: float array) = sorted[sorted.Length / 2]
 
 /// How long after a key an editor hears about the error it made, or that it is gone.
 let private typing (application: SourceFile list) : float array =
-    let folder = Directory.CreateTempSubdirectory("termacy-elm-speed").FullName
+    let folder = Directory.CreateTempSubdirectory("dotelm-speed").FullName
     try
         File.WriteAllText(Path.Combine(folder, "elm.json"), "{}")
         Directory.CreateDirectory(Path.Combine(folder, "src")) |> ignore
@@ -112,12 +112,12 @@ let private run arguments =
         if not fresh.Diagnostics.IsEmpty then
             fail (String.Join("\n", (Diagnostics.text fresh.Diagnostics).Split '\n' |> Array.truncate 20))
 
-        let pipe = $"termacy-elm-speed-{Environment.ProcessId}"
+        let pipe = $"dotelm-speed-{Environment.ProcessId}"
         let start = ProcessStartInfo(Environment.ProcessPath, RedirectStandardOutput = true)
         if Path.GetFileNameWithoutExtension Environment.ProcessPath = "dotnet" then
-            start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "termacy-elm.dll"))
+            start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "dotelm.dll"))
         else
-            start.FileName <- Path.Combine(AppContext.BaseDirectory, "termacy-elm")
+            start.FileName <- Path.Combine(AppContext.BaseDirectory, "dotelm")
         for argument in [ "serve"; "--project"; "."; "--pipe"; pipe ] do
             start.ArgumentList.Add argument
         // These would replace the settings the compiler ships with, and some build environments set them.

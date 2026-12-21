@@ -8,7 +8,7 @@ if [ "${1:-}" = "--check" ]; then check=true; fi
 
 cd "$(dirname "$0")/.."
 
-cli="src/Termacy.Elm.Cli/bin/Debug/net10.0/termacy-elm"
+cli="src/Termacy.Elm.Cli/bin/Debug/net10.0/dotelm"
 
 exclude=(-not -path './vendor/*' -not -path './build/*' -not -path '*/bin/*' -not -path '*/obj/*' -not -path './.git/*')
 

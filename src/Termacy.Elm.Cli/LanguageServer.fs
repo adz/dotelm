@@ -319,7 +319,7 @@ type private Server
                     "renameProvider", object' [ "prepareProvider", truth true ]
                     "completionProvider", object' [ "triggerCharacters", array' [ text "." ] ]
                 ]
-                "serverInfo", object' [ "name", text "termacy-elm" ]
+                "serverInfo", object' [ "name", text "dotelm" ]
             ]
         | "shutdown" -> null
         | "textDocument/hover" ->

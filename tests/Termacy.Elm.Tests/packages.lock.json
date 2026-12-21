@@ -105,7 +105,7 @@
           "xunit.extensibility.core": "[2.9.3]"
         }
       },
-      "termacy-elm": {
+      "dotelm": {
         "type": "Project",
         "dependencies": {
           "FSharp.Core": "[10.1.204, )",

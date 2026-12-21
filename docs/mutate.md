@@ -1,6 +1,6 @@
 # Mutation testing: how strong are your conditions?
 
-`termacy-elm mutate --project DIR` makes small changes to your code and to its `requires`, `ensures`, `invariant` and
+`dotelm mutate --project DIR` makes small changes to your code and to its `requires`, `ensures`, `invariant` and
 `checks/` properties, one at a time: a `<` becomes `<=`, a number moves by one, a condition loses one side of an `&&`,
 a branch or case result is swapped. Each changed version is proved like your own code, and every answer is run in
 compiled code to confirm it.

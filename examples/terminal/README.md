@@ -57,7 +57,7 @@ before native/self-contained publishing. Where commands must use a dotnet wrappe
 For example, feed the real compiler's JSON output (one complete document, not JSON fragments) to the command:
 
 ```sh
-dotnet src/Termacy.Elm.Cli/bin/Release/net10.0/termacy-elm.dll check --fresh --project examples/terminal/app --format json \
+dotnet src/Termacy.Elm.Cli/bin/Release/net10.0/dotelm.dll check --fresh --project examples/terminal/app --format json \
   --library examples/terminal/library --assembly examples/terminal/library/bin/Release/net10.0/Example.Terminal.dll \
   | /tmp/terminal-aot/elm-diagnostics
 ```

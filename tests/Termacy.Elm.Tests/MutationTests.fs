@@ -200,9 +200,9 @@ let ``the mutate command reports every change with its place, before and after``
         System.Diagnostics.ProcessStartInfo("dotnet", RedirectStandardOutput = true, RedirectStandardError = true)
     if Path.GetFileNameWithoutExtension System.Environment.ProcessPath = "dotnet" then
         start.FileName <- System.Environment.ProcessPath
-        start.ArgumentList.Add(Path.Combine(System.AppContext.BaseDirectory, "termacy-elm.dll"))
+        start.ArgumentList.Add(Path.Combine(System.AppContext.BaseDirectory, "dotelm.dll"))
     else
-        start.FileName <- Path.Combine(System.AppContext.BaseDirectory, "termacy-elm")
+        start.FileName <- Path.Combine(System.AppContext.BaseDirectory, "dotelm")
     for argument in
         [
             "mutate"

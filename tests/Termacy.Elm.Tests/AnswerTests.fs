@@ -16,9 +16,9 @@ let private report name =
     let start = ProcessStartInfo(RedirectStandardOutput = true, RedirectStandardError = true)
     if Path.GetFileNameWithoutExtension Environment.ProcessPath = "dotnet" then
         start.FileName <- Environment.ProcessPath
-        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "termacy-elm.dll"))
+        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "dotelm.dll"))
     else
-        start.FileName <- Path.Combine(AppContext.BaseDirectory, "termacy-elm")
+        start.FileName <- Path.Combine(AppContext.BaseDirectory, "dotelm")
     for argument in [ "prove"; "--project"; folder name; "--full"; "--format"; "json" ] do
         start.ArgumentList.Add argument
     use command = Process.Start start
@@ -100,3 +100,38 @@ let ``a sibling promise does not hold back an invariant and messages use the pro
         Assert.DoesNotContain("$entry", found)
         Assert.DoesNotContain("must first", found)
         Assert.False(found.Contains("depends on Meter.add keeping add/"), property + ": " + found)
+
+/// `build --release` as a user runs it: exit code and what it reports on standard error.
+let private release name =
+    let start = ProcessStartInfo(RedirectStandardOutput = true, RedirectStandardError = true)
+    if Path.GetFileNameWithoutExtension Environment.ProcessPath = "dotnet" then
+        start.FileName <- Environment.ProcessPath
+        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "dotelm.dll"))
+    else
+        start.FileName <- Path.Combine(AppContext.BaseDirectory, "dotelm")
+    let out = Path.Combine(Path.GetTempPath(), $"dotelm-release-{Guid.NewGuid():N}.dll")
+    let project = Path.Combine(__SOURCE_DIRECTORY__, "fixtures", "release", name)
+    for argument in [ "build"; "--project"; project; "--out"; out; "--release" ] do
+        start.ArgumentList.Add argument
+    use command = Process.Start start
+    let output = command.StandardOutput.ReadToEndAsync()
+    let problems = command.StandardError.ReadToEnd()
+    command.WaitForExit()
+    let built = File.Exists out
+    if built then File.Delete out
+    command.ExitCode, built, problems + output.Result
+
+/// A release build needs everything proved: a failing check always blocks it, an unproved rule blocks it unless
+/// release-exceptions.json lists it with a reason (then the output names it), and a listed property that is now
+/// proved blocks it until the entry is removed.
+[<Theory>]
+[<InlineData("proved", true, "")>]
+[<InlineData("refuted", false, "Lemmas.insertBelowWrong: fails")>]
+[<InlineData("unproved", false, "list it in release-exceptions.json with a reason")>]
+[<InlineData("approved", true, "released unproved, approved: search order proved by hand in review 12")>]
+[<InlineData("stale", false, "no longer unproved; remove it")>]
+let ``a release build is blocked by anything not proved unless it is an approved exception`` name builds said =
+    let code, built, text = release name
+    Assert.True((code = 0) = builds, text)
+    Assert.Equal(builds, built)
+    Assert.Contains(said, text)

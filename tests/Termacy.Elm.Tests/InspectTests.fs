@@ -48,9 +48,9 @@ type private Session(files: (string * string) list) =
         )
     do
         if Path.GetFileNameWithoutExtension Environment.ProcessPath = "dotnet" then
-            start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "termacy-elm.dll"))
+            start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "dotelm.dll"))
         else
-            start.FileName <- Path.Combine(AppContext.BaseDirectory, "termacy-elm")
+            start.FileName <- Path.Combine(AppContext.BaseDirectory, "dotelm")
         start.ArgumentList.Add "mcp"
         start.ArgumentList.Add "--project"
         start.ArgumentList.Add folder
@@ -155,7 +155,7 @@ let ``format formats text or the project's files`` () =
 [<Fact>]
 let ``format refuses a file outside the project and changes none`` () =
     use session = ready [ "Main.elm", "module Main exposing (x)\n\nx=1\n" ]
-    let outside = Directory.CreateTempSubdirectory "termacy-elm-outside-"
+    let outside = Directory.CreateTempSubdirectory "dotelm-outside-"
     let outsideFile = Path.Combine(outside.FullName, "Other.elm")
     let unformatted = "module Other exposing (y)\n\ny=1\n"
     File.WriteAllText(outsideFile, unformatted)

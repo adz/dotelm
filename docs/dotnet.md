@@ -30,7 +30,7 @@ Everything that the application's modules expose can be used:
 - Nothing has to be started. The first use of anything works out the program's values, once, whichever thread it is on.
 - In F#, write `new` before a constructor that has the name of its type: `new Shop.Order.Order(lines)`.
 - A fault is an `ElmFault` that names the place in the Elm source.
-- A program for a host to run is made with `termacy-elm build --main Main.main` instead, as in [examples/web](../examples/web/README.md).
+- A program for a host to run is made with `dotelm build --main Main.main` instead, as in [examples/web](../examples/web/README.md).
 
 ## Linked programs and Native AOT
 

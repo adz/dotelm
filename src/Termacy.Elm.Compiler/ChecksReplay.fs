@@ -97,7 +97,7 @@ type internal Client(image: byte array, home: string, methodName: string, timeou
                 | "" ->
                     Path.Combine(
                         AppContext.BaseDirectory,
-                        if OperatingSystem.IsWindows() then "termacy-elm.exe" else "termacy-elm"
+                        if OperatingSystem.IsWindows() then "dotelm.exe" else "dotelm"
                     )
                 | value -> value
             let start = ProcessStartInfo()
@@ -130,10 +130,7 @@ type internal Client(image: byte array, home: string, methodName: string, timeou
                 | Error reason -> failed <- Some reason
         with error ->
             failed <-
-                Some(
-                    "compiled replay worker unavailable; install termacy-elm or set TERMACY_CHECKS_HOST: "
-                    + error.Message
-                )
+                Some("compiled replay worker unavailable; install dotelm or set TERMACY_CHECKS_HOST: " + error.Message)
     member _.Attempt(values: int64 array) =
         match failed with
         | Some reason -> Error reason

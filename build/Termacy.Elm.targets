@@ -11,7 +11,7 @@
   <PropertyGroup>
     <ElmDotnet Condition="'$(ElmDotnet)' == ''">dotnet</ElmDotnet>
     <ElmMainOption Condition="'$(ElmMain)' != ''">--main &quot;$(ElmMain)&quot;</ElmMainOption>
-    <ElmCompiler Condition="'$(ElmCompiler)' == ''">$(MSBuildThisFileDirectory)../src/Termacy.Elm.Cli/bin/$(Configuration)/net10.0/termacy-elm.dll</ElmCompiler>
+    <ElmCompiler Condition="'$(ElmCompiler)' == ''">$(MSBuildThisFileDirectory)../src/Termacy.Elm.Cli/bin/$(Configuration)/net10.0/dotelm.dll</ElmCompiler>
     <!-- As for C#: whole source paths for a debugger, except where a build must not depend on its folder. -->
     <ElmPaths Condition="'$(ContinuousIntegrationBuild)' == 'true'">--short-paths</ElmPaths>
   </PropertyGroup>

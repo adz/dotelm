@@ -228,9 +228,9 @@ let formatFiles (baseDir: string) (check: bool) (files: string list) : Result<Fi
 // ---- The command line
 
 let private usage =
-    "termacy-elm format --project DIR [--check] [FILE ...]\n"
+    "dotelm format --project DIR [--check] [FILE ...]\n"
     + "    Formats src/, checks/ and tests/, or the given files, with the pinned elm-format.\n"
-    + "termacy-elm format --stdin\n    Formats standard input to standard output."
+    + "dotelm format --stdin\n    Formats standard input to standard output."
 
 let private problem (message: string) =
     eprintfn "%s" (message.TrimEnd())
@@ -265,7 +265,7 @@ let private writeProblems (outcomes: FileOutcome list) =
         | None -> ()
 
 let convert (arguments: string list) : int =
-    let usage = "termacy-elm convert (--to-comments | --from-comments) (--project DIR | FILE ... | --stdin)"
+    let usage = "dotelm convert (--to-comments | --from-comments) (--project DIR | FILE ... | --stdin)"
     let direction =
         match List.contains "--to-comments" arguments, List.contains "--from-comments" arguments with
         | true, false -> Some Conditions.toComments

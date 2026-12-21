@@ -1,5 +1,5 @@
 /// The Model Context Protocol server: one JSON-RPC message per line over standard input and output. It exposes the same
-/// operations as `termacy-elm inspect`, so there is no second implementation of what they mean.
+/// operations as `dotelm inspect`, so there is no second implementation of what they mean.
 module Termacy.Elm.Cli.Mcp
 
 open System
@@ -145,7 +145,7 @@ let run (input: Stream) (output: Stream) (state: Inspect.State) (runner: Evaluat
                                 (object' [
                                     "protocolVersion", text requested
                                     "capabilities", object' [ "tools", object' [] ]
-                                    "serverInfo", object' [ "name", text "termacy-elm"; "version", text "0.1.0" ]
+                                    "serverInfo", object' [ "name", text "dotelm"; "version", text "0.1.0" ]
                                 ])
                         )
                     elif name = "ping" then

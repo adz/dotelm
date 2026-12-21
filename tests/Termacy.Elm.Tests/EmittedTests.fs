@@ -26,9 +26,9 @@ let private build (project: string) (output: string) =
     let start = ProcessStartInfo(RedirectStandardOutput = true, RedirectStandardError = true)
     if Path.GetFileNameWithoutExtension Environment.ProcessPath = "dotnet" then
         start.FileName <- Environment.ProcessPath
-        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "termacy-elm.dll"))
+        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "dotelm.dll"))
     else
-        start.FileName <- Path.Combine(AppContext.BaseDirectory, "termacy-elm")
+        start.FileName <- Path.Combine(AppContext.BaseDirectory, "dotelm")
     for argument in [ "build"; "--project"; Path.Combine(fixtures, project); "--out"; output; "--short-paths" ] do
         start.ArgumentList.Add argument
     use command = Process.Start start

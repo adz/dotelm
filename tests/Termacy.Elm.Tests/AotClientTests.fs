@@ -17,7 +17,7 @@ let private clientConfig =
 let private clientExe =
     Path.Combine(root, "src/Termacy.Elm.Cli.Client/bin", clientConfig, "net10.0/linux-x64/termacy-aot-client")
 
-let private cliDll = Path.Combine(AppContext.BaseDirectory, "termacy-elm.dll")
+let private cliDll = Path.Combine(AppContext.BaseDirectory, "dotelm.dll")
 
 let private cacheDir () = "termacy-aot-cache-" + Guid.NewGuid().ToString("N")
 

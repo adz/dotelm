@@ -78,9 +78,7 @@ let ``value mediated recursion and explosive equality cannot kill or hang the ch
                 $"module P exposing (p)\ntype Tree = Leaf Int | Node Tree Tree\np : Int -> Bool\np n =\n    let\n{bindings}\n    in\n    a30 == b30\n"
         File.WriteAllText(Path.Combine(folder.FullName, "checks/P.elm"), text)
         let binary =
-            Path.GetFullPath(
-                Path.Combine(__SOURCE_DIRECTORY__, "../../src/Termacy.Elm.Cli/bin/Debug/net10.0/termacy-elm")
-            )
+            Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, "../../src/Termacy.Elm.Cli/bin/Debug/net10.0/dotelm"))
         let start = ProcessStartInfo(binary)
         for arg in [ "prove"; "--full"; "--project"; folder.FullName ] do
             start.ArgumentList.Add arg

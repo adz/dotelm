@@ -5,10 +5,10 @@
 
 ## Resident operation
 
-- `termacy-elm serve --project ROOT --pipe NAME` runs an explicitly started local named-pipe compiler process. A thin
+- `dotelm serve --project ROOT --pipe NAME` runs an explicitly started local named-pipe compiler process. A thin
   single-owner queue calls `Session.update`; no application web server, watcher or language server. Client disconnects never
   partially mutate a snapshot. Keep only the current published snapshot; in-flight readers may hold older immutable ones.
-- `termacy-elm check --project ROOT --pipe NAME --format text|json` reads input files at the client, sends replacements/removals
+- `dotelm check --project ROOT --pipe NAME --format text|json` reads input files at the client, sends replacements/removals
   relative to a status reply and prints the returned diagnostics. `--fresh` instead uses `Session.check` in
   a fresh process; same source/configuration gives the same answer. Check errors exit nonzero, protocol errors distinctly.
   Source enumeration/loading is explicit; no background network or package-version solving.

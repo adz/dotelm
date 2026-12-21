@@ -1,4 +1,4 @@
-/// The operations of `termacy-elm inspect` and of the MCP server: look, uses, run, check and prove. They work on one checked
+/// The operations of `dotelm inspect` and of the MCP server: look, uses, run, check and prove. They work on one checked
 /// snapshot, so an answer is about the project's files as they are, and re-using them later from another front is a matter of
 /// calling the same functions.
 module Termacy.Elm.Cli.Inspect

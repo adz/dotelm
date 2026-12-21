@@ -63,7 +63,7 @@ let notice (text: string) : Error option =
                     Range = comment.Range
                     Expected = "checked proof conditions"
                     Found = "commented conditions are not being checked"
-                    Hint = "Run termacy-elm convert --from-comments FILE to check them."
+                    Hint = "Run dotelm convert --from-comments FILE to check them."
                 }
             else
                 None)

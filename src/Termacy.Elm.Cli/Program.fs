@@ -10,36 +10,37 @@ open Termacy.Elm.Compiler
 open Termacy.Elm.Compiler.Checking
 
 let private usage =
-    """termacy-elm build --project DIR --out FILE [--main Main.main] [--name NAME] [--format text|msbuild] [--library DIR]... [--assembly FILE]...
-    [--libraries DIR] [--short-paths]
+    """dotelm build --project DIR --out FILE [--release] [--main Main.main] [--name NAME] [--format text|msbuild]
+    [--library DIR]... [--assembly FILE]... [--libraries DIR] [--short-paths]
     Makes a .NET assembly: a program that runs the value after --main, or without it one that .NET code calls. A library is a folder
     with elm.json, and an assembly is the .NET code of one. Debuggers find the sources by their whole paths; with --short-paths the
-    same sources give the same bytes in any folder.
-termacy-elm build --project DIR --pipe NAME [--main Main.main] [--name NAME] [--format text|json]
+    same sources give the same bytes in any folder. With --release every condition and check must be proved first
+    (the full check); one that is not may be released only when release-exceptions.json lists it with a reason.
+dotelm build --project DIR --pipe NAME [--main Main.main] [--name NAME] [--format text|json]
     Checks, builds and loads a development image in the running compiler. The last good version stays when a build fails.
-termacy-elm mutate --project DIR [--count N] [--seed N] [--full] [--format text|json]
+dotelm mutate --project DIR [--count N] [--seed N] [--full] [--format text|json]
     [--library DIR]... [--libraries DIR]
     Changes the code and its conditions one small step at a time and proves each changed version. Says which
     changes were caught, which passed every condition (a condition is missing there), and any prover bug.
     Fails only on a prover bug.
-termacy-elm prove --project DIR [--full] [--format text|json] [--library DIR]... [--libraries DIR]
+dotelm prove --project DIR [--full] [--format text|json] [--library DIR]... [--libraries DIR]
     [--review FILE] [--propose-lock FILE] [--rules-lock FILE --rules-signature FILE --rules-key FILE] [--background --full]
     Checks type rules and exposed Bool properties. Reviews and lock proposals never approve changes. Exit 0: all proved; 1: refuted or unknown; 2: request error.
-termacy-elm serve --project DIR --pipe NAME [--library DIR]... [--assembly FILE]... [--libraries DIR]
+dotelm serve --project DIR --pipe NAME [--library DIR]... [--assembly FILE]... [--libraries DIR]
     Keeps a compiler running for the project, until it is stopped with Ctrl+C.
-termacy-elm check --project DIR (--pipe NAME | --fresh) [--format text|json] [--library DIR]... [--libraries DIR]
+dotelm check --project DIR (--pipe NAME | --fresh) [--format text|json] [--library DIR]... [--libraries DIR]
     Checks DIR/src, with the running compiler or from nothing. Exits with 1 when there are errors in the code.
-termacy-elm language-server [--project DIR] [--library DIR]... [--libraries DIR]
+dotelm language-server [--project DIR] [--library DIR]... [--libraries DIR]
     Serves an editor over standard input and output. Without --project it finds the elm.json around what the editor opens.
-termacy-elm mcp --project DIR [--library DIR]... [--assembly FILE]... [--libraries DIR]
+dotelm mcp --project DIR [--library DIR]... [--assembly FILE]... [--libraries DIR]
     Serves the look, uses, run, check, prove, format and mutate tools as an MCP server over standard input and output.
-termacy-elm inspect --project DIR [--format text|json] (look|uses|run|check|prove|mutate) [JSON-arguments]
+dotelm inspect --project DIR [--format text|json] (look|uses|run|check|prove|mutate) [JSON-arguments]
     One inspect operation as a command. The JSON arguments are the same object the MCP tools take.
-termacy-elm format --project DIR [--check] [FILE ...]
+dotelm format --project DIR [--check] [FILE ...]
     Formats src/, checks/ and tests/, or the given files, with the pinned elm-format.
-termacy-elm format --stdin
+dotelm format --stdin
     Formats standard input to standard output.
-termacy-elm convert (--to-comments | --from-comments) (--project DIR | FILE ... | --stdin)
+dotelm convert (--to-comments | --from-comments) (--project DIR | FILE ... | --stdin)
     Converts proof conditions to standard Elm comments, or restores checked syntax.
 """
 
@@ -51,7 +52,8 @@ let private options (arguments: string list) : Options option =
     let rec read (found: Options) arguments =
         match arguments with
         | [] -> Some found
-        | ("--fresh" | "--full" | "--background" | "--short-paths" as name) :: rest -> read (found.Add(name, "")) rest
+        | ("--fresh" | "--full" | "--background" | "--short-paths" | "--release" as name) :: rest ->
+            read (found.Add(name, "")) rest
         | ("--library" | "--assembly" as name) :: value :: rest ->
             read
                 (found.Add(
@@ -235,6 +237,31 @@ let private mutate (options: Options) =
                 printf "%s" (if format = "json" then MutationTesting.json report else MutationTesting.text report)
                 if MutationTesting.hasBugs report then 1 else 0
 
+/// `build --release` first runs the full check: it goes on only when every condition and check is proved or is an
+/// approved exception, and names each approved one. Anything that blocks is printed with what to do about it.
+let private releaseGate (options: Options) catalog =
+    let sources = read false (fun () -> Project.checks options["--project"])
+    match ReleaseGate.read options["--project"] with
+    | Error reason ->
+        eprintfn "%s" reason
+        false
+    | Ok exceptions ->
+        match Build.properties catalog (assemblies options) false sources with
+        | Error problems ->
+            eprintf "%s" (Diagnostics.text problems)
+            false
+        | Ok report ->
+            match ReleaseGate.judge report.Answers exceptions with
+            | Ok approved ->
+                for line in approved do
+                    eprintfn "%s" line
+                true
+            | Error blocking ->
+                eprintfn "Release blocked:"
+                for line in blocking do
+                    eprintfn "  %s" line
+                false
+
 /// `serve`: keeps the compiler for one project until Ctrl+C.
 let private serve (options: Options) =
     match Protocol.startWith options["--project"] (assemblies options) (catalog options) with
@@ -293,12 +320,13 @@ let main arguments =
                 | :? IOException
                 | :? TimeoutException ->
                     problem
-                        $"""No compiler is running on the pipe "{options["--pipe"]}". Start one with termacy-elm serve."""
+                        $"""No compiler is running on the pipe "{options["--pipe"]}". Start one with dotelm serve."""
         | "build", Some options when
             options.ContainsKey "--project" && options.ContainsKey "--out" && not (options.ContainsKey "--pipe")
             ->
             match catalog options () with
             | Error problems -> problem (Diagnostics.text problems)
+            | Ok catalog when options.ContainsKey "--release" && not (releaseGate options catalog) -> 1
             | Ok catalog ->
                 let purpose =
                     match Map.tryFind "--main" options with
@@ -430,6 +458,6 @@ let main arguments =
                 | :? IOException
                 | :? TimeoutException ->
                     problem
-                        $"""No compiler is running on the pipe "{options["--pipe"]}". Start one with termacy-elm serve."""
+                        $"""No compiler is running on the pipe "{options["--pipe"]}". Start one with dotelm serve."""
         | _ -> problem usage
     | [] -> problem usage

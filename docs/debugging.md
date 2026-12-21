@@ -2,7 +2,7 @@
 
 `Emit` embeds portable PDBs in the assemblies it returns. Release and development builds use the same writer, as does
 `build/Termacy.Elm.targets`. Copying or loading an assembly preserves its symbols. .NET can resolve surviving stack frames
-and source breakpoints through the embedded PDB without a sidecar. `termacy-elm build --out` and the MSBuild targets write whole source paths, since an editor sets a breakpoint by the whole
+and source breakpoints through the embedded PDB without a sidecar. `dotelm build --out` and the MSBuild targets write whole source paths, since an editor sets a breakpoint by the whole
 path; `--short-paths`, which the targets pass when `ContinuousIntegrationBuild` is true, keeps equal sources giving equal bytes
 in any folder. Keep the original Elm sources available at the document
 paths; checksums describe the UTF-8 source snapshot, not a file reread after an edit.

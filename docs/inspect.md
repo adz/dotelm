@@ -1,7 +1,7 @@
 # Looking inside and running parts of a project
 
-`termacy-elm mcp --project DIR` serves the tools below as an MCP server over standard input and output: one JSON-RPC
-message per line, UTF-8, nothing else on the output. `termacy-elm inspect --project DIR [--format text|json] TOOL [JSON]`
+`dotelm mcp --project DIR` serves the tools below as an MCP server over standard input and output: one JSON-RPC
+message per line, UTF-8, nothing else on the output. `dotelm inspect --project DIR [--format text|json] TOOL [JSON]`
 runs one tool as a command, with the same JSON arguments the MCP tools take. Both use one implementation.
 
 The tools are few, and their descriptions are short, because each costs an agent tokens in every session:

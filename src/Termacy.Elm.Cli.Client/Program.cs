@@ -6,7 +6,7 @@ using System.Text.Json;
 
 // A native-AOT client for `check --pipe` and `build --pipe`. It sends one request to the running
 // compiler, which reads the project, finds what changed and returns the finished text, and prints
-// the answer exactly as termacy-elm does. It never loads the compiler: it only speaks the pipe.
+// the answer exactly as dotelm does. It never loads the compiler: it only speaks the pipe.
 
 string operation = "check",
     project = "",
@@ -94,12 +94,12 @@ try
 }
 catch (IOException)
 {
-    Console.Error.WriteLine($"No compiler is running on the pipe \"{pipe}\". Start one with termacy-elm serve.");
+    Console.Error.WriteLine($"No compiler is running on the pipe \"{pipe}\". Start one with dotelm serve.");
     return 2;
 }
 catch (TimeoutException)
 {
-    Console.Error.WriteLine($"No compiler is running on the pipe \"{pipe}\". Start one with termacy-elm serve.");
+    Console.Error.WriteLine($"No compiler is running on the pipe \"{pipe}\". Start one with dotelm serve.");
     return 2;
 }
 

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <AssemblyName>termacy-elm</AssemblyName>
+    <AssemblyName>dotelm</AssemblyName>
     <!-- A check makes a lot of short-lived data on every core at once. One heap a core keeps the pauses short. -->
     <ServerGarbageCollection>true</ServerGarbageCollection>
   </PropertyGroup>
@@ -16,6 +16,7 @@
     <Compile Include="Evaluate.fs" />
     <Compile Include="Inspect.fs" />
     <Compile Include="Mcp.fs" />
+    <Compile Include="ReleaseGate.fs" />
     <Compile Include="Program.fs" />
     <ProjectReference Include="../Termacy.Elm.Compiler/Termacy.Elm.Compiler.fsproj" />
     <ProjectReference Include="../Termacy.Elm.Core/Termacy.Elm.Core.csproj" />

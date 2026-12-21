@@ -135,7 +135,7 @@ coverage are checked; cached caller results cannot outlive a change in a provide
 
 Step rules may take the message and the before-model and compare the after-model, as ordinary multi-argument Bool laws.
 The review lists each type's rules and each step's touched model fields and effect producers; a weak-rule audit in the
-background flags rules that accept anything and code changes no rule notices. `termacy-elm prove --review FILE
+background flags rules that accept anything and code changes no rule notices. `dotelm prove --review FILE
 --propose-lock FILE` writes the review and an unsigned proposal; a lock becomes approved only by a signature from a
 separately held key, and an agent can propose but never approve.
 
@@ -192,9 +192,28 @@ a full run replaces those unknowns. The two list rules stay explicitly bounded r
 multiplication rule is refuted by compiled sampling before any solver runs. The Boolean-diagram tier is measured in
 `ChecksSpeedTests`; z3 is measured on the account rules because that is where the diagram tier runs out of work.
 
+## Release builds
+
+`dotelm build --project DIR --out FILE --release` runs the full check first and builds only when every condition,
+type rule and check is proved:
+
+- A property that fails blocks the build, with the input that breaks it.
+- A property that is not proved (tested, still checking, not checked) blocks the build unless
+  `release-exceptions.json`, beside `elm.json`, lists it with a reason:
+
+  ```json
+  [{ "property": "Bst.insert/Tree.invariant1", "reason": "search order proved by hand in review 12" }]
+  ```
+
+  The build output names every property released this way. A person reviews this file; tools never add to it.
+- An entry for a property that is now proved, or no longer exists, blocks the build until it is removed, so the
+  list only keeps what is still needed.
+
+Builds without `--release` are not gated: during development an unproved property is a warning.
+
 ## Command
 
-`termacy-elm prove --project DIR [--full] [--format text|json] [--library DIR]... [--libraries DIR]` checks `src/`, `checks/` and
+`dotelm prove --project DIR [--full] [--format text|json] [--library DIR]... [--libraries DIR]` checks `src/`, `checks/` and
 `tests/` as separate source roots. Module names must be unique across them. The default uses the quick budget; `--full` removes
 the aggregate quick limits. Unlike the resident API, each CLI invocation starts fresh. Hosts can schedule full requests in the
 background; this command does not start a resident proof worker.

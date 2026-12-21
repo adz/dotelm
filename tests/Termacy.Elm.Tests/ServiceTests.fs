@@ -134,7 +134,7 @@ let ``libraries that no longer load are refused, and the old ones stay`` () =
 [<Fact>]
 let ``clients that ask at once each get the answer to their own sources`` () =
     let catalog = build (files ())
-    let pipe = $"termacy-elm-tests-{Guid.NewGuid():N}"
+    let pipe = $"dotelm-tests-{Guid.NewGuid():N}"
     use stop = new CancellationTokenSource()
     let serving = Service.serve pipe (start ()) ignore stop.Token
     // Each has one module of its own and its own idea of the one they share.
@@ -188,7 +188,7 @@ let ``clients that ask at once each get the answer to their own sources`` () =
 
 let private command arguments =
     let start = ProcessStartInfo("dotnet", RedirectStandardOutput = true, RedirectStandardError = true)
-    for argument in Path.Combine(AppContext.BaseDirectory, "termacy-elm.dll") :: arguments do
+    for argument in Path.Combine(AppContext.BaseDirectory, "dotelm.dll") :: arguments do
         start.ArgumentList.Add argument
     Process.Start start
 let private run arguments =
@@ -199,8 +199,8 @@ let private run arguments =
 
 [<Fact>]
 let ``the command says the same with a running compiler as without one`` () =
-    let project = Directory.CreateTempSubdirectory "termacy-elm-"
-    let pipe = $"termacy-elm-tests-{Guid.NewGuid():N}"
+    let project = Directory.CreateTempSubdirectory "dotelm-"
+    let pipe = $"dotelm-tests-{Guid.NewGuid():N}"
     let write name (text: string) =
         let path = Path.Combine(project.FullName, "src", name)
         Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
@@ -251,7 +251,7 @@ let ``a relative project is refused`` () =
 
 [<Fact>]
 let ``a trailing slash does not make another project`` () =
-    let folder = Directory.CreateTempSubdirectory "termacy-elm-project-"
+    let folder = Directory.CreateTempSubdirectory "dotelm-project-"
     Directory.CreateDirectory(Path.Combine(folder.FullName, "src")) |> ignore
     File.WriteAllText(Path.Combine(folder.FullName, "src", "A.elm"), "module A exposing (x)\nx = 1\n")
     let state =

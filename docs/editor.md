@@ -1,6 +1,6 @@
 # Editors
 
-`termacy-elm language-server` speaks the Language Server Protocol over standard input and output, for editors and for coding
+`dotelm language-server` speaks the Language Server Protocol over standard input and output, for editors and for coding
 agents that use one. It works on the project around the first file opened: the nearest folder with an `elm.json`. Give
 `--project DIR` to choose, and `--library DIR` for each library with a .NET side.
 
@@ -23,8 +23,8 @@ in the editor counts, not what is saved.
 
 ```lua
 vim.filetype.add({ extension = { elm = "elm" } })
-vim.lsp.config("termacy-elm", { cmd = { "termacy-elm", "language-server" }, filetypes = { "elm" }, root_markers = { "elm.json" } })
-vim.lsp.enable("termacy-elm")
+vim.lsp.config("dotelm", { cmd = { "dotelm", "language-server" }, filetypes = { "elm" }, root_markers = { "elm.json" } })
+vim.lsp.enable("dotelm")
 ```
 
 ## Helix
@@ -32,13 +32,13 @@ vim.lsp.enable("termacy-elm")
 In `languages.toml`:
 
 ```toml
-[language-server.termacy-elm]
-command = "termacy-elm"
+[language-server.dotelm]
+command = "dotelm"
 args = ["language-server"]
 
 [[language]]
 name = "elm"
-language-servers = ["termacy-elm"]
+language-servers = ["dotelm"]
 ```
 
 ## VS Code

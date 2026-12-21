@@ -617,7 +617,7 @@
   },
   {
     "File": "src/Termacy.Elm.Cli/Inspect.fs",
-    "Name": "/// The operations of \u0060termacy-elm inspect\u0060 and of the MCP server: look, uses, run, check and prove. They work on one checked",
+    "Name": "/// The operations of \u0060dotelm inspect\u0060 and of the MCP server: look, uses, run, check and prove. They work on one checked",
     "Size": 125,
     "Count": 1,
     "Kind": "line"
@@ -708,7 +708,7 @@
   },
   {
     "File": "src/Termacy.Elm.Cli/Program.fs",
-    "Name": "\u0022\u0022\u0022termacy-elm build --project DIR --out FILE [--main Main.main] [--name NAME] [--format text|msbuild] [--library DIR]... [--assembly FILE]...",
+    "Name": "\u0022\u0022\u0022dotelm build --project DIR --out FILE [--main Main.main] [--name NAME] [--format text|msbuild] [--library DIR]... [--assembly FILE]...",
     "Size": 146,
     "Count": 1,
     "Kind": "line"
@@ -722,7 +722,7 @@
   },
   {
     "File": "src/Termacy.Elm.Cli/Program.fs",
-    "Name": "$\u0022\u0022\u0022No compiler is running on the pipe \u0022{options[\u0022--pipe\u0022]}\u0022. Start one with termacy-elm serve.\u0022\u0022\u0022",
+    "Name": "$\u0022\u0022\u0022No compiler is running on the pipe \u0022{options[\u0022--pipe\u0022]}\u0022. Start one with dotelm serve.\u0022\u0022\u0022",
     "Size": 122,
     "Count": 2,
     "Kind": "line"

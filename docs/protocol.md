@@ -1,7 +1,7 @@
 # Talking to a running compiler
 
-`termacy-elm serve --project DIR --pipe NAME` keeps a compiler running. It answers on a named pipe: one JSON request on a
-line, one JSON reply on a line, in UTF-8. `termacy-elm check --pipe` and `termacy-elm build --pipe`, and the native client that
+`dotelm serve --project DIR --pipe NAME` keeps a compiler running. It answers on a named pipe: one JSON request on a
+line, one JSON reply on a line, in UTF-8. `dotelm check --pipe` and `dotelm build --pipe`, and the native client that
 speaks for them, send one `check` or `buildProject` request; the compiler reads the project, finds what changed and returns the
 finished text. The `edit` and `build` operations below are the wire form behind them, and what other tools use.
 
@@ -44,7 +44,7 @@ Request errors use the `S` codes; every code's meaning is in [codes.md](codes.md
 `check` asks for the project as it is on disk. Its request carries only `project`, which must be a full path (the client makes
 it one in its own folder); the compiler reads `src/*.elm` itself, reads only the files whose size or last-write time changed,
 and replies with `diagnostics`, `types`, `work` and the finished `text`
-(what `termacy-elm` prints for `--format text`). `buildProject` does the same, then builds and loads a development image like
+(what `dotelm` prints for `--format text`). `buildProject` does the same, then builds and loads a development image like
 `build`; it also takes `name`, `main` and `roots`. Neither carries a `version`: the compiler owns the difference between its
 sources and the files, so it cannot be stale.
 

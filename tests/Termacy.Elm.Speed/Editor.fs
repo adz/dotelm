@@ -20,9 +20,9 @@ let start (arguments: string list) =
             RedirectStandardError = true
         )
     if Path.GetFileNameWithoutExtension Environment.ProcessPath = "dotnet" then
-        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "termacy-elm.dll"))
+        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "dotelm.dll"))
     else
-        start.FileName <- Path.Combine(AppContext.BaseDirectory, "termacy-elm")
+        start.FileName <- Path.Combine(AppContext.BaseDirectory, "dotelm")
     for argument in arguments do
         start.ArgumentList.Add argument
     for name in List.ofSeq start.Environment.Keys do

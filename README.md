@@ -1,4 +1,4 @@
-# termacy-elm
+# dotelm
 
 A compiler for the Elm 0.19 language that targets .NET. Elm code becomes an ordinary .NET assembly, and anything outside
 pure Elm is implemented in .NET behind a checked boundary.

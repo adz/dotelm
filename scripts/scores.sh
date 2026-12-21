@@ -10,7 +10,7 @@ if [ ! -d "$corpus/cases" ]; then
 	echo "No corpus cases at $corpus/cases: clone the corpus there or change TERMACY_CORPUS in mise.toml." >&2
 	exit 1
 fi
-program="$PWD/src/Termacy.Elm.Cli/bin/Debug/net10.0/termacy-elm"
+program="$PWD/src/Termacy.Elm.Cli/bin/Debug/net10.0/dotelm"
 now=$(mktemp)
 trap 'rm -f "$now"' EXIT
 (cd "$corpus" && python3 score.py --timeout 60 --program "$program" cases/*) |

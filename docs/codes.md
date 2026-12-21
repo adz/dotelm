@@ -56,7 +56,7 @@ missing cases and others) improved on it, so none was kept.
 | Q004 | Tested, not proved |
 | Q005 | Still checking |
 | Q006 | Not checked |
-| N001 | Commented proof conditions are not checked; convert them with termacy-elm convert --from-comments FILE. |
+| N001 | Commented proof conditions are not checked; convert them with dotelm convert --from-comments FILE. |
 | S001 | Invalid JSON. |
 | S002 | Unsupported protocol version. |
 | S003 | Stale version. |

@@ -1,9 +1,9 @@
 # Formatting with elm-format
 
-`termacy-elm format` runs the pinned elm-format 0.8.8, so every Elm file has the layout people and models already know.
+`dotelm format` runs the pinned elm-format 0.8.8, so every Elm file has the layout people and models already know.
 There are no style options.
 
-- `termacy-elm format --project DIR` formats `src/`, `checks/` and `tests/`. Give single files as arguments instead.
+- `dotelm format --project DIR` formats `src/`, `checks/` and `tests/`. Give single files as arguments instead.
 - `--check` changes nothing, names the files that differ and exits 1.
 - `--stdin` reads one file and writes it to standard output, for editors and agents.
 
@@ -18,7 +18,7 @@ changes, so a file already in the layout is not touched.
 
 ## Conditions and standard Elm
 
-`termacy-elm convert --to-comments` and `--from-comments` take the same files, `--project`, `--stdin` and `--check` arguments.
+`dotelm convert --to-comments` and `--from-comments` take the same files, `--project`, `--stdin` and `--check` arguments.
 Conversion prefixes every physical condition line with `--@ `, including its original indentation and line ending; reversing
 it restores the exact text. The comment form is standard Elm, not checked syntax. Compilation, proving and editor tools give
 one notice per file explaining how to restore checked conditions.

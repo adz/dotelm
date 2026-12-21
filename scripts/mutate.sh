@@ -28,6 +28,6 @@ dotnet build src/Termacy.Elm.Cli -v q -m:1 -nr:false -p:UseSharedCompilation=fal
 status=0
 for project in "${projects[@]}"; do
 	echo "== $project"
-	dotnet src/Termacy.Elm.Cli/bin/Debug/net10.0/termacy-elm.dll mutate --project "$project" "${options[@]}" || status=1
+	dotnet src/Termacy.Elm.Cli/bin/Debug/net10.0/dotelm.dll mutate --project "$project" "${options[@]}" || status=1
 done
 exit "$status"
