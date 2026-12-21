@@ -26,6 +26,32 @@ let rec private rewrite (item: Expr) =
         { item with Form = Form.Apply(head, [ step; start; items ]) }
     | _ -> { item with Form = form }
 
+/// Functions of elm/core's `List` that have a loop of their own, by name, with what runs instead of their bodies.
+let private loops =
+    Map.ofList [
+        "foldl", "Elm.Kernel.List.foldl"
+        "foldr", foldReversed
+        "map", "Elm.Kernel.List.map"
+        "filter", "Elm.Kernel.List.filter"
+        "length", "Elm.Kernel.List.length"
+        "reverse", "Elm.Kernel.List.reverse"
+    ]
+
+let private signature (definition: Definition) = { Variables = definition.Quantified; Body = definition.Body.Type }
+
+/// The definition with its body replaced by one call that takes the same arguments.
+let private looped view (definition: Definition) =
+    match definition.Body.Form with
+    | Form.Lambda(parameters, body) ->
+        let types = definition.Quantified |> List.map (fun variable -> Type.Variable variable.Id)
+        let head = { definition.Body with Form = Form.External(view, types) }
+        let given =
+            parameters
+            |> List.map (fun parameter -> { body with Type = parameter.Type; Form = Form.Local(parameter.Local, []) })
+        let call = { body with Form = Form.Apply(head, given) }
+        { definition with Body = { definition.Body with Form = Form.Lambda(parameters, call) } }
+    | _ -> definition
+
 let rec private needs (item: Expr) =
     match item.Form with
     | Form.External(view, _) when view = foldReversed -> true
@@ -35,12 +61,24 @@ let rec private needs (item: Expr) =
 let private made = ConditionalWeakTable<Module, Module>()
 
 let private apply (scheme: Scheme) (item: Module) =
-    let definitions =
-        item.Definitions
-        |> List.map (fun (recursive, members) ->
-            recursive, members |> List.map (fun definition -> { definition with Body = rewrite definition.Body }))
+    let shorter (definition: Definition) =
+        match Map.tryFind definition.Name.Name loops with
+        | Some view when isList item.Id -> looped view definition
+        | _ -> { definition with Body = rewrite definition.Body }
+    let definitions = item.Definitions |> List.map (fun (recursive, members) -> recursive, List.map shorter members)
+    let externals =
+        if isList item.Id then
+            Definitions.ofModule item
+            |> List.fold
+                (fun (externals: Map<string, Scheme>) definition ->
+                    match Map.tryFind definition.Name.Name loops with
+                    | Some view -> externals.Add(view, signature definition)
+                    | None -> externals)
+                item.Externals
+        else
+            item.Externals
     if definitions |> List.exists (snd >> List.exists (fun definition -> needs definition.Body)) then
-        { item with Definitions = definitions; Externals = item.Externals.Add(foldReversed, scheme) }
+        { item with Definitions = definitions; Externals = externals.Add(foldReversed, scheme) }
     else
         item
 
@@ -51,7 +89,6 @@ let run (library: Generate.Library.Library) (modules: Map<ModuleId, Module>) : M
         |> Map.tryFindKey (fun id _ -> isList id)
         |> Option.bind (fun home -> Definitions.tryFindIn modules { Module = home; Name = "foldl" })
     match foldl with
-    | Some(_, definition) when library.Functions.ContainsKey foldReversed ->
-        let scheme = { Variables = definition.Quantified; Body = definition.Body.Type }
-        modules |> Map.map (fun _ item -> made.GetValue(item, fun item -> apply scheme item))
+    | Some(_, definition) when loops.Values |> Seq.forall library.Functions.ContainsKey ->
+        modules |> Map.map (fun _ item -> made.GetValue(item, fun item -> apply (signature definition) item))
     | _ -> modules

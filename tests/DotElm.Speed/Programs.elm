@@ -1,7 +1,23 @@
-module Programs exposing (runArithmetic, runList, runListWithCore, runTree, runUpdate)
+module Programs exposing
+    ( runArithmetic
+    , runArray
+    , runDict
+    , runDictOfStrings
+    , runItems
+    , runList
+    , runListWithCore
+    , runSet
+    , runText
+    , runTree
+    , runUpdate
+    )
 
 {-| The four programs of the backend trial, written as its core was. `runListWithCore` uses elm/core's own list functions.
 -}
+
+import Array
+import Dict
+import Set
 
 
 type Chain a
@@ -396,3 +412,106 @@ arithmetic n sum =
 runArithmetic : () -> Int
 runArithmetic _ =
     arithmetic 1000000 0
+
+
+scattered : Int -> Int
+scattered n =
+    remainderBy 100003 (n * 7919)
+
+
+runDict : () -> Int
+runDict _ =
+    let
+        filled =
+            List.foldl (\n -> Dict.insert (scattered n) n) Dict.empty (List.range 0 99999)
+
+        changed =
+            List.foldl (\n -> Dict.update (scattered n) (Maybe.map ((+) 1))) filled (List.range 0 49999)
+
+        found n sum =
+            sum + Maybe.withDefault 0 (Dict.get (scattered n) changed)
+    in
+    List.foldl found 0 (List.range 0 99999) + Dict.foldl (\key _ sum -> sum + key) 0 changed
+
+
+runDictOfStrings : () -> Int
+runDictOfStrings _ =
+    let
+        keys =
+            List.map (\n -> "customer-" ++ String.fromInt (scattered n)) (List.range 0 29999)
+
+        filled =
+            List.foldl (\key -> Dict.insert key (String.length key)) Dict.empty keys
+    in
+    List.foldl (\key sum -> sum + Maybe.withDefault 0 (Dict.get key filled)) 0 keys
+
+
+runSet : () -> Int
+runSet _ =
+    let
+        set step =
+            Set.fromList (List.map (\n -> n * step) (List.range 0 49999))
+
+        both =
+            Set.intersect (set 2) (set 3)
+    in
+    Set.size both + Set.size (Set.union (set 2) (set 3)) + Set.foldl (+) 0 both
+
+
+runArray : () -> Int
+runArray _ =
+    let
+        filled =
+            List.foldl Array.push Array.empty (List.range 0 99999)
+
+        changed =
+            List.foldl (\n -> Array.set (scattered n |> remainderBy 100000) n) filled (List.range 0 99999)
+
+        found n sum =
+            sum + Maybe.withDefault 0 (Array.get n changed)
+    in
+    List.foldl found 0 (List.range 0 99999) + Array.foldl (+) 0 (Array.map (\n -> n + 1) filled)
+
+
+type alias Item =
+    { id : Int, title : String, done : Bool, votes : Int }
+
+
+{-| What most programs do for each message: change one item of a list, then derive a number from all of them.
+-}
+runItems : () -> Int
+runItems _ =
+    let
+        items =
+            List.map (\n -> { id = n, title = "Item " ++ String.fromInt n, done = False, votes = 0 }) (List.range 0 199)
+
+        vote id item =
+            if item.id == id then
+                { item | votes = item.votes + 1, done = not item.done }
+
+            else
+                item
+
+        step n ( current, sum ) =
+            let
+                changed =
+                    List.map (vote (remainderBy 200 n)) current
+            in
+            ( changed, sum + List.length (List.filter .done changed) )
+    in
+    Tuple.second (List.foldl step ( items, 0 ) (List.range 0 4999))
+
+
+runText : () -> Int
+runText _ =
+    let
+        row n =
+            String.join "," [ String.fromInt n, "name " ++ String.fromInt n, String.toUpper "city" ]
+
+        text =
+            String.join "\n" (List.map row (List.range 0 19999))
+
+        number line =
+            String.split "," line |> List.head |> Maybe.andThen String.toInt |> Maybe.withDefault 0
+    in
+    List.sum (List.map number (String.lines text)) + String.length (String.filter Char.isDigit text)

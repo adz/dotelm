@@ -22,7 +22,7 @@ or not yet proved with how much was tested. `dotelm mutate` breaks the code on p
 notice, and `dotelm build --release` refuses to build until everything is proved or listed as an exception with a reason.
 
 **Status:** Elm programs compile and run with Elm's own packages unchanged: core, json, bytes, url, random, time, file and
-http. Compiled code runs at 1.1 to 1.2 times the time of the same algorithm written by hand in C#
+http. Compiled code takes between 0.6 and 3.2 times as long as C# for the same job, depending on the program
 ([running-speed.md](docs/running-speed.md)). There is no packaged release yet; build it from this repository.
 
 | Read | For |

@@ -58,6 +58,32 @@ let ``a large application becomes core that holds together`` () =
         })
     Assert.Equal(46, (lower sources).Count)
 
+/// elm/core's `List` functions that compiled code replaces with loops: the core still has Elm's own.
+[<Fact>]
+let ``the loops for lists call their function in the order of elm/core's own code`` () =
+    let list items = String.Join("", List.map string items)
+    let cases = [ for number in [ 1..9 ] @ [ 2100 ] -> $"    {number} -> \"{number}\"\n" ]
+    let logged = logged + "named x = case x of\n" + String.Join("", cases) + "    _ -> \"?\"\n"
+    for size in [ 0; 1; 2; 3; 4; 5; 9 ] do
+        let up, down = list [ 1..size ], list (List.rev [ 1..size ])
+        let sum = int64 (List.sum [ 1..size ])
+        let body = logged + $"s x = t (named x) x\nxs = List.range 1 {size}\n"
+        gives (Int(sum + int64 size), down) (body + "it = List.map (\\x -> s x + 1) xs |> List.sum")
+        gives
+            (Int(sum - (if size > 1 then 2L else 0L)), down)
+            (body + "it = List.filter (\\x -> s x /= 2) xs |> List.sum")
+        gives (Int sum, down) (body + "it = List.foldr (\\x y -> s x + y) 0 xs")
+        gives (Int sum, up) (body + "it = List.foldl (\\x y -> s x + y) 0 xs")
+        // A function that takes one argument and gives another function.
+        gives (Int sum, up) (body + "it = List.foldl (\\x -> let f y = s x + y in f) 0 xs")
+        gives (Int sum, down) (body + "it = List.foldr (\\x -> let f y = s x + y in f) 0 xs")
+        gives (Int(int64 size), "") (body + "it = List.length (List.reverse xs)")
+        gives (Int sum, up) (body + "it = List.foldr (\\x y -> s x + y) 0 (List.reverse xs)")
+    // Beyond 2,000 items elm/core goes another way.
+    let long = logged + "xs = List.range 1 2500\ns x = if x == 1 || x == 2100 then t (named x) x else x\n"
+    gives (Int 3126250L, "21001") (long + "it = List.map s xs |> List.sum")
+    gives (Int 3126250L, "21001") (long + "it = List.filter (\\x -> s x > 0) xs |> List.sum")
+
 [<Fact>]
 let ``what runs, runs once and in order`` () =
     // Arguments, operands, fields and updates go in the order they are written, whatever the fields are called.

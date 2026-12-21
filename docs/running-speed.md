@@ -1,26 +1,36 @@
 # How fast compiled programs run
 
 Repeat with `DOTNET_TieredCompilation=0 dotnet tests/DotElm.Speed/bin/Release/net10.0/DotElm.Speed.dll programs`
-after a Release build, with nothing else running. These are the backend trial's four programs, written in Elm
-([Programs.elm](../tests/DotElm.Speed/Programs.elm)) and compiled by the real compiler, beside the same algorithms in C# by
-hand. Median of 20 runs in milliseconds, 22 December 2026, Intel i5-10310U, .NET 10.0.
+after a Release build, with nothing else running. The programs are written in Elm
+([Programs.elm](../tests/DotElm.Speed/Programs.elm)) and compiled by the real compiler. The first five are beside the same
+algorithms in C# by hand, the rest beside what a C# programmer has for the job: .NET's immutable collections, `List` and LINQ.
+Median of 20 runs in milliseconds, 22 December 2026, Intel i5-10310U, .NET 10.0.
 
 | Program | Elm | C# by hand | Ratio |
 | --- | --- | --- | --- |
-| Arithmetic, 1,000,000 steps | 2.45 | 1.7 or 2.2 | 1.1 to 1.45 |
-| 1,000,000 messages to a 12-field record | 23.2 | 21.4 | 1.09 |
-| Map, filter and fold 1,000,000 items, own list type | 319 | 296 | 1.08 |
-| The same with elm/core's `List` | 175 | 296 | 0.60 |
-| AVL tree, 100,000 inserts and lookups | 87 | none written | |
+| Arithmetic, 1,000,000 steps | 3.1 | 1.7 | 1.85 |
+| 1,000,000 messages to a 12-field record | 23.3 | 21.6 | 1.08 |
+| Map, filter and fold 1,000,000 items, own list type | 311 | 290 | 1.07 |
+| The same with elm/core's `List` | 163 | 291 | 0.56 |
+| AVL tree, 100,000 inserts and lookups | 85 | none written | |
+| `Dict` of 100,000 numbers: insert, update, get, fold | 226 | 164 | 1.38 |
+| `Dict` of 30,000 strings: insert, get | 56 | 50 | 1.13 |
+| `Set` of 50,000: build, intersect, union | 205 | 165 | 1.24 |
+| `Array` of 100,000: push, set, get, map | 105 | 183 | 0.57 |
+| Change one of 200 records in a list and count some, 5,000 times | 27 | 8.4 | 3.2 |
+| Join, split, parse and filter 20,000 lines of text | 23 | 9.5 | 2.4 |
 
-The C# arithmetic takes one of two times, fixed for a whole run. Elm's costs more than .NET's own checked instructions
-because an overflow fault says where it happened and with which numbers. When the second number is written in the code, as in
+The record list is what many programs do for each message. An Elm list is an object for each item, where C#'s `List` is one
+array, and that is most of the difference: 65 MB is allocated against 10 MB. It took 52 ms until `map`, `filter`, `foldl`,
+`foldr`, `length` and `reverse` got loops of their own in compiled code. They call the function for the items in elm/core's
+order.
+
+Both arithmetic times move between runs: Elm's has been 2.45 to 3.1 and C#'s 1.7 or 2.2. Elm's costs more than .NET's own
+checked instructions because an overflow fault says where it happened and with which numbers. When the second number is written in the code, as in
 `n - 1`, the check is a single comparison.
 
-elm/core's `map`, `filter` and `foldr` copy a list longer than about 2,000 items backwards before folding it. The compiler
-puts such items in an array instead, so 96 MB is allocated where the C# version, which does copy, allocates 160 MB. The same
-is done wherever a program says `List.foldl f start (List.reverse items)`. For the other programs Elm and C# allocate the
-same.
+Items are put in an array to begin with the last, so mapping 1,000,000 numbers allocates 96 MB where the C# version, which
+copies the list, allocates 160 MB. The same is done wherever a program says `List.foldl f start (List.reverse items)`.
 
 The trial's tree took 66 ms: it had one class with nulls for empty trees, where a real custom type has a case for each and a
 tag (120 MB allocated against 105 MB).

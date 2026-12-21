@@ -13,6 +13,20 @@ public static class Lists
     [Elm("Elm.Kernel.List.toArray")]
     public static JsArray<A> ToArray<A>(ElmList<A> items) => new(items.ToArray());
 
+    /// <summary>An array item. .NET checks the type of each object put in an array, but not of a struct.</summary>
+    struct Slot<A>
+    {
+        public A Item;
+    }
+
+    static Slot<A>[] Slots<A>(ElmList<A> items)
+    {
+        var slots = new Slot<A>[Length(items)];
+        for (var index = 0; index < slots.Length; index++, items = items.Tail)
+            slots[index].Item = items.Head;
+        return slots;
+    }
+
     /// <summary><c>List.foldl step made (List.reverse items)</c> without the reversed list.</summary>
     /// <remarks>
     /// An array is one object, where a reversed copy is one for each item. Copying them is most of what collecting
@@ -21,13 +35,68 @@ public static class Lists
     [Elm("Elm.Kernel.List.foldReversed")]
     public static B FoldReversed<A, B>(Fn<A, Fn<B, B>> step, B made, ElmList<A> items)
     {
-        var all = items.ToArray();
+        var all = Slots(items);
         if (step is Fn2<A, B, B> both)
             for (var index = all.Length - 1; index >= 0; index--)
-                made = both.Call(all[index], made);
+                made = both.Call(all[index].Item, made);
         else
             for (var index = all.Length - 1; index >= 0; index--)
-                made = step.Call(all[index]).Call(made);
+                made = step.Call(all[index].Item).Call(made);
+        return made;
+    }
+
+    // elm/core's own versions, below, ask what kind of function they were given at every item. For items that are not
+    // numbers that costs more than the call. These ask once, and call it for the items in the same order: `map`,
+    // `filter` and `foldr` begin with the last.
+
+    [Elm("Elm.Kernel.List.foldl")]
+    public static B Foldl<A, B>(Fn<A, Fn<B, B>> step, B made, ElmList<A> items)
+    {
+        if (step is Fn2<A, B, B> both)
+            for (; !items.IsEmpty; items = items.Tail)
+                made = both.Call(items.Head, made);
+        else
+            for (; !items.IsEmpty; items = items.Tail)
+                made = step.Call(items.Head).Call(made);
+        return made;
+    }
+
+    [Elm("Elm.Kernel.List.map")]
+    public static ElmList<B> Map<A, B>(Fn<A, B> function, ElmList<A> items)
+    {
+        var made = ElmList<B>.Empty;
+        var all = Slots(items);
+        for (var index = all.Length - 1; index >= 0; index--)
+            made = new(function.Call(all[index].Item), made);
+        return made;
+    }
+
+    [Elm("Elm.Kernel.List.filter")]
+    public static ElmList<A> Filter<A>(Fn<A, bool> isGood, ElmList<A> items)
+    {
+        var made = ElmList<A>.Empty;
+        var all = Slots(items);
+        for (var index = all.Length - 1; index >= 0; index--)
+            if (isGood.Call(all[index].Item))
+                made = new(all[index].Item, made);
+        return made;
+    }
+
+    [Elm("Elm.Kernel.List.length")]
+    public static long Length<A>(ElmList<A> items)
+    {
+        var count = 0L;
+        for (; !items.IsEmpty; items = items.Tail)
+            count++;
+        return count;
+    }
+
+    [Elm("Elm.Kernel.List.reverse")]
+    public static ElmList<A> Reverse<A>(ElmList<A> items)
+    {
+        var made = ElmList<A>.Empty;
+        for (; !items.IsEmpty; items = items.Tail)
+            made = new(items.Head, made);
         return made;
     }
 

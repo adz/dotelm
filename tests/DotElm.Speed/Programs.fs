@@ -15,6 +15,12 @@ let private expected = [
     "runList", 375006750021L
     "runListWithCore", 375006750021L
     "runTree", 14999850000L
+    "runDict", 9999997508L
+    "runDictOfStrings", 416672L
+    "runSet", 833416666L
+    "runArray", 10000194443L
+    "runItems", 500100L
+    "runText", 200167780L
 ]
 
 let private summary (samples: float list) =
