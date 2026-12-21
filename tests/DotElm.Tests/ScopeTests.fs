@@ -78,10 +78,7 @@ let ``a failure closes too, and what could not be opened is not closed`` () =
 let ``a scope closes its own before the next step, and leaves the rest open`` () =
     let log = Log()
     let inner ending = log.Open "inner" |> andThen (fun _ -> ending) |> Work.Scoped
-    let steps ending =
-        log.Open "outer"
-        |> andThen (fun _ -> inner ending)
-        |> andThen (fun _ -> log.Say "after")
+    let steps ending = log.Open "outer" |> andThen (fun _ -> inner ending) |> andThen (fun _ -> log.Say "after")
     run (steps (succeed (Unit()))) |> ignore
     let closed = [ "open outer"; "open inner"; "close inner"; "after"; "close outer" ]
     Assert.Equal<string list>(closed, log.Lines)
@@ -172,7 +169,8 @@ let ``what is opened just as its process is stopped is closed`` () =
         })
     let steps =
         spawn slow
-        |> andThen (fun id -> wait |> andThen (fun _ -> log.Say "go") |> andThen (fun _ -> release) |> andThen (fun _ -> kill id))
+        |> andThen (fun id ->
+            wait |> andThen (fun _ -> log.Say "go") |> andThen (fun _ -> release) |> andThen (fun _ -> kill id))
         |> andThen (fun _ -> log.Say "stopped")
     run steps |> ignore
     Assert.Equal<string list>([ "go"; "open late"; "close late"; "stopped" ], log.Lines)

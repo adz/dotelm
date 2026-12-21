@@ -146,9 +146,8 @@ sealed class Outside<X, A>(Func<Services, CancellationToken, Task<Result<X, A>>>
         };
 }
 
-/// <summary>Opens something, and has the scope close it. Opened too late for a stopped process, it is closed all the same.</summary>
-sealed class Opening<X, A>(Func<Services, CancellationToken, Task<Result<X, A>>> open, Func<A, Task> close)
-    : Task<X, A>
+/// <summary>Opens something and has it closed, even if its process was stopped in the meantime.</summary>
+sealed class Opening<X, A>(Func<Services, CancellationToken, Task<Result<X, A>>> open, Func<A, Task> close) : Task<X, A>
 {
     internal override Step Run(Process process)
     {
@@ -261,16 +260,12 @@ public sealed class Process : ElmValue
     internal Step Close(int left, Func<Step> next) => open.Count <= left ? next() : After(CloseDownTo(left), next);
 
     /// <summary>Closes everything, and then says that the process has ended.</summary>
-    internal Step End(Action ended = null) =>
-        Close(
-            0,
-            () =>
-            {
-                Scheduler.Holding.Remove(this);
-                ended?.Invoke();
-                return null;
-            }
-        );
+    internal Step End(Action ended = null) => Close(0, () =>
+        {
+            Scheduler.Holding.Remove(this);
+            ended?.Invoke();
+            return null;
+        });
 
     /// <summary>One thing that will not close does not keep the others open.</summary>
     async Task CloseDownTo(int left)
@@ -399,8 +394,8 @@ sealed class Scheduler(Services services, CancellationToken stop)
     }
 
     /// <summary>
-    /// Runs until nothing can happen any more, or <paramref name="isOver"/> says that it is enough. Whatever is still open
-    /// then is closed, also after a fault or when the run is stopped.
+    /// Runs until nothing can happen any more, or <paramref name="isOver"/> says that it is enough.
+    /// Whatever is still open then is closed, also after a fault or when the run is stopped.
     /// </summary>
     public async Task Run(Func<bool> isOver)
     {
@@ -480,9 +475,9 @@ public static class Work
         new Outside<X, A>(work);
 
     /// <summary>
-    /// Opens something that has to be closed, such as a connection. It is closed when the process that opened it ends, or
-    /// the work in <see cref="Scoped"/> around it: once, after what was opened later, and whether that ended well, failed or
-    /// was stopped. Whoever stopped it goes on afterwards.
+    /// Opens something that has to be closed, such as a connection. It is closed when the process that opened it
+    /// ends, or the work in <see cref="Scoped"/> around it: once, and after what was opened later. That is so
+    /// whether it ended well, failed or was stopped. Whoever stopped it goes on afterwards.
     /// </summary>
     public static Task<X, A> Open<X, A>(
         Func<Services, CancellationToken, Task<Result<X, A>>> open,
