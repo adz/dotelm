@@ -19,6 +19,10 @@ dotnet tools/Readability/bin/Debug/net10.0/Readability.dll --self-test
 dotnet tools/Readability/bin/Debug/net10.0/Readability.dll --check . tools/readability-exceptions.json
 """
 
+[tasks.mutate]
+description = "Seeded prover mutations with compiled quick/full replay (up to 2000 candidates)"
+run = "bash scripts/mutate.sh"
+
 [tasks.publish-aot-client]
 description = "Publish the native-AOT check --pipe client"
 run = "dotnet publish src/Termacy.Elm.Cli.Client -c Release -v q -m:1 -nr:false"
