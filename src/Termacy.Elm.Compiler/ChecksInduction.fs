@@ -299,6 +299,14 @@ let private induct (context: ChecksTranslate.Context) (root: Definition) target 
 
 /// Solves the rewritten program for every case of the inducted argument, within two seconds in all. Its models are
 /// never replay witnesses: a case need not be reachable.
+/// How the cases of an induction came out: all hold, one breaks (z3 found a case, maybe unreachable, where the step
+/// fails), or neither was settled.
+[<RequireQualifiedAccess>]
+type private Step =
+    | Holds
+    | Breaks
+    | Undecided
+
 let private solveCases
     (context: ChecksTranslate.Context)
     (z3: ChecksZ3.Z3)
@@ -315,12 +323,20 @@ let private solveCases
             Contracts = contracts
     }
     let started = System.Environment.TickCount64
-    plans
-    |> List.forall (fun plan ->
-        let remaining = 2000L - (System.Environment.TickCount64 - started)
-        remaining > 0L
-        && (let limit = min z3.Timeout (max 1 (int remaining / 2))
-            ChecksZ3.solve context { z3 with Timeout = limit } obligation plan = ChecksOutcome.Valid))
+    let rec each plans =
+        match plans with
+        | [] -> Step.Holds
+        | plan :: rest ->
+            let remaining = 2000L - (System.Environment.TickCount64 - started)
+            if remaining <= 0L then
+                Step.Undecided
+            else
+                let limit = min z3.Timeout (max 1 (int remaining / 2))
+                match ChecksZ3.solve context { z3 with Timeout = limit } obligation plan with
+                | ChecksOutcome.Valid -> each rest
+                | ChecksOutcome.Counterexample _ -> Step.Breaks
+                | ChecksOutcome.Incomplete _ -> Step.Undecided
+    each plans
 
 /// A check that calls itself: each recursive call on a smaller argument is assumed true when that argument meets the
 /// check's assumptions.
@@ -354,7 +370,7 @@ let prove (context: ChecksTranslate.Context) z3 (eligibility: Expr option) (root
                         (conjunction item.Site (compare "Elm.Kernel.Utils.lt" values[index] before) allowed)
             Form.Let({ Recursive = false; Bindings = bindings }, check)
         induct context root root.Name replaceCall (fun rewritten plans ->
-            solveCases context z3 (definitions.Add(root.Name, rewritten)) Map.empty rewritten plans)
+            solveCases context z3 (definitions.Add(root.Name, rewritten)) Map.empty rewritten plans = Step.Holds)
     | _ -> None
 
 let private occurrences target (item: Expr) =
@@ -503,6 +519,13 @@ let private calledOnce definitions (obligation: Definition) (parts: Obligation) 
         Map.tryFind target definitions |> Option.map (fun callee -> callee, head, instantiation)
     | _ -> None
 
+/// What induction over a recursive function's calls found.
+[<RequireQualifiedAccess>]
+type Induction =
+    | Proved of basis: string
+    /// The step fails in some case, though that case may be unreachable: the reason it stays unproved.
+    | Breaks of note: string
+
 /// The `ensures` obligation of a recursive function f: f is unfolded once, and each of its recursive calls on a
 /// strictly smaller argument becomes a fresh value that keeps the same promise, provided that call meets f's
 /// requires and the obligation's assumptions (otherwise it faults, and nothing is proved). The promise is never
@@ -524,6 +547,7 @@ let proveRecursive (context: ChecksTranslate.Context) z3 (eligibility: Expr opti
             | kept -> List.reduceBack (conjunction site) kept
         let smaller = { callee.Name with Name = callee.Name.Name + "$smaller" }
         let mutable descent = None
+        let mutable breaks = false
         let replaceCall _ numeric index _ (item: Expr) (arguments: Expr list) =
             descent <- Some(numeric, index)
             Form.Apply({ head with Site = item.Site; Form = Form.Global(smaller, instantiation) }, arguments)
@@ -533,22 +557,48 @@ let proveRecursive (context: ChecksTranslate.Context) z3 (eligibility: Expr opti
             | Some(numeric, index) ->
                 let contract = hypothesis site parts eligibility requires numeric index
                 let program = definitions.Add(callee.Name, rewritten)
-                solveCases
-                    context
-                    z3
-                    program
-                    (Map.ofList [ smaller, [ contract ] ])
-                    (rebuilt obligation parts requires)
-                    plans
-        induct context callee callee.Name replaceCall solve
-        |> Option.map (fun basis ->
-            let name = String.concat "." (callee.Name.Module.Name @ [ callee.Name.Name ])
-            $"induction over the recursive calls of {name}, assuming its promise for smaller arguments; " + basis)
+                let step =
+                    solveCases
+                        context
+                        z3
+                        program
+                        (Map.ofList [ smaller, [ contract ] ])
+                        (rebuilt obligation parts requires)
+                        plans
+                if step = Step.Breaks then breaks <- true
+                step = Step.Holds
+        let name = String.concat "." (callee.Name.Module.Name @ [ callee.Name.Name ])
+        match induct context callee callee.Name replaceCall solve with
+        | Some basis ->
+            Some(
+                Induction.Proved(
+                    $"induction over the recursive calls of {name}, assuming its promise for smaller arguments; "
+                    + basis
+                )
+            )
+        | None when breaks ->
+            Some(
+                Induction.Breaks(
+                    $"induction over the recursive calls of {name} does not go through: a case can break the promise "
+                    + "even when the smaller calls keep it, for example by overflowing; add a bound (such as a maximum "
+                    + "depth in the type's rule) or a stronger promise"
+                )
+            )
+        | None -> None
 
 /// A check over a list or a recursive custom type that never looks past the first level of that argument: its
 /// cases (empty, or a first element and an opaque rest; each constructor with opaque recursive fields) cover every
 /// value, because inspecting or comparing an opaque part is never modelled and so cannot prove anything.
 let proveByCases (context: ChecksTranslate.Context) z3 (root: Definition) =
+    let rec mentions name kind =
+        match kind with
+        | Type.Named(other, given) -> other = name || List.exists (mentions name) given
+        | Type.Function(argument, result) -> mentions name argument || mentions name result
+        | Type.Tuple items -> List.exists (mentions name) items
+        | Type.Record(fields, _) -> fields |> Map.exists (fun _ field -> mentions name field)
+        | Type.Variable _
+        | Type.Unit
+        | Type.Poison _ -> false
     let recursive kind =
         match kind with
         | Type.Named(name, _) when Language.primitive name = Some Primitive.List -> true
@@ -556,9 +606,7 @@ let proveByCases (context: ChecksTranslate.Context) z3 (root: Definition) =
             context.Types
             |> Map.tryFind name
             |> Option.exists (fun definition ->
-                definition.Cases
-                |> List.exists (fun (_, fields) ->
-                    fields |> List.exists (fun field -> (sprintf "%A" field).Contains(sprintf "%A" name))))
+                definition.Cases |> List.exists (fun (_, fields) -> List.exists (mentions name) fields))
         | _ -> false
     match root.Body.Form with
     | Form.Lambda(parameters, body) when body.Type = ChecksInput.boolType ->
@@ -581,7 +629,7 @@ let proveByCases (context: ChecksTranslate.Context) z3 (root: Definition) =
                             | Some(definition: Definition) ->
                                 program.Add(name, { definition with Body = settled definition.Body })
                             | None -> program)
-                    if solveCases context z3 program Map.empty program[root.Name] plans then
+                    if solveCases context z3 program Map.empty program[root.Name] plans = Step.Holds then
                         let basis = "whose deeper parts it never inspects; checked 64-bit arithmetic"
                         Some $"cases of argument {parameter.Name}, {basis}"
                     else

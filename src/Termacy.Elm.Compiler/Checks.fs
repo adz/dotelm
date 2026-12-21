@@ -1160,11 +1160,15 @@ let private tryInduction (preparation: PropertyPreparation) solver result =
         let definition = inputs.Definitions[result.Property]
         let context = translationContext inputs
         let premise = Map.tryFind result.Property preparation.Assumptions
-        match
+        let recursive = lazy (ChecksInduction.proveRecursive context solver premise definition)
+        let proved =
             ChecksInduction.prove context solver premise definition
-            |> Option.orElseWith (fun () -> ChecksInduction.proveRecursive context solver premise definition)
+            |> Option.orElseWith (fun () ->
+                match recursive.Value with
+                | Some(ChecksInduction.Induction.Proved basis) -> Some basis
+                | _ -> None)
             |> Option.orElseWith (fun () -> ChecksInduction.proveByCases context solver definition)
-        with
+        match proved with
         | Some basis -> {
             result with
                 Verdict = Verdict.Proved
@@ -1178,7 +1182,17 @@ let private tryInduction (preparation: PropertyPreparation) solver result =
                         Verdict.Proved
                         basis
           }
-        | None -> result
+        | None ->
+            match recursive.Value with
+            | Some(ChecksInduction.Induction.Breaks note) ->
+                let found = result.Diagnostic.Found
+                let found =
+                    if found.Contains "induction is not established" then
+                        found.Replace("induction is not established", note)
+                    else
+                        found + "; " + note
+                { result with Diagnostic = { result.Diagnostic with Found = found } }
+            | _ -> result
 
 let private qualified (name: GlobalName) = String.concat "." (name.Module.Name @ [ name.Name ])
 

@@ -712,3 +712,13 @@ let ``a check over the first level of a list is proved by its cases`` name expec
     match expected with
     | "NotProved" -> Assert.True(answer.Verdict <> Checks.Verdict.Proved, answer.Diagnostic.Found)
     | expected -> Assert.True((answer.Verdict.ToString() = expected), answer.Diagnostic.Found)
+
+/// A count that may overflow stays unproved, and says why: the induction step breaks at `1 + depth parent`.
+[<Fact>]
+let ``a recursive count that may overflow says the induction step breaks`` () =
+    let text = IO.File.ReadAllText(IO.Path.Combine(__SOURCE_DIRECTORY__, "fixtures", "recursion", "depth.elm"))
+    let report = (checker ()).Run(lower [ source "Recursive" text ])
+    let answer = report.Answers |> List.find (fun answer -> answer.Property.Name = "depth/ensures1")
+    Assert.NotEqual(Checks.Verdict.Proved, answer.Verdict)
+    Assert.Contains("does not go through", answer.Diagnostic.Found)
+    Assert.Contains("overflowing", answer.Diagnostic.Found)
