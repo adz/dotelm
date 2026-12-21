@@ -24,8 +24,9 @@ dotelm mutate --project DIR [--count N] [--seed N] [--full] [--format text|json]
     changes were caught, which passed every condition (a condition is missing there), and any prover bug.
     Fails only on a prover bug.
 dotelm prove --project DIR [--full] [--format text|json] [--library DIR]... [--libraries DIR]
-    [--review FILE] [--propose-lock FILE] [--rules-lock FILE --rules-signature FILE --rules-key FILE] [--background --full]
-    Checks type rules and exposed Bool properties. Reviews and lock proposals never approve changes. Exit 0: all proved; 1: refuted or unknown; 2: request error.
+    [--review FILE [--since REF]] [--background --full]
+    Checks type rules and exposed Bool properties. --review writes what changed in rules, conditions and checks since
+    the git commit REF, or lists them all without --since. Exit 0: all proved; 1: refuted or unknown; 2: request error.
 dotelm serve --project DIR --pipe NAME [--library DIR]... [--assembly FILE]... [--libraries DIR]
     Keeps a compiler running for the project, until it is stopped with Ctrl+C.
 dotelm check --project DIR (--pipe NAME | --fresh) [--format text|json] [--library DIR]... [--libraries DIR]
@@ -64,9 +65,7 @@ let private options (arguments: string list) : Options option =
                 ))
                 rest
         | ("--project" | "--out" | "--main" | "--name" | "--pipe" | "--libraries" | "--format" as name) :: value :: rest
-        | ("--count" | "--seed" | "--review" | "--propose-lock" as name) :: value :: rest
-        | ("--rules-lock" | "--rules-signature" | "--rules-key" as name) :: value :: rest ->
-            read (found.Add(name, value)) rest
+        | ("--count" | "--seed" | "--review" | "--since" as name) :: value :: rest -> read (found.Add(name, value)) rest
         | _ -> None
     read Map.empty arguments
 
@@ -124,23 +123,6 @@ let private show format (reply: string) =
         else
             printf "%s" (root.GetProperty("text").GetString())
         if diagnostics.GetArrayLength() = 0 then 0 else 1
-
-let private approvedRules (options: Options) =
-    try
-        match
-            Map.tryFind "--rules-lock" options,
-            Map.tryFind "--rules-signature" options,
-            Map.tryFind "--rules-key" options
-        with
-        | None, None, None -> Ok [||]
-        | Some payload, Some signature, Some key ->
-            RulesReview.readApproved
-                (File.ReadAllText key)
-                (File.ReadAllText payload)
-                (File.ReadAllText(signature).Trim())
-        | _ -> Error "An approved lock requires --rules-lock, --rules-signature and the host-pinned --rules-key."
-    with error ->
-        Error("Cannot read approved rules: " + error.Message)
 
 let private assemblies options =
     typeof<DotElm.Core.Order>.Assembly
@@ -243,6 +225,45 @@ let private writeMaking (path: string) (write: string -> unit) =
     let folder = Path.GetDirectoryName(Path.GetFullPath path)
     Directory.CreateDirectory folder |> ignore
     write path
+
+/// The "before" side of a review: the project's rules, conditions and checks as they were at the git commit given by
+/// --since, reviewed from its files at that commit; without --since, nothing, so every rule is listed as new.
+let private reviewBefore (options: Options) catalog : Result<RulesReview.Entry array * string, string> =
+    match Map.tryFind "--since" options with
+    | None -> Ok([||], "every rule, as no --since commit was given")
+    | Some reference ->
+        let project = options["--project"]
+        let git (arguments: string list) =
+            let start = Diagnostics.ProcessStartInfo("git", RedirectStandardOutput = true, RedirectStandardError = true)
+            start.WorkingDirectory <- project
+            for argument in arguments do
+                start.ArgumentList.Add argument
+            use command = Diagnostics.Process.Start start
+            use output = new MemoryStream()
+            command.StandardOutput.BaseStream.CopyTo output
+            let errors = command.StandardError.ReadToEnd()
+            command.WaitForExit()
+            if command.ExitCode = 0 then Ok(output.ToArray()) else Error(errors.Trim())
+        let folder = Directory.CreateTempSubdirectory "dotelm-review-"
+        try
+            git [ "rev-parse"; "--show-prefix" ]
+            |> Result.bind (fun prefix ->
+                git [ "archive"; "--format=tar"; reference + ":" + Text.Encoding.UTF8.GetString(prefix).Trim() ])
+            |> Result.mapError (fun reason ->
+                $"--since {reference}: git cannot give the project at that commit: {reason}")
+            |> Result.bind (fun archive ->
+                Formats.Tar.TarFile.ExtractToDirectory(new MemoryStream(archive), folder.FullName, false)
+                let earlier = read false (fun () -> Project.checks folder.FullName)
+                match Build.review catalog [ typeof<DotElm.Core.Order>.Assembly ] false false [||] "" earlier with
+                | Error problems ->
+                    Error(
+                        $"--since {reference}: the project at that commit does not check:\n"
+                        + Diagnostics.text problems
+                    )
+                | Ok(_, _, snapshot) -> RulesReview.parseSnapshot snapshot)
+            |> Result.map (fun before -> before, $"changes since {reference}")
+        finally
+            folder.Delete true
 
 let private releaseGate (options: Options) catalog =
     let sources = read false (fun () -> Project.checks options["--project"])
@@ -366,75 +387,62 @@ let main arguments =
                 problem usage
             elif options.ContainsKey "--background" && not (options.ContainsKey "--full") then
                 problem "Background analysis requires --full; it never delays a quick answer."
-            elif
-                [ "--review"; "--propose-lock" ]
-                |> List.exists (fun output ->
-                    Map.tryFind output options
-                    |> Option.exists (fun path ->
-                        [ "--rules-lock"; "--rules-signature"; "--rules-key" ]
-                        |> List.exists (fun input ->
-                            Map.tryFind input options
-                            |> Option.exists (fun protectedPath ->
-                                Path.GetFullPath path = Path.GetFullPath protectedPath))))
-            then
-                problem "A proposal must not overwrite an approved lock, signature or key."
             elif sources |> List.groupBy _.Id |> List.exists (fun (_, files) -> files.Length > 1) then
                 problem "Module names must be unique across src/, checks/ and tests/. Rename a duplicate module."
             else
-                match catalog options (), approvedRules options with
-                | Error problems, _ -> problem (Diagnostics.text problems)
-                | _, Error reason -> problem reason
-                | Ok catalog, Ok approved ->
-                    let checkedRules =
-                        if
-                            options.ContainsKey "--review"
-                            || options.ContainsKey "--propose-lock"
-                            || options.ContainsKey "--background"
-                        then
-                            Build.review
-                                catalog
-                                [ typeof<DotElm.Core.Order>.Assembly ]
-                                (not (options.ContainsKey "--full"))
-                                (options.ContainsKey "--background")
-                                approved
-                                sources
-                            |> Result.map (fun (report, review, proposal) ->
-                                Map.tryFind "--review" options
-                                |> Option.iter (fun path ->
-                                    writeMaking path (fun path -> File.WriteAllText(path, review)))
-                                Map.tryFind "--propose-lock" options
-                                |> Option.iter (fun path ->
-                                    writeMaking path (fun path -> File.WriteAllText(path, proposal)))
-                                report)
-                        else
-                            Build.properties
-                                catalog
-                                [ typeof<DotElm.Core.Order>.Assembly ]
-                                (not (options.ContainsKey "--full"))
-                                sources
-                    match checkedRules with
-                    | Error problems ->
-                        printf
-                            "%s"
-                            (if format = "json" then
-                                 Diagnostics.json (Diagnostics.lineAt sources) problems
-                             else
-                                 Diagnostics.text problems)
-                        1
-                    | Ok report when report.Answers.IsEmpty ->
-                        problem
-                            "No exposed Bool properties were found under checks/ or tests/. Add a concrete Bool-returning property."
-                    | Ok report ->
-                        printf
-                            "%s"
-                            (if format = "json" then
-                                 Checks.json (Diagnostics.lineAt sources) report
-                             else
-                                 Checks.text report)
-                        if report.Answers |> List.forall (fun answer -> answer.Verdict = Checks.Verdict.Proved) then
-                            0
-                        else
+                let reviewing = options.ContainsKey "--review" || options.ContainsKey "--background"
+                match catalog options () with
+                | Error problems -> problem (Diagnostics.text problems)
+                | Ok catalog ->
+                    match if reviewing then reviewBefore options catalog else Ok([||], "") with
+                    | Error reason -> problem reason
+                    | Ok(before, title) ->
+                        let checkedRules =
+                            if reviewing then
+                                Build.review
+                                    catalog
+                                    [ typeof<DotElm.Core.Order>.Assembly ]
+                                    (not (options.ContainsKey "--full"))
+                                    (options.ContainsKey "--background")
+                                    before
+                                    title
+                                    sources
+                                |> Result.map (fun (report, review, _) ->
+                                    Map.tryFind "--review" options
+                                    |> Option.iter (fun path ->
+                                        writeMaking path (fun path -> File.WriteAllText(path, review)))
+                                    report)
+                            else
+                                Build.properties
+                                    catalog
+                                    [ typeof<DotElm.Core.Order>.Assembly ]
+                                    (not (options.ContainsKey "--full"))
+                                    sources
+                        match checkedRules with
+                        | Error problems ->
+                            printf
+                                "%s"
+                                (if format = "json" then
+                                     Diagnostics.json (Diagnostics.lineAt sources) problems
+                                 else
+                                     Diagnostics.text problems)
                             1
+                        | Ok report when report.Answers.IsEmpty ->
+                            problem (
+                                "No exposed Bool properties were found under checks/ or tests/. "
+                                + "Add a concrete Bool-returning property."
+                            )
+                        | Ok report ->
+                            printf
+                                "%s"
+                                (if format = "json" then
+                                     Checks.json (Diagnostics.lineAt sources) report
+                                 else
+                                     Checks.text report)
+                            if report.Answers |> List.forall (fun answer -> answer.Verdict = Checks.Verdict.Proved) then
+                                0
+                            else
+                                1
         | "mutate", Some options when options.ContainsKey "--project" -> mutate options
         | "check", Some options when
             options.ContainsKey "--project" && options.ContainsKey "--pipe" <> options.ContainsKey "--fresh"

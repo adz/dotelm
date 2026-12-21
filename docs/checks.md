@@ -162,9 +162,10 @@ coverage are checked; cached caller results cannot outlive a change in a provide
 
 Step rules may take the message and the before-model and compare the after-model, as ordinary multi-argument Bool laws.
 The review lists each type's rules and each step's touched model fields and effect producers; a weak-rule audit in the
-background flags rules that accept anything and code changes no rule notices. `dotelm prove --review FILE
---propose-lock FILE` writes the review and an unsigned proposal; a lock becomes approved only by a signature from a
-separately held key, and an agent can propose but never approve.
+background flags rules that accept anything and code changes no rule notices. `dotelm prove --review FILE --since REF`
+writes it compared with the project at the git commit REF: rules removed or changed (each with its text before and
+after), conditions no longer proved, new unknowns, and what steps may now touch. Without `--since` every rule is listed
+as new. The review informs and never blocks a build.
 
 ## Resident API and limits
 

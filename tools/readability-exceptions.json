@@ -764,13 +764,6 @@
   },
   {
     "File": "src/DotElm.Cli/Program.fs",
-    "Name": "[--review FILE] [--propose-lock FILE] [--rules-lock FILE --rules-signature FILE --rules-key FILE] [--background --full]",
-    "Size": 123,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Cli/Program.fs",
     "Name": "main",
     "Size": 194,
     "Count": 1,

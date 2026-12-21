@@ -162,12 +162,13 @@ type PropertySession(catalog: Bootstrap.Catalog, assemblies: Reflection.Assembly
                 if not (checkedModules.ContainsKey id) then lowered.Remove id |> ignore
             Ok(checker.Run(modules, ?quick = quick))
 
-    /// Produces review text and an unsigned proposal. Approval belongs to a separately held signing key.
+    /// The review text, compared with `before` (described by `title`), and this version's snapshot.
     member this.Review
         (
             snapshot: Session.Snapshot,
             reply: Session.Reply,
-            approved: RulesReview.Entry array,
+            before: RulesReview.Entry array,
+            title: string,
             ?quick: bool,
             ?background: bool
         ) =
@@ -192,7 +193,7 @@ type PropertySession(catalog: Bootstrap.Catalog, assemblies: Reflection.Assembly
                 else
                     ""
             report,
-            RulesReview.propose approved current + "\n## Current step footprints\n" + touched + "\n" + deeper,
+            RulesReview.propose title before current + "\n## Current step footprints\n" + touched + "\n" + deeper,
             RulesReview.payload current)
 
 /// A fresh source check; resident clients keep a PropertySession beside their checking snapshot.
@@ -210,8 +211,9 @@ let review
     (assemblies: Reflection.Assembly list)
     quick
     background
-    approved
+    before
+    title
     (sources: SourceFile list)
     =
     let snapshot, reply = Session.empty catalog |> Session.update 1L (List.map Session.Replace sources)
-    PropertySession(catalog, assemblies).Review(snapshot, reply, approved, quick = quick, background = background)
+    PropertySession(catalog, assemblies).Review(snapshot, reply, before, title, quick = quick, background = background)

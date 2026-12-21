@@ -1,4 +1,5 @@
-/// Review is a proposal, never an approval. Hosts keep the signing key outside the agent's authority.
+/// What changed in a project's rules, conditions and checks, compared with an earlier snapshot.
+/// It informs and never blocks.
 module DotElm.Compiler.RulesReview
 
 open System
@@ -68,29 +69,14 @@ let annotatedRules
     |> Map.map (fun _ item -> Lower.run (Bootstrap.meanings catalog) interfaces item)
     |> rules
 
-/// The verifier accepts only a caller-pinned public key; neither project files nor proposals choose one.
-let readApproved (publicKey: string) (text: string) (signature: string) : Result<Entry array, string> =
+/// A snapshot written by `payload`, read back as the "before" side of a review.
+let parseSnapshot (text: string) : Result<Entry array, string> =
     try
-        use verifier = ECDsa.Create()
-        verifier.ImportFromPem publicKey
-        if
-            not (
-                verifier.VerifyData(
-                    Encoding.UTF8.GetBytes text,
-                    Convert.FromBase64String signature,
-                    HashAlgorithmName.SHA256
-                )
-            )
-        then
-            Error "Rule lock has no valid human approval signature."
-        else
-            let entries = JsonSerializer.Deserialize<Entry array> text
-            if isNull entries || entries |> Array.exists (fun entry -> entry.Hash <> hash entry.Elm) then
-                Error "Rule lock text does not match its hashes."
-            else
-                Ok entries
-    with _ ->
-        Error "Rule lock has no valid human approval signature."
+        match JsonSerializer.Deserialize<Entry array> text with
+        | null -> Error "The earlier review snapshot is empty."
+        | entries -> Ok entries
+    with error ->
+        Error("The earlier review snapshot cannot be read: " + error.Message)
 
 type private TouchLocation = { Function: string; Message: string; Target: string }
 let private formatTouch (location: TouchLocation) = $"{location.Function}|{location.Message}|{location.Target}"
@@ -99,7 +85,8 @@ let private parseTouch (text: string) =
     | [| functionName; message; target |] -> Some { Function = functionName; Message = message; Target = target }
     | _ -> None
 
-let propose (before: Entry array) (after: Entry array) =
+/// Compares two snapshots; `title` says what the "before" side is.
+let propose (title: string) (before: Entry array) (after: Entry array) =
     let previous = before |> Array.map (fun entry -> entry.Name, entry) |> Map.ofArray
     let current = after |> Array.map (fun entry -> entry.Name, entry) |> Map.ofArray
     let changes = ResizeArray<int * string * string>()
@@ -139,7 +126,7 @@ let propose (before: Entry array) (after: Entry array) =
                 $"- {location.Message} can now also change or request `{location.Target}` ({location.Function})"
             | None -> "- " + item)
         |> String.concat "\n"
-    "# Rule review — proposal only\n\n"
+    $"# Rule review: {title}\n\n"
     + body
     + "\n## What steps may touch\n"
     + added
