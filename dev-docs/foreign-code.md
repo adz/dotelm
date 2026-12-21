@@ -1,0 +1,78 @@
+# Using .NET libraries from Elm
+
+The design agreed on 22 December 2026 for milestone 16 of [plan.md](plan.md). Scopes are being built; the rest is not.
+What works today is in [the boundary guide](../docs/boundary.md).
+
+The question: how does a program use any .NET library without losing what Elm promises? A .NET method does not say
+whether it changes something, what it throws, or whether its nulls are meant.
+
+## Scopes
+
+`Work.Open` opens something and says how to close it. It is closed when the process that opened it ends, or the work in
+`Work.Scoped` around it. Every command of a program is a process, so whatever is forgotten is open no longer than that.
+
+1. Everything is closed once, in reverse order.
+2. That happens after success, failure and stopping alike.
+3. Nothing goes on until closing has finished. Whoever stops a process waits, also for work that still uses what is open.
+4. What goes wrong while closing is reported, after the rest is closed.
+
+Using something after its scope has closed is an error value. Elm's types cannot prevent it.
+
+**Rejected:** a `withConnection` function for each thing that closes. It nests, holds one thing at a time, and cannot
+hand what it opened to its caller. **Rejected:** running `Task` on Axial. The runner here is small and keeps one order,
+so that runs repeat under a simulated clock; Axial is made for work on several threads. A library may write its own
+work as an Axial `Flow`.
+
+## Generated bindings
+
+A list names the .NET methods wanted, what to call them, which effect each has and which are pure. From it a command
+writes an Elm module and the .NET code for it. Both are kept in the repository and can be read.
+
+| .NET | Elm |
+| --- | --- |
+| a class | a type that cannot be looked into |
+| any method, async or not | a `Task`, unless the list says it is pure |
+| an exception | one `Failure`: its name, code and message |
+| a pure method that can throw | a `Result` |
+| `string?`, `int?` | `Maybe` |
+| `string` in a library that marks its nulls | `String`, checked: a null all the same is a failure |
+| `string` in a library that does not | `Maybe`, unless the list says it is never null |
+| what cannot be translated | nothing, and the reason is given |
+
+What a method can throw is not in its metadata and cannot be worked out reliably, so everything is caught.
+A method wrongly called pure could make a proof false. One wrongly called a `Task` only costs convenience.
+
+## Hiding
+
+A library that is not allowed to expose a generated module, or a .NET type in anything it exposes, has to offer
+something of its own: a record of functions such as `{ save : Order -> Task Problem Int }`. The program passes it as an
+argument, and a test passes another. An extensible record shows what a function needs, and the compiler infers it:
+
+```elm
+checkout : { r | orders : Orders, payments : Payments } -> Cart -> Task Problem Receipt
+```
+
+Steps that must happen together, such as a transaction, are one function of the library.
+Open question: a library can offer a `Task` that asks for nothing, and then the type does not show what it touches.
+
+**Rejected:** a `Flow` that carries the record. A trial inferred the same needs, but an argument does that already.
+
+## Threads
+
+- Waiting stays on the threads .NET shares.
+- A call that blocks gets a thread of its own. The generator sees which methods are not async.
+- A long calculation in Elm is given to a few threads set aside, on request. Steps that take long are reported by name.
+
+Stopping a calculation needs checks in the compiled code, as the limit on recursion does, so the two are built together.
+First to find out: whether this library's collections can be read by two threads at once.
+
+## Steps in order
+
+`Task.andThen` nests. A notation that only turns into `andThen` would read better, but elm-format, editors and other
+tools reject it. Code that calls .NET builds only here anyway. It is decided on the web example's database code, written
+with the parts above.
+
+## A language of our own
+
+An idea for later: Elm with effects in the types, as in Koka, such as `<Orders, Payments>`. The records above are the
+same effects, so nothing here stands in its way.

@@ -107,21 +107,14 @@ public static class FileFunctions
         internal override Step Run(Process process)
         {
             var running = work(process.Scheduler.Services.Get<IFiles>(), process.Stop);
-            process.Wait();
-            running.ContinueWith(
-                done =>
-                    process.Scheduler.Post(() =>
-                        process.Continue(() =>
-                        {
-                            done.GetAwaiter().GetResult();
-                            return null;
-                        })
-                    ),
-                CancellationToken.None,
-                TaskContinuationOptions.ExecuteSynchronously,
-                TaskScheduler.Default
+            return process.After(
+                running,
+                () =>
+                {
+                    running.GetAwaiter().GetResult();
+                    return process.End();
+                }
             );
-            return null;
         }
     }
 }
