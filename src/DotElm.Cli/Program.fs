@@ -250,6 +250,7 @@ let private releaseGate (options: Options) catalog =
             eprintf "%s" (Diagnostics.text problems)
             false
         | Ok report ->
+            eprintfn "%s" (ReleaseGate.evidence report)
             match ReleaseGate.judge report.Answers exceptions with
             | Ok approved ->
                 for line in approved do

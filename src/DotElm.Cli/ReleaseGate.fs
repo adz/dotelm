@@ -64,6 +64,16 @@ let judge (answers: Checks.Answer list) (exceptions: Map<string, string>) : Resu
             open'
             |> List.map (fun answer ->
                 let name = qualified answer.Property
-                $"{name}: released unproved, approved: {exceptions[name]}")
+                $"{name}: released unproved, approved: {exceptions[name]}"
+                + $" (tested on {answer.Samples} cases, not proved)")
         )
     | blocking -> Error blocking
+
+/// What stands behind a release: answers by verdict, the generated cases run in compiled code, and the counterexamples
+/// replayed there. Printed with every release build, so "nothing failed" is never an unstated zero.
+let evidence (report: Checks.Report) =
+    let count verdict = report.Answers |> List.filter (fun answer -> answer.Verdict = verdict) |> List.length
+    let cases = report.Answers |> List.sumBy _.Samples
+    $"Release evidence: {count Checks.Verdict.Proved} proved, {count Checks.Verdict.Unknown} tested not proved, "
+    + $"{count Checks.Verdict.Refuted} failing; {cases} generated cases ran in compiled code; "
+    + (if report.Replayed = 1 then "1 counterexample replayed" else $"{report.Replayed} counterexamples replayed")

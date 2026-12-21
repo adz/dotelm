@@ -136,6 +136,22 @@ let ``a release build is blocked by anything not proved unless it is an approved
     Assert.Equal(builds, built)
     Assert.Contains(said, text)
 
+/// A release build says how much evidence stands behind it, so "nothing failed" can be checked: how many properties
+/// were proved, tested or failing, how many generated cases ran in compiled code, and how many counterexamples were
+/// replayed. An approved exception says how many cases its testing ran.
+[<Fact>]
+let ``a release build reports the evidence behind it`` () =
+    let _, _, text = release "approved"
+    Assert.Matches(
+        (@"Release evidence: \d+ proved, 1 tested not proved, 0 failing; \d+ generated cases ran in compiled code; "
+         + @"\d+ counterexamples? replayed"),
+        text
+    )
+    Assert.Matches(
+        @"released unproved, approved: search order proved by hand in review 12 \(tested on \d+ cases, not proved\)",
+        text
+    )
+
 /// A proof that would hold whatever the code did is reported apart (Q007): a check that reaches no function of the
 /// project, or an `ensures` that never mentions `result`.
 [<Fact>]
