@@ -1,26 +1,42 @@
 # Looking inside and running parts of a project
 
-`dotelm mcp --project DIR` serves the tools below as an MCP server over standard input and output: one JSON-RPC
-message per line, UTF-8, nothing else on the output. `dotelm inspect --project DIR [--format text|json] TOOL [JSON]`
-runs one tool as a command, with the same JSON arguments the MCP tools take. Both use one implementation.
+Use `inspect` to find declarations, ask who uses them, or evaluate Elm expressions without running effects.
+For example, from this repository:
 
-The tools are few, and their descriptions are short, because each costs an agent tokens in every session:
+```bash
+dotelm inspect --project examples/contracts run '{"module":"Counter","expressions":["increment 4"]}'
+```
+
+The answer includes the value `5` with type `Int`. Private names in the selected module are available too.
+
+## Choose a tool
 
 | Tool | Arguments | Answers |
 | --- | --- | --- |
-| `look` | `module`, or `query` with `by` `name`/`type`, or none | Modules; one module's declarations with types, docs and which are type invariants; search by name or type |
-| `uses` | `module`, `name` | Who uses a declaration, what its module imports and uses, and what a change to it would affect |
-| `run` | `module`, `expressions` | Each expression evaluated in the module's scope, private names included, shown as Elm shows it |
-| `check` | none | The compiler's errors now |
-| `prove` | `rule`, or none | One Bool rule given as text, or every exposed Bool rule under `checks/` and `tests/`. Runs in the same protected checker as the CLI, so no project can hang or kill the server |
-| `format` | `text`, or `files` | One Elm text formatted with elm-format; or the project's files formatted in place, with the changed paths |
+| `look` | `module`, or `query` with `by` `name`/`type`, or none | Modules; declarations, types, docs and invariants; name/type search |
+| `uses` | `module`, `name` | Uses, imports, and what a change would affect |
+| `run` | `module`, `expressions` | Expressions evaluated in the module's scope and shown as Elm values |
+| `check` | none | Current compiler errors |
+| `prove` | `rule`, or none | One Bool rule as text, or all exposed Bool rules under `checks/` and `tests/` |
+| `mutate` | `count`, `seed`, `full` (optional) | Code changes caught by conditions, missed changes and prover bugs |
+| `format` | `text`, or `files` | Formatted text, or files formatted in place with the changed paths |
 
-`run` is pure. Effects come back as a description and are never performed. Nothing is written to the project, and no state
-stays between calls. A wrong expression is an ordinary compiler error, with positions inside the expression and never a
-generated name. A large answer is cut with its real size. `format` is the one tool that writes: a `files` argument formats
-those files in place, while a `text` argument formats in memory and writes nothing.
+The one-shot command takes the tool name and its JSON arguments. The optional `--format` selects `text` or `json`.
+To let an agent call these tools repeatedly, start the `mcp` subcommand with the same `--project` selection. It serves
+MCP over standard input and output: one UTF-8 JSON-RPC message per line, with nothing else on the output.
+Both interfaces use the same tools and JSON arguments.
 
-Evaluation happens in a separate process with a limit on time, memory and output, and without the user's environment. An
-endless loop, deep recursion or huge list ends with a clear message and leaves the server working. Only code compiled from
-Elm, and the libraries the project was started with, can run. Text that comes from the project is data; a library's .NET
-side is trusted and may escape.
+## Effects and limits
+
+`run` is pure. Effects come back as descriptions and are never performed. Nothing is written to the project and no
+state stays between calls. An invalid expression gets an ordinary compiler error with positions in that expression,
+not in generated code. A large answer is cut with its real size.
+
+`format` is the tool that writes: `files` formats those files in place, while `text` formats in memory and writes nothing.
+
+Evaluation has time, memory and output limits and runs without your environment. An endless loop, deep recursion or
+huge list gets a diagnostic and leaves the server working. `prove` uses the same protected checker as the CLI, so a
+project cannot hang or kill the server. Only compiled Elm and libraries selected at startup can run. A library's .NET
+side is trusted and may escape these protections; do not load an untrusted one.
+
+Host implementation details are in [dev-docs/inspect.md](../dev-docs/inspect.md).
