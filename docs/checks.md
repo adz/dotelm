@@ -30,6 +30,8 @@ increment n =
 - **Still checking (Q005):** the quick tier ran out of time or work. A resident host can schedule a full check off the
   feedback path and replace this with Q001, Q002 or Q004. A one-shot request does not do this by itself.
 - **Not checked (Q006):** nothing ran; the diagnostic says why and what to change.
+- **Proved, but not about your code (Q007):** the proof would hold whatever the code did, because the check uses no
+  function from `src/` or the `ensures` never mentions `result`. It counts as proved.
 - **Unknown (Q003):** an internal inconsistency, such as a symbolic counterexample that did not reproduce.
   Report it as a prover bug; it is not a result to act on.
 
@@ -146,9 +148,33 @@ overflow checks and must meet the same entry assumptions. Constructor cases use 
 lists treated as unbounded inputs. Only valid base/step obligations add a proof; step models never become program
 counterexamples.
 
-This does not infer contracts for recursive data-producing functions, mutual recursion, increasing counters or the
-library traversal lemmas needed for general map/filter/fold laws. These remain unknown. No unbounded-memory or
-unbounded-Int assumption is added.
+Full checks also prove what a directly self-recursive function promises, its `ensures` and the rules of the type it
+returns, by assuming the promise of its own calls on smaller arguments. A tree whose rule is "every value is positive"
+is proved this way for an `insert` that `requires` a positive value.
+
+Mutual recursion, increasing counters and general laws about `List.map`, `filter` and `fold` remain unknown. No
+unbounded-memory or unbounded-Int assumption is added: a count that could pass the largest Int stays unproved, and the
+answer suggests adding a bound.
+
+### Helping a proof with checks
+
+A rule can need a fact about the function that nothing states. A search tree's `insert` keeps the tree ordered only
+because inserting a small value leaves everything below the same bound. Write such facts as checks:
+
+```elm
+insertBelow : Int -> Int -> Tree -> Bool
+insertBelow b k t =
+    not (allBelow b t && k < b) || allBelow b (Bst.insert k t)
+
+
+insertAbove : Int -> Int -> Tree -> Bool
+insertAbove b k t =
+    not (allAbove b t && k > b) || allAbove b (Bst.insert k t)
+```
+
+Once both are proved, a full check uses them, and the rule's answer names them: "using the proved checks
+Lemmas.insertAbove, Lemmas.insertBelow". The rule stays proved only while they do. An unproved rule of a recursive
+function suggests which checks to write.
 
 For state-machine induction, write two ordinary laws: the initial state satisfies the invariant, and every input/state
 pair satisfying it preserves it for one step. This proves finite-step preservation, not termination, liveness,
@@ -241,6 +267,6 @@ a resident proof worker.
 
 Exit 0 means every discovered property was proved; 1 means a refutation, unknown or Elm source error; 2 means an invalid
 request, including no properties. Text and version-1 JSON carry path, range, expected, found and hint. Structured status
-codes are Q001, Q002, Q004, Q005 and Q006.
+codes are Q001, Q002, Q004, Q005, Q006 and Q007.
 Q002 includes Elm counterexample arguments and the compiled failure in `found`.
 Q003 is reserved for prover bugs. See [codes.md](codes.md).

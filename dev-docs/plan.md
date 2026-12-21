@@ -14,6 +14,20 @@ The implemented milestones' proof requirements and speed limits are in [acceptan
 **11: Serious applications, each in its own repository.** Which applications will exercise the compiler in real use?
 They must run in real use, and what they show up must be fixed here.
 
+**12: Every kind of verification in the command.** Elm's own tests run unchanged beside checks and conditions, with
+fuzzing that shrinks and replays failures, snapshots changed only by an explicit command, and one report.
+
+**13: Speed.** Compiled programs at least as fast as C# written by hand; proofs that did not change are not run again.
+
+**14: More of it in Elm.** A prebuilt first stage that lets the tool's own logic be written in Elm, and kernel functions
+in Elm where the cost allows, so that proofs can see them. Then the formatter, in Elm.
+
+**15: Packages** beyond the vendored ones.
+
+**16: Foreign code.** Effects run on Axial, and code is upgraded and unloaded without a separate process.
+
+**17: A limit on recursion** with a fault of its own. It never supports a proof.
+
 Hosting, storage, replay, grants, sign-in, clustering and screens are not part of this compiler. They are built on the
 boundary by other projects.
 
