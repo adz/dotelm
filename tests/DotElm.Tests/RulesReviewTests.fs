@@ -32,6 +32,29 @@ let ``review records requires even when no ensures or caller creates an answer``
     Assert.Equal("Amount.keep/requires1", entry.Name)
     Assert.Contains("requires number > 0", entry.Elm)
 
+let private conditions ensures =
+    let core =
+        lower [
+            source
+                "Amount"
+                ("module Amount exposing (keep)\nkeep : Int -> Int\nkeep number =\n    requires number > 0\n"
+                 + ensures
+                 + "    number")
+        ]
+    RulesReview.snapshot core (Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run core)
+
+/// A changed `ensures` is listed with its text before and after even when it is still proved, and a removed one is
+/// listed first: removing a promise always loosens what callers are told.
+[<Fact>]
+let ``review lists changed and removed conditions with their text`` () =
+    let before = conditions "    ensures result > 0\n"
+    let changed = RulesReview.propose "a test" before (conditions "    ensures result >= 0\n")
+    Assert.Contains("changed condition: Amount.keep/ensures1", changed)
+    Assert.Contains("ensures result > 0", changed)
+    Assert.Contains("ensures result >= 0", changed)
+    let removed = RulesReview.propose "a test" before (conditions "")
+    Assert.Contains("removed condition: Amount.keep/ensures1", removed)
+
 [<Fact>]
 let ``review puts changed and removed rules first and preserves Elm before and after`` () =
     let before = snapshot "number >= 0"

@@ -101,6 +101,9 @@ let propose (title: string) (before: Entry array) (after: Entry array) =
         | None when entry.Kind = "rule" -> add 0 "removed rule" (Some entry) None
         | Some other when entry.Kind = "rule" && entry.Hash <> other.Hash ->
             add 0 "potentially weakened rule" (Some entry) (Some other)
+        | None when entry.Kind = "requires" || entry.Kind = "ensures" -> add 0 "removed condition" (Some entry) None
+        | Some other when entry.Kind <> "rule" && entry.Hash <> other.Hash ->
+            add 1 "changed condition" (Some entry) (Some other)
         | Some other when entry.Status = "proved" && other.Status <> "proved" ->
             add 0 "rule no longer proved" (Some entry) (Some other)
         | Some other when entry.Status <> "unknown" && other.Status = "unknown" ->
