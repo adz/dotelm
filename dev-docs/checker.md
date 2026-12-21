@@ -60,7 +60,8 @@ Never infer grouping from operand types. Only the authorised elm/* package profi
 precedence and a local binary-function target. No application-defined precedence table.
 
 Elaborate aliases and annotations to first-order types, checking arity and bound parameters. Annotation variables are
-universally quantified, fresh per annotation, not names in a surrounding annotation. Aliases expand transparently, with an
+universally quantified only when their names are new: a name from an enclosing annotation denotes that same rigid
+variable. An unannotated enclosing definition adds no names, and siblings never share annotation names. Aliases expand transparently, with an
 expansion stack and memoisation: alias-only cycles are errors, recursion through a nominal custom type is legal. Custom types
 are generative, may be mutually recursive, and may have phantom parameters. Do not invent positivity or comparability rules
 for user types. Elm tuples have zero, two or three components; the parser's longer tuple lists must be rejected here.
@@ -82,7 +83,8 @@ pure. Rejected: copying the entire environment at each unification, a global mut
   instantiates the annotation, so annotated definitions may recurse at another type. Elm 0.19.1 refuses that, and accepting it
   changes no program that Elm accepts. Annotations do not split
   an SCC: its unannotated members are still generalised together. Check a supplied
-  annotation with fresh rigid variables and constraint entailment, not by specialising the signature until it happens to fit.
+  annotation with fresh rigid variables for its new names, the enclosing rigids for shared names, and constraint
+  entailment, not by specialising the signature until it happens to fit.
   An implementation may be more general than its annotation, never less. Rejected: flexible annotation variables, which
   silently accept `f : a -> a; f _ = True`.
 - Integer expression literals and negation introduce `number`; decimal/exponent literals are `Float`. Integer **patterns**

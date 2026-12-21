@@ -196,6 +196,58 @@ let ``a function may call itself at another type`` () =
         "grow : a -> (a -> Int) -> Int -> List ( Int, Int ) -> List ( Int, Int )\ngrow x size n made =\n    if n == 0 then List.reverse made\n    else grow ( x, x ) (\\( a, b ) -> size a + size b) (n - 1) (( n, size x ) :: made)\nit = grow 'x' (\\_ -> 1) 3 []"
 
 [<Fact>]
+let ``nested annotations run with captured and newly quantified variables`` () =
+    shows
+        "(7,7)"
+        """
+f : a -> (a, a)
+f value =
+    let
+        keep : b -> a
+        keep ignored = value
+    in
+    (keep True, keep "text")
+it = f 7
+"""
+
+[<Fact>]
+let ``nested annotations run through three captured scopes`` () =
+    shows
+        "\"kept\""
+        """
+f : a -> a
+f value =
+    let
+        middle : a -> a
+        middle item =
+            let
+                inner : a -> a
+                inner other = value
+            in
+            inner item
+    in
+    middle value
+it = f "kept"
+"""
+
+[<Fact>]
+let ``nested annotations run polymorphic recursive calls`` () =
+    shows
+        "9"
+        """
+f : a -> a
+f value =
+    let
+        repeat : Int -> b -> a
+        repeat remaining ignored =
+            if remaining == 0 then value
+            else repeat (remaining - 1) [ignored]
+    in
+    repeat 3 ()
+it = f 9
+"""
+
+[<Fact>]
 let ``a value that needs itself first is a fault`` () =
     let message = fault "start : Int\nstart = next ()\nnext _ = start + 1\nit = start"
     Assert.Contains("F008: expected a value that can be worked out; found one that needs itself first.", message)

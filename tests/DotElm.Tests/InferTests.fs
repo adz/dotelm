@@ -348,11 +348,134 @@ let ``a signature must hold for every type it claims`` () =
         "f", "comparable -> comparable -> Bool"
         "g", "Int -> a -> Int"
     ]
-    // The variable of one signature is not that of the one around it.
-    rejects "f : a -> a\nf x =\n    let\n        g : a -> a\n        g y = «x»\n    in\n    g x" [ mismatch 1 "a" "b" ]
-    infers "f : a -> (a, Int)\nf x =\n    let\n        g : a -> a\n        g y = y\n    in\n    (g x, g 1)" [
-        "f", "a -> (a, Int)"
+    infers "f : a -> a\nf x =\n    let\n        g : a -> a\n        g y = x\n    in\n    g x" [ "f", "a -> a" ]
+    rejects "f : a -> (a, Int)\nf x =\n    let\n        g : a -> a\n        g y = y\n    in\n    (g x, «1:g «2:1»»)" [
+        mismatch 1 "Int" "a"
+        mismatch 2 "a" "number"
     ]
+
+[<Fact>]
+let ``annotation names survive three nested definitions`` () =
+    infers ("""
+f : a -> a
+f value =
+    let
+        middle : a -> a
+        middle item =
+            let
+                inner : a -> a
+                inner other = value
+            in
+            inner item
+    in
+    middle value
+    """) [ "f", "a -> a" ]
+
+[<Fact>]
+let ``siblings and unannotated enclosing functions add no annotation names`` () =
+    infers ("""
+first : a -> a
+first value = value
+second value =
+    let
+        keep : a -> a
+        keep item = item
+    in
+    (keep value, keep True)
+    """) [ "first", "a -> a"; "second", "a -> (a, Bool)" ]
+    infers ("""
+f : a -> (a, Bool)
+f value =
+    let
+        first : b -> b
+        first item = item
+        second : b -> b
+        second item = item
+    in
+    (first value, second True)
+    """) [ "f", "a -> (a, Bool)" ]
+
+[<Fact>]
+let ``a nested annotation quantifies only its new names`` () =
+    infers ("""
+f : a -> (a, a)
+f value =
+    let
+        keep : b -> a
+        keep ignored = value
+    in
+    (keep True, keep "text")
+    """) [ "f", "a -> (a, a)" ]
+
+[<Fact>]
+let ``number and comparable names keep their enclosing constraints`` () =
+    infers ("""
+f : number -> number
+f value =
+    let
+        add : number -> number
+        add item = value + item
+    in
+    add value
+ordered : comparable -> Bool
+ordered value =
+    let
+        less : comparable -> Bool
+        less item = item < value
+    in
+    less value
+    """) [ "f", "number -> number"; "ordered", "comparable -> Bool" ]
+
+[<Fact>]
+let ``a shared record tail survives nested annotations`` () =
+    infers ("""
+f : { r | value : a } -> { r | value : a }
+f record =
+    let
+        keep : { r | value : a } -> { r | value : a }
+        keep item = record
+    in
+    keep record
+    """) [ "f", "{ r | value : a } -> { r | value : a }" ]
+
+[<Fact>]
+let ``destructuring lets retain annotation scope without generalising captures`` () =
+    infers ("""
+f : a -> (a, a)
+f value =
+    let
+        (first, second) = (value, value)
+        keep : a -> a
+        keep ignored = first
+    in
+    (keep second, first)
+    """) [ "f", "a -> (a, a)" ]
+
+[<Fact>]
+let ``mutually recursive annotated lets share only enclosing names`` () =
+    infers ("""
+f : a -> a
+f value =
+    let
+        first : Bool -> a
+        first done = if done then value else second True
+        second : Bool -> a
+        second done = if done then value else first True
+    in
+    first False
+    """) [ "f", "a -> a" ]
+
+[<Fact>]
+let ``an annotated let may recurse at another type for its new name`` () =
+    infers ("""
+f : a -> a
+f value =
+    let
+        repeat : b -> a
+        repeat ignored = if True then value else repeat [ignored]
+    in
+    repeat ()
+    """) [ "f", "a -> a" ]
 
 [<Fact>]
 let ``a signature stays as written, whatever else the module works out`` () =

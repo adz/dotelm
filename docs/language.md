@@ -31,6 +31,10 @@ There is no ML value restriction or implicit Int/Float coercion. Opaque unions r
 remain structural. Foreign declarations do not change rank-1 inference. Library authors can declare foreign modules;
 see [boundary.md](boundary.md) and the [architecture](../dev-docs/architecture.md).
 
+A type variable named in an enclosing annotation keeps the same meaning in a nested annotation, including numeric
+constraints and extensible record tails. Only new names are quantified by the nested definition. Sibling annotations
+are independent; an enclosing definition without an annotation introduces no type-variable names.
+
 ## Conditions
 
 `requires CONDITION` and `ensures CONDITION` precede the body of a top-level definition, in any order. Each condition

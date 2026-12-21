@@ -20,6 +20,25 @@ type private Work =
     /// An operator's result, once both of its sides have been checked.
     | Settle of Expr<unit> * expected: Type * actual: Type
 
+type private Scope = { Level: int; Names: Map<string, Type> }
+
+let private deeper scope = { scope with Level = scope.Level + 1 }
+
+let private annotationNames (binding: Binding<unit>) =
+    let rec names (written: Located<TypeSyntax>) =
+        match written.Value with
+        | TypeVariable name -> [ name.Value ]
+        | TypeApplication(head, arguments) -> names head @ List.collect names arguments
+        | FunctionType(argument, result) -> names argument @ names result
+        | TupleType items -> List.collect names items
+        | RecordType(tail, fields) ->
+            (tail |> Option.map _.Value |> Option.toList)
+            @ (fields |> List.collect (fun field -> names field.Value.Type))
+        | _ -> []
+    binding.SourceAnnotation
+    |> Option.map (names >> List.distinct >> List.indexed >> Map.ofList)
+    |> Option.defaultValue Map.empty
+
 type private Inference(resolved: ResolvedModule) =
     let context = resolved.Context
     let arena = Solve.create ()
@@ -36,10 +55,10 @@ type private Inference(resolved: ResolvedModule) =
     let char, string = primitive Primitive.Char, primitive Primitive.String
     let list item = Type.Named(context.Primitives[Primitive.List], [ item ])
 
-    let fresh level = Solve.fresh level Constraint.Any false Solve.Rigidity.Flexible arena
-    let number level = Solve.fresh level Constraint.Number false Solve.Rigidity.Flexible arena
+    let fresh level = Solve.fresh level.Level Constraint.Any false Solve.Rigidity.Flexible arena
+    let number level = Solve.fresh level.Level Constraint.Number false Solve.Rigidity.Flexible arena
     let openRecord level fields =
-        match Solve.fresh level Constraint.Any true Solve.Rigidity.Flexible arena with
+        match Solve.fresh level.Level Constraint.Any true Solve.Rigidity.Flexible arena with
         | Type.Variable rest -> Type.Record(Map.ofList fields, Some rest)
         | other -> other
     let root kind = Solve.root kind arena
@@ -106,7 +125,7 @@ type private Inference(resolved: ResolvedModule) =
     // ---- Uses
 
     let instantiate level id (scheme: Scheme) =
-        let kind, arguments = Solve.instantiate level scheme arena
+        let kind, arguments = Solve.instantiate level.Level scheme arena
         if not arguments.IsEmpty then instantiations[id] <- arguments
         match kind with
         | Type.Poison ids -> broken ids
@@ -141,6 +160,49 @@ type private Inference(resolved: ResolvedModule) =
         | Literal.Number(FloatingPoint _) -> float
         | Literal.String _ -> string
         | Literal.Character _ -> char
+
+    let prepareAnnotation outer scope (binding: Binding<unit>) (scheme: Scheme) =
+        let names = annotationNames binding
+        let shared =
+            scheme.Variables
+            |> List.choose (fun variable ->
+                Map.tryFind variable.Id names
+                |> Option.bind (fun name -> Map.tryFind name scope.Names)
+                |> Option.map (fun kind -> variable.Id, kind))
+            |> Map.ofList
+        let expected, own = Solve.skolemiseUsing scope.Level shared scheme arena
+        let replacements = (shared, own) ||> List.fold (fun found (identifier, kind) -> Map.add identifier kind found)
+        let nested =
+            (scope.Names, Map.toList names)
+            ||> List.fold (fun found (identifier, name) ->
+                match Map.tryFind identifier replacements with
+                | Some kind -> Map.add name kind found
+                | None -> found)
+        expected, { scope with Names = nested }, Solve.generalise outer.Level expected arena
+
+    let openTopAnnotation scope (binding: Binding<unit>) (binder: Binder) (scheme: Scheme) =
+        let expected, variables = Solve.skolemise scope.Level scheme arena
+        quantifiers[binder.Id] <-
+            variables
+            |> List.choose (function
+                | Type.Variable identifier -> Some identifier
+                | _ -> None)
+        let names = annotationNames binding
+        let named =
+            List.zip scheme.Variables variables
+            |> List.map (fun (variable, kind) -> names[variable.Id], kind)
+            |> Map.ofList
+        expected, { scope with Names = named }
+
+    let settleBinder outer problems (binder: Binder) =
+        match entries[binder.Id] with
+        | Entry.General _
+        | Entry.Declared _ -> ()
+        | Entry.Single _ when not (List.isEmpty problems) -> entries[binder.Id] <- Entry.Single(Type.Poison problems)
+        | Entry.Single kind ->
+            let general = Solve.generalise outer.Level kind arena
+            entries[binder.Id] <- Entry.General general.Scheme
+            quantifiers[binder.Id] <- general.Scheme.Variables |> List.map _.Id
 
     // ---- Patterns
 
@@ -381,15 +443,23 @@ type private Inference(resolved: ResolvedModule) =
     and group outer (item: BindingGroup<unit>) =
         let enclosing = taint
         taint <- HashSet()
-        let level = outer + 1
+        let level = deeper outer
+        let annotated = deeper level
         let usable (binding: Binding<unit>) = if binding.AnnotationProblems.IsEmpty then binding.Annotation else None
+        let prepared = Dictionary<BindingId, Type * Scope>()
         let kinds =
             item.Bindings
             |> List.map (fun binding ->
                 inherit' binding.AnnotationProblems
                 match binding.Head, usable binding with
                 | BindingHead.Function(binder, _), Some scheme ->
-                    entries[binder.Id] <- Entry.Declared scheme
+                    if outer.Level = 0 then
+                        entries[binder.Id] <- Entry.Declared scheme
+                    else
+                        let expected, scope, general = prepareAnnotation outer annotated binding scheme
+                        entries[binder.Id] <- Entry.General general.Scheme
+                        quantifiers[binder.Id] <- general.Scheme.Variables |> List.map _.Id
+                        prepared[binder.Id] <- expected, scope
                     Type.Unit
                 | BindingHead.Function(binder, _), None ->
                     let kind = fresh level
@@ -400,40 +470,30 @@ type private Inference(resolved: ResolvedModule) =
                     pattern level shape kind
                     kind)
         for binding, kind in List.zip item.Bindings kinds do
-            match binding.Head, usable binding with
-            | BindingHead.Function(binder, arguments), Some scheme ->
-                // Its variables live one scope further in, so they cannot become part of any other definition.
-                let expected, variables = Solve.skolemise (level + 1) scheme arena
-                quantifiers[binder.Id] <-
-                    variables
-                    |> List.choose (function
-                        | Type.Variable id -> Some id
-                        | _ -> None)
-                define (level + 1) arguments binding.Body expected
-            | BindingHead.Function(_, arguments), None -> define level arguments binding.Body kind
-            | BindingHead.Destructure _, _ -> check level binding.Body kind
-            let conditionLevel = if (usable binding).IsSome then level + 1 else level
+            let scope =
+                match binding.Head, usable binding with
+                | BindingHead.Function(binder, arguments), Some scheme ->
+                    let expected, scope =
+                        if outer.Level <> 0 then
+                            prepared[binder.Id]
+                        else
+                            openTopAnnotation annotated binding binder scheme
+                    define scope arguments binding.Body expected
+                    scope
+                | BindingHead.Function(_, arguments), None ->
+                    define level arguments binding.Body kind
+                    level
+                | BindingHead.Destructure _, _ ->
+                    check level binding.Body kind
+                    level
             for condition in binding.Conditions do
                 condition.Result
                 |> Option.iter (fun result -> entries[result.Id] <- Entry.Single types[binding.Body.Id])
-                check conditionLevel condition.Body bool
-        let problems = List.ofSeq taint
+                check scope condition.Body bool
         for binding in item.Bindings do
-            let settle (binder: Binder) =
-                match entries[binder.Id] with
-                | Entry.General _
-                | Entry.Declared _ -> ()
-                | Entry.Single _ when not problems.IsEmpty -> entries[binder.Id] <- Entry.Single(Type.Poison problems)
-                | Entry.Single kind ->
-                    let general = Solve.generalise outer kind arena
-                    entries[binder.Id] <- Entry.General general.Scheme
-                    quantifiers[binder.Id] <- general.Scheme.Variables |> List.map _.Id
             match binding.Head with
-            | BindingHead.Function(binder, _) -> settle binder
-            | BindingHead.Destructure shape ->
-                for binder in binders shape do
-                    settle binder
-        // Only using a definition passes its errors on, so a mistake inside it does not silence the code around it.
+            | BindingHead.Function(binder, _) -> settleBinder outer (List.ofSeq taint) binder
+            | BindingHead.Destructure shape -> List.iter (settleBinder outer (List.ofSeq taint)) (binders shape)
         taint <- enclosing
 
     and define level arguments body expected =
@@ -612,7 +672,7 @@ type private Inference(resolved: ResolvedModule) =
 
     member _.Run() : StageResult<Candidate> =
         for item in resolved.Groups do
-            group 0 item
+            group { Level = 0; Names = Map.empty } item
         operatorTargets ()
         final <- Solve.finish arena
         let schemes = Dictionary<BindingId, Scheme>(entries.Count)

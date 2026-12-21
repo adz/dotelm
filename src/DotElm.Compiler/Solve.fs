@@ -450,6 +450,16 @@ let private open' rigidity level (scheme: Scheme) arena =
 let instantiate level scheme arena = open' Rigidity.Flexible level scheme arena
 let skolemise level scheme arena = open' Rigidity.Rigid level scheme arena
 
+/// Reuses enclosing annotation variables; substitution is simultaneous, since source and arena IDs can overlap.
+let skolemiseUsing level (shared: Map<int, Type>) (scheme: Scheme) arena =
+    let own =
+        scheme.Variables
+        |> List.filter (fun variable -> not (shared.ContainsKey variable.Id))
+        |> List.map (fun variable ->
+            variable.Id, fresh level variable.Constraint variable.RecordOnly Rigidity.Rigid arena)
+    let replacements = (shared, own) ||> List.fold (fun found (identifier, kind) -> Map.add identifier kind found)
+    substitute replacements scheme.Body, own
+
 /// Quantifies what belongs to scopes inside `outerLevel`. The scheme keeps the arena's numbers for its own variables, so
 /// they can never be confused with those of an enclosing function that the body still mentions.
 let generalise outerLevel kind arena =
