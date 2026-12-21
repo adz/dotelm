@@ -3,21 +3,31 @@ dotnet = "10.0.403"
 ruff = "0.17.8"
 shfmt = "3.15.0"
 
+[env]
+# The proof corpus checked by scripts/scores.sh: cases/ only, never held/.
+TERMACY_CORPUS = "{{env.HOME}}/projects/scratch/termacy-corpus"
+
 [tasks.format]
 description = "Format every language in the repository, vendor/ excluded"
 run = "scripts/format.sh"
 
 [tasks.check]
-description = "Build with warnings as errors, run all tests, and enforce the speed limits"
+description = "Everything, cheapest first, stopping at the first failure: format, readability, build, tests (with expected answers and emitted code), corpus scores, speed"
 run = """
-dotnet build Termacy.Elm.slnx -v q -m:1 -nr:false -p:UseSharedCompilation=false -warnaserror
-dotnet test Termacy.Elm.slnx --no-build --no-restore -v q -m:1 -nr:false
-dotnet build tests/Termacy.Elm.Speed -c Release -v q -m:1 -nr:false -p:UseSharedCompilation=false -warnaserror
-dotnet tests/Termacy.Elm.Speed/bin/Release/net10.0/Termacy.Elm.Speed.dll
 scripts/format.sh --check
+dotnet build tools/Readability -v q -m:1 -nr:false
 dotnet tools/Readability/bin/Debug/net10.0/Readability.dll --self-test
 dotnet tools/Readability/bin/Debug/net10.0/Readability.dll --check . tools/readability-exceptions.json
+dotnet build Termacy.Elm.slnx -v q -m:1 -nr:false -p:UseSharedCompilation=false -warnaserror
+dotnet test Termacy.Elm.slnx --no-build --no-restore -v q -m:1 -nr:false
+scripts/scores.sh
+dotnet build tests/Termacy.Elm.Speed -c Release -v q -m:1 -nr:false -p:UseSharedCompilation=false -warnaserror
+dotnet tests/Termacy.Elm.Speed/bin/Release/net10.0/Termacy.Elm.Speed.dll
 """
+
+[tasks.accept]
+description = "Record the current prover answers and emitted-code hashes as expected; review the diff before committing"
+run = "TERMACY_ACCEPT=1 dotnet test tests/Termacy.Elm.Tests -v q -m:1 -nr:false --filter 'FullyQualifiedName~AnswerTests|FullyQualifiedName~EmittedTests'"
 
 [tasks.mutate]
 description = "Mutation testing of the fixture projects; fails on a prover bug (mise run mutate -- --full --count 200)"

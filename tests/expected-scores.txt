@@ -1,0 +1,10 @@
+contracts (quick): right=30 wrong=0 silent=0 missed=2 unknown-hni=6 unknown-hnf=2 unknown-other=14 extra=24
+contracts (full): right=32 wrong=0 silent=0 missed=0 unknown-hni=6 unknown-hnf=2 unknown-other=14 extra=24
+etna-bst (quick): right=8 wrong=0 silent=0 missed=7 unknown-hni=25 unknown-hnf=0 unknown-other=0 extra=0
+etna-bst (full): right=15 wrong=0 silent=0 missed=0 unknown-hni=25 unknown-hnf=0 unknown-other=0 extra=0
+etna-rbt (quick): right=0 wrong=0 silent=0 missed=3 unknown-hni=7 unknown-hnf=0 unknown-other=5 extra=0
+etna-rbt (full): right=8 wrong=0 silent=0 missed=0 unknown-hni=7 unknown-hnf=0 unknown-other=0 extra=0
+liquid (quick): right=14 wrong=0 silent=0 missed=0 unknown-hni=1 unknown-hnf=0 unknown-other=1 extra=0
+liquid (full): right=14 wrong=0 silent=0 missed=0 unknown-hni=1 unknown-hnf=0 unknown-other=1 extra=0
+own (quick): right=47 wrong=0 silent=0 missed=13 unknown-hni=0 unknown-hnf=0 unknown-other=54 extra=0
+own (full): right=74 wrong=0 silent=0 missed=0 unknown-hni=0 unknown-hnf=0 unknown-other=40 extra=0

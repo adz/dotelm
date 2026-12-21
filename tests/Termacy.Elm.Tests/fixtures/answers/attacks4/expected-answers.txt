@@ -1,0 +1,5 @@
+Q001 bump/ensures1
+Q001 hidden/requires2 of Hidden.bump
+Q001 hiddenFrom/requires2 of Hidden.bump
+Q002 hidden/requires1 of Hidden.bump
+Q002 hiddenFrom/requires1 of Hidden.bump

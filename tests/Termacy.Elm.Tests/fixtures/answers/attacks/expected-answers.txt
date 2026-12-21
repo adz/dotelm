@@ -1,0 +1,10 @@
+Q001 score/ensures1
+Q002 constantSeenOnOnePath
+Q002 risingCallUnderNot
+Q002 sameScoreOnlyOnOnePath
+Q004 back
+Q004 ping/ensures1
+Q004 pong/ensures1
+Q004 roundTrip
+Q004 sameResultOnlyOnOnePath
+Q004 usesPing

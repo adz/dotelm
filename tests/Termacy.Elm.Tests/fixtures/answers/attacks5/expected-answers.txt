@@ -1,0 +1,24 @@
+Q001 badBranch/requires2 of Sly.small
+Q001 badBranch/requires3 of Sly.small
+Q001 badCase/requires2 of Sly.small
+Q001 badPair/requires1 of Sly.add
+Q001 badRec/requires1 of Sly.badRec
+Q001 small/ensures1
+Q002 add/ensures1
+Q002 badBranch/requires1 of Sly.small
+Q002 badCase/requires1 of Sly.small
+Q002 badCompose/requires1 of Sly.small
+Q002 badCompose/requires2 of Sly.small
+Q002 badDown/requires1 of Sly.badDown
+Q002 badLambda/requires1 of Sly.small
+Q002 badLet/requires1 of Sly.small
+Q002 badMake/Even.invariant1
+Q002 badPair/requires2 of Sly.add
+Q002 badPipe/requires1 of Sly.add
+Q002 badRec/ensures1
+Q002 badStep/Even.invariant1
+Q002 badSum/ensures1
+Q004 badDown/ensures1
+Q004 goodStep/Even.invariant1
+Q006 badPick/ensures1
+Q006 goodSame/ensures1
