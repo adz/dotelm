@@ -75,3 +75,26 @@ let ``the CLI discovers check folders and writes diagnostic JSON`` () =
     finally
         Console.SetOut previous
         IO.Directory.Delete(folder.FullName, true)
+
+/// `build --out` makes the folders the output goes in, as `elm make` and `dotnet build` do, rather than failing.
+[<Fact>]
+let ``a build makes the folder its output goes in`` () =
+    let folder = IO.Directory.CreateTempSubdirectory("dotelm-out-")
+    try
+        IO.Directory.CreateDirectory(IO.Path.Combine(folder.FullName, "src")) |> ignore
+        IO.File.WriteAllText(
+            IO.Path.Combine(folder.FullName, "elm.json"),
+            """{"type": "application", "source-directories": ["src"], "elm-version": "0.19.1", """
+            + """"dependencies": {"direct": {"elm/core": "1.0.5"}, "indirect": {}}, """
+            + """"test-dependencies": {"direct": {}, "indirect": {}}}"""
+        )
+        IO.File.WriteAllText(
+            IO.Path.Combine(folder.FullName, "src/Shelf.elm"),
+            "module Shelf exposing (count)\n\ncount : Int -> Int\ncount n =\n    n + 1\n"
+        )
+        let out = IO.Path.Combine(folder.FullName, "not", "yet", "Shelf.dll")
+        let code = DotElm.Cli.Program.main [| "build"; "--project"; folder.FullName; "--out"; out |]
+        Assert.Equal(0, code)
+        Assert.True(IO.File.Exists out)
+    finally
+        IO.Directory.Delete(folder.FullName, true)

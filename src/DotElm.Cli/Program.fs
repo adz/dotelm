@@ -238,6 +238,12 @@ let private mutate (options: Options) =
 
 /// `build --release` first runs the full check: it goes on only when every condition and check is proved or is an
 /// approved exception, and names each approved one. Anything that blocks is printed with what to do about it.
+/// Writes an output file, making its folders first, as `elm make` and `dotnet build` do.
+let private writeMaking (path: string) (write: string -> unit) =
+    let folder = Path.GetDirectoryName(Path.GetFullPath path)
+    Directory.CreateDirectory folder |> ignore
+    write path
+
 let private releaseGate (options: Options) catalog =
     let sources = read false (fun () -> Project.checks options["--project"])
     match ReleaseGate.read options["--project"] with
@@ -343,7 +349,7 @@ let main arguments =
                         purpose
                 with
                 | Ok image ->
-                    File.WriteAllBytes(options["--out"], image)
+                    writeMaking options["--out"] (fun path -> File.WriteAllBytes(path, image))
                     0
                 | Error problems ->
                     printf
@@ -394,9 +400,11 @@ let main arguments =
                                 sources
                             |> Result.map (fun (report, review, proposal) ->
                                 Map.tryFind "--review" options
-                                |> Option.iter (fun path -> File.WriteAllText(path, review))
+                                |> Option.iter (fun path ->
+                                    writeMaking path (fun path -> File.WriteAllText(path, review)))
                                 Map.tryFind "--propose-lock" options
-                                |> Option.iter (fun path -> File.WriteAllText(path, proposal))
+                                |> Option.iter (fun path ->
+                                    writeMaking path (fun path -> File.WriteAllText(path, proposal)))
                                 report)
                         else
                             Build.properties

@@ -69,7 +69,6 @@ let ``every link between documents resolves`` () =
                     let external = Regex.IsMatch(target, "^[a-z]+:")
                     if target <> "" && not external then
                         let path = Path.GetFullPath(Path.Combine(Path.GetDirectoryName file, target))
-                        if not (File.Exists path || Directory.Exists path) then
-                            relative + ": " + link.Groups[1].Value
+                        if not (File.Exists path || Directory.Exists path) then relative + ": " + link.Groups[1].Value
     ]
     Assert.Empty broken
