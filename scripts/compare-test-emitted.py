@@ -1,7 +1,7 @@
 """Run the test helpers with reference/current compilers and compare captured image bytes.
 
-Build the current solution first. Supply the directory containing a built 138bb62
-Termacy.Elm.Compiler.dll. Tests, source paths and dependencies stay identical; only
+Build the current solution first. Supply the directory containing the reference
+revision's built Termacy.Elm.Compiler.dll. Tests, source paths and dependencies stay identical; only
 that compiler assembly is replaced in the reference test runner. CLI-only
 regressions for the intentionally fixed diagnostic run only against the current compiler.
 The helper captures images it emits, verifies or loads, including incremental parts.

@@ -1316,41 +1316,6 @@
     "Kind": "line"
   },
   {
-    "File": "src/Termacy.Elm.Compiler/Parser.fs",
-    "Name": "/// Parses what it can. Declarations with an error are left out of the tree, and \u0060Damage\u0060 says what they may have defined.",
-    "Size": 126,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Parser.fs",
-    "Name": "parsePartial",
-    "Size": 831,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Parser.fs",
-    "Name": "parsePartial/term",
-    "Size": 65,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Parser.fs",
-    "Name": "parsePartial/valueDeclaration",
-    "Size": 62,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/Termacy.Elm.Compiler/Parser.fs",
-    "Name": "| Named(_, []) when conditions |\u003E Seq.exists (fun condition -\u003E condition.Value.Kind = Requires) -\u003E",
-    "Size": 122,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
     "File": "src/Termacy.Elm.Compiler/Printer.fs",
     "Name": "\u002B (fields |\u003E List.map (fun field -\u003E field.Value.Name.Value \u002B \u0022 : \u0022 \u002B typeText field.Value.Type) |\u003E join \u0022, \u0022)",
     "Size": 121,

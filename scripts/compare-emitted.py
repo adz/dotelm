@@ -1,7 +1,8 @@
 """Capture deterministic example/case assemblies, or compare them byte for byte.
 
-Build the solution first. Capture using the reference compiler (138bb62), then
-run again after each change with --compare pointing at that capture directory.
+Build the solution first. Capture using --cli for the built reference revision,
+then run after each change with --compare pointing at that capture directory.
+Both captures must use identical input sources and the same output parent directory.
 The optional --cases directory is the corpus's cases/ directory, never held/.
 """
 

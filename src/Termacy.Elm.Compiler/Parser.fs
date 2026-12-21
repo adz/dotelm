@@ -33,15 +33,17 @@ module Parser =
     let private equals = set [ "=" ]
     let private inWord = set [ "in" ]
 
-    /// Parses what it can. Declarations with an error are left out of the tree, and `Damage` says what they may have defined.
-    let parsePartial source : ParseReport =
+    // Recursive descent must fit on the host stack even for malicious or accidentally deep input.
+    let private maximumNesting = 128
+
+    type private Parsing(source) =
         let tokens, comments = Lexer.scan source
         let mutable index = 0
         let mutable depth = 0
         let current () = tokens[index]
         let text () = (current ()).Text
         let is value = text () = value
-        let peek n = tokens[min (tokens.Length - 1) (index + n)]
+        let peek distance = tokens[min (tokens.Length - 1) (index + distance)]
         let ended () = (current ()).Kind = Lexer.Kind.End
         let problem expected hint =
             match (current ()).Error with
@@ -65,24 +67,25 @@ module Parser =
         let identifier () =
             let token = take ()
             { Value = token.Text; Range = token.Range }
-        let lower () = (current ()).Kind = Lexer.Kind.LowerName && not (keywords.Contains(text ()))
-        let upper () = (current ()).Kind = Lexer.Kind.UpperName
+        let isLowerName () = (current ()).Kind = Lexer.Kind.LowerName && not (keywords.Contains(text ()))
+        let isUpperName () = (current ()).Kind = Lexer.Kind.UpperName
         let name capital =
-            if not (if capital then upper () else lower ()) then
+            if not (if capital then isUpperName () else isLowerName ()) then
                 problem
                     (if capital then "uppercase name" else "lowercase name")
                     "Use an Elm identifier with the expected casing."
             identifier ()
         let enter () =
             depth <- depth + 1
-            if depth > 128 then problem "nesting at most 128 levels" "Split the expression into smaller definitions."
+            if depth > maximumNesting then
+                problem $"nesting at most {maximumNesting} levels" "Split the expression into smaller definitions."
         let leave result =
             depth <- depth - 1
             result
-        let boundary baseline start stops =
+        let boundary baseline startLine stops =
             ended ()
             || Set.contains (text ()) stops
-            || ((current ()).Range.Start.Line > start && (current ()).Range.Start.Column <= baseline)
+            || ((current ()).Range.Start.Line > startLine && (current ()).Range.Start.Column <= baseline)
         let indented baseline =
             if
                 index > 0
@@ -106,16 +109,19 @@ module Parser =
         let qualified capitalOnly =
             let start = (current ()).Range.Start
             let names = ResizeArray<string>()
-            let mutable capital = upper ()
+            let mutable capital = isUpperName ()
             names.Add((name capital).Value)
-            let mutable more = capital
-            while more && is "." && adjacent () && (peek 1).Range.Start.Offset = (current ()).Range.End.Offset do
+            let mutable hasMoreSegments = capital
+            while hasMoreSegments
+                  && is "."
+                  && adjacent ()
+                  && (peek 1).Range.Start.Offset = (current ()).Range.End.Offset do
                 skip "."
-                capital <- upper ()
+                capital <- isUpperName ()
                 if capitalOnly && not capital then
                     problem "uppercase module name" "Capitalize each segment of a module name."
                 names.Add((name capital).Value)
-                more <- capital
+                hasMoreSegments <- capital
             located start (List.ofSeq names)
         let operator () = (current ()).Kind = Lexer.Kind.Operator && not (reserved.Contains(text ()))
         let exposing () =
@@ -133,23 +139,23 @@ module Parser =
                         indented 1
                         let start = (current ()).Range.Start
                         let value =
-                            if is "(" then
+                            match text (), (current ()).Kind with
+                            | "(", _ ->
                                 skip "("
                                 indented 1
                                 if not (operator ()) then problem "operator" "Put an operator in parentheses."
-                                let op = identifier ()
+                                let operatorName = identifier ()
                                 skip ")"
-                                ExposedOperator op
-                            elif upper () then
-                                let id = name true
-                                let constructors = is "("
-                                if constructors then
+                                ExposedOperator operatorName
+                            | _, Lexer.Kind.UpperName ->
+                                let typeName = name true
+                                let exposesConstructors = is "("
+                                if exposesConstructors then
                                     skip "("
                                     skip ".."
                                     skip ")"
-                                ExposedType(id, constructors)
-                            else
-                                ExposedValue(name false)
+                                ExposedType(typeName, exposesConstructors)
+                            | _ -> ExposedValue(name false)
                         located start value
                     items.Add(item ())
                     while is "," do
@@ -165,7 +171,7 @@ module Parser =
             let start = (current ()).Range.Start
             let first = typeAtom baseline
             let arguments = ResizeArray<Located<TypeSyntax>>()
-            while not (boundary baseline start.Line stops) && (lower () || upper () || is "(" || is "{") do
+            while not (boundary baseline start.Line stops) && (isLowerName () || isUpperName () || is "(" || is "{") do
                 arguments.Add(typeAtom baseline)
             let applied =
                 if arguments.Count = 0 then first else located start (TypeApplication(first, List.ofSeq arguments))
@@ -176,15 +182,15 @@ module Parser =
                 else
                     applied
             leave result
+
         and typeAtom baseline =
             let skip = skipAt baseline
             indented baseline
             let start = (current ()).Range.Start
-            if lower () then
-                located start (TypeVariable(name false))
-            elif upper () then
-                located start (TypeName(qualified false))
-            elif is "(" then
+            match (current ()).Kind, text () with
+            | Lexer.Kind.LowerName, _ when isLowerName () -> located start (TypeVariable(name false))
+            | Lexer.Kind.UpperName, _ -> located start (TypeName(qualified false))
+            | _, "(" ->
                 skip "("
                 let items = ResizeArray<Located<TypeSyntax>>()
                 if not (is ")") then
@@ -197,13 +203,13 @@ module Parser =
                 | [] -> located start UnitType
                 | [ item ] -> { item with Range = (located start ()).Range }
                 | values -> located start (TupleType values)
-            elif is "{" then
+            | _, "{" ->
                 skip "{"
                 let extension =
-                    if lower () && (peek 1).Text = "|" then
-                        let id = name false
+                    if isLowerName () && (peek 1).Text = "|" then
+                        let extensionName = name false
                         skip "|"
-                        Some id
+                        Some extensionName
                     else
                         None
                 let fields = ResizeArray<Located<TypeField>>()
@@ -215,16 +221,17 @@ module Parser =
                         fields.Add(typeField baseline)
                 skip "}"
                 located start (RecordType(extension, List.ofSeq fields))
-            else
-                problem "type" "Use a type name, tuple or record type."
+            | _ -> problem "type" "Use a type name, tuple or record type."
+
         and typeField baseline : Located<TypeField> =
             let skip = skipAt baseline
             indented baseline
             let start = (current ()).Range.Start
-            let id = name false
+            let fieldName = name false
             skip ":"
             let fieldType = typeExpression baseline commaOrCurly
-            located start { Name = id; Type = fieldType }
+            located start { Name = fieldName; Type = fieldType }
+
         and pattern baseline stops =
             let skip = skipAt baseline
             enter ()
@@ -232,11 +239,11 @@ module Parser =
             let first = patternAtom baseline
             let mutable result =
                 match first.Value with
-                | ConstructorPattern(id, []) ->
+                | ConstructorPattern(constructorName, []) ->
                     let arguments = ResizeArray<Located<Pattern>>()
                     while not (boundary baseline start.Line stops) && patternStart () do
                         arguments.Add(patternAtom baseline)
-                    located start (ConstructorPattern(id, List.ofSeq arguments))
+                    located start (ConstructorPattern(constructorName, List.ofSeq arguments))
                 | _ -> first
             if is "::" && not (Set.contains "::" stops) then
                 skip "::"
@@ -246,9 +253,10 @@ module Parser =
                 skip "as"
                 result <- located start (AliasPattern(result, nameAt baseline false))
             leave result
+
         and patternStart () =
-            lower ()
-            || upper ()
+            isLowerName ()
+            || isUpperName ()
             || List.contains (current ()).Kind [
                 Lexer.Kind.Wildcard
                 Lexer.Kind.Number
@@ -256,20 +264,20 @@ module Parser =
                 Lexer.Kind.Character
             ]
             || List.contains (text ()) [ "("; "["; "{"; "-" ]
+
         and patternAtom baseline =
             // A caller may start a sibling at the block column. Only tokens
             // after the pattern's opener are continuations of that pattern.
             let skip = skipAt baseline
             let start = (current ()).Range.Start
             let value =
-                if lower () then
-                    VariablePattern(name false)
-                elif upper () then
-                    ConstructorPattern(qualified false, [])
-                elif (current ()).Kind = Lexer.Kind.Wildcard then
+                match (current ()).Kind, text () with
+                | Lexer.Kind.LowerName, _ when isLowerName () -> VariablePattern(name false)
+                | Lexer.Kind.UpperName, _ -> ConstructorPattern(qualified false, [])
+                | Lexer.Kind.Wildcard, _ ->
                     take () |> ignore
                     WildcardPattern
-                elif (current ()).Kind = Lexer.Kind.Number then
+                | Lexer.Kind.Number, _ ->
                     let token = take ()
                     match Lexer.number token.Text with
                     | Integer value -> NumberPattern(Integer value)
@@ -279,32 +287,11 @@ module Parser =
                             "integer pattern"
                             $"'{token.Text}'"
                             "Only integer numbers are allowed in patterns."
-                elif (current ()).Kind = Lexer.Kind.String then
-                    StringPattern(Lexer.literal (take ()).Text)
-                elif (current ()).Kind = Lexer.Kind.Character then
-                    CharacterPattern(Rune.GetRuneAt(Lexer.literal (take ()).Text, 0))
-                elif is "-" then
-                    problem "pattern" "A pattern cannot be a negative number. Compare with == instead."
-                elif is "(" || is "[" then
-                    let list = is "["
-                    let close = if list then "]" else ")"
-                    take () |> ignore
-                    let items = ResizeArray<Located<Pattern>>()
-                    let item () =
-                        indented baseline
-                        pattern baseline (if close = ")" then commaOrRound else commaOrSquare)
-                    if not (is close) then
-                        items.Add(item ())
-                        while is "," do
-                            skip ","
-                            items.Add(item ())
-                    skip close
-                    match list, List.ofSeq items with
-                    | true, values -> ListPattern values
-                    | false, [] -> UnitPattern
-                    | false, [ item ] -> item.Value
-                    | false, values -> TuplePattern values
-                elif is "{" then
+                | Lexer.Kind.String, _ -> StringPattern(Lexer.literal (take ()).Text)
+                | Lexer.Kind.Character, _ -> CharacterPattern(Rune.GetRuneAt(Lexer.literal (take ()).Text, 0))
+                | _, "-" -> problem "pattern" "A pattern cannot be a negative number. Compare with == instead."
+                | _, ("(" | "[") -> groupedPattern baseline
+                | _, "{" ->
                     take () |> ignore
                     let names = ResizeArray<Identifier>()
                     names.Add(nameAt baseline false)
@@ -313,9 +300,30 @@ module Parser =
                         names.Add(nameAt baseline false)
                     skip "}"
                     RecordPattern(List.ofSeq names)
-                else
-                    problem "pattern" "Use a name, literal, constructor, tuple, list or record pattern."
+                | _ -> problem "pattern" "Use a name, literal, constructor, tuple, list or record pattern."
             located start value
+
+        and groupedPattern baseline =
+            let skip = skipAt baseline
+            let isList = is "["
+            let close = if isList then "]" else ")"
+            take () |> ignore
+            let items = ResizeArray<Located<Pattern>>()
+            let item () =
+                indented baseline
+                pattern baseline (if isList then commaOrSquare else commaOrRound)
+            if not (is close) then
+                items.Add(item ())
+                while is "," do
+                    skip ","
+                    items.Add(item ())
+            skip close
+            match isList, List.ofSeq items with
+            | true, values -> ListPattern values
+            | false, [] -> UnitPattern
+            | false, [ item ] -> item.Value
+            | false, values -> TuplePattern values
+
         and expression baseline stops =
             enter ()
             indented baseline
@@ -325,91 +333,98 @@ module Parser =
             let first = application baseline stops
             let chain = ResizeArray<Identifier * Located<Expression>>()
             while not (boundary baseline start.Line stops) && operator () do
-                let op = identifier ()
-                chain.Add(op, application baseline stops)
+                let operatorName = identifier ()
+                chain.Add(operatorName, application baseline stops)
             if is "=" then problem "operator such as ==" "Use == for equality; = only introduces a definition."
             let result = if chain.Count = 0 then first else located start (OperatorChain(first, List.ofSeq chain))
             leave result
+
         and atomStart () =
-            lower ()
-            || upper ()
+            isLowerName ()
+            || isUpperName ()
             || List.contains (current ()).Kind [ Lexer.Kind.Number; Lexer.Kind.String; Lexer.Kind.Character ]
             || List.contains (text ()) [ "("; "["; "{"; "." ]
+
         and application baseline stops =
             let start = (current ()).Range.Start
             let first = term baseline stops
             let arguments = ResizeArray<Located<Expression>>()
-            let mutable more = true
-            while more && not (boundary baseline start.Line stops) do
+            let mutable hasMoreArguments = true
+            while hasMoreArguments && not (boundary baseline start.Line stops) do
                 let negativeArgument =
                     is "-" && not (adjacent ()) && (peek 1).Range.Start.Offset = (current ()).Range.End.Offset
-                if atomStart () || negativeArgument then arguments.Add(term baseline stops) else more <- false
+                if atomStart () || negativeArgument then
+                    arguments.Add(term baseline stops)
+                else
+                    hasMoreArguments <- false
             if arguments.Count = 0 then first else located start (Application(first, List.ofSeq arguments))
+
         and term baseline stops =
             let skip = skipAt baseline
             enter ()
             indented baseline
             let start = (current ()).Range.Start
             let value =
-                if is "if" then
-                    conditional baseline stops
-                elif is "\\" then
-                    skip "\\"
-                    let arguments = ResizeArray<Located<Pattern>>()
-                    indented baseline
-                    arguments.Add(patternAtom baseline)
-                    while not (is "->") && patternStart () && not (boundary baseline start.Line stops) do
-                        arguments.Add(patternAtom baseline)
-                    skip "->"
-                    Lambda(List.ofSeq arguments, expression baseline stops)
-                elif is "let" then
-                    letExpression baseline stops
-                elif is "case" then
-                    caseExpression baseline stops
-                elif is "-" then
+                match text (), (current ()).Kind with
+                | "if", _ -> conditional baseline stops
+                | "\\", _ -> lambdaExpression baseline stops
+                | "let", _ -> letExpression baseline stops
+                | "case", _ -> caseExpression baseline stops
+                | "-", _ ->
                     skip "-"
                     Negation(term baseline stops)
-                elif lower () || upper () then
-                    Reference(qualified false)
-                elif (current ()).Kind = Lexer.Kind.Number then
-                    NumberLiteral(Lexer.number (take ()).Text)
-                elif (current ()).Kind = Lexer.Kind.String then
-                    StringLiteral(Lexer.literal (take ()).Text)
-                elif (current ()).Kind = Lexer.Kind.Character then
-                    CharacterLiteral(Rune.GetRuneAt(Lexer.literal (take ()).Text, 0))
-                elif is "." then
+                | _ when isLowerName () || isUpperName () -> Reference(qualified false)
+                | _, Lexer.Kind.Number -> NumberLiteral(Lexer.number (take ()).Text)
+                | _, Lexer.Kind.String -> StringLiteral(Lexer.literal (take ()).Text)
+                | _, Lexer.Kind.Character -> CharacterLiteral(Rune.GetRuneAt(Lexer.literal (take ()).Text, 0))
+                | ".", _ ->
                     skip "."
                     Accessor(fieldName ())
-                elif is "(" || is "[" then
-                    let list = is "["
-                    let close = if list then "]" else ")"
-                    take () |> ignore
-                    if not list && operator () && (peek 1).Text = ")" then
-                        let op = identifier ()
-                        skip ")"
-                        OperatorFunction op
-                    else
-                        let items = ResizeArray<Located<Expression>>()
-                        if not (is close) then
-                            items.Add(expression baseline (if close = ")" then commaOrRound else commaOrSquare))
-                            while is "," do
-                                skip ","
-                                items.Add(expression baseline (if close = ")" then commaOrRound else commaOrSquare))
-                        skip close
-                        match list, List.ofSeq items with
-                        | true, values -> ListExpression values
-                        | false, [] -> UnitExpression
-                        | false, [ item ] -> item.Value
-                        | false, values -> TupleExpression values
-                elif is "{" then
-                    recordExpression baseline
-                else
-                    problem "expression" "Add a literal, name or compound expression."
+                | ("(" | "["), _ -> groupedExpression baseline
+                | "{", _ -> recordExpression baseline
+                | _ -> problem "expression" "Add a literal, name or compound expression."
             let mutable result = located start value
             while is "." && adjacent () do
                 skip "."
                 result <- located start (FieldAccess(result, fieldName ()))
             leave result
+
+        and lambdaExpression baseline stops =
+            let skip = skipAt baseline
+            let start = (current ()).Range.Start
+            skip "\\"
+            let arguments = ResizeArray<Located<Pattern>>()
+            indented baseline
+            arguments.Add(patternAtom baseline)
+            while not (is "->") && patternStart () && not (boundary baseline start.Line stops) do
+                arguments.Add(patternAtom baseline)
+            skip "->"
+            Lambda(List.ofSeq arguments, expression baseline stops)
+
+        and groupedExpression baseline =
+            let skip = skipAt baseline
+            let isList = is "["
+            let close = if isList then "]" else ")"
+            take () |> ignore
+            if not isList && operator () && (peek 1).Text = ")" then
+                let operatorName = identifier ()
+                skip ")"
+                OperatorFunction operatorName
+            else
+                let items = ResizeArray<Located<Expression>>()
+                let stops = if isList then commaOrSquare else commaOrRound
+                if not (is close) then
+                    items.Add(expression baseline stops)
+                    while is "," do
+                        skip ","
+                        items.Add(expression baseline stops)
+                skip close
+                match isList, List.ofSeq items with
+                | true, values -> ListExpression values
+                | false, [] -> UnitExpression
+                | false, [ item ] -> item.Value
+                | false, values -> TupleExpression values
+
         and conditional baseline stops =
             let skip = skipAt baseline
             let alternatives = ResizeArray<Position * Located<Expression> * Located<Expression>>()
@@ -420,22 +435,26 @@ module Parser =
                 skip "if"
                 let condition = expression baseline (Set.add "then" stops)
                 skip "then"
-                let yes = expression baseline (Set.add "else" stops)
+                let whenTrue = expression baseline (Set.add "else" stops)
                 skip "else"
-                alternatives.Add(start, condition, yes)
+                alternatives.Add(start, condition, whenTrue)
             let mutable tail = expression baseline stops
             for i in alternatives.Count - 1 .. -1 .. 0 do
-                let start, condition, yes = alternatives[i]
-                tail <- { Value = IfExpression(condition, yes, tail); Range = { Start = start; End = tail.Range.End } }
+                let start, condition, whenTrue = alternatives[i]
+                tail <- {
+                    Value = IfExpression(condition, whenTrue, tail)
+                    Range = { Start = start; End = tail.Range.End }
+                }
             tail.Value
+
         and recordExpression baseline =
             let skip = skipAt baseline
             skip "{"
             let extension =
-                if lower () && (peek 1).Text = "|" then
-                    let id = name false
+                if isLowerName () && (peek 1).Text = "|" then
+                    let recordName = name false
                     skip "|"
-                    Some id
+                    Some recordName
                 else
                     None
             let fields = ResizeArray<Located<RecordField>>()
@@ -448,15 +467,17 @@ module Parser =
             skip "}"
             match extension with
             | None -> RecordExpression(List.ofSeq fields)
-            | Some id -> RecordUpdate(id, List.ofSeq fields)
+            | Some recordName -> RecordUpdate(recordName, List.ofSeq fields)
+
         and recordField baseline : Located<RecordField> =
             let skip = skipAt baseline
             indented baseline
             let start = (current ()).Range.Start
-            let id = name false
+            let fieldName = name false
             skip "="
             let value = expression baseline commaOrCurly
-            located start { Name = id; Expression = value }
+            located start { Name = fieldName; Expression = value }
+
         and letExpression baseline stops =
             let skip = skipAt baseline
             let start = (current ()).Range.Start.Column
@@ -471,6 +492,7 @@ module Parser =
                 declarations.Add(valueDeclaration indent)
             skip "in"
             LetExpression(List.ofSeq declarations, expression baseline stops)
+
         and caseExpression baseline stops =
             let skip = skipAt baseline
             skip "case"
@@ -483,17 +505,19 @@ module Parser =
             while not (ended ()) && not (Set.contains (text ()) stops) && (current ()).Range.Start.Column = indent do
                 branches.Add(branch indent stops)
             CaseExpression(subject, List.ofSeq branches)
+
         and branch indent stops : Located<CaseBranch> =
             let skip = skipAt indent
             let start = (current ()).Range.Start
-            let pat = pattern indent (Set.add "->" stops)
+            let branchPattern = pattern indent (Set.add "->" stops)
             skip "->"
             let body = expression indent stops
-            located start { Pattern = pat; Body = body }
+            located start { Pattern = branchPattern; Body = body }
+
         and valueDeclaration indent =
             let skip = skipAt indent
             let start = (current ()).Range.Start
-            let named = lower ()
+            let named = isLowerName ()
             let head =
                 if named then
                     Named(name false, [])
@@ -505,76 +529,78 @@ module Parser =
                     Destructuring(pattern indent equals)
             let value =
                 match head with
-                | Named(id, _) when is ":" ->
+                | Named(valueName, _) when is ":" ->
                     skip ":"
-                    TypeAnnotation(id, typeExpression indent Set.empty)
+                    TypeAnnotation(valueName, typeExpression indent Set.empty)
                 | _ ->
                     let head =
                         match head with
-                        | Named(id, _) ->
+                        | Named(valueName, _) ->
                             let arguments = ResizeArray<Located<Pattern>>()
                             while not (is "=") && patternStart () && not (boundary indent start.Line Set.empty) do
                                 arguments.Add(patternAtom indent)
-                            Named(id, List.ofSeq arguments)
+                            Named(valueName, List.ofSeq arguments)
                         | Destructuring _ -> head
                     skip "="
-                    let bodyStart = index
-                    let conditions = ResizeArray<Located<Condition>>()
-                    let mutable reading = is "requires" || is "ensures"
-                    let mutable bare = false
-                    while reading && not bare do
-                        let conditionStart = (current ()).Range.Start
-                        let kind = if is "requires" then Requires else Ensures
-                        take () |> ignore
-                        // A bare keyword with no expression after it is an ordinary reference or
-                        // call, not a condition with a missing body, so fall back to the ordinary body.
-                        if ended () || (current ()).Range.Start.Column <= conditionStart.Column then
-                            bare <- true
-                        else
-                            let body = expression conditionStart.Column inWord
-                            conditions.Add(located conditionStart { Kind = kind; Body = body })
-                            reading <-
-                                not (ended ())
-                                && (current ()).Range.Start.Column > indent
-                                && (is "requires" || is "ensures")
-                    if bare then conditions.Clear()
-                    if conditions.Count > 0 && not (ended ()) && (current ()).Range.Start.Column > indent then
-                        if indent <> 1 then
-                            problem
-                                "conditions at the start of a top-level definition"
-                                "Move requires and ensures out of this local definition."
-                        match head with
-                        | Named(_, []) when conditions |> Seq.exists (fun condition -> condition.Value.Kind = Requires) ->
-                            problem "requires on a function with arguments" "Use ensures for a value without arguments."
-                        | _ -> ()
-                        ConditionedValue(head, List.ofSeq conditions, expression indent inWord)
-                    else
-                        index <- bodyStart
-                        ValueDeclaration(head, expression indent inWord)
+                    definitionBody indent head
             located start value
+
+        and definitionBody indent head =
+            let bodyStart = index
+            let conditions = ResizeArray<Located<Condition>>()
+            let mutable isReadingCondition = is "requires" || is "ensures"
+            let mutable isBareKeyword = false
+            while isReadingCondition && not isBareKeyword do
+                let conditionStart = (current ()).Range.Start
+                let kind = if is "requires" then Requires else Ensures
+                take () |> ignore
+                // A bare keyword can be an ordinary reference or call, not a condition without a body.
+                if ended () || (current ()).Range.Start.Column <= conditionStart.Column then
+                    isBareKeyword <- true
+                else
+                    let body = expression conditionStart.Column inWord
+                    conditions.Add(located conditionStart { Kind = kind; Body = body })
+                    isReadingCondition <-
+                        not (ended ()) && (current ()).Range.Start.Column > indent && (is "requires" || is "ensures")
+            if isBareKeyword then conditions.Clear()
+            if conditions.Count > 0 && not (ended ()) && (current ()).Range.Start.Column > indent then
+                if indent <> 1 then
+                    problem
+                        "conditions at the start of a top-level definition"
+                        "Move requires and ensures out of this local definition."
+                let hasRequires = conditions |> Seq.exists (fun condition -> condition.Value.Kind = Requires)
+                match head with
+                | Named(_, []) when hasRequires ->
+                    problem "requires on a function with arguments" "Use ensures for a value without arguments."
+                | Named _
+                | Destructuring _ -> ()
+                ConditionedValue(head, List.ofSeq conditions, expression indent inWord)
+            else
+                index <- bodyStart
+                ValueDeclaration(head, expression indent inWord)
+
         /// Set once the header has been read: there, a type may be only a name.
         let inForeign = ref false
         let header () =
             let skip = skipAt 1
             let start = (current ()).Range.Start
-            let effect = is "effect"
-            let port = is "port"
-            let foreign = is "foreign"
-            if effect || port || foreign then take () |> ignore
+            let prefix = text ()
+            if List.contains prefix [ "effect"; "port"; "foreign" ] then take () |> ignore
             skip "module"
             indented 1
-            if not (upper ()) then problem "module name" "Use an uppercase module name."
+            if not (isUpperName ()) then problem "module name" "Use an uppercase module name."
             let moduleName = qualified true
             let kind =
-                if effect then
+                match prefix with
+                | "effect" ->
                     skip "where"
                     skip "{"
                     let entry () : Located<ManagerEntry> =
                         let start = (current ()).Range.Start
-                        let id = nameAt 1 false
+                        let managerName = nameAt 1 false
                         skip "="
                         let managerType = nameAt 1 true
-                        located start { Name = id; Type = managerType }
+                        located start { Name = managerName; Type = managerType }
                     let entries = ResizeArray<Located<ManagerEntry>>()
                     entries.Add(entry ())
                     while is "," do
@@ -582,13 +608,11 @@ module Parser =
                         entries.Add(entry ())
                     skip "}"
                     Effect(List.ofSeq entries)
-                elif port then
-                    Port
-                elif foreign then
+                | "port" -> Port
+                | "foreign" ->
                     inForeign.Value <- true
                     Foreign
-                else
-                    Ordinary
+                | _ -> Ordinary
             let exports = exposing ()
             located start { Kind = kind; Name = moduleName; Exposing = exports }
         let importDeclaration () =
@@ -596,7 +620,7 @@ module Parser =
             let start = (current ()).Range.Start
             take () |> ignore
             indented 1
-            if not (upper ()) then problem "module name" "Use an uppercase module name."
+            if not (isUpperName ()) then problem "module name" "Use an uppercase module name."
             let moduleName = qualified true
             let alias =
                 if is "as" then
@@ -612,34 +636,34 @@ module Parser =
             take () |> ignore
             let alias = is "alias"
             if alias then skip "alias"
-            let id = nameAt 1 true
+            let typeName = nameAt 1 true
             let variables = ResizeArray<Identifier>()
-            while lower () && not (inForeign.Value && (current ()).Range.Start.Column = 1) do
+            while isLowerName () && not (inForeign.Value && (current ()).Range.Start.Column = 1) do
                 variables.Add(nameAt 1 false)
             let value =
                 if inForeign.Value && not alias && (ended () || (current ()).Range.Start.Column = 1) then
-                    CustomType(id, List.ofSeq variables, [])
+                    CustomType(typeName, List.ofSeq variables, [])
                 else
                     skip "="
                     if alias then
-                        TypeAlias(id, List.ofSeq variables, typeExpression 1 Set.empty)
+                        TypeAlias(typeName, List.ofSeq variables, typeExpression 1 Set.empty)
                     else
                         let constructor () : Located<Constructor> =
                             indented 1
                             let start = (current ()).Range.Start
-                            let id = name true
+                            let constructorName = name true
                             let arguments = ResizeArray<Located<TypeSyntax>>()
                             while not (ended ())
                                   && (current ()).Range.Start.Column > 1
-                                  && (lower () || upper () || is "(" || is "{") do
+                                  && (isLowerName () || isUpperName () || is "(" || is "{") do
                                 arguments.Add(typeAtom 1)
-                            located start { Name = id; Arguments = List.ofSeq arguments }
+                            located start { Name = constructorName; Arguments = List.ofSeq arguments }
                         let constructors = ResizeArray<Located<Constructor>>()
                         constructors.Add(constructor ())
                         while is "|" do
                             skip "|"
                             constructors.Add(constructor ())
-                        CustomType(id, List.ofSeq variables, List.ofSeq constructors)
+                        CustomType(typeName, List.ofSeq variables, List.ofSeq constructors)
             located start value
         let infixDeclaration () =
             let skip = skipAt 1
@@ -665,11 +689,11 @@ module Parser =
             skip "("
             indented 1
             if not (operator ()) then problem "operator" "Put an operator symbol in parentheses."
-            let op = identifier ()
+            let operatorName = identifier ()
             skip ")"
             skip "="
             let functionName = nameAt 1 false
-            located start (InfixDeclaration(associativity, precedence, op, functionName))
+            located start (InfixDeclaration(associativity, precedence, operatorName, functionName))
         let errors = ResizeArray<Error>()
         let damage = ResizeArray<ParseDamage>()
         let declarations = ResizeArray<Located<Declaration>>()
@@ -685,13 +709,16 @@ module Parser =
             | "[" -> "]"
             | "{" -> "}"
             | _ -> ""
-        for i in 0 .. tokens.Length - 1 do
-            if tokens[i].Text = "let" then openLets.Push i
-            elif tokens[i].Text = "in" && openLets.Count > 0 then letClosers[openLets.Pop()] <- i
-            if closing tokens[i].Text <> "" then
-                delimiters.Push i
-            elif delimiters.Count > 0 && tokens[i].Text = closing tokens[delimiters.Peek()].Text then
-                delimiterClosers[delimiters.Pop()] <- i
+        do
+            for i in 0 .. tokens.Length - 1 do
+                match tokens[i].Text with
+                | "let" -> openLets.Push i
+                | "in" when openLets.Count > 0 -> letClosers[openLets.Pop()] <- i
+                | _ -> ()
+                if closing tokens[i].Text <> "" then
+                    delimiters.Push i
+                elif delimiters.Count > 0 && tokens[i].Text = closing tokens[delimiters.Peek()].Text then
+                    delimiterClosers[delimiters.Pop()] <- i
         let recover startIndex =
             // Do not mistake an unindented branch, or a damaged let's bindings,
             // for fresh declarations. Unclosed brackets must not hide later ones.
@@ -731,7 +758,8 @@ module Parser =
                         if tokens[cursor].Text = "->" then arrow <- true
                         if tokens[cursor].Text = "=" || tokens[cursor].Text = ":" then definition <- true
                         cursor <- cursor + 1
-                    found <- (lower () && not arrow) || List.contains (text ()) [ "type"; "port"; "infix"; "import" ]
+                    found <-
+                        (isLowerName () && not arrow) || List.contains (text ()) [ "type"; "port"; "infix"; "import" ]
                 if not found then
                     if is "in" then lets <- max 0 (lets - 1)
                     elif is "let" && lets > 0 then lets <- lets + 1
@@ -786,84 +814,93 @@ module Parser =
                 errors.Add error
                 recover startIndex
                 damage.Add(describe startIndex)
-        if is "module" || ((is "port" || is "effect" || is "foreign") && (peek 1).Text = "module") then
-            attempt (fun () ->
-                if (current ()).Range.Start.Column <> 1 then
-                    problem "module header in column 1" "Remove indentation before the module header."
-                moduleHeader <- Some(header ()))
-        else
-            let origin = { Offset = 0; Line = 1; Column = 1 }
-            let synthetic value = { Value = value; Range = { Start = origin; End = origin } }
-            moduleHeader <-
-                Some(synthetic { Kind = Ordinary; Name = synthetic [ "Main" ]; Exposing = synthetic ExposeAll })
-        let mutable allowImports = true
-        while not (ended ()) do
-            attempt (fun () ->
-                if (current ()).Range.Start.Column <> 1 then
-                    problem
-                        "declaration in column 1"
-                        "Align top-level declarations at column 1; indent continuation lines."
-                if is "import" && allowImports then
-                    imports.Add(importDeclaration ())
-                else
-                    allowImports <- false
-                    let declaration =
-                        if is "type" then
-                            typeDeclaration ()
-                        elif
-                            is "invariant"
-                            && (tokens
-                                |> Seq.skip (index + 1)
-                                |> Seq.takeWhile (fun token ->
-                                    token.Kind <> Lexer.Kind.End
-                                    && (token.Range.Start.Line = (current ()).Range.Start.Line
-                                        || token.Range.Start.Column > 1))
-                                |> Seq.tryFind (fun token -> token.Text = "=" || token.Text = ":" || token.Text = "->")
-                                |> Option.exists (fun token -> token.Text = "->"))
-                        then
-                            let start = (current ()).Range.Start
-                            let target =
-                                declarations
-                                |> Seq.rev
-                                |> Seq.tryPick (fun declaration ->
-                                    match declaration.Value with
-                                    | InvariantDeclaration(target, _, _) -> Some(Some target)
-                                    | CustomType(target, _, _) -> Some(Some target)
-                                    | _ -> Some None)
-                                |> Option.flatten
-                            match target with
-                            | None ->
-                                problem
-                                    "invariant immediately after its custom type"
-                                    "Place invariant PATTERN -> CONDITION after a custom type, not an alias or a value."
-                            | Some target ->
-                                skip "invariant"
-                                let argument = pattern 1 (Set.singleton "->")
-                                skip "->"
-                                located start (InvariantDeclaration(target, argument, expression 1 Set.empty))
-                        elif is "infix" then
-                            infixDeclaration ()
-                        elif is "port" then
-                            let start = (current ()).Range.Start
-                            skip "port"
-                            let id = nameAt 1 false
-                            skipAt 1 ":"
-                            located start (PortDeclaration(id, typeExpression 1 Set.empty))
-                        else
-                            valueDeclaration 1
-                    declarations.Add declaration)
-        if errors.Count = 0 && declarations.Count = 0 && not inForeign.Value then
-            attempt (fun () -> problem "declaration" "Add a type or a value. A module cannot be empty.")
-        let tree =
-            moduleHeader
-            |> Option.map (fun header -> {
-                Range = { Start = header.Range.Start; End = (current ()).Range.End }
-                Header = header
-                Imports = List.ofSeq imports
-                Declarations = List.ofSeq declarations
-                Comments = comments
-            })
-        { Tree = tree; Errors = List.ofSeq errors; Damage = List.ofSeq damage }
+        let isInvariantStart () =
+            is "invariant"
+            && (tokens
+                |> Seq.skip (index + 1)
+                |> Seq.takeWhile (fun token ->
+                    token.Kind <> Lexer.Kind.End
+                    && (token.Range.Start.Line = (current ()).Range.Start.Line || token.Range.Start.Column > 1))
+                |> Seq.tryFind (fun token -> token.Text = "=" || token.Text = ":" || token.Text = "->")
+                |> Option.exists (fun token -> token.Text = "->"))
+
+        let invariantDeclaration () =
+            let start = (current ()).Range.Start
+            let target =
+                declarations
+                |> Seq.rev
+                |> Seq.tryPick (fun declaration ->
+                    match declaration.Value with
+                    | InvariantDeclaration(target, _, _)
+                    | CustomType(target, _, _) -> Some(Some target)
+                    // every other form: an invariant must follow its custom type or another invariant on it.
+                    | _ -> Some None)
+                |> Option.flatten
+            match target with
+            | None ->
+                problem
+                    "invariant immediately after its custom type"
+                    "Place invariant PATTERN -> CONDITION after a custom type, not an alias or a value."
+            | Some target ->
+                skip "invariant"
+                let argument = pattern 1 (Set.singleton "->")
+                skip "->"
+                located start (InvariantDeclaration(target, argument, expression 1 Set.empty))
+
+        let declaration () =
+            match text () with
+            | "type" -> typeDeclaration ()
+            | "invariant" when isInvariantStart () -> invariantDeclaration ()
+            | "infix" -> infixDeclaration ()
+            | "port" ->
+                let start = (current ()).Range.Start
+                skip "port"
+                let identifier = nameAt 1 false
+                skipAt 1 ":"
+                located start (PortDeclaration(identifier, typeExpression 1 Set.empty))
+            | _ -> valueDeclaration 1
+
+        let readHeader () =
+            if is "module" || ((is "port" || is "effect" || is "foreign") && (peek 1).Text = "module") then
+                attempt (fun () ->
+                    if (current ()).Range.Start.Column <> 1 then
+                        problem "module header in column 1" "Remove indentation before the module header."
+                    moduleHeader <- Some(header ()))
+            else
+                let origin = { Offset = 0; Line = 1; Column = 1 }
+                let synthetic value = { Value = value; Range = { Start = origin; End = origin } }
+                moduleHeader <-
+                    Some(synthetic { Kind = Ordinary; Name = synthetic [ "Main" ]; Exposing = synthetic ExposeAll })
+
+        member _.Run() : ParseReport =
+            readHeader ()
+            let mutable allowImports = true
+            while not (ended ()) do
+                attempt (fun () ->
+                    if (current ()).Range.Start.Column <> 1 then
+                        problem
+                            "declaration in column 1"
+                            "Align top-level declarations at column 1; indent continuation lines."
+                    if is "import" && allowImports then
+                        imports.Add(importDeclaration ())
+                    else
+                        allowImports <- false
+                        declarations.Add(declaration ()))
+            if errors.Count = 0 && declarations.Count = 0 && not inForeign.Value then
+                attempt (fun () -> problem "declaration" "Add a type or a value. A module cannot be empty.")
+            let tree =
+                moduleHeader
+                |> Option.map (fun header -> {
+                    Range = { Start = header.Range.Start; End = (current ()).Range.End }
+                    Header = header
+                    Imports = List.ofSeq imports
+                    Declarations = List.ofSeq declarations
+                    Comments = comments
+                })
+            { Tree = tree; Errors = List.ofSeq errors; Damage = List.ofSeq damage }
+
+    /// Omits damaged declarations; Damage records what they may have defined.
+    let parsePartial source : ParseReport = Parsing(source).Run()
 
     /// Parses a whole module, or gives every syntax error in it.
     let parseModule source : Result<Module, Error list> =
