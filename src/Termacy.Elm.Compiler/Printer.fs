@@ -156,13 +156,13 @@ module Printer =
                    |> List.map (fun condition ->
                        pad (indent + 4)
                        + (if condition.Value.Kind = Requires then "requires " else "ensures ")
-                       + expressionText (indent + 4) condition.Value.Body)
+                       + expressionText (indent + 8) condition.Value.Body)
                    |> join "\n")
                 + "\n"
                 + pad (indent + 4)
                 + expressionText (indent + 4) body
             | InvariantDeclaration(_, argument, body) ->
-                "invariant " + patternText argument + " -> " + expressionText indent body
+                "invariant " + patternText argument + " -> " + expressionText (indent + 4) body
             | TypeAnnotation(id, syntax) -> id.Value + " : " + typeText syntax
             | TypeAlias(id, variables, syntax) ->
                 "type alias " + join " " (id.Value :: List.map (fun id -> id.Value) variables) + " = " + typeText syntax

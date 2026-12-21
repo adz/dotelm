@@ -225,3 +225,23 @@ let ``the mutate command reports every change with its place, before and after``
         Assert.EndsWith(".elm", mutant.GetProperty("File").GetString())
         Assert.True(mutant.GetProperty("Line").GetInt32() > 0)
         Assert.NotEqual<string>(mutant.GetProperty("Before").GetString(), mutant.GetProperty("After").GetString())
+
+[<Fact>]
+let ``multi-line conditions print so that they parse again and their changes are kept`` () =
+    let text =
+        """module Meter exposing (Meter, add)
+type Meter = Meter Int
+invariant (Meter n) ->
+    case n of
+        0 -> True
+        _ -> n > 0
+add : Int -> Meter -> Int
+add count meter =
+    ensures
+        case meter of
+            Meter before -> result >= before
+    case meter of
+        Meter before -> before + count"""
+    let printed = Parser.parseModule text |> Result.map Printer.printModule
+    Assert.True(printed |> Result.bind Parser.parseModule |> Result.isOk, sprintf "%A" printed)
+    Assert.Contains(Mutations.generate text, fun change -> change.Source.Contains "result > before")
