@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -132,16 +134,7 @@ sealed class Outside<X, A>(Func<Services, CancellationToken, Task<Result<X, A>>>
     internal override Step Run(Process process)
     {
         var running = work(process.Scheduler.Services, process.Stop);
-        if (running.IsCompleted)
-            return Ended(process, running);
-        process.Wait();
-        running.ContinueWith(
-            done => process.Scheduler.Post(() => process.Continue(() => Ended(process, done))),
-            CancellationToken.None,
-            TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default
-        );
-        return null;
+        return process.After(running, () => Ended(process, running));
     }
 
     static Step Ended(Process process, Task<Result<X, A>> done) =>
@@ -151,6 +144,51 @@ sealed class Outside<X, A>(Func<Services, CancellationToken, Task<Result<X, A>>>
             Result<X, A>.Err bad => process.Pop<X, A>().Bad(bad.Item0),
             _ => throw new InvalidOperationException("A library's work ended without a result."),
         };
+}
+
+/// <summary>Opens something and has it closed, even if its process was stopped in the meantime.</summary>
+sealed class Opening<X, A>(Func<Services, CancellationToken, Task<Result<X, A>>> open, Func<A, Task> close) : Task<X, A>
+{
+    internal override Step Run(Process process)
+    {
+        process.Hold();
+        return new Outside<X, A>(
+            async (services, stop) =>
+            {
+                var result = await open(services, stop);
+                if (result is Result<X, A>.Ok opened)
+                    process.CloseLater(() => close(opened.Item0));
+                return result;
+            }
+        );
+    }
+}
+
+/// <summary>Closes what some work opened as soon as that work ends.</summary>
+sealed class Scoped<X, A>(Task<X, A> work) : Task<X, A>
+{
+    internal override Step Run(Process process)
+    {
+        process.Push(new After(process, process.Opened));
+        return work;
+    }
+
+    sealed class After(Process process, int before) : Frame<X, A>
+    {
+        public override Step Good(A value) => process.Close(before, () => new Succeed<X, A>(value));
+
+        public override Step Bad(X error) => process.Close(before, () => new Fail<X, A>(error));
+    }
+}
+
+/// <summary>Stops a process, and goes on once it has closed what it had open.</summary>
+sealed class Killing<X>(Process other) : Task<X, Unit>
+{
+    internal override Step Run(Process process)
+    {
+        other.Kill();
+        return other == process ? null : process.After(other.Finished, () => process.Pop<X, Unit>().Good(default));
+    }
 }
 
 sealed class Sleep<X>(double milliseconds) : Task<X, Unit>
@@ -168,7 +206,10 @@ public sealed class Process : ElmValue
 {
     readonly Stack<object> frames = new();
     readonly CancellationTokenSource stop;
+    readonly Stack<Func<Task>> open = new();
     bool waiting;
+    bool holds;
+    Task running = Task.CompletedTask;
 
     internal Process(Scheduler scheduler)
     {
@@ -183,6 +224,69 @@ public sealed class Process : ElmValue
     internal void Push(object frame) => frames.Push(frame);
 
     internal Frame<X, A> Pop<X, A>() => (Frame<X, A>)frames.Pop();
+
+    /// <summary>How many things are open.</summary>
+    internal int Opened => open.Count;
+
+    /// <summary>Done once a stopped process has closed everything.</summary>
+    internal Task Finished { get; private set; } = Task.CompletedTask;
+
+    /// <summary>From now on this process may have something open, so the run may not end without closing it.</summary>
+    internal void Hold()
+    {
+        holds = true;
+        Scheduler.Holding.Add(this);
+    }
+
+    internal void CloseLater(Func<Task> close) => open.Push(close);
+
+    /// <summary>Goes on when a task has ended, which may be now.</summary>
+    internal Step After(Task task, Func<Step> next)
+    {
+        if (task.IsCompleted)
+            return next();
+        running = task;
+        Wait();
+        task.ContinueWith(
+            _ => Scheduler.Post(() => Continue(next)),
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default
+        );
+        return null;
+    }
+
+    /// <summary>Closes the last things opened until so many are left, and then goes on.</summary>
+    internal Step Close(int left, Func<Step> next) => open.Count <= left ? next() : After(CloseDownTo(left), next);
+
+    /// <summary>Closes everything, and then says that the process has ended.</summary>
+    internal Step End(Action ended = null) => Close(0, () =>
+        {
+            Scheduler.Holding.Remove(this);
+            ended?.Invoke();
+            return null;
+        });
+
+    /// <summary>One thing that will not close does not keep the others open.</summary>
+    async Task CloseDownTo(int left)
+    {
+        while (open.Count > left)
+            try
+            {
+                await open.Pop()();
+            }
+            catch (Exception trouble)
+            {
+                Scheduler.Troubles.Enqueue(trouble);
+            }
+    }
+
+    /// <summary>Whatever still runs may be using what is open.</summary>
+    async Task Finish()
+    {
+        await running.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await CloseDownTo(0);
+    }
 
     internal void Wait()
     {
@@ -215,6 +319,19 @@ public sealed class Process : ElmValue
             Scheduler.Outside--;
         waiting = false;
         stop.Cancel();
+        if (!holds)
+            return;
+        Finished = Finish();
+        if (Finished.IsCompleted)
+            return;
+        // The run cannot end before this has.
+        Scheduler.Outside++;
+        Finished.ContinueWith(
+            _ => Scheduler.Post(() => Scheduler.Outside--),
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default
+        );
     }
 
     public override bool Same(ElmValue other, Equality work) => ReferenceEquals(this, other);
@@ -237,6 +354,12 @@ sealed class Scheduler(Services services, CancellationToken stop)
     public Services Services => services;
     public CancellationToken Stop => stop;
 
+    /// <summary>The processes that may have something open.</summary>
+    public HashSet<Process> Holding { get; } = [];
+
+    /// <summary>What went wrong while something was closed.</summary>
+    public ConcurrentQueue<Exception> Troubles { get; } = new();
+
     /// <summary>How much work outside Elm is being waited for.</summary>
     public int Outside { get; set; }
 
@@ -256,30 +379,50 @@ sealed class Scheduler(Services services, CancellationToken stop)
     public Process Spawn<X, A>(Task<X, A> work, Action<Result<X, A>> ended)
     {
         var process = new Process(this);
-        process.Push(new Last<X, A>(ended));
+        process.Push(new Last<X, A>(process, ended));
         ready.Enqueue(() => process.Go(work));
         return process;
     }
 
-    sealed class Last<X, A>(Action<Result<X, A>> ended) : Frame<X, A>
+    sealed class Last<X, A>(Process process, Action<Result<X, A>> ended) : Frame<X, A>
     {
-        public override Step Good(A value)
-        {
-            ended?.Invoke(new Result<X, A>.Ok(value));
-            return null;
-        }
+        public override Step Good(A value) => End(new Result<X, A>.Ok(value));
 
-        public override Step Bad(X error)
-        {
-            ended?.Invoke(new Result<X, A>.Err(error));
-            return null;
-        }
+        public override Step Bad(X error) => End(new Result<X, A>.Err(error));
+
+        Step End(Result<X, A> result) => process.End(() => ended?.Invoke(result));
     }
 
-    /// <summary>Runs until nothing can happen any more, or <paramref name="isOver"/> says that it is enough.</summary>
+    /// <summary>
+    /// Runs until nothing can happen any more, or <paramref name="isOver"/> says that it is enough.
+    /// Whatever is still open then is closed, also after a fault or when the run is stopped.
+    /// </summary>
     public async Task Run(Func<bool> isOver)
     {
-        while (!isOver())
+        ExceptionDispatchInfo fault = null;
+        try
+        {
+            await Go(isOver);
+        }
+        catch (Exception error)
+        {
+            fault = ExceptionDispatchInfo.Capture(error);
+        }
+        foreach (var process in Holding)
+            process.Kill();
+        foreach (var process in Holding)
+            await process.Finished;
+        if (Troubles.IsEmpty)
+            fault?.Throw();
+        else if (fault is null && Troubles.Count == 1)
+            ExceptionDispatchInfo.Throw(Troubles.First());
+        else
+            throw new AggregateException(fault is null ? Troubles : Troubles.Prepend(fault.SourceException));
+    }
+
+    async Task Go(Func<bool> isOver)
+    {
+        while (!isOver() && Troubles.IsEmpty)
         {
             stop.ThrowIfCancellationRequested();
             if (ready.TryDequeue(out var work) || arrived.TryDequeue(out work))
@@ -330,6 +473,19 @@ public static class Work
     /// <summary>Work that takes time. It must stop when its token says so.</summary>
     public static Task<X, A> Start<X, A>(Func<Services, CancellationToken, Task<Result<X, A>>> work) =>
         new Outside<X, A>(work);
+
+    /// <summary>
+    /// Opens something that has to be closed, such as a connection. It is closed when the process that opened it
+    /// ends, or the work in <see cref="Scoped"/> around it: once, and after what was opened later. That is so
+    /// whether it ended well, failed or was stopped. Whoever stopped it goes on afterwards.
+    /// </summary>
+    public static Task<X, A> Open<X, A>(
+        Func<Services, CancellationToken, Task<Result<X, A>>> open,
+        Func<A, Task> close
+    ) => new Opening<X, A>(open, close);
+
+    /// <summary>Closes what the work opens as soon as it ends, and not only with the whole process.</summary>
+    public static Task<X, A> Scoped<X, A>(Task<X, A> work) => new Scoped<X, A>(work);
 
     /// <summary>Does the work and gives its result. Whatever it started and left running is stopped.</summary>
     public static async Task<Result<X, A>> Run<X, A>(
@@ -386,12 +542,7 @@ public static class Tasks
         });
 
     [Elm("Elm.Kernel.Scheduler.kill")]
-    public static Task<X, Unit> Kill<X>(Process process) =>
-        new Immediate<X, Unit>(_ =>
-        {
-            process.Kill();
-            return default;
-        });
+    public static Task<X, Unit> Kill<X>(Process process) => new Killing<X>(process);
 
     [Elm("Elm.Kernel.Process.sleep"), Needs(typeof(IClock))]
     public static Task<X, Unit> Sleep<X>(double milliseconds) => new Sleep<X>(milliseconds);

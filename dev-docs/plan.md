@@ -27,10 +27,18 @@ in Elm where the cost allows, so that proofs can see them. Then the formatter, i
 
 **15: Packages** beyond the vendored ones.
 
-**16: Foreign code.** Effects run on Axial, and code is upgraded and unloaded without a separate process. Bindings
-generated from a .NET library give each call as a `Task`, so that steps in order are one function and one message. They
-record the effects of each call, and the compiler reports them for every function that reaches it. Whether steps in order
-need syntax of their own is decided on a real sequence written with these, not before.
+**16: Foreign code.** Can a program use any .NET library and keep what Elm promises? The design is in
+[foreign-code.md](foreign-code.md). In this order:
+
+- *Scopes.* What a task opens is closed when the process that opened it ends, however it ends.
+- *Bindings generated from a list of .NET methods*, as an Elm module and its .NET code, both kept in the repository.
+  Every call is a `Task` unless listed as pure; what it throws is an error value and what may be null is a `Maybe`.
+- *Hiding.* A library cannot expose a generated module, nor a .NET type in anything it exposes. It offers a record of
+  functions, which a test can replace.
+- *Threads.* Waiting stays on the threads .NET shares, a call that blocks gets one of its own, and a long calculation in
+  Elm can be given to a few set aside. Stopping a calculation needs the same checks as the limit on recursion.
+- *Steps in order.* Whether they need syntax of their own is decided on a real sequence written with these.
+- Code is upgraded and unloaded without a separate process.
 
 **17: A limit on recursion** with a fault of its own. It never supports a proof.
 

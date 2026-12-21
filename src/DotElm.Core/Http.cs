@@ -587,17 +587,7 @@ public static class HttpFunctions
         internal override Step Run(Process process)
         {
             var running = work(process, process.Stop);
-            process.Wait();
-            running.ContinueWith(
-                done =>
-                    process.Scheduler.Post(() =>
-                        process.Continue(() => process.Pop<X, A>().Good(done.GetAwaiter().GetResult()()))
-                    ),
-                CancellationToken.None,
-                TaskContinuationOptions.ExecuteSynchronously,
-                TaskScheduler.Default
-            );
-            return null;
+            return process.After(running, () => process.Pop<X, A>().Good(running.GetAwaiter().GetResult()()));
         }
     }
 }
