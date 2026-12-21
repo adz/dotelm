@@ -67,7 +67,8 @@ let ``the CLI discovers check folders and writes diagnostic JSON`` () =
         Assert.Equal(0, code)
         use json = System.Text.Json.JsonDocument.Parse(output.ToString())
         let diagnostic = json.RootElement.GetProperty("diagnostics")[0]
-        Assert.Equal("Q001", diagnostic.GetProperty("code").GetString())
+        // The property uses no function from src/, so it is proved but says nothing about the code.
+        Assert.Equal("Q007", diagnostic.GetProperty("code").GetString())
         Assert.Equal("checks/Property.elm", diagnostic.GetProperty("path").GetString())
         Assert.Contains("proved", diagnostic.GetProperty("found").GetString())
         Assert.False(String.IsNullOrWhiteSpace(diagnostic.GetProperty("hint").GetString()))
