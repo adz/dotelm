@@ -695,3 +695,20 @@ let ``a recursive function's own promise is proved by induction only over smalle
     match expected with
     | "NotProved" -> Assert.True(answer.Verdict <> Checks.Verdict.Proved, answer.Diagnostic.Found)
     | expected -> Assert.True((answer.Verdict.ToString() = expected), answer.Diagnostic.Found)
+
+/// A check that looks only at the first level of a list holds for every list when its two cases hold; anything that
+/// inspects or compares the rest is never proved this way.
+[<Theory>]
+[<InlineData("headConsistent : List Int -> Bool\nheadConsistent xs =\n    case xs of\n        [] ->\n            True\n\n        y :: _ ->\n            List.head xs == Just y",
+             "Proved")>]
+[<InlineData("short : List Int -> Bool\nshort xs =\n    List.length xs < 5", "NotProved")>]
+[<InlineData("restEmpty : List Int -> Bool\nrestEmpty xs =\n    case xs of\n        [] ->\n            True\n\n        _ :: rest ->\n            rest == []",
+             "NotProved")>]
+[<InlineData("firstPositive : List Int -> Bool\nfirstPositive xs =\n    case xs of\n        [] ->\n            True\n\n        y :: _ ->\n            y > 0",
+             "Refuted")>]
+let ``a check over the first level of a list is proved by its cases`` (text: string) expected =
+    let report = (checker ()).Run(lower [ property text ])
+    let answer = Assert.Single report.Answers
+    match expected with
+    | "NotProved" -> Assert.True(answer.Verdict <> Checks.Verdict.Proved, answer.Diagnostic.Found)
+    | expected -> Assert.True((answer.Verdict.ToString() = expected), answer.Diagnostic.Found)

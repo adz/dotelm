@@ -1163,6 +1163,7 @@ let private tryInduction (preparation: PropertyPreparation) solver result =
         match
             ChecksInduction.prove context solver premise definition
             |> Option.orElseWith (fun () -> ChecksInduction.proveRecursive context solver premise definition)
+            |> Option.orElseWith (fun () -> ChecksInduction.proveByCases context solver definition)
         with
         | Some basis -> {
             result with
