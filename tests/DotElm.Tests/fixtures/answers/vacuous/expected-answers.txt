@@ -1,0 +1,5 @@
+Q001 double/ensures1
+Q001 doubleAdds
+Q001 doubleAdds/requires1 of Counter.double
+Q007 clamp/ensures1
+Q007 reflexive

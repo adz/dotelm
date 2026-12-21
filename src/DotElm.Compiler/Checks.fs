@@ -2006,6 +2006,98 @@ module private ContractAnswers =
         }
         |> withNotices modules
 
+/// Proofs that would hold whatever the code did (Q007): a check in `checks/` that reaches no function of its own
+/// project outside the checks, and an `ensures` whose condition never reads `result`. The verdict stays Proved;
+/// only the code and words change, so the weakness shows where the proof is reported.
+module private Vacuity =
+    let private definitions (modules: Map<ModuleId, Module>) =
+        modules.Values
+        |> Seq.collect (fun owner -> owner.Definitions |> Seq.collect snd)
+        |> Seq.map (fun definition -> definition.Name, definition)
+        |> Map.ofSeq
+
+    let rec private usesLocal local (item: Expr) =
+        match item.Form with
+        | Form.Local(found, _) -> found = local
+        | form -> Exprs.children form |> List.exists (usesLocal local)
+
+    /// Whether any function reached from `start` belongs to a module of the project that is not a checks module.
+    let private reachesCode (modules: Map<ModuleId, Module>) (known: Map<GlobalName, Definition>) (start: GlobalName) =
+        let seen = HashSet<GlobalName>()
+        let rec reaches (name: GlobalName) =
+            seen.Add name
+            && (name <> start
+                && name.Module.Package = start.Module.Package
+                && (match Map.tryFind name.Module modules with
+                    | Some owner -> not (selected owner)
+                    | None -> false)
+                || (match Map.tryFind name known with
+                    | Some definition -> globals definition.Body |> List.exists reaches
+                    | None -> false))
+        and globals (item: Expr) =
+            match item.Form with
+            | Form.Global(name, _) -> [ name ]
+            | form -> Exprs.children form |> List.collect globals
+        reaches start
+
+    /// The postcondition an answer is about, when it is an `ensures` with a `result`.
+    let private ensures (modules: Map<ModuleId, Module>) (property: GlobalName) =
+        Map.tryFind property.Module modules
+        |> Option.bind (fun owner ->
+            owner.Conditions
+            |> List.tryFind (fun condition ->
+                condition.Kind = Ensures
+                && condition.Function.Name + "/ensures" + string condition.Number = property.Name))
+
+    let private mark (answer: Answer) (found: string) hint =
+        let detail =
+            match answer.Diagnostic.Found.IndexOf ": " with
+            | -1 -> ""
+            | colon -> " (" + answer.Diagnostic.Found.Substring(colon + 2) + ")"
+        {
+            answer with
+                Diagnostic = {
+                    answer.Diagnostic with
+                        Code = "Q007"
+                        Id = answer.Diagnostic.Id.Replace(":Q001:", ":Q007:")
+                        Found = found + detail
+                        Hint = hint
+                }
+        }
+
+    let check (modules: Map<ModuleId, Module>) (report: Report) =
+        let known = lazy (definitions modules)
+        let classify (answer: Answer) =
+            let property = answer.Property
+            match Map.tryFind property.Module modules with
+            | _ when answer.Diagnostic.Code <> "Q001" -> answer
+            | Some owner when
+                selected owner
+                && not (property.Name.Contains '/')
+                && known.Value.ContainsKey property
+                && not (reachesCode modules known.Value property)
+                ->
+                mark
+                    answer
+                    "proved, but it uses no function from src/, so it holds whatever the code does"
+                    "Make the check call the code it is about, or remove it."
+            | _ ->
+                match ensures modules property with
+                | Some condition ->
+                    match condition.Predicate.Form with
+                    | Form.Lambda(parameters, body) when
+                        not parameters.IsEmpty && not (usesLocal (List.last parameters).Local body)
+                        ->
+                        mark
+                            answer
+                            ("proved, but it never mentions result, so it says nothing about what "
+                             + condition.Function.Name
+                             + " returns")
+                            "State what the function returns using result, or move the condition to requires."
+                    | _ -> answer
+                | None -> answer
+        { report with Answers = report.Answers |> List.map classify }
+
 /// Owns cached answers, not generated values or live images. Dependencies are tracked conservatively per core module.
 type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?clock: unit -> int64) =
     let clock = defaultArg clock (fun () -> Environment.TickCount64)
@@ -2104,6 +2196,9 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
         RuleAnswers.finish modules prepared report
 
     member this.Run(modules: Map<ModuleId, Module>, ?quick: bool) : Report =
+        this.RunAll(modules, ?quick = quick) |> Vacuity.check modules
+
+    member private this.RunAll(modules: Map<ModuleId, Module>, ?quick: bool) : Report =
         match modules with
         | _ when ChecksContracts.hasContracts modules ->
             let prepared = ChecksContracts.prepare modules

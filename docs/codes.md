@@ -56,9 +56,13 @@ missing cases and others) improved on it, so none was kept.
 | Q004 | Tested, not proved |
 | Q005 | Still checking |
 | Q006 | Not checked |
+| Q007 | Proved, but it does not depend on the code |
 | N001 | Commented proof conditions are not checked; convert them with dotelm convert --from-comments FILE. |
 | S001 | Invalid JSON. |
 | S002 | Unsupported protocol version. |
 | S003 | Stale version. |
 | S004 | A library does not load. |
 | S005 | The project's files cannot be read, or it has none. |
+
+Q007 marks a proof that would hold whatever the code did: a check in `checks/` that uses no function from `src/`, or an
+`ensures` that never mentions `result`. It is still proved; it only says nothing about your code.

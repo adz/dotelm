@@ -40,7 +40,7 @@ let private report name =
 let private answers name = report name |> List.map (fun (code, property, _) -> code + " " + property) |> List.sort
 
 /// Proved and fails are decided answers and must match; the three undecided answers may stand in for each other.
-let private decided (code: string) = code = "Q001" || code = "Q002"
+let private decided (code: string) = code = "Q001" || code = "Q002" || code = "Q007"
 
 let private mismatches (expected: string list) (actual: string list) =
     let parse (line: string) =
@@ -135,3 +135,18 @@ let ``a release build is blocked by anything not proved unless it is an approved
     Assert.True((code = 0) = builds, text)
     Assert.Equal(builds, built)
     Assert.Contains(said, text)
+
+/// A proof that would hold whatever the code did is reported apart (Q007): a check that reaches no function of the
+/// project, or an `ensures` that never mentions `result`.
+[<Fact>]
+let ``a proof that does not depend on the code says so`` () =
+    let answers = report "vacuous"
+    let find property = answers |> List.find (fun (_, name, _) -> name = property)
+    for property, code in
+        [ "doubleAdds", "Q001"; "double/ensures1", "Q001"; "reflexive", "Q007"; "clamp/ensures1", "Q007" ] do
+        let found, _, text = find property
+        Assert.True((found = code), $"{property}: {found} {text}")
+    let _, _, reflexive = find "reflexive"
+    Assert.Contains("uses no function from src/", reflexive)
+    let _, _, clamp = find "clamp/ensures1"
+    Assert.Contains("never mentions result", clamp)
