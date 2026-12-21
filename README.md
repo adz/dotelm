@@ -30,6 +30,7 @@ http. Compiled code runs at 1.1 to 1.2 times the time of the same algorithm writ
 | [Getting started](docs/getting-started.md) | Set up, prove a module, find a missing condition, build |
 | [The language](docs/language.md) | What source is accepted, and exactly what it means |
 | [Checks and proofs](docs/checks.md) | What each answer means and what it rests on |
+| [Elm tests](docs/test.md) | Run unit, fuzz and snapshot tests with `dotelm test` |
 | [Mutation testing](docs/mutate.md) | How strong your conditions are |
 | [Answer and error codes](docs/codes.md) | Every code and its one meaning |
 | [Editors](docs/editor.md) | Answers while you type, through the Language Server Protocol |
