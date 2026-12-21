@@ -1,6 +1,6 @@
 # 10. Editor support
 
-**Done.** [editor.md](../editor.md) says what it does. `Resolve` records what every name in a module stands for,
+**Done.** [editor.md](../../docs/editor.md) says what it does. `Resolve` records what every name in a module stands for,
 `Session.examine` checks one module alone with any text, `Editing` answers questions from those two, and `LanguageServer` is the
 protocol. Nothing is kept for an editor between questions about different versions.
 

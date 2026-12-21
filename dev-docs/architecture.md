@@ -66,7 +66,7 @@ add : Decimal -> Decimal -> Decimal
 ```
 
 An attribute on a .NET method says which signature it implements, and the compiler compares the two when it makes a program. Elm is
-the source because every Elm type has a .NET form, and the reverse is not true. [boundary.md](boundary.md) has the details.
+the source because every Elm type has a .NET form, and the reverse is not true. [boundary.md](../docs/boundary.md) has the details.
 
 Application code cannot contain a foreign module. It imports them like any others, so its imports list everything outside Elm
 that it can ask for. Vendored sources that use JavaScript get reviewed signatures from library data

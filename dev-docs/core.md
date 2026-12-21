@@ -2,7 +2,7 @@
 
 Decisions for milestone 4; implementation order is [05a](tasks/05a-core.md) → [05b](tasks/05b-il.md) →
 [05c](tasks/05c-primitives.md). Read the checker boundary in `checker-contract.md`; the public foreign ABI is in
-[boundary.md](boundary.md). The tasks are serial.
+[boundary.md](../docs/boundary.md). The tasks are serial.
 
 ## Core owns meaning
 
@@ -29,7 +29,7 @@ quantifies cannot matter to the result, so it becomes the simplest type that sat
 proved to exist. Tests run it on every library module. A problem it finds is a fault in the compiler. `CoreText.write` is the
 readable form, the same for programs that differ only in layout, and `CoreText.sites` lists the places beside it.
 
-[Checks](checks.md) consume the same core. Their incomplete model retains checked arithmetic faults, and every reported
+[Checks](../docs/checks.md) consume the same core. Their incomplete model retains checked arithmetic faults, and every reported
 counterexample is replayed through the IL generator/runtime. Typed generated input adapters let compiled sampling execute
 without reflective invocation. A resident property session keeps lowering and answers until dependencies change; it does not
 change the program's core or omit overflow checks from emitted application code.
@@ -152,7 +152,7 @@ Every assembly embeds a deterministic portable PDB: executable core sites supply
 argument names, and source documents carry SHA-256 checksums of the UTF-8 text captured during lowering. Symbols travel with
 release assemblies, development module assemblies and MSBuild outputs; no separate symbol-file copy or load API is needed.
 Synthetic checking adapters have no source checksum. Debug metadata adds no IL instructions or optimisation restrictions.
-See [debugging.md](debugging.md) for optimised traces and the compatibility fixtures.
+See [debugging.md](../docs/debugging.md) for optimised traces and the compatibility fixtures.
 
 .NET functions that the program uses are bound when it is compiled, by the names on them. Other .NET code refers to an image like
 any assembly, and a host that loads one gets an `ElmImage`. Neither looks anything up by name while it runs.

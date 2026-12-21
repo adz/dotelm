@@ -11,19 +11,19 @@ managers. Both are replaced through the .NET boundary. As in Elm, only elm/\* pa
 
 Not supported: JavaScript kernel code, elm/browser and elm/html.
 
-The checker rules and decisions are in [checker.md](checker.md), the exact stage contracts in
-[checker-contract.md](checker-contract.md), and independently checked acceptance/error/type fixtures in
-[checker-tests.md](checker-tests.md). Checking includes refutable binding patterns, redundant cases, name/import rules,
+The checker rules and decisions are in [checker.md](../dev-docs/checker.md), the exact stage contracts in
+[checker-contract.md](../dev-docs/checker-contract.md), and independently checked acceptance/error/type fixtures in
+[checker-tests.md](../dev-docs/checker-tests.md). Checking includes refutable binding patterns, redundant cases, name/import rules,
 operator grouping, recursive bindings and module cycles. It returns all independent diagnostics as text and versioned JSON;
 a failed module never supplies a successful interface for its current version. There is no ML value restriction or implicit
 Int/Float coercion. Opaque unions remain nominal; aliases and record rows remain structural.
 
 Kernel types and the core bootstrap are explicit trusted package data, not unchecked source bodies or special cases for
-particular effects; see [kernel-types.md](kernel-types.md). Ports have their Elm static checks, but no runtime implementation
+particular effects; see [kernel-types.md](../dev-docs/kernel-types.md). Ports have their Elm static checks, but no runtime implementation
 in milestone 3. Foreign declarations do not change rank-1 inference.
 
 Application code adds only proof conditions: `requires`, `ensures` and `invariant`. They never change execution.
-Library authors can also declare foreign modules, in [architecture.md](architecture.md).
+Library authors can also declare foreign modules, in [architecture.md](../dev-docs/architecture.md).
 
 `requires CONDITION` and `ensures CONDITION` precede the body of a top-level definition, in any order. Each condition
 ends at the next token on a later line at or left of its keyword's column; deeper lines continue it. Conditions see

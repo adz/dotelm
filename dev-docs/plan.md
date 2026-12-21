@@ -9,12 +9,12 @@ Each milestone is finished when its proof passes in `mise run check`.
 | 3 | **Checker** | Every module in `vendor/*/src` checks, given signatures for its kernel functions; wrong programs give all the expected errors, as text and structured; the speed limits below hold |
 | 4 | **Core, generation and elm/core's primitives** | elm/core's own test suite passes, through a small `Test`, `Expect` and `Fuzz` written here because that library is not vendored; every overflowing `Int` operation crashes, and the cost of the check is measured. Generates IL directly: a trial of both (since removed) reloaded 22 to 24 times faster than C# compiled by Roslyn, at the same running speed |
 | 5 | **The boundary** | See below |
-| 6 | **The other packages:** json, bytes, url, random, time, file, http ([differences](packages.md)) | Tests against documented behaviour; http against a local server |
-| 7 | **[Use from .NET](dotnet.md).** Elm projects in a .NET solution | A C# and an F# project each call Elm and supply a foreign module |
+| 6 | **The other packages:** json, bytes, url, random, time, file, http ([differences](../docs/packages.md)) | Tests against documented behaviour; http against a local server |
+| 7 | **[Use from .NET](../docs/dotnet.md).** Elm projects in a .NET solution | A C# and an F# project each call Elm and supply a foreign module |
 | 8 | **Incremental builds.** Generated code cached per module | After an edit inside one module, only that module is compiled again |
-| 9 | **[Checks](checks.md).** Properties on any function, proved, refuted or unknown | Counterexamples run and fail in compiled code; overflow included; 1,000 fresh/cached laws beside the 100,000-line workload meet the 1 s median gate |
+| 9 | **[Checks](../docs/checks.md).** Properties on any function, proved, refuted or unknown | Counterexamples run and fail in compiled code; overflow included; 1,000 fresh/cached laws beside the 100,000-line workload meet the 1 s median gate |
 | 9b | **Invariants on types.** A rule stated once beside an opaque type, for every function that makes one; a review of what is promised | A new function that breaks the rule is refuted though nobody wrote a check for it; a weakened rule is the first thing the review shows; the 1 s limit below holds |
-| 10 | **[Editor support](editor.md)** | A scripted language server session |
+| 10 | **[Editor support](../docs/editor.md)** | A scripted language server session |
 | 11 | **Serious apps**, each in its own repository | They run in real use, and what they show up is fixed here |
 
 `vendor/elm-json/tests` is out of date with the elm/json beside it: it treats a decoding error as a `String`. It should parse, and the
@@ -38,7 +38,7 @@ From milestone 3, tests enforce these on a generated 100,000-line app, with the 
 | Do quick proofs and tests pass? (milestone 9) | 1 s |
 
 Full proofs run off the feedback path; resident hosts schedule them, while `prove --full` is an explicit foreground request.
-The implemented proof subset, budgets, trust basis and milestone 9 measurements are in [checks](checks.md). Record the machine and the measured times with each limit, and allow for noise by taking the
+The implemented proof subset, budgets, trust basis and milestone 9 measurements are in [checks](../docs/checks.md). Record the machine and the measured times with each limit, and allow for noise by taking the
 median of several runs. [Task 04j](tasks/04j-service-speed.md) fixes the 100,000-line workload, public-change fan-out,
 client-to-complete-answer timing boundary and 31-sample gates for milestone 3. Cold checks remain the correctness reference.
 

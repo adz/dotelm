@@ -6,7 +6,7 @@ to projects that use it.
 
 ## Before you start
 
-Read your task file in `docs/tasks/`, then only the documents it names. Work from those, the code here, and the Elm sources in
+Read your task file in `dev-docs/tasks/`, then only the documents it names. Work from those, the code here, and the Elm sources in
 `vendor/`. Do not look for earlier versions of this compiler elsewhere on the machine: this one is designed afresh on purpose.
 
 If a document disagrees with the code and it is clear which is right, correct the wrong one, say so in your report and go on. Stop
@@ -16,7 +16,7 @@ only when you cannot tell and the choice matters to your task.
 
 1. **`vendor/` is never edited.** If vendored Elm does not compile, the compiler is wrong.
 2. **The compiler has no special cases for particular effects or program shapes.** Names such as `Cmd`, `Task`, `Time`,
-   `Http`, `init` and `update` must not appear in compiler code. [docs/architecture.md](docs/architecture.md) says how they
+   `Http`, `init` and `update` must not appear in compiler code. [dev-docs/architecture.md](dev-docs/architecture.md) says how they
    work instead.
 3. **Tests come first.** A bug fix starts with a test that fails. Never weaken, skip or delete a test to get a pass.
 4. **Errors are a feature.** Each says where, what was expected, what was found and a likely fix. Error text has tests.

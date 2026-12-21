@@ -53,3 +53,23 @@ let ``docs/checks.md lists every primitive as the prover models it`` () =
     ]
     let expected = [ for entry in ChecksPrimitives.entries -> entry.View, ChecksPrimitives.describe entry.Operation ]
     Assert.Equal<list<string * string>>(expected, documented)
+
+/// Every relative link in the repository's own Markdown points at a file that exists (vendor/ is Elm's, not ours).
+[<Fact>]
+let ``every link between documents resolves`` () =
+    let broken = [
+        for file in Directory.EnumerateFiles(root, "*.md", SearchOption.AllDirectories) do
+            let relative = Path.GetRelativePath(root, file).Replace('\\', '/')
+            let skipped =
+                [ "vendor/"; "bin/"; "obj/"; "node_modules/" ]
+                |> List.exists (fun part -> relative.StartsWith part || relative.Contains("/" + part))
+            if not skipped then
+                for link in Regex.Matches(File.ReadAllText file, @"\]\(([^)\s]+)\)") do
+                    let target = link.Groups[1].Value.Split('#')[0]
+                    let external = Regex.IsMatch(target, "^[a-z]+:")
+                    if target <> "" && not external then
+                        let path = Path.GetFullPath(Path.Combine(Path.GetDirectoryName file, target))
+                        if not (File.Exists path || Directory.Exists path) then
+                            relative + ": " + link.Groups[1].Value
+    ]
+    Assert.Empty broken

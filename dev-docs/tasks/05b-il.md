@@ -2,7 +2,7 @@
 
 **Done**, with these changes: recursion goes about 100,000 calls deep, not a million, for the reason in [core.md](../core.md);
 places are constants beside each operation and not a separate map; the bootstrap and contract assemblies belong to 06a.
-[Running speed](../running-speed.md) has the measurements.
+[Running speed](../../docs/running-speed.md) has the measurements.
 
 **Needs:** 05a. **Read:** `AGENTS.md`, `docs/core.md`, `docs/language.md` and the backend trial's result (task 3).
 **Own:** C# runtime values and helpers, IL generator/link-image/bootstrap and tests.

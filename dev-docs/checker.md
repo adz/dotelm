@@ -206,5 +206,5 @@ name lookup, precedence calculation, constraint solving or coverage decision lef
 match decision trees; the checker does not choose closure layout, boxing, IL or .NET types. After lowering, no consumer
 reaches back through core to this surface tree.
 
-A library's `foreign module` ([boundary.md](boundary.md)) needs nothing new here: its types are opaque nominal types, and its signatures
+A library's `foreign module` ([boundary.md](../docs/boundary.md)) needs nothing new here: its types are opaque nominal types, and its signatures
 are external values. No inference rule looks at a particular return type, and there is no effect arrow.
