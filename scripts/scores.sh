@@ -13,7 +13,9 @@ fi
 program="$PWD/src/Termacy.Elm.Cli/bin/Debug/net10.0/termacy-elm"
 now=$(mktemp)
 trap 'rm -f "$now"' EXIT
-(cd "$corpus" && python3 score.py --timeout 60 --program "$program" cases/*) | grep -E '^\S+ \((quick|full)\)' | sed -E 's/ median=.*//' >"$now"
+(cd "$corpus" && python3 score.py --timeout 60 --program "$program" cases/*) |
+	grep -E '^\S+ \((quick|full)\)' |
+	sed -E 's/ median=.*//' >"$now"
 awk '
 	function fields(line, into,    parts, n, i, pair) {
 		n = split(line, parts, " ")
@@ -28,8 +30,12 @@ awk '
 		fields(expected[key], was); fields($0, now)
 		for (name in now) {
 			if (name == "right" && now[name] < was[name]) { print key ": right fell from " was[name] " to " now[name]; bad = 1 }
-			if ((name == "wrong" || name == "silent") && now[name] != 0) { print key ": " name "=" now[name] " (a wrong answer is a prover bug)"; bad = 1 }
-			if ((name == "missed" || name ~ /^unknown/) && now[name] > was[name]) { print key ": " name " rose from " was[name] " to " now[name]; bad = 1 }
+			if ((name == "wrong" || name == "silent") && now[name] != 0) {
+				print key ": " name "=" now[name] " (a wrong answer is a prover bug)"; bad = 1
+			}
+			if ((name == "missed" || name ~ /^unknown/) && now[name] > was[name]) {
+				print key ": " name " rose from " was[name] " to " now[name]; bad = 1
+			}
 			if (now[name] != was[name] && !bad) better = better "\n  " key ": " name " " was[name] " -> " now[name]
 		}
 	}

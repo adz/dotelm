@@ -1,4 +1,20 @@
-module Bump exposing (Contract(..), Even, Rule, bump, chained, halves, later, make, nested, partial, plain, requiresOnly, twice, weak, wrongFirst)
+module Bump exposing
+    ( Contract(..)
+    , Even
+    , Rule
+    , bump
+    , chained
+    , halves
+    , later
+    , make
+    , nested
+    , partial
+    , plain
+    , requiresOnly
+    , twice
+    , weak
+    , wrongFirst
+    )
 
 {-| An app's own names, nothing to do with proofs.
 -}

@@ -1,5 +1,6 @@
-/// The bytes the compiler emits for each example project, as committed hashes, so that any change to emitted code is seen
-/// and accepted on purpose (`mise run accept`). `--short-paths` makes the bytes the same in any folder.
+/// The bytes the compiler emits for each example project, as committed hashes,
+/// so that any change to emitted code is seen and accepted on purpose (`mise run accept`).
+/// `--short-paths` makes the bytes the same in any folder.
 module Termacy.Elm.Tests.EmittedTests
 
 open System

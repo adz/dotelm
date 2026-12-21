@@ -1,4 +1,21 @@
-module Sly exposing (Even, badBranch, badCase, badCompose, badDown, badLambda, badLet, badMake, badPair, badPick, badPipe, badRec, badStep, badSum, goodSame, goodStep)
+module Sly exposing
+    ( Even
+    , badBranch
+    , badCase
+    , badCompose
+    , badDown
+    , badLambda
+    , badLet
+    , badMake
+    , badPair
+    , badPick
+    , badPipe
+    , badRec
+    , badStep
+    , badSum
+    , goodSame
+    , goodStep
+    )
 
 
 small : Int -> Int

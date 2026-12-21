@@ -1,5 +1,6 @@
 /// Example projects with a committed answer per property, so that a false "proved" or a lost "fails" fails the check.
-/// `expected-answers.txt` lines are `CODE property`. Changing one is a reviewed change, like the readability exceptions.
+/// `expected-answers.txt` lines are `CODE property`.
+/// Changing one is a reviewed change, like the readability exceptions.
 module Termacy.Elm.Tests.AnswerTests
 
 open System
