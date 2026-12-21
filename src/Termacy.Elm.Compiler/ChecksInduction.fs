@@ -48,6 +48,72 @@ let private reenters (definitions: Map<GlobalName, Definition>) start target all
     reachable definitions start
     |> Seq.exists (fun name -> not (Set.contains name allowed) && (references definitions[name].Body).Contains target)
 
+/// Input slots for one plan: values of the inducted type, and of any type already being built, are opaque.
+type private Slots(types: Map<GlobalName, TypeDefinition>, inducted: Type) =
+    let slots = ResizeArray<bool>()
+    let mutable parts = 0
+    member _.Bits = slots.ToArray()
+    member _.Slot bit =
+        slots.Add bit
+        slots.Count - 1
+    member this.Input active kind : ChecksInput.Shape =
+        parts <- parts + 1
+        if parts > 256 then raise Unsupported
+        let form =
+            if kind = ChecksInput.intType then ChecksInput.Whole(this.Slot false)
+            elif kind = ChecksInput.boolType then ChecksInput.Bit(this.Slot true)
+            elif kind = inducted || Set.contains kind active then ChecksInput.Text(this.Slot false)
+            else this.Composite (Set.add kind active) kind
+        { Type = kind; Form = form }
+    member private this.Composite active kind =
+        match kind with
+        | Type.Unit -> ChecksInput.Unit
+        | Type.Tuple items -> ChecksInput.Tuple(List.map (this.Input active) items)
+        | Type.Record(fields, None) ->
+            ChecksInput.Record(fields |> Map.toList |> List.map (fun (label, kind) -> label, this.Input active kind))
+        | Type.Named(name, _) when
+            Language.primitive name |> Option.exists (fun p -> p = Primitive.String || p = Primitive.List)
+            ->
+            ChecksInput.Text(this.Slot false)
+        | Type.Named(name, given) ->
+            match Map.tryFind name types with
+            | Some definition when not definition.Cases.IsEmpty ->
+                let instantiate = Types.instantiate definition.Parameters given
+                let choices =
+                    definition.Cases
+                    |> List.map (fun (ctor, fields) ->
+                        ({
+                            Type = kind
+                            Form = ChecksInput.Case(ctor, given, List.map (instantiate >> this.Input active) fields)
+                        }
+                        : ChecksInput.Shape))
+                let rec choose (choices: ChecksInput.Shape list) =
+                    match choices with
+                    | [ one ] -> one.Form
+                    | first :: rest -> ChecksInput.Select(this.Slot true, first, { Type = kind; Form = choose rest })
+                    | _ -> raise Unsupported
+                choose choices
+            | _ -> raise Unsupported
+        | _ -> raise Unsupported
+
+/// The inducted argument in one case: empty, a first element and an opaque rest, or one constructor whose
+/// recursive fields are opaque.
+let private caseShape
+    (types: Map<GlobalName, TypeDefinition>)
+    (slots: Slots)
+    (kind: Type)
+    alternative
+    : ChecksInput.Shape =
+    match alternative, kind with
+    | Some None, _ -> { Type = kind; Form = ChecksInput.Nil }
+    | Some(Some None), Type.Named(_, [ element ]) ->
+        let rest: ChecksInput.Shape = { Type = kind; Form = ChecksInput.Text(slots.Slot false) }
+        { Type = kind; Form = ChecksInput.Cons(slots.Input Set.empty element, rest) }
+    | Some(Some(Some(ctor: Constructor, fields))), Type.Named(_, given) ->
+        let instantiate = Types.instantiate types[ctor.Type].Parameters given
+        { Type = kind; Form = ChecksInput.Case(ctor, given, List.map (instantiate >> slots.Input Set.empty) fields) }
+    | _ -> raise Unsupported
+
 /// One plan per case of argument `index`: for a list, empty or a first element and an opaque rest; for a custom
 /// type, each constructor with opaque recursive fields; for Int induction, one plan of any value.
 let private casePlans (types: Map<GlobalName, TypeDefinition>) (parameters: Parameter list) index numeric =
@@ -61,91 +127,17 @@ let private casePlans (types: Map<GlobalName, TypeDefinition>) (parameters: Para
             | Type.Named(name, _) -> types[name].Cases |> List.map (fun case -> Some(Some(Some case)))
             | _ -> raise Unsupported
     if alternatives.Length > 16 then raise Unsupported
-    let plans =
-        alternatives
-        |> List.map (fun alternative ->
-            let slots = ResizeArray<bool>()
-            let mutable parts = 0
-            let slot bit =
-                slots.Add bit
-                slots.Count - 1
-            let shape kind form : ChecksInput.Shape = { Type = kind; Form = form }
-            let rec input active kind =
-                parts <- parts + 1
-                if parts > 256 then raise Unsupported
-                let form =
-                    if kind = ChecksInput.intType then
-                        ChecksInput.Whole(slot false)
-                    elif kind = ChecksInput.boolType then
-                        ChecksInput.Bit(slot true)
-                    elif kind = parameter.Type || Set.contains kind active then
-                        ChecksInput.Text(slot false)
-                    else
-                        let active = Set.add kind active
-                        match kind with
-                        | Type.Unit -> ChecksInput.Unit
-                        | Type.Tuple items -> ChecksInput.Tuple(List.map (input active) items)
-                        | Type.Record(fields, None) ->
-                            ChecksInput.Record(
-                                fields |> Map.toList |> List.map (fun (label, kind) -> label, input active kind)
-                            )
-                        | Type.Named(name, _) when
-                            Language.primitive name
-                            |> Option.exists (fun p -> p = Primitive.String || p = Primitive.List)
-                            ->
-                            ChecksInput.Text(slot false)
-                        | Type.Named(name, given) ->
-                            match Map.tryFind name types with
-                            | Some definition when not definition.Cases.IsEmpty ->
-                                let choices =
-                                    definition.Cases
-                                    |> List.map (fun (ctor, fields) ->
-                                        shape
-                                            kind
-                                            (ChecksInput.Case(
-                                                ctor,
-                                                given,
-                                                List.map
-                                                    (Types.instantiate definition.Parameters given >> input active)
-                                                    fields
-                                            )))
-                                let rec choose (choices: ChecksInput.Shape list) =
-                                    match choices with
-                                    | [ one ] -> one.Form
-                                    | first :: rest -> ChecksInput.Select(slot true, first, shape kind (choose rest))
-                                    | _ -> raise Unsupported
-                                choose choices
-                            | _ -> raise Unsupported
-                        | _ -> raise Unsupported
-                shape kind form
-            let arguments =
-                parameters
-                |> List.mapi (fun i p ->
-                    if i <> index || numeric then
-                        input Set.empty p.Type
-                    else
-                        match alternative, p.Type with
-                        | Some None, _ -> shape p.Type ChecksInput.Nil
-                        | Some(Some None), Type.Named(_, [ element ]) ->
-                            shape
-                                p.Type
-                                (ChecksInput.Cons(
-                                    input Set.empty element,
-                                    shape p.Type (ChecksInput.Text(slot false))
-                                ))
-                        | Some(Some(Some(ctor, fields))), Type.Named(_, given) ->
-                            shape
-                                p.Type
-                                (ChecksInput.Case(
-                                    ctor,
-                                    given,
-                                    List.map
-                                        (Types.instantiate types[ctor.Type].Parameters given >> input Set.empty)
-                                        fields
-                                ))
-                        | _ -> raise Unsupported)
-            ({ Arguments = arguments; Bits = slots.ToArray(); Bounded = false; Sizes = [||] }: ChecksInput.Plan))
-    plans
+    alternatives
+    |> List.map (fun alternative ->
+        let slots = Slots(types, parameter.Type)
+        let arguments =
+            parameters
+            |> List.mapi (fun i p ->
+                if i <> index || numeric then
+                    slots.Input Set.empty p.Type
+                else
+                    caseShape types slots p.Type alternative)
+        ({ Arguments = arguments; Bits = slots.Bits; Bounded = false; Sizes = [||] }: ChecksInput.Plan))
 
 /// Induction on one argument of `definition`: every call of `target` in its body must be on a strictly smaller
 /// value of that argument (a part of it, or a non-negative Int minus a positive literal) and is replaced by
@@ -590,8 +582,8 @@ let proveByCases (context: ChecksTranslate.Context) z3 (root: Definition) =
                                 program.Add(name, { definition with Body = settled definition.Body })
                             | None -> program)
                     if solveCases context z3 program Map.empty program[root.Name] plans then
-                        Some
-                            $"cases of argument {parameter.Name}, whose deeper parts it never inspects; checked 64-bit arithmetic"
+                        let basis = "whose deeper parts it never inspects; checked 64-bit arithmetic"
+                        Some $"cases of argument {parameter.Name}, {basis}"
                     else
                         None
                 with Unsupported ->
