@@ -5,6 +5,6 @@ etna-bst (full): right=15 wrong=0 silent=0 missed=0 unknown-hni=25 unknown-hnf=0
 etna-rbt (quick): right=0 wrong=0 silent=0 missed=3 unknown-hni=7 unknown-hnf=0 unknown-other=5 extra=0
 etna-rbt (full): right=8 wrong=0 silent=0 missed=0 unknown-hni=7 unknown-hnf=0 unknown-other=0 extra=0
 liquid (quick): right=14 wrong=0 silent=0 missed=0 unknown-hni=1 unknown-hnf=0 unknown-other=1 extra=0
-liquid (full): right=14 wrong=0 silent=0 missed=0 unknown-hni=1 unknown-hnf=0 unknown-other=1 extra=0
+liquid (full): right=15 wrong=0 silent=0 missed=0 unknown-hni=1 unknown-hnf=0 unknown-other=0 extra=0
 own (quick): right=49 wrong=0 silent=0 missed=13 unknown-hni=0 unknown-hnf=0 unknown-other=52 extra=0
 own (full): right=76 wrong=0 silent=0 missed=0 unknown-hni=0 unknown-hnf=0 unknown-other=38 extra=0
