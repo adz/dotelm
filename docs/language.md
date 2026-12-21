@@ -33,6 +33,16 @@ have `ensures`, but not `requires`.
 
 `invariant PATTERN -> CONDITION` immediately follows its opaque custom type at column one, without a blank line.
 Several invariants may follow one type.
+
+Write each comparison in brackets when conditions join several with `&&` or `||`: elm-format puts every operator of a
+chain on its own line, and brackets keep each comparison on one line.
+
+```elm
+invariant (Meter m) ->
+    validSettings m.settings
+        && (m.pulses >= 0)
+        && (m.pulses <= m.settings.capacity)
+```
 Aliases, foreign types and types whose constructors are exposed cannot have invariants.
 
 The words remain ordinary Elm names. In particular, a lone `requires expression` body is an ordinary function call,
