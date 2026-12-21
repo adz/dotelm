@@ -23,13 +23,18 @@ let private errorsOf (reply: string) =
     use document = JsonDocument.Parse reply
     Protocol.diagnostics (document.RootElement.GetProperty "diagnostics")
 
+/// The blocks of JSON in a document, each on one line: what is outside its strings loses its spaces.
+let private jsonBlocks (text: string) =
+    let compact block = System.Text.RegularExpressions.Regex.Replace(block, "(\"(?:\\\\.|[^\"\\\\])*\")|\\s+", "$1")
+    text.Split("```json\n") |> Array.skip 1 |> Array.map (fun rest -> compact (rest.Substring(0, rest.IndexOf "```")))
+
 [<Fact>]
 let ``the documented conversation is what happens`` () =
-    let lines = File.ReadAllLines(Path.Combine(root, "docs/protocol.md"))
-    let said mark = lines |> Array.filter (fun line -> line.StartsWith(mark: string)) |> Array.map _.Substring(2)
-    let asked, answered = said "> ", said "< "
-    Assert.True(asked.Length >= 6)
-    Assert.Equal(asked.Length, answered.Length)
+    let blocks = jsonBlocks (File.ReadAllText(Path.Combine(root, "dev-docs/protocol.md")))
+    Assert.True(blocks.Length >= 12, "The document must have at least six requests, each with its reply.")
+    Assert.Equal(0, blocks.Length % 2)
+    let asked = blocks |> Array.indexed |> Array.filter (fun (index, _) -> index % 2 = 0) |> Array.map snd
+    let answered = blocks |> Array.indexed |> Array.filter (fun (index, _) -> index % 2 = 1) |> Array.map snd
     (start (), Array.zip asked answered)
     ||> Array.fold (fun state (request, expected) ->
         let next, reply = Protocol.handle state request

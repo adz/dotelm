@@ -112,7 +112,13 @@ Reply:
 }
 ```
 
-A subsequent status request returns:
+The status afterwards. Request:
+
+```json
+{"protocol":1,"op":"status"}
+```
+
+Reply:
 
 ```json
 {"protocol":1,"version":3,"sources":[{"package":"app","module":"Prices","path":"src/Prices.elm"}]}
