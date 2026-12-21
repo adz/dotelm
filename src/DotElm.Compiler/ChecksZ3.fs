@@ -4,6 +4,7 @@ module internal DotElm.Compiler.ChecksZ3
 open System
 open System.Collections.Generic
 open System.Text
+open System.Threading
 open System.Text.RegularExpressions
 open DotElm.Programs
 open DotElm.Compiler.Checking
@@ -30,6 +31,20 @@ let private maximumTermCharacters = 1048576
 let private maximumTerms = 20000
 let private solverMemoryMegabytes = 256
 let private termBudgetReason = Reason.TermBudget(maximumTermCharacters, maximumTerms)
+
+/// The first program this process runs takes some 200 ms longer than the rest, while .NET prepares the code for it.
+/// A quick proof has less time than that, so a question without content goes first, beside other work.
+let private firstRun =
+    lazy
+        (let ask () = Tools.runWithin 5000 (findZ3 ()) [ "-in" ] "(check-sat)\n" |> ignore
+         let thread = Thread(ask, IsBackground = true)
+         thread.Start()
+         thread)
+
+let prepare () = firstRun.Force() |> ignore
+
+/// Waits until a question takes only its own time.
+let ready () = firstRun.Value.Join()
 
 let private runZ3 (configuration: Z3) (script: string) : Result<string, Reason> =
     match
