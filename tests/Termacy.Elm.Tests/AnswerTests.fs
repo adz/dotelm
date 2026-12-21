@@ -11,8 +11,8 @@ open Xunit
 
 let private folder name = Path.Combine(__SOURCE_DIRECTORY__, "fixtures", "answers", name)
 
-/// Runs `prove --full` as a user would, and gives one `CODE property` line per answer, sorted.
-let private answers name =
+/// Runs `prove --full` as a user would: each answer's code, property and message.
+let private report name =
     let start = ProcessStartInfo(RedirectStandardOutput = true, RedirectStandardError = true)
     if Path.GetFileNameWithoutExtension Environment.ProcessPath = "dotnet" then
         start.FileName <- Environment.ProcessPath
@@ -30,9 +30,14 @@ let private answers name =
     [
         for answer in report.GetProperty("diagnostics").EnumerateArray() do
             let id = answer.GetProperty("id").GetString()
-            yield answer.GetProperty("code").GetString() + " " + id.Substring(id.LastIndexOf ':' + 1)
+            yield
+                answer.GetProperty("code").GetString(),
+                id.Substring(id.LastIndexOf ':' + 1),
+                answer.GetProperty("found").GetString()
     ]
-    |> List.sort
+
+/// One `CODE property` line per answer, sorted.
+let private answers name = report name |> List.map (fun (code, property, _) -> code + " " + property) |> List.sort
 
 /// Proved and fails are decided answers and must match; the three undecided answers may stand in for each other.
 let private decided (code: string) = code = "Q001" || code = "Q002"
@@ -82,3 +87,16 @@ let ``undecided answers may change but decided ones may not`` () =
     Assert.NotEmpty(mismatches [ "Q004 a" ] [ "Q001 a" ])
     Assert.NotEmpty(mismatches [ "Q002 a" ] [ "Q004 a" ])
     Assert.NotEmpty(mismatches [ "Q001 a" ] [ "Q001 a"; "Q001 c" ])
+
+/// The meter with a second promise on add, about litres, which divides: that promise stays unknown, but add's invariant
+/// does not depend on it, and the messages use the program's names.
+[<Fact>]
+let ``a sibling promise does not hold back an invariant and messages use the program's names`` () =
+    let answers = report "meter-two-promises"
+    let find property = answers |> List.find (fun (_, name, _) -> name = property)
+    let code, _, found = find "add/Meter.invariant1"
+    Assert.True((code = "Q001"), found)
+    for _, property, found in answers do
+        Assert.DoesNotContain("$entry", found)
+        Assert.DoesNotContain("must first", found)
+        Assert.False(found.Contains("depends on Meter.add keeping add/"), property + ": " + found)

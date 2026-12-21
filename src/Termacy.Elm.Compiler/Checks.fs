@@ -599,15 +599,16 @@ let private solveDiagram request maximum (slot: Slot) =
     | ChecksOutcome.Incomplete(_, _, Reason.NeedsExtensionalModel) -> NeedsSolver
     | ChecksOutcome.Incomplete(name, site, reason) -> Limited(name, site, reason)
 
-let private solveZ3 request configuration (slot: Slot) =
+let private solveZ3 request (configuration: ChecksZ3.Z3) (slot: Slot) =
     let context = translationContext request.Inputs
+    let quick = configuration.Timeout < Limits.fullSolverMilliseconds
     match ChecksZ3.solve context configuration slot.Definition slot.Plan with
     | ChecksOutcome.Valid ->
         Established(
             "all signed 64-bit inputs and all constructors; z3 checked bit-vector overflow" + functionBasis slot.Plan
         )
     | ChecksOutcome.Counterexample values -> Candidate values
-    | ChecksOutcome.Incomplete(name, site, reason) -> Limited(name, site, reason)
+    | ChecksOutcome.Incomplete(name, site, reason) -> Limited(name, site, Reason.inTier quick reason)
 
 let private shrinkFailure expired (slot: Slot) values =
     let failure values =
@@ -1700,9 +1701,10 @@ module private ContractAnswers =
                 match Map.tryFind property answersByName with
                 | Some result when result.Verdict = Verdict.Proved -> None
                 | Some result ->
-                    let label = property.Name.Split('/') |> Array.last
                     let verdict = result.Verdict.ToString().ToLowerInvariant()
-                    Some(blocker $"{qualified target} contract {label} is {verdict}: fix that first")
+                    match property.Name.Split('/') |> Array.last with
+                    | "$entry" -> Some(blocker $"the body of {qualified target} is {verdict}: fix that first")
+                    | label -> Some(blocker $"{qualified target} contract {label} is {verdict}: fix that first")
                 | None -> Some(blocker $"{qualified target} contract {property.Name} was not checked"))
         let callFailure target dependencies =
             dependencies
@@ -1710,7 +1712,7 @@ module private ContractAnswers =
             |> Seq.tryFind (fun result -> result.Verdict <> Verdict.Proved)
             |> Option.map (fun result ->
                 fromAnswer
-                    $"{qualified target} must first meet {result.Property.Name}: {result.Diagnostic.Found}"
+                    $"depends on {qualified target} meeting {result.Property.Name}, which is not proved: {result.Diagnostic.Found}"
                     result)
         let ruleFailure (target: GlobalName) =
             answers
@@ -1721,7 +1723,7 @@ module private ContractAnswers =
                 && result.Verdict <> Verdict.Proved)
             |> Option.map (fun result ->
                 fromAnswer
-                    $"{qualified target} must first keep {result.Property.Name}: {result.Diagnostic.Found}"
+                    $"depends on {qualified target} keeping {result.Property.Name}, which is not proved: {result.Diagnostic.Found}"
                     result)
         let rec prerequisite active target =
             match state.TryGetValue target with
@@ -1765,10 +1767,13 @@ module private ContractAnswers =
             let seed = if definitions.ContainsKey result.Property then result.Property else original
             let dependencies = reached seed
             let ownPost = Map.tryFind result.Property postconditions
+            // An obligation of a function is checked against its body, so it never waits on the same function's other
+            // conditions: a sibling ensures is not an assumption of an invariant or of another ensures.
+            let sibling name = Map.tryFind name postconditions = Some original
             let needed =
                 dependencies
                 |> Set.filter prepared.Premises.ContainsKey
-                |> Set.filter (fun name -> Some name <> ownPost)
+                |> Set.filter (fun name -> Some name <> ownPost && name <> original && not (sibling name))
             let entry = if prepared.Premises.ContainsKey original then Map.tryFind original blocked else None
             let blocker =
                 match entry with
