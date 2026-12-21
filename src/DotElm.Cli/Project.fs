@@ -5,6 +5,10 @@ open System
 open System.IO
 open DotElm.Compiler.Checking
 
+/// Verification alone loads the bundled test catalog; application checking keeps its ordinary package scope.
+let withTests catalog =
+    Bootstrap.includePinned "verification-signatures" (Path.Combine(AppContext.BaseDirectory, "libraries")) catalog
+
 let package = "app"
 
 /// The libraries beside the program, unless others are asked for.

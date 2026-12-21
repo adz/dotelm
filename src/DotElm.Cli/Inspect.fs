@@ -658,7 +658,11 @@ let private proveGiven (state: State) (rule: string) : Outcome =
                 )
 
 let private proveNamed (state: State) (full: bool) : Outcome =
-    match Build.properties state.CurrentCatalog state.Assemblies (not full) (Project.checks state.Project) with
+    match
+        Project.withTests state.CurrentCatalog
+        |> Result.bind (fun catalog ->
+            Build.properties catalog state.Assemblies (not full) (Project.checks state.Project))
+    with
     | Error problems -> Bad(Diagnostics.text problems)
     | Ok report ->
         let notice =
@@ -690,7 +694,12 @@ let private mutate (state: State) (arguments: JsonNode) : Outcome =
         Seed = whole "seed" MutationTesting.defaults.Seed
         Full = not (isNull arguments["full"]) && arguments["full"].GetValue<bool>()
     }
-    match MutationTesting.run state.CurrentCatalog state.Library (Project.checks state.Project) settings with
+    match
+        Project.withTests state.CurrentCatalog
+        |> Result.mapError Diagnostics.text
+        |> Result.bind (fun catalog ->
+            MutationTesting.run catalog state.Library (Project.checks state.Project) settings)
+    with
     | Error reason -> Bad reason
     | Ok report -> Good(JsonNode.Parse(MutationTesting.json report))
 

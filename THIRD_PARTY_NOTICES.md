@@ -3,6 +3,9 @@
 `vendor/elm-*` holds unmodified copies of the elm/\* packages: core, json, time, random, bytes, url, file and http.
 Copyright Evan Czaplicki, BSD-3-Clause. Each folder has its LICENSE, and SOURCE.txt with its origin and commit.
 
+`vendor/elm-explorations-test` holds elm-explorations/test 1.2.1, unchanged.
+Copyright the elm-test contributors, BSD-3-Clause; its LICENSE and SOURCE.txt are included.
+
 The check solver uses the Z3 theorem prover, MIT licence, downloaded pinned to 4.16.0 by `scripts/restore-z3.sh`
 (kept out of git). See https://github.com/Z3Prover/z3 .
 

@@ -22,6 +22,7 @@
     <ProjectReference Include="../DotElm.Core/DotElm.Core.csproj" />
     <ProjectReference Include="../DotElm.Runtime/DotElm.Runtime.csproj" />
     <!-- The program finds these beside itself, so it needs nothing from this repository to run. -->
+    <Content Include="../../verification-signatures/*.txt" Link="libraries/verification-signatures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../library-signatures/*.txt" Link="libraries/library-signatures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../vendor/*/elm.json;../../vendor/*/LICENSE;../../vendor/*/src/**/*.elm" Link="libraries/vendor/$([MSBuild]::MakeRelative($(MSBuildThisFileDirectory)../../vendor/, %(FullPath)))" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

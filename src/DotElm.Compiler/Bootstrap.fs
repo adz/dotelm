@@ -15,6 +15,7 @@ type private Package = {
     /// Pinned, with its JavaScript replaced by reviewed signatures. Any other may contain foreign modules.
     Pinned: bool
     Exposed: Set<string list>
+    Unavailable: Map<string list, string list>
     Needs: Set<string>
     Sources: Map<ModuleId, SourceFile * Module>
     /// Module -> enclosing declaration -> kernel spelling -> its one signature.
@@ -203,6 +204,50 @@ type private Draft = {
     Sources: Map<ModuleId, SourceFile * Module>
 }
 
+let private unavailableEntries entries =
+    entries
+    |> List.choose (fun entry ->
+        match words entry.Text with
+        | "unavailable" :: name :: "requires" :: dependencies -> Some(names name, dependencies)
+        | _ -> None)
+    |> Map.ofList
+
+let private checkExposed report place (manifest: Manifest) entries =
+    let listed =
+        entries
+        |> List.choose (fun entry ->
+            match words entry.Text with
+            | "module" :: name :: _ -> Some name
+            | _ -> None)
+        |> Set.ofList
+    let unavailable = unavailableEntries entries
+    for name in manifest.Exposed do
+        if not (listed.Contains name) && not (unavailable.ContainsKey(names name)) then
+            report place $"source for exposed module {name}" "no entry"
+
+let private pinnedNeeds (byName: Map<string, Draft>) (draft: Draft) report =
+    let deferred = unavailableEntries draft.Entries |> Map.values |> Seq.collect id |> Set.ofSeq
+    [
+        for name, range in draft.Manifest.Dependencies do
+            match Map.tryFind name byName with
+            | Some found when satisfies range found.Manifest.Version -> found.Id
+            | Some found -> report draft.Place $"{name} {range}" found.Manifest.Version
+            | None when deferred.Contains name -> ()
+            | None -> report draft.Place $"{name} {range}" "no such package"
+    ]
+
+let private unpinned (manifest: Manifest) needs sources text = {
+    Pinned = false
+    Exposed = manifest.Exposed |> List.map names |> Set.ofList
+    Unavailable = Map.empty
+    Needs = Set.ofList needs
+    Sources = sources
+    Views = Map.empty
+    Added = Map.empty
+    Gifts = Map.empty
+    Text = text
+}
+
 let private profileName = "library-signatures/profile.txt"
 
 /// Builds a catalog from file contents by path. Paths are relative to the project and use `/`.
@@ -259,15 +304,7 @@ let internal create (files: Map<string, string>) : Result<Catalog, Diagnostic li
                                             Some(id, ({ Id = id; Path = path; Text = text }, tree))
                             | _ -> None)
                         |> Map.ofList
-                    let listed = [
-                        for entry in rest do
-                            match words entry.Text with
-                            | "module" :: name :: _ -> name
-                            | _ -> ()
-                    ]
-                    for name in manifest.Exposed do
-                        if not (List.contains name listed) then
-                            report place $"source for exposed module {name}" "no entry"
+                    checkExposed report place manifest rest
                     Some {
                         Path = path
                         Id = id
@@ -479,13 +516,8 @@ let internal create (files: Map<string, string>) : Result<Catalog, Diagnostic li
 
         let package (draft: Draft) : Package =
             let report range expected found = draft.Collector.Report "K002" range expected found [] |> ignore
-            let needs = [
-                for name, range in draft.Manifest.Dependencies do
-                    match Map.tryFind name byName with
-                    | Some found when satisfies range found.Manifest.Version -> found.Id
-                    | Some found -> report draft.Place $"{name} {range}" found.Manifest.Version
-                    | None -> report draft.Place $"{name} {range}" "no such package"
-            ]
+            let unavailable = unavailableEntries draft.Entries
+            let needs = pinnedNeeds byName draft report
             let find (text: string) =
                 let parts = names text
                 let id = { Package = draft.Id; Name = List.take (parts.Length - 1) parts }
@@ -494,7 +526,7 @@ let internal create (files: Map<string, string>) : Result<Catalog, Diagnostic li
             let views = Dictionary<struct (ModuleId * string), Map<string list, ValueInfo>>()
             for entry in draft.Entries do
                 match words entry.Text with
-                | ("module" | "carrier" | "manager") :: _ -> ()
+                | ("module" | "carrier" | "manager" | "unavailable") :: _ -> ()
                 | first :: _ when first.StartsWith("Elm.Kernel.", StringComparison.Ordinal) ->
                     let head, written = parted entry.Text
                     let spelling = names (head.Split('#')[0])
@@ -593,6 +625,7 @@ let internal create (files: Map<string, string>) : Result<Catalog, Diagnostic li
             {
                 Pinned = true
                 Exposed = draft.Manifest.Exposed |> List.map names |> Set.ofList
+                Unavailable = unavailable
                 Needs = Set.ofList needs
                 Sources = draft.Sources
                 Views =
@@ -619,11 +652,64 @@ let internal read (projectRoot: string) : Map<string, string> =
     let under folder pattern =
         let path = Path.Combine(projectRoot, folder)
         if Directory.Exists path then Directory.GetFiles(path, pattern, SearchOption.AllDirectories) else [||]
-    Array.concat [ under "library-signatures" "*.txt"; under "vendor" "elm.json"; under "vendor" "*.elm" ]
+    let signatures = under "library-signatures" "*.txt"
+    let packages =
+        signatures
+        |> Array.choose (fun path ->
+            entries (File.ReadAllText path)
+            |> List.tryPick (fun entry ->
+                match words entry.Text with
+                | [ "package"; _; _; "in"; folder ] -> Some folder
+                | _ -> None))
+    Array.concat [
+        signatures
+        yield! packages |> Array.map (fun folder -> under folder "elm.json")
+        yield! packages |> Array.map (fun folder -> under folder "*.elm")
+    ]
     |> Array.map (fun path -> Path.GetRelativePath(projectRoot, path).Replace('\\', '/'), File.ReadAllText path)
     |> Map.ofArray
 
 let load (projectRoot: string) : Result<Catalog, Diagnostic list> = create (read projectRoot)
+
+/// Loads an additional pinned catalog only for the caller's wider source scope.
+let loadIncluding (signatures: string) (projectRoot: string) : Result<Catalog, Diagnostic list> =
+    let extra = Path.Combine(projectRoot, signatures)
+    let files = read projectRoot
+    let files =
+        if Directory.Exists extra then
+            Directory.GetFiles(extra, "*.txt")
+            |> Array.fold
+                (fun files path ->
+                    let text = File.ReadAllText path
+                    let files = Map.add ("library-signatures/" + Path.GetFileName path) text files
+                    (files, entries text)
+                    ||> List.fold (fun files entry ->
+                        match words entry.Text with
+                        | [ "package"; _; _; "in"; folder ] ->
+                            let root = Path.Combine(projectRoot, folder)
+                            Directory.GetFiles(root, "*", SearchOption.AllDirectories)
+                            |> Array.filter (fun path -> path.EndsWith(".elm") || Path.GetFileName path = "elm.json")
+                            |> Array.fold
+                                (fun files path ->
+                                    Map.add
+                                        (Path.GetRelativePath(projectRoot, path).Replace('\\', '/'))
+                                        (File.ReadAllText path)
+                                        files)
+                                files
+                        | _ -> files))
+                files
+        else
+            files
+    create files
+
+/// Adds a wider pinned source scope without replacing the caller's existing package configuration.
+let includePinned signatures root (catalog: Catalog) =
+    loadIncluding signatures root
+    |> Result.map (fun wider -> {
+        catalog with
+            Packages =
+                Map.fold (fun packages name package -> Map.add name package packages) wider.Packages catalog.Packages
+    })
 
 /// Adds a library from its files, named by where they are in its folder: `elm.json`, and modules under `src`. What they
 /// depend on must be there already.
@@ -681,16 +767,7 @@ let internal extend
                 report $"source for exposed module {name}" "no such file"
         match collector.All @ List.ofSeq problems with
         | [] ->
-            let package = {
-                Pinned = false
-                Exposed = manifest.Exposed |> List.map names |> Set.ofList
-                Needs = Set.ofList needs
-                Sources = sources
-                Views = Map.empty
-                Added = Map.empty
-                Gifts = Map.empty
-                Text = files["elm.json"]
-            }
+            let package = unpinned manifest needs sources files["elm.json"]
             Ok { catalog with Packages = catalog.Packages.Add(id, package) }
         | problems -> Error(Diagnostics.arrange problems)
 
@@ -748,9 +825,22 @@ let private edges catalog modules (source: SourceFile) tree =
         snd (imports catalog source tree)
         |> List.filter (fun name -> not (isKernel name.Value))
         |> List.choose (fun name ->
-            match Map.tryFind name.Value visible with
-            | Some [ id ] -> Some id
-            | Some several ->
+            let unavailable =
+                catalog.Packages.Values |> Seq.tryPick (fun package -> Map.tryFind name.Value package.Unavailable)
+            match unavailable, Map.tryFind name.Value visible with
+            | Some dependencies, _ ->
+                collector.Report
+                    "R001"
+                    name.Range
+                    "a module whose dependencies are bundled"
+                    ($"module '{dotted name.Value}' requires "
+                     + String.concat " and " dependencies
+                     + ", which are not bundled")
+                    []
+                |> ignore
+                None
+            | None, Some [ id ] -> Some id
+            | None, Some several ->
                 let homes = several |> List.map _.Package |> List.sort
                 collector.Report
                     "R003"
@@ -760,7 +850,7 @@ let private edges catalog modules (source: SourceFile) tree =
                     []
                 |> ignore
                 None
-            | None ->
+            | None, None ->
                 let isHidden =
                     catalog.Packages
                     |> Map.exists (fun id package -> package.Sources.ContainsKey { Package = id; Name = name.Value })

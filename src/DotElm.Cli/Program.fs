@@ -78,6 +78,8 @@ let private catalog (options: Options) () =
     Bootstrap.load (options |> Map.tryFind "--libraries" |> Option.defaultValue Project.libraries)
     |> List.foldBack (fun folder -> Result.bind (Bootstrap.add folder)) (List.rev (several "--library" options))
 
+let private verificationCatalog options () = catalog options () |> Result.bind Project.withTests
+
 let private problem (message: string) =
     eprintfn "%s" (message.TrimEnd())
     2
@@ -207,7 +209,7 @@ let private mutate (options: Options) =
     | _, None -> problem "--count and --seed take whole numbers."
     | Some count, Some seed ->
         let sources = read false (fun () -> Project.checks options["--project"])
-        match catalog options () with
+        match verificationCatalog options () with
         | Error problems -> problem (Diagnostics.text problems)
         | Ok catalog ->
             let library = Generate.Library.load [ typeof<DotElm.Core.Order>.Assembly ]
@@ -272,7 +274,10 @@ let private releaseGate (options: Options) catalog =
         eprintfn "%s" reason
         false
     | Ok exceptions ->
-        match Build.properties catalog (assemblies options) false sources with
+        match
+            Project.withTests catalog
+            |> Result.bind (fun catalog -> Build.properties catalog (assemblies options) false sources)
+        with
         | Error problems ->
             eprintf "%s" (Diagnostics.text problems)
             false
@@ -391,7 +396,7 @@ let main arguments =
                 problem "Module names must be unique across src/, checks/ and tests/. Rename a duplicate module."
             else
                 let reviewing = options.ContainsKey "--review" || options.ContainsKey "--background"
-                match catalog options () with
+                match verificationCatalog options () with
                 | Error problems -> problem (Diagnostics.text problems)
                 | Ok catalog ->
                     match if reviewing then reviewBefore options catalog else Ok([||], "") with

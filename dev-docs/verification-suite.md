@@ -38,13 +38,12 @@ Hints use `test --test ID`. Ordinary builds stay fast and ungated; `--release` i
 1. Baseline compatibility is elm-explorations/test 1.2.1, named by vendored elm/core's test manifest.
    Tests using its `Test`, `Expect`, `describe`, `test`, `fuzz`, `fuzz2` and other public APIs stay unchanged.
    The existing shim remains a compiler fixture; it is never installed as the real package or silently substituted.
-2. Initially users obtain the upstream release themselves and unpack it outside `vendor/`, for example
-   `test-packages/elm-explorations-test/`. They declare it in `elm.json` test-dependencies and pass
-   `--library test-packages/elm-explorations-test`, with missing transitive dependencies before it.
-   `Bootstrap.add` already supports local package sources in dependency order; the CLI explains any missing dependency.
+2. The distribution bundles the approved upstream 1.2.1 release, unmodified, with its licence and pinned signatures.
+   Commands reading `tests/` load it without an option; ordinary builds, runs, checks and resident application snapshots
+   do not read, parse or check it. The compiler fixture shim is not installed.
+   `Test.Html.*` requires elm/html and elm/virtual-dom, which are not bundled; imports report those missing dependencies
+   explicitly rather than loading broken modules. Local extra libraries still use `Bootstrap.add` in dependency order.
    The command does not download, solve versions, edit manifests or search arbitrary machine directories.
-   Test dependencies are loaded only for verification. A local application manifest check validates declared versions
-   against the supplied catalog; package manifests use their dependency ranges. Unsupported versions fail explicitly.
 3. Keep upstream package sources unchanged. A content-pinned, versioned runner bridge in test tooling uses the public
    runner where sufficient. For generator traces, typed arguments and private runner state, it adds generated wrappers
    and instruments a separate in-memory test core image, after ordinary checking/lowering.
@@ -246,5 +245,3 @@ named F# tests live in `tests/DotElm.Tests/`; each slice registers its files. Co
 ## Open
 
 - Which upstream elm-explorations/test versions beyond baseline 1.2.1 must the first shipped command support?
-- Should distributions bundle the upstream test package and bridge for offline zero-setup use? Until decided, explicit local
-  package loading above is the supported route; bundled sources would need owner approval and licensing review.
