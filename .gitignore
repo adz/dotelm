@@ -8,3 +8,4 @@ tools/z3/
 
 # elm-format is restored by scripts/restore-elm-format.sh.
 tools/elm-format/
+tools/install-test/

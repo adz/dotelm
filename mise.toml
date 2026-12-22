@@ -12,7 +12,7 @@ description = "Format every language in the repository, vendor/ excluded"
 run = "scripts/format.sh"
 
 [tasks.check]
-description = "Everything, cheapest first, stopping at the first failure: format, readability, build, tests (with expected answers and emitted code), corpus scores, speed"
+description = "Everything, cheapest first, stopping at the first failure: format, readability, build, tests (with expected answers and emitted code), corpus scores, speed, installing"
 run = """
 scripts/format.sh --check
 dotnet build tools/Readability -v q -m:1 -nr:false
@@ -23,7 +23,12 @@ dotnet test DotElm.slnx --no-build --no-restore -v q -m:1 -nr:false
 scripts/scores.sh
 dotnet build tests/DotElm.Speed -c Release -v q -m:1 -nr:false -p:UseSharedCompilation=false -warnaserror
 dotnet tests/DotElm.Speed/bin/Release/net10.0/DotElm.Speed.dll
+scripts/test-install.sh
 """
+
+[tasks.install]
+description = "Install dotelm for this user, in ~/.local"
+run = "scripts/install.sh"
 
 [tasks.accept]
 description = "Record the current prover answers and emitted-code hashes as expected; review the diff before committing"

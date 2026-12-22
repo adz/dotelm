@@ -5,19 +5,18 @@ building it for .NET.
 
 ## Set up
 
-dotelm is built from this repository. You need the .NET SDK named in `global.json` (10.0.403 or a later 10.0 feature
-release).
+dotelm needs the .NET SDK named in `global.json` (10.0.403 or a later 10.0 feature release). It is installed from this
+repository, on 64-bit Linux:
 
 ```bash
-dotnet build src/DotElm.Cli -c Release
-scripts/restore-z3.sh
-scripts/restore-elm-format.sh
+scripts/install.sh
 ```
 
-The command is then `src/DotElm.Cli/bin/Release/net10.0/dotelm`; put that folder on your `PATH` to call it `dotelm`. The
-two scripts download the pinned z3 prover and elm-format, checking their SHA-256 sums.
+This puts the command in `~/.local/bin` and the tool in `~/.local/share/dotelm`. It also downloads the pinned z3 prover and
+elm-format, checking their SHA-256 sums. Run it again after an update of the repository. To install somewhere else, give
+the folder: `scripts/install.sh /opt/dotelm`.
 
-**Open:** there is no packaged release or installer yet.
+**Open:** there is no packaged release yet, and other systems are not tested.
 
 ## Start
 
