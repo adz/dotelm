@@ -30,6 +30,7 @@ let private only (functions: (string * string) list) = {
                 Total = false
                 NeverNull = false
                 Effect = None
+                Borrowed = false
             })
 }
 
@@ -58,6 +59,7 @@ let ``Elm types follow what .NET says of its nulls`` () =
             "variable : String -> Task Failure (Maybe String)"
             "reader : String -> Task Failure Reader"
             "readLine : Reader -> Task Failure (Maybe String)"
+            "closeReader : Reader -> Task Failure ()"
         ] do
         Assert.Contains("\n" + line + "\n", elm)
 
@@ -93,6 +95,7 @@ let ``a pure method may not be async or stoppable or give nothing`` () =
         Total = false
         NeverNull = false
         Effect = None
+        Borrowed = false
     }
     let refused =
         {
@@ -173,8 +176,16 @@ main =
                 |> Task.andThen (\_ -> Files.variable "DOTELM_BIND_TEST_NEVER_SET" |> failed)
                 |> Task.andThen (expect "variable" Nothing)
                 |> Task.andThen (\_ -> Files.reader "a\nb" |> failed)
-                |> Task.andThen (\reader -> Task.sequence (List.repeat 3 (Files.readLine reader |> failed)))
-                |> Task.andThen (expect "lines" [ Just "a", Just "b", Nothing ])
+                |> Task.andThen
+                    (\reader ->
+                        Task.sequence (List.repeat 3 (Files.readLine reader |> failed))
+                            |> Task.andThen (expect "lines" [ Just "a", Just "b", Nothing ])
+                            |> Task.andThen (\_ -> Files.closeReader reader |> failed)
+                            |> Task.andThen (\_ -> Files.closeReader reader |> failed)
+                            |> Task.andThen (\_ -> Files.readLine reader |> Task.map (\_ -> "") |> failed)
+                            |> Task.onError (String.words >> List.head >> Maybe.withDefault "" >> Task.succeed)
+                    )
+                |> Task.andThen (expect "closed" "System.ObjectDisposedException")
                 |> Task.andThen (\_ -> expect "extension" (Ok (Just ".txt")) (named (Files.extension (Just path))))
                 |> Task.andThen (\_ -> expect "larger" 9 (Files.larger 3 9))
                 |> Task.andThen (\_ -> expect "number" (Ok 42) (named (Files.toInt "42")))
@@ -327,3 +338,39 @@ let ``a pure method cannot be given an effect`` () =
     match Bind.read list with
     | Error problem -> Assert.Equal("f is listed as pure, so it has no effect", problem)
     | Ok _ -> failwith "the list was accepted"
+
+[<Fact>]
+let ``something to close is not pure and is not bound inside a collection`` () =
+    let request = {
+        only [
+            "lines", "System.IO.StringReader.ReadLine"
+            "all",
+            "System.Threading.Tasks.Task.WhenAll(System.Collections.Generic.IEnumerable<System.Threading.Tasks.Task>)"
+        ] with
+            Types = [ "Reader", "System.IO.StringReader"; "Job", "System.Threading.Tasks.Task" ]
+    }
+    let request = {
+        request with
+            Functions = request.Functions |> List.map (fun one -> { one with Pure = one.Elm = "lines" })
+    }
+    Assert.Equal<string list>(
+        [
+            "it uses a System.IO.StringReader, which can be closed, so it cannot be pure"
+            "it has a collection of System.Threading.Tasks.Task, which have to be closed one by one"
+        ],
+        (Bind.bind request).Refused |> List.map snd
+    )
+
+[<Fact>]
+let ``the list says what is shared and what is borrowed`` () =
+    let json =
+        """{ "package": "a/b@1.0.0", "module": "M","""
+        + """ "types": { "Http": { "class": "System.Net.Http.HttpClient", "shared": true },"""
+        + """ "In": "System.IO.TextReader" },"""
+        + """ "functions": [ { "elm": "client", "method": "System.Net.Http.HttpClient..ctor()" },"""
+        + """ { "elm": "input", "method": "System.Console.get_In", "borrowed": true } ] }"""
+    let request = Bind.read json |> Result.defaultWith failwith
+    let code = Bind.csharpFile "m.json" request (Bind.bind request)
+    Assert.Contains("typeof(Handle<global::System.Net.Http.HttpClient>)", code)
+    Assert.Contains("Sharing.Together", code)
+    Assert.Contains("Bound.Borrow(Bound.NotNull(global::System.Console.In, ", code)

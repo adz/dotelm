@@ -48,6 +48,22 @@ Built (`src/DotElm.Cli/Bind.fs`, runtime part `src/DotElm.Core/Bound.cs`, exampl
 `ValueTask`. Not yet: generic methods, dictionaries, records and enums, callbacks, and `Needs` for
 bound methods, so a test cannot give another implementation (hiding does that).
 
+Built (`src/DotElm.Core/Handle.cs`): an object that has to be closed is held by a handle, opened in a scope. The handle
+refuses calls after closing and lets one call in at a time, unless the list says `"shared"`. Elm's types cannot do this:
+it would take linear types, which existing packages know nothing of. A limited form is possible later, for types marked
+in a foreign module only: each used at most once, not passed to generic functions, not caught by a function that may
+run twice.
+
+Decided on 22 December 2026, not built:
+
+- *Proved protocols.* The prover cannot look inside a `Task`. So a library writes the order of calls as data: a pure
+  `next : Model -> Reply -> ( Model, Op )`, and one runner that performs each `Op`. Proved: in every model that
+  satisfies the invariant, after any reply, the next `Op` is allowed. Tested: random `Op`s against the model and
+  the real library. To be tried on SQLite transactions.
+- *Collections without copying*, on request: `ElmList<T>` in the signature of a library's own .NET code, and .NET's
+  immutable collections as types that Elm reads through functions. The default stays a copy into a `List`, which a
+  proof can look into.
+
 Each call that is not pure has an effect, a word from the list or else its .NET class. `dotelm effects` reports those in
 reach of `main`, with the services needed. It only informs. Asking the host to grant an effect can be added on top.
 
@@ -69,13 +85,17 @@ Open question: a library can offer a `Task` that asks for nothing, and then the 
 
 **Rejected:** a `Flow` that carries the record. A trial inferred the same needs, but an argument does that already.
 
-## Threads
+## Threads and stopping
 
 - Waiting stays on the threads .NET shares.
 - A call that blocks gets a thread of its own. The generator sees which methods are not async.
 - A long calculation in Elm is given to a few threads set aside, on request. Steps that take long are reported by name.
 
-Stopping a calculation needs checks in the compiled code, as the limit on recursion does, so the two are built together.
+The user decided on 22 December 2026 that a calculation can be stopped. Each loop counts its rounds, and every thousand or
+so looks at the `CancellationToken` of the calculation on its thread. Stopping unwinds with an exception that Elm cannot
+catch. Nothing can tell a long loop from one that never ends, so nothing is stopped by itself: only by a deadline the
+program sets, by another process, or by the host. The slowdown is measured before this is kept. On the thread that runs
+all processes only the host can stop one, so this and the threads set aside are built together.
 Whether two threads can read the same values, looked into on 22 December 2026 by reading the runtime:
 
 - Yes for what a program has made. Lists, arrays, records, custom types and text never change once made; `Dict`

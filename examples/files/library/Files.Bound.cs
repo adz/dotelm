@@ -5,7 +5,7 @@ using DotElm.Core;
 
 [assembly: ElmPackage("example/files@1.0.0")]
 [assembly: ElmTypeIs("Files.Failure", typeof(Failure))]
-[assembly: ElmTypeIs("Files.Reader", typeof(global::System.IO.StringReader))]
+[assembly: ElmTypeIs("Files.Reader", typeof(Handle<global::System.IO.StringReader>))]
 
 namespace Example.Files;
 
@@ -73,10 +73,17 @@ public static class FilesBindings
         Bound.Blocking(stop => Bound.MaybeOf(global::System.Environment.GetEnvironmentVariable(variable)));
 
     [Elm("Files.reader"), Effect("System.IO.StringReader")]
-    public static Task<Failure, global::System.IO.StringReader> Reader(string s) =>
-        Bound.Blocking(stop => Bound.NotNull(new global::System.IO.StringReader(s), "StringReader..ctor"));
+    public static Task<Failure, Handle<global::System.IO.StringReader>> Reader(string s) =>
+        Bound.Open(
+            Bound.OwnThread(stop => Bound.NotNull(new global::System.IO.StringReader(s), "StringReader..ctor")),
+            Sharing.OneAtATime
+        );
 
     [Elm("Files.readLine"), Effect("System.IO.StringReader")]
-    public static Task<Failure, Maybe<string>> ReadLine(global::System.IO.StringReader self) =>
-        Bound.Blocking(stop => Bound.MaybeOf(self.ReadLine()));
+    public static Task<Failure, Maybe<string>> ReadLine(Handle<global::System.IO.StringReader> self) =>
+        Bound.Blocking(stop => Bound.MaybeOf(self.Value.ReadLine()), self);
+
+    [Elm("Files.closeReader"), Effect("System.IO.StringReader")]
+    public static Task<Failure, Unit> CloseReader(Handle<global::System.IO.StringReader> self) =>
+        Bound.Close(self);
 }

@@ -18,6 +18,8 @@ type Wanted = {
     NeverNull: bool
     /// What it does to the world, in a word. Without one, `dotelm effects` says the .NET class.
     Effect: string option
+    /// What it gives has to be closed, but the library does that itself.
+    Borrowed: bool
 }
 
 type Request = {
@@ -27,6 +29,8 @@ type Request = {
     Assemblies: string list
     /// Elm name and .NET full name of each class that Elm passes around without looking into it.
     Types: (string * string) list
+    /// The Elm names of those that can take several calls at once.
+    Shared: string list
     Functions: Wanted list
 }
 
@@ -37,6 +41,8 @@ type Shape =
     | Truth
     | Text
     | Object of elm: string * Type
+    /// A class that has to be closed. Elm holds it by a handle that knows whether it was, and calls take turns.
+    | Held of elm: string * Type * shared: bool
     | Optional of Shape
     | Many of Shape
     | Empty
@@ -57,7 +63,12 @@ type Call = {
     ValueTask: bool
 }
 
-type Bound = { Calls: Call list; Refused: (Wanted * string) list }
+type Bound = {
+    Calls: Call list
+    Refused: (Wanted * string) list
+    /// The Elm names of the types that have to be closed.
+    Handles: string list
+}
 
 let private text (element: JsonElement) name =
     match element.TryGetProperty(name: string) with
@@ -81,6 +92,7 @@ let private wanted (element: JsonElement) =
             Total = flag element "total"
             NeverNull = flag element "neverNull"
             Effect = text element "effect"
+            Borrowed = flag element "borrowed"
         }
     | _ -> Error "each function needs \"elm\" and \"method\""
 
@@ -98,7 +110,12 @@ let read (json: string) : Result<Request, string> =
         let types =
             match root.TryGetProperty "types" with
             | true, value when value.ValueKind = JsonValueKind.Object -> [
-                for property in value.EnumerateObject() -> property.Name, property.Value.GetString()
+                for property in value.EnumerateObject() do
+                    match property.Value.ValueKind with
+                    | JsonValueKind.Object ->
+                        let name = text property.Value "class" |> Option.defaultValue ""
+                        property.Name, name, flag property.Value "shared"
+                    | _ -> property.Name, property.Value.GetString(), false
               ]
             | _ -> []
         let functions = all "functions" |> List.map wanted
@@ -118,7 +135,11 @@ let read (json: string) : Result<Request, string> =
                 Module = name
                 Namespace = text root "namespace" |> Option.defaultValue (name.Replace(".", ""))
                 Assemblies = all "assemblies" |> List.map _.GetString()
-                Types = types
+                Types = types |> List.map (fun (elm, dotnet, _) -> elm, dotnet)
+                Shared = [
+                    for elm, _, shared in types do
+                        if shared then elm
+                ]
                 Functions =
                     functions
                     |> List.choose (function
@@ -193,7 +214,7 @@ let private collection input (kind: Type) =
             typedefof<Collections.Generic.IEnumerable<_>>.MakeGenericType(item).IsAssignableFrom kind)
 
 /// What a value is in Elm. `mayBeNull` says from .NET's nullability information whether a `null` has to be a `Maybe`.
-let rec private shapeOf (objects: Map<string, string>) input mayBeNull (kind: Type) (nulls: NullabilityInfo) =
+let rec private shapeOf (objects: Map<string, Type -> Shape>) input mayBeNull (kind: Type) (nulls: NullabilityInfo) =
     let plain =
         if numbers.Contains kind then
             Ok(Number kind)
@@ -210,7 +231,7 @@ let rec private shapeOf (objects: Map<string, string>) input mayBeNull (kind: Ty
             |> Result.map Many
         else
             match objects.TryFind kind.FullName with
-            | Some elm -> Ok(Object(elm, kind))
+            | Some shape -> Ok(shape kind)
             | None -> Error $"{kind.FullName} has no Elm type: name it under \"types\" to pass it as it is"
     match Nullable.GetUnderlyingType kind with
     | null when kind.IsValueType -> plain
@@ -343,14 +364,40 @@ let private outcome (found: MethodInfo) =
     else
         kind, nulls, false, false
 
-let private callOf (objects: Map<string, string>) (wanted: Wanted) (found: MethodBase) : Result<Call, string> =
-    let owner = found.DeclaringType
+/// Whether a class has to be closed.
+let private isClosed (kind: Type) =
+    typeof<IDisposable>.IsAssignableFrom kind || typeof<IAsyncDisposable>.IsAssignableFrom kind
+
+/// Why a method cannot be bound because of something that has to be closed.
+let private closes (wanted: Wanted) self given output =
+    let shapes =
+        output :: Option.toList self
+        @ (given
+           |> List.choose (function
+               | Given(_, shape) -> Some shape
+               | Stopping -> None))
+    let rec held inList shape =
+        match shape with
+        | Held(_, kind, _) -> Some(kind, inList)
+        | Optional inner -> held inList inner
+        | Many inner -> held true inner
+        | _ -> None
+    match List.choose (held false) shapes with
+    | (kind, _) :: _ when wanted.Pure -> Some $"it uses a {kind.FullName}, which can be closed, so it cannot be pure"
+    | found ->
+        found
+        |> List.tryFind snd
+        |> Option.map (fun (kind, _) -> $"it has a collection of {kind.FullName}, which have to be closed one by one")
+
+let private callOf (objects: Map<string, Type -> Shape>) (wanted: Wanted) (found: MethodBase) : Result<Call, string> =
+    // An inherited method belongs to the class that the list names.
+    let owner = found.ReflectedType
     let self =
         if found.IsStatic || found.IsConstructor then
             Ok None
         else
             match objects.TryFind owner.FullName with
-            | Some elm -> Ok(Some(Object(elm, owner)))
+            | Some shape -> Ok(Some(shape owner))
             | None -> Error $"it is called on a {owner.FullName}, which has no Elm type: name it under \"types\""
     let arguments =
         found.GetParameters()
@@ -368,12 +415,14 @@ let private callOf (objects: Map<string, string>) (wanted: Wanted) (found: Metho
             answerOf objects wanted.NeverNull kind nulls, async, valueTask
         | _ ->
             match objects.TryFind owner.FullName with
-            | Some elm -> Ok(Object(elm, owner)), false, false
+            | Some shape -> Ok(shape owner), false, false
             | None -> Error $"it makes a {owner.FullName}, which has no Elm type: name it under \"types\"", false, false
     match self, arguments, output with
     | Error problem, _, _
     | _, Error problem, _
     | _, _, Error problem -> Error problem
+    | Ok self, Ok given, Ok output when (closes wanted self given output).IsSome ->
+        Error (closes wanted self given output).Value
     | _ when found.ContainsGenericParameters -> Error "it is generic"
     | _ when wanted.Pure && async -> Error "it is async, so it cannot be pure"
     | _, _, Ok Empty when wanted.Pure -> Error "it is listed as pure but gives nothing, so it would do nothing"
@@ -392,7 +441,20 @@ let private callOf (objects: Map<string, string>) (wanted: Wanted) (found: Metho
 /// Finds every method of the list. One that cannot be bound is left out, with the reason.
 let bind (request: Request) : Bound =
     let assemblies = request.Assemblies |> List.map Assembly.LoadFrom
-    let objects = request.Types |> List.map (fun (elm, dotnet) -> dotnet, elm) |> Map.ofList
+    let handles =
+        request.Types
+        |> List.filter (fun (_, dotnet) -> findType assemblies dotnet |> Option.exists isClosed)
+        |> List.map fst
+    let objects =
+        Map.ofList [
+            for elm, dotnet in request.Types ->
+                dotnet,
+                fun kind ->
+                    if List.contains elm handles then
+                        Held(elm, kind, List.contains elm request.Shared)
+                    else
+                        Object(elm, kind)
+        ]
     let results =
         request.Functions
         |> List.map (fun wanted -> wanted, findMember assemblies wanted |> Result.bind (callOf objects wanted))
@@ -407,6 +469,7 @@ let bind (request: Request) : Bound =
             |> List.choose (function
                 | wanted, Error problem -> Some(wanted, problem)
                 | _ -> None)
+        Handles = handles
     }
 
 let rec private elm shape : string =
@@ -419,7 +482,8 @@ let rec private elm shape : string =
     | Real _ -> "Float"
     | Truth -> "Bool"
     | Text -> "String"
-    | Object(name, _) -> name
+    | Object(name, _)
+    | Held(name, _, _) -> name
     | Optional shape -> "Maybe " + inner shape
     | Many shape -> "List " + inner shape
     | Empty -> "()"
@@ -491,6 +555,7 @@ let rec private dotnet shape : string =
     | Truth -> "bool"
     | Text -> "string"
     | Object(_, kind) -> csharp kind
+    | Held(_, kind, _) -> $"Handle<{csharp kind}>"
     | Optional shape -> $"Maybe<{dotnet shape}>"
     | Many shape -> $"ElmList<{dotnet shape}>"
     | Empty -> "Unit"
@@ -525,13 +590,17 @@ let rec private toDotnet depth shape (value: string) =
         $"checked(({csharp kind}?)Bound.OrNone({value}))"
     | Optional(Number _ | Real _ | Truth) -> $"Bound.OrNone({value})"
     | Optional(Many inner) -> $"Bound.OrNull({value}) is {{ }} {item} ? {toDotnet (depth + 1) (Many inner) item} : null"
+    | Optional(Held _) -> $"Bound.OrNull({value})?.Value"
     | Optional _ -> $"Bound.OrNull({value})"
+    | Held _ -> value + ".Value"
     | Many inner -> $"Bound.ArrayOf({value}, {item} => {toDotnet (depth + 1) inner item})"
     | Real _
     | Truth
     | Text
     | Object _
     | Empty -> value
+
+let private sharing shared = if shared then "Sharing.Together" else "Sharing.OneAtATime"
 
 /// The method's answer as Elm has it. A `null` that was promised away is a failure all the same.
 let rec private toElm depth what shape (value: string) =
@@ -545,6 +614,7 @@ let rec private toElm depth what shape (value: string) =
     | Truth -> value
     | Text
     | Object _ -> $"Bound.NotNull({value}, \"{what}\")"
+    | Held(_, _, shared) -> $"Bound.Borrow(Bound.NotNull({value}, \"{what}\"), {sharing shared})"
     | Many inner ->
         let each = toElm (depth + 1) ("an item of " + what) inner item
         $"Bound.ListOf(Bound.NotNull({value}, \"{what}\"), {item} => {each})"
@@ -615,6 +685,50 @@ let private wrapped (body: string) = layout 8 body
 
 let private upper (name: string) = string (Char.ToUpperInvariant name[0]) + name[1..]
 
+/// Closing goes through the handle, which then lets no other call in.
+let private isClosing call =
+    match call.Self with
+    | Some(Held _) -> call.Arguments.IsEmpty && (call.Member.Name = "Dispose" || call.Member.Name = "DisposeAsync")
+    | _ -> false
+
+/// The handles that a call uses, as further arguments.
+let private uses call =
+    let given =
+        call.Arguments
+        |> List.choose (function
+            | Given(name, shape) -> Some(local name, shape)
+            | Stopping -> None)
+    (call.Self |> Option.map (fun shape -> "self", shape) |> Option.toList) @ given
+    |> List.choose (function
+        | name, Held _ -> Some $", {name}"
+        | name, Optional(Held _) -> Some $", Bound.OrNull({name})"
+        | _ -> None)
+    |> String.concat ""
+
+/// What a method returns to Elm, and the code that calls the .NET method.
+let private result call what invoke uses =
+    let answer = dotnet call.Output
+    let task = $"Task<Failure, {answer}>"
+    let opening name shared value =
+        let start = if call.Async then $"async stop => await {value}" else $"Bound.OwnThread(stop => {value})"
+        task, $"Bound.{name}({start}, {sharing shared}{uses})"
+    match call.Output with
+    | _ when call.Wanted.Total -> answer, toElm 0 what call.Output invoke
+    | _ when call.Wanted.Pure -> $"Result<Failure, {answer}>", $"Bound.Pure(() => {toElm 0 what call.Output invoke})"
+    | Empty when isClosing call -> task, "Bound.Close(self)"
+    | Held(_, _, shared) when not call.Wanted.Borrowed ->
+        if call.Async then
+            task, $"Bound.Open(async stop => Bound.NotNull(await {invoke}, \"{what}\"), {sharing shared}{uses})"
+        else
+            opening "Open" shared $"Bound.NotNull({invoke}, \"{what}\")"
+    | Optional(Held(_, _, shared)) when not call.Wanted.Borrowed -> opening "OpenMaybe" shared invoke
+    | Empty when call.Async ->
+        let started = if call.ValueTask then $"{invoke}.AsTask()" else invoke
+        task, $"Bound.Start(stop => Bound.Done({started}){uses})"
+    | output when call.Async -> task, $"""Bound.Start(async stop => {toElm 0 what output ("await " + invoke)}{uses})"""
+    | Empty -> task, $"Bound.Blocking(stop => Bound.Done(() => {invoke}){uses})"
+    | output -> task, $"Bound.Blocking(stop => {toElm 0 what output invoke}{uses})"
+
 let private method moduleName call =
     let given =
         call.Arguments
@@ -630,26 +744,18 @@ let private method moduleName call =
             | Given(name, shape) -> toDotnet 0 shape (local name)
             | Stopping -> "stop")
         |> String.concat ", "
-    let owner = call.Member.DeclaringType
+    let owner = call.Member.ReflectedType
     let invoke =
+        let used =
+            // C# writes the method that reads a property as the property.
+            if call.Member.IsSpecialName && call.Member.Name.StartsWith "get_" && call.Arguments.IsEmpty then
+                call.Member.Name.Substring 4
+            else
+                $"{call.Member.Name}({arguments})"
         if call.Member.IsConstructor then $"new {csharp owner}({arguments})"
-        elif call.Member.IsStatic then $"{csharp owner}.{call.Member.Name}({arguments})"
-        else $"self.{call.Member.Name}({arguments})"
-    let what = $"{owner.Name}.{call.Member.Name}"
-    let answer = dotnet call.Output
-    let returns, body =
-        match call.Output with
-        | _ when call.Wanted.Total -> answer, toElm 0 what call.Output invoke
-        | _ when call.Wanted.Pure ->
-            $"Result<Failure, {answer}>", $"Bound.Pure(() => {toElm 0 what call.Output invoke})"
-        | Empty when call.Async ->
-            let task = if call.ValueTask then $"{invoke}.AsTask()" else invoke
-            $"Task<Failure, {answer}>", $"Bound.Start(stop => Bound.Done({task}))"
-        | output when call.Async ->
-            let awaited = toElm 0 what output ("await " + invoke)
-            $"Task<Failure, {answer}>", $"Bound.Start(async stop => {awaited})"
-        | Empty -> $"Task<Failure, {answer}>", $"Bound.Blocking(stop => Bound.Done(() => {invoke}))"
-        | output -> $"Task<Failure, {answer}>", $"Bound.Blocking(stop => {toElm 0 what output invoke})"
+        elif call.Member.IsStatic then $"{csharp owner}.{used}"
+        else $"""{toDotnet 0 call.Self.Value "self"}.{used}"""
+    let returns, body = result call $"{owner.Name}.{call.Member.Name}" invoke (uses call)
     let effect =
         if call.Wanted.Pure then
             ""
@@ -667,7 +773,9 @@ let csharpFile source (request: Request) (bound: Bound) =
     let types =
         request.Types
         |> List.map (fun (elm, dotnet) ->
-            $"[assembly: ElmTypeIs(\"{name}.{elm}\", typeof(global::{dotnet.Replace('+', '.')}))]\n")
+            let written = "global::" + dotnet.Replace('+', '.')
+            let written = if List.contains elm bound.Handles then $"Handle<{written}>" else written
+            $"[assembly: ElmTypeIs(\"{name}.{elm}\", typeof({written}))]\n")
     String.concat "" [
         $"// {header source}\n\nusing DotElm;\nusing DotElm.Core;\n\n"
         $"[assembly: ElmPackage(\"{request.Package}\")]\n[assembly: ElmTypeIs(\"{name}.Failure\", typeof(Failure))]\n"

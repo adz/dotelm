@@ -16,6 +16,7 @@ foreign module Files exposing
     , variable
     , reader
     , readLine
+    , closeReader
     )
 
 {-| Written by `dotelm bind` from files.bind.json. Change the list and run it again instead of editing this file.
@@ -88,3 +89,7 @@ reader : String -> Task Failure Reader
 
 {-| System.IO.StringReader.ReadLine -}
 readLine : Reader -> Task Failure (Maybe String)
+
+
+{-| System.IO.StringReader.Dispose() -}
+closeReader : Reader -> Task Failure ()

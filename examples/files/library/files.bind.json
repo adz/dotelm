@@ -23,6 +23,7 @@
     { "elm": "variable", "effect": "environment", "method": "System.Environment.GetEnvironmentVariable(System.String)" },
     { "elm": "reader", "method": "System.IO.StringReader..ctor(System.String)" },
     { "elm": "readLine", "method": "System.IO.StringReader.ReadLine" },
+    { "elm": "closeReader", "method": "System.IO.StringReader.Dispose()" },
     { "elm": "tryParse", "method": "System.Int32.TryParse(System.String, System.Int32&)", "pure": true }
   ]
 }

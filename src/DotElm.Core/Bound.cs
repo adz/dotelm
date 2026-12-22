@@ -52,27 +52,90 @@ public static class Bound
         }
     }
 
-    /// <summary>An async method. It is given the token that says when its process is stopped.</summary>
-    public static Task<Failure, A> Start<A>(Func<CancellationToken, Task<A>> call) =>
-        Work.Start<Failure, A>(
-            async (_, stop) =>
-            {
-                try
-                {
-                    return new Result<Failure, A>.Ok(await call(stop));
-                }
-                catch (Exception error) when (!(error is OperationCanceledException && stop.IsCancellationRequested))
-                {
-                    return new Result<Failure, A>.Err(Failure.Of(error));
-                }
-            }
-        );
+    /// <summary>
+    /// An async method. Its token says when its process is stopped, or a handle it uses is closed.
+    /// </summary>
+    public static Task<Failure, A> Start<A>(Func<CancellationToken, Task<A>> call, params Handle[] uses) =>
+        Work.Start<Failure, A>((_, stop) => Attempt(call, uses, stop));
 
     /// <summary>A method that is not async. It may block, so it gets a thread of its own, not a shared one.</summary>
-    public static Task<Failure, A> Blocking<A>(Func<CancellationToken, A> call) =>
-        Start(stop =>
-            Task.Factory.StartNew(() => call(stop), stop, TaskCreationOptions.LongRunning, TaskScheduler.Default)
+    public static Task<Failure, A> Blocking<A>(Func<CancellationToken, A> call, params Handle[] uses) =>
+        Start(OwnThread(call), uses);
+
+    public static Func<CancellationToken, Task<A>> OwnThread<A>(Func<CancellationToken, A> call) =>
+        stop => Task.Factory.StartNew(() => call(stop), stop, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+    /// <summary>A method that gives something to close. That happens when its scope or its process ends.</summary>
+    public static Task<Failure, Handle<A>> Open<A>(
+        Func<CancellationToken, Task<A>> call,
+        Sharing sharing,
+        params Handle[] uses
+    )
+        where A : class =>
+        Work.Open<Failure, Handle<A>>(
+            (_, stop) => Attempt(async inner => Handle.Of(await call(inner), sharing, true), uses, stop),
+            handle => handle.CloseOne()
         );
+
+    /// <summary>The same for a method that may give nothing.</summary>
+    public static Task<Failure, Maybe<Handle<A>>> OpenMaybe<A>(
+        Func<CancellationToken, Task<A>> call,
+        Sharing sharing,
+        params Handle[] uses
+    )
+        where A : class =>
+        Work.Open<Failure, Maybe<Handle<A>>>(
+            (_, stop) =>
+                Attempt(
+                    async inner => MaybeOf(await call(inner), value => Handle.Of(value, sharing, true)),
+                    uses,
+                    stop
+                ),
+            handle => OrNull(handle)?.CloseOne() ?? Task.CompletedTask
+        );
+
+    /// <summary>Something to close that its library keeps and closes itself.</summary>
+    public static Handle<A> Borrow<A>(A value, Sharing sharing)
+        where A : class => Handle.Of(value, sharing, false);
+
+    /// <summary>Closes a handle before its scope ends. Closing it again does nothing.</summary>
+    public static Task<Failure, Unit> Close(Handle handle) =>
+        Work.Start<Failure, Unit>((_, stop) => Attempt(_ => Done(handle.Close()), [], stop));
+
+    static async Task<Result<Failure, A>> Attempt<A>(
+        Func<CancellationToken, Task<A>> call,
+        Handle[] uses,
+        CancellationToken stop
+    )
+    {
+        var handles = uses.Where(handle => handle is not null).Distinct().OrderBy(handle => handle.Number).ToArray();
+        using var either = CancellationTokenSource.CreateLinkedTokenSource([
+            stop,
+            .. handles.Select(one => one.Closing),
+        ]);
+        var entered = 0;
+        try
+        {
+            for (; entered < handles.Length; entered++)
+                await handles[entered].Enter(either.Token);
+            return new Result<Failure, A>.Ok(await call(either.Token));
+        }
+        catch (OperationCanceledException) when (!stop.IsCancellationRequested && either.IsCancellationRequested)
+        {
+            return new Result<Failure, A>.Err(
+                Failure.Of(new ObjectDisposedException(null, "It was closed meanwhile."))
+            );
+        }
+        catch (Exception error) when (!(error is OperationCanceledException && stop.IsCancellationRequested))
+        {
+            return new Result<Failure, A>.Err(Failure.Of(error));
+        }
+        finally
+        {
+            while (entered > 0)
+                handles[--entered].Leave();
+        }
+    }
 
     /// <summary>A value the library marks as never null, checked all the same.</summary>
     public static A NotNull<A>(A value, string what)
@@ -87,13 +150,21 @@ public static class Bound
     public static Maybe<B> MaybeOf<A, B>(A value, Func<A, B> convert)
         where A : class => value is null ? Maybe<B>.Nothing.Value : new Maybe<B>.Just(convert(value));
 
-    public static ElmList<B> ListOf<A, B>(A[] items, Func<A, B> convert) =>
-        ElmList<B>.Of(Array.ConvertAll(items, item => convert(item)));
+    public static ElmList<B> ListOf<A, B>(IEnumerable<A> items, Func<A, B> convert)
+    {
+        var list = new ElmList<B>.Builder();
+        foreach (var item in items)
+            list.Add(convert(item));
+        return list.Finish();
+    }
 
-    public static ElmList<B> ListOf<A, B>(IEnumerable<A> items, Func<A, B> convert) => ListOf(items.ToArray(), convert);
-
-    public static B[] ArrayOf<A, B>(ElmList<A> items, Func<A, B> convert) =>
-        Array.ConvertAll(items.ToArray(), item => convert(item));
+    public static B[] ArrayOf<A, B>(ElmList<A> items, Func<A, B> convert)
+    {
+        var array = new List<B>();
+        for (var at = items; !at.IsEmpty; at = at.Tail)
+            array.Add(convert(at.Head));
+        return array.ToArray();
+    }
 
     public static A OrNull<A>(Maybe<A> value)
         where A : class => value is Maybe<A>.Just just ? just.Item0 : null;

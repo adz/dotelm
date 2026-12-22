@@ -101,6 +101,24 @@ readLine : Reader -> Task Failure (Maybe String)
 
 Elm cannot compare two such classes with `==`: as with functions, that is an error when it runs.
 
+### Objects that have to be closed
+
+A class under `"types"` that is `IDisposable` or `IAsyncDisposable`, such as a reader or a connection, is held by a
+handle:
+
+- It is closed when the process that opened it ends, or the `Work.Scoped` around it, after success, failure and stopping
+  alike. To close it sooner, bind its `Dispose()`. Closing again does nothing.
+- Using it after that is a `Failure` named `System.ObjectDisposedException`; the .NET object is not called.
+- Closing asks a call that is still using it to stop, and waits for that call.
+- Calls take turns. For a class that allows several at once, write
+  `"Client": { "class": "System.Net.Http.HttpClient", "shared": true }`.
+- A method that gives such an object is taken to open it. Where the library keeps it and closes it itself, give that
+  function `"borrowed": true`.
+- No method that uses one can be pure, and one that takes or gives a collection of them is left out.
+
+A class that is not disposable is passed as it is, and its calls do not take turns: if it can change, do not use it from
+two processes at once.
+
 A library may not expose the module that `dotelm bind` writes (R020): the compiler knows it from the list beside
 elm.json. The library exposes a module of its own instead, such as a record of functions, so that a program sees only
 Elm types and a test can give it another record. In the example, `Storage` offers `read`, `write` and `list`, and

@@ -71,6 +71,7 @@
     <Compile Include="RecursionTests.fs" />
     <Compile Include="Things.fs" />
     <Compile Include="BoundaryTests.fs" />
+    <Compile Include="HandleTests.fs" />
     <Compile Include="BindTests.fs" />
     <Compile Include="PackageTests.fs" />
     <Compile Include="../DotElm.Speed/Editor.fs" />
