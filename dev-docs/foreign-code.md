@@ -51,6 +51,9 @@ does that).
 
 ## Hiding
 
+Built for generated modules: a library may not expose one (R020, from the lists beside its elm.json). Not yet: a .NET
+type of a generated module in the signature of something exposed.
+
 A library that is not allowed to expose a generated module, or a .NET type in anything it exposes, has to offer
 something of its own: a record of functions such as `{ save : Order -> Task Problem Int }`. The program passes it as an
 argument, and a test passes another. An extensible record shows what a function needs, and the compiler infers it:

@@ -711,6 +711,19 @@ let includePinned signatures root (catalog: Catalog) =
                 Map.fold (fun packages name package -> Map.add name package packages) wider.Packages catalog.Packages
     })
 
+/// The module that a list for `dotelm bind` beside elm.json has written.
+let private boundModule (file: string) (text: string) =
+    if file.EndsWith(".bind.json", StringComparison.Ordinal) && not (file.Contains '/') then
+        try
+            use document = JsonDocument.Parse text
+            match document.RootElement.TryGetProperty "module" with
+            | true, name when name.ValueKind = JsonValueKind.String -> Some(name.GetString())
+            | _ -> None
+        with :? JsonException ->
+            None
+    else
+        None
+
 /// Adds a library from its files, named by where they are in its folder: `elm.json`, and modules under `src`. What they
 /// depend on must be there already.
 let internal extend
@@ -765,6 +778,13 @@ let internal extend
         for name in manifest.Exposed do
             if not (files.ContainsKey $"""src/{name.Replace('.', '/')}.elm""") then
                 report $"source for exposed module {name}" "no such file"
+        // What `dotelm bind` writes is .NET as it is: the library offers its own module, which a test can replace.
+        for KeyValue(file, text) in files do
+            match boundModule file text with
+            | Some name when List.contains name manifest.Exposed ->
+                let found = $"exposed module {name}, which dotelm bind writes from {file}"
+                collector.Report "R020" none "only modules written by hand exposed" found [] |> ignore
+            | _ -> ()
         match collector.All @ List.ofSeq problems with
         | [] ->
             let package = unpinned manifest needs sources files["elm.json"]
@@ -778,6 +798,7 @@ let add (folder: string) (catalog: Catalog) : Result<Catalog, Diagnostic list> =
     [
         if File.Exists(Path.Combine(folder, "elm.json")) then Path.Combine(folder, "elm.json")
         if Directory.Exists modules then yield! Directory.GetFiles(modules, "*.elm", SearchOption.AllDirectories)
+        yield! Directory.GetFiles(folder, "*.bind.json")
     ]
     |> List.map (fun path -> Path.GetRelativePath(folder, path).Replace('\\', '/'), File.ReadAllText path)
     |> Map.ofList

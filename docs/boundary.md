@@ -99,6 +99,11 @@ readLine : Reader -> Task Failure (Maybe String)
 
 Elm cannot compare two such classes with `==`: as with functions, that is an error when it runs.
 
+A library may not expose the module that `dotelm bind` writes (R020): the compiler knows it from the list beside
+elm.json. The library exposes a module of its own instead, such as a record of functions, so that a program sees only
+Elm types and a test can give it another record. In the example, `Storage` offers `read`, `write` and `list`, and
+`Storage.real` uses `Files` for them.
+
 ## Effects are data
 
 A function that asks for something to be done returns a **description** and does nothing. `Task x a` is one such

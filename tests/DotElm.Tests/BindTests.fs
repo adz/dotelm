@@ -175,33 +175,79 @@ main =
                     (\_ -> expect "too large" (Err "System.OverflowException") (named (Files.toInt "99999999999")))
 """
 
+/// Builds and runs a program against the example's .NET code. A failed expectation is written to the error output.
+let private runs catalog text =
+    let image =
+        Build.program
+            "Bound"
+            (catalog |> Result.defaultWith (Diagnostics.text >> failwith))
+            [ typeof<Order>.Assembly; typeof<Example.Files.FilesBindings>.Assembly ]
+            [ { Id = { Package = "app"; Name = [ "Main" ] }; Path = "src/Main.elm"; Text = text } ]
+            (Build.Purpose.Run "Main.main")
+        |> Result.defaultWith failwith
+    use stop = new CancellationTokenSource(TimeSpan.FromSeconds 30.)
+    Host.Run(Host.Load(new MemoryStream(image)), Services.None, stop.Token).GetAwaiter().GetResult()
+
+/// The library's files without its list, and with the generated module exposed, as only this test may see it.
+let private exposingFiles () =
+    let manifest = File.ReadAllText(Path.Combine(library, "elm.json")).Replace("[\"Storage\"]", "[\"Files\"]")
+    let files =
+        Map.ofList [ "elm.json", manifest; "src/Files.elm", File.ReadAllText(Path.Combine(library, "src/Files.elm")) ]
+    Bootstrap.load Libraries.root |> Result.bind (Bootstrap.extend "files" files)
+
 [<Fact>]
 let ``an Elm program uses what was bound, and every exception is a failure it can read`` () =
     let folder = Directory.CreateTempSubdirectory "dotelm-bind-"
     try
-        let catalog =
-            Bootstrap.load Libraries.root
-            |> Result.bind (Bootstrap.add library)
-            |> Result.defaultWith (Diagnostics.text >> failwith)
-        let image =
-            Build.program
-                "Bound"
-                catalog
-                [ typeof<Order>.Assembly; typeof<Example.Files.FilesBindings>.Assembly ]
-                [
-                    {
-                        Id = { Package = "app"; Name = [ "Main" ] }
-                        Path = "src/Main.elm"
-                        Text = program folder.FullName
-                    }
-                ]
-                (Build.Purpose.Run "Main.main")
-            |> Result.defaultWith failwith
-        use stop = new CancellationTokenSource(TimeSpan.FromSeconds 30.)
-        // A failed expectation is written to the error output, and gives 1.
-        Assert.Equal(
-            0,
-            Host.Run(Host.Load(new MemoryStream(image)), Services.None, stop.Token).GetAwaiter().GetResult()
-        )
+        Assert.Equal(0, runs (exposingFiles ()) (program folder.FullName))
+    finally
+        folder.Delete true
+
+[<Fact>]
+let ``a program sees the library's own record, not the generated module`` () =
+    let folder = Directory.CreateTempSubdirectory "dotelm-storage-"
+    try
+        let catalog = Bootstrap.load Libraries.root |> Result.bind (Bootstrap.add library)
+        let path = Path.Combine(folder.FullName, "note.txt")
+        let app =
+            $"""module Main exposing (main)
+
+import Storage exposing (Storage)
+import Task exposing (Task)
+
+
+copy : Storage -> Task String (List String)
+copy storage =
+    storage.write "{path}" "kept"
+        |> Task.andThen (\_ -> storage.read "{path}")
+        |> Task.andThen (\_ -> storage.list "{folder.FullName}")
+
+
+main : Task String ()
+main =
+    copy Storage.real
+        |> Task.andThen (\found -> if found == [ "{path}" ] then Task.succeed () else Task.fail (Debug.toString found))
+"""
+        Assert.Equal(0, runs catalog app)
+        let hidden = app.Replace("import Storage exposing (Storage)", "import Files\nimport Storage exposing (Storage)")
+        Assert.Throws<exn>(fun () -> runs catalog hidden |> ignore) |> ignore
+    finally
+        folder.Delete true
+
+[<Fact>]
+let ``a library may not expose the module that dotelm bind writes`` () =
+    let folder = Directory.CreateTempSubdirectory "dotelm-exposed-"
+    try
+        Directory.CreateDirectory(Path.Combine(folder.FullName, "src")) |> ignore
+        for file in [ "files.bind.json"; "src/Files.elm"; "src/Storage.elm" ] do
+            File.Copy(Path.Combine(library, file), Path.Combine(folder.FullName, file))
+        let manifest =
+            File.ReadAllText(Path.Combine(library, "elm.json")).Replace("[\"Storage\"]", "[\"Storage\", \"Files\"]")
+        File.WriteAllText(Path.Combine(folder.FullName, "elm.json"), manifest)
+        match Bootstrap.load Libraries.root |> Result.bind (Bootstrap.add folder.FullName) with
+        | Ok _ -> failwith "the library was accepted"
+        | Error problems ->
+            Assert.Equal<string list>([ "R020" ], problems |> List.map _.Code)
+            Assert.Contains("exposed module Files, which dotelm bind writes from files.bind.json", problems.Head.Found)
     finally
         folder.Delete true

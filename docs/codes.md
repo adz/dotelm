@@ -29,6 +29,7 @@ missing cases and others) improved on it, so none was kept.
 | R017 | Add the body after the conditions, or define this name as an ordinary Elm function. |
 | R018 | Place requires and ensures before the body of a top-level definition; place invariant immediately after its opaque custom type. |
 | R019 | Use result only inside ensures, not in requires. |
+| R020 | Keep what dotelm bind writes unexposed; expose your own module, such as a record of functions a test can replace. |
 | T001 | Change this expression to match the expected type. |
 | T002 | Break the self-application or use a custom recursive type. |
 | T003 | Add the field or correct its name. |
