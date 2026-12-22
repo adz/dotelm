@@ -33,7 +33,7 @@ in Elm where the cost allows, so that proofs can see them. Then the formatter, i
 - *Scopes* (built). What a task opens is closed when the process that opened it ends, however it ends.
 - *Bindings generated from a list of .NET methods* (built: `dotelm bind`), as an Elm module and its .NET code, both kept in the repository.
   Every call is a `Task` unless listed as pure; what it throws is an error value and what may be null is a `Maybe`.
-- *Hiding* (a generated module, built). A library cannot expose a generated module, nor a .NET type in anything it exposes. It offers a record of
+- *Hiding* (built). A library cannot expose a generated module, nor a .NET type in anything it exposes. It offers a record of
   functions, which a test can replace.
 - *Threads.* Waiting stays on the threads .NET shares, a call that blocks gets one of its own, and a long calculation in
   Elm can be given to a few set aside. Stopping a calculation needs the same checks as the limit on recursion.

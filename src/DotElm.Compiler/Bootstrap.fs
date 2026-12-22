@@ -728,6 +728,21 @@ let private boundModule (file: string) (text: string) =
     else
         None
 
+/// The modules that `dotelm bind` writes for a library. They are .NET as it is, so none may be exposed: the library
+/// offers a module of its own, which a test can replace.
+let private boundModules files (manifest: Manifest) report =
+    Set.ofList [
+        for KeyValue(file, text) in files do
+            match boundModule file text with
+            | Some name ->
+                if List.contains name manifest.Exposed then
+                    report
+                        "only modules written by hand exposed"
+                        $"exposed module {name}, which dotelm bind writes from {file}"
+                names name
+            | None -> ()
+    ]
+
 /// Adds a library from its files, named by where they are in its folder: `elm.json`, and modules under `src`. What they
 /// depend on must be there already.
 let internal extend
@@ -782,20 +797,11 @@ let internal extend
         for name in manifest.Exposed do
             if not (files.ContainsKey $"""src/{name.Replace('.', '/')}.elm""") then
                 report $"source for exposed module {name}" "no such file"
-        // What `dotelm bind` writes is .NET as it is: the library offers its own module, which a test can replace.
-        let bound = [
-            for KeyValue(file, text) in files do
-                match boundModule file text with
-                | Some name -> file, name
-                | None -> ()
-        ]
-        for file, name in bound do
-            if List.contains name manifest.Exposed then
-                let found = $"exposed module {name}, which dotelm bind writes from {file}"
-                collector.Report "R020" none "only modules written by hand exposed" found [] |> ignore
+        let bound =
+            boundModules files manifest (fun expected found -> collector.Report "R020" none expected found [] |> ignore)
         match collector.All @ List.ofSeq problems with
         | [] ->
-            let package = unpinned manifest (bound |> List.map (snd >> names) |> Set.ofList) needs sources files["elm.json"]
+            let package = unpinned manifest bound needs sources files["elm.json"]
             Ok { catalog with Packages = catalog.Packages.Add(id, package) }
         | problems -> Error(Diagnostics.arrange problems)
 
@@ -919,6 +925,13 @@ let internal dependencies
     : StageResult<ModuleId list> =
     snd (edges catalog modules source tree)
 
+/// The modules whose types may not be in what this one exposes to programs.
+let private hidden (id: ModuleId) (package: Package) =
+    if package.Exposed.Contains id.Name then
+        package.Bound |> Set.map (fun name -> { id with Name = name })
+    else
+        Set.empty
+
 /// Everything checking one module may look at. `modules` is every module there is, `available` at least those it imports.
 let internal context
     catalog
@@ -971,11 +984,7 @@ let internal context
             AllowKernel = isPinned
             AllowPorts = library.IsNone
             AllowForeign = library.IsSome && not isPinned
-            Hidden =
-                match library with
-                | Some package when package.Exposed.Contains source.Id.Name ->
-                    package.Bound |> Set.map (fun name -> { source.Id with Name = name })
-                | _ -> Set.empty
+            Hidden = library |> Option.map (hidden source.Id) |> Option.defaultValue Set.empty
             PortRules = profile.PortRules
             PortPayload = profile.PortPayload
         }

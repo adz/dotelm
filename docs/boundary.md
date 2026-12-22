@@ -104,6 +104,9 @@ elm.json. The library exposes a module of its own instead, such as a record of f
 Elm types and a test can give it another record. In the example, `Storage` offers `read`, `write` and `list`, and
 `Storage.real` uses `Files` for them.
 
+Nor may anything it exposes show a type of that module (R021). To hand out a .NET object, put it in a custom type whose
+constructor is not exposed, such as `type Handle = Handle Files.Reader`.
+
 ## Effects are data
 
 A function that asks for something to be done returns a **description** and does nothing. `Task x a` is one such

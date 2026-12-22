@@ -20,7 +20,12 @@ let private leaks (context: ModuleContext) (origins: Map<OriginKey, Related>) (c
         for kind in Interfaces.mentioned kinds |> Seq.sort do
             if context.Hidden.Contains kind.Module then
                 let shown = String.concat "." (kind.Module.Name @ [ kind.Name ])
-                collector.Report "R021" origins[key].Range "only types of the library's own" $"{name}, which shows {shown}" []
+                collector.Report
+                    "R021"
+                    origins[key].Range
+                    "only types of the library's own"
+                    $"{name}, which shows {shown}"
+                    []
                 |> ignore
     if not context.Hidden.IsEmpty then
         for KeyValue(name, info) in contract.Values do
@@ -59,41 +64,38 @@ let internal examine (context: ModuleContext) (tree: Module) : Candidate * Check
         for KeyValue(_, info) in resolved.Value.StaticValues do
             yield! ResolveTypes.poisonOf info.Scheme.Body
     ]
-    let contract =
-        if diagnostics.IsEmpty && unknown.IsEmpty then Some(Interfaces.create candidate) else None
+    let contract = if diagnostics.IsEmpty && unknown.IsEmpty then Some(Interfaces.create candidate) else None
     let leaked = contract |> Option.map (leaks context origins) |> Option.defaultValue []
     let diagnostics = diagnostics @ leaked
     candidate,
     match contract with
-    | Some contract when leaked.IsEmpty ->
-        {
-            Checked =
-                Some {
-                    Source = context.Source
-                    Primitives = context.Primitives
-                    Groups = candidate.Groups
-                    Variables = candidate.Variables
-                    Schemes = candidate.Schemes
-                    Quantifiers = candidate.Quantifiers
-                    Instantiations = candidate.Instantiations
-                    Interface = contract
-                    Types = resolved.Value.Types
-                }
-            Dependency = Dependency.Ready contract
-            Diagnostics = []
-            Origins = origins
-        }
-    | _ ->
-        {
-            Checked = None
-            Diagnostics = diagnostics
-            Origins = origins
-            Dependency =
-                Dependency.Blocked(
-                    context.Source.Id,
-                    (if context.Damage.IsEmpty then Some(Resolve.surface context.Source.Id tree) else None),
-                    List.distinct ((diagnostics |> List.map _.Id) @ unknown)
-                )
-        }
+    | Some contract when leaked.IsEmpty -> {
+        Checked =
+            Some {
+                Source = context.Source
+                Primitives = context.Primitives
+                Groups = candidate.Groups
+                Variables = candidate.Variables
+                Schemes = candidate.Schemes
+                Quantifiers = candidate.Quantifiers
+                Instantiations = candidate.Instantiations
+                Interface = contract
+                Types = resolved.Value.Types
+            }
+        Dependency = Dependency.Ready contract
+        Diagnostics = []
+        Origins = origins
+      }
+    | _ -> {
+        Checked = None
+        Diagnostics = diagnostics
+        Origins = origins
+        Dependency =
+            Dependency.Blocked(
+                context.Source.Id,
+                (if context.Damage.IsEmpty then Some(Resolve.surface context.Source.Id tree) else None),
+                List.distinct ((diagnostics |> List.map _.Id) @ unknown)
+            )
+      }
 
 let checkModule (context: ModuleContext) (tree: Module) : CheckResult = snd (examine context tree)

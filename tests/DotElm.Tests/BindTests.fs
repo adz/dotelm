@@ -275,14 +275,14 @@ let private offering text =
 let ``no .NET type of a generated module is in what a library exposes`` () =
     let header exposed = $"module Offer exposing ({exposed})\n\nimport Files\n\n\n"
     let value = "open : List Files.Reader -> Int\nopen _ =\n    1\n"
-    let found name = $"{name}, which shows Files.Reader"
-    Assert.Equal<string list>([ $"files/src/Offer.elm:7 R021 {found "open"}" ], offering (header "open" + value))
+    let found place name = [ $"files/src/Offer.elm:{place} R021 {name}, which shows Files.Reader" ]
+    Assert.Equal<string list>(found 6 "open", offering (header "open" + value))
     Assert.Equal<string list>(
-        [ $"files/src/Offer.elm:6 R021 {found "Handle"}" ],
+        found 6 "Handle",
         offering (header "Handle" + "type alias Handle =\n    { reader : Files.Reader }\n")
     )
     Assert.Equal<string list>(
-        [ $"files/src/Offer.elm:6 R021 {found "Handle"}" ],
+        found 6 "Handle",
         offering (header "Handle(..)" + "type Handle\n    = Handle Files.Reader\n")
     )
     // Inside a type of the library's own, and in what is not exposed, it is nobody else's business.

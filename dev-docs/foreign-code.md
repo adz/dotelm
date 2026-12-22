@@ -51,8 +51,8 @@ does that).
 
 ## Hiding
 
-Built for generated modules: a library may not expose one (R020, from the lists beside its elm.json). Not yet: a .NET
-type of a generated module in the signature of something exposed.
+Built: a library may not expose a generated module (R020, from the lists beside its elm.json), nor show one of its types
+in anything it exposes (R021). Types of a foreign module written by hand are not covered, such as `Sqlite.Value`.
 
 A library that is not allowed to expose a generated module, or a .NET type in anything it exposes, has to offer
 something of its own: a record of functions such as `{ save : Order -> Task Problem Int }`. The program passes it as an
