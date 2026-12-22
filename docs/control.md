@@ -1,8 +1,17 @@
 # Control programs
 
 A control program reads its inputs, works out its outputs and writes them, at a fixed interval, as a PLC does. You write
-the logic. `Control`, in [examples/control](../examples/control), does the rest and makes the outputs safe when anything
+the logic. `Control`, in [platform/control](../platform/control), does the rest and makes the outputs safe when anything
 goes wrong.
+
+```bash
+dotelm new tank --control
+cd tank
+dotelm run --project .
+dotelm check --project . --watch
+```
+
+This makes the example of this page and runs it with a pretend tank, which prints what is done to it. Ctrl+C stops it.
 
 ## The logic
 
@@ -60,10 +69,16 @@ The message says whether the safe outputs were written. To start again after a f
 Control.run loop |> Task.onError (\_ -> Control.run loop)
 ```
 
+## The equipment
+
+`plant/` is a library of the project: `Plant.elm` declares what can be read and written, and `Plant.fs` does it in .NET.
+`IPlant` is what the equipment can do. Replace `PretendPlant` by a class that talks to yours, and give that class in
+`Plant.Services`. Keep decisions out of it, because nothing is proved about .NET code.
+
 ## Trying it without equipment
 
 `Control.simulate` runs the same logic against a pretend machine, in an ordinary Elm test. You say what the machine does
-with the outputs and what its sensors read. [The example's tests](../examples/control/app/tests/Spec.elm) fill and heat an
+with the outputs and what its sensors read. [The example's tests](../platform/new/control/tests/Spec.elm) fill and heat an
 empty tank this way.
 
 ## What it cannot do

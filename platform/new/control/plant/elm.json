@@ -1,6 +1,6 @@
 {
     "type": "package",
-    "name": "example/plant",
+    "name": "local/plant",
     "summary": "A tank with a heater and an inlet valve",
     "license": "BSD-3-Clause",
     "version": "1.0.0",

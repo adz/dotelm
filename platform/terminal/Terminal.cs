@@ -1,9 +1,19 @@
 using DotElm;
 using DotElm.Core;
 
-[assembly: ElmPackage("example/terminal@1.0.0")]
+[assembly: ElmPackage("dotelm/terminal@1.0.0")]
 
-namespace Example.Terminal;
+namespace DotElm.Terminal;
+
+/// <summary>Adds the terminal that a program was started in.</summary>
+public static class ThisTerminal
+{
+    /// <summary>What <c>dotelm run</c> was given after <c>--</c>.</summary>
+    public static string[] Arguments { get; set; } = [];
+
+    [AddsServices]
+    public static Services Add(Services services) => services.With<ITerminal>(new SystemTerminal(Arguments));
+}
 
 public interface ITerminal
 {

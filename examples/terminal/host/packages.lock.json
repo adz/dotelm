@@ -25,7 +25,7 @@
           "FSharp.Core": "[10.1.204, )"
         }
       },
-      "example.terminal": {
+      "dotelm.terminal": {
         "type": "Project",
         "dependencies": {
           "DotElm.Core": "[1.0.0, )"

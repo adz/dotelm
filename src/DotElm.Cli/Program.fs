@@ -11,10 +11,18 @@ open DotElm.Programs
 open DotElm.Compiler.Checking
 
 let private usage =
-    """dotelm check --project DIR [--watch] [--library DIR]... [--assembly FILE]... [--libraries DIR]
+    """Every command also uses the libraries that DIR/dotelm.json names, as in { "libraries": [ "../plant" ] }, and
+builds the .NET code of each when it has changed. So --library and --assembly are only for others.
+
+dotelm check --project DIR [--watch] [--library DIR]... [--assembly FILE]... [--libraries DIR]
     Says whether the program is right: its types, its rules and its tests in one answer, and then which changes to it no
     rule or test would notice. With --watch it answers again whenever a file is saved. Exits with 1 when something is
     wrong. A rule that is tested but not proved is told, and stops only a release.
+dotelm new DIR [--control]
+    Starts a project in the new folder DIR: a small program that checks and runs, with a rule, a test and instructions
+    for coding agents. With --control it is a control program with a pretend plant.
+dotelm run --project DIR [--main Main.main] [-- ARGUMENT...]
+    Builds the program in memory and runs it until it ends or Ctrl+C is pressed.
 dotelm build --project DIR --out FILE [--release] [--main Main.main] [--name NAME] [--format text|msbuild]
     [--library DIR]... [--assembly FILE]... [--libraries DIR] [--short-paths]
     Makes a .NET assembly: a program that runs the value after --main, or without it one that .NET code calls. A library is a folder
@@ -65,21 +73,18 @@ type private Options = Map<string, string>
 /// Stands between the values of an option that may be given several times.
 let private between = '\n'
 
+let private add name value (options: Options) =
+    match Map.tryFind name options with
+    | Some earlier -> options.Add(name, $"{earlier}{between}{value}")
+    | None -> options.Add(name, value)
+
 let private options (arguments: string list) : Options option =
     let rec read (found: Options) arguments =
         match arguments with
         | [] -> Some found
         | ("--fresh" | "--full" | "--background" | "--short-paths" | "--release" | "--watch" as name) :: rest ->
             read (found.Add(name, "")) rest
-        | ("--library" | "--assembly" as name) :: value :: rest ->
-            read
-                (found.Add(
-                    name,
-                    match Map.tryFind name found with
-                    | Some earlier -> $"{earlier}{between}{value}"
-                    | None -> value
-                ))
-                rest
+        | ("--library" | "--assembly" as name) :: value :: rest -> read (add name value found) rest
         | ("--project" | "--out" | "--main" | "--name" | "--pipe" | "--libraries" | "--format" as name) :: value :: rest
         | ("--count" | "--seed" | "--test" | "--review" | "--since" as name) :: value :: rest ->
             read (found.Add(name, value)) rest
@@ -91,9 +96,29 @@ let private several name (options: Options) =
     | Some values -> List.ofArray (values.Split between)
     | None -> []
 
+/// The options with the libraries of the project's dotelm.json, and the .NET code of each.
+let private withLibraries (options: Options) : Result<Options, string> =
+    match Map.tryFind "--project" options with
+    | None -> Ok options
+    | Some project ->
+        Libraries.named project
+        |> Result.bind (fun folders ->
+            (Ok options, folders)
+            ||> List.fold (fun found folder ->
+                found
+                |> Result.bind (fun options ->
+                    Libraries.assembly folder
+                    |> Result.map (fun built ->
+                        let options = add "--library" folder options
+                        match built with
+                        | Some path -> add "--assembly" path options
+                        | None -> options))))
+
 let private catalog (options: Options) () =
     Bootstrap.load (options |> Map.tryFind "--libraries" |> Option.defaultValue Project.libraries)
-    |> List.foldBack (fun folder -> Result.bind (Bootstrap.add folder)) (List.rev (several "--library" options))
+    |> List.foldBack
+        (fun folder -> Result.bind (Bootstrap.add folder))
+        (List.rev (Libraries.builtIn @ several "--library" options))
     |> Result.map (options |> Map.tryFind "--project" |> Option.map Bootstrap.forProject |> Option.defaultValue id)
 
 let private verificationCatalog options () = catalog options () |> Result.bind Project.withTests
@@ -145,29 +170,23 @@ let private show format (reply: string) =
         if diagnostics.GetArrayLength() = 0 then 0 else 1
 
 let private assemblies options =
-    typeof<DotElm.Core.Order>.Assembly
-    :: (several "--assembly" options
-        |> List.map (Path.GetFullPath >> Reflection.Assembly.LoadFrom)
-        |> List.filter (fun found ->
-            found <> typeof<DotElm.Core.Order>.Assembly && found.IsDefined(typeof<DotElm.ElmPackageAttribute>, false)))
+    typeof<DotElm.Core.Order>.Assembly :: Libraries.builtInCode
+    @ (several "--assembly" options
+       |> List.map (Path.GetFullPath >> Reflection.Assembly.LoadFrom)
+       |> List.filter (fun found ->
+           not (List.contains found (typeof<DotElm.Core.Order>.Assembly :: Libraries.builtInCode))
+           && found.IsDefined(typeof<DotElm.ElmPackageAttribute>, false)))
 
 let private runInspect (arguments: string list) : int =
     let rec read (found: Options) arguments =
         match arguments with
         | ("--project" | "--format") as name :: value :: rest -> read (found.Add(name, value)) rest
-        | ("--library" | "--assembly") as name :: value :: rest ->
-            read
-                (found.Add(
-                    name,
-                    match Map.tryFind name found with
-                    | Some earlier -> $"{earlier}{between}{value}"
-                    | None -> value
-                ))
-                rest
+        | ("--library" | "--assembly") as name :: value :: rest -> read (add name value found) rest
         | "--full" :: rest -> read (found.Add("--full", "")) rest
         | tool :: rest when not (tool.StartsWith("-", StringComparison.Ordinal)) -> Some(found, tool, rest)
         | _ -> None
     let one (options: Options) tool (argumentsJson: string) format =
+        let options = options |> withLibraries |> Result.defaultWith (problem >> exit)
         match Inspect.start options["--project"] (assemblies options) (catalog options) with
         | Error problems -> problem (Diagnostics.text problems)
         | Ok state ->
@@ -444,11 +463,49 @@ let private checkEverything (options: Options) =
                 if code <> 0 || not answer.Says then
                     code
                 else
+                    if not Console.IsOutputRedirected then
+                        printfn "Now changing the program in small ways, to find rules that are missing..."
                     match checker.Gaps(sources, Everything.changes, fun () -> true) with
                     | Ok gaps ->
+                        if gaps.IsEmpty && not Console.IsOutputRedirected then printfn "None found."
                         printf "%s" (Everything.gapsText gaps)
                         0
                     | Error reason -> problem reason
+
+/// `run`: the program, with the services of this machine and those its libraries add.
+let private run (options: Options) =
+    let main = options |> Map.tryFind "--main" |> Option.defaultValue "Main.main"
+    match catalog options () with
+    | Error problems -> problem (Diagnostics.text problems)
+    | Ok catalog ->
+        let assemblies = assemblies options
+        let sources = read true (fun () -> Project.sources options["--project"])
+        let place = Project.place options["--project"]
+        match Build.programAt place "Program" catalog assemblies sources (Build.Purpose.Run main) with
+        | Error problems ->
+            printf "%s" problems
+            1
+        | Ok image ->
+            let services =
+                (DotElm.Services.None.With<DotElm.Core.IClock>(DotElm.Core.SystemClock()), assemblies)
+                ||> List.fold (fun services assembly ->
+                    (services, assembly.GetExportedTypes() |> Array.collect _.GetMethods())
+                    ||> Array.fold (fun services method ->
+                        if method.IsDefined(typeof<DotElm.AddsServicesAttribute>, false) then
+                            method.Invoke(null, [| services |]) :?> DotElm.Services
+                        else
+                            services))
+            use stop = new CancellationTokenSource()
+            Console.CancelKeyPress.Add(fun pressed ->
+                pressed.Cancel <- true
+                stop.Cancel())
+            try
+                DotElm.Host
+                    .Run(DotElm.Host.Load(new MemoryStream(image)), services, stop.Token)
+                    .GetAwaiter()
+                    .GetResult()
+            with :? OperationCanceledException when stop.IsCancellationRequested ->
+                130
 
 /// `serve`: keeps the compiler for one project until Ctrl+C.
 let private serve (options: Options) =
@@ -461,6 +518,21 @@ let private serve (options: Options) =
             stop.Cancel())
         (Service.serve options["--pipe"] state (fun () -> printfn "ready") stop.Token).Wait()
         0
+
+let private serveEditor (options: Options) =
+    let libraries = options |> Map.tryFind "--libraries" |> Option.defaultValue Project.libraries
+    use input = Console.OpenStandardInput()
+    use output = Console.OpenStandardOutput()
+    LanguageServer.run input output (Map.tryFind "--project" options) libraries (catalog options)
+
+let private serveAgent (options: Options) =
+    match Inspect.start options["--project"] (assemblies options) (catalog options) with
+    | Error problems -> problem (Diagnostics.text problems)
+    | Ok state ->
+        use input = Console.OpenStandardInput()
+        use output = Console.OpenStandardOutput()
+        use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L)
+        Mcp.run input output state runner
 
 [<EntryPoint>]
 let main arguments =
@@ -477,26 +549,28 @@ let main arguments =
             FuzzMilliseconds = Int32.Parse fuzz
             ShrinkMilliseconds = Int32.Parse shrink
         }
+    | "new" :: rest -> NewProject.run rest
     | "inspect" :: rest -> runInspect rest
     | "format" :: rest -> Format.run rest
     | "convert" :: rest -> Format.convert rest
     | "bind" :: rest -> Bind.run rest
     | command :: rest ->
-        match command, options rest with
+        let rest =
+            match command, List.tryFindIndex ((=) "--") rest with
+            | "run", Some index ->
+                DotElm.Terminal.ThisTerminal.Arguments <- Array.ofList (List.skip (index + 1) rest)
+                List.take index rest
+            | _ -> rest
+        let options =
+            match options rest |> Option.map withLibraries with
+            | Some(Ok options) -> Some options
+            | Some(Error reason) -> exit (problem reason)
+            | None -> None
+        match command, options with
+        | "run", Some options when options.ContainsKey "--project" -> run options
         | "serve", Some options when options.ContainsKey "--project" && options.ContainsKey "--pipe" -> serve options
-        | "language-server", Some options ->
-            let libraries = options |> Map.tryFind "--libraries" |> Option.defaultValue Project.libraries
-            use input = Console.OpenStandardInput()
-            use output = Console.OpenStandardOutput()
-            LanguageServer.run input output (Map.tryFind "--project" options) libraries (catalog options)
-        | "mcp", Some options when options.ContainsKey "--project" ->
-            match Inspect.start options["--project"] (assemblies options) (catalog options) with
-            | Error problems -> problem (Diagnostics.text problems)
-            | Ok state ->
-                use input = Console.OpenStandardInput()
-                use output = Console.OpenStandardOutput()
-                use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L)
-                Mcp.run input output state runner
+        | "language-server", Some options -> serveEditor options
+        | "mcp", Some options when options.ContainsKey "--project" -> serveAgent options
         | "inspect-evaluate", Some _ -> Evaluate.serve (Console.OpenStandardInput()) (Console.OpenStandardOutput())
         | "build", Some options when
             options.ContainsKey "--project" && options.ContainsKey "--pipe" && not (options.ContainsKey "--out")

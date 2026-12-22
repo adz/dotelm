@@ -1,4 +1,27 @@
-# Elm in a .NET solution
+# Elm and .NET
+
+## Libraries of a project
+
+A library with .NET code is a folder with `elm.json`, foreign modules in `src/` ([boundary.md](boundary.md)) and one .NET
+project. Name it in `dotelm.json`, beside the project's `elm.json`:
+
+```json
+{ "libraries": [ "plant" ] }
+```
+
+Every command then uses it, and builds its .NET project first when a file in the library's folder has changed. The project
+file gets its references to DotElm from the tool, so it only lists its own files and packages. A change in another .NET
+project that it refers to is not noticed; save a file of the library to build it again.
+
+`dotelm run` gives a program the clock and the terminal of this machine. A library adds its own services with a public static
+method:
+
+```fsharp
+[<AddsServices>]
+static member Services(services: Services) = services.With<IPlant>(PretendPlant())
+```
+
+## Elm in a .NET solution
 
 Call Elm functions from C# or F#, and compile the Elm project as part of your .NET solution's build.
 For example, add the shop project and its libraries to a .NET project:

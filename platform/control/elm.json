@@ -1,6 +1,6 @@
 {
     "type": "package",
-    "name": "example/control",
+    "name": "dotelm/control",
     "summary": "Runs control logic at a fixed interval, with safe outputs on any fault",
     "license": "BSD-3-Clause",
     "version": "1.0.0",

@@ -301,6 +301,13 @@ public sealed class ElmPackageAttribute(string name) : Attribute
     public string Name => name;
 }
 
+/// <summary>
+/// Marks a public static method from <c>Services</c> to <c>Services</c> that adds what a library needs, so that
+/// <c>dotelm run</c> can start programs that use it.
+/// </summary>
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class AddsServicesAttribute : Attribute;
+
 /// <summary>A compiled program.</summary>
 public abstract class ElmImage
 {

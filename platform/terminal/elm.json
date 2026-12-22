@@ -1,6 +1,6 @@
 {
   "type": "package",
-  "name": "example/terminal",
+  "name": "dotelm/terminal",
   "summary": "Streaming terminal work with real and simulated interpreters",
   "license": "BSD-3-Clause",
   "version": "1.0.0",

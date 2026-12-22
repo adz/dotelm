@@ -17,7 +17,14 @@ is worth doing if it helps one of them or takes a part away. Agreed on 23 Decemb
 1. `Task` on Axial, so that there is one runtime (16).
 2. One `dotelm check`: types, rules, tests and missing rules in one answer, again whenever a file is saved (built, 12).
 3. A base for control applications: inputs read at a fixed interval, the logic, then the outputs, which go to a safe state
-   on any fault. Rules about the outputs are proved before a release (built: `examples/control`).
+   on any fault. Rules about the outputs are proved before a release (built: `platform/control`).
+
+4. `dotelm new`, `dotelm run` and `dotelm.json` (built), then an installer. Editors do not read `dotelm.json` yet.
+5. Two real applications, one of each kind (11).
+6. Fewer parts: one way to call .NET, and one proof engine if measurements allow it.
+
+The prover should accept a call of a foreign function that only calculates, such as `String.toInt`, as giving any value
+of its type. Today a rule that such a value reaches is tested and not proved, so a release refuses it.
 
 Writing our own tools in Elm (14) is postponed.
 

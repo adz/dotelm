@@ -40,6 +40,13 @@
           "FSharp.Core": "[10.1.204, )"
         }
       },
+      "dotelm.control": {
+        "type": "Project",
+        "dependencies": {
+          "DotElm.Core": "[1.0.0, )",
+          "FSharp.Core": "[10.1.204, )"
+        }
+      },
       "dotelm.core": {
         "type": "Project",
         "dependencies": {
@@ -63,6 +70,12 @@
           "Axial": "[0.17.0, )",
           "DotElm.Runtime": "[1.0.0, )",
           "FSharp.Core": "[10.1.204, )"
+        }
+      },
+      "dotelm.terminal": {
+        "type": "Project",
+        "dependencies": {
+          "DotElm.Core": "[1.0.0, )"
         }
       },
       "Axial": {

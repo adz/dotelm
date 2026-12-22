@@ -6,8 +6,8 @@ open System.Collections.Concurrent
 open System.IO
 open System.Threading
 open Axial
-open Example.Control
-open Example.Plant
+open DotElm.Control
+open Equipment
 open DotElm
 open DotElm.Core
 open DotElm.Compiler
@@ -19,18 +19,18 @@ let private root =
         if File.Exists(Path.Combine(folder, "DotElm.slnx")) then folder else up (Path.GetDirectoryName folder)
     up AppContext.BaseDirectory
 
-let private folder name = Path.Combine(root, "examples", "control", name)
+let private folder name = Path.Combine(root, "platform", name)
 
 let private build (change: string -> string) =
     let catalog =
         Bootstrap.load root
-        |> Result.bind (Bootstrap.add (folder "library"))
-        |> Result.bind (Bootstrap.add (folder "plant"))
+        |> Result.bind (Bootstrap.add (folder "control"))
+        |> Result.bind (Bootstrap.add (folder "new/control/plant"))
         |> Result.defaultWith (Diagnostics.text >> failwith)
     let source name : SourceFile = {
         Id = { Package = "app"; Name = [ name ] }
         Path = $"src/{name}.elm"
-        Text = change (File.ReadAllText(Path.Combine(folder "app", "src", name + ".elm")))
+        Text = change (File.ReadAllText(Path.Combine(folder "new/control", "src", name + ".elm")))
     }
     Build.program
         "Tank"

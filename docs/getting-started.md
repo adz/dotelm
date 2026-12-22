@@ -19,6 +19,21 @@ two scripts download the pinned z3 prover and elm-format, checking their SHA-256
 
 **Open:** there is no packaged release or installer yet.
 
+## Start
+
+```bash
+dotelm new shop
+cd shop
+dotelm run --project . -- 4200
+dotelm check --project . --watch
+```
+
+`new` makes a small program with a rule, a check, two tests and instructions for coding agents. `run` builds it in memory
+and runs it; what follows `--` are the program's arguments. `dotelm new tank --control` makes a control program instead
+([control.md](control.md)).
+
+The rest of this page builds a project by hand, to show what each part is.
+
 ## A project
 
 A dotelm project is an Elm project: `elm.json`, your modules in `src/`, and properties in `checks/`.

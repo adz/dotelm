@@ -1,0 +1,11 @@
+# Instructions for coding agents
+
+This is Elm, compiled by dotelm to .NET. There is no browser and no `Html`.
+
+- Run `dotelm check --project .` after every change. The work is done when it says `OK`. The `dotelm` MCP server in
+  `.mcp.json` has the same check as a tool, and is faster.
+- Put decisions in modules that only calculate. Keep `Task` in `Main`, or a rule about them cannot be proved.
+- State what must hold: `requires` for what callers must pass, `ensures` for every result, and a function that returns
+  `Bool` in `checks/` for anything else. Tests are in `tests/`.
+- Never remove or weaken a rule, check or test to make the check pass. If one looks wrong, say so and stop.
+- When the check says that no rule or test notices a change, add the rule that is missing.

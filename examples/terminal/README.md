@@ -5,7 +5,7 @@ By default it reads one JSON document per input line, producing output before as
 `--whole` accepts a finite, possibly pretty-printed document. Invalid JSON exits 1 (and streaming continues);
 unknown arguments exit 2. Compiler diagnostics themselves do not change the exit code.
 
-`library` is an ordinary Elm/.NET package, not compiler functionality. `Terminal` describes arguments,
+[platform/terminal](../../platform/terminal) is an ordinary Elm/.NET package that comes with the tool, not compiler functionality. `Terminal` describes arguments,
 line input (`Nothing` at EOF), whole input, and writes to either output as `Task String …` values.
 `Terminal.command` turns `Task String Int` into a runnable command whose result is the exit code.
 I/O failures exit 1; a closed output pipe exits quietly with 0, without draining input.
@@ -58,7 +58,6 @@ For example, feed the real compiler's JSON output (one complete document, not JS
 
 ```sh
 dotnet src/DotElm.Cli/bin/Release/net10.0/dotelm.dll check --fresh --project examples/terminal/app --format json \
-  --library examples/terminal/library --assembly examples/terminal/library/bin/Release/net10.0/Example.Terminal.dll \
   | /tmp/terminal-aot/elm-diagnostics
 ```
 

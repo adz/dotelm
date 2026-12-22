@@ -8,8 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ElmProject Include="../app" />
-    <ElmLibrary Include="../library" />
-    <ProjectReference Include="../library/Example.Terminal.csproj" />
+    <ProjectReference Include="../../../platform/terminal/DotElm.Terminal.csproj" />
     <ProjectReference
       Include="../../../src/DotElm.Cli/DotElm.Cli.fsproj"
       ReferenceOutputAssembly="false"

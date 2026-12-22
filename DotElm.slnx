@@ -9,15 +9,14 @@
   <Project Path="tests/DotElm.Speed/DotElm.Speed.fsproj" />
   <Project Path="tests/DotElm.Tests/DotElm.Tests.fsproj" />
   <Project Path="tests/DotElm.DebugHost/DotElm.DebugHost.csproj" />
-  <Project Path="examples/terminal/library/Example.Terminal.csproj" />
+  <Project Path="platform/terminal/DotElm.Terminal.csproj" />
   <Project Path="examples/terminal/host/Example.Terminal.Host.csproj" />
   <Project Path="examples/terminal/tests/Example.Terminal.Tests.fsproj" />
   <Project Path="examples/files/library/Example.Files.csproj" />
   <Project Path="examples/web/library/Example.Web.fsproj" />
   <Project Path="examples/web/host/Example.Web.Host.fsproj" />
   <Project Path="examples/web/tests/Example.Web.Tests.fsproj" />
-  <Project Path="examples/control/library/Example.Control.fsproj" />
-  <Project Path="examples/control/plant/Example.Plant.fsproj" />
+  <Project Path="platform/control/DotElm.Control.fsproj" />
   <Project Path="examples/control/tests/Example.Control.Tests.fsproj" />
   <Project Path="examples/shop/money/Example.Money.csproj" />
   <Project Path="examples/shop/stock/Example.Stock.fsproj" />

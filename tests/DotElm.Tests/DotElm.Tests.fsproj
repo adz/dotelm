@@ -59,6 +59,7 @@
     <Compile Include="CliOutputTests.fs" />
     <Compile Include="VerificationSelectionTests.fs" />
     <Compile Include="CheckTests.fs" />
+    <Compile Include="NewTests.fs" />
     <Compile Include="FuzzTests.fs" />
     <Compile Include="SnapshotTests.fs" />
     <Compile Include="TestWorkerTests.fs" />

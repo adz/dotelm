@@ -1,10 +1,11 @@
-namespace Example.Plant
+namespace Equipment
 
+open System
 open Axial
 open DotElm
 open DotElm.Core
 
-[<assembly: ElmPackage("example/plant@1.0.0")>]
+[<assembly: ElmPackage("local/plant@1.0.0")>]
 do ()
 
 /// The real one talks to the hardware.
@@ -14,8 +15,35 @@ type IPlant =
     abstract SetHeater: bool -> Flow<World, string, unit>
     abstract SetInlet: bool -> Flow<World, string, unit>
 
+/// A tank that is not there. It prints what is done to it, so that the example runs without equipment.
+type PretendPlant() =
+    let mutable level, temperature, heater, inlet = 0L, 20L, false, false
+    let set name (was: bool) (on: bool) =
+        if was <> on then
+            let state = if on then "on" else "off"
+            Console.WriteLine $"level {level}, temperature {temperature}: {name} {state}"
+    interface IPlant with
+        member _.Level = flow {
+            level <- level + (if inlet then 1L else 0L)
+            return level
+        }
+        member _.Temperature = flow {
+            temperature <- temperature + (if heater then 1L else 0L)
+            return temperature
+        }
+        member _.SetHeater on = flow {
+            set "heater" heater on
+            heater <- on
+        }
+        member _.SetInlet on = flow {
+            set "inlet" inlet on
+            inlet <- on
+        }
+
 [<AbstractClass; Sealed>]
 type Plant =
+    [<AddsServices>]
+    static member Services(services: Services) = services.With<IPlant>(PretendPlant())
     static member private Ask(what: IPlant -> Flow<World, string, 'A>) : Task<string, 'A> =
         Task<_, _>(Flow.envWith (fun (world: World) -> world.Get<IPlant>()) |> Flow.bind what)
     static member private Do(what: IPlant -> Flow<World, string, unit>) : Task<string, Unit> =

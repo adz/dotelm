@@ -131,6 +131,13 @@
           "FSharp.Core": "[10.1.204, )"
         }
       },
+      "dotelm.control": {
+        "type": "Project",
+        "dependencies": {
+          "DotElm.Core": "[1.0.0, )",
+          "FSharp.Core": "[10.1.204, )"
+        }
+      },
       "dotelm.core": {
         "type": "Project",
         "dependencies": {
@@ -153,20 +160,6 @@
         "dependencies": {
           "Axial": "[0.17.0, )",
           "DotElm.Runtime": "[1.0.0, )",
-          "FSharp.Core": "[10.1.204, )"
-        }
-      },
-      "example.control": {
-        "type": "Project",
-        "dependencies": {
-          "DotElm.Core": "[1.0.0, )",
-          "FSharp.Core": "[10.1.204, )"
-        }
-      },
-      "example.plant": {
-        "type": "Project",
-        "dependencies": {
-          "DotElm.Core": "[1.0.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
       },

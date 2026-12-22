@@ -4,6 +4,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Control.fs" />
-    <ProjectReference Include="../../../src/DotElm.Core/DotElm.Core.csproj" />
+    <ProjectReference Include="../../src/DotElm.Core/DotElm.Core.csproj" />
   </ItemGroup>
 </Project>

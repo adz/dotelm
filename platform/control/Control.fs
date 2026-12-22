@@ -1,4 +1,4 @@
-namespace Example.Control
+namespace DotElm.Control
 
 open System
 open System.Threading
@@ -6,7 +6,7 @@ open Axial
 open DotElm
 open DotElm.Core
 
-[<assembly: ElmPackage("example/control@1.0.0")>]
+[<assembly: ElmPackage("dotelm/control@1.0.0")>]
 do ()
 
 /// One part of a scan had to give up, or went wrong.

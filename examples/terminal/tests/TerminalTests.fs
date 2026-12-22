@@ -3,7 +3,7 @@ module Example.Terminal.Tests
 open System
 open System.IO
 open System.Threading
-open Example.Terminal
+open DotElm.Terminal
 open DotElm
 open DotElm.Compiler
 open DotElm.Compiler.Checking
@@ -17,7 +17,7 @@ let private image =
     lazy
         (let catalog =
             Bootstrap.load root
-            |> Result.bind (Bootstrap.add (Path.Combine(folder, "library")))
+            |> Result.bind (Bootstrap.add (Path.Combine(folder, "..", "..", "platform", "terminal")))
             |> function
                 | Ok value -> value
                 | Error errors -> failwith (Diagnostics.text errors)
