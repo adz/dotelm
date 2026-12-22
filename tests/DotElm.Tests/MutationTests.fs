@@ -115,6 +115,26 @@ trueLaw number = number == number""" with
     Assert.Contains(results, fun result -> result.Property = "Oracle.falseLaw" && result.Failure.IsSome)
     Assert.Contains(results, fun result -> result.Property = "Oracle.trueLaw" && result.Reproduced = Some false)
 
+/// A rule that was not proved before the change says as little after it, and must not hide what nothing notices.
+[<Fact>]
+let ``a rule that is not proved does not hide the changes that nothing notices`` () =
+    let report =
+        run 20 false [
+            source
+                "Open"
+                """module Open exposing (hard, capped)
+hard : Int -> Int
+hard n =
+    ensures result == n ^ 1
+    n
+capped : Int -> Int
+capped n =
+    if n > 10 then 10 else n"""
+        ]
+    let ofCapped = report.Mutants |> List.filter (fun mutant -> mutant.Line = 8)
+    Assert.Contains(ofCapped, fun mutant -> mutant.Outcome = "MISSED")
+    Assert.DoesNotContain(ofCapped, fun mutant -> mutant.Outcome = "SURVIVED-UNKNOWN")
+
 [<Fact>]
 let ``changed results that satisfy weak conditions are missed rather than equivalent`` () =
     let report =

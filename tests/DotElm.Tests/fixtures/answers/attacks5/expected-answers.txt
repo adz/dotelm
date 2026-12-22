@@ -18,7 +18,7 @@ Q002 badPipe/requires1 of Sly.add
 Q002 badRec/ensures1
 Q002 badStep/Even.invariant1
 Q002 badSum/ensures1
+Q002 goodStep/Even.invariant1
 Q004 badDown/ensures1
-Q004 goodStep/Even.invariant1
 Q006 badPick/ensures1
 Q006 goodSame/ensures1

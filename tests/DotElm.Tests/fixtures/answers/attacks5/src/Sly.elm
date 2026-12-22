@@ -102,7 +102,7 @@ badStep (Even n) =
     Even (n + 1)
 
 
-{-| Fine.
+{-| Fine, except that the largest even Int plus 2 overflows.
 -}
 goodStep : Even -> Even
 goodStep (Even n) =

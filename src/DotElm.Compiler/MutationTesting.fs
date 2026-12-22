@@ -56,7 +56,10 @@ type private Context = {
     Snapshot: Session.Snapshot
     Original: Map<ModuleId, Module>
     Own: Set<ModuleId>
+    /// Conditions that already fail before any change.
     Baseline: Set<string>
+    /// Conditions that are not proved before any change, so that they say nothing when they are not after one.
+    Undecided: Set<string>
     Options: Options
     Tests: Tests option
 }
@@ -74,14 +77,18 @@ let private refused (tests: Tests option) (sources: SourceFile list) (options: O
     else
         None
 
-let private failures (context: Context) original =
-    try
-        Checks.Checker(context.Library, context.Contents).Run(original, quick = not context.Options.Full).Answers
-        |> List.filter (fun answer -> answer.Verdict = Checks.Verdict.Refuted)
+/// What fails and what is not decided before any change.
+let private baseline (context: Context) original =
+    let answers =
+        try
+            Checks.Checker(context.Library, context.Contents).Run(original, quick = not context.Options.Full).Answers
+        with _ -> []
+    let having verdict =
+        answers
+        |> List.filter (fun answer -> answer.Verdict = verdict)
         |> List.map (fun answer -> qualified answer.Property)
         |> Set.ofList
-    with _ ->
-        Set.empty
+    { context with Baseline = having Checks.Verdict.Refuted; Undecided = having Checks.Verdict.Unknown }
 
 /// The answer for one changed program, from its audits, in order of how much each finding matters.
 let private judge (context: Context) (audits: Mutations.Observation list) detail (unknowns: string list) =
@@ -99,7 +106,7 @@ let private judge (context: Context) (audits: Mutations.Observation list) detail
         Some "KILLED"
     | _ when any refuted -> Some "BASELINE-FAILS"
     | _ when not unknowns.IsEmpty -> Some "SURVIVED-UNKNOWN"
-    | _ when audits.IsEmpty && context.Tests.IsNone -> Some "NO-OBLIGATIONS"
+    | _ when audits.IsEmpty && context.Tests.IsNone && context.Undecided.IsEmpty -> Some "NO-OBLIGATIONS"
     | _ -> None
 
 /// Proves a changed program that compiles, and replays every answer in compiled code.
@@ -129,7 +136,8 @@ let private examineProofs (context: Context) seed modules =
     let audits = first @ again
     let unknowns =
         complete.Answers
-        |> List.filter (fun answer -> answer.Verdict = Checks.Verdict.Unknown)
+        |> List.filter (fun answer ->
+            answer.Verdict = Checks.Verdict.Unknown && not (context.Undecided.Contains(qualified answer.Property)))
         |> List.map _.Diagnostic.Found
     judge context audits detail unknowns, detail, audits, unknowns
 
@@ -215,10 +223,11 @@ let runWhile go catalog library (tests: Tests option) (sources: SourceFile list)
                 Original = original
                 Own = own
                 Baseline = Set.empty
+                Undecided = Set.empty
                 Options = options
                 Tests = tests
             }
-            let context = { context with Baseline = failures context original }
+            let context = baseline context original
             let valid, mutants = campaign go context sources
             Ok {
                 Seed = options.Seed

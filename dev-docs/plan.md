@@ -26,6 +26,10 @@ is worth doing if it helps one of them or takes a part away. Agreed on 23 Decemb
 A rule may now depend on typed-in numbers: proofs take `String.toInt` and some other text functions as giving any value of
 their type, and generated cases try texts that are numbers.
 
+A trial application written with only what `dotelm new` gives (shared costs, 23 December 2026) left these open: a proof that
+divides by an unknown number (`n // people <= n`) runs out of time, `compare` is not known to proofs, and the 20 changed
+programs of a check take 1.5 s each, a third of it for starting the tests in a process of their own.
+
 Writing our own tools in Elm (14) is postponed.
 
 **11: Serious applications, each in its own repository.** Which applications will exercise the compiler in real use?
