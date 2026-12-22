@@ -75,7 +75,7 @@ type Checker(project: string, catalog: Bootstrap.Catalog, assemblies: Reflection
     member _.Gaps(sources: SourceFile list, count: int, go: unit -> bool) : Result<Gap list, string> =
         let library = Generate.Library.load assemblies
         let tests = TestSuite.forMutation project catalog assemblies sources
-        let settings = { MutationTesting.defaults with Count = count }
+        let settings = { MutationTesting.defaults with Count = count; Audit = false }
         MutationTesting.runWhile go catalog library tests sources settings
         |> Result.bind (fun report ->
             if MutationTesting.hasBugs report then

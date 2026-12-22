@@ -13,8 +13,26 @@ let prepare modules =
     let rules = ChecksRules.prepareWith contracts.Forced contracts.Premises contracts.Modules
     contracts, rules
 
-let private inputs (plan: ChecksInput.Plan) seed = seq {
-    let edges = [| 0L; 1L; -1L; Int64.MinValue; Int64.MaxValue; 2L; -2L; 10L; -10L; 11L; -11L |]
+let private fitsWord (number: bigint) = number >= bigint Int64.MinValue && number <= bigint Int64.MaxValue
+
+/// The whole numbers in the code that a definition reaches, nearest first. Behaviour changes at them.
+let private numbersIn (definitions: Map<GlobalName, Definition>) (root: Definition) =
+    let seen = System.Collections.Generic.HashSet<GlobalName>()
+    let rec find (expression: Expr) = seq {
+        match expression.Form with
+        | Form.Constant(Constant.Number(Integer number)) when fitsWord number -> int64 number
+        | Form.Global(name, _) when seen.Add name ->
+            match Map.tryFind name definitions with
+            | Some definition -> yield! find definition.Body
+            | None -> ()
+        | form -> yield! Seq.collect find (Exprs.children form)
+    }
+    find root.Body |> Seq.distinct |> Seq.truncate 16 |> Array.ofSeq
+
+let private inputs (plan: ChecksInput.Plan) numbers seed = seq {
+    let edges =
+        Array.append [| 0L; 1L; -1L; Int64.MinValue; Int64.MaxValue; 2L; -2L; 10L; -10L; 11L; -11L |] numbers
+        |> Array.distinct
     let random = Random seed
     for round in 0..255 do
         yield ChecksInput.sample plan round random
@@ -44,8 +62,6 @@ let private inputs (plan: ChecksInput.Plan) seed = seq {
                     remaining <- remaining / int64 domain.Length
                     value)
 }
-
-let private fitsWord (number: bigint) = number >= bigint Int64.MinValue && number <= bigint Int64.MaxValue
 
 /// The word for a counterexample's literal value, when the shape is one input word: None when it is not such a shape.
 let private literalWord (shape: ChecksInput.Shape) (syntax: Expression) : (int * int64) option option =
@@ -188,7 +204,7 @@ let private compile
         Error error.Message
 
 /// Runs the reported counterexample, then searches edge and random inputs for a failure.
-let private replay (client: ChecksReplay.Client) (answer: Checks.Answer) arguments plan seed =
+let private replay (client: ChecksReplay.Client) (answer: Checks.Answer) arguments plan numbers seed =
     let reproduced =
         if answer.Verdict <> Checks.Verdict.Refuted then
             Ok None
@@ -207,7 +223,7 @@ let private replay (client: ChecksReplay.Client) (answer: Checks.Answer) argumen
         match reproduced with
         | Ok result -> { nothing with Reproduced = result }
         | Error reason -> { nothing with Problem = reason }
-    use iterator = (inputs plan seed |> Seq.distinct).GetEnumerator()
+    use iterator = (inputs plan numbers seed |> Seq.distinct).GetEnumerator()
     let rec search (finding: Finding) =
         if not (iterator.MoveNext()) then
             finding
@@ -232,7 +248,7 @@ let private examine library contents assumed prepared definitions types (answer:
             | Error reason -> { nothing with Problem = reason }
             | Ok(image, home, name) ->
                 use client = new ChecksReplay.Client(image, home, name, 1000)
-                replay client answer arguments plan seed
+                replay client answer arguments plan (numbersIn definitions definition) seed
 
 let private nameOf (answer: Checks.Answer) = String.concat "." (answer.Property.Module.Name @ [ answer.Property.Name ])
 
@@ -277,3 +293,19 @@ let inspect library contents assumed (prepared: Map<ModuleId, Module>) (report: 
 let audit library contents modules report seed tier =
     let _, rules = prepare modules
     inspect library contents (assumed rules) rules.Modules report seed tier
+
+/// The answers without running them: the prover saw each counterexample fail in compiled code before it gave it.
+let trusted (report: Checks.Report) tier = [
+    for answer in report.Answers do
+        if answer.Verdict <> Checks.Verdict.Unknown then
+            {
+                Tier = tier
+                Property = nameOf answer
+                Verdict = string answer.Verdict
+                Trials = 0
+                Failure = None
+                Counterexample = defaultArg answer.Counterexample ""
+                Reproduced = if answer.Verdict = Checks.Verdict.Refuted then Some true else None
+                Problem = ""
+            }
+]

@@ -5,37 +5,43 @@ open DotElm.Compiler.Checking
 open DotElm.Compiler.Core
 
 let rec private rewrite names (expression: Expr) =
-    let descend = rewrite names
     let form =
         match expression.Form with
         | Form.Global(name, given) -> Form.Global(Map.tryFind name names |> Option.defaultValue name, given)
-        | Form.Tuple items -> Form.Tuple(List.map descend items)
-        | Form.List items -> Form.List(List.map descend items)
-        | Form.Record fields -> Form.Record(fields |> List.map (fun (name, value) -> name, descend value))
-        | Form.Update(record, fields) ->
-            Form.Update(descend record, fields |> List.map (fun (name, value) -> name, descend value))
-        | Form.Part(value, step) -> Form.Part(descend value, step)
-        | Form.Lambda(parameters, body) -> Form.Lambda(parameters, descend body)
-        | Form.Apply(head, arguments) -> Form.Apply(descend head, List.map descend arguments)
-        | Form.Negate value -> Form.Negate(descend value)
-        | Form.If(condition, whenTrue, whenFalse) -> Form.If(descend condition, descend whenTrue, descend whenFalse)
-        | Form.Let(group, body) ->
-            Form.Let(
-                {
-                    group with
-                        Bindings =
-                            group.Bindings |> List.map (fun binding -> { binding with Body = descend binding.Body })
-                },
-                descend body
-            )
-        | Form.Match(subject, tree, branches) ->
-            Form.Match(
-                descend subject,
-                tree,
-                branches |> List.map (fun branch -> { branch with Body = descend branch.Body })
-            )
-        | unchanged -> unchanged
+        | form -> Exprs.withChildren form (Exprs.children form |> List.map (rewrite names))
     { expression with Form = form }
+
+/// The code without its places in the file, which a change moves.
+let rec private unplaced (expression: Expr) = {
+    expression with
+        Site = 0
+        Form = Exprs.withChildren expression.Form (Exprs.children expression.Form |> List.map unplaced)
+}
+
+/// The definitions that a change can make behave differently: the changed ones, and those that reach one of them.
+let private affected own (original: Map<ModuleId, Module>) (changed: Map<ModuleId, Module>) =
+    let definitions = [
+        for home in own do
+            yield! Definitions.ofModule original[home]
+    ]
+    let rec names (expression: Expr) = seq {
+        match expression.Form with
+        | Form.Global(name, _) -> name
+        | _ -> ()
+        yield! Seq.collect names (Exprs.children expression.Form)
+    }
+    let uses = definitions |> List.map (fun definition -> definition.Name, Set.ofSeq (names definition.Body))
+    let isChanged (definition: Definition) =
+        match Definitions.tryFindIn changed definition.Name with
+        | Some(_, after) -> unplaced after.Body <> unplaced definition.Body
+        | None -> true
+    let rec grow found =
+        let more =
+            uses
+            |> List.filter (fun (name, used) -> not (Set.contains name found) && not (Set.intersect used found).IsEmpty)
+            |> List.map fst
+        if more.IsEmpty then found else grow (Set.union found (Set.ofList more))
+    definitions |> List.filter isChanged |> List.map _.Name |> Set.ofList |> grow
 
 let private expr kind form = { Type = kind; Site = 0; Form = form }
 
@@ -180,7 +186,7 @@ let private asserted (owner: Module) (law: Definition) : Checks.Answer = {
     Lemmas = []
 }
 
-/// For each exposed function that changed, runs original and changed side by side on generated inputs.
+/// For each exposed function that a change can reach, runs original and changed side by side on generated inputs.
 let compare
     library
     contents
@@ -204,9 +210,11 @@ let compare
         |> Map.ofSeq
     let names, combined = withOriginals rules definitions own changed
     let hasDirect kind = rules.Rules |> List.exists (fun rule -> rule.Target = kind)
+    let affected = affected own original changed
     let eligible (owner: Module) (definition: Definition) =
         let arguments, result = Arrows.split definition.Body.Type
-        owner.Exports.Contains definition.Name.Name
+        affected.Contains definition.Name
+        && owner.Exports.Contains definition.Name.Name
         && definition.Quantified.IsEmpty
         && List.forall (comparable types Set.empty) (result :: arguments)
         && trusted definitions Set.empty definition.Body

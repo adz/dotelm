@@ -190,6 +190,73 @@ value number =
     Assert.NotEmpty differences
     Assert.All(differences, fun audit -> Assert.True(audit.Failure.IsNone, sprintf "%A" audit))
 
+/// The unrelated function moves down a line, which is not a change of what it does.
+[<Fact>]
+let ``only functions that a change can reach are compared`` () =
+    let program body =
+        lower [
+            source
+                "Reach"
+                $"""module Reach exposing (changed, caller, unrelated)
+changed : Int -> Int
+changed number =
+    {body}
+caller : Int -> Int
+caller number = changed number
+unrelated : Int -> Int
+unrelated number = number"""
+        ]
+    let differences =
+        MutationValues.compare
+            Generated.library
+            (Bootstrap.contents catalog.Value)
+            (Set.singleton (appModule "Reach"))
+            (program "number")
+            (program "if number < 0 then\n        0\n    else\n        number")
+            217
+    let compared = differences |> List.map (fun audit -> audit.Property.Substring(audit.Property.IndexOf '/' + 1))
+    Assert.Equal<string list>([ "caller"; "changed" ], List.sort compared)
+    Assert.All(differences, fun audit -> Assert.True(audit.Failure.IsSome, sprintf "%A" audit))
+
+/// At any other number both do the same, and no random number is likely to be this one.
+[<Fact>]
+let ``numbers in the code are tried when it is compared`` () =
+    let program limit =
+        let text = $"module Limit exposing (allowed)\nallowed : Int -> Int\nallowed n = if n <= {limit} then 1 else 0"
+        lower [ source "Limit" text ]
+    let differences =
+        MutationValues.compare
+            Generated.library
+            (Bootstrap.contents catalog.Value)
+            (Set.singleton (appModule "Limit"))
+            (program 73192)
+            (program 73191)
+            217
+    Assert.Contains("73192", (Assert.Single differences).Failure |> Option.defaultValue "no difference found")
+
+[<Fact>]
+let ``changes get the same outcome without a second run of the prover's answers`` () =
+    let outcomes audit =
+        let report =
+            MutationTesting.run catalog.Value Generated.library None (sample ()) {
+                MutationTesting.defaults with
+                    Count = 30
+                    Audit = audit
+            }
+            |> Result.defaultWith failwith
+        let trials =
+            report.Mutants
+            |> List.collect _.Audits
+            |> List.filter (fun audit -> audit.Tier <> "difference")
+            |> List.sumBy _.Trials
+        report.Mutants |> List.map (fun mutant -> mutant.Line, mutant.Before, mutant.After, mutant.Outcome), trials
+    let audited, trials = outcomes true
+    let quick, none = outcomes false
+    Assert.Equal<(int * string * string * string) list>(audited, quick)
+    Assert.Contains(quick, fun (_, _, _, outcome) -> outcome = "KILLED")
+    Assert.True(trials > 0)
+    Assert.Equal(0, none)
+
 [<Fact>]
 let ``mutation options reject counts outside the work bound`` () =
     for count in [ 0; 2001 ] do

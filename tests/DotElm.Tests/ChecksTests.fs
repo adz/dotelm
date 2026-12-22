@@ -74,6 +74,29 @@ let ``a check on a list inside a type is proved by cases or not at all`` claim e
     let answer = report.Answers |> List.find (fun answer -> answer.Property.Name = "claim")
     Assert.True((answer.Verdict.ToString() = expected), answer.Diagnostic.Found)
 
+/// Each step gives a list of actions with a length of its own, which the rule walks over.
+[<Theory>]
+[<InlineData("", "", "Proved")>]
+[<InlineData("( state, [ Answer question (Refused busy) ] )", "( state, [] )", "Refuted")>]
+[<InlineData("( Idle, [ LetGo question \"the sensor was too slow\" ] )", "( Idle, [] )", "Refuted")>]
+[<InlineData("( state, [] )\n\n\nhungUp", "( Idle, [] )\n\n\nhungUp", "Refuted")>]
+let ``a state machine that forgets nobody is proved, and one that does is refuted`` (part: string) instead expected =
+    let folder = System.IO.Path.Combine(__SOURCE_DIRECTORY__, "../../examples/protocol")
+    let read (path: string) = System.IO.File.ReadAllText(System.IO.Path.Combine(folder, path))
+    let gateway = read "src/Gateway.elm"
+    Assert.Contains(part, gateway)
+    let modules =
+        lower [
+            Libraries.moduleOf (read "src/Wire.elm")
+            Libraries.moduleOf (read "src/Modbus/Reply.elm")
+            Libraries.moduleOf (read "src/Modbus/ReadHoldingRegisters.elm")
+            Libraries.moduleOf (if part = "" then gateway else gateway.Replace(part, instead))
+            { Libraries.moduleOf (read "checks/GatewayChecks.elm") with Path = "checks/GatewayChecks.elm" }
+        ]
+    let report = (checker ()).Run(modules, quick = false)
+    let answer = report.Answers |> List.find (fun answer -> answer.Property.Name = "everyQuestionEndsOnce")
+    Assert.True((answer.Verdict.ToString() = expected), answer.Diagnostic.Found)
+
 [<Fact>]
 let ``source conditions supply proof obligations with condition names and text`` () =
     let report =

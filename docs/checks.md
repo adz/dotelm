@@ -238,7 +238,7 @@ A full check is deliberately incomplete. Reaching a limit gives an unproved answ
   budget, with the expression and solver limits still applying.
 - 128 core nesting and symbolic evaluation levels; 20,000 expanded expressions before compiled sampling and during
   symbolic execution; 256 input-type expansions (instantiated types, not just names).
-- 512 symbolic input bits, 30,000 Boolean nodes and 120,000 memoised decisions per property.
+- 4,096 symbolic input bits, 30,000 Boolean nodes and 120,000 memoised decisions per property.
 - Quick requests: an 850 ms aggregate soft deadline and 15,000 compilation-work units, with at most 200 reached
   expressions and eight input words per property, plus input adapter cost. Variable-input universal properties have
   a 200-expanded-expression evaluation-work bound. Each property gets up to eight samples.

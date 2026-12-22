@@ -253,7 +253,12 @@ let private mutate (options: Options) =
             let library = Generate.Library.load [ typeof<DotElm.Core.Order>.Assembly ]
             let tests =
                 TestSuite.forMutation options["--project"] catalog [ typeof<DotElm.Core.Order>.Assembly ] sources
-            let settings: MutationTesting.Options = { Count = count; Seed = seed; Full = options.ContainsKey "--full" }
+            let settings = {
+                MutationTesting.defaults with
+                    Count = count
+                    Seed = seed
+                    Full = options.ContainsKey "--full"
+            }
             match MutationTesting.run catalog library tests sources settings with
             | Error reason -> problem reason
             | Ok report ->

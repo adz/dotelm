@@ -107,7 +107,7 @@ type Question<'boolean> = { Violation: 'boolean; HasFunctionInputs: bool }
 let private maximumWork = 20000
 let private maximumDepth = 128
 let private maximumCompared = 2000000
-let private maximumInputBits = 512
+let private maximumInputBits = 4096
 let private integerWidth = 64
 
 type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>, context: Context, root: Definition) =
@@ -116,6 +116,8 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
     let mutable workUsed, evaluationDepth, nextOpaque, compared = 0, 0, 0, 0
     let mutable pathCondition = alwaysTrue
     let mutable contractsBeingOpened = Set.empty
+    /// The paths on which a value was taken for impossible. The question asks whether one of them can be followed.
+    let mutable takenAsImpossible = alwaysFalse
     let globalValues = Dictionary<GlobalName * Type list, Value<'boolean, 'integer> * 'boolean>()
     /// The call of a contract that each opaque result came from, for lemmas about it.
     let produced = Dictionary<int, GlobalName * Value<'boolean, 'integer> list>()
@@ -370,6 +372,14 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
             | _ when not context.Facts.IsEmpty -> freshOpaque ()
             | _ -> unknown "abstract result has no established symbolic model"
         | _ -> unknown "recursive or function-valued abstract results have no established symbolic model"
+    /// The part of a value that has no such part, which a path can only ask for when it cannot be followed. A list is
+    /// empty, so that a walk over it ends. That is right only if the path is impossible, so the question asks that too.
+    let impossiblePart target =
+        match target with
+        | Type.Named(name, _) when Language.primitive name = Some Primitive.List ->
+            takenAsImpossible <- solver.Or takenAsImpossible pathCondition
+            List []
+        | _ -> arbitraryValue Set.empty target
     let project target value step =
         let rec projectChoice isInsideChoice value =
             match restrictValue pathCondition value with
@@ -393,7 +403,7 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
                 | Cons(head, _), Step.Head -> head
                 | List(_ :: tail), Step.Tail -> List tail
                 | Cons(_, tail), Step.Tail -> tail
-                | _ when isInsideChoice -> arbitraryValue Set.empty target
+                | _ when isInsideChoice -> impossiblePart target
                 | _ -> unknown "projection is not established on this path"
         projectChoice false value
     let rec readPlace subject =
@@ -836,13 +846,17 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
         try
             let bits = plan.Bits |> Array.sumBy (fun isBit -> if isBit then 1 else integerWidth)
             if bits - integerWidth * (ChecksInput.texts plan).Count > maximumInputBits then
-                unknown "symbolic inputs exceed 512 bits"
+                unknown $"symbolic inputs exceed {maximumInputBits} bits"
             let values = List.map fromInput plan.Arguments
             let head, headNeverFaults = evaluate root.Name Map.empty root.Body
             let value, applicationNeverFaults = applyFunction head values
             {
                 Violation =
-                    solver.Not(solver.And headNeverFaults (solver.And applicationNeverFaults (expectBoolean value)))
+                    solver.Or
+                        takenAsImpossible
+                        (solver.Not(
+                            solver.And headNeverFaults (solver.And applicationNeverFaults (expectBoolean value))
+                        ))
                 HasFunctionInputs = functionInputs > 0
             }
         with

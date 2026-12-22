@@ -6,8 +6,14 @@ open System.Text.Json
 open DotElm.Compiler.Checking
 open DotElm.Compiler.Core
 
-type Options = { Count: int; Seed: int; Full: bool }
-let defaults = { Count = 50; Seed = 217; Full = false }
+type Options = {
+    Count: int
+    Seed: int
+    Full: bool
+    /// Also runs every answer of the prover in compiled code, to look for its faults. That takes most of the time.
+    Audit: bool
+}
+let defaults = { Count = 50; Seed = 217; Full = false; Audit = true }
 type Mutant = {
     Index: int
     File: string
@@ -109,7 +115,7 @@ let private judge (context: Context) (audits: Mutations.Observation list) detail
     | _ when audits.IsEmpty && context.Tests.IsNone && context.Undecided.IsEmpty -> Some "NO-OBLIGATIONS"
     | _ -> None
 
-/// Proves a changed program that compiles, and replays every answer in compiled code.
+/// Proves a changed program that compiles, and replays every answer in compiled code when the options ask for it.
 let private examineProofs (context: Context) seed modules =
     let checker = Checks.Checker(context.Library, context.Contents)
     let mutable detail = ""
@@ -121,7 +127,11 @@ let private examineProofs (context: Context) seed modules =
             { Checks.Report.Answers = []; Replayed = 0; Reused = 0; Notice = Some error.Message }
     let quick = prove true
     let complete = if context.Options.Full then prove false else quick
-    let audit report tier = MutationReplay.audit context.Library context.Contents modules report seed tier
+    let audit report tier =
+        if context.Options.Audit then
+            MutationReplay.audit context.Library context.Contents modules report seed tier
+        else
+            MutationReplay.trusted report tier
     let first = audit quick "quick"
     let again =
         if context.Options.Full then
@@ -191,13 +201,24 @@ let private campaign (go: unit -> bool) (context: Context) (sources: SourceFile 
                 yield source, change
     ]
     let selected = Mutations.spread (fun (file: SourceFile) -> file.Path) context.Options.Seed 2000 candidates
+    // Several at a time, but never more than are still wanted, so that the answer is the one that they give in turn.
+    // A proof uses more than one thread itself, and has a time limit.
+    let several = max 1 (System.Environment.ProcessorCount / 2)
     let rec next valid index remaining found =
-        match remaining with
-        | (source, change) :: rest when valid < context.Options.Count && go () ->
-            let mutant = attempt context sources index source change
-            let valid = if mutant.Outcome = "INVALID" then valid else valid + 1
-            next valid (index + 1) rest (mutant :: found)
-        | _ -> valid, List.rev found
+        let wanted = List.truncate (context.Options.Count - valid) remaining
+        let tried =
+            List.indexed wanted
+            |> Array.ofList
+            |> OwnThreads.map several (fun (offset, (source, change)) ->
+                if go () then Some(attempt context sources (index + offset) source change) else None)
+            |> List.ofArray
+        let mutants = List.choose id tried
+        let valid = valid + (mutants |> List.filter (fun mutant -> mutant.Outcome <> "INVALID") |> List.length)
+        let found = found @ mutants
+        if wanted.IsEmpty || mutants.Length < wanted.Length then
+            valid, found
+        else
+            next valid (index + wanted.Length) (List.skip wanted.Length remaining) found
     next 0 0 selected []
 
 let runWhile go catalog library (tests: Tests option) (sources: SourceFile list) (options: Options) =

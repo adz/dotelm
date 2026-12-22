@@ -1,6 +1,7 @@
 # A grammar for messages
 
-**Open:** a design on paper. Nothing of it is built, and nothing here has been run.
+**Open:** a design on paper. Nothing of it is built. What the grammar should give for one Modbus request is written by hand in
+[examples/protocol](../examples/protocol), with two state machines, and that is tested and proved.
 
 Programs that talk to devices and servers read and write messages, of bytes or of text. A grammar says what a message
 looks like, close enough to the protocol's own document to be compared with it line by line.
@@ -33,6 +34,7 @@ of Elm functions.
 | `until(crlf)`, `until(end)` | It goes on until this |
 | `switch(function)`, `else` | A field that is already known decides which message follows |
 | `order(big)`, `order(little)` | Which byte of a number comes first |
+| `skip : u8` | A line without a name: it is read past, and is not in the Elm type |
 | `peek(u8)` | Looks without using it up |
 | `input(asked : Request)` | Something known outside: to the message around it, or to the conversation |
 
@@ -265,8 +267,7 @@ What it showed:
 - Writing `Plain` with a text that begins with `.` gives a line that reads back as `Dotted`. The checker has to find this,
   and the writer has to refuse it. A mail with such a line is otherwise cut short, or lets its author give commands.
 - `Dotted` with an empty `rest` is the end of the mail. That is a decision, so it is the conversation's.
-- **Open:** `gap` and `end` have no meaning of their own, and should not become fields of the Elm type. Perhaps a line
-  without a name: `" FROM:<"`.
+- `gap` and `end` have no meaning of their own, so they are better written as `skip`, which keeps them out of the Elm type.
 - **Open:** `until(crlf)` uses up the line break, and `verb` must stop before it and leave it. One word cannot do both.
 
 ## Not tried yet
@@ -348,7 +349,7 @@ An upgrade moves the open questions with the rest of the state.
 | Waiting for ever | Every wait has a limit |
 
 Elm's types cannot say the third, because a value may be used twice or not at all. The compiler knows which states hold a
-`Question`, so it can write that rule itself. **Open:** whether the prover can answer it for real conversations.
+`Question`, so it can write that rule itself. In [examples/protocol](../examples/protocol) it is written by hand and proved.
 
 The side that asks is the same the other way round: its state holds what it asked until the reply comes or time is up. A
 reply that comes later must not be taken for the answer to the next question, and that is for the driver to prevent:
@@ -356,6 +357,25 @@ reply that comes later must not be taken for the answer to the next question, an
 - Where messages have a number, as in Modbus TCP, it drops a reply with an old one. **Open:** the grammar has to say which
   field that is.
 - Where they have none, as on a serial line, it waits and drops what comes before it asks again.
+
+## Devices that get it wrong
+
+A grammar describes what a device really sends. Each deviation is written once, with its reason, and the rest stays strict.
+
+| A device | What to write |
+| --- | --- |
+| differs in a few places | A variation, with only what differs: `grammar AcmeMeter from(Modbus)` |
+| fills in a field wrongly that nobody needs | `skip : u8` in place of the field |
+| needs a pause, or takes fewer registers at a time | Nothing in the grammar: settings for the state machine |
+| is hopeless in one message | A reader by hand in Elm for that message: `message Registers = AcmeMeter.registers(asked)` |
+
+A field may be skipped only when nothing depends on it. A length that is the only way to find the end of a message may not.
+
+A variation gives the same Elm types, so one state machine works with all of them, and a setting for each device chooses. A
+reader by hand is listed as taken on trust. A proof says nothing about the device, but it holds whatever the device sends:
+rubbish, silence and a broken connection are events like others.
+
+What a new device does is found by recording it. The recording stays as a test, and a tool could try it on every variation.
 
 ## What exists
 
@@ -372,7 +392,6 @@ specification it finds. Its state machines are a second language; here they are 
 ## Before it is built
 
 1. Settle the two open points on text.
-2. Write the Modbus conversation in Elm against types written by hand, with the rule about questions written by
-   hand too. If the rule cannot be proved, or this is not clearly simpler than `Modbus.fs`, a grammar in front of it
-   will not help.
+2. Write the driver, so that the state machines in [examples/protocol](../examples/protocol) reach a real line. If that is not
+   clearly simpler than `Modbus.fs`, a grammar in front of it will not help.
 3. Then the grammar itself, with Modbus TCP as its first user and the tests that `Modbus.fs` passes today.

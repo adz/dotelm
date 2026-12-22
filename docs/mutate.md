@@ -29,3 +29,6 @@ works too.
 Options: `--count N` (1 to 2000, default 50) changes, `--seed N` picks which, `--full` uses the thorough prover,
 `--format json` for tools. The same runs with the same seed give the same changes. The command exits 1 only on a prover
 bug. The MCP server offers it as the `mutate` tool, with `count`, `seed` and `full`.
+
+`dotelm check` makes the same kind of changes, 20 of them. It trusts the prover, where `mutate` also runs each of its answers
+to look for prover bugs, so `check` is several times faster and never reports one.

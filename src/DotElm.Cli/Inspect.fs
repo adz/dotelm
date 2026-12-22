@@ -718,10 +718,11 @@ let private prove (state: State) (arguments: JsonNode) : Outcome =
 
 let private mutate (state: State) (arguments: JsonNode) : Outcome =
     let whole (name: string) fallback = if isNull arguments[name] then fallback else arguments[name].GetValue<int>()
-    let settings: MutationTesting.Options = {
-        Count = whole "count" MutationTesting.defaults.Count
-        Seed = whole "seed" MutationTesting.defaults.Seed
-        Full = not (isNull arguments["full"]) && arguments["full"].GetValue<bool>()
+    let settings = {
+        MutationTesting.defaults with
+            Count = whole "count" MutationTesting.defaults.Count
+            Seed = whole "seed" MutationTesting.defaults.Seed
+            Full = not (isNull arguments["full"]) && arguments["full"].GetValue<bool>()
     }
     match
         Project.withTests state.Held.Catalog
