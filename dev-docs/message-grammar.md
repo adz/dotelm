@@ -32,6 +32,7 @@ of Elm functions.
 | `size(length - 1)` | It fills exactly so many bytes |
 | `until(crlf)`, `until(end)` | It goes on until this |
 | `switch(function)`, `else` | A field that is already known decides which message follows |
+| `order(big)`, `order(little)` | Which byte of a number comes first |
 | `peek(u8)` | Looks without using it up |
 | `input(asked : ReadRegisters)` | Something known outside: to the message around it, or to the conversation |
 
@@ -44,6 +45,8 @@ A length or count is said once. `values : u16 repeat(count)` is enough to read, 
 ## Modbus TCP
 
 ```text
+grammar Modbus order(big)
+
 frame Tcp
     transaction : u16
     protocol    : u16 = 0
@@ -111,7 +114,7 @@ The same messages in another frame. It has no length: a frame ends when the line
 frame Serial ends(silence)
     unit : u8
     body : Request until(end)
-    crc  : u16le = Crc.modbus(unit, body)
+    crc  : u16 order(little) = Crc.modbus(unit, body)
 ```
 
 What it showed:
@@ -212,7 +215,8 @@ What it showed:
 
 - A field that decides what the fields before it mean: `kind : peek(u8) at(3)`, three bytes further on. Every branch then
   needs that field in that place, or what is written reads back as something else.
-- Fields smaller than a byte, such as flags.
+- Fields smaller than a byte, such as flags, and the order of bits, which messages on a CAN bus need.
+- The order of a number of 64 bits in four registers.
 - A message inside itself, such as a list in a list.
 
 ## What is checked
@@ -222,6 +226,32 @@ What it showed:
 - Whatever is written reads back as the same value. What would not is refused.
 - Every error names the field and the byte.
 - Reading ends, and holds no more than a known number of bytes.
+
+## Byte order
+
+`order(...)` can stand on the grammar, a message, a branch or a field. The nearest one holds, also for the messages inside.
+Without any, a number of more than one byte is refused: a forgotten order gives wrong numbers and no error.
+
+The message may decide it, as in a TIFF file:
+
+```text
+message Tiff
+    mark : char repeat(2)
+    switch(mark)
+        "II" Body order(little)
+        "MM" Body order(big)
+```
+
+Or the device does. Modbus has no numbers of 32 bits, so makers put them in two registers, in the order that they like. The
+four ways are known by letters: `abcd`, `cdab`, `badc` and `dcba`.
+
+```text
+message Temperature input(wiring : Order)
+    value : f32 order(wiring)
+```
+
+The order has to be known before the first number that needs it. Whether it is the right one for a device cannot be checked.
+A tool could show one known value in all four.
 
 ## Questions and their replies
 
