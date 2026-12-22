@@ -23,11 +23,12 @@ type Loop =
         |> Flow.bind (function
             | Exit.Success(ValueSome value) -> Flow.succeed value
             | Exit.Success ValueNone -> Flow.fail $"{what} took longer than the limit"
+            // Who asked for the stop gets it back, so that it stays a stop.
+            | Exit.Failure cause when Cause.isInterrupted cause -> Flow.ofExit (Exit.Failure Cause.Interrupt)
             | Exit.Failure cause ->
                 match Cause.failures cause, Cause.defects cause with
                 | problem :: _, _ -> Flow.fail $"{what} failed: {problem}"
-                | [], error :: _ -> Flow.fail $"{what} failed: {error.Message}"
-                | [], [] -> Flow.fail $"{what} was stopped")
+                | [], defects -> Flow.fail $"{what} failed: {(List.head defects).Message}")
 
     /// The record's fields, in the order of their names.
     [<Elm("Control.Loop.run"); Needs(typeof<DotElm.Core.IClock>)>]
@@ -54,8 +55,12 @@ type Loop =
             let left () = now |> Flow.map (fun time -> due + float limit - time)
             let! next = calculate state left
             let! time = left ()
-            // Safe outputs wait for a late write to stop, or it could undo them.
-            let! _ = Loop.Doing("Writing the outputs", time, float limit, write.Call next.Item1)
+            let what = "Writing the outputs"
+            // Until a write answers it may still reach the equipment, and undo safe outputs written meanwhile.
+            // So neither a stop nor the limit ends it at once.
+            let! _ = Loop.Doing(what, time + float limit, float limit, write.Call next.Item1) |> Flows.Unstoppable
+            let! time = left ()
+            do! if time < 0. then Flow.fail $"{what} took longer than the limit" else Flow.succeed ()
             let! time = now
             let following = Math.Max(due + float every, time)
             do! Flow.sleep (TimeSpan.FromMilliseconds(following - time))

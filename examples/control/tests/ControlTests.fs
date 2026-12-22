@@ -42,10 +42,20 @@ let private build (change: string -> string) =
 
 let private load (bytes: byte array) = Host.Load(new MemoryStream(bytes))
 let private tank = lazy (load (build id))
+/// A slow computer does not end this one with a fault.
+let private patientTank = lazy (load (build _.Replace("limit = 50", "limit = 5000")))
 
 /// Fills by one and warms by one with every scan, so that after 50 scans both outputs are on.
-type private Pretend(?read: int -> Flow<World, string, unit>, ?write: int -> Flow<World, string, unit>) =
-    let mutable reads, writes, level, temperature, heater, inlet = 0, 0, 0L, 10L, true, true
+/// `wire` is how many milliseconds a write of the heater is on its way. Nothing can call it back.
+type private Pretend
+    (
+        ?read: int -> Flow<World, string, unit>,
+        ?write: int -> Flow<World, string, unit>,
+        ?wire: int -> int,
+        ?filled: int64
+    ) =
+    let mutable reads, writes, temperature, heater, inlet = 0, 0, 10L, true, true
+    let mutable level = defaultArg filled 0L
     let doing (work: (int -> Flow<World, string, unit>) option) count =
         match work with
         | Some work -> work count
@@ -53,6 +63,9 @@ type private Pretend(?read: int -> Flow<World, string, unit>, ?write: int -> Flo
     member val Log = ConcurrentQueue<string>()
     member _.Safe = not heater && not inlet
     member _.Reads = reads
+    member _.Writes = writes
+    /// Done when the last write that took its time has reached the equipment.
+    member val Arrival = Threading.Tasks.Task.CompletedTask with get, set
     member _.Level = level
     interface IPlant with
         member _.Level = flow {
@@ -68,8 +81,15 @@ type private Pretend(?read: int -> Flow<World, string, unit>, ?write: int -> Flo
         member this.SetHeater on = flow {
             writes <- writes + 1
             do! doing write writes
-            heater <- on
-            this.Log.Enqueue $"heater {on}"
+            let arrive () =
+                heater <- on
+                this.Log.Enqueue $"heater {on}"
+            match wire with
+            | Some wire when wire writes > 0 ->
+                let arrival = Threading.Tasks.Task.Delay(wire writes).ContinueWith(fun _ -> arrive ())
+                this.Arrival <- arrival
+                do! Flow.fromTask (fun stop -> task { do! arrival.WaitAsync stop })
+            | _ -> arrive ()
         }
         member _.SetInlet on = flow { inlet <- on }
 
@@ -164,4 +184,35 @@ let ``stopping the program makes the outputs safe`` () =
     let plant = Pretend()
     let clock = Services.None.With<DotElm.Core.IClock>(SystemClock())
     Assert.Equal(None, run tank.Value clock plant (fun plant -> plant.Reads > 5))
+    Assert.True plant.Safe
+
+/// The second write turns the heater on, and takes this long to arrive.
+let private onItsWay milliseconds = Pretend(filled = 40L, wire = (fun count -> if count = 2 then milliseconds else 0))
+
+let private safeAfterArrival (plant: Pretend) =
+    plant.Arrival.Wait(TimeSpan.FromSeconds 5.) |> ignore
+    Assert.Equal<string>([ "heater False"; "heater True"; "heater False" ], plant.Log)
+    Assert.True plant.Safe
+
+[<Fact>]
+let ``a write that was on its way when the program was stopped does not undo the safe outputs`` () =
+    let plant = onItsWay 40
+    let clock = Services.None.With<DotElm.Core.IClock>(SystemClock())
+    Assert.Equal(None, run patientTank.Value clock plant (fun plant -> plant.Writes = 2))
+    safeAfterArrival plant
+
+[<Fact>]
+let ``a write that arrives after the limit does not either`` () =
+    let plant = onItsWay 75
+    let clock = Services.None.With<DotElm.Core.IClock>(SystemClock())
+    Assert.Equal(Some 1, run tank.Value clock plant never)
+    safeAfterArrival plant
+
+[<Fact>]
+let ``stopping while the inputs are read makes the outputs safe, also when a write takes time`` () =
+    let read count = if count = 3 then slow 45 else Flow.succeed ()
+    let plant = Pretend(filled = 40L, read = read, write = (fun _ -> slow 5))
+    let clock = Services.None.With<DotElm.Core.IClock>(SystemClock())
+    Assert.Equal(None, run patientTank.Value clock plant (fun plant -> plant.Reads = 3))
+    Assert.Equal<string>([ "heater False"; "heater True"; "heater False" ], plant.Log)
     Assert.True plant.Safe

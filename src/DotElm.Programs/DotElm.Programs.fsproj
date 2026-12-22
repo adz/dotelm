@@ -1,5 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <PackageReference Include="Axial.Guardrails" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
     <Compile Include="Tools.fs" />
     <Compile Include="Conversation.fs" />
     <PackageReference Include="Axial.Process" />

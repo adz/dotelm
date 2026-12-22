@@ -11,10 +11,15 @@ let private settings = "dotelm.json"
 
 /// The ones that come with the tool, which every program may use.
 let builtIn = [
-    for name in [ "control"; "terminal" ] -> Path.Combine(AppContext.BaseDirectory, "libraries", "platform", name)
+    for name in [ "control"; "modbus"; "terminal" ] ->
+        Path.Combine(AppContext.BaseDirectory, "libraries", "platform", name)
 ]
 
-let builtInCode = [ typeof<DotElm.Control.Loop>.Assembly; typeof<DotElm.Terminal.ITerminal>.Assembly ]
+let builtInCode = [
+    typeof<DotElm.Control.Loop>.Assembly
+    typeof<DotElm.Modbus.IModbus>.Assembly
+    typeof<DotElm.Terminal.ITerminal>.Assembly
+]
 
 /// The folders that `{ "libraries": [ "../plant" ] }` names, from the project's folder.
 let named (project: string) : Result<string list, string> =

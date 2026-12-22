@@ -17,6 +17,9 @@
   <Project Path="examples/web/host/Example.Web.Host.fsproj" />
   <Project Path="examples/web/tests/Example.Web.Tests.fsproj" />
   <Project Path="platform/control/DotElm.Control.fsproj" />
+  <Project Path="platform/modbus/DotElm.Modbus.fsproj" />
+  <Project Path="examples/modbus/device/Example.Modbus.Device.fsproj" />
+  <Project Path="examples/modbus/tests/Example.Modbus.Tests.fsproj" />
   <Project Path="examples/control/tests/Example.Control.Tests.fsproj" />
   <Project Path="examples/shop/money/Example.Money.csproj" />
   <Project Path="examples/shop/stock/Example.Stock.fsproj" />

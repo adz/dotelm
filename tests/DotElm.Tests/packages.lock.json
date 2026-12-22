@@ -134,6 +134,7 @@
           "DotElm.Compiler": "[1.0.0, )",
           "DotElm.Control": "[1.0.0, )",
           "DotElm.Core": "[1.0.0, )",
+          "DotElm.Modbus": "[1.0.0, )",
           "DotElm.Programs": "[1.0.0, )",
           "DotElm.Runtime": "[1.0.0, )",
           "DotElm.Terminal": "[1.0.0, )",
@@ -165,6 +166,13 @@
       },
       "dotelm.debughost": {
         "type": "Project"
+      },
+      "dotelm.modbus": {
+        "type": "Project",
+        "dependencies": {
+          "DotElm.Core": "[1.0.0, )",
+          "FSharp.Core": "[10.1.204, )"
+        }
       },
       "dotelm.programs": {
         "type": "Project",

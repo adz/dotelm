@@ -63,10 +63,15 @@ everything is ready before time counts. After that it scans until something ends
 | A scan takes longer than `limit`, even if it never ends | The same |
 | The program is stopped | Writes the safe outputs, then ends |
 
-The message says whether the safe outputs were written. To start again after a fault, run it again:
+The message says whether the safe outputs were written. A write that has begun is waited for first, so that it cannot
+arrive after them.
+
+To start again after a fault, run it again. Wait a moment first, or it tries without pause while a device is away:
 
 ```elm
-Control.run loop |> Task.onError (\_ -> Control.run loop)
+main =
+    Control.run loop
+        |> Task.onError (\_ -> Process.sleep 1000 |> Task.andThen (\_ -> main))
 ```
 
 ## The equipment
@@ -74,6 +79,8 @@ Control.run loop |> Task.onError (\_ -> Control.run loop)
 `plant/` is a library of the project: `Plant.elm` declares what can be read and written, and `Plant.fs` does it in .NET.
 `IPlant` is what the equipment can do. Replace `PretendPlant` by a class that talks to yours, and give that class in
 `Plant.Services`. Keep decisions out of it, because nothing is proved about .NET code.
+
+Equipment that speaks Modbus TCP needs no such library: see [modbus.md](modbus.md).
 
 ## Trying it without equipment
 
@@ -85,7 +92,7 @@ empty tank this way.
 
 - When the computer or its power fails, nothing here can write outputs. The equipment needs a watchdog of its own that makes
   it safe when no output arrives.
-- A write that ignores being stopped is waited for once more as long as `limit`, and then the safe outputs are written.
-  If that write finishes later still, it can undo them.
+- A write that takes longer than `limit` gets as long once more. Then it is told to stop, gets that time a last time, and
+  the safe outputs are written. If it reaches the equipment later still, it can undo them.
 - This is not certified for protecting people. Emergency stops belong in hardware made for that.
 - .NET gives no hard guarantee about time. Use it for scans of tens of milliseconds or more.

@@ -31,7 +31,7 @@ type alias Loop inputs state outputs =
 {-| Writes the safe outputs, then scans for ever. When reading, the logic or writing fails or takes longer than the
 limit, it writes the safe outputs and fails with what went wrong. When it is stopped it writes them too.
 
-To start again after a fault, run it again: `Control.run loop |> Task.onError (\_ -> Control.run loop)`.
+To start again after a fault, wait a moment and run it again, with `Task.onError` and `Process.sleep`.
 
 -}
 run : Loop inputs state outputs -> Task String ()

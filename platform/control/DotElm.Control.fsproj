@@ -3,6 +3,9 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Axial.Guardrails" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
     <Compile Include="Control.fs" />
     <ProjectReference Include="../../src/DotElm.Core/DotElm.Core.csproj" />
   </ItemGroup>

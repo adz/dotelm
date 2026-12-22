@@ -54,6 +54,13 @@
           "DotElm.Tasks": "[1.0.0, )"
         }
       },
+      "dotelm.modbus": {
+        "type": "Project",
+        "dependencies": {
+          "DotElm.Core": "[1.0.0, )",
+          "FSharp.Core": "[10.1.204, )"
+        }
+      },
       "dotelm.programs": {
         "type": "Project",
         "dependencies": {

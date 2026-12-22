@@ -430,9 +430,14 @@ type Flows =
                 ))
         )
 
-    /// Work that is done although the process was stopped, such as leaving things as they should be.
+    /// Work that is done to its end although the process is or was stopped, such as leaving things as they should be.
     static member Unstoppable(work: Flow<World, 'X, 'A>) : Flow<World, 'X, 'A> =
-        work |> Flow.localEnv (fun (world: World) -> world.Unstoppable)
+        Flow.delay (fun () ->
+            let result = ref (Exit.Failure Cause.Interrupt)
+            let keep exit = result.Value <- exit
+            let all = work |> Flow.localEnv (fun (world: World) -> world.Unstoppable) |> Flow.exit |> Flow.map keep
+            // Axial runs what is to be done at an exit without the cancellation.
+            Flow.succeed () |> Flow.onExit (fun _ -> all) |> Flow.bind (fun () -> Flow.ofExit result.Value))
 
     /// Starts some work each time a period has gone by, for ever.
     static member Every(period: float, work: Task<'N, Unit>) : Task<'X, 'A> =

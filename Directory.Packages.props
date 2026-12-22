@@ -4,6 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Axial" Version="0.18.0" />
+    <PackageVersion Include="Axial.Guardrails" Version="0.18.0" />
     <PackageVersion Include="Axial.Process" Version="0.18.0" />
     <PackageVersion Include="FSharp.Core" Version="10.1.204" />
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.0" />

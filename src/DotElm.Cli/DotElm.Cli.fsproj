@@ -33,6 +33,7 @@
     <ProjectReference Include="../DotElm.Core/DotElm.Core.csproj" />
     <ProjectReference Include="../DotElm.Runtime/DotElm.Runtime.csproj" />
     <ProjectReference Include="../../platform/control/DotElm.Control.fsproj" />
+    <ProjectReference Include="../../platform/modbus/DotElm.Modbus.fsproj" />
     <ProjectReference Include="../../platform/terminal/DotElm.Terminal.csproj" />
     <!-- The program finds these beside itself, so it needs nothing from this repository to run. -->
     <Content Include="../../platform/*/elm.json;../../platform/*/src/**/*.elm" Link="libraries/platform/$([MSBuild]::MakeRelative($(MSBuildThisFileDirectory)../../platform/, %(FullPath)))" CopyToOutputDirectory="PreserveNewest" />
