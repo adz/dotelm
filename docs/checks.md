@@ -152,6 +152,10 @@ Full checks also prove what a directly self-recursive function promises, its `en
 returns, by assuming the promise of its own calls on smaller arguments. A tree whose rule is "every value is positive"
 is proved this way for an `insert` that `requires` a positive value.
 
+A check that looks no further than the first item of a list is proved for lists of any length, also where the list is
+inside another type, such as the statements left in `Working String (List String)`. Each list is taken as empty, or as
+a first item and a rest that is unknown.
+
 Mutual recursion, increasing counters and general laws about `List.map`, `filter` and `fold` remain unknown. No
 unbounded-memory or unbounded-Int assumption is added: a count that could pass the largest Int stays unproved, and the
 answer suggests adding a bound.

@@ -31,7 +31,30 @@ and Form =
 type Plan = { Arguments: Shape list; Bits: bool array; Bounded: bool; Sizes: int array }
 exception private Unsupported of string
 
-let private texts = [| ""; "a"; "b" |]
+/// The slots of texts. A sample needs them to choose one, but in a proof a text is a token that takes no bits.
+let texts (plan: Plan) =
+    let found = Collections.Generic.HashSet<int>()
+    let rec visit shape =
+        match shape.Form with
+        | Text slot -> found.Add slot |> ignore
+        | Tuple items
+        | Case(_, _, items)
+        | Pick(_, items)
+        | Call(_, items) -> List.iter visit items
+        | Record fields -> fields |> List.iter (snd >> visit)
+        | Cons(first, second)
+        | Select(_, first, second) ->
+            visit first
+            visit second
+        | Function(keys, result, other) -> List.iter visit (result :: other :: keys)
+        | Whole _
+        | Bit _
+        | Unit
+        | Nil -> ()
+    List.iter visit plan.Arguments
+    found
+
+let private words = [| ""; "a"; "b" |]
 
 let rec private comparable (types: Map<GlobalName, TypeDefinition>) active kind =
     if Set.contains kind active then
@@ -467,8 +490,8 @@ let decode (input: Expr) (shape: Shape) =
                         (Type.Function(intType, Type.Function(intType, boolType)))
                         (Core.Form.External("Elm.Kernel.Utils.equal", [ intType ]))
                 let rec choose n =
-                    if n = texts.Length - 1 then
-                        literal texts[n]
+                    if n = words.Length - 1 then
+                        literal words[n]
                     else
                         expr
                             shape.Type
@@ -482,7 +505,7 @@ let decode (input: Expr) (shape: Shape) =
                                             expr intType (Core.Form.Constant(Constant.Number(Integer(bigint n))))
                                         ]
                                     )),
-                                literal texts[n],
+                                literal words[n],
                                 choose (n + 1)
                             ))
                 (choose 0).Form
@@ -564,9 +587,9 @@ let show (plan: Plan) (values: int64 array) =
             if values[index] < 0L then $"({n})" else n
         | Text index ->
             "\""
-            + (if values[index] = 0L then texts[0]
-               elif values[index] = 1L then texts[1]
-               else texts[2])
+            + (if values[index] = 0L then words[0]
+               elif values[index] = 1L then words[1]
+               else words[2])
             + "\""
         | Bit index -> if values[index] = 1L then "True" else "False"
         | Unit -> "()"

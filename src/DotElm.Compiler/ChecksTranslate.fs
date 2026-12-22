@@ -103,13 +103,14 @@ type Question<'boolean> = { Violation: 'boolean; HasFunctionInputs: bool }
 // Bound recursion and bit blasting independently of the backend's own budget.
 let private maximumWork = 20000
 let private maximumDepth = 128
+let private maximumCompared = 2000000
 let private maximumInputBits = 512
 let private integerWidth = 64
 
 type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>, context: Context, root: Definition) =
     let alwaysTrue, alwaysFalse = solver.True, solver.False
     let mutable currentPlace = root.Name, root.Body.Site
-    let mutable workUsed, evaluationDepth, nextOpaque = 0, 0, 0
+    let mutable workUsed, evaluationDepth, nextOpaque, compared = 0, 0, 0, 0
     let mutable pathCondition = alwaysTrue
     let mutable contractsBeingOpened = Set.empty
     let globalValues = Dictionary<GlobalName * Type list, Value<'boolean, 'integer> * 'boolean>()
@@ -131,6 +132,9 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
             pathCondition <- previousPath
     let sameScalar left right = Unchecked.equals left right
     let rec identical left right =
+        // Values that share their parts are small in memory and can still be too large to walk.
+        compared <- compared + 1
+        if compared > maximumCompared then unknown "comparing these values exceeds the 2000000-part bound"
         match left, right with
         | Number left, Number right -> sameScalar left right
         | Boolean left, Boolean right -> sameScalar left right
@@ -331,7 +335,10 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
         | Type.Unit -> Unit
         | Type.Tuple items -> Product(List.map (arbitraryValue active) items)
         | Type.Record(fields, None) -> Record(Map.map (fun _ -> arbitraryValue active) fields)
-        | Type.Named(name, _) when Language.primitive name = Some Primitive.String -> freshOpaque ()
+        | Type.Named(name, _) when
+            Language.primitive name |> Option.exists (fun p -> p = Primitive.String || p = Primitive.List)
+            ->
+            freshOpaque ()
         | Type.Named(name, instantiation) when not (Set.contains kind active) ->
             match Map.tryFind name context.Types with
             | Some definition when not definition.Cases.IsEmpty ->
@@ -811,7 +818,8 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
             )
     member _.Question(plan: ChecksInput.Plan) =
         try
-            if plan.Bits |> Array.sumBy (fun isBit -> if isBit then 1 else integerWidth) |> (<) maximumInputBits then
+            let bits = plan.Bits |> Array.sumBy (fun isBit -> if isBit then 1 else integerWidth)
+            if bits - integerWidth * (ChecksInput.texts plan).Count > maximumInputBits then
                 unknown "symbolic inputs exceed 512 bits"
             let values = List.map fromInput plan.Arguments
             let head, headNeverFaults = evaluate root.Name Map.empty root.Body

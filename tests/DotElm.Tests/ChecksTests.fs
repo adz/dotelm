@@ -29,6 +29,51 @@ let ``commented conditions give one notice per file and are never checked`` () =
     Assert.Equal(1, Conditions.notices [ "Ordinary.elm", modules[appModule "Ordinary"].SourceText ] |> List.length)
     Assert.Empty(Conditions.notices [ "String.elm", "value = \"--@ requires False\"" ])
 
+[<Theory>]
+[<InlineData("True", "Proved")>]
+[<InlineData("False", "Refuted")>]
+let ``texts that a proof cannot look into do not count as large inputs`` onEqual expected =
+    let text =
+        "type Step = Begin String String String | Work String String String | Stop String String String\n"
+        + "kind : Step -> Int\n"
+        + "kind step =\n    case step of\n        Begin _ _ _ -> 1\n        Work _ _ _ -> 2\n        Stop _ _ _ -> 3\n"
+        + "same : Step -> Step -> Bool\n"
+        + $"same a b = if kind a == kind b then {onEqual} else True\n"
+    let report = (checker ()).Run(lower [ property text ])
+    let answer = report.Answers |> List.find (fun answer -> answer.Property.Name = "same")
+    Assert.True((answer.Verdict.ToString() = expected), answer.Diagnostic.Found)
+
+/// A list inside another type is every list, not those of up to three items: what looks past its first item is unknown.
+[<Theory>]
+[<InlineData("isDone (step job) || not (isDone job)", "Proved")>]
+[<InlineData("isDone job || not (isDone (step job))", "Refuted")>]
+[<InlineData("fits job (doing job)", "Proved")>]
+[<InlineData("fits (step job) (doing job)", "Refuted")>]
+[<InlineData("isDone (step (step (step (step (step job))))) || long job", "Unknown")>]
+[<InlineData("not (long job)", "Unknown")>]
+let ``a check on a list inside a type is proved by cases or not at all`` claim expected =
+    let text =
+        "type Job = Waiting (List Int) | Running Int (List Int) | Done\n"
+        + "isDone : Job -> Bool\nisDone job =\n    case job of\n        Done -> True\n        _ -> False\n"
+        + "step : Job -> Job\nstep job =\n    case job of\n        Waiting items -> next items\n"
+        + "        Running _ items -> next items\n        Done -> Done\n"
+        + "next : List Int -> Job\nnext items =\n    case items of\n        [] -> Done\n"
+        + "        first :: rest -> Running first rest\n"
+        + "type Act = Rest | Handle Int | Begin\n"
+        + "doing : Job -> Maybe Act\ndoing job =\n    case job of\n        Waiting _ -> Just Begin\n"
+        + "        Running item _ -> Just (Handle item)\n        Done -> Nothing\n"
+        + "suits : Job -> Act -> Bool\n"
+        + "suits job act =\n    case ( job, act ) of\n        ( Waiting _, Begin ) -> True\n"
+        + "        ( Running item _, Handle other ) -> item == other\n        _ -> False\n"
+        + "fits : Job -> Maybe Act -> Bool\nfits job act =\n    case act of\n        Just some -> suits job some\n"
+        + "        Nothing -> isDone job\n"
+        + "long : Job -> Bool\n"
+        + "long job =\n    case job of\n        Waiting (_ :: _ :: _ :: _ :: _) -> True\n        _ -> False\n"
+        + $"claim : Job -> Bool\nclaim job = {claim}\n"
+    let report = (checker ()).Run(lower [ property text ])
+    let answer = report.Answers |> List.find (fun answer -> answer.Property.Name = "claim")
+    Assert.True((answer.Verdict.ToString() = expected), answer.Diagnostic.Found)
+
 [<Fact>]
 let ``source conditions supply proof obligations with condition names and text`` () =
     let report =

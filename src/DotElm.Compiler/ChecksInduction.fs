@@ -48,11 +48,15 @@ let private reenters (definitions: Map<GlobalName, Definition>) start target all
     reachable definitions start
     |> Seq.exists (fun name -> not (Set.contains name allowed) && (references definitions[name].Body).Contains target)
 
-/// Input slots for one plan: values of the inducted type, and of any type already being built, are opaque.
-type private Slots(types: Map<GlobalName, TypeDefinition>, inducted: Type) =
+/// Input slots for one plan: values of the inducted type, and of any type already being built, are opaque. A list is
+/// opaque too or, when `opened`, either empty or a first element and an opaque rest.
+type private Slots(types: Map<GlobalName, TypeDefinition>, inducted: Type option, opened: bool) =
     let slots = ResizeArray<bool>()
     let mutable parts = 0
+    let mutable looked = false
     member _.Bits = slots.ToArray()
+    /// Whether anything was taken as its first level only.
+    member _.Looked = looked
     member _.Slot bit =
         slots.Add bit
         slots.Count - 1
@@ -60,10 +64,15 @@ type private Slots(types: Map<GlobalName, TypeDefinition>, inducted: Type) =
         parts <- parts + 1
         if parts > 256 then raise Unsupported
         let form =
-            if kind = ChecksInput.intType then ChecksInput.Whole(this.Slot false)
-            elif kind = ChecksInput.boolType then ChecksInput.Bit(this.Slot true)
-            elif kind = inducted || Set.contains kind active then ChecksInput.Text(this.Slot false)
-            else this.Composite (Set.add kind active) kind
+            if kind = ChecksInput.intType then
+                ChecksInput.Whole(this.Slot false)
+            elif kind = ChecksInput.boolType then
+                ChecksInput.Bit(this.Slot true)
+            elif Some kind = inducted || Set.contains kind active then
+                looked <- true
+                ChecksInput.Text(this.Slot false)
+            else
+                this.Composite (Set.add kind active) kind
         { Type = kind; Form = form }
     member private this.Composite active kind =
         match kind with
@@ -71,6 +80,12 @@ type private Slots(types: Map<GlobalName, TypeDefinition>, inducted: Type) =
         | Type.Tuple items -> ChecksInput.Tuple(List.map (this.Input active) items)
         | Type.Record(fields, None) ->
             ChecksInput.Record(fields |> Map.toList |> List.map (fun (label, kind) -> label, this.Input active kind))
+        | Type.Named(name, [ element ]) when opened && Language.primitive name = Some Primitive.List ->
+            looked <- true
+            let some = this.Slot true
+            let rest: ChecksInput.Shape = { Type = kind; Form = ChecksInput.Text(this.Slot false) }
+            let filled = ChecksInput.Cons(this.Input active element, rest)
+            ChecksInput.Select(some, { Type = kind; Form = ChecksInput.Nil }, { Type = kind; Form = filled })
         | Type.Named(name, _) when
             Language.primitive name |> Option.exists (fun p -> p = Primitive.String || p = Primitive.List)
             ->
@@ -129,7 +144,7 @@ let private casePlans (types: Map<GlobalName, TypeDefinition>) (parameters: Para
     if alternatives.Length > 16 then raise Unsupported
     alternatives
     |> List.map (fun alternative ->
-        let slots = Slots(types, parameter.Type)
+        let slots = Slots(types, Some parameter.Type, false)
         let arguments =
             parameters
             |> List.mapi (fun i p ->
@@ -138,6 +153,14 @@ let private casePlans (types: Map<GlobalName, TypeDefinition>) (parameters: Para
                 else
                     caseShape types slots p.Type alternative)
         ({ Arguments = arguments; Bits = slots.Bits; Bounded = false; Sizes = [||] }: ChecksInput.Plan))
+
+/// One plan of every argument, with lists and recursive types looked into to their first level wherever they are.
+let private openedPlan types (parameters: Parameter list) : ChecksInput.Plan =
+    let slots = Slots(types, None, true)
+    let arguments = parameters |> List.map (fun parameter -> slots.Input Set.empty parameter.Type)
+    // Without any, this is the question that was asked before.
+    if not slots.Looked then raise Unsupported
+    { Arguments = arguments; Bits = slots.Bits; Bounded = false; Sizes = [||] }
 
 /// Induction on one argument of `definition`: every call of `target` in its body must be on a strictly smaller
 /// value of that argument (a part of it, or a non-negative Int minus a positive literal) and is replaced by
@@ -386,6 +409,7 @@ type private Step =
 let private solveCases
     (context: ChecksTranslate.Context)
     (z3: ChecksZ3.Z3)
+    types
     definitions
     contracts
     (obligation: Definition)
@@ -394,7 +418,7 @@ let private solveCases
     let context = {
         context with
             Definitions = definitions
-            Types = Map.empty
+            Types = types
             InputRules = Map.empty
             Contracts = contracts
             Facts = facts definitions
@@ -447,7 +471,8 @@ let prove (context: ChecksTranslate.Context) z3 (eligibility: Expr option) (root
                         (conjunction item.Site (compare "Elm.Kernel.Utils.lt" values[index] before) allowed)
             Form.Let({ Recursive = false; Bindings = bindings }, check)
         induct context root root.Name replaceCall (fun rewritten plans ->
-            solveCases context z3 (definitions.Add(root.Name, rewritten)) Map.empty rewritten plans = Step.Holds)
+            let program = definitions.Add(root.Name, rewritten)
+            solveCases context z3 Map.empty program Map.empty rewritten plans = Step.Holds)
     | _ -> None
 
 let private occurrences target (item: Expr) =
@@ -832,6 +857,7 @@ let proveRecursive (context: ChecksTranslate.Context) z3 (eligibility: Expr opti
                     solveCases
                         context
                         z3
+                        Map.empty
                         program
                         (Map.ofList [ smaller, [ contract ] ])
                         (rebuilt obligation parts requires)
@@ -882,30 +908,37 @@ let proveByCases (context: ChecksTranslate.Context) z3 (root: Definition) =
         | _ -> false
     match root.Body.Form with
     | Form.Lambda(parameters, body) when body.Type = ChecksInput.boolType ->
+        // Checks that hold for every value (input-rule walks over elements without rules) would take the opaque rest
+        // apart; they are True, so they are replaced first.
+        let program =
+            lazy
+                (let settled = settle (always context.Definitions)
+                 (context.Definitions, reachable context.Definitions root.Name)
+                 ||> Seq.fold (fun program name ->
+                     match Map.tryFind name program with
+                     | Some(definition: Definition) ->
+                         program.Add(name, { definition with Body = settled definition.Body })
+                     | None -> program))
+        let holds types plans =
+            try
+                let program = program.Value
+                solveCases context z3 types program Map.empty program[root.Name] (plans ()) = Step.Holds
+            with Unsupported ->
+                false
+        let basis = "whose deeper parts it never inspects; checked 64-bit arithmetic"
         parameters
         |> List.indexed
         |> List.truncate 8
         |> List.tryPick (fun (index, parameter) ->
-            if not (recursive parameter.Type) then
-                None
+            if
+                recursive parameter.Type && holds Map.empty (fun () -> casePlans context.Types parameters index false)
+            then
+                Some $"cases of argument {parameter.Name}, {basis}"
             else
-                try
-                    let plans = casePlans context.Types parameters index false
-                    // Checks that hold for every value (input-rule walks over elements without rules) would take the
-                    // opaque rest apart; they are True, so they are replaced first.
-                    let settled = settle (always context.Definitions)
-                    let program =
-                        (context.Definitions, reachable context.Definitions root.Name)
-                        ||> Seq.fold (fun program name ->
-                            match Map.tryFind name program with
-                            | Some(definition: Definition) ->
-                                program.Add(name, { definition with Body = settled definition.Body })
-                            | None -> program)
-                    if solveCases context z3 program Map.empty program[root.Name] plans = Step.Holds then
-                        let basis = "whose deeper parts it never inspects; checked 64-bit arithmetic"
-                        Some $"cases of argument {parameter.Name}, {basis}"
-                    else
-                        None
-                with Unsupported ->
-                    None)
+                None)
+        |> Option.orElseWith (fun () ->
+            if holds context.Types (fun () -> [ openedPlan context.Types parameters ]) then
+                Some $"cases of its arguments and the lists in them, {basis}"
+            else
+                None)
     | _ -> None
