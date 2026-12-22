@@ -55,6 +55,13 @@ type Reader(root: string, parts: string list) =
         known <- files |> List.filter (fun (_, file) -> file.Written <= settled) |> Map.ofList
         files |> List.map (fun (_, file) -> file.Source)
 
+    /// The same, or nothing while an editor is replacing a file.
+    member this.TryRead() =
+        try
+            Some(this.Read())
+        with :? IOException ->
+            None
+
 /// The whole path of a source, for a debugger. The packages that come with the tool have no file, and keep their short one.
 let place root (path: string) =
     let own = Path.Combine(root, path)

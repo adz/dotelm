@@ -24,8 +24,8 @@ let private root =
 let private build (sources: (string * string) list) =
     let catalog =
         Bootstrap.load root
-        |> Result.bind (Bootstrap.add (Path.Combine(root, "platform", "control")))
-        |> Result.bind (Bootstrap.add (Path.Combine(root, "platform", "modbus")))
+        |> Result.bind (Bootstrap.add (Path.Combine(root, "builtin", "control")))
+        |> Result.bind (Bootstrap.add (Path.Combine(root, "builtin", "modbus")))
         |> Result.defaultWith (Diagnostics.text >> failwith)
     let sources: SourceFile list = [
         for name, text in sources ->

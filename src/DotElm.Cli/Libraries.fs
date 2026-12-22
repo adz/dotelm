@@ -12,7 +12,7 @@ let private settings = "dotelm.json"
 /// The ones that come with the tool, which every program may use.
 let builtIn = [
     for name in [ "control"; "modbus"; "terminal" ] ->
-        Path.Combine(AppContext.BaseDirectory, "libraries", "platform", name)
+        Path.Combine(AppContext.BaseDirectory, "libraries", "builtin", name)
 ]
 
 let builtInCode = [

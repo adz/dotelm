@@ -21,8 +21,9 @@ dotelm check --project DIR [--watch] [--library DIR]... [--assembly FILE]... [--
 dotelm new DIR [--control]
     Starts a project in the new folder DIR: a small program that checks and runs, with a rule, a test and instructions
     for coding agents. With --control it is a control program with a pretend plant.
-dotelm run --project DIR [--main Main.main] [-- ARGUMENT...]
-    Builds the program in memory and runs it until it ends or Ctrl+C is pressed.
+dotelm run --project DIR [--main Main.main] [--watch] [-- ARGUMENT...]
+    Builds the program in memory and runs it until it ends or is stopped, as by Ctrl+C. With --watch it starts again
+    from the beginning when its code changes; a version with errors is told, and the one before runs on.
 dotelm build --project DIR --out FILE [--release] [--main Main.main] [--name NAME] [--format text|msbuild]
     [--library DIR]... [--assembly FILE]... [--libraries DIR] [--short-paths]
     Makes a .NET assembly: a program that runs the value after --main, or without it one that .NET code calls. A library is a folder
@@ -450,11 +451,8 @@ let private checkEverything (options: Options) =
         | Ok catalog ->
             let checker = Everything.Checker(project, catalog, assemblies options)
             if options.ContainsKey "--watch" then
-                use stop = new CancellationTokenSource()
-                Console.CancelKeyPress.Add(fun pressed ->
-                    pressed.Cancel <- true
-                    stop.Cancel())
-                Everything.watch checker (Project.checksReader project).Read (printf "%s") stop.Token
+                use stop = new DotElm.StopSignals()
+                Everything.watch checker (Project.checksReader project).TryRead (printf "%s") stop.Token
                 0
             else
                 let answer = checker.Check sources
@@ -472,50 +470,56 @@ let private checkEverything (options: Options) =
                         0
                     | Error reason -> problem reason
 
-/// `run`: the program, with the services of this machine and those its libraries add.
+/// The services of this machine and those that libraries add.
+let private servicesOf (assemblies: Reflection.Assembly list) =
+    (DotElm.Services.None.With<DotElm.Core.IClock>(DotElm.Core.SystemClock()), assemblies)
+    ||> List.fold (fun services assembly ->
+        (services, assembly.GetExportedTypes() |> Array.collect _.GetMethods())
+        ||> Array.fold (fun services method ->
+            if method.IsDefined(typeof<DotElm.AddsServicesAttribute>, false) then
+                method.Invoke(null, [| services |]) :?> DotElm.Services
+            else
+                services))
+
+/// `run`: the program, once or again whenever its code changes.
 let private run (options: Options) =
+    let project = options["--project"]
     let main = options |> Map.tryFind "--main" |> Option.defaultValue "Main.main"
     match catalog options () with
     | Error problems -> problem (Diagnostics.text problems)
     | Ok catalog ->
         let assemblies = assemblies options
-        let sources = read true (fun () -> Project.sources options["--project"])
-        let place = Project.place options["--project"]
-        match Build.programAt place "Program" catalog assemblies sources (Build.Purpose.Run main) with
-        | Error problems ->
-            printf "%s" problems
-            1
-        | Ok image ->
-            let services =
-                (DotElm.Services.None.With<DotElm.Core.IClock>(DotElm.Core.SystemClock()), assemblies)
-                ||> List.fold (fun services assembly ->
-                    (services, assembly.GetExportedTypes() |> Array.collect _.GetMethods())
-                    ||> Array.fold (fun services method ->
-                        if method.IsDefined(typeof<DotElm.AddsServicesAttribute>, false) then
-                            method.Invoke(null, [| services |]) :?> DotElm.Services
-                        else
-                            services))
-            use stop = new CancellationTokenSource()
-            Console.CancelKeyPress.Add(fun pressed ->
-                pressed.Cancel <- true
-                stop.Cancel())
-            try
-                DotElm.Host
-                    .Run(DotElm.Host.Load(new MemoryStream(image)), services, stop.Token)
-                    .GetAwaiter()
-                    .GetResult()
-            with :? OperationCanceledException when stop.IsCancellationRequested ->
-                130
+        let build sources =
+            Build.programAt (Project.place project) "Program" catalog assemblies sources (Build.Purpose.Run main)
+        if options.ContainsKey "--watch" then
+            use stop = new DotElm.StopSignals()
+            let files = Project.sourcesReader project
+            RunAgain.watch (fun () -> servicesOf assemblies) files.TryRead build (eprintf "%s")
+            |> _.RunSynchronously((), stop.Token)
+            |> ignore
+            stop.Code
+        else
+            match build (read true (fun () -> Project.sources project)) with
+            | Error problems ->
+                printf "%s" problems
+                1
+            | Ok image ->
+                let services = servicesOf assemblies
+                use stop = new DotElm.StopSignals()
+                try
+                    DotElm.Host
+                        .Run(DotElm.Host.Load(new MemoryStream(image)), services, stop.Token)
+                        .GetAwaiter()
+                        .GetResult()
+                with :? OperationCanceledException when stop.Token.IsCancellationRequested ->
+                    stop.Code
 
 /// `serve`: keeps the compiler for one project until Ctrl+C.
 let private serve (options: Options) =
     match Protocol.startWith options["--project"] (assemblies options) (catalog options) with
     | Error problems -> problem (Diagnostics.text problems)
     | Ok state ->
-        use stop = new CancellationTokenSource()
-        Console.CancelKeyPress.Add(fun pressed ->
-            pressed.Cancel <- true
-            stop.Cancel())
+        use stop = new DotElm.StopSignals()
         (Service.serve options["--pipe"] state (fun () -> printfn "ready") stop.Token).Wait()
         0
 

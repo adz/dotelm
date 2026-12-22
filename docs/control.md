@@ -1,7 +1,7 @@
 # Control programs
 
 A control program reads its inputs, works out its outputs and writes them, at a fixed interval, as a PLC does. You write
-the logic. `Control`, in [platform/control](../platform/control), does the rest and makes the outputs safe when anything
+the logic. `Control`, in [builtin/control](../builtin/control), does the rest and makes the outputs safe when anything
 goes wrong.
 
 ```bash
@@ -12,6 +12,10 @@ dotelm check --project . --watch
 ```
 
 This makes the example of this page and runs it with a pretend tank, which prints what is done to it. Ctrl+C stops it.
+
+`dotelm run --project . --watch` starts the program again whenever its code changes. The version before first makes its
+outputs safe, closes its connections and ends; only then does the new one start, as if for the first time. A version with
+errors is not started, and the one before runs on. A change in a library's .NET code needs a new `dotelm run`.
 
 ## The logic
 
@@ -61,7 +65,7 @@ everything is ready before time counts. After that it scans until something ends
 | Reading or writing fails | Writes the safe outputs, then fails with the reason |
 | The logic has a fault, such as an overflow | The same |
 | A scan takes longer than `limit`, even if it never ends | The same |
-| The program is stopped | Writes the safe outputs, then ends |
+| The program is stopped: Ctrl+C, `kill`, a service manager, a closed terminal | Writes the safe outputs, then ends |
 
 The message says whether the safe outputs were written. A write that has begun is waited for first, so that it cannot
 arrive after them.
@@ -85,13 +89,13 @@ Equipment that speaks Modbus TCP needs no such library: see [modbus.md](modbus.m
 ## Trying it without equipment
 
 `Control.simulate` runs the same logic against a pretend machine, in an ordinary Elm test. You say what the machine does
-with the outputs and what its sensors read. [The example's tests](../platform/new/control/tests/Spec.elm) fill and heat an
+with the outputs and what its sensors read. [The example's tests](../builtin/new/control/tests/Spec.elm) fill and heat an
 empty tank this way.
 
 ## What it cannot do
 
-- When the computer or its power fails, nothing here can write outputs. The equipment needs a watchdog of its own that makes
-  it safe when no output arrives.
+- When the computer or its power fails, or after `kill -9`, nothing here can write outputs. The equipment
+  needs a watchdog of its own that makes it safe when no output arrives.
 - A write that takes longer than `limit` gets as long once more. Then it is told to stop, gets that time a last time, and
   the safe outputs are written. If it reaches the equipment later still, it can undo them.
 - This is not certified for protecting people. Emergency stops belong in hardware made for that.

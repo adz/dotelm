@@ -173,22 +173,16 @@ let exitCode answer = if answer.Says then Verification.exitCode answer.Report el
 let changes = 20
 
 /// Answers again whenever a file is saved, until it is stopped.
-let watch (checker: Checker) (read: unit -> SourceFile list) (say: string -> unit) (stop: CancellationToken) =
-    let current () =
-        // An editor may be replacing the file at this moment.
-        try
-            Some(read ())
-        with :? IO.IOException ->
-            None
+let watch (checker: Checker) (read: unit -> SourceFile list option) (say: string -> unit) (stop: CancellationToken) =
     let mutable seen = []
     while not stop.IsCancellationRequested do
-        match current () with
+        match read () with
         | Some sources when sources <> seen ->
             seen <- sources
             let answer = checker.Check sources
             say (text answer)
             if answer.Says && exitCode answer = 0 then
-                let same () = not stop.IsCancellationRequested && current () |> Option.forall ((=) sources)
+                let same () = not stop.IsCancellationRequested && read () |> Option.forall ((=) sources)
                 match checker.Gaps(sources, changes, same) with
                 | Ok gaps when same () -> say (gapsText gaps)
                 | Ok _ -> ()

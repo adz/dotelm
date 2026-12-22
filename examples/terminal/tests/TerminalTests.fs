@@ -17,7 +17,7 @@ let private image =
     lazy
         (let catalog =
             Bootstrap.load root
-            |> Result.bind (Bootstrap.add (Path.Combine(folder, "..", "..", "platform", "terminal")))
+            |> Result.bind (Bootstrap.add (Path.Combine(folder, "..", "..", "builtin", "terminal")))
             |> function
                 | Ok value -> value
                 | Error errors -> failwith (Diagnostics.text errors)

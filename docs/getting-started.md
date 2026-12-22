@@ -28,7 +28,8 @@ dotelm check --project . --watch
 ```
 
 `new` makes a small program with a rule, a check, two tests and instructions for coding agents. `run` builds it in memory
-and runs it; what follows `--` are the program's arguments. `dotelm new tank --control` makes a control program instead
+and runs it; what follows `--` are the program's arguments. With `--watch` the program starts again whenever its code
+changes, and a version with errors leaves the one before running. `dotelm new tank --control` makes a control program instead
 ([control.md](control.md)).
 
 The rest of this page builds a project by hand, to show what each part is.

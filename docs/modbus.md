@@ -65,7 +65,7 @@ A write that fails may still have been done: the answer can be lost after the de
 
 ## A pattern for other connectors
 
-The library in [platform/modbus](../platform/modbus) has three parts, and one for another protocol can be made the same
+The library in [builtin/modbus](../builtin/modbus) has three parts, and one for another protocol can be made the same
 way ([dotnet.md](dotnet.md)):
 
 - `Modbus.elm` is what programs use: ordinary tasks that can fail.

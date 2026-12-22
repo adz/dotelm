@@ -347,6 +347,13 @@ public sealed class Services
 
     public bool Has(Type service) => found.ContainsKey(service);
 
+    /// <summary>Closes what the services hold open, such as connections, once nothing uses them any more.</summary>
+    public void Close()
+    {
+        foreach (var service in found.Values)
+            (service as IDisposable)?.Dispose();
+    }
+
     public T Get<T>()
         where T : class =>
         found.TryGetValue(typeof(T), out var service)

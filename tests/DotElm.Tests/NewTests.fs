@@ -47,8 +47,9 @@ let ``a new program runs, checks, and may be released`` () =
         |> expect 0 "3 proved, 0 tested not proved"
         dotelm folder [ "new"; "shop" ] |> expect 2 "already there")
 
-[<Fact>]
-let ``a new control program builds its .NET code, and Ctrl+C makes the outputs safe`` () =
+/// Ctrl+C, what `kill` and a service manager send, and what a program gets when its terminal is closed.
+[<Theory; InlineData("INT", 130); InlineData("TERM", 143); InlineData("HUP", 129)>]
+let ``a new control program builds its .NET code, and makes the outputs safe however it is stopped`` (signal, code) =
     if not (OperatingSystem.IsWindows()) then
         inFolder (fun folder ->
             dotelm folder [ "new"; "tank"; "--control" ] |> expect 0 "Made tank"
@@ -60,14 +61,20 @@ let ``a new control program builds its .NET code, and Ctrl+C makes the outputs s
                 running.Kill true
                 failwith "The tank did not start."
             Assert.True((first.Result = "level 0, temperature 20: inlet on"), $"{first.Result}{errors}")
-            use interrupt = Process.Start("kill", [ "-INT"; string running.Id ])
-            interrupt.WaitForExit()
+            use stop = Process.Start("kill", [ "-" + signal; string running.Id ])
+            stop.WaitForExit()
             let rest = running.StandardOutput.ReadToEndAsync()
             Assert.True(running.WaitForExit 30_000)
             Assert.EndsWith("inlet off\n", rest.Result)
-            Assert.Equal(130, running.ExitCode)
-            dotelm tank [ "check"; "--project"; "." ] |> expect 0 "OK: 5 rules proved, 2 tests passed."
-            dotelm tank [ "format"; "--project"; "."; "--check" ] |> expect 0 "")
+            Assert.Equal(code, running.ExitCode))
+
+[<Fact>]
+let ``a new control program is right as it is made`` () =
+    inFolder (fun folder ->
+        dotelm folder [ "new"; "tank"; "--control" ] |> expect 0 "Made tank"
+        let tank = Path.Combine(folder, "tank")
+        dotelm tank [ "check"; "--project"; "." ] |> expect 0 "OK: 5 rules proved, 2 tests passed."
+        dotelm tank [ "format"; "--project"; "."; "--check" ] |> expect 0 "")
 
 [<Fact>]
 let ``a library is built again when its code changes, and its mistakes are told`` () =
@@ -95,3 +102,57 @@ let ``a dotelm.json that is not right is told`` (text: string, expected: string)
         dotelm folder [ "new"; "shop" ] |> expect 0 ""
         File.WriteAllText(Path.Combine(folder, "shop", "dotelm.json"), text)
         dotelm folder [ "check"; "--project"; "shop" ] |> expect 2 expected)
+
+/// What a running program says, line by line.
+let private lines (from: StreamReader) =
+    let said = new Collections.Concurrent.BlockingCollection<string>()
+    let read () =
+        let mutable line = from.ReadLine()
+        while not (isNull line) do
+            said.Add line
+            line <- from.ReadLine()
+        said.CompleteAdding()
+    Thread(read, IsBackground = true).Start()
+    said
+
+[<Fact>]
+let ``a watched control program makes its outputs safe before the next version starts, and errors leave it running``
+    ()
+    =
+    if not (OperatingSystem.IsWindows()) then
+        inFolder (fun folder ->
+            dotelm folder [ "new"; "tank"; "--control" ] |> expect 0 "Made tank"
+            let tank = Path.Combine(folder, "tank")
+            use running = start tank [ "run"; "--project"; "."; "--watch" ]
+            try
+                let output = lines running.StandardOutput
+                let errors = lines running.StandardError
+                let next (lines: Collections.Concurrent.BlockingCollection<string>) =
+                    let mutable line = null
+                    if not (lines.TryTake(&line, 120_000)) then failwith "It said nothing more."
+                    line
+                let rec until (part: string) lines =
+                    let line = next lines
+                    if line.Contains part then line else until part lines
+                Assert.Equal("level 0, temperature 20: inlet on", next output)
+                let main = Path.Combine(tank, "src", "Main.elm")
+                let right = File.ReadAllText main
+                File.WriteAllText(main, right.Replace("every = 100", "every = True"))
+                until "T001" errors |> ignore
+                until "The version before is kept." errors |> ignore
+                Assert.False(running.HasExited)
+                // Nothing that runs is different, nor the line of anything, so nothing starts again.
+                File.WriteAllText(main, right + "\n\n-- A comment.\n")
+                Thread.Sleep 1500
+                File.WriteAllText(main, right.Replace("every = 100", "every = 90"))
+                Assert.Equal("The new version starts.", next errors)
+                let said = [ until "inlet off" output; next output ]
+                // A first start: the pretend plant is a new one too.
+                Assert.Equal("level 0, temperature 20: inlet on", said[1])
+                use interrupt = Process.Start("kill", [ "-INT"; string running.Id ])
+                interrupt.WaitForExit()
+                Assert.EndsWith("inlet off", until "inlet" output)
+                Assert.True(running.WaitForExit 30_000)
+                Assert.Equal(130, running.ExitCode)
+            finally
+                if not running.HasExited then running.Kill true)

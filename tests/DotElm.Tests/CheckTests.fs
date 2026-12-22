@@ -99,7 +99,8 @@ let ``saving a file gives a new answer`` () =
         use stop = new CancellationTokenSource(TimeSpan.FromMinutes 1.)
         use said = new BlockingCollection<string>()
         let watching =
-            Tasks.Task.Run(fun () -> Everything.watch checker (Project.checksReader folder).Read said.Add stop.Token)
+            Tasks.Task.Run(fun () ->
+                Everything.watch checker (Project.checksReader folder).TryRead said.Add stop.Token)
         let rec next (start: string) =
             let text = said.Take stop.Token
             if text.Contains start then () else next start

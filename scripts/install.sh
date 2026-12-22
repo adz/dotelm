@@ -20,7 +20,11 @@ dotnet_root="$(dirname "$(dirname "$runtime")")"
 mkdir -p "$prefix/share" "$prefix/bin"
 # Only ever these two names, in the folder made above. The old one is there until the new one is complete.
 (cd "$prefix/share" && rm -rf ./dotelm.new ./dotelm.old)
-dotnet publish src/DotElm.Cli -c Release -v quiet -nologo -nr:false -o "$prefix/share/dotelm.new"
+# With its machine code made here, a command starts a third faster. That needs packages for this system, which are
+# not in the lock files of the repository, so they get files of their own.
+dotnet publish src/DotElm.Cli -c Release -v quiet -nologo -nr:false -o "$prefix/share/dotelm.new" \
+	--use-current-runtime --self-contained false -p:PublishReadyToRun=true \
+	-p:NuGetLockFilePath=obj/install.lock.json -p:RestoreLockedMode=false
 (
 	cd "$prefix/share"
 	if [ -d ./dotelm ]; then mv ./dotelm ./dotelm.old; fi

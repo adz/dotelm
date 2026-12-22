@@ -1,5 +1,25 @@
 # Architecture
 
+## What belongs where
+
+| Part | What it is | What it does not know |
+| --- | --- | --- |
+| Elm program | Logic, state and rules, written by the user | How it is started, deployed or replaced |
+| Runtime | Runs one program: timers, the control loop, connectors, safe outputs when it stops | Other programs, versions, the compiler |
+| dotelm | The developer's tool: compile, check, test, and run while someone edits | Servers, deployments, users |
+| Platform | A hosted product, not in this repository and not started: which version of which program runs where, starting, stopping and replacing them, configuration, a user interface | The inside of a program |
+
+A platform needs three things from a program: to start it, to stop it so that it ends safely, and to hear whether it is well.
+It gives each program a process of its own, so that no program can take it down.
+
+A program gets a new version in one of two ways, with nothing in between:
+
+- **Restart:** the old version ends and closes every connection, and the new one starts as if for the first time. State is lost.
+  `dotelm run --watch` does this while someone edits.
+- **Upgrade:** the new version gets the whole state and every connection. When the type of the state has changed in any way, that
+  needs a function written for it, and without one the upgrade is refused with the reasons. **Open:** the design, including
+  what happens when that function fails; nothing of it is built.
+
 ## Stages
 
 ```text

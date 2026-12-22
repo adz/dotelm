@@ -2,7 +2,7 @@
   <PropertyGroup><IsTestProject>true</IsTestProject><IsPackable>false</IsPackable></PropertyGroup>
   <ItemGroup>
     <Compile Include="TerminalTests.fs" />
-    <ProjectReference Include="../../../platform/terminal/DotElm.Terminal.csproj" />
+    <ProjectReference Include="../../../builtin/terminal/DotElm.Terminal.csproj" />
     <ProjectReference Include="../../../src/DotElm.Compiler/DotElm.Compiler.fsproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />

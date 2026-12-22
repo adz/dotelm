@@ -64,7 +64,9 @@ Everything that the application's modules expose can be used:
 ## Linked programs and Native AOT
 
 Set `<ElmMain>Main.main</ElmMain>` in the importing .NET project to compile a runnable image through the same targets.
-The host calls `Host.Run(new Image(), services)` directly. Publish the host for `linux-x64` with the MSBuild property
+The host calls `Host.Run(new Image(), services)` directly. A host whose program must end properly, such as one that controls
+equipment, makes a `StopSignals` and gives `Host.Run` its `Token`: .NET otherwise ends at once when a service manager, `kill`
+or a closed terminal says stop. Publish the host for `linux-x64` with the MSBuild property
 `PublishAot=true` to produce native code. Build the compiler first in the same configuration.
 `ElmDotnet` optionally selects the dotnet executable used by the targets, such as a resource-limiting wrapper.
 

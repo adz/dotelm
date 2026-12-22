@@ -19,7 +19,7 @@ let private root =
         if File.Exists(Path.Combine(folder, "DotElm.slnx")) then folder else up (Path.GetDirectoryName folder)
     up AppContext.BaseDirectory
 
-let private folder name = Path.Combine(root, "platform", name)
+let private folder name = Path.Combine(root, "builtin", name)
 
 let private build (change: string -> string) =
     let catalog =

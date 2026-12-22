@@ -3,7 +3,6 @@ module Example.Web.Host.Program
 
 open System
 open System.IO
-open System.Threading
 open Example.Web
 open DotElm
 open DotElm.Core
@@ -12,10 +11,7 @@ open DotElm.Core
 let main arguments =
     match arguments with
     | [| program; database; port |] ->
-        use stop = new CancellationTokenSource()
-        Console.CancelKeyPress.Add(fun pressed ->
-            pressed.Cancel <- true
-            stop.Cancel())
+        use stop = new StopSignals()
         let services =
             Services.None
                 .With<IClock>(SystemClock())

@@ -11,13 +11,13 @@ The implemented milestones' proof requirements and speed limits are in [acceptan
 
 ## Open
 
-The aim is the simplest platform for two kinds of application: those an AI writes, and those that control equipment. Work
+The aim is the simplest way to write and run two kinds of application: those an AI writes, and those that control equipment. Work
 is worth doing if it helps one of them or takes a part away. Agreed on 23 December 2026, in this order:
 
 1. `Task` on Axial, so that there is one runtime (16).
 2. One `dotelm check`: types, rules, tests and missing rules in one answer, again whenever a file is saved (built, 12).
 3. A base for control applications: inputs read at a fixed interval, the logic, then the outputs, which go to a safe state
-   on any fault. Rules about the outputs are proved before a release (built: `platform/control`).
+   on any fault. Rules about the outputs are proved before a release (built: `builtin/control`).
 
 4. `dotelm new`, `dotelm run`, `dotelm.json` and `scripts/install.sh` (built).
 5. Two real applications, one of each kind (11).
@@ -61,7 +61,7 @@ in Elm where the cost allows, so that proofs can see them. Then the formatter, i
 - *Threads.* Waiting stays on the threads .NET shares, a call that blocks gets one of its own, and a long calculation in
   Elm can be given to a few set aside. Stopping a calculation needs the same checks as the limit on recursion.
 - *Steps in order.* Whether they need syntax of their own is decided on a real sequence written with these.
-- Code is upgraded and unloaded without a separate process.
+- A running program gets a new version as [architecture.md](architecture.md#what-belongs-where) says: by a restart, or later by an upgrade.
 
 **17: A limit on recursion** with a fault of its own. It never supports a proof.
 

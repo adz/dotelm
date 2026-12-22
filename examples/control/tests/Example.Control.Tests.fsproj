@@ -5,9 +5,9 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../../platform/new/control/plant/Plant.fs" Link="Plant.fs" />
+    <Compile Include="../../../builtin/new/control/plant/Plant.fs" Link="Plant.fs" />
     <Compile Include="ControlTests.fs" />
-    <ProjectReference Include="../../../platform/control/DotElm.Control.fsproj" />
+    <ProjectReference Include="../../../builtin/control/DotElm.Control.fsproj" />
     <ProjectReference Include="../../../src/DotElm.Compiler/DotElm.Compiler.fsproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
