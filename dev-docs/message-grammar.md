@@ -255,6 +255,18 @@ Elm's types cannot say the third, because a value may be used twice or not at al
 
 The side that asks is the same the other way round: its state holds what it asked until the reply comes.
 
+## What exists
+
+| | Reads and writes | State machine | Proofs |
+| --- | --- | --- | --- |
+| [RecordFlux](https://docs.adacore.com/live/wave/recordflux/html/recordflux_ug/20-overview.html) (SPARK) | Yes | In a language of its own | Yes |
+| [EverParse 3D](https://project-everest.github.io/everparse/3d.html) (C) | Mostly checks input | No | Yes |
+| [Spicy](https://docs.zeek.org/projects/spicy) (C++) | Reads | Code in hooks inside the grammar | No |
+| [Kaitai Struct](https://doc.kaitai.io/serialization.html) (many) | Writes only in Java and Python | No | No |
+
+RecordFlux is nearest, and is to be read before the grammar is settled: what its messages can say, and which mistakes in a
+specification it finds. Its state machines are a second language; here they are Elm, which has a checker and a prover already.
+
 ## Before it is built
 
 1. Settle the two open points on text.
