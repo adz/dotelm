@@ -106,13 +106,33 @@ let ``a rule is proved only when it holds for every value a text function could 
             | "Q001"
             | "Q007" -> item.GetProperty("id").GetString().Split(':', 4)[3]
             | code ->
-                // Tested or not checked, and never called a bug of the prover.
-                Assert.Contains(code, [ "Q004"; "Q006" ])
+                // Shown to be wrong, tested or not checked, and never called a bug of the prover.
+                Assert.Contains(code, [ "Q002"; "Q004"; "Q006" ])
     ]
     Assert.Equal<string list>(
         [ "provedEither"; "provedGuarded"; "provedGuarded/requires1 of Rules.small"; "provedSame"; "small/ensures1" ],
         List.sort proved
     )
+
+/// 64-bit numbers end somewhere, also when they were typed in.
+[<Fact>]
+let ``a mistake with a typed-in number is shown with the text that causes it`` () =
+    let found =
+        answers
+            """module Rules exposing (next)
+
+
+next : String -> Bool
+next text =
+    case String.toInt text of
+        Just number ->
+            number + 1 > number
+
+        Nothing ->
+            True
+"""
+    Assert.Contains("Q002", found)
+    Assert.Contains("9223372036854775807", found)
 
 /// Proofs rely on it that these never fail and give the same answer again.
 [<Fact>]

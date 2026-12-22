@@ -54,7 +54,11 @@ let texts (plan: Plan) =
     List.iter visit plan.Arguments
     found
 
-let private words = [| ""; "a"; "b" |]
+/// The texts that generated cases try: some are numbers, for code that reads what a person typed.
+let words = [| ""; "a"; "b"; "0"; "-1"; "12"; "9223372036854775807" |]
+
+/// Which text a round tries in a slot: first the same one everywhere, later different ones.
+let private wordFor round slot = int64 ((round + round / words.Length * slot) % words.Length)
 
 let rec private comparable (types: Map<GlobalName, TypeDefinition>) active kind =
     if Set.contains kind active then
@@ -420,9 +424,11 @@ let functionResults (plan: Plan) =
 let sample (plan: Plan) round (random: Random) =
     let edge = [| 0L; 1L; -1L; Int64.MinValue; Int64.MaxValue; 2L; -2L |]
     if plan.Sizes.Length = 0 then
+        let texts = texts plan
         plan.Bits
         |> Array.mapi (fun b bit ->
-            if bit then int64 ((round + b) % 2)
+            if texts.Contains b then wordFor round b
+            elif bit then int64 ((round + b) % 2)
             elif round < 3 then edge[round]
             elif round < edge.Length then edge[(round + b) % edge.Length]
             elif round = 7 then int64 (b % 2)
@@ -446,7 +452,7 @@ let sample (plan: Plan) round (random: Random) =
                     | 6 -> -2L
                     | _ -> int64 (((mode - 7) >>> ((index - 1) % 6)) &&& 1)
             | Bit index -> result[index] <- int64 (mode % 2)
-            | Text index -> result[index] <- int64 (mode % 3)
+            | Text index -> result[index] <- wordFor mode index
             | Pick(index, items) ->
                 result[index] <- int64 variant
                 fill items[variant]
@@ -587,9 +593,10 @@ let show (plan: Plan) (values: int64 array) =
             if values[index] < 0L then $"({n})" else n
         | Text index ->
             "\""
-            + (if values[index] = 0L then words[0]
-               elif values[index] = 1L then words[1]
-               else words[2])
+            + (if values[index] >= 0L && values[index] < int64 words.Length then
+                   words[int values[index]]
+               else
+                   Array.last words)
             + "\""
         | Bit index -> if values[index] = 1L then "True" else "False"
         | Unit -> "()"

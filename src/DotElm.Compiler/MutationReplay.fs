@@ -49,7 +49,6 @@ let private fitsWord (number: bigint) = number >= bigint Int64.MinValue && numbe
 
 /// The word for a counterexample's literal value, when the shape is one input word: None when it is not such a shape.
 let private literalWord (shape: ChecksInput.Shape) (syntax: Expression) : (int * int64) option option =
-    let texts = [ ""; "a"; "b" ]
     match shape.Form, syntax with
     | ChecksInput.Whole index, NumberLiteral(Integer number) ->
         Some(if fitsWord number then Some(index, int64 number) else None)
@@ -57,8 +56,8 @@ let private literalWord (shape: ChecksInput.Shape) (syntax: Expression) : (int *
         Some(if fitsWord -number then Some(index, int64 -number) else None)
     | ChecksInput.Bit index, Reference name when name.Value = [ "True" ] || name.Value = [ "False" ] ->
         Some(Some(index, (if name.Value = [ "True" ] then 1L else 0L)))
-    | ChecksInput.Text index, StringLiteral text when List.contains text texts ->
-        Some(Some(index, int64 (List.findIndex ((=) text) texts)))
+    | ChecksInput.Text index, StringLiteral text when Array.contains text ChecksInput.words ->
+        Some(Some(index, int64 (Array.IndexOf(ChecksInput.words, text))))
     | (ChecksInput.Whole _ | ChecksInput.Bit _ | ChecksInput.Text _), _ -> Some None
     | _ -> None
 

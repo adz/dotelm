@@ -24,7 +24,7 @@ is worth doing if it helps one of them or takes a part away. Agreed on 23 Decemb
 6. Fewer parts: one way to call .NET, and one proof engine if measurements allow it.
 
 A rule may now depend on typed-in numbers: proofs take `String.toInt` and some other text functions as giving any value of
-their type. Next for this: sampled texts that are often numbers, so that a real mistake is shown with an example.
+their type, and generated cases try texts that are numbers.
 
 Writing our own tools in Elm (14) is postponed.
 
