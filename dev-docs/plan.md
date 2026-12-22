@@ -21,7 +21,9 @@ is worth doing if it helps one of them or takes a part away. Agreed on 23 Decemb
 
 4. `dotelm new`, `dotelm run`, `dotelm.json` and `scripts/install.sh` (built).
 5. Two real applications, one of each kind (11).
-6. Fewer parts: one way to call .NET, and one proof engine if measurements allow it.
+6. Fewer parts. .NET is called through `dotelm bind`, and by hand only for what it cannot do; the C# helpers stay,
+   because the generated code and our own libraries use them. Both proof engines stay: with many rules a full proof takes twice as long without
+   the diagrams ([prover.md](prover.md#why-there-are-two-solvers)).
 
 A rule may now depend on typed-in numbers: proofs take `String.toInt` and some other text functions as giving any value of
 their type, and generated cases try texts that are numbers.

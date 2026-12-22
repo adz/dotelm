@@ -69,3 +69,18 @@ says so; a full run replaces those unknowns. The two list rules stay bounded rat
 `Maybe.map` with a known function is answered. The two-unknown multiplication rule is refuted by compiled sampling
 before any solver runs. The Boolean-diagram tier is measured in `ChecksSpeedTests`.
 z3 is measured on the account rules because that is where the diagram tier runs out of work.
+
+### Why there are two solvers
+
+Measured on 23 December 2026, to see whether the diagrams could go. z3 alone passes the 180 prover tests and proves or
+refutes nothing wrongly. On projects of up to 24 rules it is as fast. With more rules, `prove --full` takes longer:
+
+| Rules | Both | z3 alone |
+| --- | --- | --- |
+| 50 | 1.3 s | 1.6 s |
+| 200 | 2.0 s | 3.4 s |
+| 1,000 | 5.4 s | 12.3 s |
+
+It also leaves one false rule of the `attacks` fixture unproved instead of refuted, because only the diagrams can tell
+that a recursion stops for the inputs in question. So the diagrams stay. The full tier asks its questions one at a time;
+asking them side by side would be the way to try this again.

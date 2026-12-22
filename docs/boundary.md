@@ -2,7 +2,10 @@
 
 Write a library with an Elm API and a .NET implementation to use clocks, storage or other services from Elm.
 The same boundary serves elm/core's primitives and program interpreters; none is built into the compiler by name.
-For example, a clock library can expose a task that reads the current time:
+
+**Start with [`dotelm bind`](#generated-bindings).** Name the .NET methods and it writes both sides, catches what they
+throw and closes what they open. Write a foreign module by hand only for what it cannot bind, or when the host has to be
+able to replace the service, as with a clock or a database in a test. Prefer F# for that, where a `Task` is a `Flow`.
 
 ## Foreign modules
 
