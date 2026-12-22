@@ -42,6 +42,22 @@ in Elm where the cost allows, so that proofs can see them. Then the formatter, i
 
 **17: A limit on recursion** with a fault of its own. It never supports a proof.
 
+**18: A full check under 5 minutes, an everyday one under 1.** Measured on 22 December 2026 (8 cores, 4 test threads):
+
+| Stage | Time |
+| --- | --- |
+| format and readability | 15 s |
+| build after a change, one project at a time | 70 s |
+| tests: 851 s of work in parallel, 80 s alone | 320 s |
+| corpus scores | 115 s |
+| speed: Release build 32 s, measuring 77 s | 110 s |
+
+The slowest tests are the chains of edits in BuildTests (two seeds, 60 s each), fifty fixed mutations (53 s), mutate
+with tests (32 s) and very long expressions (29 s). Trimming them cannot halve the total. Running the scores beside
+the tests can, but only once their answers do not depend on how busy the machine is: deadlines counted in work, with
+z3's `rlimit` in place of its time limit. Speed has to be measured alone. An everyday check builds what changed and
+runs the tests that depend on it.
+
 Hosting, storage, replay, grants, sign-in, clustering and screens are not part of this compiler. They are built on the
 boundary by other projects.
 
