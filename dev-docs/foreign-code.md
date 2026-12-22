@@ -44,8 +44,8 @@ What a method can throw is not in its metadata and cannot be worked out reliably
 A method wrongly called pure could make a proof false. One wrongly called a `Task` only costs convenience.
 
 Built (`src/DotElm.Cli/Bind.fs`, runtime part `src/DotElm.Core/Bound.cs`, example `examples/files`): numbers, floats,
-`Bool`, `String`, arrays as `List`, `Nullable<T>`, listed classes, constructors, instance and static methods, `Task` and
-`ValueTask`. Not yet: generic methods and types, `IEnumerable<T>`, records and enums, callbacks, effects recorded per
+`Bool`, `String`, arrays and generic collections as `List`, `Nullable<T>`, listed classes, constructors, instance and static methods, `Task` and
+`ValueTask`. Not yet: generic methods, dictionaries, records and enums, callbacks, effects recorded per
 call and reported by the compiler, and `Needs` for bound methods, so a test cannot give another implementation (hiding
 does that).
 

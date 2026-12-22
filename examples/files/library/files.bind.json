@@ -14,6 +14,12 @@
       "method": "System.IO.File.WriteAllTextAsync(System.String, System.String, System.Threading.CancellationToken)"
     },
     { "elm": "exists", "method": "System.IO.File.Exists" },
+    { "elm": "files", "method": "System.IO.Directory.EnumerateFiles(System.String)" },
+    {
+      "elm": "join",
+      "method": "System.String.Join(System.String, System.Collections.Generic.IEnumerable<System.String>)",
+      "pure": true
+    },
     { "elm": "variable", "method": "System.Environment.GetEnvironmentVariable(System.String)" },
     { "elm": "reader", "method": "System.IO.StringReader..ctor(System.String)" },
     { "elm": "readLine", "method": "System.IO.StringReader.ReadLine" },

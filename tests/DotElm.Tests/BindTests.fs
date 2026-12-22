@@ -52,6 +52,8 @@ let ``Elm types follow what .NET says of its nulls`` () =
             "readText : String -> Task Failure String"
             "writeText : String -> Maybe String -> Task Failure ()"
             "exists : Maybe String -> Task Failure Bool"
+            "files : String -> Task Failure (List String)"
+            "join : Maybe String -> List (Maybe String) -> Result Failure String"
             "variable : String -> Task Failure (Maybe String)"
             "reader : String -> Task Failure Reader"
             "readLine : Reader -> Task Failure (Maybe String)"
@@ -106,8 +108,8 @@ let ``a pure method may not be async or stoppable or give nothing`` () =
         refused
     )
 
-let private program folder =
-    $"""module Main exposing (main)
+let private helpers =
+    """module Main exposing (main)
 
 import Files
 import Task exposing (Task)
@@ -137,7 +139,11 @@ failed =
     Task.mapError (\failure -> Files.failureName failure ++ " " ++ Files.failureMessage failure)
 
 
-main : Task String ()
+"""
+
+let private program folder =
+    helpers
+    + $"""main : Task String ()
 main =
     case Files.combine "{folder}" "note.txt" of
         Err failure ->
@@ -150,6 +156,10 @@ main =
                 |> Task.andThen (expect "read" "first\nsecond")
                 |> Task.andThen (\_ -> Files.exists (Just path) |> failed)
                 |> Task.andThen (expect "exists" True)
+                |> Task.andThen (\_ -> Files.files "{folder}" |> failed)
+                |> Task.andThen (expect "files" [ path ])
+                |> Task.andThen
+                    (\_ -> expect "join" (Ok "a, b") (named (Files.join (Just ", ") [ Just "a", Just "b" ])))
                 |> Task.andThen (\_ -> missing (path ++ ".missing"))
                 |> Task.andThen (expect "missing" "System.IO.FileNotFoundException")
                 |> Task.andThen (\_ -> Files.variable "DOTELM_BIND_TEST_NEVER_SET" |> failed)
@@ -177,7 +187,7 @@ let ``an Elm program uses what was bound, and every exception is a failure it ca
             Build.program
                 "Bound"
                 catalog
-                [ typeof<Order>.Assembly; typeof<Example.Files.Files>.Assembly ]
+                [ typeof<Order>.Assembly; typeof<Example.Files.FilesBindings>.Assembly ]
                 [
                     {
                         Id = { Package = "app"; Name = [ "Main" ] }

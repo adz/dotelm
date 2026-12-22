@@ -141,16 +141,27 @@ let private aliases =
         "System.Object", "object"
     ]
 
-/// How C# writes a type, as readers know it.
-let rec csharp (kind: Type) =
+/// How C# writes a type, with its namespace (and `global::`) or without.
+let rec private written whole (kind: Type) =
     if kind.IsArray then
-        csharp (kind.GetElementType()) + "[]"
+        written whole (kind.GetElementType()) + "[]"
     elif kind.IsGenericType && kind.GetGenericTypeDefinition() = typedefof<Nullable<_>> then
-        csharp (kind.GetGenericArguments()[0]) + "?"
+        written whole (kind.GetGenericArguments()[0]) + "?"
     else
-        match aliases.TryGetValue kind.FullName with
+        match aliases.TryGetValue(if kind.IsGenericType then "" else kind.FullName) with
         | true, alias -> alias
-        | _ -> "global::" + kind.FullName.Replace('+', '.')
+        | _ ->
+            let definition = if kind.IsGenericType then kind.GetGenericTypeDefinition() else kind
+            let name = if whole then "global::" + definition.FullName else definition.Name
+            let name = name.Replace('+', '.')
+            match name.IndexOf '`' with
+            | -1 -> name
+            | at ->
+                let arguments = kind.GetGenericArguments() |> Array.map (written whole) |> String.concat ", "
+                $"{name[.. at - 1]}<{arguments}>"
+
+/// How C# writes a type, as readers know it.
+let csharp kind = written true kind
 
 let private numbers =
     Collections.Generic.HashSet [
@@ -164,8 +175,20 @@ let private numbers =
         typeof<uint64>
     ]
 
+/// A collection of one kind of item that is a `List` in Elm: an argument that an array can be, or an answer that can
+/// be read item by item. It is read in full while the method is called.
+let private collection input (kind: Type) =
+    kind.IsGenericType
+    && kind.GetGenericArguments().Length = 1
+    && kind.GetGenericTypeDefinition() <> typedefof<Nullable<_>>
+    && (let item = kind.GetGenericArguments()[0]
+        if input then
+            kind.IsAssignableFrom(item.MakeArrayType())
+        else
+            typedefof<Collections.Generic.IEnumerable<_>>.MakeGenericType(item).IsAssignableFrom kind)
+
 /// What a value is in Elm. `mayBeNull` says from .NET's nullability information whether a `null` has to be a `Maybe`.
-let rec private shapeOf (objects: Map<string, string>) mayBeNull (kind: Type) (nulls: NullabilityInfo) =
+let rec private shapeOf (objects: Map<string, string>) input mayBeNull (kind: Type) (nulls: NullabilityInfo) =
     let plain =
         if numbers.Contains kind then
             Ok(Number kind)
@@ -176,7 +199,10 @@ let rec private shapeOf (objects: Map<string, string>) mayBeNull (kind: Type) (n
         elif kind = typeof<string> then
             Ok Text
         elif kind.IsArray && kind.GetArrayRank() = 1 then
-            shapeOf objects mayBeNull (kind.GetElementType()) nulls.ElementType |> Result.map Many
+            shapeOf objects input mayBeNull (kind.GetElementType()) nulls.ElementType |> Result.map Many
+        elif collection input kind then
+            shapeOf objects input mayBeNull (kind.GetGenericArguments()[0]) nulls.GenericTypeArguments[0]
+            |> Result.map Many
         else
             match objects.TryFind kind.FullName with
             | Some elm -> Ok(Object(elm, kind))
@@ -185,7 +211,7 @@ let rec private shapeOf (objects: Map<string, string>) mayBeNull (kind: Type) (n
     | null when kind.IsValueType -> plain
     | null when mayBeNull nulls -> plain |> Result.map Optional
     | null -> plain
-    | inner -> shapeOf objects mayBeNull inner nulls |> Result.map Optional
+    | inner -> shapeOf objects input mayBeNull inner nulls |> Result.map Optional
 
 let private nullability = NullabilityInfoContext()
 
@@ -195,14 +221,14 @@ let private inputOf objects (parameter: ParameterInfo) =
         Error $"{parameter.Name} is passed by reference"
     else
         let accepts (nulls: NullabilityInfo) = nulls.WriteState = NullabilityState.Nullable
-        shapeOf objects accepts parameter.ParameterType (nullability.Create parameter)
+        shapeOf objects true accepts parameter.ParameterType (nullability.Create parameter)
         |> Result.map (fun shape -> parameter.Name, shape)
 
 /// An answer is a `Maybe` where it may be `null`, and also where the library does not say, unless the list does.
 let private answerOf objects neverNull (kind: Type) (nulls: NullabilityInfo) =
     let mayBeNull (nulls: NullabilityInfo) =
         nulls.ReadState = NullabilityState.Nullable || nulls.ReadState = NullabilityState.Unknown && not neverNull
-    if kind = typeof<Void> then Ok Empty else shapeOf objects mayBeNull kind nulls
+    if kind = typeof<Void> then Ok Empty else shapeOf objects false mayBeNull kind nulls
 
 let private findType (assemblies: Assembly list) (name: string) =
     match Type.GetType name with
@@ -212,8 +238,34 @@ let private findType (assemblies: Assembly list) (name: string) =
     | found -> Some found
 
 let private sameType (kind: Type) (name: string) =
-    let name = name.Trim()
-    name = kind.FullName || name = kind.Name || name = csharp kind
+    // `System.String` and `string` are one name, also inside `IEnumerable<System.String>`.
+    let given = name.Trim()
+    let aliased =
+        aliases
+        |> Seq.fold
+            (fun (text: string) (pair: Collections.Generic.KeyValuePair<string, string>) ->
+                Text.RegularExpressions.Regex.Replace(
+                    text,
+                    $@"\b{Text.RegularExpressions.Regex.Escape pair.Key}\b(?![.\w])",
+                    pair.Value
+                ))
+            given
+    let readable = csharp kind
+    let forms = [ kind.FullName; kind.Name; readable; readable.Replace("global::", ""); written false kind ]
+    List.contains given forms || List.contains aliased forms
+
+/// Splits `string, Dictionary<string, int>` at the commas outside angle brackets.
+let private parameterTypes (text: string) =
+    let mutable depth = 0
+    let parts = ResizeArray [ Text.StringBuilder() ]
+    for character in text do
+        match character with
+        | ',' when depth = 0 -> parts.Add(Text.StringBuilder())
+        | _ ->
+            if character = '<' then depth <- depth + 1
+            if character = '>' then depth <- depth - 1
+            parts[parts.Count - 1].Append character |> ignore
+    [| for part in parts -> string part |] |> Array.filter (String.IsNullOrWhiteSpace >> not)
 
 /// `System.IO.Path.Combine(System.String, System.String)`, `System.IO.StringReader..ctor(System.String)`, or a name
 /// alone when it has no overloads.
@@ -222,7 +274,7 @@ let private findMember assemblies (wanted: Wanted) : Result<MethodBase, string> 
     let named, parameters =
         match spec.IndexOf '(' with
         | -1 -> spec, None
-        | at -> spec[.. at - 1], Some(spec[at + 1 ..].TrimEnd(')').Split(',', StringSplitOptions.RemoveEmptyEntries))
+        | at -> spec[.. at - 1], Some(parameterTypes (spec[at + 1 ..].TrimEnd ')'))
     let typeName, name =
         if named.EndsWith "..ctor" then
             named[.. named.Length - 7], ".ctor"
@@ -496,12 +548,65 @@ let rec private toElm depth what shape (value: string) =
     | Optional inner -> $"Bound.MaybeOf({value}, {item} => {toElm (depth + 1) what inner item})"
     | Empty -> "default"
 
-/// A body too long for one line goes on after its first `=>`.
-let private wrapped (body: string) =
-    match body.IndexOf " => " with
-    | at when at > 0 && body.Length + 8 > 120 && body.EndsWith ")" ->
-        $"{body[.. at + 2]}\n            {body[at + 4 .. body.Length - 2]}\n        )"
-    | _ -> body
+/// Where each character is: how many brackets are open before it. `=>` opens nothing.
+let private depths (text: string) =
+    let found = Array.zeroCreate text.Length
+    let mutable depth = 0
+    for index in 0 .. text.Length - 1 do
+        let character = text[index]
+        if character = ')' || character = '>' && not (index > 0 && text[index - 1] = '=') then depth <- depth - 1
+        found[index] <- depth
+        if character = '(' || character = '<' then depth <- depth + 1
+    found
+
+/// `f(a, b)` as `f` and its arguments, when the brackets after `f` close at the end.
+let private call (text: string) =
+    let depth = depths text
+    match text.IndexOf '(' with
+    | opened when
+        opened > 0
+        && text.EndsWith ")"
+        && depth[opened] = 0
+        && Array.forall ((<) 0) depth[opened + 1 .. text.Length - 2]
+        ->
+        let inside = text[opened + 1 .. text.Length - 2]
+        let inner = depth[opened + 1 .. text.Length - 2]
+        let cuts = [
+            for index in 0 .. inside.Length - 1 do
+                if inside[index] = ',' && inner[index] = 1 then index
+        ]
+        let bounds = (-1 :: cuts) @ [ inside.Length ] |> List.pairwise
+        Some(text[.. opened - 1], [ for first, last in bounds -> inside[first + 1 .. last - 1].Trim() ])
+    | _ -> None
+
+/// `x => body` as `x` and `body`, for an arrow outside any brackets.
+let private lambda (text: string) =
+    let depth = depths text
+    let rec find from =
+        match text.IndexOf(" => ", (from: int)) with
+        | -1 -> None
+        | at when depth[at] = 0 -> Some(text[.. at - 1], text[at + 4 ..])
+        | at -> find (at + 1)
+    find 0
+
+/// Code that is too long for its line is split as C# formatters split it: after an arrow, or one argument a line.
+let rec private layout indent (text: string) =
+    let pad width = String(' ', width)
+    if indent + text.Length <= 120 then
+        text
+    else
+        match lambda text, call text with
+        | Some(head, body), _ -> $"{head} =>\n{pad (indent + 4)}{layout (indent + 4) body}"
+        | None, Some(name, [ only ]) when (lambda only).IsSome ->
+            let head, body = (lambda only).Value
+            $"{name}({head} =>\n{pad (indent + 4)}{layout (indent + 4) body}\n{pad indent})"
+        | None, Some(name, arguments) ->
+            let lines = arguments |> List.map (fun argument -> pad (indent + 4) + layout (indent + 4) argument)
+            let joined = String.concat ",\n" lines
+            $"{name}(\n{joined}\n{pad indent})"
+        | None, None -> text
+
+let private wrapped (body: string) = layout 8 body
 
 let private upper (name: string) = string (Char.ToUpperInvariant name[0]) + name[1..]
 
@@ -556,7 +661,7 @@ let csharpFile source (request: Request) (bound: Bound) =
         $"// {header source}\n\nusing DotElm;\nusing DotElm.Core;\n\n"
         $"[assembly: ElmPackage(\"{request.Package}\")]\n[assembly: ElmTypeIs(\"{name}.Failure\", typeof(Failure))]\n"
         String.concat "" types
-        $"\nnamespace {request.Namespace};\n\npublic static class {name.Replace('.', '_')}\n{{\n"
+        $"\nnamespace {request.Namespace};\n\npublic static class {name.Replace('.', '_')}Bindings\n{{\n"
         $"    [Elm(\"{name}.failureName\")]\n    public static string FailureName(Failure failure) => failure.Name;\n\n"
         $"    [Elm(\"{name}.failureCode\")]\n    public static long FailureCode(Failure failure) => failure.Code;\n\n"
         $"    [Elm(\"{name}.failureMessage\")]\n"

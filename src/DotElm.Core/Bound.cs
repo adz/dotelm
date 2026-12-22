@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -87,6 +89,8 @@ public static class Bound
 
     public static ElmList<B> ListOf<A, B>(A[] items, Func<A, B> convert) =>
         ElmList<B>.Of(Array.ConvertAll(items, item => convert(item)));
+
+    public static ElmList<B> ListOf<A, B>(IEnumerable<A> items, Func<A, B> convert) => ListOf(items.ToArray(), convert);
 
     public static B[] ArrayOf<A, B>(ElmList<A> items, Func<A, B> convert) =>
         Array.ConvertAll(items.ToArray(), item => convert(item));

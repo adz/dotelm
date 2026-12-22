@@ -11,6 +11,8 @@ foreign module Files exposing
     , readText
     , writeText
     , exists
+    , files
+    , join
     , variable
     , reader
     , readLine
@@ -66,6 +68,14 @@ writeText : String -> Maybe String -> Task Failure ()
 
 {-| System.IO.File.Exists -}
 exists : Maybe String -> Task Failure Bool
+
+
+{-| System.IO.Directory.EnumerateFiles(System.String) -}
+files : String -> Task Failure (List String)
+
+
+{-| System.String.Join(System.String, System.Collections.Generic.IEnumerable<System.String>) -}
+join : Maybe String -> List (Maybe String) -> Result Failure String
 
 
 {-| System.Environment.GetEnvironmentVariable(System.String) -}

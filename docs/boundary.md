@@ -89,6 +89,8 @@ readLine : Reader -> Task Failure (Maybe String)
 - A `null` follows .NET's nullability information: an argument that may be null is a `Maybe`, and so is an answer that
   may be null or that the library says nothing about, unless the list says `"neverNull"`. An answer marked never null
   is checked all the same, and a null is a `Failure`.
+- An array, or a collection such as `IEnumerable<T>` or `List<T>` that a method gives, is a `List`, read in full
+  while the method is called. An argument may be a `List` where .NET would accept an array.
 - Async methods are given the token that stops them. A method that is not async gets a thread of its own.
 - A .NET class named under `"types"` is an Elm type that cannot be looked into. An instance method takes it first, a
   constructor (`Type..ctor(...)`) gives one.

@@ -9,7 +9,7 @@ using DotElm.Core;
 
 namespace Example.Files;
 
-public static class Files
+public static class FilesBindings
 {
     [Elm("Files.failureName")]
     public static string FailureName(Failure failure) => failure.Name;
@@ -49,6 +49,24 @@ public static class Files
     [Elm("Files.exists")]
     public static Task<Failure, bool> Exists(Maybe<string> path) =>
         Bound.Blocking(stop => global::System.IO.File.Exists(Bound.OrNull(path)));
+
+    [Elm("Files.files")]
+    public static Task<Failure, ElmList<string>> Files(string path) =>
+        Bound.Blocking(stop =>
+            Bound.ListOf(
+                Bound.NotNull(global::System.IO.Directory.EnumerateFiles(path), "Directory.EnumerateFiles"),
+                item0 => Bound.NotNull(item0, "an item of Directory.EnumerateFiles")
+            )
+        );
+
+    [Elm("Files.join")]
+    public static Result<Failure, string> Join(Maybe<string> separator, ElmList<Maybe<string>> values) =>
+        Bound.Pure(() =>
+            Bound.NotNull(
+                string.Join(Bound.OrNull(separator), Bound.ArrayOf(values, item0 => Bound.OrNull(item0))),
+                "String.Join"
+            )
+        );
 
     [Elm("Files.variable")]
     public static Task<Failure, Maybe<string>> Variable(string variable) =>
