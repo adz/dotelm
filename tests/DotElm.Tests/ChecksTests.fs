@@ -321,8 +321,11 @@ let ``every modelled primitive is compared with compiled execution`` () =
             walk true definition.Body
     let missing = [
         for entry in ChecksPrimitives.entries do
-            if entry.Operation <> ChecksPrimitives.Operation.SamplingOnly && not (used.Contains entry.View) then
-                entry.View
+            // Nothing is said about which value the AnyResult functions give; AnyResultTests has the rest.
+            let isExact =
+                entry.Operation <> ChecksPrimitives.Operation.SamplingOnly
+                && entry.Operation <> ChecksPrimitives.Operation.AnyResult
+            if isExact && not (used.Contains entry.View) then entry.View
     ]
     Assert.Empty missing
 

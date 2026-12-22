@@ -23,8 +23,8 @@ is worth doing if it helps one of them or takes a part away. Agreed on 23 Decemb
 5. Two real applications, one of each kind (11).
 6. Fewer parts: one way to call .NET, and one proof engine if measurements allow it.
 
-The prover should accept a call of a foreign function that only calculates, such as `String.toInt`, as giving any value
-of its type. Today a rule that such a value reaches is tested and not proved, so a release refuses it.
+A rule may now depend on typed-in numbers: proofs take `String.toInt` and some other text functions as giving any value of
+their type. Next for this: sampled texts that are often numbers, so that a real mistake is shown with an example.
 
 Writing our own tools in Elm (14) is postponed.
 

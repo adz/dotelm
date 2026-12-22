@@ -17,6 +17,9 @@ type Operation =
     /// Signed less-than, with arguments reversed and/or the result negated.
     | Compare of reverse: bool * inclusive: bool
     | Cons
+    /// Never fails, and gives some value of its result's type: the same one for the same arguments. A proof that uses
+    /// it holds for every such value, and so for the right one.
+    | AnyResult
     | SamplingOnly
 
 type Entry = { View: string; Operation: Operation; Spelling: string option }
@@ -41,6 +44,11 @@ let entries =
         "Elm.Kernel.Utils.le", Operation.Compare(true, true), Some "<="
         "Elm.Kernel.Utils.ge", Operation.Compare(false, true), Some ">="
         "Elm.Kernel.List.cons", Operation.Cons, None
+        "Elm.Kernel.String.toInt", Operation.AnyResult, None
+        "Elm.Kernel.String.length", Operation.AnyResult, None
+        "Elm.Kernel.String.contains", Operation.AnyResult, None
+        "Elm.Kernel.String.startsWith", Operation.AnyResult, None
+        "Elm.Kernel.String.endsWith", Operation.AnyResult, None
     ]
     |> List.map (fun (view, operation, spelling) -> { View = view; Operation = operation; Spelling = spelling })
 
@@ -60,6 +68,7 @@ let describe operation =
     | Operation.NotEqual -> "exact on the values a proof models"
     | Operation.Compare _ -> "exact on Int, signed"
     | Operation.Cons -> "exact"
+    | Operation.AnyResult -> "any value of the result's type, the same one for the same arguments; never a fault"
     | Operation.SamplingOnly -> "not modelled: a property that uses it is tested by running it, never proved"
 
 let byView = entries |> List.map (fun entry -> entry.View, entry.Operation) |> Map.ofList
@@ -87,5 +96,6 @@ let comparisonMutations =
         | Operation.Equal, _
         | Operation.NotEqual, _
         | Operation.Cons, _
+        | Operation.AnyResult, _
         | Operation.SamplingOnly, _
         | Operation.Compare _, None -> None)

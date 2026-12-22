@@ -84,6 +84,11 @@ fails if a primitive is added here without being compared.
 | `Elm.Kernel.Utils.le` | exact on Int, signed |
 | `Elm.Kernel.Utils.ge` | exact on Int, signed |
 | `Elm.Kernel.List.cons` | exact |
+| `Elm.Kernel.String.toInt` | any value of the result's type, the same one for the same arguments; never a fault |
+| `Elm.Kernel.String.length` | any value of the result's type, the same one for the same arguments; never a fault |
+| `Elm.Kernel.String.contains` | any value of the result's type, the same one for the same arguments; never a fault |
+| `Elm.Kernel.String.startsWith` | any value of the result's type, the same one for the same arguments; never a fault |
+| `Elm.Kernel.String.endsWith` | any value of the result's type, the same one for the same arguments; never a fault |
 
 ## Supported inputs and operations
 

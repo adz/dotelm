@@ -506,19 +506,7 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
             let arguments, result = Arrows.split expression.Type
             Function(arguments.Length, evaluateContract callee result), alwaysTrue
         | Form.Global(callee, instantiation) -> evaluateGlobal callee instantiation
-        | Form.External(view, _) ->
-            let arguments, result = Arrows.split expression.Type
-            let isOpaque =
-                match result with
-                | Type.Named(name, _) -> context.Opaque.Contains name
-                | _ -> false
-            match view with
-            | _ when context.Trusted.Contains view -> Function(arguments.Length, applyPrimitive view), alwaysTrue
-            | _ when context.Reviewed.Contains view && isOpaque ->
-                match arguments with
-                | [] -> freshOpaque (), alwaysTrue
-                | _ -> Function(arguments.Length, fun _ -> freshOpaque (), alwaysTrue), alwaysTrue
-            | _ -> Function(arguments.Length, applyPrimitive view), alwaysTrue
+        | Form.External(view, _) -> evaluateExternal name view expression.Type, alwaysTrue
         | Form.Constructor(constructor, _) ->
             if constructor.Arity = 0 then
                 Case(constructor, []), alwaysTrue
@@ -551,6 +539,25 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
             let value, neverFaults = inner target in project expression.Type value step, neverFaults
         | Form.Let(group, body) -> evaluateBindings name environment group body
         | Form.Match(subject, tree, branches) -> evaluateMatch name environment subject tree branches
+
+    /// A function that is not Elm: what it gives, when a proof knows it.
+    and evaluateExternal (name: GlobalName) view kind =
+        let arguments, result = Arrows.split kind
+        let isOpaque =
+            match result with
+            | Type.Named(name, _) -> context.Opaque.Contains name
+            | _ -> false
+        let call answer = Function(arguments.Length, answer)
+        if context.Trusted.Contains view then
+            match Map.tryFind view ChecksPrimitives.byView with
+            | Some ChecksPrimitives.Operation.AnyResult ->
+                let called = { name with Name = view }
+                call (fun values -> evaluateCall called values (fun () -> arbitraryValue Set.empty result), alwaysTrue)
+            | _ -> call (applyPrimitive view)
+        elif context.Reviewed.Contains view && isOpaque then
+            if arguments.IsEmpty then freshOpaque () else call (fun _ -> freshOpaque (), alwaysTrue)
+        else
+            call (applyPrimitive view)
 
     /// A fact applied to an opaque value is an unknown but consistent Bool; any other call runs as written.
     and evaluateFact fact (values: Value<'boolean, 'integer> list) =

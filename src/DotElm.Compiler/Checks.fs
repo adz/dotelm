@@ -636,6 +636,21 @@ let private countReplay request result =
     if result.Verdict = Verdict.Refuted then request.Replayed()
     result
 
+/// A function that a definition reaches and that a proof takes as giving any value. A counterexample can then rest on a
+/// value that the function never gives, which is no fault of the prover.
+let private anyResultIn inputs (root: Definition) =
+    let seen = HashSet<GlobalName>()
+    let rec find (item: Expr) =
+        match item.Form with
+        | Core.Form.External(view, _) when
+            Map.tryFind view ChecksPrimitives.byView = Some ChecksPrimitives.Operation.AnyResult
+            ->
+            Some view
+        | Core.Form.Global(name, _) when seen.Add name ->
+            Map.tryFind name inputs.Definitions |> Option.bind (fun definition -> find definition.Body)
+        | _ -> List.tryPick find (Exprs.children item.Form)
+    find root.Body
+
 let private interpretProof request confirm (slot: Slot) =
     function
     | Established reason when not slot.Plan.Bounded -> answer slot.Owner slot.Definition Verdict.Proved None reason
@@ -646,10 +661,14 @@ let private interpretProof request confirm (slot: Slot) =
         | Unavailable reason -> answer slot.Owner slot.Definition Verdict.Unknown None reason
         | Passed
         | Discarded ->
-            incompleteAnswer
-                slot.Owner
-                slot.Definition
-                (Reason.ProverBug "symbolic counterexample did not reproduce in compiled code")
+            let reason =
+                match anyResultIn request.Inputs slot.Definition with
+                | Some view ->
+                    let name = view.Substring(view.IndexOf("Kernel.", StringComparison.Ordinal) + 7)
+                    Reason.Unsupported
+                        $"it does not hold for every value {name} could give, and a proof does not know which one it is"
+                | None -> Reason.ProverBug "symbolic counterexample did not reproduce in compiled code"
+            incompleteAnswer slot.Owner slot.Definition reason
     | Limited(name, site, reason) ->
         let owner = Map.tryFind name.Module request.Inputs.Modules |> Option.defaultValue slot.Owner
         {
