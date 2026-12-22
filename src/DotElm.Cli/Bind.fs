@@ -1,0 +1,604 @@
+/// `dotelm bind`: an Elm foreign module and the C# that implements it, written from a list of .NET methods.
+module DotElm.Cli.Bind
+
+open System
+open System.IO
+open System.Reflection
+open System.Text.Json
+
+/// One function the list asks for.
+type Wanted = {
+    Elm: string
+    Method: string
+    /// It changes nothing, so Elm may call it where it evaluates it, and a proof may rely on it.
+    Pure: bool
+    /// Pure and never throws, so no Result is needed.
+    Total: bool
+    /// Its answer is never null, although the library does not say so.
+    NeverNull: bool
+}
+
+type Request = {
+    Package: string
+    Module: string
+    Namespace: string
+    Assemblies: string list
+    /// Elm name and .NET full name of each class that Elm passes around without looking into it.
+    Types: (string * string) list
+    Functions: Wanted list
+}
+
+/// How a value looks to Elm, and what it is in .NET.
+type Shape =
+    | Number of Type
+    | Real of Type
+    | Truth
+    | Text
+    | Object of elm: string * Type
+    | Optional of Shape
+    | Many of Shape
+    | Empty
+
+/// An argument from Elm, or the token that says when the process is stopped.
+type Argument =
+    | Given of string * Shape
+    | Stopping
+
+type Call = {
+    Wanted: Wanted
+    Member: MethodBase
+    /// The object an instance method is called on, which Elm gives first.
+    Self: Shape option
+    Arguments: Argument list
+    Output: Shape
+    Async: bool
+    ValueTask: bool
+}
+
+type Bound = { Calls: Call list; Refused: (Wanted * string) list }
+
+let private text (element: JsonElement) name =
+    match element.TryGetProperty(name: string) with
+    | true, value when value.ValueKind = JsonValueKind.String -> Some(value.GetString())
+    | _ -> None
+
+let private flag (element: JsonElement) name =
+    match element.TryGetProperty(name: string) with
+    | true, value -> value.ValueKind = JsonValueKind.True
+    | _ -> false
+
+let private wanted (element: JsonElement) =
+    match text element "elm", text element "method" with
+    | Some elm, Some method ->
+        Ok {
+            Elm = elm
+            Method = method
+            Pure = flag element "pure" || flag element "total"
+            Total = flag element "total"
+            NeverNull = flag element "neverNull"
+        }
+    | _ -> Error "each function needs \"elm\" and \"method\""
+
+/// Reads a list such as `{ "package": "demo/files@1.0.0", "module": "Files", "namespace": "Demo.Files",
+/// "types": { "Reader": "System.IO.StreamReader" }, "functions": [ { "elm": "combine", "method":
+/// "System.IO.Path.Combine(System.String, System.String)", "pure": true } ] }`.
+let read (json: string) : Result<Request, string> =
+    try
+        use document = JsonDocument.Parse json
+        let root = document.RootElement
+        let all name =
+            match root.TryGetProperty(name: string) with
+            | true, value when value.ValueKind = JsonValueKind.Array -> List.ofSeq (value.EnumerateArray())
+            | _ -> []
+        let types =
+            match root.TryGetProperty "types" with
+            | true, value when value.ValueKind = JsonValueKind.Object -> [
+                for property in value.EnumerateObject() -> property.Name, property.Value.GetString()
+              ]
+            | _ -> []
+        let functions = all "functions" |> List.map wanted
+        match
+            text root "package",
+            text root "module",
+            List.tryPick
+                (function
+                | Error e -> Some e
+                | Ok _ -> None)
+                functions
+        with
+        | _, _, Some problem -> Error problem
+        | Some package, Some name, None ->
+            Ok {
+                Package = package
+                Module = name
+                Namespace = text root "namespace" |> Option.defaultValue (name.Replace(".", ""))
+                Assemblies = all "assemblies" |> List.map _.GetString()
+                Types = types
+                Functions =
+                    functions
+                    |> List.choose (function
+                        | Ok one -> Some one
+                        | Error _ -> None)
+            }
+        | _ -> Error "the list needs \"package\" and \"module\""
+    with :? JsonException as problem ->
+        Error $"the list is not JSON: {problem.Message}"
+
+let private aliases =
+    dict [
+        "System.String", "string"
+        "System.Boolean", "bool"
+        "System.Int64", "long"
+        "System.Int32", "int"
+        "System.Int16", "short"
+        "System.Byte", "byte"
+        "System.SByte", "sbyte"
+        "System.UInt16", "ushort"
+        "System.UInt32", "uint"
+        "System.UInt64", "ulong"
+        "System.Double", "double"
+        "System.Single", "float"
+        "System.Object", "object"
+    ]
+
+/// How C# writes a type, as readers know it.
+let rec csharp (kind: Type) =
+    if kind.IsArray then
+        csharp (kind.GetElementType()) + "[]"
+    elif kind.IsGenericType && kind.GetGenericTypeDefinition() = typedefof<Nullable<_>> then
+        csharp (kind.GetGenericArguments()[0]) + "?"
+    else
+        match aliases.TryGetValue kind.FullName with
+        | true, alias -> alias
+        | _ -> "global::" + kind.FullName.Replace('+', '.')
+
+let private numbers =
+    Collections.Generic.HashSet [
+        typeof<int64>
+        typeof<int>
+        typeof<int16>
+        typeof<byte>
+        typeof<sbyte>
+        typeof<uint16>
+        typeof<uint32>
+        typeof<uint64>
+    ]
+
+/// What a value is in Elm. `mayBeNull` says from .NET's nullability information whether a `null` has to be a `Maybe`.
+let rec private shapeOf (objects: Map<string, string>) mayBeNull (kind: Type) (nulls: NullabilityInfo) =
+    let plain =
+        if numbers.Contains kind then
+            Ok(Number kind)
+        elif kind = typeof<double> || kind = typeof<single> then
+            Ok(Real kind)
+        elif kind = typeof<bool> then
+            Ok Truth
+        elif kind = typeof<string> then
+            Ok Text
+        elif kind.IsArray && kind.GetArrayRank() = 1 then
+            shapeOf objects mayBeNull (kind.GetElementType()) nulls.ElementType |> Result.map Many
+        else
+            match objects.TryFind kind.FullName with
+            | Some elm -> Ok(Object(elm, kind))
+            | None -> Error $"{kind.FullName} has no Elm type: name it under \"types\" to pass it as it is"
+    match Nullable.GetUnderlyingType kind with
+    | null when kind.IsValueType -> plain
+    | null when mayBeNull nulls -> plain |> Result.map Optional
+    | null -> plain
+    | inner -> shapeOf objects mayBeNull inner nulls |> Result.map Optional
+
+let private nullability = NullabilityInfoContext()
+
+/// An argument is a `Maybe` only where the method accepts a `null`.
+let private inputOf objects (parameter: ParameterInfo) =
+    if parameter.ParameterType.IsByRef || parameter.ParameterType.IsPointer then
+        Error $"{parameter.Name} is passed by reference"
+    else
+        let accepts (nulls: NullabilityInfo) = nulls.WriteState = NullabilityState.Nullable
+        shapeOf objects accepts parameter.ParameterType (nullability.Create parameter)
+        |> Result.map (fun shape -> parameter.Name, shape)
+
+/// An answer is a `Maybe` where it may be `null`, and also where the library does not say, unless the list does.
+let private answerOf objects neverNull (kind: Type) (nulls: NullabilityInfo) =
+    let mayBeNull (nulls: NullabilityInfo) =
+        nulls.ReadState = NullabilityState.Nullable || nulls.ReadState = NullabilityState.Unknown && not neverNull
+    if kind = typeof<Void> then Ok Empty else shapeOf objects mayBeNull kind nulls
+
+let private findType (assemblies: Assembly list) (name: string) =
+    match Type.GetType name with
+    | null ->
+        assemblies @ List.ofArray (AppDomain.CurrentDomain.GetAssemblies())
+        |> List.tryPick (fun assembly -> Option.ofObj (assembly.GetType name))
+    | found -> Some found
+
+let private sameType (kind: Type) (name: string) =
+    let name = name.Trim()
+    name = kind.FullName || name = kind.Name || name = csharp kind
+
+/// `System.IO.Path.Combine(System.String, System.String)`, `System.IO.StringReader..ctor(System.String)`, or a name
+/// alone when it has no overloads.
+let private findMember assemblies (wanted: Wanted) : Result<MethodBase, string> =
+    let spec = wanted.Method
+    let named, parameters =
+        match spec.IndexOf '(' with
+        | -1 -> spec, None
+        | at -> spec[.. at - 1], Some(spec[at + 1 ..].TrimEnd(')').Split(',', StringSplitOptions.RemoveEmptyEntries))
+    let typeName, name =
+        if named.EndsWith "..ctor" then
+            named[.. named.Length - 7], ".ctor"
+        else
+            named[.. named.LastIndexOf '.' - 1], named[named.LastIndexOf '.' + 1 ..]
+    match findType assemblies typeName with
+    | None -> Error $"there is no type {typeName}"
+    | Some kind ->
+        let candidates: MethodBase list =
+            if name = ".ctor" then
+                [ for found in kind.GetConstructors() -> found ]
+            else
+                [
+                    for found in kind.GetMethods() do
+                        if found.Name = name then found
+                ]
+        let fits (found: MethodBase) =
+            match parameters with
+            | None -> true
+            | Some types ->
+                let given = found.GetParameters()
+                given.Length = types.Length
+                && Array.forall2 (fun (p: ParameterInfo) t -> sameType p.ParameterType t) given types
+        match List.filter fits candidates with
+        | [ one ] -> Ok one
+        | [] -> Error $"{typeName} has no public {name} with these parameters"
+        | several ->
+            let shown = several |> List.map (fun one -> one.ToString()) |> String.concat "; "
+            Error $"{name} has overloads, so give its parameter types: {shown}"
+
+let private collect results =
+    match
+        List.tryPick
+            (function
+            | Error problem -> Some problem
+            | Ok _ -> None)
+            results
+    with
+    | Some problem -> Error problem
+    | None ->
+        Ok(
+            results
+            |> List.choose (function
+                | Ok value -> Some value
+                | Error _ -> None)
+        )
+
+/// What an async method's task gives, or the method's own answer.
+let private outcome (found: MethodInfo) =
+    let kind = found.ReturnType
+    let nulls = nullability.Create found.ReturnParameter
+    let generic = if kind.IsGenericType then kind.GetGenericTypeDefinition() else null
+    if kind = typeof<Threading.Tasks.Task> then
+        typeof<Void>, nulls, true, false
+    elif kind = typeof<Threading.Tasks.ValueTask> then
+        typeof<Void>, nulls, true, true
+    elif generic = typedefof<Threading.Tasks.Task<_>> then
+        kind.GetGenericArguments()[0], nulls.GenericTypeArguments[0], true, false
+    elif generic = typedefof<Threading.Tasks.ValueTask<_>> then
+        kind.GetGenericArguments()[0], nulls.GenericTypeArguments[0], true, true
+    else
+        kind, nulls, false, false
+
+let private callOf (objects: Map<string, string>) (wanted: Wanted) (found: MethodBase) : Result<Call, string> =
+    let owner = found.DeclaringType
+    let self =
+        if found.IsStatic || found.IsConstructor then
+            Ok None
+        else
+            match objects.TryFind owner.FullName with
+            | Some elm -> Ok(Some(Object(elm, owner)))
+            | None -> Error $"it is called on a {owner.FullName}, which has no Elm type: name it under \"types\""
+    let arguments =
+        found.GetParameters()
+        |> List.ofArray
+        |> List.map (fun parameter ->
+            if parameter.ParameterType = typeof<Threading.CancellationToken> then
+                Ok Stopping
+            else
+                inputOf objects parameter |> Result.map Given)
+        |> collect
+    let output, async, valueTask =
+        match found with
+        | :? MethodInfo as method ->
+            let kind, nulls, async, valueTask = outcome method
+            answerOf objects wanted.NeverNull kind nulls, async, valueTask
+        | _ ->
+            match objects.TryFind owner.FullName with
+            | Some elm -> Ok(Object(elm, owner)), false, false
+            | None -> Error $"it makes a {owner.FullName}, which has no Elm type: name it under \"types\"", false, false
+    match self, arguments, output with
+    | Error problem, _, _
+    | _, Error problem, _
+    | _, _, Error problem -> Error problem
+    | _ when found.ContainsGenericParameters -> Error "it is generic"
+    | _ when wanted.Pure && async -> Error "it is async, so it cannot be pure"
+    | _, _, Ok Empty when wanted.Pure -> Error "it is listed as pure but gives nothing, so it would do nothing"
+    | _, Ok given, _ when wanted.Pure && List.contains Stopping given -> Error "it can be stopped, so it cannot be pure"
+    | Ok self, Ok given, Ok output ->
+        Ok {
+            Wanted = wanted
+            Member = found
+            Self = self
+            Arguments = given
+            Output = output
+            Async = async
+            ValueTask = valueTask
+        }
+
+/// Finds every method of the list. One that cannot be bound is left out, with the reason.
+let bind (request: Request) : Bound =
+    let assemblies = request.Assemblies |> List.map Assembly.LoadFrom
+    let objects = request.Types |> List.map (fun (elm, dotnet) -> dotnet, elm) |> Map.ofList
+    let results =
+        request.Functions
+        |> List.map (fun wanted -> wanted, findMember assemblies wanted |> Result.bind (callOf objects wanted))
+    {
+        Calls =
+            results
+            |> List.choose (function
+                | _, Ok call -> Some call
+                | _ -> None)
+        Refused =
+            results
+            |> List.choose (function
+                | wanted, Error problem -> Some(wanted, problem)
+                | _ -> None)
+    }
+
+let rec private elm shape : string =
+    let inner shape =
+        match elm shape with
+        | text when text.Contains ' ' -> $"({text})"
+        | text -> text
+    match shape with
+    | Number _ -> "Int"
+    | Real _ -> "Float"
+    | Truth -> "Bool"
+    | Text -> "String"
+    | Object(name, _) -> name
+    | Optional shape -> "Maybe " + inner shape
+    | Many shape -> "List " + inner shape
+    | Empty -> "()"
+
+let private signature call =
+    let inputs =
+        Option.toList call.Self
+        @ (call.Arguments
+           |> List.choose (function
+               | Given(_, shape) -> Some shape
+               | Stopping -> None))
+    let answer =
+        let output = elm call.Output
+        let output = if output.Contains ' ' then $"({output})" else output
+        if call.Wanted.Total then elm call.Output
+        elif call.Wanted.Pure then $"Result Failure {output}"
+        else $"Task Failure {output}"
+    (inputs |> List.map (fun shape -> let text = elm shape in if text.Contains "->" then $"({text})" else text))
+    @ [ answer ]
+    |> String.concat " -> "
+
+let private header source =
+    $"Written by `dotelm bind` from {source}. Change the list and run it again instead of editing this file."
+
+/// The foreign module, with what was left out and why in its documentation.
+let elmModule source (request: Request) (bound: Bound) =
+    let exposed =
+        [ "Failure" ]
+        @ (request.Types |> List.map fst)
+        @ [ "failureCode"; "failureMessage"; "failureName" ]
+        @ (bound.Calls |> List.map _.Wanted.Elm)
+    let refused =
+        match bound.Refused with
+        | [] -> ""
+        | refused ->
+            "\n\nNot bound:\n\n"
+            + (refused
+               |> List.map (fun (wanted, why) -> $"  - `{wanted.Elm}`, {wanted.Method}: {why}.")
+               |> String.concat "\n")
+    let types = request.Types |> List.map (fun (name, dotnet) -> $"{{-| A {dotnet}. -}}\ntype {name}\n\n\n")
+    let functions =
+        bound.Calls |> List.map (fun call -> $"{{-| {call.Wanted.Method} -}}\n{call.Wanted.Elm} : {signature call}\n")
+    String.concat "" [
+        $"""foreign module {request.Module} exposing
+    ( {String.Join("\n    , ", exposed)}
+    )
+
+{{-| {header source}{refused}
+-}}
+
+import Task exposing (Task)
+
+
+{{-| What a .NET method threw: the exception's full type name, its `HResult` and its message.
+-}}
+type Failure
+
+
+"""
+        String.concat "" types
+        "failureName : Failure -> String\nfailureCode : Failure -> Int\nfailureMessage : Failure -> String\n\n\n"
+        String.concat "\n\n" functions
+    ]
+
+let rec private dotnet shape : string =
+    match shape with
+    | Number _ -> "long"
+    | Real _ -> "double"
+    | Truth -> "bool"
+    | Text -> "string"
+    | Object(_, kind) -> csharp kind
+    | Optional shape -> $"Maybe<{dotnet shape}>"
+    | Many shape -> $"ElmList<{dotnet shape}>"
+    | Empty -> "Unit"
+
+let private keywords =
+    set [
+        "base"
+        "checked"
+        "class"
+        "default"
+        "event"
+        "fixed"
+        "in"
+        "lock"
+        "object"
+        "out"
+        "params"
+        "ref"
+        "string"
+    ]
+
+let private local (name: string) = if keywords.Contains name then "@" + name else name
+
+/// Elm's value as the method takes it. Narrowing is checked, so a number too big for an `int` is a failure.
+let rec private toDotnet depth shape (value: string) =
+    let item = $"item{depth}"
+    match shape with
+    | Number kind when kind = typeof<int64> -> value
+    | Number kind -> $"checked(({csharp kind}){value})"
+    | Real kind when kind = typeof<single> -> $"(float){value}"
+    | Optional(Number kind | Real kind) when kind <> typeof<int64> && kind <> typeof<double> ->
+        $"checked(({csharp kind}?)Bound.OrNone({value}))"
+    | Optional(Number _ | Real _ | Truth) -> $"Bound.OrNone({value})"
+    | Optional(Many inner) -> $"Bound.OrNull({value}) is {{ }} {item} ? {toDotnet (depth + 1) (Many inner) item} : null"
+    | Optional _ -> $"Bound.OrNull({value})"
+    | Many inner -> $"Bound.ArrayOf({value}, {item} => {toDotnet (depth + 1) inner item})"
+    | Real _
+    | Truth
+    | Text
+    | Object _
+    | Empty -> value
+
+/// The method's answer as Elm has it. A `null` that was promised away is a failure all the same.
+let rec private toElm depth what shape (value: string) =
+    let item = $"item{depth}"
+    match shape with
+    | Number kind when kind = typeof<int64> -> value
+    | Number kind when kind = typeof<uint64> -> $"checked((long)({value}))"
+    | Number _ -> $"(long)({value})"
+    | Real kind when kind = typeof<single> -> $"(double)({value})"
+    | Real _
+    | Truth -> value
+    | Text
+    | Object _ -> $"Bound.NotNull({value}, \"{what}\")"
+    | Many inner ->
+        let each = toElm (depth + 1) ("an item of " + what) inner item
+        $"Bound.ListOf(Bound.NotNull({value}, \"{what}\"), {item} => {each})"
+    | Optional(Number _ | Real _ | Truth as inner) -> $"Bound.MaybeOf(({dotnet inner}?)({value}))"
+    | Optional(Text | Object _) -> $"Bound.MaybeOf({value})"
+    | Optional inner -> $"Bound.MaybeOf({value}, {item} => {toElm (depth + 1) what inner item})"
+    | Empty -> "default"
+
+/// A body too long for one line goes on after its first `=>`.
+let private wrapped (body: string) =
+    match body.IndexOf " => " with
+    | at when at > 0 && body.Length + 8 > 120 && body.EndsWith ")" ->
+        $"{body[.. at + 2]}\n            {body[at + 4 .. body.Length - 2]}\n        )"
+    | _ -> body
+
+let private upper (name: string) = string (Char.ToUpperInvariant name[0]) + name[1..]
+
+let private method moduleName call =
+    let given =
+        call.Arguments
+        |> List.choose (function
+            | Given(name, shape) -> Some(local name, shape)
+            | Stopping -> None)
+    let parameters =
+        (call.Self |> Option.map (fun shape -> "self", shape) |> Option.toList) @ given
+        |> List.map (fun (name, shape) -> $"{dotnet shape} {name}")
+    let arguments =
+        call.Arguments
+        |> List.map (function
+            | Given(name, shape) -> toDotnet 0 shape (local name)
+            | Stopping -> "stop")
+        |> String.concat ", "
+    let owner = call.Member.DeclaringType
+    let invoke =
+        if call.Member.IsConstructor then $"new {csharp owner}({arguments})"
+        elif call.Member.IsStatic then $"{csharp owner}.{call.Member.Name}({arguments})"
+        else $"self.{call.Member.Name}({arguments})"
+    let what = $"{owner.Name}.{call.Member.Name}"
+    let answer = dotnet call.Output
+    let returns, body =
+        match call.Output with
+        | _ when call.Wanted.Total -> answer, toElm 0 what call.Output invoke
+        | _ when call.Wanted.Pure ->
+            $"Result<Failure, {answer}>", $"Bound.Pure(() => {toElm 0 what call.Output invoke})"
+        | Empty when call.Async ->
+            let task = if call.ValueTask then $"{invoke}.AsTask()" else invoke
+            $"Task<Failure, {answer}>", $"Bound.Start(stop => Bound.Done({task}))"
+        | output when call.Async ->
+            let awaited = toElm 0 what output ("await " + invoke)
+            $"Task<Failure, {answer}>", $"Bound.Start(async stop => {awaited})"
+        | Empty -> $"Task<Failure, {answer}>", $"Bound.Blocking(stop => Bound.Done(() => {invoke}))"
+        | output -> $"Task<Failure, {answer}>", $"Bound.Blocking(stop => {toElm 0 what output invoke})"
+    $"""    [Elm("{moduleName}.{call.Wanted.Elm}")]
+    public static {returns} {upper call.Wanted.Elm}({String.Join(", ", parameters)}) =>
+        {wrapped body};
+"""
+
+/// The C# that implements the foreign module, one method per function.
+let csharpFile source (request: Request) (bound: Bound) =
+    let name = request.Module
+    let types =
+        request.Types
+        |> List.map (fun (elm, dotnet) ->
+            $"[assembly: ElmTypeIs(\"{name}.{elm}\", typeof(global::{dotnet.Replace('+', '.')}))]\n")
+    String.concat "" [
+        $"// {header source}\n\nusing DotElm;\nusing DotElm.Core;\n\n"
+        $"[assembly: ElmPackage(\"{request.Package}\")]\n[assembly: ElmTypeIs(\"{name}.Failure\", typeof(Failure))]\n"
+        String.concat "" types
+        $"\nnamespace {request.Namespace};\n\npublic static class {name.Replace('.', '_')}\n{{\n"
+        $"    [Elm(\"{name}.failureName\")]\n    public static string FailureName(Failure failure) => failure.Name;\n\n"
+        $"    [Elm(\"{name}.failureCode\")]\n    public static long FailureCode(Failure failure) => failure.Code;\n\n"
+        $"    [Elm(\"{name}.failureMessage\")]\n"
+        "    public static string FailureMessage(Failure failure) => failure.Message;\n"
+        bound.Calls |> List.map (fun call -> "\n" + method name call) |> String.concat ""
+        "}\n"
+    ]
+
+/// Where the two files go in a library folder: the Elm module under src, the C# beside elm.json.
+let files library (request: Request) =
+    let elm = Path.Combine(library, "src", Path.Combine(request.Module.Split '.') + ".elm")
+    let code = Path.Combine(library, request.Module.Replace('.', '_') + ".Bound.cs")
+    elm, code
+
+/// `dotelm bind LIST --library DIR [--check]`: writes both files, or with --check says whether they are current.
+let run (arguments: string list) : int =
+    let check = List.contains "--check" arguments
+    match arguments |> List.filter ((<>) "--check") with
+    | [ list; "--library"; library ] when File.Exists list ->
+        match read (File.ReadAllText list) with
+        | Error problem ->
+            eprintfn "%s: %s" list problem
+            2
+        | Ok request ->
+            let bound = bind request
+            let source = Path.GetFileName list
+            let elm, code = files library request
+            let wanted = [ elm, elmModule source request bound; code, csharpFile source request bound ]
+            for wanted, why in bound.Refused do
+                eprintfn "Not bound: %s (%s): %s." wanted.Elm wanted.Method why
+            if check then
+                let stale =
+                    wanted |> List.filter (fun (path, text) -> not (File.Exists path) || File.ReadAllText path <> text)
+                for path, _ in stale do
+                    eprintfn "%s is not what %s makes: run dotelm bind %s --library %s" path source list library
+                if stale.IsEmpty then 0 else 1
+            else
+                for path, text in wanted do
+                    Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
+                    File.WriteAllText(path, text)
+                    printfn "Wrote %s" path
+                0
+    | _ ->
+        eprintfn "dotelm bind LIST --library DIR [--check]"
+        2

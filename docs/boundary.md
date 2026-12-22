@@ -56,6 +56,47 @@ program. A library takes them apart in Elm, or is given a function that makes th
 `query : (String -> problem) -> ...`.
 A method that wants to say where it was called ends with `string place, long range`.
 
+## Generated bindings
+
+`dotelm bind LIST --library DIR` writes a foreign module and its C# for .NET methods named in a JSON list, so that
+nothing has to be written by hand. Both files are kept with the library and can be read; `--check` says whether they
+are still what the list makes. [examples/files](../examples/files/library/files.bind.json) binds files and the
+environment:
+
+```json
+{
+  "package": "example/files@1.0.0",
+  "module": "Files",
+  "types": { "Reader": "System.IO.StringReader" },
+  "functions": [
+    { "elm": "combine", "method": "System.IO.Path.Combine(System.String, System.String)", "pure": true },
+    { "elm": "readText", "method": "System.IO.File.ReadAllTextAsync(System.String, System.Threading.CancellationToken)" },
+    { "elm": "readLine", "method": "System.IO.StringReader.ReadLine" }
+  ]
+}
+```
+
+```elm
+combine : String -> String -> Result Failure String
+readText : String -> Task Failure String
+readLine : Reader -> Task Failure (Maybe String)
+```
+
+- Every method is a `Task`, unless the list says `"pure"`: then it is a `Result`, or a plain value with `"total"`.
+  A method wrongly called pure can make a proof false; one wrongly left a `Task` costs only convenience.
+- Every exception becomes a `Failure`, with the exception's type name, `HResult` and message. A stopped process is
+  stopped, not failed. What a method can throw is not in .NET's metadata, so everything is caught.
+- A `null` follows .NET's nullability information: an argument that may be null is a `Maybe`, and so is an answer that
+  may be null or that the library says nothing about, unless the list says `"neverNull"`. An answer marked never null
+  is checked all the same, and a null is a `Failure`.
+- Async methods are given the token that stops them. A method that is not async gets a thread of its own.
+- A .NET class named under `"types"` is an Elm type that cannot be looked into. An instance method takes it first, a
+  constructor (`Type..ctor(...)`) gives one.
+- A method that cannot be bound, such as one with an `out` parameter, is left out, and the module's documentation
+  says why.
+
+Elm cannot compare two such classes with `==`: as with functions, that is an error when it runs.
+
 ## Effects are data
 
 A function that asks for something to be done returns a **description** and does nothing. `Task x a` is one such

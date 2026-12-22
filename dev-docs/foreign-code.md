@@ -1,6 +1,7 @@
 # Using .NET libraries from Elm
 
-The design agreed on 22 December 2026 for milestone 16 of [plan.md](plan.md). Scopes are built; the rest is not.
+The design agreed on 22 December 2026 for milestone 16 of [plan.md](plan.md). Scopes and a first `dotelm bind` are
+built; the rest is not.
 What works today is in [the boundary guide](../docs/boundary.md).
 
 The question: how does a program use any .NET library without losing what Elm promises? A .NET method does not say
@@ -41,6 +42,12 @@ writes an Elm module and the .NET code for it. Both are kept in the repository a
 
 What a method can throw is not in its metadata and cannot be worked out reliably, so everything is caught.
 A method wrongly called pure could make a proof false. One wrongly called a `Task` only costs convenience.
+
+Built (`src/DotElm.Cli/Bind.fs`, runtime part `src/DotElm.Core/Bound.cs`, example `examples/files`): numbers, floats,
+`Bool`, `String`, arrays as `List`, `Nullable<T>`, listed classes, constructors, instance and static methods, `Task` and
+`ValueTask`. Not yet: generic methods and types, `IEnumerable<T>`, records and enums, callbacks, effects recorded per
+call and reported by the compiler, and `Needs` for bound methods, so a test cannot give another implementation (hiding
+does that).
 
 ## Hiding
 

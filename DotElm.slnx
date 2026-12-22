@@ -11,6 +11,7 @@
   <Project Path="examples/terminal/library/Example.Terminal.csproj" />
   <Project Path="examples/terminal/host/Example.Terminal.Host.csproj" />
   <Project Path="examples/terminal/tests/Example.Terminal.Tests.fsproj" />
+  <Project Path="examples/files/library/Example.Files.csproj" />
   <Project Path="examples/web/library/Example.Web.fsproj" />
   <Project Path="examples/web/host/Example.Web.Host.fsproj" />
   <Project Path="examples/web/tests/Example.Web.Tests.fsproj" />

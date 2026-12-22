@@ -1,0 +1,22 @@
+{
+  "package": "example/files@1.0.0",
+  "module": "Files",
+  "namespace": "Example.Files",
+  "types": { "Reader": "System.IO.StringReader" },
+  "functions": [
+    { "elm": "combine", "method": "System.IO.Path.Combine(System.String, System.String)", "pure": true },
+    { "elm": "extension", "method": "System.IO.Path.GetExtension(System.String)", "pure": true },
+    { "elm": "toInt", "method": "System.Int32.Parse(System.String)", "pure": true },
+    { "elm": "larger", "method": "System.Math.Max(System.Int64, System.Int64)", "total": true },
+    { "elm": "readText", "method": "System.IO.File.ReadAllTextAsync(System.String, System.Threading.CancellationToken)" },
+    {
+      "elm": "writeText",
+      "method": "System.IO.File.WriteAllTextAsync(System.String, System.String, System.Threading.CancellationToken)"
+    },
+    { "elm": "exists", "method": "System.IO.File.Exists" },
+    { "elm": "variable", "method": "System.Environment.GetEnvironmentVariable(System.String)" },
+    { "elm": "reader", "method": "System.IO.StringReader..ctor(System.String)" },
+    { "elm": "readLine", "method": "System.IO.StringReader.ReadLine" },
+    { "elm": "tryParse", "method": "System.Int32.TryParse(System.String, System.Int32&)", "pure": true }
+  ]
+}

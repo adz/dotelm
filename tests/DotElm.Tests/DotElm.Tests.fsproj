@@ -71,6 +71,7 @@
     <Compile Include="RecursionTests.fs" />
     <Compile Include="Things.fs" />
     <Compile Include="BoundaryTests.fs" />
+    <Compile Include="BindTests.fs" />
     <Compile Include="PackageTests.fs" />
     <Compile Include="../DotElm.Speed/Editor.fs" />
     <Compile Include="EditorTests.fs" />
@@ -81,6 +82,7 @@
     <ProjectReference Include="../../src/DotElm.Cli/DotElm.Cli.fsproj" />
     <ProjectReference Include="../../src/DotElm.Cli.Client/DotElm.Cli.Client.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../src/DotElm.Core/DotElm.Core.csproj" />
+    <ProjectReference Include="../../examples/files/library/Example.Files.csproj" />
     <None Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.ILVerification" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />

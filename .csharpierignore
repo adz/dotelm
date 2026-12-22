@@ -2,3 +2,5 @@ vendor/
 **/bin/
 **/obj/
 build/
+# Written by dotelm bind, which checks that they are what their lists make.
+**/*.Bound.cs

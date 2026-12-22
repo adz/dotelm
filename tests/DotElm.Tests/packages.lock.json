@@ -175,6 +175,12 @@
       "dotelm.runtime": {
         "type": "Project"
       },
+      "example.files": {
+        "type": "Project",
+        "dependencies": {
+          "DotElm.Core": "[1.0.0, )"
+        }
+      },
       "Axial.Process": {
         "type": "CentralTransitive",
         "requested": "[0.17.0, )",
