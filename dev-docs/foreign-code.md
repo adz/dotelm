@@ -71,7 +71,17 @@ Open question: a library can offer a `Task` that asks for nothing, and then the 
 - A long calculation in Elm is given to a few threads set aside, on request. Steps that take long are reported by name.
 
 Stopping a calculation needs checks in the compiled code, as the limit on recursion does, so the two are built together.
-First to find out: whether this library's collections can be read by two threads at once.
+Whether two threads can read the same values, looked into on 22 December 2026 by reading the runtime:
+
+- Yes for what a program has made. Lists, arrays, records, custom types and text never change once made; `Dict`
+  and `Set` are Elm code over those. A list's tail is written only by `ElmList.Builder`, before the list is handed on.
+- Top-level values without type variables are all worked out in `Start`, on one thread, before anything runs.
+  A generic one is worked out when first used, without a lock (`Emit.WriteAccessor`): two threads may both work it
+  out. That only costs time, because it is pure and its state is written after its value, both volatile. It would
+  matter if a calculation were stopped halfway, which the checks for stopping must keep in mind.
+- `Stack` counts its further threads per thread (`ThreadStatic`), so a deep calculation on a set-aside thread works.
+  That thread needs the same 8 MB of stack.
+- The scheduler and a process's frames are for one thread: only the work a calculation is given may move.
 
 ## Steps in order
 
