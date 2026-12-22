@@ -20,9 +20,48 @@ whether it changes something, what it throws, or whether its nulls are meant.
 Using something after its scope has closed is an error value. Elm's types cannot prevent it.
 
 **Rejected:** a `withConnection` function for each thing that closes. It nests, holds one thing at a time, and cannot
-hand what it opened to its caller. **Rejected:** running `Task` on Axial. The runner here is small and keeps one order,
-so that runs repeat under a simulated clock; Axial is made for work on several threads. A library may write its own
-work as an Axial `Flow`.
+hand what it opened to its caller.
+
+**Agreed, not done:** run `Task` as an Axial `Flow` and use Axial's scopes, after a trial. The runner in
+`src/DotElm.Core/Running.cs` was built before that trial and has to earn its place against it.
+
+## Inside and outside
+
+Like a PLC. `update` runs alone, one message at a time, on a model that nothing else changes. Everything else may run in
+parallel: tasks, what they wait for and heavy calculations, because Elm's values never change. One queue lies between
+them. A run is repeated by delivering the same messages in the same order; what happens outside needs no fixed order.
+A calculation works on the values it was given, so `update` decides whether its answer still applies.
+
+A scan app, as in a PLC, is a wrapper around an ordinary program: it remembers inputs as they arrive and runs the logic
+on each tick. That is a library, not another runtime.
+
+### The trial of Axial 0.17, 22 December 2026
+
+The same programs on both, on 8 cores, medians. The code is not in this repository.
+
+| | Runner here | Axial |
+| --- | --- | --- |
+| 1,000,000 steps | 38 ms | 65 ms |
+| 1,000,000 finished .NET calls | 113 ms | 130 ms |
+| 100,000 .NET calls that wait | 181 ms | 97 ms |
+| 100,000 processes started | 187 ms | 348 ms |
+| 100,000 steps nested to the left | 20 ms | 192 ms |
+| 32 heavy calculations | 928 ms | 135 ms |
+| First run in a new process, without and with a native build | 18, 0.4 ms | 27, 0.4 ms |
+
+- Stopped halfway in about 1,300 of 2,000 runs with 16 parallel branches: everything opened was closed each time.
+- A native build works (5 MB for both runners together).
+- Repeating a run: Axial's own test clock gave a different order each time. With one thread, a clock of ours and processes
+  started on that thread, 1,000 processes gave the same order in all runs. `Flow.fork` cannot be used for that: it always
+  starts on .NET's shared threads.
+- Each program would also need Axial (1.1 MB) and FSharp.Core (2.4 MB).
+- Not tried: the scope tests here on Axial, and how much code would go away.
+
+### Later: Axial's rules in Elm
+
+Which things close and in what order, who waits for whom, and what a queue may do can be written in Elm and proved, as the
+transaction in the web example is. Pure Elm needs only `DotElm.Runtime`, so Axial could use it without a circle. The first
+step is to test Axial's F# against such a model. Threads, timers and races stay in F# and need its torture tests.
 
 ## Generated bindings
 
@@ -56,8 +95,7 @@ run twice.
 
 Built (`examples/web/library/src/Transaction`): a proved protocol. The prover cannot look inside a `Task`, so the order of
 calls is data: `op` says the next call and `next` takes the reply. This is the design of Elm's scheduler, with what comes
-next as data too. It is for work where a wrong order can damage data; everything else keeps steps and handles. To be
-tried after stopping: the scheduler itself in Elm, with rules such as "a killed process never runs again".
+next as data too. It is for work where a wrong order can damage data; everything else keeps steps and handles.
 
 Decided on 22 December 2026, not built:
 
