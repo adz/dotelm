@@ -43,29 +43,18 @@ let private mistake (diagnostic: Diagnostic) : Verification.Finding = {
 /// Keeps what it knows between answers, so that after an edit only what depends on it is done again.
 type Checker(project: string, catalog: Bootstrap.Catalog, assemblies: Reflection.Assembly list) =
     let proofs = Build.PropertySession(catalog, assemblies)
-    let mutable snapshot = Session.empty catalog
-    let mutable version = 0L
-    let mutable known: Map<ModuleId, SourceFile> = Map.empty
+    let mutable held = Held.empty catalog
 
     let update (sources: SourceFile list) =
-        let now = sources |> List.map (fun source -> source.Id, source) |> Map.ofList
-        let edits = [
-            for KeyValue(id, _) in known do
-                if not (now.ContainsKey id) then Session.Remove id
-            for source in sources do
-                if Map.tryFind source.Id known <> Some source then Session.Replace source
-        ]
-        version <- version + 1L
-        let next, reply = Session.update version edits snapshot
-        snapshot <- next
-        known <- now
+        let next, reply = Held.step (Held.edits sources held) held
+        held <- next
         reply
 
     /// The quick answers, and for a rule they leave open the thorough one.
     let prove reply =
-        match proofs.Run(snapshot, reply, quick = true) with
+        match proofs.Run(held.Snapshot, reply, quick = true) with
         | Ok quick when quick.Answers |> List.exists (fun answer -> answer.Verdict = Checks.Verdict.Unknown) ->
-            proofs.Run(snapshot, reply, quick = false)
+            proofs.Run(held.Snapshot, reply, quick = false)
         | answer -> answer
 
     member _.Check(sources: SourceFile list) : Answer =

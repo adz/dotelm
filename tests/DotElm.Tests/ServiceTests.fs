@@ -131,7 +131,7 @@ let ``libraries that no longer load are refused, and the old ones stay`` () =
     // They are read again each time, and not only when the compiler starts.
     sources <- files () |> Map.remove "library-signatures/elm-url.txt" |> Map.remove "library-signatures/elm-http.txt"
     let after, reply = Protocol.handle state reload
-    Assert.Equal(1L, after.Version)
+    Assert.Equal(1L, after.Held.Version)
     Assert.Equal<string list>([ "unknown module 'Url'" ], errorsOf reply |> List.map _.Found)
     sources <- files ()
     Assert.Empty(errorsOf (snd (Protocol.handle state reload)))

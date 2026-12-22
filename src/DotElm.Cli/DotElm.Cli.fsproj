@@ -8,6 +8,7 @@
   <ItemGroup>
     <Compile Include="Collector.fs" />
     <Compile Include="Project.fs" />
+    <Compile Include="Held.fs" />
     <Compile Include="Libraries.fs" />
     <Compile Include="NewProject.fs" />
     <Compile Include="Format.fs" />

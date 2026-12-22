@@ -21,11 +21,9 @@ type Outcome =
 type State = {
     Project: string
     Catalog: unit -> Result<Bootstrap.Catalog, Diagnostic list>
-    CurrentCatalog: Bootstrap.Catalog
+    Held: Held.Held
+    Files: Project.Reader
     Assemblies: Assembly list
-    Snapshot: Session.Snapshot
-    Sources: Map<ModuleId, SourceFile>
-    Version: int64
     Library: Library.Library
     Interfaces: Map<ModuleId, Interface>
     BuildCache: Build.Cache
@@ -41,24 +39,19 @@ let start
     : Result<State, Diagnostic list> =
     catalog ()
     |> Result.bind (fun found ->
-        let snapshot, reply = Session.update 0L [] (Session.empty found)
-        if reply.Diagnostics.IsEmpty then
-            Ok {
-                Project = project
-                Catalog = catalog
-                CurrentCatalog = found
-                Assemblies = assemblies
-                Snapshot = snapshot
-                Sources = Map.empty
-                Version = 0L
-                Library = Library.load assemblies
-                Interfaces = reply.Interfaces
-                BuildCache = Build.empty
-                Diagnostics = []
-                Checker = None
-            }
-        else
-            Error reply.Diagnostics)
+        Held.withLibraries found
+        |> Result.map (fun (held, reply) -> {
+            Project = project
+            Catalog = catalog
+            Held = held
+            Files = Project.sourcesReader project
+            Assemblies = assemblies
+            Library = Library.load assemblies
+            Interfaces = reply.Interfaces
+            BuildCache = Build.empty
+            Diagnostics = []
+            Checker = None
+        }))
 
 // ---- Small JSON and text helpers
 
@@ -77,42 +70,18 @@ let private str (node: JsonNode) = if isNull node then null else node.GetValue<s
 // ---- Keeping the snapshot in step with the files on disk
 
 let private scan (state: State) : State =
-    let files = Project.sources state.Project
-    let present = files |> List.map _.Id |> HashSet
-    let edits = ResizeArray<Session.Edit>()
-    for source in files do
-        match Map.tryFind source.Id state.Sources with
-        | Some before when before = source -> ()
-        | _ -> edits.Add(Session.Replace source)
-    for id in state.Sources.Keys do
-        if not (present.Contains id) then edits.Add(Session.Remove id)
-    if edits.Count = 0 then
-        state
-    else
-        let version = state.Version + 1L
-        let snapshot, reply = Session.update version (List.ofSeq edits) state.Snapshot
-        let sources =
-            (state.Sources, List.ofSeq edits)
-            ||> List.fold (fun sources edit ->
-                match edit with
-                | Session.Replace source -> sources.Add(source.Id, source)
-                | Session.Remove id -> sources.Remove id
-                | Session.Reconfigure _ -> sources)
-        {
-            state with
-                Snapshot = snapshot
-                Version = version
-                Sources = sources
-                Interfaces = reply.Interfaces
-                Diagnostics = reply.Diagnostics
-        }
+    match Held.edits (state.Files.Read()) state.Held with
+    | [] -> state
+    | edits ->
+        let held, reply = Held.step edits state.Held
+        { state with Held = held; Interfaces = reply.Interfaces; Diagnostics = reply.Diagnostics }
 
 let private moduleOf (state: State) (name: string) : ModuleId option =
     let parts = name.Split '.' |> List.ofArray
-    state.Sources |> Map.keys |> Seq.tryFind (fun id -> id.Name = parts)
+    state.Held.Sources |> Map.keys |> Seq.tryFind (fun id -> id.Name = parts)
 
 let private diagnosticJson (state: State) (item: Diagnostic) : JsonNode =
-    let source = Diagnostics.lineAt (state.Sources |> Map.toList |> List.map snd) item.Path item.Range.Start.Line
+    let source = Diagnostics.lineAt (state.Held.Sources |> Map.toList |> List.map snd) item.Path item.Range.Start.Line
     let fields = [
         "path", text item.Path
         "code", text item.Code
@@ -142,7 +111,7 @@ let private kindName kind =
 
 let private ruleTargets (state: State) : Map<string, string> =
     try
-        RulesReview.annotatedRules state.CurrentCatalog state.Snapshot state.Interfaces
+        RulesReview.annotatedRules state.Held.Catalog state.Held.Snapshot state.Interfaces
         |> Array.map (fun rule -> rule.Name, rule.Type)
         |> Map.ofArray
     with _ ->
@@ -170,12 +139,12 @@ let private itemJson (rules: Map<string, string>) (answers: Editing.Answers) id 
     object' fields
 
 let private offered (state: State) =
-    Bootstrap.offered state.CurrentCatalog |> List.map (fun id -> dotted id.Name) |> List.distinct |> List.sort
+    Bootstrap.offered state.Held.Catalog |> List.map (fun id -> dotted id.Name) |> List.distinct |> List.sort
 
 /// What a library module exposes, with the types and the documents its source has.
 let private lookInLibrary (state: State) (answers: Editing.Answers) named : Outcome =
     let found =
-        Bootstrap.offered state.CurrentCatalog
+        Bootstrap.offered state.Held.Catalog
         |> List.tryPick (fun id ->
             if dotted id.Name = named then
                 Map.tryFind id state.Interfaces |> Option.map (fun contract -> id, contract)
@@ -196,7 +165,7 @@ let private lookInLibrary (state: State) (answers: Editing.Answers) named : Outc
 /// The project's declarations with `query` in their names, or in their types.
 let private search (state: State) (answers: Editing.Answers) rules (query: string) byType : Outcome =
     let found = [
-        for KeyValue(id, source) in state.Sources do
+        for KeyValue(id, source) in state.Held.Sources do
             if id.Package = Project.package then
                 for item in answers.Outline id do
                     for item in item :: item.Inside do
@@ -230,7 +199,7 @@ let private search (state: State) (answers: Editing.Answers) rules (query: strin
     Good(array' found)
 
 let private look (state: State) (arguments: JsonNode) : Outcome =
-    let answers = Editing.Answers(state.Snapshot, Project.package)
+    let answers = Editing.Answers(state.Held.Snapshot, Project.package)
     let rules = ruleTargets state
     let query = str arguments["query"]
     let named = str arguments["module"]
@@ -255,7 +224,7 @@ let private look (state: State) (arguments: JsonNode) : Outcome =
             object' [
                 "modules",
                 array' [
-                    for KeyValue(id, source) in state.Sources do
+                    for KeyValue(id, source) in state.Held.Sources do
                         if id.Package = Project.package then
                             object' [ "name", text (dotted id.Name); "path", text source.Path ]
                 ]
@@ -281,7 +250,7 @@ let private uses (state: State) (arguments: JsonNode) : Outcome =
         match moduleOf state named with
         | None -> Bad $"There is no module '{named}'."
         | Some id ->
-            let answers = Editing.Answers(state.Snapshot, Project.package)
+            let answers = Editing.Answers(state.Held.Snapshot, Project.package)
             let offset =
                 answers.Outline id
                 |> List.tryPick (fun item -> if item.Name = name then Some item.Range.Start.Offset else None)
@@ -306,9 +275,9 @@ let private check (state: State) : State * Outcome =
     let diagnostics = "diagnostics", array' (state.Diagnostics |> List.map (diagnosticJson state))
     let checker =
         match state.Checker with
-        | Some(catalog, checker) when obj.ReferenceEquals(catalog, state.CurrentCatalog) -> Ok checker
+        | Some(catalog, checker) when obj.ReferenceEquals(catalog, state.Held.Catalog) -> Ok checker
         | _ ->
-            Project.withTests state.CurrentCatalog
+            Project.withTests state.Held.Catalog
             |> Result.map (fun catalog -> Everything.Checker(state.Project, catalog, state.Assemblies))
     match checker with
     | Error problems -> state, Bad(Diagnostics.text problems)
@@ -323,7 +292,7 @@ let private check (state: State) : State * Outcome =
                 | Error reason -> reason
             else
                 ""
-        { state with Checker = Some(state.CurrentCatalog, checker) },
+        { state with Checker = Some(state.Held.Catalog, checker) },
         Good(
             object' [
                 diagnostics
@@ -501,14 +470,14 @@ let private runOne
     (cache: Build.Cache)
     : JsonNode * Build.Cache =
     let cache = Build.withoutGenerated cache
-    let source = state.Sources[id]
+    let source = state.Held.Sources[id]
     let existing = state.Diagnostics |> List.filter (fun item -> item.Path = source.Path)
     if not existing.IsEmpty then
         object' [ "expression", text expr; "error", text ("The module has errors; correct them first.") ], cache
     else
-        let name = syntheticName state.Snapshot source
+        let name = syntheticName state.Held.Snapshot source
         let synthetic, span, declStart = runSource source name expr
-        let snapshot, reply = Session.update (state.Version + 1L) [ Session.Replace synthetic ] state.Snapshot
+        let snapshot, reply = Session.update (state.Held.Version + 1L) [ Session.Replace synthetic ] state.Held.Snapshot
         let inExpr =
             reply.Diagnostics
             |> List.filter (fun item -> item.Path = source.Path && item.Range.Start.Offset >= span.Start)
@@ -535,7 +504,7 @@ let private runOne
                 Build.incremental
                     "Program"
                     state.Library
-                    state.CurrentCatalog
+                    state.Held.Catalog
                     snapshot
                     reply.Interfaces
                     []
@@ -646,7 +615,7 @@ let private answerJson (answer: Checks.Answer) : JsonNode =
 
 let private proveGiven (state: State) (rule: string) : Outcome =
     let imports =
-        state.Sources
+        state.Held.Sources
         |> Map.keys
         |> Seq.sortBy (fun id -> dotted id.Name)
         |> Seq.map (fun id -> "import " + dotted id.Name)
@@ -668,7 +637,7 @@ let private proveGiven (state: State) (rule: string) : Outcome =
         Path = "checks/DotElmProve.elm"
         Text = text'
     }
-    let snapshot, reply = Session.update (state.Version + 1L) [ Session.Replace source ] state.Snapshot
+    let snapshot, reply = Session.update (state.Held.Version + 1L) [ Session.Replace source ] state.Held.Snapshot
     if not reply.Diagnostics.IsEmpty then
         let mapped = reply.Diagnostics |> List.choose (mappedDiagnostic span)
         let describe (item: JsonNode) =
@@ -681,7 +650,7 @@ let private proveGiven (state: State) (rule: string) : Outcome =
             $"{line}:{column}: {code}: expected {expected}; found {found}. {hint}"
         Bad(String.Join("\n", mapped |> List.map describe))
     else
-        let session = Build.PropertySession(state.CurrentCatalog, state.Assemblies)
+        let session = Build.PropertySession(state.Held.Catalog, state.Assemblies)
         match session.Run(snapshot, reply) with
         | Error problems -> Bad(Diagnostics.text problems)
         | Ok report ->
@@ -719,7 +688,7 @@ let private proveGiven (state: State) (rule: string) : Outcome =
 
 let private proveNamed (state: State) (full: bool) : Outcome =
     match
-        Project.withTests state.CurrentCatalog
+        Project.withTests state.Held.Catalog
         |> Result.bind (fun catalog ->
             Build.properties catalog state.Assemblies (not full) (Project.checks state.Project))
     with
@@ -755,7 +724,7 @@ let private mutate (state: State) (arguments: JsonNode) : Outcome =
         Full = not (isNull arguments["full"]) && arguments["full"].GetValue<bool>()
     }
     match
-        Project.withTests state.CurrentCatalog
+        Project.withTests state.Held.Catalog
         |> Result.mapError Diagnostics.text
         |> Result.bind (fun catalog ->
             let sources = Project.checks state.Project
@@ -771,7 +740,7 @@ let private mutate (state: State) (arguments: JsonNode) : Outcome =
 let private test (state: State) (arguments: JsonNode) : Outcome =
     let whole (name: string) fallback = if isNull arguments[name] then fallback else arguments[name].GetValue<int>()
     let settings = { Verification.defaults with Seed = whole "seed" 0; Count = whole "count" 100 }
-    match Project.withTests state.CurrentCatalog with
+    match Project.withTests state.Held.Catalog with
     | Error problems -> Bad(Diagnostics.text problems)
     | Ok catalog ->
         let report =
@@ -844,7 +813,7 @@ let call (state: State) (runner: Evaluate.Runner) (tool: string) (arguments: Jso
         | "mutate" -> state, mutate state arguments
         | "test" -> state, test state arguments
         | _ -> state, Bad $"There is no tool '{tool}'. Try look, uses, run, check, prove, test, format or mutate."
-    let notices = Conditions.notices (state.Sources.Values |> Seq.map (fun source -> source.Path, source.Text))
+    let notices = Conditions.notices (state.Held.Sources.Values |> Seq.map (fun source -> source.Path, source.Text))
     match outcome with
     | Good(:? JsonObject as node) when tool <> "prove" && not notices.IsEmpty ->
         node["notices"] <- array' (notices |> List.map text)

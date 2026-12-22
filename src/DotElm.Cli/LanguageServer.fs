@@ -86,13 +86,13 @@ type private Lines(content: string) =
 type private Server
     (output: Stream, project: string option, libraries: string, catalog: string -> Result<Bootstrap.Catalog, string>) =
     let mutable root = project |> Option.map Path.GetFullPath
-    let mutable snapshot: Session.Snapshot option = None
+    let mutable held: Held.Held option = None
+    let mutable files: Project.Reader option = None
+    /// The files as they were last read.
+    let mutable saved: SourceFile list = []
     let mutable answers: Editing.Answers option = None
-    let mutable version = 0L
     /// What is open, by module, with the name the editor has for it. Its text wins over the file's.
     let opened = Dictionary<ModuleId, string * string>()
-    let known = Dictionary<ModuleId, SourceFile>()
-    let changed = HashSet<ModuleId>()
     let published = Dictionary<string, string>()
     let lines = ConcurrentDictionary<string, Lines>()
     let mutable watches = false
@@ -140,23 +140,14 @@ type private Server
     let location (place: Editing.Place) =
         object' [ "uri", text (uriOf place.Source); "range", (linesOf place.Source).Range place.Range ]
 
-    let take (source: SourceFile) =
-        match known.TryGetValue source.Id with
-        | true, before when before = source -> ()
-        | _ ->
-            known[source.Id] <- source
-            changed.Add source.Id |> ignore
-    /// Reads the project's files again. What is open stays as the editor has it.
-    let scan () =
-        if root.IsSome then
-            let files = Project.sources root.Value
-            for source in files do
-                if not (opened.ContainsKey source.Id) then take source
-            let present = files |> List.map _.Id |> HashSet
-            for id in List.ofSeq known.Keys do
-                if not (present.Contains id || opened.ContainsKey id) then
-                    known.Remove id |> ignore
-                    changed.Add id |> ignore
+    let scan () = files |> Option.iter (fun files -> saved <- files.Read())
+    /// The project as the editor has it: what is open there wins over what is saved.
+    let current () = [
+        for source in saved do
+            if not (opened.ContainsKey source.Id) then source
+        for KeyValue(id, (_, content)) in opened do
+            { Id = id; Path = "src/" + String.Join("/", id.Name) + ".elm"; Text = content }
+    ]
 
     let start from =
         // The nearest folder around a path that has an elm.json.
@@ -165,10 +156,11 @@ type private Server
             elif File.Exists(Path.Combine(path, "elm.json")) then Some path
             else find (Path.GetDirectoryName path)
         if root.IsNone then root <- find from
-        if root.IsSome && snapshot.IsNone then
+        if root.IsSome && held.IsNone then
             match catalog root.Value with
             | Ok catalog ->
-                snapshot <- Some(Session.empty catalog)
+                held <- Some(Held.empty catalog)
+                files <- Some(Project.sourcesReader root.Value)
                 scan ()
             | Error problems ->
                 root <- None
@@ -177,21 +169,13 @@ type private Server
     let message (item: Diagnostic) = $"expected {item.Expected}; found {item.Found}. {item.Hint}"
     /// Checks what has changed, and sends the errors of every file whose errors are not what they were.
     let settle () =
-        match snapshot with
-        | Some before when changed.Count > 0 || version = 0L ->
-            version <- version + 1L
-            let edits = [
-                for id in changed do
-                    match known.TryGetValue id with
-                    | true, source -> Session.Replace source
-                    | _ -> Session.Remove id
-            ]
-            changed.Clear()
-            let after, reply = Session.update version edits before
-            snapshot <- Some after
-            answers <- Some(Editing.Answers(after, Project.package))
+        match held |> Option.map (fun held -> held, Held.edits (current ()) held) with
+        | Some(before, edits) when not edits.IsEmpty || before.Version = 0L ->
+            let after, reply = Held.step edits before
+            held <- Some after
+            answers <- Some(Editing.Answers(after.Snapshot, Project.package))
             lines.Clear()
-            let byPath = known.Values |> Seq.map (fun source -> source.Path, source) |> dict
+            let byPath = after.Sources.Values |> Seq.map (fun source -> source.Path, source) |> dict
             let related (item: Related) =
                 match byPath.TryGetValue item.Path with
                 | true, source ->
@@ -203,7 +187,7 @@ type private Server
                     )
                 | _ -> None
             let notices = [
-                for source in known.Values do
+                for source in after.Sources.Values do
                     match Conditions.notice source.Text with
                     | Some notice ->
                         yield {
@@ -459,7 +443,6 @@ type private Server
                         let changes = parameters["contentChanges"].AsArray() in
                         changes[changes.Count - 1].["text"].GetValue<string>()
                 opened[id] <- (uri, content)
-                take { Id = id; Path = "src/" + String.Join("/", id.Name) + ".elm"; Text = content }
         | "textDocument/didClose" ->
             moduleOf (uriIn parameters) |> Option.iter (fun id -> opened.Remove id |> ignore)
             scan ()

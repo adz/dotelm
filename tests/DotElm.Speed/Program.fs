@@ -8,6 +8,9 @@ open System.Text.Json
 open DotElm.Cli
 open DotElm.Compiler.Checking
 
+let private digest (text: string) =
+    Convert.ToHexStringLower(Security.Cryptography.SHA256.HashData(Text.Encoding.UTF8.GetBytes text))
+
 let private source (name: string) text : SourceFile = {
     Id = { Package = Project.package; Name = [ name ] }
     Path = $"src/{name}.elm"
@@ -260,7 +263,7 @@ let private run arguments =
                 writer.WriteStartObject()
                 writer.WriteNumber("lines", lineCount)
                 writer.WriteNumber("seed", Workload.seed)
-                writer.WriteString("sources", Protocol.digest (String.Join("", Workload.application |> List.map snd)))
+                writer.WriteString("sources", digest (String.Join("", Workload.application |> List.map snd)))
                 writer.WriteString("runtime", Runtime.InteropServices.RuntimeInformation.FrameworkDescription)
                 writer.WriteString("system", Runtime.InteropServices.RuntimeInformation.OSDescription)
                 writer.WriteNumber("processors", Environment.ProcessorCount)

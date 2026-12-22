@@ -454,7 +454,7 @@ let private checkEverything (options: Options) =
                 Console.CancelKeyPress.Add(fun pressed ->
                     pressed.Cancel <- true
                     stop.Cancel())
-                Everything.watch checker (fun () -> Project.checks project) (printf "%s") stop.Token
+                Everything.watch checker (Project.checksReader project).Read (printf "%s") stop.Token
                 0
             else
                 let answer = checker.Check sources

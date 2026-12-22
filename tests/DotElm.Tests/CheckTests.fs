@@ -99,7 +99,7 @@ let ``saving a file gives a new answer`` () =
         use stop = new CancellationTokenSource(TimeSpan.FromMinutes 1.)
         use said = new BlockingCollection<string>()
         let watching =
-            Tasks.Task.Run(fun () -> Everything.watch checker (fun () -> Project.checks folder) said.Add stop.Token)
+            Tasks.Task.Run(fun () -> Everything.watch checker (Project.checksReader folder).Read said.Add stop.Token)
         let rec next (start: string) =
             let text = said.Take stop.Token
             if text.Contains start then () else next start
@@ -111,3 +111,31 @@ let ``saving a file gives a new answer`` () =
         next "OK: 2 rules proved."
         stop.Cancel()
         watching.Wait(TimeSpan.FromSeconds 20.) |> Assert.True)
+
+[<Fact>]
+let ``a file is read again when it changed, or could have without its time or size showing it`` () =
+    let folder = Directory.CreateTempSubdirectory("dotelm reader").FullName
+    try
+        let path = Path.Combine(folder, "src", "Main.elm")
+        Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
+        let write (text: string) (time: DateTime) =
+            File.WriteAllText(path, text)
+            File.SetLastWriteTimeUtc(path, time)
+        let reader = Project.sourcesReader folder
+        let read () = reader.Read() |> List.map _.Text
+        let now, before = DateTime.UtcNow.AddMinutes 1., DateTime.UtcNow.AddMinutes -1.
+        write "one" now
+        Assert.Equal<string list>([ "one" ], read ())
+        write "two" now
+        Assert.Equal<string list>([ "two" ], read ())
+        write "six" before
+        Assert.Equal<string list>([ "six" ], read ())
+        // The same time and size long after: this file is known, and is not opened.
+        write "ten" before
+        Assert.Equal<string list>([ "six" ], read ())
+        write "seven" before
+        Assert.Equal<string list>([ "seven" ], read ())
+        File.Delete path
+        Assert.Empty(read ())
+    finally
+        Directory.Delete(folder, true)
