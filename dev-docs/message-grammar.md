@@ -85,6 +85,27 @@ message Unknown
     rest : u8 until(end)
 ```
 
+`ReadRegisters` is a message of this grammar, and so also a type of the Elm module made from it. `input(asked : ReadRegisters)`
+makes the reader a function of one. The conversation keeps what it sent, and gives it:
+
+```elm
+type State
+    = Idle
+    | Waiting Modbus.ReadRegisters
+
+expects : State -> Maybe (Reader Modbus.Reply)
+expects state =
+    case state of
+        Idle ->
+            Nothing
+
+        Waiting asked ->
+            Just (Modbus.reply asked)
+```
+
+- **Open:** a reply to `WriteRegisters` looks different, so each request needs a reply of its own, and the conversation must
+  choose the right one. The grammar could say which belongs to which.
+
 ## Modbus on a serial line
 
 The same messages in another frame. It has no length: a frame ends when the line is silent for a while.
@@ -192,6 +213,8 @@ What it showed:
 
 ## Not tried yet
 
+- A field that decides what the fields before it mean: `kind : peek(u8) at(3)`, three bytes further on. Every branch then
+  needs that field in that place, or what is written reads back as something else.
 - Fields smaller than a byte, such as flags.
 - A message inside itself, such as a list in a list.
 
