@@ -34,7 +34,7 @@ of Elm functions.
 | `switch(function)`, `else` | A field that is already known decides which message follows |
 | `order(big)`, `order(little)` | Which byte of a number comes first |
 | `peek(u8)` | Looks without using it up |
-| `input(asked : ReadRegisters)` | Something known outside: to the message around it, or to the conversation |
+| `input(asked : Request)` | Something known outside: to the message around it, or to the conversation |
 
 A branch of a `switch` only names a message, and several values may share one. So the switch of a large protocol is its table
 of contents, each message is short, and they can be in several files. A `switch` is a line like any other, with fields before
@@ -42,59 +42,124 @@ and after it. In Elm it is a custom type with a case for each branch; the field 
 
 A length or count is said once. `values : u16 repeat(count)` is enough to read, and to work out `count` when writing.
 
-## Modbus TCP
+## Modbus
 
 ```text
 grammar Modbus order(big)
 
-frame Tcp
+-- The two frames. The messages inside are the same.
+
+frame Tcp(Body)
     transaction : u16
     protocol    : u16 = 0
-    length      : u16
+    length      : u16 range(2..254)
     unit        : u8
-    body        : Request size(length - 1)
+    body        : Body size(length - 1)
+
+frame Serial(Body) ends(silence)
+    unit : u8
+    body : Body until(end) max(253)
+    crc  : u16 order(little) = Crc.modbus(unit, body)
+
+-- What can be asked, and what the answer to each looks like.
 
 message Request
     function : u8
     switch(function)
-        0x03 ReadRegisters
+        0x01 ReadCoils
+        0x02 ReadInputs
+        0x03 ReadHoldingRegisters
+        0x04 ReadInputRegisters
+        0x05 WriteCoil
+        0x06 WriteRegister
+        0x0F WriteCoils
         0x10 WriteRegisters
 
-message ReadRegisters
+message Reply input(asked : Request)
+    function : u8
+    switch(function)
+        asked.function        asked.reply
+        asked.function + 0x80 Refused
+        else                  Unexpected
+
+-- Reading
+
+message ReadCoils reply(Bits)
+    address : u16
+    count   : u16 range(1..2000)
+
+message ReadInputs reply(Bits)
+    address : u16
+    count   : u16 range(1..2000)
+
+message ReadHoldingRegisters reply(Registers)
     address : u16
     count   : u16 range(1..125)
 
-message WriteRegisters
+message ReadInputRegisters reply(Registers)
+    address : u16
+    count   : u16 range(1..125)
+
+message Bits input(asked)
+    bytes  : u8 = (asked.count + 7) / 8
+    packed : u8 repeat(bytes)              -- eight coils in a byte, the lowest bit first
+
+message Registers input(asked)
+    bytes  : u8 = asked.count * 2
+    values : u16 repeat(asked.count)
+
+-- Writing
+
+message WriteCoil reply(SameCoil)
+    address : u16
+    value   : u16 oneOf(0x0000, 0xFF00)    -- off, on
+
+message WriteRegister reply(SameRegister)
+    address : u16
+    value   : u16
+
+message WriteCoils reply(Written)
+    address : u16
+    count   : u16 range(1..1968)
+    bytes   : u8 = (count + 7) / 8
+    packed  : u8 repeat(bytes)
+
+message WriteRegisters reply(Written)
     address : u16
     count   : u16 range(1..123)
     bytes   : u8 = count * 2
     values  : u16 repeat(count)
 
-message Reply input(asked : ReadRegisters)
-    function : u8
-    switch(function)
-        0x03 Registers(asked)
-        0x83 Refused
-        else Unknown
+message SameCoil input(asked)
+    address : u16 = asked.address
+    value   : u16 = asked.value
 
-message Registers input(asked : ReadRegisters)
-    bytes  : u8 = asked.count * 2
-    values : u16 repeat(asked.count)
+message SameRegister input(asked)
+    address : u16 = asked.address
+    value   : u16 = asked.value
+
+message Written input(asked)
+    address : u16 = asked.address
+    count   : u16 = asked.count
+
+-- When it goes wrong
 
 message Refused
-    reason : u8
+    reason : u8    -- 1 function, 2 address, 3 value not allowed; 4 device failed
 
-message Unknown
-    rest : u8 until(end)
+message Unexpected
+    rest : u8 until(end) max(252)
 ```
 
-`ReadRegisters` is a message of this grammar, and so also a type of the Elm module made from it. `input(asked : ReadRegisters)`
-makes the reader a function of one. The conversation keeps what it sent, and gives it:
+`asked.reply` is the message that the request names as its reply.
+
+`Request` is a message of this grammar, and so also a type of the Elm module made from it. `input(asked : Request)` makes the
+reader of a reply a function of one. The conversation keeps what it sent, and gives it:
 
 ```elm
 type State
     = Idle
-    | Waiting Modbus.ReadRegisters
+    | Waiting Modbus.Request
 
 expects : State -> Maybe (Reader Modbus.Reply)
 expects state =
@@ -106,16 +171,9 @@ expects state =
             Just (Modbus.reply asked)
 ```
 
-## Modbus on a serial line
+### The serial line
 
-The same messages in another frame. It has no length: a frame ends when the line is silent for a while.
-
-```text
-frame Serial ends(silence)
-    unit : u8
-    body : Request until(end)
-    crc  : u16 order(little) = Crc.modbus(unit, body)
-```
+It has the same messages in another frame, without a length: a frame ends when the line is silent for a while.
 
 What it showed:
 
@@ -258,7 +316,7 @@ A tool could show one known value in all four.
 A request names its reply, so that one can never be taken for another:
 
 ```text
-message ReadRegisters reply(Registers)
+message ReadHoldingRegisters reply(Registers)
 ```
 
 The reply need not come next. A device may have to wait, or read something else first. So an incoming request gives the
@@ -267,7 +325,7 @@ conversation a `Question Registers`, a value that its state has to carry through
 ```elm
 type State
     = Idle
-    | Settling (Question Registers) ReadRegisters
+    | Settling (Question Registers) ReadHoldingRegisters
     | ReadingSensor (Question Registers) Int
 ```
 
