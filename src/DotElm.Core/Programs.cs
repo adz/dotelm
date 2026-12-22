@@ -131,14 +131,16 @@ sealed class BothKinds<Command, Subscription, State, Self>(
 [ElmType("Platform.Router")]
 public sealed class Router<M, Self> : ElmValue
 {
-    internal Router(Action<object> toApp, Action<Self> toSelf)
+    internal Router(Action<object> toApp, Action<CancellationToken, Self> toSelf)
     {
         ToApp = toApp;
-        ToSelf = toSelf;
+        ToSelfUnless = toSelf;
     }
 
     internal Action<object> ToApp { get; }
-    internal Action<Self> ToSelf { get; }
+
+    /// <summary>What the manager is not told when, by the time it could be, the sender was stopped.</summary>
+    internal Action<CancellationToken, Self> ToSelfUnless { get; }
 
     public override bool Same(ElmValue other, Equality work) => ReferenceEquals(this, other);
 
@@ -156,7 +158,7 @@ abstract class Running
 sealed class Running<State, Self> : Running
 {
     readonly Manager<State, Self> manager;
-    readonly Scheduler scheduler;
+    readonly Run run;
     readonly Router<object, Self> router;
     readonly Queue<Func<State, Task<Never, State>>> waiting = new();
     bool busy = true,
@@ -165,9 +167,19 @@ sealed class Running<State, Self> : Running
 
     public Running(Manager<State, Self> manager, App app)
     {
-        (this.manager, scheduler) = (manager, app.Scheduler);
-        router = new(app.Deliver, message => Ask(state => manager.OnSelf(router, message, state)));
-        scheduler.Spawn(manager.Init, Ended);
+        (this.manager, run) = (manager, app.Run);
+        router = new(
+            message => run.Post(() => app.Deliver(message)),
+            (stopped, message) =>
+                run.Post(() =>
+                    Ask(state =>
+                        stopped.IsCancellationRequested
+                            ? Tasks.Succeed<State, Never>(state)
+                            : manager.OnSelf(router, message, state)
+                    )
+                )
+        );
+        run.Start(manager.Init, Ended);
     }
 
     public override void Dispatch()
@@ -189,9 +201,9 @@ sealed class Running<State, Self> : Running
             Next();
     }
 
-    void Ended(Result<Never, State> result)
+    void Ended(State next)
     {
-        state = ((Result<Never, State>.Ok)result).Item0;
+        state = next;
         busy = false;
         Next();
     }
@@ -201,16 +213,16 @@ sealed class Running<State, Self> : Running
         if (!waiting.TryDequeue(out var work))
             return;
         busy = true;
-        scheduler.Spawn(work(state), Ended);
+        run.Start(work(state), Ended);
     }
 }
 
 /// <summary>A running program, without the types of its model and messages.</summary>
-abstract class App(Scheduler scheduler)
+abstract class App(Run run)
 {
     /// <summary>In the order of their names, so that it does not matter which is used first.</summary>
     readonly SortedDictionary<string, Running> managers = new(StringComparer.Ordinal);
-    public Scheduler Scheduler => scheduler;
+    public Run Run => run;
 
     public void Add<State, Self>(Manager<State, Self> manager, bool isCommand, object effect)
     {
@@ -228,8 +240,7 @@ abstract class App(Scheduler scheduler)
     public abstract void Deliver(object message);
 }
 
-sealed class App<M, G>(Scheduler scheduler, Fn<G, Fn<M, ElmTuple<M, Cmd<G>>>> update, Fn<M, Sub<G>> subscriptions)
-    : App(scheduler)
+sealed class App<M, G>(Run run, Fn<G, Fn<M, ElmTuple<M, Cmd<G>>>> update, Fn<M, Sub<G>> subscriptions) : App(run)
 {
     M model;
 
@@ -266,17 +277,10 @@ public sealed class Program<F, M, G>(
     /// <summary>Runs until nothing more can happen: no work, no timers and nothing subscribed to.</summary>
     public async Task Run(F flags, Services services, CancellationToken stop = default)
     {
-        using var all = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        var scheduler = new Scheduler(services, all.Token);
-        try
-        {
-            new App<M, G>(scheduler, update, subscriptions).Take(init.Call(flags));
-            await scheduler.Run(() => false);
-        }
-        finally
-        {
-            all.Cancel();
-        }
+        var run = new Run(services, stop);
+        run.Post(() => new App<M, G>(run, update, subscriptions).Take(init.Call(flags)));
+        await run.Completion();
+        stop.ThrowIfCancellationRequested();
     }
 
     async Task<int> IElmProgram.Run(Services services, CancellationToken stop)
@@ -299,7 +303,7 @@ public static class Platform
 
     [Elm("Elm.Kernel.Platform.sendToApp")]
     public static Task<X, Unit> SendToApp<M, A, X>(Router<M, A> router, M message) =>
-        new Immediate<X, Unit>(_ =>
+        Work.Now<X, Unit>(_ =>
         {
             router.ToApp(message);
             return default;
@@ -307,9 +311,9 @@ public static class Platform
 
     [Elm("Elm.Kernel.Platform.sendToSelf")]
     public static Task<X, Unit> SendToSelf<A, M, X>(Router<A, M> router, M message) =>
-        new Immediate<X, Unit>(_ =>
+        Work.Now<X, Unit>(_ =>
         {
-            router.ToSelf(message);
+            router.ToSelfUnless(default, message);
             return default;
         });
 

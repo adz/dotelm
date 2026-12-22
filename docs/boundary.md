@@ -35,7 +35,7 @@ type Zone(zone: TimeZoneInfo) = inherit ElmValue() ...
 type Clocks =
     [<Elm("Clock.now"); Needs(typeof<IClock>)>]
     static member Now<'X>() : Task<'X, int64> =
-        Work.Now(fun services -> int64 (services.Get<IClock>().Now))
+        Task(Flow.envWith (fun (world: World) -> int64 (world.Get<IClock>().Now)))
 ```
 
 When a program is made, every foreign function it can reach is compared with its method. A missing method, or one with
@@ -112,7 +112,7 @@ Elm cannot compare two such classes with `==`: as with functions, that is an err
 A class under `"types"` that is `IDisposable` or `IAsyncDisposable`, such as a reader or a connection, is held by a
 handle:
 
-- It is closed when the process that opened it ends, or the `Work.Scoped` around it, after success, failure and stopping
+- It is closed when the process that opened it ends, or the scope around it, after success, failure and stopping
   alike. To close it sooner, bind its `Dispose()`. Closing again does nothing.
 - Using it after that is a `Failure` named `System.ObjectDisposedException`; the .NET object is not called.
 - Closing asks a call that is still using it to stop, and waits for that call.
@@ -179,23 +179,43 @@ not pure, and a function written by hand is listed only if it has `[Needs]` or `
 A function that asks for something to be done returns a **description** and does nothing. `Task x a` is one such
 description; a library can have others. What it describes happens when an interpreter runs it, with that run's services:
 
+A `Task` is an [Axial](https://github.com/adz/Axial) `Flow`. A library in F# writes one and wraps it:
+
+```fsharp
+[<Elm("Stock.reserve"); Needs(typeof<IStock>)>]
+static member Reserve(count: int64, name: string) : Task<string, int64> =
+    Task<_, _>(
+        flow {
+            let! stock = Flow.envWith (fun (world: World) -> world.Get<IStock>())
+            match stock.Take(name, count) with
+            | Some left -> return left
+            | None -> return! Flow.fail $"too few of {name}"
+        }
+    )
+```
+
+A library in C# makes the same from .NET's tasks:
+
 - `Work.Now` describes work done at once, such as reading a clock.
 - `Work.Start` describes work that takes time, and can fail or be stopped.
 - `Work.Open` describes opening something that has to be closed, such as a connection or a file, and how to close it.
 
-Each gets a `Services`, where the real things are: `services.Get<IClock>()`. Give another service to run against a real
-clock, a simulated one or a log. Nothing is read from static state or captured when the description is made.
+Each gets a `World`, where the real things are: `world.Get<IClock>()`. Give another service to run against a real
+clock, a simulated one or a log. Nothing is read from static state or captured when the description is made. Several
+processes may call a service at the same moment, so it has to allow that.
 
 **What is opened is closed by the runtime.** Elm code cannot forget to close something, because it never closes
-anything: whatever `Work.Open` opened is closed when the process that opened it ends. That is so whether the process
+anything: whatever was opened with `Flow.scopeAcquireRelease` or `Work.Open` is closed when the process that opened it ends. That is so whether the process
 ended well, failed or was stopped, and things are closed in the reverse order to which they were opened. A
 `Process.kill` goes on only once the stopped process has closed everything. A library that wants something closed
-sooner wraps the work using it in `Work.Scoped`:
+sooner puts a scope around the work using it:
 
 ```fsharp
-// openReader: Services -> CancellationToken -> Task<Result<'X, Reader>>; readAll: Fn<Reader, Task<'X, ElmList<string>>>
-let reader = Work.Open(openReader, fun reader -> reader.DisposeAsync().AsTask())
-Work.Scoped(Tasks.AndThen(readAll, reader))
+flow {
+    let! reader = Flow.scopeAcquireRelease openReader (fun reader -> Flow.sync reader.Dispose)
+    return! readAll reader
+}
+|> Flow.scoped
 ```
 
 Each Elm command runs as its own process, so whatever one command opens is closed when it ends.
@@ -226,12 +246,17 @@ class in another library, run by the same host. A `main` of any other type is an
 
 ## How elm/core's programs run
 
-One process runs at a time until it waits or ends. Outside inputs join a queue. The scheduler asks the clock to wait
-until the next timer is due, so a simulated clock moves only when nothing else can happen. Work taking real time can
-finish first. Equal services give equal runs. Two real HTTP requests finishing in another order are different inputs.
+`update` runs alone, one message at a time, on a model that nothing else changes. Every command and subscription is a
+process of its own, and processes run at the same time on several threads. What they send waits in one queue for
+`update`. So a long calculation in a `Task` does not hold up `update`, and one in `update` holds up every message.
+
+With a clock that skips, such as `SimulatedClock`, one thread runs everything, and time moves only when nothing else can
+happen. Then equal services give equal runs. Work taking real time can still finish in another order: two real HTTP
+requests that do so are different inputs.
 
 - A program ends when no work, timers or subscriptions remain. Stopping it stops all its work.
-- Messages of one batch come in the order written. Elm promises none.
+- Messages of one batch come in any order, as Elm says. Steps that need an order belong in one `Task`.
+- `Process.kill` stops a process at its next step. A calculation inside one step is not interrupted yet.
 - `Random` gets its seed from the clock as in Elm, so a simulated clock also decides it.
 
 Elm's effect modules run unchanged. Their binding profile and the design choices behind foreign binding are described

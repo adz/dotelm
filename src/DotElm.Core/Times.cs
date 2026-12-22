@@ -25,21 +25,9 @@ public static class Times
 
     /// <summary>Does something again and again, a period after it was last due, until its process is killed.</summary>
     [Elm("Elm.Kernel.Time.setInterval"), Needs(typeof(IClock))]
-    public static Task<X, Never> Every<X>(double period, Task<Never, Unit> work) => new Repeat<X>(period, work);
+    public static Task<X, Never> Every<X>(double period, Task<Never, Unit> work) =>
+        Flows.Every<Never, X, Never>(Math.Max(period, 1), work);
 
-    static DateTimeOffset At(Services services) =>
+    static DateTimeOffset At(World services) =>
         DateTimeOffset.FromUnixTimeMilliseconds((long)services.Get<IClock>().Now);
-}
-
-sealed class Repeat<X>(double period, Task<Never, Unit> work) : Task<X, Never>
-{
-    internal override Step Run(Process process)
-    {
-        process.Scheduler.Wake(process, Math.Max(period, 1), () =>
-        {
-            process.Scheduler.Spawn(work, null);
-            return this;
-        });
-        return null;
-    }
 }

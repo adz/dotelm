@@ -1,6 +1,6 @@
 namespace Example.Web
 
-open System.Threading.Tasks
+open Axial
 open Microsoft.Data.Sqlite
 open DotElm
 open DotElm.Core
@@ -19,42 +19,36 @@ type Connection(connection: SqliteConnection) =
 type Connections =
     [<Elm("Connection.connect"); Needs(typeof<IDatabase>)>]
     static member Connect() : DotElm.Core.Task<string, Connection> =
-        Work.Open<string, Connection>(
-            (fun services stop -> task {
-                try
-                    let! connection = services.Get<IDatabase>().Open stop
-                    return Result<string, Connection>.Ok(Connection connection) :> Result<string, Connection>
-                with :? SqliteException as error ->
-                    return Result<string, Connection>.Err error.Message
-            }),
-            fun connection -> task {
-                // Closing gives the connection back to a pool, which must not get an open transaction.
+        let opened = flow {
+            let! database = Flow.envWith (fun (world: World) -> world.Get<IDatabase>())
+            let! connection = Sqlite.Try database.Open
+            return Connection connection
+        }
+        // Closing gives the connection back to a pool, which must not get an open transaction.
+        let close (connection: Connection) =
+            Flow.sync (fun () ->
                 if connection.InTransaction then
                     use undo = connection.Sqlite.CreateCommand(CommandText = "rollback")
                     undo.ExecuteNonQuery() |> ignore
-                connection.Sqlite.Dispose()
-            }
-        )
+                connection.Sqlite.Dispose())
+        Task<_, _>(Flow.scopeAcquireRelease opened close)
+
     [<Elm("Connection.perform"); Effect("database")>]
-    static member Perform<'X>
+    static member Perform
         (connection: Connection, statement: string, values: ElmList<Value>)
         : DotElm.Core.Task<'X, ElmTuple<Maybe<string>, bool>> =
-        Work.Start<'X, ElmTuple<Maybe<string>, bool>>(fun _ stop -> task {
-            let! (problem: Maybe<string>) = task {
-                try
-                    use command = connection.Sqlite.CreateCommand(CommandText = statement)
-                    values.ToArray()
-                    |> Array.iteri (fun index value ->
-                        command.Parameters.AddWithValue($"?{index + 1}", value.Object) |> ignore)
-                    let! _ = command.ExecuteNonQueryAsync stop
-                    return Maybe<string>.Nothing.Value :> Maybe<string>
-                with
-                // The second: a place in the statement has no value.
-                | :? SqliteException as error -> return Maybe<string>.Just error.Message :> Maybe<string>
-                | :? System.InvalidOperationException as error ->
-                    return Maybe<string>.Just error.Message :> Maybe<string>
+        let run =
+            Sqlite.Try(fun stop -> task {
+                use command = Sqlite.Command(connection.Sqlite, statement, values)
+                let! _ = command.ExecuteNonQueryAsync stop
+                return Maybe<string>.Nothing.Value :> Maybe<string>
+            })
+        Task<_, _>(
+            flow {
+                let! problem = run |> Flow.recover (fun problem -> Flow.succeed (Maybe<string>.Just problem))
+                return ElmTuple<_, _>(problem, connection.InTransaction)
             }
-            return Result<_, _>.Ok(ElmTuple<_, _>(problem, connection.InTransaction)) :> Result<_, _>
-        })
+        )
+
     [<Elm("Connection.closing")>]
-    static member Closing<'X, 'A>(work: DotElm.Core.Task<'X, 'A>) = Work.Scoped work
+    static member Closing(work: DotElm.Core.Task<'X, 'A>) : DotElm.Core.Task<'X, 'A> = Task<_, _>(Flow.scoped work.Flow)

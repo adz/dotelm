@@ -28,7 +28,8 @@ Everything that the application's modules expose can be used:
 | `type Order = Empty \| Order (List Line)` | `Shop.Order.Empty.Value`, `new Shop.Order.Order(lines)` |
 | `{ name : String, count : Int }` | `new Record_count_name<long, string>(2, "tea")` |
 
-- Run a task description with `Work.Run(task, services)`.
+- Run a task description with `Work.Run(task, services)`, or in F# with `task.Start(services, stop)`, which gives an F#
+  `Result`. In an Axial flow, use `task.Flow`.
 - Record fields are in the order of their names.
 - A function in an argument is an `Fn<A, B>`, which .NET code makes with a class of its own.
 - Nothing has to be started. The first use of anything works out the program's values, once, whichever thread it is on.

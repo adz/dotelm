@@ -9,8 +9,8 @@ whether it changes something, what it throws, or whether its nulls are meant.
 
 ## Scopes
 
-`Work.Open` opens something and says how to close it. It is closed when the process that opened it ends, or the work in
-`Work.Scoped` around it. Every command of a program is a process, so whatever is forgotten is open no longer than that.
+A task that opens something says how to close it. It is closed when the process that opened it ends, or the scope around
+it: these are Axial's scopes. Every command of a program is a process, so whatever is forgotten is open no longer than that.
 
 1. Everything is closed once, in reverse order.
 2. That happens after success, failure and stopping alike.
@@ -22,8 +22,15 @@ Using something after its scope has closed is an error value. Elm's types cannot
 **Rejected:** a `withConnection` function for each thing that closes. It nests, holds one thing at a time, and cannot
 hand what it opened to its caller.
 
-**Agreed, not done:** run `Task` as an Axial `Flow` and use Axial's scopes, after a trial. The runner in
-`src/DotElm.Core/Running.cs` was built before that trial and has to earn its place against it.
+## The runtime
+
+A `Task` is an Axial `Flow` since 23 December 2026 (`src/DotElm.Tasks/Running.fs`). It replaced a runner of our own, whose
+processes took turns on one thread. What that file adds to Axial:
+
+- One queue for the logic, and the end of a run: when no process and no message is left.
+- A clock that skips, with one thread and a fixed order. A process there starts on its parent's thread, which
+  `Flow.fork` does not offer.
+- A stopped process goes no further than its next step. Axial leaves that to each step.
 
 ## Inside and outside
 
@@ -55,7 +62,7 @@ The same programs on both, on 8 cores, medians. The code is not in this reposito
   started on that thread, 1,000 processes gave the same order in all runs. `Flow.fork` cannot be used for that: it always
   starts on .NET's shared threads.
 - Each program would also need Axial (1.1 MB) and FSharp.Core (2.4 MB).
-- Not tried: the scope tests here on Axial, and how much code would go away.
+- The scope tests passed on Axial unchanged, and the runtime became about 200 lines shorter.
 
 ### Later: Axial's rules in Elm
 
@@ -133,8 +140,7 @@ Open question: a library can offer a `Task` that asks for nothing, and then the 
 The user decided on 22 December 2026 that a calculation can be stopped. Each loop counts its rounds, and every thousand or
 so looks at the `CancellationToken` of the calculation on its thread. Stopping unwinds with an exception that Elm cannot
 catch. Nothing can tell a long loop from one that never ends, so nothing is stopped by itself: only by a deadline the
-program sets, by another process, or by the host. The slowdown is measured before this is kept. On the thread that runs
-all processes only the host can stop one, so this and the threads set aside are built together.
+program sets, by another process, or by the host. The slowdown is measured before this is kept.
 Whether two threads can read the same values, looked into on 22 December 2026 by reading the runtime:
 
 - Yes for what a program has made. Lists, arrays, records, custom types and text never change once made; `Dict`
@@ -145,7 +151,6 @@ Whether two threads can read the same values, looked into on 22 December 2026 by
   matter if a calculation were stopped halfway, which the checks for stopping must keep in mind.
 - `Stack` counts its further threads per thread (`ThreadStatic`), so a deep calculation on a set-aside thread works.
   That thread needs the same 8 MB of stack.
-- The scheduler and a process's frames are for one thread: only the work a calculation is given may move.
 
 ## Steps in order
 

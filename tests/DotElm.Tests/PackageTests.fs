@@ -310,7 +310,7 @@ let private notes text (add: Services -> Services) =
 
 [<Fact>]
 let ``files come from and go to whoever runs the program`` () =
-    let saved = List<string>()
+    let saved = System.Collections.Concurrent.ConcurrentQueue<string>()
     let file name (text: string) =
         File(
             name,
@@ -329,10 +329,10 @@ let ``files come from and go to whoever runs the program`` () =
                     :> IReadOnlyList<File>
                 )
             member _.Save(name, mime, content, _) =
-                saved.Add $"{name} {mime} {Encoding.UTF8.GetString content.Span}"
+                saved.Enqueue $"{name} {mime} {Encoding.UTF8.GetString content.Span}"
                 Task.CompletedTask
             member _.SaveFrom(url, _) =
-                saved.Add url
+                saved.Enqueue url
                 Task.CompletedTask
         }
     let text =

@@ -22,6 +22,7 @@ let private andThen (next: 'a -> Work<'b>) (first: Work<'a>) : Work<'b> =
         },
         first
     )
+let private scoped (work: Work<'a>) : Work<'a> = Task<_, _>(Axial.Flow.scoped work.Flow)
 let private sleep milliseconds : Work<Unit> = Tasks.Sleep milliseconds
 let private spawn (work: Work<'a>) : Work<Process> = Tasks.Spawn work
 let private kill id : Work<Unit> = Tasks.Kill id
@@ -77,7 +78,7 @@ let ``a failure closes too, and what could not be opened is not closed`` () =
 [<Fact>]
 let ``a scope closes its own before the next step, and leaves the rest open`` () =
     let log = Log()
-    let inner ending = log.Open "inner" |> andThen (fun _ -> ending) |> Work.Scoped
+    let inner ending = log.Open "inner" |> andThen (fun _ -> ending) |> scoped
     let steps ending = log.Open "outer" |> andThen (fun _ -> inner ending) |> andThen (fun _ -> log.Say "after")
     run (steps (succeed (Unit()))) |> ignore
     let closed = [ "open outer"; "open inner"; "close inner"; "after"; "close outer" ]

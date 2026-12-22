@@ -21,6 +21,10 @@ public sealed partial class SystemTerminal(string[] arguments) : ITerminal, IDis
     readonly StreamReader input = new(Console.OpenStandardInput(), System.Text.Encoding.UTF8);
     readonly StreamWriter output = Output(1),
         errors = Output(2);
+
+    // Several tasks may read and write at once, and .NET's readers and writers take one at a time.
+    readonly SemaphoreSlim reading = new(1),
+        writing = new(1);
     bool outputClosed,
         errorsClosed;
 
@@ -48,13 +52,28 @@ public sealed partial class SystemTerminal(string[] arguments) : ITerminal, IDis
 
     public string[] Arguments => arguments;
 
-    public ValueTask<string?> ReadLine(CancellationToken stop) => input.ReadLineAsync(stop);
+    public ValueTask<string?> ReadLine(CancellationToken stop) => Alone(reading, () => input.ReadLineAsync(stop), stop);
 
-    public ValueTask<string> ReadAll(CancellationToken stop) => new(input.ReadToEndAsync(stop));
+    public ValueTask<string> ReadAll(CancellationToken stop) =>
+        Alone(reading, () => new ValueTask<string>(input.ReadToEndAsync(stop)), stop);
+
+    static async ValueTask<A> Alone<A>(SemaphoreSlim turn, Func<ValueTask<A>> work, CancellationToken stop)
+    {
+        await turn.WaitAsync(stop);
+        try
+        {
+            return await work();
+        }
+        finally
+        {
+            turn.Release();
+        }
+    }
 
     public async ValueTask Write(string text, bool error, CancellationToken stop)
     {
         var writer = error ? errors : output;
+        await writing.WaitAsync(stop);
         try
         {
             await writer.WriteAsync(text.AsMemory(), stop);
@@ -73,6 +92,10 @@ public sealed partial class SystemTerminal(string[] arguments) : ITerminal, IDis
                 throw new ClosedOutput();
             throw;
         }
+        finally
+        {
+            writing.Release();
+        }
     }
 }
 
@@ -90,21 +113,28 @@ public sealed class SimulatedTerminal(string[] arguments, string input) : ITermi
     public ValueTask<string?> ReadLine(CancellationToken stop)
     {
         stop.ThrowIfCancellationRequested();
-        LineReads++;
-        return ValueTask.FromResult(reader.ReadLine());
+        lock (reader)
+        {
+            LineReads++;
+            return ValueTask.FromResult(reader.ReadLine());
+        }
     }
 
     public ValueTask<string> ReadAll(CancellationToken stop)
     {
         stop.ThrowIfCancellationRequested();
-        WholeReads++;
-        return ValueTask.FromResult(reader.ReadToEnd());
+        lock (reader)
+        {
+            WholeReads++;
+            return ValueTask.FromResult(reader.ReadToEnd());
+        }
     }
 
     public ValueTask Write(string text, bool error, CancellationToken stop)
     {
         stop.ThrowIfCancellationRequested();
-        (error ? errors : output).Append(text);
+        lock (output)
+            (error ? errors : output).Append(text);
         return ValueTask.CompletedTask;
     }
 }

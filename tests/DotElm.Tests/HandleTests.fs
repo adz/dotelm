@@ -113,7 +113,7 @@ let ``an object given again keeps its handle, and closes with the last that open
     let again =
         opened resource
         |> andThen (fun outer ->
-            Work.Scoped(opened resource)
+            Task<_, _>(Axial.Flow.scoped (opened resource).Flow)
             |> andThen (fun inner ->
                 Assert.Same(outer, inner)
                 Assert.Equal(0, resource.Closed)

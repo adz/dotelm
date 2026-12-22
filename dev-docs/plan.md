@@ -11,6 +11,16 @@ The implemented milestones' proof requirements and speed limits are in [acceptan
 
 ## Open
 
+The aim is the simplest platform for two kinds of application: those an AI writes, and those that control equipment. Work
+is worth doing if it helps one of them or takes a part away. Agreed on 23 December 2026, in this order:
+
+1. `Task` on Axial, so that there is one runtime (16).
+2. One `dotelm check`: types, proofs, tests and mutation in one report, redone for what changed when a file is saved (12).
+3. A base for control applications: inputs read at a fixed interval, the logic, then the outputs, which go to a safe state
+   on any fault. Rules about the outputs are proved before a release.
+
+Writing our own tools in Elm (14) is postponed.
+
 **11: Serious applications, each in its own repository.** Which applications will exercise the compiler in real use?
 They must run in real use, and what they show up must be fixed here.
 

@@ -515,7 +515,7 @@ public static class HttpFunctions
     )
     {
         var request = Request(risky, body, headers, method, timeout, url);
-        return new AndThen<X, Result<X, A>, A>(
+        return Tasks.AndThen<Result<X, A>, X, A>(
             toTask,
             Work.Start<X, Result<X, A>>(
                 async (services, stop) =>
@@ -546,48 +546,30 @@ public static class HttpFunctions
     )
     {
         var request = Request(risky, body, headers, method, timeout, url);
-        return new AndThen<X, M, Unit>(
+        void Tell(CancellationToken stop, Func<P> progress)
+        {
+            if (tracker is Maybe<string>.Just name && !stop.IsCancellationRequested)
+                router.ToSelfUnless(stop, new(name.Item0, progress()));
+        }
+        Maybe<long> Known(long? size) => size is { } known ? new Maybe<long>.Just(known) : Maybe<long>.Nothing.Value;
+        return Tasks.AndThen<M, X, Unit>(
             toTask,
-            new Tracked<X, M>(
-                async (process, stop) =>
-                {
-                    // Progress is said on the scheduler, where Elm's code may run, and not after the request was cancelled.
-                    void Tell(Func<P> progress)
-                    {
-                        if (tracker is Maybe<string>.Just name)
-                            process.Scheduler.Post(() =>
-                            {
-                                if (!process.Killed)
-                                    router.ToSelf(new(name.Item0, progress()));
-                            });
-                    }
-                    var result = await process
-                        .Scheduler.Services.Get<IHttp>()
-                        .Send(
+            Work.Start<X, M>(
+                async (world, stop) =>
+                    new Result<X, M>.Ok(
+                        expect.Read(
                             request,
-                            (sent, size) => Tell(() => Apply.Call2(sending, sent, size)),
-                            (received, size) =>
-                                Tell(() =>
-                                    Apply.Call2(
-                                        receiving,
-                                        received,
-                                        size is { } known ? new Maybe<long>.Just(known) : Maybe<long>.Nothing.Value
-                                    )
-                                ),
-                            stop
-                        );
-                    return () => expect.Read(request, result);
-                }
+                            await world
+                                .Get<IHttp>()
+                                .Send(
+                                    request,
+                                    (sent, size) => Tell(stop, () => Apply.Call2(sending, sent, size)),
+                                    (received, size) => Tell(stop, () => Apply.Call2(receiving, received, Known(size))),
+                                    stop
+                                )
+                        )
+                    )
             )
         );
-    }
-
-    sealed class Tracked<X, A>(Func<Process, CancellationToken, Task<Func<A>>> work) : Task<X, A>
-    {
-        internal override Step Run(Process process)
-        {
-            var running = work(process, process.Stop);
-            return process.After(running, () => process.Pop<X, A>().Good(running.GetAwaiter().GetResult()()));
-        }
     }
 }

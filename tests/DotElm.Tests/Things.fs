@@ -14,9 +14,9 @@ do ()
 type INotes =
     abstract Write: string -> unit
 type Notes() =
-    member val Lines = List<string>()
+    member val Lines = System.Collections.Concurrent.ConcurrentQueue<string>()
     interface INotes with
-        member this.Write text = this.Lines.Add text
+        member this.Write text = this.Lines.Enqueue text
 
 [<ElmType("Things.Meter"); Sealed>]
 type Meter(start: int64) =

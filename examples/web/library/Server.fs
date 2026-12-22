@@ -43,9 +43,11 @@ type WebApp
         member _.Run(services, stop) : Task<int> =
             let handle (request: WebRequest) stop = task {
                 let form = ElmList<_>.Of(request.Form |> List.map ElmTuple<string, string> |> Array.ofList)
-                let! result = Work.Run(Apply.Call3(answer, request.Method, request.Path, form), services, stop)
+                let! result = Apply.Call3(answer, request.Method, request.Path, form).Start(services, stop)
                 let response =
-                    (result :?> Result<Never, ElmTuple<int64, ElmList<ElmTuple<string, string>>, string>>.Ok).Item0
+                    match result with
+                    | Ok response -> response
+                    | Error never -> failwith $"an error of type Never: {never}"
                 return {
                     Status = int response.Item0
                     Body = response.Item2

@@ -6,5 +6,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../DotElm.Runtime/DotElm.Runtime.csproj" />
+    <ProjectReference Include="../DotElm.Tasks/DotElm.Tasks.fsproj" />
   </ItemGroup>
 </Project>

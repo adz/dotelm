@@ -1,6 +1,7 @@
 namespace Example.Stock
 
 open System.Collections.Generic
+open Axial
 open DotElm
 open DotElm.Core
 
@@ -27,8 +28,11 @@ type Stock =
     /// The record's fields, in the order of their names.
     [<Elm("Stock.reserve"); Needs(typeof<IStock>)>]
     static member Reserve(count: int64, name: string) : Task<string, int64> =
-        Work.Start(fun services _ -> task {
-            match services.Get<IStock>().Take(name, count) with
-            | Some left -> return Result<string, int64>.Ok left :> Result<string, int64>
-            | None -> return Result<string, int64>.Err $"too few of {name}"
-        })
+        Task<_, _>(
+            flow {
+                let! stock = Flow.envWith (fun (world: World) -> world.Get<IStock>())
+                match stock.Take(name, count) with
+                | Some left -> return left
+                | None -> return! Flow.fail $"too few of {name}"
+            }
+        )

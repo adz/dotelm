@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Programs spend their time in here, so it is optimised in every configuration. -->
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Clocks.fs" />
+    <Compile Include="Running.fs" />
+    <PackageReference Include="Axial" />
+    <ProjectReference Include="../DotElm.Runtime/DotElm.Runtime.csproj" />
+  </ItemGroup>
+</Project>

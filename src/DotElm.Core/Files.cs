@@ -89,31 +89,27 @@ public static class FileFunctions
     // ---- A download ends without a result, and whatever was to follow it does not happen.
 
     [Elm("Elm.Kernel.File.downloadUrl"), Needs(typeof(IFiles))]
-    public static Task<X, Never> Download<X>(string url) => new Last<X>((files, stop) => files.SaveFrom(url, stop));
+    public static Task<X, Never> Download<X>(string url) => Last<X>((files, stop) => files.SaveFrom(url, stop));
 
     [Elm("Elm.Kernel.File.download#string"), Needs(typeof(IFiles))]
     public static Task<X, Never> Download<X>(string name, string mime, string text) =>
-        new Last<X>((files, stop) => files.Save(name, mime, Encoding.UTF8.GetBytes(text), stop));
+        Last<X>((files, stop) => files.Save(name, mime, Encoding.UTF8.GetBytes(text), stop));
 
     [Elm("Elm.Kernel.File.download#bytes"), Needs(typeof(IFiles))]
     public static Task<X, Never> Download<X>(string name, string mime, SafeBytes bytes) =>
-        new Last<X>((files, stop) => files.Save(name, mime, bytes.Bytes.Memory, stop));
+        Last<X>((files, stop) => files.Save(name, mime, bytes.Bytes.Memory, stop));
 
     [Elm("Elm.Kernel.File.makeBytesSafeForInternetExplorer")]
     public static SafeBytes Safe(Bytes bytes) => new(bytes);
 
-    sealed class Last<X>(Func<IFiles, CancellationToken, Task> work) : Task<X, Never>
-    {
-        internal override Step Run(Process process)
-        {
-            var running = work(process.Scheduler.Services.Get<IFiles>(), process.Stop);
-            return process.After(running, () =>
+    static Task<X, Never> Last<X>(Func<IFiles, CancellationToken, Task> work) =>
+        Work.Start<X, Never>(
+            async (world, stop) =>
             {
-                running.GetAwaiter().GetResult();
-                return process.End();
-            });
-        }
-    }
+                await work(world.Get<IFiles>(), stop);
+                throw new EndsHereException();
+            }
+        );
 }
 
 [ElmType("elm/file@1.0.5 Elm.Kernel.File.SafeBytes")]
