@@ -105,3 +105,25 @@ let ``both solvers are measured on thirty two realistic rules and replay their a
             Assert.True(answered >= 10, $"{solver} answered only {answered} realistic rules")
     finally
         running.Context.Unload()
+
+[<Fact>]
+let ``z3 stops after a fixed amount of work, so a busy machine does not change its answers`` () =
+    let settings = ChecksZ3.settings { Path = "z3"; Timeout = 150 }
+    // Time is only a safety net, well beyond what that work takes.
+    Assert.Equal<string list>([ "(set-option :rlimit 600000)"; "(set-option :timeout 450)" ], settings)
+    let script =
+        String.concat
+            "\n"
+            (settings
+             @ [
+                 "(declare-const a (_ BitVec 64))"
+                 "(assert (= (bvmul a a) (_ bv1234567890123 64)))"
+                 "(check-sat)"
+                 "(get-info :reason-unknown)"
+             ])
+    let ask () =
+        match DotElm.Programs.Tools.runWithin 10000 (ChecksZ3.findZ3 ()) [ "-in" ] script with
+        | Some(Ok(reply: byte array)) -> Text.Encoding.UTF8.GetString reply
+        | other -> failwith $"z3 did not answer: {other}"
+    let first = ask ()
+    Assert.Equal(first, ask ())

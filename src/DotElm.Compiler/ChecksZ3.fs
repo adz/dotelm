@@ -24,7 +24,17 @@ let missingNotice () =
     else
         None
 
+/// `Timeout` is a budget in milliseconds of this machine when it is not busy. z3 is given it as work, so that the
+/// same question gets the same answer however busy the machine is; time only stops a z3 that hangs.
 type Z3 = { Path: string; Timeout: int }
+
+/// About what z3 does in a millisecond here (`:rlimit-count`): 3.7 million in a second was measured.
+let private workPerMillisecond = 4000L
+
+let settings (configuration: Z3) = [
+    $"(set-option :rlimit {int64 configuration.Timeout * workPerMillisecond})"
+    $"(set-option :timeout {configuration.Timeout * 3})"
+]
 
 // Bound both the generated script and the isolated solver's memory, independently of its deadline.
 let private maximumTermCharacters = 1048576
@@ -48,7 +58,11 @@ let ready () = firstRun.Value.Join()
 
 let private runZ3 (configuration: Z3) (script: string) : Result<string, Reason> =
     match
-        Tools.runWithin configuration.Timeout configuration.Path [ "-in"; $"-memory:{solverMemoryMegabytes}" ] script
+        Tools.runWithin
+            (configuration.Timeout * 3 + 100)
+            configuration.Path
+            [ "-in"; $"-memory:{solverMemoryMegabytes}" ]
+            script
     with
     | None -> Error Reason.SolverTimeout
     | Some(Ok reply) -> Ok(Encoding.UTF8.GetString reply)
@@ -267,7 +281,8 @@ let private scriptPrefix terms (configuration: Z3) (plan: ChecksInput.Plan) viol
     ]
     String.concat
         "\n"
-        ([ "(set-option :timeout " + string configuration.Timeout + ")"; "(set-logic QF_BV)" ]
+        (settings configuration
+         @ [ "(set-logic QF_BV)" ]
          @ declarations
          @ unknownDeclarations
          @ List.ofSeq terms.Bindings
