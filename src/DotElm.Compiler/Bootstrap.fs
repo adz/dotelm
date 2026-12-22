@@ -39,7 +39,12 @@ type private Profile = {
     Text: string
 }
 
-type Catalog = private { Profile: Profile; Packages: Map<string, Package> }
+type Catalog = private {
+    Profile: Profile
+    Packages: Map<string, Package>
+    /// Whether the project is itself a library, so that it may have foreign modules.
+    IsLibrary: bool
+}
 
 let private dotted (parts: string list) = String.Join(".", parts)
 let private names (text: string) = List.ofArray (text.Split '.')
@@ -648,7 +653,7 @@ let internal create (files: Map<string, string>) : Result<Catalog, Diagnostic li
 
         let packages = drafts |> List.map (fun draft -> draft.Id, package draft) |> Map.ofList
         match collectors |> Seq.collect _.All |> List.ofSeq with
-        | [] -> Ok { Profile = profile; Packages = packages }
+        | [] -> Ok { Profile = profile; Packages = packages; IsLibrary = false }
         | problems -> Error(Diagnostics.arrange problems)
 
 /// The files a catalog is built from.
@@ -804,6 +809,20 @@ let internal extend
             let package = unpinned manifest bound needs sources files["elm.json"]
             Ok { catalog with Packages = catalog.Packages.Add(id, package) }
         | problems -> Error(Diagnostics.arrange problems)
+
+/// The same for the project in this folder, which may be a library whose own code is checked and proved.
+let forProject (folder: string) (catalog: Catalog) =
+    let path = Path.Combine(folder, "elm.json")
+    let isLibrary =
+        File.Exists path
+        && (try
+                use document = JsonDocument.Parse(File.ReadAllText path)
+                match document.RootElement.TryGetProperty "type" with
+                | true, kind -> kind.ValueKind = JsonValueKind.String && kind.GetString() = "package"
+                | _ -> false
+            with :? JsonException ->
+                false)
+    { catalog with IsLibrary = isLibrary }
 
 /// Adds the library in a folder.
 let add (folder: string) (catalog: Catalog) : Result<Catalog, Diagnostic list> =
@@ -983,7 +1002,10 @@ let internal context
             AllowOperators = isPinned
             AllowKernel = isPinned
             AllowPorts = library.IsNone
-            AllowForeign = library.IsSome && not isPinned
+            AllowForeign =
+                match library with
+                | Some package -> not package.Pinned
+                | None -> catalog.IsLibrary
             Hidden = library |> Option.map (hidden source.Id) |> Option.defaultValue Set.empty
             PortRules = profile.PortRules
             PortPayload = profile.PortPayload
@@ -1012,6 +1034,7 @@ let internal policyKey catalog (id: ModuleId) : byte array =
             String.Join(
                 "\n",
                 [
+                    if catalog.IsLibrary then "library"
                     for KeyValue(id, package) in catalog.Packages do
                         id
                         for name in package.Exposed do

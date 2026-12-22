@@ -54,12 +54,13 @@ it would take linear types, which existing packages know nothing of. A limited f
 in a foreign module only: each used at most once, not passed to generic functions, not caught by a function that may
 run twice.
 
+Built (`examples/web/library/src/Transaction`): a proved protocol. The prover cannot look inside a `Task`, so the order of
+calls is data: `op` says the next call and `next` takes the reply. This is the design of Elm's scheduler, with what comes
+next as data too. It is for work where a wrong order can damage data; everything else keeps steps and handles. To be
+tried after stopping: the scheduler itself in Elm, with rules such as "a killed process never runs again".
+
 Decided on 22 December 2026, not built:
 
-- *Proved protocols.* The prover cannot look inside a `Task`. So a library writes the order of calls as data: a pure
-  `next : Model -> Reply -> ( Model, Op )`, and one runner that performs each `Op`. Proved: in every model that
-  satisfies the invariant, after any reply, the next `Op` is allowed. Tested: random `Op`s against the model and
-  the real library. To be tried on SQLite transactions.
 - *Collections without copying*, on request: `ElmList<T>` in the signature of a library's own .NET code, and .NET's
   immutable collections as types that Elm reads through functions. The default stays a copy into a `List`, which a
   proof can look into.

@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="WebTests.fs" />
+    <Compile Include="TransactionTests.fs" />
     <ProjectReference Include="../library/Example.Web.fsproj" />
     <ProjectReference Include="../../../src/DotElm.Compiler/DotElm.Compiler.fsproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />

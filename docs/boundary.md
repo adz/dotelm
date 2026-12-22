@@ -127,6 +127,31 @@ Elm types and a test can give it another record. In the example, `Storage` offer
 Nor may anything it exposes show a type of that module (R021). To hand out a .NET object, put it in a custom type whose
 constructor is not exposed, such as `type Handle = Handle Files.Reader`.
 
+## Calls that must come in the right order
+
+Where a wrong order can damage data, write the order as an `update` for the .NET library: its messages are the replies,
+and what it asks for next is an ordinary type instead of a `Cmd`. A proof can look into that, and not into a `Task`:
+
+```elm
+op : Phase statement -> Maybe (Op statement)
+next : Reply -> Phase statement -> Phase statement
+```
+
+One small function calls .NET for each `Op` and passes the reply to `next`. Elm's own scheduler works like this: a `Task`
+is data, and one loop performs it. In the web example,
+[Transaction.Protocol](../examples/web/library/src/Transaction/Protocol.elm) runs statements that all happen or none, and
+[its checks](../examples/web/library/checks/TransactionChecks.elm) are proved for any number of statements and any reply:
+each call is allowed when it is made, no statement is skipped, and it ends as committed only after a commit that worked.
+
+```bash
+dotelm prove --project examples/web/library --full
+dotelm mutate --project examples/web/library --full
+```
+
+The proof is about the protocol. That SQLite answers truthfully is tested, with random statements against a real
+database. Let the library say what it can about its own state: the protocol does not guess when SQLite undoes a
+transaction by itself, because each reply says whether one is open.
+
 ## What a program can do
 
 `dotelm effects --project DIR --main Main.main` lists what the program can do to the world outside: each effect and

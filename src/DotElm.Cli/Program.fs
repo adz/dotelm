@@ -90,6 +90,7 @@ let private several name (options: Options) =
 let private catalog (options: Options) () =
     Bootstrap.load (options |> Map.tryFind "--libraries" |> Option.defaultValue Project.libraries)
     |> List.foldBack (fun folder -> Result.bind (Bootstrap.add folder)) (List.rev (several "--library" options))
+    |> Result.map (options |> Map.tryFind "--project" |> Option.map Bootstrap.forProject |> Option.defaultValue id)
 
 let private verificationCatalog options () = catalog options () |> Result.bind Project.withTests
 

@@ -5,6 +5,7 @@
   <ItemGroup>
     <Compile Include="Server.fs" />
     <Compile Include="Sqlite.fs" />
+    <Compile Include="Connection.fs" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" />

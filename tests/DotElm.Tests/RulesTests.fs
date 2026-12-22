@@ -549,10 +549,13 @@ let ``the same predicates validate incoming data and bounded step examples check
     Assert.Equal(2, incoming.Length)
     for answer in incoming do
         Assert.True(answer.Verdict = Checks.Verdict.Proved, Checks.text report)
-    for name in [ "closedStaysClosed"; "counterRises"; "conserved"; "consistent"; "idsStayKnown"; "requestsMatch" ] do
-        let answer = report.Answers |> List.find (fun answer -> answer.Property.Name = name)
-        Assert.Equal(Checks.Verdict.Unknown, answer.Verdict)
-        Assert.True(answer.Diagnostic.Found.Contains "bounded", Checks.text report)
+    let answer name = report.Answers |> List.find (fun answer -> answer.Property.Name = name)
+    // The model has lists, but these steps look no further than their first item.
+    for name in [ "closedStaysClosed"; "counterRises"; "conserved"; "consistent"; "requestsMatch" ] do
+        Assert.True((answer name).Verdict = Checks.Verdict.Proved, Checks.text report)
+    // This one walks through whole lists.
+    Assert.Equal(Checks.Verdict.Unknown, (answer "idsStayKnown").Verdict)
+    Assert.True((answer "idsStayKnown").Diagnostic.Found.Contains "bounded", Checks.text report)
 
 [<Fact>]
 let ``rules on transparent or foreign declared types are explicit errors`` () =
