@@ -1,0 +1,76 @@
+# Control programs
+
+A control program reads its inputs, works out its outputs and writes them, at a fixed interval, as a PLC does. You write
+the logic. `Control`, in [examples/control](../examples/control), does the rest and makes the outputs safe when anything
+goes wrong.
+
+## The logic
+
+The logic is a function. It gets the inputs and what it remembered, and gives what to remember and the outputs. This is
+the tank in the example, which has a heater and an inlet valve:
+
+```elm
+scan : Inputs -> State -> ( State, Outputs )
+scan inputs state =
+    ensures not (Tuple.second result).heater || inputs.level >= 30
+    ensures not inputs.stopPressed || Tuple.second result == safe
+    if inputs.stopPressed then
+        ( start, safe )
+
+    else
+        ...
+```
+
+The first rule says that the heater is only on when the level is at least 30. `dotelm check` proves it for every input and
+every remembered state, or gives values that break it.
+
+## Running it
+
+```elm
+main : Task String ()
+main =
+    Control.run
+        { every = 100
+        , limit = 50
+        , read = Task.map2 inputs Plant.level Plant.temperature
+        , scan = Tank.scan
+        , write = write
+        , safe = Tank.safe
+        , start = Tank.start
+        }
+```
+
+- `every` is the time from one scan to the next, in milliseconds. `limit` is the longest that one scan may take.
+- `read` and `write` talk to the equipment. Nothing else does: the logic only calculates.
+- `safe` are the outputs that can do no harm. Add a check that they are what you mean by that.
+
+`Control.run` writes the safe outputs first. Then it reads and calculates once without writing the result, so that
+everything is ready before time counts. After that it scans until something ends it:
+
+| What happens | What it does |
+| --- | --- |
+| Reading or writing fails | Writes the safe outputs, then fails with the reason |
+| The logic has a fault, such as an overflow | The same |
+| A scan takes longer than `limit`, even if it never ends | The same |
+| The program is stopped | Writes the safe outputs, then ends |
+
+The message says whether the safe outputs were written. To start again after a fault, run it again:
+
+```elm
+Control.run loop |> Task.onError (\_ -> Control.run loop)
+```
+
+## Trying it without equipment
+
+`Control.simulate` runs the same logic against a pretend machine, in an ordinary Elm test. You say what the machine does
+with the outputs and what its sensors read. [The example's tests](../examples/control/app/tests/Spec.elm) fill and heat an
+empty tank this way.
+
+## What it cannot do
+
+- When the computer or its power fails, nothing here can write outputs. The equipment needs a watchdog of its own that makes
+  it safe when no output arrives.
+- A write that ignores being stopped is waited for once more as long as `limit`, and then the safe outputs are written.
+  If that write finishes later still, it can undo them.
+- This is not certified for protecting people. Emergency stops belong in hardware made for that.
+- .NET gives no hard guarantee about time. Use it for scans of tens of milliseconds or more.

@@ -1,0 +1,10 @@
+{
+    "type": "application",
+    "source-directories": [ "src", "checks" ],
+    "elm-version": "0.19.1",
+    "dependencies": {
+        "direct": { "elm/core": "1.0.5", "example/control": "1.0.0", "example/plant": "1.0.0" },
+        "indirect": {}
+    },
+    "test-dependencies": { "direct": {}, "indirect": {} }
+}

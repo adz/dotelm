@@ -39,21 +39,27 @@ type internal OneByOne() =
 
 /// What a task may use of the world outside. An Axial flow reads it with `Flow.envWith`.
 [<Sealed>]
-type World internal (services: Services, owner: Process) =
+type World internal (services: Services, owner: Process, stop: CancellationToken) =
     member _.Services = services
     member _.Get<'T when 'T: not struct>() = services.Get<'T>()
     member internal _.Process = owner
     /// A stopped process goes no further than its next step. Axial leaves it to each step to look.
-    member internal _.Continue() = (owner.Stop: CancellationToken).ThrowIfCancellationRequested()
+    member internal _.Continue() = stop.ThrowIfCancellationRequested()
+    member internal _.Stop = stop
+    /// The same world for work that has to be done although its process was stopped.
+    member internal _.Unstoppable = World(services, owner, CancellationToken.None)
 
 /// Elm's `Process.Id`: one line of work, with what it has open.
-and [<Sealed>] Process internal (run: Run) =
+and [<Sealed>] Process internal (run: Run, stopsWithRun: bool) =
     inherit ElmValue()
     let stop = new CancellationTokenSource()
     // Not a linked source, which the run would hold on to for as long as it lasts.
     let link =
-        (run.Stop: CancellationToken)
-            .UnsafeRegister((fun source -> (source :?> CancellationTokenSource).Cancel()), stop)
+        if stopsWithRun then
+            (run.Stop: CancellationToken)
+                .UnsafeRegister((fun source -> (source :?> CancellationTokenSource).Cancel()), stop)
+        else
+            new CancellationTokenRegistration()
     let settled = TaskCompletionSource()
     let mutable waits = 0
     member internal _.Run = run
@@ -61,10 +67,10 @@ and [<Sealed>] Process internal (run: Run) =
     /// Done once everything the process opened is closed.
     member internal _.Settled = settled.Task
     member internal _.Cancel() = if not settled.Task.IsCompleted then stop.Cancel()
+    /// The process is over, or nobody waits for it any more.
     member internal _.Settle() =
         link.Unregister() |> ignore
-        settled.TrySetResult() |> ignore
-        run.Left()
+        if settled.TrySetResult() then run.Left()
     /// Waits for something that happens in this run, such as a timer. While all do, the clock may move.
     member internal _.Await(inside: Task) : Task = task {
         if Interlocked.Increment &waits = 1 then run.Waits 1
@@ -165,19 +171,21 @@ and [<Sealed>] Run(services: Services, outer: CancellationToken) =
 
     /// Starts a process beside whoever asks. With a clock that skips there is one thread, and it runs up to where it
     /// first waits, as in Elm.
-    member internal this.Spawn(work: Flow<World, 'X, 'A>, fromLogic, ended: Action<Exit<'A, 'X>>) : Process =
+    member internal this.Launch
+        (work: Flow<World, 'X, 'A>, fromLogic, stopsWithRun, over: Process -> Exit<'A, 'X> -> unit)
+        =
         Interlocked.Increment &alive |> ignore
         Interlocked.Increment &processes |> ignore
-        let owner = Process this
+        let owner = Process(this, stopsWithRun)
         let work = if isNull clock then work else work |> Flow.withClock (ProcessClock(owner, clock))
         let start _ =
-            let running = work.StartAsValueTask(World(services, owner), owner.Stop)
+            let running = work.StartAsValueTask(World(services, owner, owner.Stop), owner.Stop)
             if running.IsCompleted then
-                this.End(owner, running.Result, ended)
+                over owner running.Result
             else
                 task {
                     let! exit = running
-                    this.End(owner, exit, ended)
+                    over owner exit
                 }
                 |> ignore
         if fromLogic || not simulated || not (RuntimeHelpers.TryEnsureSufficientExecutionStack()) then
@@ -191,6 +199,32 @@ and [<Sealed>] Run(services: Services, outer: CancellationToken) =
         else
             ExecutionContext.Run(context, start, null)
         owner
+
+    member internal this.Spawn(work: Flow<World, 'X, 'A>, fromLogic, ended: Action<Exit<'A, 'X>>) : Process =
+        this.Launch(work, fromLogic, true, (fun owner exit -> this.End(owner, exit, ended)))
+
+    /// Does work in a process of its own for at most so long, and then for as long again as `patience` says once it was
+    /// told to stop. Work that still goes on is left behind: .NET cannot end it, and nothing waits for it.
+    member internal this.Within(milliseconds, patience: float, work: Flow<World, 'X, 'A>, asker: World, stop) = task {
+        let mutable result = ValueNone
+        let over (owner: Process) exit =
+            result <- ValueSome exit
+            owner.Settle()
+        let child = this.Launch(work, false, asker.Stop.CanBeCanceled, over)
+        use _ = (stop: CancellationToken).Register(fun () -> child.Cancel())
+        use inTime = new CancellationTokenSource()
+        let late = this.Sleep(milliseconds, inTime.Token)
+        // A clock that skips does not move while something calculates.
+        let stuck = if simulated then Task.Delay(TimeSpan.FromSeconds 10., inTime.Token) else late
+        do! asker.Process.Await(Task.WhenAny(child.Settled, late, stuck))
+        let finished = child.Settled.IsCompleted
+        if not finished then
+            child.Cancel()
+            let! _ = Task.WhenAny(child.Settled, Task.Delay(TimeSpan.FromMilliseconds patience))
+            child.Settle()
+        inTime.Cancel()
+        return if finished then result else ValueNone
+    }
 
     /// Starts work beside the logic, which is told its result.
     member this.Start(work: Task<'X, 'A>, ended: Action<'A>) =
@@ -372,6 +406,33 @@ type Flows =
                     return Unit()
                 }))
         )
+
+    /// Does work for at most so long. After that the answer is nothing: the work is told to stop, gets `patience`
+    /// milliseconds for that, and is left behind.
+    static member Within(milliseconds: float, patience: float, work: Task<'X, 'A>) : Flow<World, 'X, 'A voption> =
+        Flow.env
+        |> Flow.bind (fun (world: World) ->
+            Flow.fromTask (fun stop -> world.Process.Run.Within(milliseconds, patience, work.Flow, world, stop)))
+        |> Flow.bind (function
+            | ValueSome(Exit.Success value) -> Flow.succeed (ValueSome value)
+            | ValueSome(Exit.Failure cause) -> Flow.ofExit (Exit.Failure cause)
+            | ValueNone -> Flow.succeed ValueNone)
+
+    /// A long calculation, on a thread of its own.
+    static member Calculate(work: Func<'A>) : Task<'X, 'A> =
+        Task<_, _>(
+            Flow.fromTask (fun _ ->
+                System.Threading.Tasks.Task.Factory.StartNew(
+                    work,
+                    CancellationToken.None,
+                    TaskCreationOptions.LongRunning ||| TaskCreationOptions.DenyChildAttach,
+                    TaskScheduler.Default
+                ))
+        )
+
+    /// Work that is done although the process was stopped, such as leaving things as they should be.
+    static member Unstoppable(work: Flow<World, 'X, 'A>) : Flow<World, 'X, 'A> =
+        work |> Flow.localEnv (fun (world: World) -> world.Unstoppable)
 
     /// Starts some work each time a period has gone by, for ever.
     static member Every(period: float, work: Task<'N, Unit>) : Task<'X, 'A> =
