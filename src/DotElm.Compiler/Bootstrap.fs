@@ -869,6 +869,13 @@ let internal trees catalog : (SourceFile * Module) list = [
 
 let internal sources catalog : SourceFile list = trees catalog |> List.map fst
 
+/// The library modules that a program may import.
+let offered catalog : ModuleId list = [
+    for KeyValue(id, package) in catalog.Packages do
+        for name in package.Exposed do
+            { Package = id; Name = name }
+]
+
 let private corePackage catalog = catalog.Profile.Primitives[Primitive.Int].Module.Package
 
 let private visible catalog (modules: Set<ModuleId>) (package: string) : Map<string list, ModuleId list> =

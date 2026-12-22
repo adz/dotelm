@@ -187,6 +187,24 @@ type private Resolver(context: ModuleContext, written: Module) =
     let own name = { Module = context.Source.Id; Name = name }
     let diagnostics = Diagnostics.Collector(path, context.Problems)
     let report = diagnostics.Report
+    /// A name that a module does not expose. Nobody can change a library, so there the advice is what it does offer.
+    let reportUnexposed (id: ModuleId) (range: SourceRange) kind written =
+        let start = diagnostics.Count
+        let reported = report "R002" range $"exposed {kind}" $"unexposed {kind} '{written}'" []
+        match Map.tryFind id context.Dependencies with
+        | Some(Dependency.Ready contract) when id.Package <> context.Source.Id.Package ->
+            let names =
+                match kind with
+                | "type" -> contract.Types |> Map.keys |> List.ofSeq
+                | _ -> contract.Values |> Map.keys |> List.ofSeq
+            let offered = String.Join(", ", names)
+            diagnostics.Amend(
+                start,
+                range,
+                fun item -> { item with Hint = $"Use what {dotted id.Name} exposes: {offered}." }
+            )
+        | _ -> ()
+        reported
     do
         for declaration in written.Declarations do
             match declaration.Value with
@@ -264,7 +282,7 @@ type private Resolver(context: ModuleContext, written: Module) =
     // ---- Imports
 
     let values, types, operators = Scope<ValueInfo>(), Scope<TypeInfo>(), Scope<OperatorInfo>()
-    let qualifiers = HashSet<string>()
+    let qualifiers = Dictionary<string, ModuleId>()
     /// Qualifiers, and the empty one for unqualified names, that may hold more than we can see.
     let uncertain = Dictionary<string, DiagnosticId list>()
     let doubt qualifier ids =
@@ -282,7 +300,7 @@ type private Resolver(context: ModuleContext, written: Module) =
                 match Map.tryFind value.Value contract.Values with
                 | Some info -> values.Expose(value.Value, Candidate.Known(info.Name, info))
                 | None ->
-                    let id = report "R002" item.Range "exposed value" $"unexposed value '{shown value.Value}'" []
+                    let id = reportUnexposed contract.Module item.Range "value" (shown value.Value)
                     values.Expose(value.Value, Candidate.Blocked(name value.Value, [ id ]))
             | ExposedOperator operator ->
                 match Map.tryFind operator.Value contract.Operators with
@@ -294,7 +312,7 @@ type private Resolver(context: ModuleContext, written: Module) =
             | ExposedType(kind, constructors) ->
                 match Map.tryFind kind.Value contract.Types with
                 | None ->
-                    let id = report "R002" item.Range "exposed type" $"unexposed type '{shown kind.Value}'" []
+                    let id = reportUnexposed contract.Module item.Range "type" (shown kind.Value)
                     types.Expose(kind.Value, Candidate.Blocked(name kind.Value, [ id ]))
                 | Some info ->
                     types.Expose(kind.Value, Candidate.Known(info.Name, info))
@@ -347,7 +365,6 @@ type private Resolver(context: ModuleContext, written: Module) =
         if kernel then
             if not context.AllowKernel then report "R010" name.Range "public Elm module" "kernel module" [] |> ignore
         else
-            qualifiers.Add qualifier |> ignore
             let dependency =
                 match Map.tryFind name.Value context.VisibleModules with
                 | Some id ->
@@ -355,11 +372,12 @@ type private Resolver(context: ModuleContext, written: Module) =
                     | Some dependency -> dependency
                     | None -> Dependency.Blocked(id, None, [])
                 | None -> Dependency.Blocked({ Package = ""; Name = name.Value }, None, [])
+            let home =
+                match dependency with
+                | Dependency.Ready contract -> contract.Module
+                | Dependency.Blocked(id, _, _) -> id
+            qualifiers[qualifier] <- home
             if isWritten then
-                let home =
-                    match dependency with
-                    | Dependency.Ready contract -> contract.Module
-                    | Dependency.Blocked(id, _, _) -> id
                 mentions.Add { Range = name.Range; Meaning = Meaning.Home home; Declares = false; IsField = false }
                 match declaration.Value.Exposing |> Option.map _.Value with
                 | Some(Explicit items) ->
@@ -528,9 +546,9 @@ type private Resolver(context: ModuleContext, written: Module) =
                 match uncertain.TryGetValue qualifier with
                 | true, ids -> Error ids
                 | _ when not damagedImports.IsEmpty -> Error damagedImports
-                | _ when not (qualifiers.Contains qualifier) ->
+                | _ when not (qualifiers.ContainsKey qualifier) ->
                     Error [ report "R001" name.Range "module qualifier in scope" $"unknown qualifier '{qualifier}'" [] ]
-                | _ -> Error [ report "R002" name.Range $"exposed {kind}" $"unexposed {kind} '{written}'" [] ]
+                | _ -> Error [ reportUnexposed qualifiers[qualifier] name.Range kind written ]
 
     let importedType (name: QualifiedName) =
         match name.Value with

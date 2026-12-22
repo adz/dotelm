@@ -24,6 +24,9 @@ type Algebra<'boolean, 'integer> = {
     Subtract: 'integer -> 'integer -> 'integer * 'boolean
     Multiply: 'integer -> 'integer -> 'integer * 'boolean
     Divide: 'integer -> 'integer -> 'integer * 'boolean
+    /// The divisor, then the number, as Elm writes them.
+    Remainder: 'integer -> 'integer -> 'integer * 'boolean
+    Modulo: 'integer -> 'integer -> 'integer * 'boolean
     EqualInteger: 'integer -> 'integer -> 'boolean
     Less: 'integer -> 'integer -> 'boolean
     FreshBoolean: unit -> 'boolean
@@ -291,6 +294,12 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
                 Number value, neverFaults
             | Some ChecksPrimitives.Operation.Divide, [ left; right ] ->
                 let value, neverFaults = solver.Divide (expectNumber left) (expectNumber right)
+                Number value, neverFaults
+            | Some ChecksPrimitives.Operation.Remainder, [ divisor; number ] ->
+                let value, neverFaults = solver.Remainder (expectNumber divisor) (expectNumber number)
+                Number value, neverFaults
+            | Some ChecksPrimitives.Operation.Modulo, [ divisor; number ] ->
+                let value, neverFaults = solver.Modulo (expectNumber divisor) (expectNumber number)
                 Number value, neverFaults
             | Some ChecksPrimitives.Operation.Not, [ value ] -> Boolean(solver.Not(expectBoolean value)), alwaysTrue
             | Some ChecksPrimitives.Operation.And, [ left; right ] ->

@@ -169,49 +169,76 @@ let private itemJson (rules: Map<string, string>) (answers: Editing.Answers) id 
            | None -> [])
     object' fields
 
+let private offered (state: State) =
+    Bootstrap.offered state.CurrentCatalog |> List.map (fun id -> dotted id.Name) |> List.distinct |> List.sort
+
+/// What a library module exposes, with the types and the documents its source has.
+let private lookInLibrary (state: State) (answers: Editing.Answers) named : Outcome =
+    let found =
+        Bootstrap.offered state.CurrentCatalog
+        |> List.tryPick (fun id ->
+            if dotted id.Name = named then
+                Map.tryFind id state.Interfaces |> Option.map (fun contract -> id, contract)
+            else
+                None)
+    match found with
+    | None -> Bad $"There is no module '{named}'. Ask look with no module for the list."
+    | Some(id, contract) ->
+        let isExposed (item: Editing.Outline) =
+            contract.Values.ContainsKey item.Name || contract.Types.ContainsKey item.Name
+        let items = [
+            for item in answers.Outline id do
+                for item in item :: item.Inside do
+                    if isExposed item then itemJson Map.empty answers id item
+        ]
+        Good(object' [ "module", text named; "items", array' items ])
+
+/// The project's declarations with `query` in their names, or in their types.
+let private search (state: State) (answers: Editing.Answers) rules (query: string) byType : Outcome =
+    let found = [
+        for KeyValue(id, source) in state.Sources do
+            if id.Package = Project.package then
+                for item in answers.Outline id do
+                    for item in item :: item.Inside do
+                        let hover = answers.Hover(id, item.Range.Start.Offset)
+                        let typeText =
+                            match hover with
+                            | Some(code, _, _) -> code
+                            | None -> ""
+                        let matches =
+                            if byType then
+                                typeText.Contains(query, StringComparison.OrdinalIgnoreCase)
+                            else
+                                item.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+                        if matches then
+                            let guarded =
+                                match Map.tryFind (dotted id.Name + "." + item.Name) rules with
+                                | Some target -> [ "rule", text target ]
+                                | None -> []
+                            yield
+                                object' (
+                                    [
+                                        "module", text (dotted id.Name)
+                                        "name", text item.Name
+                                        "kind", text (kindName item.Kind)
+                                        "line", number item.Range.Start.Line
+                                        if typeText <> "" then "type", text typeText
+                                    ]
+                                    @ guarded
+                                )
+    ]
+    Good(array' found)
+
 let private look (state: State) (arguments: JsonNode) : Outcome =
     let answers = Editing.Answers(state.Snapshot, Project.package)
     let rules = ruleTargets state
     let query = str arguments["query"]
     let named = str arguments["module"]
     if not (isNull query) then
-        let byType = str arguments["by"] = "type"
-        let found = [
-            for KeyValue(id, source) in state.Sources do
-                if id.Package = Project.package then
-                    for item in answers.Outline id do
-                        for item in item :: item.Inside do
-                            let hover = answers.Hover(id, item.Range.Start.Offset)
-                            let typeText =
-                                match hover with
-                                | Some(code, _, _) -> code
-                                | None -> ""
-                            let matches =
-                                if byType then
-                                    typeText.Contains(query, StringComparison.OrdinalIgnoreCase)
-                                else
-                                    item.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
-                            if matches then
-                                let guarded =
-                                    match Map.tryFind (dotted id.Name + "." + item.Name) rules with
-                                    | Some target -> [ "rule", text target ]
-                                    | None -> []
-                                yield
-                                    object' (
-                                        [
-                                            "module", text (dotted id.Name)
-                                            "name", text item.Name
-                                            "kind", text (kindName item.Kind)
-                                            "line", number item.Range.Start.Line
-                                            if typeText <> "" then "type", text typeText
-                                        ]
-                                        @ guarded
-                                    )
-        ]
-        Good(array' found)
+        search state answers rules query (str arguments["by"] = "type")
     elif not (isNull named) then
         match moduleOf state named with
-        | None -> Bad $"There is no module '{named}'. Ask look with no module for the list."
+        | None -> lookInLibrary state answers named
         | Some id ->
             match answers.Source id with
             | None -> Bad $"Module '{named}' has no source."
@@ -232,6 +259,7 @@ let private look (state: State) (arguments: JsonNode) : Outcome =
                         if id.Package = Project.package then
                             object' [ "name", text (dotted id.Name); "path", text source.Path ]
                 ]
+                "libraries", array' (offered state |> List.map text)
             ]
         )
 

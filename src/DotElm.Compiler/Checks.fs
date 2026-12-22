@@ -1152,6 +1152,8 @@ type private AnswerBatch(preparation: PropertyPreparation, cache: Dictionary<Glo
                     }
                     workCosts[definition.Name] <- prepared.Work.Compilation
                 with Unsupported(at, site, reason) ->
+                    // A line in somebody else's package helps nobody: show the rule or the call that led there.
+                    let at, site = if at.Id.Package = owner.Id.Package then at, site else owner, definition.Body.Site
                     let result = {
                         incompleteAnswer owner definition reason with
                             Diagnostic = diagnostic at site definition.Name.Name Verdict.Unknown (Reason.text reason)

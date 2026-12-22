@@ -345,16 +345,16 @@ let ``quick forwarding proofs compose current proved contracts without expanding
     Assert.DoesNotContain(report.Answers, fun a -> a.Verdict <> Checks.Verdict.Proved)
 
 [<Fact>]
-/// The argument work (`modBy`) is not modelled, but every Cell that forward returns comes from Cell.make, which is
+/// The argument work (`^`) is not modelled, but every Cell that forward returns comes from Cell.make, which is
 /// proved to keep the rule for any input: the proof says so instead of claiming to have modelled the argument.
 let ``forwarding contracts prove unmodelled argument work only through the provider's own proof`` () =
-    let report = run (contractChain "Cell (if n >= 0 then n else 0)" "Cell.make (modBy 7 n)")
+    let report = run (contractChain "Cell (if n >= 0 then n else 0)" "Cell.make (n ^ 1)")
     let relay =
         report.Answers
         |> List.find (fun a -> a.Property.Module.Name = [ "Relay" ] && a.Property.Name = "forward/Cell.invariant1")
     Assert.Equal(Checks.Verdict.Proved, relay.Verdict)
     Assert.Contains("comes from its inputs and Cell.make", relay.Diagnostic.Found)
-    let broken = run (contractChain "Cell n" "Cell.make (modBy 7 n)")
+    let broken = run (contractChain "Cell n" "Cell.make (n ^ 1)")
     let relay =
         broken.Answers
         |> List.find (fun a -> a.Property.Module.Name = [ "Relay" ] && a.Property.Name = "forward/Cell.invariant1")

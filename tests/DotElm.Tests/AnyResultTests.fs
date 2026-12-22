@@ -134,6 +134,30 @@ next text =
     Assert.Contains("Q002", found)
     Assert.Contains("9223372036854775807", found)
 
+/// A call in a library cannot be changed there, so the place is the call in the project.
+[<Fact>]
+let ``what a proof does not know is reported in the project and not in a library`` () =
+    let found =
+        answers
+            """module Rules exposing (next)
+
+
+half : Int -> Int
+half number =
+    requires number >= 0
+    number // 2
+
+
+next : Int -> Int -> Int
+next one other =
+    if compare one other == GT then
+        half one
+
+    else
+        0
+"""
+    Assert.DoesNotContain("Basics.elm", found)
+
 /// Proofs rely on it that these never fail and give the same answer again.
 [<Fact>]
 let ``the functions that a proof takes as giving any value never fail`` () =

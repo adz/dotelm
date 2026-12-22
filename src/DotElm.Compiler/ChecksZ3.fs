@@ -222,6 +222,18 @@ let private divide terms left right =
         let faults = conjoin terms (equal left (Whole Int64.MinValue)) (equal right (Whole -1L))
         choose terms Integer byZero (Whole 0L) quotient, negate terms faults
 
+/// `remainderBy` and `modBy` as Numbers runs them: bvsrem has the number's sign and bvsmod the divisor's, also by -1.
+let private remainder terms operation divisor number =
+    match divisor with
+    | Whole 0L -> Whole 0L, False
+    | Whole 1L -> Whole 0L, True
+    | _ ->
+        let isZero =
+            match divisor with
+            | Whole _ -> False
+            | _ -> share terms Boolean $"(= {termText divisor} {termText (Whole 0L)})"
+        share terms Integer $"({operation} {termText number} {termText divisor})", negate terms isZero
+
 let private freshUnknown terms prefix () =
     terms.Unknowns <- terms.Unknowns + 1
     Named(prefix + string terms.Unknowns)
@@ -248,6 +260,8 @@ let private scalarAlgebra terms : ChecksTranslate.Algebra<Term, Term> = {
     Subtract = subtract terms
     Multiply = multiply terms
     Divide = divide terms
+    Remainder = remainder terms "bvsrem"
+    Modulo = remainder terms "bvsmod"
     EqualInteger =
         fun left right ->
             match left, right with

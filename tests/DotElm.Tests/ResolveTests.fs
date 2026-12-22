@@ -17,6 +17,15 @@ let private rejects dependencies body expected =
     let fixture = inModule body
     sameErrors fixture expected (run dependencies fixture.Text).Diagnostics
 
+/// Nobody can change a library, so the advice is what it does offer.
+[<Fact>]
+let ``a name that a library does not have is answered with the names it has`` () =
+    for body in [ "bad = List.mapp"; "import List exposing (mapp)\nbad = 1" ] do
+        let problem = Assert.Single (run [] (inModule body).Text).Diagnostics
+        Assert.Equal("R002", problem.Code)
+        Assert.Contains("Use what List exposes: ", problem.Hint)
+        Assert.Contains(" map,", problem.Hint)
+
 let private bindings (resolved: ResolvedModule) =
     Map.ofList [
         for group in resolved.Groups do
@@ -108,10 +117,7 @@ let ``a name must exist and be offered by the module it is taken from`` () =
         error 2 "R002" "exposed type" "unexposed type 'A.Hidden'"
     ]
     rejects [ a ] "import A exposing (..)\nbad = «Token»" [ error 1 "R001" "value in scope" "unknown value 'Token'" ]
-    rejects [] "bad : «Missing» -> «2:List.Set» Int\nbad x = x" [
-        error 1 "R001" "type in scope" "unknown type 'Missing'"
-        error 2 "R002" "exposed type" "unexposed type 'List.Set'"
-    ]
+    rejects [] "bad : «Missing» -> Int\nbad x = x" [ error 1 "R001" "type in scope" "unknown type 'Missing'" ]
     rejects [] "import «Nowhere»\nf = Nowhere.x" [ error 1 "R001" "visible module" "unknown module 'Nowhere'" ]
     rejects [] "bad = «1:one»\nalso = «2:two»\nlast = Just «3:three»" [
         for mark, name in [ 1, "one"; 2, "two"; 3, "three" ] ->

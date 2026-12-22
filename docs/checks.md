@@ -70,8 +70,8 @@ fails if a primitive is added here without being compared.
 | `Elm.Kernel.Basics.sub` | exact on 64-bit Int; a result outside the Int range is a fault |
 | `Elm.Kernel.Basics.mul` | exact on 64-bit Int, through a 128-bit product; a result outside the Int range is a fault |
 | `Elm.Kernel.Basics.idiv` | exact: by 0 gives 0, by -1 negates (a fault on the smallest Int), otherwise truncates toward 0 |
-| `Elm.Kernel.Basics.modBy` | not modelled: a property that uses it is tested by running it, never proved |
-| `Elm.Kernel.Basics.remainderBy` | not modelled: a property that uses it is tested by running it, never proved |
+| `Elm.Kernel.Basics.modBy` | exact: the sign of the divisor; a fault by 0 |
+| `Elm.Kernel.Basics.remainderBy` | exact: the sign of the number; a fault by 0 |
 | `Elm.Kernel.Basics.pow` | not modelled: a property that uses it is tested by running it, never proved |
 | `Elm.Kernel.Basics.not` | exact |
 | `Elm.Kernel.Basics.and` | exact |

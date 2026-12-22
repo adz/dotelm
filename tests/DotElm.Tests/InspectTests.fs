@@ -126,6 +126,21 @@ let ``the test tool runs the project's Elm tests as they are now`` () =
     Assert.Contains("1 test: 1 passed", passed |> property "report" |> text)
 
 [<Fact>]
+let ``look shows what a library offers`` () =
+    use session = ready [ "Main.elm", mainSource ]
+    let look = parsed (session.Ask(2, "tools/call", """{"name":"look","arguments":{}}"""))
+    let libraries = [ for item in (property "libraries" look).EnumerateArray() -> text item ]
+    Assert.Contains("Dict", libraries)
+    Assert.DoesNotContain("Main", libraries)
+    let dict = parsed (session.Ask(3, "tools/call", """{"name":"look","arguments":{"module":"Dict"}}"""))
+    let items = [ for item in (property "items" dict).EnumerateArray() -> item ]
+    let get = items |> List.find (fun item -> (item |> property "name" |> text) = "get")
+    Assert.Contains("Dict.Dict comparable", get |> property "type" |> text)
+    Assert.Contains("Get the value associated with a key", get |> property "doc" |> text)
+    // Only what a program may use.
+    Assert.DoesNotContain("balance", [ for item in items -> item |> property "name" |> text ])
+
+[<Fact>]
 let ``look uses check and prove answer about the project`` () =
     use session = ready [ "Main.elm", mainSource ]
     let look = parsed (session.Ask(2, "tools/call", """{"name":"look","arguments":{}}"""))

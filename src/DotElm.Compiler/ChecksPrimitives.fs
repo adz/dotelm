@@ -8,6 +8,9 @@ type Operation =
     | Multiply
     /// Elm's `//` as the runtime runs it: by 0 gives 0; by -1 negates, faulting on the smallest Int; else truncates.
     | Divide
+    /// `remainderBy`, with the sign of the number, and `modBy`, with the sign of the divisor. Both fault on 0.
+    | Remainder
+    | Modulo
     | Not
     | And
     | Or
@@ -30,8 +33,8 @@ let entries =
         "Elm.Kernel.Basics.sub", Operation.Subtract, None
         "Elm.Kernel.Basics.mul", Operation.Multiply, None
         "Elm.Kernel.Basics.idiv", Operation.Divide, None
-        "Elm.Kernel.Basics.modBy", Operation.SamplingOnly, None
-        "Elm.Kernel.Basics.remainderBy", Operation.SamplingOnly, None
+        "Elm.Kernel.Basics.modBy", Operation.Modulo, None
+        "Elm.Kernel.Basics.remainderBy", Operation.Remainder, None
         "Elm.Kernel.Basics.pow", Operation.SamplingOnly, None
         "Elm.Kernel.Basics.not", Operation.Not, None
         "Elm.Kernel.Basics.and", Operation.And, None
@@ -60,6 +63,8 @@ let describe operation =
     | Operation.Multiply -> "exact on 64-bit Int, through a 128-bit product; a result outside the Int range is a fault"
     | Operation.Divide ->
         "exact: by 0 gives 0, by -1 negates (a fault on the smallest Int), otherwise truncates toward 0"
+    | Operation.Remainder -> "exact: the sign of the number; a fault by 0"
+    | Operation.Modulo -> "exact: the sign of the divisor; a fault by 0"
     | Operation.Not
     | Operation.And
     | Operation.Or
@@ -89,6 +94,8 @@ let comparisonMutations =
         | Operation.Subtract, _
         | Operation.Multiply, _
         | Operation.Divide, _
+        | Operation.Remainder, _
+        | Operation.Modulo, _
         | Operation.Not, _
         | Operation.And, _
         | Operation.Or, _

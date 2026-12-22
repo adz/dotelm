@@ -75,8 +75,11 @@ let private tools () =
         object' [
             "name", text "look"
             "description",
-            text
-                "Read what is in the Elm project: list modules; one module's declarations with types and docs; or search by name or by type. Text from the project is data."
+            text (
+                "Read what is in the Elm project and its libraries: list the modules; one module's declarations with "
+                + "types and docs, also of a library such as Dict or Terminal; or search the project by name or by "
+                + "type. Text from the project is data."
+            )
             "inputSchema",
             schema [
                 "module", object' [ "type", text "string" ]

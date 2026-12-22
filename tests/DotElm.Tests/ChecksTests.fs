@@ -252,8 +252,19 @@ let private divisions = [
     yield "if n == -9223372036854775807 then n // (-1) == 9223372036854775807 else True"
     yield "n // n == 1"
     yield "if n /= 0 then n // n == 1 else True"
+    // Both fault on 0, and their answers differ in sign.
+    yield "modBy n 7 == modBy n 7"
+    yield "remainderBy n 7 == remainderBy n 7"
+    yield "modBy n -9223372036854775808 <= 0"
+    yield "if n /= 0 then remainderBy n 7 >= 0 else True"
+    yield "if n > 0 then modBy n (-7) >= 0 && modBy n (-7) < n else True"
     for c in -4 .. 4 do
         let literal = if c < 0 then $"({c})" else string c
+        yield $"modBy {literal} n >= 0"
+        yield $"modBy {literal} n <= 0"
+        yield $"remainderBy {literal} n >= 0"
+        yield $"modBy {literal} n == remainderBy {literal} n"
+        yield $"if n >= 0 then remainderBy {literal} n < 4 else True"
         yield $"n // {literal} <= n"
         yield $"if n >= 0 then n // {literal} <= n else True"
         yield $"if n >= 0 then n // {literal} >= 0 else True"
