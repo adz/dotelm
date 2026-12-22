@@ -58,7 +58,9 @@ type private Session(files: (string * string) list, arguments: string list, para
         File.WriteAllText(Path.Combine(folder, "elm.json"), "{}")
         Directory.CreateDirectory(Path.Combine(folder, "src")) |> ignore
         for file, text in files do
-            File.WriteAllText(Path.Combine(folder, "src", file), text)
+            let path = Path.GetFullPath(Path.Combine(folder, "src", file))
+            Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
+            File.WriteAllText(path, text)
     let editor = new Editor(folder, arguments)
     member _.Folder = folder
     member _.Editor = editor
@@ -168,6 +170,22 @@ let ``hover shows types and documentation`` () =
     session.Editor.Change("src/Main.elm", main)
     // After a character that takes two units of UTF-16.
     Assert.Equal("```elm\nCircle : Float -> Shapes.Shape\n```", hover "Main.elm" main "Circle" 1 0)
+
+[<Fact>]
+let ``the libraries that dotelm.json names are found`` () =
+    let main = "module Main exposing (..)\n\nimport Plant\n\nnow = Plant.level\n"
+    use session =
+        ready [
+            "Main.elm", main
+            "../dotelm.json", """{ "libraries": [ "plant" ] }"""
+            "../plant/elm.json",
+            """{ "type": "package", "name": "local/plant", "version": "1.0.0", "exposed-modules": [ "Plant" ],
+                 "dependencies": { "elm/core": "1.0.0 <= v < 2.0.0" } }"""
+            "../plant/src/Plant.elm",
+            "foreign module Plant exposing (level)\n\nimport Task exposing (Task)\n\n\nlevel : Task String Int\n"
+        ]
+    let answer = session.Editor.Ask("textDocument/hover", session.At("Main.elm", main, "Plant.level", 1, 7))
+    Assert.Contains("level : Platform.Task String Int", textOf answer)
 
 [<Fact>]
 let ``definitions and references are found, also in libraries`` () =

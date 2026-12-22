@@ -84,12 +84,7 @@ type private Lines(content: string) =
         object' [ "start", this.Place range.Start.Offset; "end", this.Place range.End.Offset ]
 
 type private Server
-    (
-        output: Stream,
-        project: string option,
-        libraries: string,
-        catalog: unit -> Result<Bootstrap.Catalog, Diagnostic list>
-    ) =
+    (output: Stream, project: string option, libraries: string, catalog: string -> Result<Bootstrap.Catalog, string>) =
     let mutable root = project |> Option.map Path.GetFullPath
     let mutable snapshot: Session.Snapshot option = None
     let mutable answers: Editing.Answers option = None
@@ -171,13 +166,13 @@ type private Server
             else find (Path.GetDirectoryName path)
         if root.IsNone then root <- find from
         if root.IsSome && snapshot.IsNone then
-            match catalog () with
+            match catalog root.Value with
             | Ok catalog ->
                 snapshot <- Some(Session.empty catalog)
                 scan ()
             | Error problems ->
                 root <- None
-                say (Diagnostics.text problems)
+                say problems
 
     let message (item: Diagnostic) = $"expected {item.Expected}; found {item.Found}. {item.Hint}"
     /// Checks what has changed, and sends the errors of every file whose errors are not what they were.

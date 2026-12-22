@@ -19,7 +19,7 @@ is worth doing if it helps one of them or takes a part away. Agreed on 23 Decemb
 3. A base for control applications: inputs read at a fixed interval, the logic, then the outputs, which go to a safe state
    on any fault. Rules about the outputs are proved before a release (built: `platform/control`).
 
-4. `dotelm new`, `dotelm run` and `dotelm.json` (built), then an installer. Editors do not read `dotelm.json` yet.
+4. `dotelm new`, `dotelm run` and `dotelm.json` (built), then an installer.
 5. Two real applications, one of each kind (11).
 6. Fewer parts: one way to call .NET, and one proof engine if measurements allow it.
 

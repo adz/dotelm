@@ -2,7 +2,7 @@
 
 `dotelm language-server` speaks the Language Server Protocol over standard input and output, for editors and for coding
 agents that use one. It works on the project around the first file opened: the nearest folder with an `elm.json`. Give
-`--project DIR` to choose, and `--library DIR` for each library with a .NET side.
+`--project DIR` to choose. The libraries in the project's `dotelm.json` are found; give `--library DIR` for others.
 
 | It does | Notes |
 | --- | --- |

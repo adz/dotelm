@@ -523,7 +523,13 @@ let private serveEditor (options: Options) =
     let libraries = options |> Map.tryFind "--libraries" |> Option.defaultValue Project.libraries
     use input = Console.OpenStandardInput()
     use output = Console.OpenStandardOutput()
-    LanguageServer.run input output (Map.tryFind "--project" options) libraries (catalog options)
+    // Only the Elm of a library matters while typing, so its .NET code is not built.
+    let forProject folder =
+        Libraries.named folder
+        |> Result.bind (fun folders ->
+            catalog (folders |> List.fold (fun options folder -> add "--library" folder options) options) ()
+            |> Result.mapError Diagnostics.text)
+    LanguageServer.run input output (Map.tryFind "--project" options) libraries forProject
 
 let private serveAgent (options: Options) =
     match Inspect.start options["--project"] (assemblies options) (catalog options) with
@@ -562,7 +568,7 @@ let main arguments =
                 List.take index rest
             | _ -> rest
         let options =
-            match options rest |> Option.map withLibraries with
+            match options rest |> Option.map (if command = "language-server" then Ok else withLibraries) with
             | Some(Ok options) -> Some options
             | Some(Error reason) -> exit (problem reason)
             | None -> None
