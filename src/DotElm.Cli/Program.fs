@@ -11,7 +11,11 @@ open DotElm.Programs
 open DotElm.Compiler.Checking
 
 let private usage =
-    """dotelm build --project DIR --out FILE [--release] [--main Main.main] [--name NAME] [--format text|msbuild]
+    """dotelm check --project DIR [--watch] [--library DIR]... [--assembly FILE]... [--libraries DIR]
+    Says whether the program is right: its types, its rules and its tests in one answer, and then which changes to it no
+    rule or test would notice. With --watch it answers again whenever a file is saved. Exits with 1 when something is
+    wrong. A rule that is tested but not proved is told, and stops only a release.
+dotelm build --project DIR --out FILE [--release] [--main Main.main] [--name NAME] [--format text|msbuild]
     [--library DIR]... [--assembly FILE]... [--libraries DIR] [--short-paths]
     Makes a .NET assembly: a program that runs the value after --main, or without it one that .NET code calls. A library is a folder
     with elm.json, and an assembly is the .NET code of one. Debuggers find the sources by their whole paths; with --short-paths the
@@ -35,7 +39,7 @@ dotelm prove --project DIR [--full] [--format text|json] [--library DIR]... [--l
 dotelm serve --project DIR --pipe NAME [--library DIR]... [--assembly FILE]... [--libraries DIR]
     Keeps a compiler running for the project, until it is stopped with Ctrl+C.
 dotelm check --project DIR (--pipe NAME | --fresh) [--format text|json] [--library DIR]... [--libraries DIR]
-    Checks DIR/src, with the running compiler or from nothing. Exits with 1 when there are errors in the code.
+    Only the types of DIR/src, with the running compiler or from nothing. Exits with 1 when the code has errors.
 dotelm language-server [--project DIR] [--library DIR]... [--libraries DIR]
     Serves an editor over standard input and output. Without --project it finds the elm.json around what the editor opens.
 dotelm mcp --project DIR [--library DIR]... [--assembly FILE]... [--libraries DIR]
@@ -65,7 +69,7 @@ let private options (arguments: string list) : Options option =
     let rec read (found: Options) arguments =
         match arguments with
         | [] -> Some found
-        | ("--fresh" | "--full" | "--background" | "--short-paths" | "--release" as name) :: rest ->
+        | ("--fresh" | "--full" | "--background" | "--short-paths" | "--release" | "--watch" as name) :: rest ->
             read (found.Add(name, "")) rest
         | ("--library" | "--assembly" as name) :: value :: rest ->
             read
@@ -414,6 +418,38 @@ let private effects (options: Options) =
                         effect.Range.Start.Line
                 0
 
+let private checkEverything (options: Options) =
+    let project = options["--project"]
+    let sources = read true (fun () -> Project.checks project)
+    if sources.IsEmpty then
+        problem $"""There are no Elm files under {Path.Combine(project, "src")}."""
+    elif sources |> List.countBy _.Id |> List.exists (fun (_, count) -> count > 1) then
+        problem "Module names must be unique across src/, checks/ and tests/. Rename a duplicate module."
+    else
+        match verificationCatalog options () with
+        | Error problems -> problem (Diagnostics.text problems)
+        | Ok catalog ->
+            let checker = Everything.Checker(project, catalog, assemblies options)
+            if options.ContainsKey "--watch" then
+                use stop = new CancellationTokenSource()
+                Console.CancelKeyPress.Add(fun pressed ->
+                    pressed.Cancel <- true
+                    stop.Cancel())
+                Everything.watch checker (fun () -> Project.checks project) (printf "%s") stop.Token
+                0
+            else
+                let answer = checker.Check sources
+                printf "%s" (Everything.text answer)
+                let code = Everything.exitCode answer
+                if code <> 0 || not answer.Says then
+                    code
+                else
+                    match checker.Gaps(sources, Everything.changes, fun () -> true) with
+                    | Ok gaps ->
+                        printf "%s" (Everything.gapsText gaps)
+                        0
+                    | Error reason -> problem reason
+
 /// `serve`: keeps the compiler for one project until Ctrl+C.
 let private serve (options: Options) =
     match Protocol.startWith options["--project"] (assemblies options) (catalog options) with
@@ -577,6 +613,11 @@ let main arguments =
         | "mutate", Some options when options.ContainsKey "--project" -> mutate options
         | "approve", Some options when options.ContainsKey "--project" -> approve options
         | "test", Some options when options.ContainsKey "--project" -> test options
+        | "check", Some options when
+            options.ContainsKey "--project"
+            && not (options.ContainsKey "--pipe" || options.ContainsKey "--fresh" || options.ContainsKey "--format")
+            ->
+            checkEverything options
         | "check", Some options when
             options.ContainsKey "--project" && options.ContainsKey "--pipe" <> options.ContainsKey "--fresh"
             ->

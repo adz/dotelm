@@ -148,6 +148,25 @@ let ``look uses check and prove answer about the project`` () =
     Assert.Equal("proved", given |> property "verdict" |> text)
 
 [<Fact>]
+let ``check answers about types, rules and tests together, as the files are now`` () =
+    let rule = "module Rules exposing (doubles)\n\nimport Main\n\ndoubles : Int -> Bool\n"
+    let spec = "module Spec exposing (suite)\nimport Expect\nimport Main\nimport Test exposing (test)\n"
+    use session =
+        ready [
+            "Main.elm", mainSource
+            "../checks/Rules.elm", rule + "doubles n = n < 0 || n > 1000 || Main.double n == n + n\n"
+            "../tests/Spec.elm", spec + "suite = test \"doubles\" (\\_ -> Expect.equal 4 (Main.double 2))\n"
+        ]
+    let check number = parsed (session.Ask(number, "tools/call", """{"name":"check","arguments":{}}"""))
+    let good = check 2
+    Assert.True(good |> property "passed" |> boolean, good.GetRawText())
+    Assert.Contains("OK: 1 rule proved, 1 test passed.", good |> property "report" |> text)
+    session.Write("checks/Rules.elm", rule + "doubles n = n < 0 || n > 1000 || Main.double n == n + 1\n")
+    let bad = check 3
+    Assert.False(bad |> property "passed" |> boolean)
+    Assert.Contains("this rule is broken", bad |> property "report" |> text)
+
+[<Fact>]
 let ``commented conditions are visible notices rather than silent checks`` () =
     use session =
         ready [ "Main.elm", "module Main exposing (identity)\nidentity number =\n--@     ensures False\n    number" ]

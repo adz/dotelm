@@ -1,0 +1,113 @@
+/// `dotelm check` gives one answer about types, rules and tests.
+module DotElm.Tests.CheckTests
+
+open System
+open System.IO
+open System.Collections.Concurrent
+open System.Threading
+open DotElm.Cli
+open DotElm.Compiler.Checking
+open Xunit
+
+let private stock condition =
+    $"""module Stock exposing (take)
+
+
+take : Int -> Int -> ( Int, Int )
+take wanted onShelf =
+    requires wanted >= 0 && onShelf >= 0
+    ensures Tuple.first result + Tuple.second result == onShelf
+{condition}    if wanted >= onShelf then
+        ( onShelf, 0 )
+
+    else
+        ( wanted, onShelf - wanted )
+"""
+
+let private spec expected =
+    $"""module Spec exposing (suite)
+
+import Expect
+import Stock
+import Test exposing (Test)
+
+
+suite : Test
+suite =
+    Test.test "takes what is there" (\_ -> Expect.equal ( {expected}, 0 ) (Stock.take 5 3))
+"""
+
+let private inProject files (work: string -> unit) =
+    let folder = Directory.CreateTempSubdirectory "dotelm-check-"
+    try
+        for path, (text: string) in files do
+            let path = Path.Combine(folder.FullName, path)
+            Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
+            File.WriteAllText(path, text)
+        work folder.FullName
+    finally
+        folder.Delete true
+
+let private checks files expectedCode (expected: string list) =
+    inProject files (fun folder ->
+        let code, output, errors = VerificationTests.invoke [ "check"; "--project"; folder ]
+        Assert.True((code = expectedCode), $"{code}: {output}{errors}")
+        for part in expected do
+            Assert.Contains(part, output))
+
+let private strong = "    ensures Tuple.second result >= 0\n"
+
+[<Fact>]
+let ``rules and tests are answered together`` () =
+    checks [ "src/Stock.elm", stock strong; "tests/Spec.elm", spec "3" ] 0 [ "OK: 3 rules proved, 1 test passed." ]
+
+[<Fact>]
+let ``a failing test and a failing rule are both told at once`` () =
+    let wrong = (stock strong).Replace("onShelf - wanted )", "onShelf - wanted + 1 )")
+    checks [ "src/Stock.elm", wrong; "tests/Spec.elm", spec "4" ] 1 [
+        "NOT OK: 3 problems"
+        "Stock.elm:7:5: this rule is broken"
+        "test failed: Spec.suite/takes what is there"
+    ]
+
+[<Fact>]
+let ``an error in the code is told alone`` () =
+    checks [ "src/Stock.elm", (stock strong).Replace("( onShelf, 0 )", "onShelf"); "tests/Spec.elm", spec "3" ] 1 [
+        "src/Stock.elm:"
+        ": error "
+        "NOT OK: 1 problem."
+    ]
+
+[<Fact>]
+let ``a rule that says too little is pointed out and fails nothing`` () =
+    checks [ "src/Stock.elm", stock "" ] 0 [ "OK: 1 rule proved."; "src/Stock.elm:8:8: no rule or test notices if" ]
+
+[<Fact>]
+let ``without rules or tests it says so`` () =
+    checks [ "src/Main.elm", "module Main exposing (one)\n\n\none : Int\none =\n    1\n" ] 0 [
+        "No rule or test says what the program must do."
+    ]
+
+[<Fact>]
+let ``saving a file gives a new answer`` () =
+    inProject [ "src/Stock.elm", stock strong ] (fun folder ->
+        let catalog =
+            Bootstrap.load Project.libraries
+            |> Result.bind Project.withTests
+            |> Result.defaultWith (fun _ -> failwith "catalog")
+        let checker = Everything.Checker(folder, catalog, [ typeof<DotElm.Core.Order>.Assembly ])
+        use stop = new CancellationTokenSource(TimeSpan.FromMinutes 1.)
+        use said = new BlockingCollection<string>()
+        let watching =
+            Tasks.Task.Run(fun () -> Everything.watch checker (fun () -> Project.checks folder) said.Add stop.Token)
+        let rec next (start: string) =
+            let text = said.Take stop.Token
+            if text.Contains start then () else next start
+        let save (text: string) = File.WriteAllText(Path.Combine(folder, "src", "Stock.elm"), text)
+        next "OK: 2 rules proved."
+        save ((stock strong).Replace("onShelf - wanted )", "onShelf - wanted + 1 )"))
+        next "NOT OK: "
+        save (stock strong)
+        next "OK: 2 rules proved."
+        stop.Cancel()
+        watching.Wait(TimeSpan.FromSeconds 20.) |> Assert.True)

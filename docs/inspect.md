@@ -16,7 +16,7 @@ The answer includes the value `5` with type `Int`. Private names in the selected
 | `look` | `module`, or `query` and `by`, or none | Modules; declarations, types, docs and invariants; search |
 | `uses` | `module`, `name` | Uses, imports, and what a change would affect |
 | `run` | `module`, `expressions` | Expressions evaluated in the module's scope and shown as Elm values |
-| `check` | none | Current compiler errors |
+| `check` | none | Whether the program is right: types, rules and tests in one report, and what no rule or test would notice |
 | `prove` | `rule`, or none | One Bool rule as text, or all exposed Bool rules under `checks/` and `tests/` |
 | `test` | `test`, `count`, `seed` (optional) | Whether the Elm tests passed, and what did not ([test.md](test.md)) |
 | `mutate` | `count`, `seed`, `full` (optional) | Code changes caught by conditions, missed changes and prover bugs |

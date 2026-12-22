@@ -20,6 +20,7 @@
     <Compile Include="TestWorker.fs" />
     <Compile Include="Snapshots.fs" />
     <Compile Include="TestSuite.fs" />
+    <Compile Include="Everything.fs" />
     <Compile Include="Inspect.fs" />
     <Compile Include="Mcp.fs" />
     <Compile Include="ReleaseGate.fs" />

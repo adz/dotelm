@@ -91,7 +91,7 @@ let private states = [
     "Q006", "unchecked"
     "Q007", "advisory"
 ]
-let private state code = states |> List.tryFind (fst >> (=) code) |> Option.map snd |> Option.defaultValue "error"
+let state code = states |> List.tryFind (fst >> (=) code) |> Option.map snd |> Option.defaultValue "error"
 let private kindName kind = kind.ToString().ToLowerInvariant()
 let private unknown code = List.contains code [ "Q004"; "Q005"; "Q006" ]
 let private succeeds code = unknown code || List.contains code [ "V001"; "Q001"; "Q007" ]
@@ -197,7 +197,7 @@ let private counts results =
         |> object
     ]
 
-let private ordered report =
+let ordered report =
     report.Results
     |> List.sortBy (fun item -> item.Diagnostic.Path, item.Diagnostic.Range.Start.Offset, item.Diagnostic.Id)
 
@@ -262,7 +262,7 @@ let private counted = [
     "error", "not compiled"
 ]
 
-let private indented (value: string) = value.TrimEnd().Split '\n' |> Seq.map (fun line -> ("    " + line).TrimEnd())
+let indented (value: string) = value.TrimEnd().Split '\n' |> Seq.map (fun line -> ("    " + line).TrimEnd())
 
 /// Nothing is said about what passed, except in the counts.
 let private detail item =

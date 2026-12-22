@@ -15,7 +15,7 @@ The aim is the simplest platform for two kinds of application: those an AI write
 is worth doing if it helps one of them or takes a part away. Agreed on 23 December 2026, in this order:
 
 1. `Task` on Axial, so that there is one runtime (16).
-2. One `dotelm check`: types, proofs, tests and mutation in one report, redone for what changed when a file is saved (12).
+2. One `dotelm check`: types, rules, tests and missing rules in one answer, again whenever a file is saved (built, 12).
 3. A base for control applications: inputs read at a fixed interval, the logic, then the outputs, which go to a safe state
    on any fault. Rules about the outputs are proved before a release.
 

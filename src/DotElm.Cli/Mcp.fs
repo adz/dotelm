@@ -58,6 +58,18 @@ let private testTool =
         ]
     ]
 
+let private checkTool () =
+    object' [
+        "name", text "check"
+        "description",
+        text (
+            "Whether the program is right as it is now: types, rules and tests in one report, then changes to it "
+            + "that no rule or test would notice. Call it after every edit; the work is done when passed is true and "
+            + "missing is empty."
+        )
+        "inputSchema", schema []
+    ]
+
 let private tools () =
     array' [
         object' [
@@ -91,11 +103,7 @@ let private tools () =
                 "expressions", object' [ "type", text "array"; "items", object' [ "type", text "string" ] ]
             ]
         ]
-        object' [
-            "name", text "check"
-            "description", text "The compiler's errors in the project right now."
-            "inputSchema", schema []
-        ]
+        checkTool ()
         object' [
             "name", text "prove"
             "description", text "Prove one Bool rule given as text, or all exposed Bool rules under checks/ and tests/."

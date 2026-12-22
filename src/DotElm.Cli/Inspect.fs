@@ -30,6 +30,8 @@ type State = {
     Interfaces: Map<ModuleId, Interface>
     BuildCache: Build.Cache
     Diagnostics: Diagnostic list
+    /// What `check` knows from the last time, for the catalog it was made with.
+    Checker: (Bootstrap.Catalog * Everything.Checker) option
 }
 
 let start
@@ -53,6 +55,7 @@ let start
                 Interfaces = reply.Interfaces
                 BuildCache = Build.empty
                 Diagnostics = []
+                Checker = None
             }
         else
             Error reply.Diagnostics)
@@ -270,8 +273,37 @@ let private uses (state: State) (arguments: JsonNode) : Outcome =
 
 // ---- check
 
-let private check (state: State) : Outcome =
-    Good(object' [ "diagnostics", array' (state.Diagnostics |> List.map (diagnosticJson state)) ])
+/// Types, rules and tests in one answer, and what no rule or test would notice.
+let private check (state: State) : State * Outcome =
+    let diagnostics = "diagnostics", array' (state.Diagnostics |> List.map (diagnosticJson state))
+    let checker =
+        match state.Checker with
+        | Some(catalog, checker) when obj.ReferenceEquals(catalog, state.CurrentCatalog) -> Ok checker
+        | _ ->
+            Project.withTests state.CurrentCatalog
+            |> Result.map (fun catalog -> Everything.Checker(state.Project, catalog, state.Assemblies))
+    match checker with
+    | Error problems -> state, Bad(Diagnostics.text problems)
+    | Ok checker ->
+        let sources = Project.checks state.Project
+        let answer = checker.Check sources
+        let passed = Everything.exitCode answer = 0
+        let missing =
+            if passed && answer.Says then
+                match checker.Gaps(sources, Everything.changes, (fun () -> true)) with
+                | Ok gaps -> Everything.gapsText gaps
+                | Error reason -> reason
+            else
+                ""
+        { state with Checker = Some(state.CurrentCatalog, checker) },
+        Good(
+            object' [
+                diagnostics
+                "passed", JsonValue.Create passed :> JsonNode
+                "report", text (Everything.text answer)
+                "missing", text missing
+            ]
+        )
 
 // ---- run
 
@@ -778,7 +810,7 @@ let call (state: State) (runner: Evaluate.Runner) (tool: string) (arguments: Jso
         | "look" -> state, look state arguments
         | "uses" -> state, uses state arguments
         | "run" -> runTool state runner arguments
-        | "check" -> state, check state
+        | "check" -> check state
         | "prove" -> state, prove state arguments
         | "format" -> state, formatTool state arguments
         | "mutate" -> state, mutate state arguments

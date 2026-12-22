@@ -174,8 +174,8 @@ let private attempt (context: Context) sources index (source: SourceFile) (chang
         Unknowns = unknowns
     }
 
-/// Tries changes in seeded order until `Count` of them compile.
-let private campaign (context: Context) (sources: SourceFile list) =
+/// Tries changes in seeded order until `Count` of them compile, for as long as it may.
+let private campaign (go: unit -> bool) (context: Context) (sources: SourceFile list) =
     let candidates: (SourceFile * Mutations.Change) list = [
         let fixedFile file = context.Tests |> Option.exists (fun tests -> tests.Holds file)
         for source in sources |> List.filter (fixedFile >> not) |> List.sortBy (fun (file: SourceFile) -> file.Path) do
@@ -185,14 +185,14 @@ let private campaign (context: Context) (sources: SourceFile list) =
     let selected = Mutations.spread (fun (file: SourceFile) -> file.Path) context.Options.Seed 2000 candidates
     let rec next valid index remaining found =
         match remaining with
-        | (source, change) :: rest when valid < context.Options.Count ->
+        | (source, change) :: rest when valid < context.Options.Count && go () ->
             let mutant = attempt context sources index source change
             let valid = if mutant.Outcome = "INVALID" then valid else valid + 1
             next valid (index + 1) rest (mutant :: found)
         | _ -> valid, List.rev found
     next 0 0 selected []
 
-let run catalog library (tests: Tests option) (sources: SourceFile list) (options: Options) =
+let runWhile go catalog library (tests: Tests option) (sources: SourceFile list) (options: Options) =
     match refused tests sources options with
     | Some reason -> Error reason
     | None ->
@@ -219,7 +219,7 @@ let run catalog library (tests: Tests option) (sources: SourceFile list) (option
                 Tests = tests
             }
             let context = { context with Baseline = failures context original }
-            let valid, mutants = campaign context sources
+            let valid, mutants = campaign go context sources
             Ok {
                 Seed = options.Seed
                 Requested = options.Count
@@ -228,6 +228,8 @@ let run catalog library (tests: Tests option) (sources: SourceFile list) (option
                     Set.toList context.Baseline @ (tests |> Option.map _.Baseline |> Option.defaultValue [])
                 Mutants = mutants
             }
+
+let run catalog library tests sources options = runWhile (fun () -> true) catalog library tests sources options
 
 let hasBugs report =
     report.Mutants

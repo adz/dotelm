@@ -1,6 +1,6 @@
 # Getting started
 
-This walks through one small Elm module: stating what it promises, proving it, finding a promise that is missing, and
+This walks through one small Elm module: stating what it promises, checking it, finding a promise that is missing, and
 building it for .NET.
 
 ## Set up
@@ -67,41 +67,43 @@ neverTakesMoreThanWanted wanted onShelf =
     wanted < 0 || onShelf < 0 || Tuple.first (Stock.take wanted onShelf) <= wanted
 ```
 
-## Prove it
+## Check it
 
 ```bash
-dotelm prove --project .
+dotelm check --project . --watch
 ```
 
-Each condition and check gets one answer. Here all three are `Q001: ... proved`, for every 64-bit `Int`, overflow
-included. A mistake such as `( wanted, onShelf - wanted + 1 )` gets two `Q002: ... fails` answers, each with arguments
-that show it in compiled code: the `ensures` gives `returned False in compiled code; arguments 0 1`, and the check finds
-`F001: 9223372036854775807 + 1`, an overflow at the largest `Int`. [codes.md](codes.md) lists every answer, and
-[checks.md](checks.md) says what each one rests on.
-
-## Find what your conditions miss
-
-A proof only covers what the conditions say. `mutate` changes the code one small step at a time and proves each changed
-version:
-
-```bash
-dotelm mutate --project . --count 20
-```
-
-For `Stock` it reports, among changes it caught:
+This answers now and again whenever you save: the types, the rules and the tests together.
 
 ```text
-src/Stock.elm:8:8: comparison: `(wanted >= onShelf)` -> `(wanted == onShelf)`: conditions too weak: changed behavior passed every checked condition and test
+OK: 3 rules proved.
+src/Stock.elm:8:8: no rule or test notices if `(wanted >= onShelf)` becomes `((wanted >= onShelf) && False)`.
+src/Stock.elm:8:8: no rule or test notices if `(wanted >= onShelf)` becomes `(wanted == onShelf)`.
+The program is not wrong for that, but a rule or test about it is missing.
 ```
 
-Taking 5 from a shelf of 3 would then leave -2, and nothing said that cannot happen. Add the promise:
+A rule that is proved holds for every 64-bit `Int`, overflow included. The last lines come from changing the program in
+small ways and checking each version. Here, taking 5 from a shelf of 3 could leave -2 and nothing said that cannot
+happen. Add the promise:
 
 ```elm
     ensures Tuple.first result + Tuple.second result == onShelf
     ensures Tuple.second result >= 0
 ```
 
-Now every change `mutate` makes is caught or is equivalent to the original. [mutate.md](mutate.md) explains the answers.
+A mistake such as `( wanted, onShelf - wanted + 1 )` is told with values that show it in compiled code:
+
+```text
+src/Stock.elm:7:5: this rule is broken
+    fails: returned False in compiled code; arguments 0 1; ...
+```
+
+Without `--watch` it answers once, and exits with 1 when something is wrong. A rule that is only tested, because no proof
+was found, is told and stops only a release.
+
+The parts are commands of their own when you need their options: `prove` ([checks.md](checks.md)), `test`
+([test.md](test.md)) and `mutate` ([mutate.md](mutate.md)). [codes.md](codes.md) lists every code. A coding agent gets the
+same answer from the `check` tool ([inspect.md](inspect.md)).
 
 ## Build
 

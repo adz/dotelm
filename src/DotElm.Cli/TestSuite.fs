@@ -59,6 +59,9 @@ let private empty (settings: Options) (selection: string option) = {
     RequestError = None
 }
 
+/// The report of a project without tests.
+let nothing settings = empty settings None
+
 let invalid settings selection message = { empty settings selection with RequestError = Some message; Complete = false }
 
 type private Leaf = { Id: string; Index: int; Fuzz: bool; Skipped: bool; Selected: bool }

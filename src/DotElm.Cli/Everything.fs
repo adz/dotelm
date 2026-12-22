@@ -1,0 +1,207 @@
+/// `dotelm check`: one answer to whether a program is right, as far as its types, its rules and its tests can say.
+module DotElm.Cli.Everything
+
+open System
+open System.Threading
+open DotElm.Compiler
+open DotElm.Compiler.Checking
+
+/// A changed program that no rule and no test told from the original, so something is left unsaid.
+type Gap = { Path: string; Line: int; Column: int; Before: string; After: string }
+
+type Answer = {
+    /// Errors in the code, or what the rules and tests gave.
+    Report: Verification.Report
+    /// Whether there is any rule or test at all.
+    Says: bool
+}
+
+let private proof (answer: Checks.Answer) : Verification.Finding = {
+    Kind = Verification.Kind.Proof
+    Diagnostic = answer.Diagnostic
+    Basis = if answer.Verdict = Checks.Verdict.Proved then "proof" else $"{answer.Samples} cases"
+    Dependencies = answer.Lemmas |> List.map (fun name -> String.Join(".", name.Module.Name @ [ name.Name ]))
+    Seed = None
+    Arguments = None
+    Shrink = None
+    Diff = None
+    ExceptionReason = None
+}
+
+let private mistake (diagnostic: Diagnostic) : Verification.Finding = {
+    Kind = Verification.Kind.Unit
+    Diagnostic = diagnostic
+    Basis = "source checking"
+    Dependencies = []
+    Seed = None
+    Arguments = None
+    Shrink = None
+    Diff = None
+    ExceptionReason = None
+}
+
+/// Keeps what it knows between answers, so that after an edit only what depends on it is done again.
+type Checker(project: string, catalog: Bootstrap.Catalog, assemblies: Reflection.Assembly list) =
+    let proofs = Build.PropertySession(catalog, assemblies)
+    let mutable snapshot = Session.empty catalog
+    let mutable version = 0L
+    let mutable known: Map<ModuleId, SourceFile> = Map.empty
+
+    let update (sources: SourceFile list) =
+        let now = sources |> List.map (fun source -> source.Id, source) |> Map.ofList
+        let edits = [
+            for KeyValue(id, _) in known do
+                if not (now.ContainsKey id) then Session.Remove id
+            for source in sources do
+                if Map.tryFind source.Id known <> Some source then Session.Replace source
+        ]
+        version <- version + 1L
+        let next, reply = Session.update version edits snapshot
+        snapshot <- next
+        known <- now
+        reply
+
+    /// The quick answers, and for a rule they leave open the thorough one.
+    let prove reply =
+        match proofs.Run(snapshot, reply, quick = true) with
+        | Ok quick when quick.Answers |> List.exists (fun answer -> answer.Verdict = Checks.Verdict.Unknown) ->
+            proofs.Run(snapshot, reply, quick = false)
+        | answer -> answer
+
+    member _.Check(sources: SourceFile list) : Answer =
+        let nothing = TestSuite.nothing Verification.defaults
+        let reply = update sources
+        match (if reply.Diagnostics.IsEmpty then prove reply else Error reply.Diagnostics) with
+        | Error problems -> { Report = { nothing with Results = List.map mistake problems }; Says = true }
+        | Ok rules ->
+            let report =
+                if List.exists TestAdapter.isSuite sources then
+                    TestSuite.run catalog assemblies project None Verification.defaults
+                else
+                    nothing
+            let report = { report with Results = List.map proof rules.Answers @ report.Results }
+            { Report = report; Says = not report.Results.IsEmpty }
+
+    /// Changes the program in small ways for as long as it may, and gives the changes that nothing noticed.
+    member _.Gaps(sources: SourceFile list, count: int, go: unit -> bool) : Result<Gap list, string> =
+        let library = Generate.Library.load assemblies
+        let tests = TestSuite.forMutation project catalog assemblies sources
+        let settings = { MutationTesting.defaults with Count = count }
+        MutationTesting.runWhile go catalog library tests sources settings
+        |> Result.bind (fun report ->
+            if MutationTesting.hasBugs report then
+                Error("The prover contradicted itself. Please report this:\n" + MutationTesting.text report)
+            else
+                Ok [
+                    for mutant in report.Mutants do
+                        if mutant.Outcome = "MISSED" then
+                            {
+                                Path = mutant.File
+                                Line = mutant.Line
+                                Column = mutant.Column
+                                Before = mutant.Before
+                                After = mutant.After
+                            }
+                ])
+
+/// What is wrong and where, in words. Nothing is said about what is right.
+let private explain (item: Verification.Finding) =
+    let found = item.Diagnostic
+    let isProof = item.Kind = Verification.Kind.Proof
+    let isMistake = Verification.state found.Code = "error"
+    let heading =
+        match found.Code with
+        | "V001"
+        | "Q001"
+        | "Q007" -> None
+        | "Q004" when not isProof -> None
+        | "Q002" -> Some "this rule is broken"
+        | "Q003" -> Some "the prover made a mistake here; please report it"
+        | _ when isProof -> Some "this rule was tested but is not proved"
+        | code when isMistake -> Some $"error {code}"
+        | code -> Some $"test {Verification.state code}: {Uri.UnescapeDataString found.Id}"
+    [
+        match heading with
+        | None -> ()
+        | Some heading ->
+            $"{found.Path}:{found.Range.Start.Line}:{found.Range.Start.Column}: {heading}"
+            yield! Verification.indented found.Found
+            for more in List.choose id [ item.Arguments |> Option.map ((+) "with "); item.Shrink; item.Diff ] do
+                yield! Verification.indented more
+            if isMistake then yield! Verification.indented ("expected " + found.Expected)
+            if isMistake || isProof then yield! Verification.indented found.Hint
+            for related in found.Related do
+                $"    {related.Path}:{related.Range.Start.Line}:{related.Range.Start.Column}: {related.Message}"
+            ""
+    ]
+
+let private several count (noun: string) = if count = 1 then $"1 {noun}" else $"{count} {noun}s"
+
+let text (answer: Answer) =
+    let results = answer.Report.Results
+    let count kind codes =
+        results
+        |> List.filter (fun item ->
+            (item.Kind = Verification.Kind.Proof) = kind && List.contains item.Diagnostic.Code codes)
+        |> List.length
+    let proved, open' = count true [ "Q001"; "Q007" ], count true [ "Q004"; "Q005"; "Q006" ]
+    let passed = count false [ "V001"; "Q004" ]
+    let wrong = results.Length - proved - open' - passed
+    let good = Verification.exitCode answer.Report = 0
+    let verdict =
+        if not answer.Says then
+            "OK so far: the types fit. No rule or test says what the program must do."
+        else
+            let parts = [
+                if wrong > 0 then several wrong "problem"
+                if proved > 0 then several proved "rule" + " proved"
+                if open' > 0 then several open' "rule" + " tested but not proved, which a release does not accept"
+                if passed > 0 then several passed "test" + " passed"
+            ]
+            (if good then "OK: " else "NOT OK: ") + String.Join(", ", parts) + "."
+    String.Join("\n", (Verification.ordered answer.Report |> List.collect explain) @ [ verdict; "" ])
+
+/// A long expression is cut: its place says which it is.
+let private short (code: string) = if code.Length > 80 then code.Substring(0, 77) + "..." else code
+
+let gapsText (gaps: Gap list) =
+    if gaps.IsEmpty then
+        ""
+    else
+        let lines = [
+            for gap in gaps do
+                $"{gap.Path}:{gap.Line}:{gap.Column}: no rule or test notices if "
+                + $"`{short gap.Before}` becomes `{short gap.After}`."
+            "The program is not wrong for that, but a rule or test about it is missing."
+            ""
+        ]
+        String.Join("\n", lines)
+
+/// Whether the types fit and nothing that was asked for is broken. Without rules or tests nothing was asked.
+let exitCode answer = if answer.Says then Verification.exitCode answer.Report else 0
+
+/// How many changed programs are tried. `mutate` takes any number.
+let changes = 20
+
+/// Answers again whenever a file is saved, until it is stopped.
+let watch (checker: Checker) (read: unit -> SourceFile list) (say: string -> unit) (stop: CancellationToken) =
+    let current () =
+        // An editor may be replacing the file at this moment.
+        try
+            Some(read ())
+        with :? IO.IOException ->
+            None
+    let mutable seen = []
+    while not stop.IsCancellationRequested do
+        match current () with
+        | Some sources when sources <> seen ->
+            seen <- sources
+            let answer = checker.Check sources
+            say (text answer)
+            if answer.Says && exitCode answer = 0 then
+                let same () = not stop.IsCancellationRequested && current () |> Option.forall ((=) sources)
+                match checker.Gaps(sources, changes, same) with
+                | Ok gaps when same () -> say (gapsText gaps)
+                | Ok _ -> ()
+                | Error reason -> say (reason + "\n")
+        | _ -> stop.WaitHandle.WaitOne 200 |> ignore
