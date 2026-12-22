@@ -696,6 +696,7 @@ let private quickSolver request (slots: Slot array) =
         |> Array.filter (fun slot -> slot.NeedsZ3 && slot.Result.IsNone)
         |> Array.sortBy (fun slot -> slot.Plan.Bits.Length)
     if ordered.Length > 0 && not (request.Expired()) then
+        ChecksZ3.ready ()
         // Parallel queries share one deadline; none may claim the whole request budget afresh.
         let remaining =
             max Limits.minimumSolverMilliseconds (Limits.quickMilliseconds - (request.Clock() - request.Started))
@@ -2119,6 +2120,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
         |> Set.union (contents |> Map.keys |> Set.ofSeq)
     let cache = Dictionary<GlobalName, CachedAnswer>()
     let environment = { Library = library; Trusted = trusted; Reviewed = reviewed; ForeignTypes = foreignTypes }
+    do ChecksZ3.prepare ()
     member private _.RunCore
         (
             modules: Map<ModuleId, Module>,

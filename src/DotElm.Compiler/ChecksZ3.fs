@@ -3,9 +3,10 @@ module internal DotElm.Compiler.ChecksZ3
 
 open System
 open System.Collections.Generic
-open System.Diagnostics
-open System.IO
+open System.Text
+open System.Threading
 open System.Text.RegularExpressions
+open DotElm.Programs
 open DotElm.Compiler.Checking
 open DotElm.Compiler.Core
 
@@ -31,57 +32,33 @@ let private maximumTerms = 20000
 let private solverMemoryMegabytes = 256
 let private termBudgetReason = Reason.TermBudget(maximumTermCharacters, maximumTerms)
 
-let private stopTimedOut (child: Process) finishSending =
-    // Exit can race the kill. A failed kill is harmless only after the child has exited.
-    try
-        child.Kill(true)
-    with
-    | :? InvalidOperationException when child.HasExited -> ()
-    | :? System.ComponentModel.Win32Exception when child.HasExited -> ()
-    child.WaitForExit()
-    // Reaping a timed-out child closes its pipe; that failed write is already a timeout.
-    try
-        finishSending ()
-    with
-    | :? IOException -> ()
-    | :? ObjectDisposedException -> ()
+/// The first program this process runs takes some 200 ms longer than the rest, while .NET prepares the code for it.
+/// A quick proof has less time than that, so a question without content goes first, beside other work.
+let private firstRun =
+    lazy
+        (let ask () = Tools.runWithin 5000 (findZ3 ()) [ "-in" ] "(check-sat)\n" |> ignore
+         let thread = Thread(ask, IsBackground = true)
+         thread.Start()
+         thread)
+
+let prepare () = firstRun.Force() |> ignore
+
+/// Waits until a question takes only its own time.
+let ready () = firstRun.Value.Join()
 
 let private runZ3 (configuration: Z3) (script: string) : Result<string, Reason> =
-    try
-        let start = ProcessStartInfo(configuration.Path)
-        start.ArgumentList.Add "-in"
-        start.ArgumentList.Add $"-memory:{solverMemoryMegabytes}"
-        start.RedirectStandardInput <- true
-        start.RedirectStandardOutput <- true
-        start.RedirectStandardError <- true
-        start.UseShellExecute <- false
-        use child = new Process()
-        child.StartInfo <- start
-        if not (child.Start()) then
-            Error(Reason.SolverFailure "z3 did not start")
-        else
-            let outputTask = child.StandardOutput.ReadToEndAsync()
-            let errorTask = child.StandardError.ReadToEndAsync()
-            let sending = task {
-                do! child.StandardInput.WriteAsync script
-                child.StandardInput.Close()
-            }
-            // The deadline includes pipe writes; a full pipe must not strand the host or its child.
-            if not (child.WaitForExit configuration.Timeout) then
-                stopTimedOut child (fun () -> sending.GetAwaiter().GetResult())
-                Error Reason.SolverTimeout
-            else
-                sending.GetAwaiter().GetResult()
-                let output = outputTask.GetAwaiter().GetResult()
-                let errors = errorTask.GetAwaiter().GetResult()
-                if child.ExitCode <> 0 then Error(Reason.SolverFailure("z3 failed: " + errors.Trim())) else Ok output
+    match
+        Tools.runWithin configuration.Timeout configuration.Path [ "-in"; $"-memory:{solverMemoryMegabytes}" ] script
     with
-    | :? System.ComponentModel.Win32Exception ->
+    | None -> Error Reason.SolverTimeout
+    | Some(Ok reply) -> Ok(Encoding.UTF8.GetString reply)
+    | Some(Error(Tools.Problem.Refused errors)) -> Error(Reason.SolverFailure("z3 failed: " + errors))
+    | Some(Error(Tools.Problem.Interrupted reason)) -> Error(Reason.SolverFailure("z3 could not run: " + reason))
+    | Some(Error(Tools.Problem.NotStarted _)) ->
         Error(
             Reason.SolverFailure
                 $"z3 was not found at {configuration.Path}; run scripts/restore-z3.sh or set DOTELM_Z3 to its path"
         )
-    | :? IOException as error -> Error(Reason.SolverFailure("z3 could not run: " + error.Message))
 
 type private Sort =
     | Boolean
