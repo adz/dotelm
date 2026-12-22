@@ -45,9 +45,11 @@ A method wrongly called pure could make a proof false. One wrongly called a `Tas
 
 Built (`src/DotElm.Cli/Bind.fs`, runtime part `src/DotElm.Core/Bound.cs`, example `examples/files`): numbers, floats,
 `Bool`, `String`, arrays and generic collections as `List`, `Nullable<T>`, listed classes, constructors, instance and static methods, `Task` and
-`ValueTask`. Not yet: generic methods, dictionaries, records and enums, callbacks, effects recorded per
-call and reported by the compiler, and `Needs` for bound methods, so a test cannot give another implementation (hiding
-does that).
+`ValueTask`. Not yet: generic methods, dictionaries, records and enums, callbacks, and `Needs` for
+bound methods, so a test cannot give another implementation (hiding does that).
+
+Each call that is not pure has an effect, a word from the list or else its .NET class. `dotelm effects` reports those in
+reach of `main`, with the services needed. It only informs. Asking the host to grant an effect can be added on top.
 
 ## Hiding
 

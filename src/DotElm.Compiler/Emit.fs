@@ -1093,6 +1093,54 @@ type private Writer
         this.FinishTypes()
         this.Serialize()
 
+/// What the roots and `main` reach: the program, and each .NET function in it with one place that uses it.
+let private reach library contents modules (roots: GlobalName list) (main: GlobalName option) =
+    let modules = Shortcuts.run library modules
+    let schemes =
+        Map.ofList [
+            for KeyValue(_, item) in modules do
+                for KeyValue(view, scheme) in item.Externals -> view, scheme
+        ]
+    let arity view =
+        match Map.tryFind view library.Functions with
+        | Some found -> Library.arity found schemes[view].Body
+        | None -> Arrows.split schemes[view].Body |> fst |> List.length
+    let program = Flat.build modules contents arity (roots @ Option.toList main)
+    let used = SortedDictionary<string, struct (Module * string * int)>(StringComparer.Ordinal)
+    for item in program.Methods do
+        item.Body
+        |> Flat.iterate (fun code ->
+            match code.Op with
+            | Op.External(view, _, _) -> used.TryAdd(view, struct (item.Home, item.Owner, code.Site)) |> ignore
+            | _ -> ())
+    modules, schemes, program, used
+
+/// Something of the world outside that a program can get to: an effect that a .NET function is marked with, or a
+/// service that it needs. `Owner` is a definition that uses the function, and `Range` is where.
+type Effect = { Name: string; IsService: bool; Function: string; Path: string; Owner: string; Range: SourceRange }
+
+/// The effects in reach of the roots and `main`, whether or not a run gets that far.
+let effects library contents modules roots main : Effect list =
+    Deep.run (fun () ->
+        let _, _, _, used = reach library contents modules roots main
+        [
+            for KeyValue(view, struct (home, owner, site)) in used do
+                match Map.tryFind view library.Functions with
+                | None -> ()
+                | Some found ->
+                    let named isService name = {
+                        Name = name
+                        IsService = isService
+                        Function = view.Substring(view.LastIndexOf ' ' + 1)
+                        Path = home.Path
+                        Owner = String.Join(".", home.Id.Name) + "." + owner
+                        Range = home.Sites[site]
+                    }
+                    yield! found.Effects |> List.map (named false)
+                    yield! found.Needs |> List.map (fun service -> named true service.Name)
+        ]
+        |> List.sortBy (fun effect -> effect.IsService, effect.Name, effect.Function))
+
 /// An assembly with what the roots and `main` reach, or what the libraries do not provide. .NET code can use the roots.
 let private assemble
     valueMain
@@ -1104,24 +1152,7 @@ let private assemble
     (main: GlobalName option)
     : Result<byte array, string list> =
     Deep.run (fun () ->
-        let modules = Shortcuts.run library modules
-        let schemes =
-            Map.ofList [
-                for KeyValue(_, item) in modules do
-                    for KeyValue(view, scheme) in item.Externals -> view, scheme
-            ]
-        let arity view =
-            match Map.tryFind view library.Functions with
-            | Some found -> Library.arity found schemes[view].Body
-            | None -> Arrows.split schemes[view].Body |> fst |> List.length
-        let program = Flat.build modules contents arity (roots @ Option.toList main)
-        let used = SortedDictionary<string, struct (Module * string * int)>(StringComparer.Ordinal)
-        for item in program.Methods do
-            item.Body
-            |> Flat.iterate (fun code ->
-                match code.Op with
-                | Op.External(view, _, _) -> used.TryAdd(view, struct (item.Home, item.Owner, code.Site)) |> ignore
-                | _ -> ())
+        let modules, schemes, program, used = reach library contents modules roots main
         let main =
             main
             |> Option.map (fun name ->

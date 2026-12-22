@@ -284,6 +284,16 @@ public sealed class NeedsAttribute(Type service) : Attribute
     public Type Service => service;
 }
 
+/// <summary>What this function does to the world around it, in a word such as <c>files</c>.</summary>
+/// <remarks>
+/// <c>dotelm effects</c> lists it. It only informs: <see cref="NeedsAttribute"/> says what a host must give.
+/// </remarks>
+[AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]
+public sealed class EffectAttribute(string name) : Attribute
+{
+    public string Name => name;
+}
+
 /// <summary>The Elm package, with its version, that an assembly's <c>Elm</c> attributes are about.</summary>
 [AttributeUsage(AttributeTargets.Assembly)]
 public sealed class ElmPackageAttribute(string name) : Attribute

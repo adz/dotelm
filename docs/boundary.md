@@ -70,7 +70,7 @@ environment:
   "types": { "Reader": "System.IO.StringReader" },
   "functions": [
     { "elm": "combine", "method": "System.IO.Path.Combine(System.String, System.String)", "pure": true },
-    { "elm": "readText", "method": "System.IO.File.ReadAllTextAsync(System.String, System.Threading.CancellationToken)" },
+    { "elm": "readText", "effect": "files", "method": "System.IO.File.ReadAllTextAsync(System.String, System.Threading.CancellationToken)" },
     { "elm": "readLine", "method": "System.IO.StringReader.ReadLine" }
   ]
 }
@@ -94,6 +94,8 @@ readLine : Reader -> Task Failure (Maybe String)
 - Async methods are given the token that stops them. A method that is not async gets a thread of its own.
 - A .NET class named under `"types"` is an Elm type that cannot be looked into. An instance method takes it first, a
   constructor (`Type..ctor(...)`) gives one.
+- `"effect"` says in a word what a method does to the world, and `dotelm effects` lists it. Without one the word is the
+  .NET class. A pure method has none.
 - A method that cannot be bound, such as one with an `out` parameter, is left out, and the module's documentation
   says why.
 
@@ -106,6 +108,22 @@ Elm types and a test can give it another record. In the example, `Storage` offer
 
 Nor may anything it exposes show a type of that module (R021). To hand out a .NET object, put it in a custom type whose
 constructor is not exposed, such as `type Handle = Handle Files.Reader`.
+
+## What a program can do
+
+`dotelm effects --project DIR --main Main.main` lists what the program can do to the world outside: each effect and
+each service its host must give it, with the .NET function and one place that uses it. For the
+[web example](../examples/web/README.md), given its library and assembly, it prints:
+
+```text
+service IDatabase: Sqlite.change, used by Main.renameCustomer at src/Main.elm:75
+service IDatabase: Sqlite.query, used by Main.listCustomers at src/Main.elm:44
+service IWebServer: Server.serve, used by Web.serve at library/src/Web.elm:75
+```
+
+Only what `main` can reach is listed, whether or not a run goes that far. `--format json` gives the same as data. The
+list informs and blocks nothing. It is as good as the marks on the .NET code: `dotelm bind` marks every method that is
+not pure, and a function written by hand is listed only if it has `[Needs]` or `[Effect("files")]`.
 
 ## Effects are data
 

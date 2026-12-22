@@ -16,6 +16,8 @@ type Wanted = {
     Total: bool
     /// Its answer is never null, although the library does not say so.
     NeverNull: bool
+    /// What it does to the world, in a word. Without one, `dotelm effects` says the .NET class.
+    Effect: string option
 }
 
 type Request = {
@@ -69,6 +71,8 @@ let private flag (element: JsonElement) name =
 
 let private wanted (element: JsonElement) =
     match text element "elm", text element "method" with
+    | Some elm, Some _ when (flag element "pure" || flag element "total") && (text element "effect").IsSome ->
+        Error $"{elm} is listed as pure, so it has no effect"
     | Some elm, Some method ->
         Ok {
             Elm = elm
@@ -76,6 +80,7 @@ let private wanted (element: JsonElement) =
             Pure = flag element "pure" || flag element "total"
             Total = flag element "total"
             NeverNull = flag element "neverNull"
+            Effect = text element "effect"
         }
     | _ -> Error "each function needs \"elm\" and \"method\""
 
@@ -645,7 +650,13 @@ let private method moduleName call =
             $"Task<Failure, {answer}>", $"Bound.Start(async stop => {awaited})"
         | Empty -> $"Task<Failure, {answer}>", $"Bound.Blocking(stop => Bound.Done(() => {invoke}))"
         | output -> $"Task<Failure, {answer}>", $"Bound.Blocking(stop => {toElm 0 what output invoke})"
-    $"""    [Elm("{moduleName}.{call.Wanted.Elm}")]
+    let effect =
+        if call.Wanted.Pure then
+            ""
+        else
+            let name = call.Wanted.Effect |> Option.defaultValue owner.FullName
+            $", Effect(\"{name}\")"
+    $"""    [Elm("{moduleName}.{call.Wanted.Elm}"){effect}]
     public static {returns} {upper call.Wanted.Elm}({String.Join(", ", parameters)}) =>
         {wrapped body};
 """

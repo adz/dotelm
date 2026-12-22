@@ -36,21 +36,21 @@ public static class FilesBindings
     public static long Larger(long val1, long val2) =>
         global::System.Math.Max(val1, val2);
 
-    [Elm("Files.readText")]
+    [Elm("Files.readText"), Effect("files")]
     public static Task<Failure, string> ReadText(string path) =>
         Bound.Start(async stop =>
             Bound.NotNull(await global::System.IO.File.ReadAllTextAsync(path, stop), "File.ReadAllTextAsync")
         );
 
-    [Elm("Files.writeText")]
+    [Elm("Files.writeText"), Effect("files")]
     public static Task<Failure, Unit> WriteText(string path, Maybe<string> contents) =>
         Bound.Start(stop => Bound.Done(global::System.IO.File.WriteAllTextAsync(path, Bound.OrNull(contents), stop)));
 
-    [Elm("Files.exists")]
+    [Elm("Files.exists"), Effect("files")]
     public static Task<Failure, bool> Exists(Maybe<string> path) =>
         Bound.Blocking(stop => global::System.IO.File.Exists(Bound.OrNull(path)));
 
-    [Elm("Files.files")]
+    [Elm("Files.files"), Effect("files")]
     public static Task<Failure, ElmList<string>> Files(string path) =>
         Bound.Blocking(stop =>
             Bound.ListOf(
@@ -68,15 +68,15 @@ public static class FilesBindings
             )
         );
 
-    [Elm("Files.variable")]
+    [Elm("Files.variable"), Effect("environment")]
     public static Task<Failure, Maybe<string>> Variable(string variable) =>
         Bound.Blocking(stop => Bound.MaybeOf(global::System.Environment.GetEnvironmentVariable(variable)));
 
-    [Elm("Files.reader")]
+    [Elm("Files.reader"), Effect("System.IO.StringReader")]
     public static Task<Failure, global::System.IO.StringReader> Reader(string s) =>
         Bound.Blocking(stop => Bound.NotNull(new global::System.IO.StringReader(s), "StringReader..ctor"));
 
-    [Elm("Files.readLine")]
+    [Elm("Files.readLine"), Effect("System.IO.StringReader")]
     public static Task<Failure, Maybe<string>> ReadLine(global::System.IO.StringReader self) =>
         Bound.Blocking(stop => Bound.MaybeOf(self.ReadLine()));
 }

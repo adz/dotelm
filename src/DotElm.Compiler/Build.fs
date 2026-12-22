@@ -103,22 +103,13 @@ type Purpose =
     /// An assembly for other .NET code, with everything that the application's modules expose.
     | Call
 
-/// Checks an application and makes an assembly of it. Otherwise, every problem as text. `place` gives a debugger the file of
-/// a source path: an editor sets a breakpoint by the whole path. Faults keep the short one.
-let programAt
-    (place: string -> string)
-    (name: string)
-    (catalog: Bootstrap.Catalog)
-    (assemblies: Reflection.Assembly list)
-    (sources: SourceFile list)
-    (purpose: Purpose)
-    : Result<byte array, string> =
+/// Checks an application and gives its core with the roots and the main value of what is made of it. Otherwise, every
+/// problem as text.
+let private entry (place: string -> string) catalog (sources: SourceFile list) (purpose: Purpose) =
     let snapshot, reply = Session.empty catalog |> Session.update 1L (List.map Session.Replace sources)
-    let make roots main =
+    let from roots main =
         let _, modules, _ = prepare catalog snapshot reply.Interfaces empty
-        let modules = modules |> Map.map (fun _ item -> { item with Document = place item.Path })
-        Emit.run name (Library.load assemblies) (Bootstrap.contents catalog) modules roots main
-        |> Result.mapError (fun problems -> String.Join("\n", problems) + "\n")
+        Ok(modules |> Map.map (fun _ item -> { item with Document = place item.Path }), roots, main)
     if not reply.Diagnostics.IsEmpty then
         Error(Diagnostics.text reply.Diagnostics)
     else
@@ -129,14 +120,35 @@ let programAt
                     for KeyValue(_, info) in reply.Interfaces[source.Id].Values do
                         if info.Kind = ValueKind.Definition then info.Name
             ]
-            make roots None
+            from roots None
         | Purpose.Run main ->
             let parts = main.Split '.' |> List.ofArray
             let home, value = List.take (parts.Length - 1) parts, List.last parts
             match sources |> List.tryFind (fun source -> source.Id.Name = home) with
             | Some source when reply.Interfaces[source.Id].Values.ContainsKey value ->
-                make [] (Some { Module = source.Id; Name = value })
+                from [] (Some { Module = source.Id; Name = value })
             | _ -> Error $"There is no exposed value {main}.\n"
+
+/// Checks an application and makes an assembly of it. Otherwise, every problem as text. `place` gives a debugger the file of
+/// a source path: an editor sets a breakpoint by the whole path. Faults keep the short one.
+let programAt
+    (place: string -> string)
+    (name: string)
+    (catalog: Bootstrap.Catalog)
+    (assemblies: Reflection.Assembly list)
+    (sources: SourceFile list)
+    (purpose: Purpose)
+    : Result<byte array, string> =
+    entry place catalog sources purpose
+    |> Result.bind (fun (modules, roots, main) ->
+        Emit.run name (Library.load assemblies) (Bootstrap.contents catalog) modules roots main
+        |> Result.mapError (fun problems -> String.Join("\n", problems) + "\n"))
+
+/// What an application can do to the world around it. Otherwise, every problem as text.
+let effects catalog (assemblies: Reflection.Assembly list) sources purpose : Result<Emit.Effect list, string> =
+    entry id catalog sources purpose
+    |> Result.map (fun (modules, roots, main) ->
+        Emit.effects (Library.load assemblies) (Bootstrap.contents catalog) modules roots main)
 
 /// The same with the short source paths, so that equal sources give equal bytes wherever they are.
 let program name catalog assemblies sources purpose = programAt id name catalog assemblies sources purpose

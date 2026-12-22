@@ -45,6 +45,10 @@ dotelm inspect --project DIR [--format text|json] (look|uses|run|check|prove|tes
 dotelm bind LIST --library DIR [--check]
     Writes an Elm foreign module and the C# behind it for the .NET methods that the JSON file LIST names, in the library
     folder DIR. Every call is a Task Failure, a pure one a Result Failure. --check says whether the files are current.
+dotelm effects --project DIR [--main Main.main] [--library DIR]... [--assembly FILE]... [--libraries DIR]
+    [--format text|json]
+    Lists what the program can do to the world outside, each with the .NET function and a place that uses it, and the
+    services its host must give it. Without --main it covers everything the modules expose. It only informs.
 dotelm format --project DIR [--check] [FILE ...]
     Formats src/, checks/ and tests/, or the given files, with the pinned elm-format.
 dotelm format --stdin
@@ -363,6 +367,52 @@ let private releaseGate (options: Options) catalog =
                     eprintfn "  %s" line
                 false
 
+let private purpose (options: Options) =
+    match Map.tryFind "--main" options with
+    | Some main -> Build.Purpose.Run main
+    | None -> Build.Purpose.Call
+
+/// `effects`: what the program can get to outside itself, whether or not a run goes that far.
+let private effects (options: Options) =
+    let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
+    if format <> "text" && format <> "json" then
+        problem usage
+    else
+        match catalog options () with
+        | Error problems -> problem (Diagnostics.text problems)
+        | Ok catalog ->
+            let sources = read true (fun () -> Project.sources options["--project"])
+            match Build.effects catalog (assemblies options) sources (purpose options) with
+            | Error problems ->
+                printf "%s" problems
+                1
+            | Ok found when format = "json" ->
+                let items = JsonArray()
+                for effect in found do
+                    let item = JsonObject()
+                    item["kind"] <- (if effect.IsService then "service" else "effect")
+                    item["name"] <- effect.Name
+                    item["function"] <- effect.Function
+                    item["path"] <- effect.Path
+                    item["line"] <- effect.Range.Start.Line
+                    item["owner"] <- effect.Owner
+                    items.Add item
+                printfn "%s" (items.ToJsonString())
+                0
+            | Ok found ->
+                if found.IsEmpty then printfn "No effects."
+                for effect in found do
+                    let kind = if effect.IsService then "service " else ""
+                    printfn
+                        "%s%s: %s, used by %s at %s:%d"
+                        kind
+                        effect.Name
+                        effect.Function
+                        effect.Owner
+                        effect.Path
+                        effect.Range.Start.Line
+                0
+
 /// `serve`: keeps the compiler for one project until Ctrl+C.
 let private serve (options: Options) =
     match Protocol.startWith options["--project"] (assemblies options) (catalog options) with
@@ -438,10 +488,6 @@ let main arguments =
             | Error problems -> problem (Diagnostics.text problems)
             | Ok catalog when options.ContainsKey "--release" && not (releaseGate options catalog) -> 1
             | Ok catalog ->
-                let purpose =
-                    match Map.tryFind "--main" options with
-                    | Some main -> Build.Purpose.Run main
-                    | None -> Build.Purpose.Call
                 let place = if options.ContainsKey "--short-paths" then id else Project.place options["--project"]
                 match
                     Build.programAt
@@ -450,7 +496,7 @@ let main arguments =
                         catalog
                         (assemblies options)
                         (read true (fun () -> Project.sources options["--project"]))
-                        purpose
+                        (purpose options)
                 with
                 | Ok image ->
                     writeMaking options["--out"] (fun path -> File.WriteAllBytes(path, image))
@@ -463,6 +509,7 @@ let main arguments =
                          else
                              problems)
                     1
+        | "effects", Some options when options.ContainsKey "--project" -> effects options
         | "prove", Some options when options.ContainsKey "--project" ->
             let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
             let sources = read false (fun () -> Project.checks options["--project"])

@@ -15,6 +15,7 @@ type Binding = {
     Filled: int
     Placed: bool
     Needs: System.Type list
+    Effects: string list
 }
 type Library = { Functions: Map<string, Binding>; Types: Map<GlobalName, System.Type> }
 
@@ -22,6 +23,13 @@ let private withLiteral (method: MethodInfo) =
     method.GetCustomAttribute<WithLiteralAttribute>()
     |> Option.ofObj
     |> Option.map (fun mark -> method.DeclaringType.GetMethod mark.Method)
+
+/// Whether a method also wants to know where it was called.
+let private isPlaced (parameters: ParameterInfo array) =
+    parameters.Length >= 2
+    && (let place, range = parameters[parameters.Length - 2], parameters[parameters.Length - 1]
+        (place.Name, place.ParameterType) = ("place", typeof<string>)
+        && (range.Name, range.ParameterType) = ("range", typeof<int64>))
 
 let load (assemblies: Assembly list) : Library =
     let functions = Dictionary<string, Binding>()
@@ -59,17 +67,14 @@ let load (assemblies: Assembly list) : Library =
             for method in kind.GetMethods(BindingFlags.Public ||| BindingFlags.Static ||| BindingFlags.DeclaredOnly) do
                 for mark in method.GetCustomAttributes<ElmAttribute> false do
                     let parameters = method.GetParameters()
-                    let placed =
-                        parameters.Length >= 2
-                        && (let place, range = parameters[parameters.Length - 2], parameters[parameters.Length - 1]
-                            (place.Name, place.ParameterType) = ("place", typeof<string>)
-                            && (range.Name, range.ParameterType) = ("range", typeof<int64>))
+                    let placed = isPlaced parameters
                     let binding = {
                         Method = method
                         WithLiteral = withLiteral method
                         Filled = (if placed then parameters.Length - 2 else parameters.Length)
                         Placed = placed
                         Needs = [ for need in method.GetCustomAttributes<NeedsAttribute>() -> need.Service ]
+                        Effects = [ for effect in method.GetCustomAttributes<EffectAttribute>() -> effect.Name ]
                     }
                     // What replaces JavaScript has names of its own, and a foreign module's function has its package's.
                     let view =

@@ -29,6 +29,7 @@ let private only (functions: (string * string) list) = {
                 Pure = false
                 Total = false
                 NeverNull = false
+                Effect = None
             })
 }
 
@@ -85,7 +86,14 @@ let ``what cannot be bound is left out, with the reason`` () =
 
 [<Fact>]
 let ``a pure method may not be async or stoppable or give nothing`` () =
-    let listedPure (elm, method) = { Elm = elm; Method = method; Pure = true; Total = false; NeverNull = false }
+    let listedPure (elm, method) = {
+        Elm = elm
+        Method = method
+        Pure = true
+        Total = false
+        NeverNull = false
+        Effect = None
+    }
     let refused =
         {
             request () with
@@ -288,3 +296,34 @@ let ``no .NET type of a generated module is in what a library exposes`` () =
     // Inside a type of the library's own, and in what is not exposed, it is nobody else's business.
     let wrapped = "type Handle\n    = Handle Files.Reader\n\n\n" + value
     Assert.Empty(offering (header "Handle" + wrapped))
+
+[<Fact>]
+let ``the effects a program can reach are listed with a place that uses them, and no others`` () =
+    let effects text =
+        let catalog = exposingFiles () |> Result.defaultWith (Diagnostics.text >> failwith)
+        let assemblies = [ typeof<Order>.Assembly; typeof<Example.Files.FilesBindings>.Assembly ]
+        let source = { Id = { Package = "app"; Name = [ "Main" ] }; Path = "src/Main.elm"; Text = text }
+        Build.effects catalog assemblies [ source ] (Build.Purpose.Run "Main.main") |> Result.defaultWith failwith
+    let header = "module Main exposing (main)\n\nimport Files\nimport Task\nimport Time\n\n\n"
+    let unused = "\n\n\nunused =\n    Files.variable \"HOME\"\n"
+    let main =
+        "main =\n    Files.reader (Files.larger 1 2 |> String.fromInt) |> Task.andThen (\\_ -> Files.readText \"a\")"
+    Assert.Equal<(string * bool * string * string * int) list>(
+        [
+            "System.IO.StringReader", false, "Files.reader", "Main.main", 9
+            "files", false, "Files.readText", "Main.main", 9
+        ],
+        effects (header + main + unused)
+        |> List.map (fun found -> found.Name, found.IsService, found.Function, found.Owner, found.Range.Start.Line)
+    )
+    let timed = effects (header + "main =\n    Time.now |> Task.map (\\_ -> Files.larger 1 2)\n")
+    Assert.Equal<(string * bool) list>([ "IClock", true ], timed |> List.map (fun found -> found.Name, found.IsService))
+
+[<Fact>]
+let ``a pure method cannot be given an effect`` () =
+    let list =
+        """{ "package": "a/b@1.0.0", "module": "M", "functions": """
+        + """[ { "elm": "f", "method": "X.Y", "pure": true, "effect": "files" } ] }"""
+    match Bind.read list with
+    | Error problem -> Assert.Equal("f is listed as pure, so it has no effect", problem)
+    | Ok _ -> failwith "the list was accepted"

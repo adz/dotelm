@@ -8,19 +8,19 @@
     { "elm": "extension", "method": "System.IO.Path.GetExtension(System.String)", "pure": true },
     { "elm": "toInt", "method": "System.Int32.Parse(System.String)", "pure": true },
     { "elm": "larger", "method": "System.Math.Max(System.Int64, System.Int64)", "total": true },
-    { "elm": "readText", "method": "System.IO.File.ReadAllTextAsync(System.String, System.Threading.CancellationToken)" },
+    { "elm": "readText", "effect": "files", "method": "System.IO.File.ReadAllTextAsync(System.String, System.Threading.CancellationToken)" },
     {
-      "elm": "writeText",
+      "elm": "writeText", "effect": "files",
       "method": "System.IO.File.WriteAllTextAsync(System.String, System.String, System.Threading.CancellationToken)"
     },
-    { "elm": "exists", "method": "System.IO.File.Exists" },
-    { "elm": "files", "method": "System.IO.Directory.EnumerateFiles(System.String)" },
+    { "elm": "exists", "effect": "files", "method": "System.IO.File.Exists" },
+    { "elm": "files", "effect": "files", "method": "System.IO.Directory.EnumerateFiles(System.String)" },
     {
       "elm": "join",
       "method": "System.String.Join(System.String, System.Collections.Generic.IEnumerable<System.String>)",
       "pure": true
     },
-    { "elm": "variable", "method": "System.Environment.GetEnvironmentVariable(System.String)" },
+    { "elm": "variable", "effect": "environment", "method": "System.Environment.GetEnvironmentVariable(System.String)" },
     { "elm": "reader", "method": "System.IO.StringReader..ctor(System.String)" },
     { "elm": "readLine", "method": "System.IO.StringReader.ReadLine" },
     { "elm": "tryParse", "method": "System.Int32.TryParse(System.String, System.Int32&)", "pure": true }
