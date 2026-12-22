@@ -56,7 +56,8 @@ The slowest tests are the chains of edits in BuildTests (two seeds, 60 s each), 
 with tests (32 s) and very long expressions (29 s). Trimming them cannot halve the total. Running the scores beside
 the tests can, but only once their answers do not depend on how busy the machine is: deadlines counted in work, with
 z3's `rlimit` in place of its time limit. Speed has to be measured alone. An everyday check builds what changed and
-runs the tests that depend on it.
+runs the tests that depend on it. Without the 57 tests that take 2 s or more, the rest take about 43 s on four
+threads; but a build after a change to the compiler takes 70 s by itself, so that has to shrink too.
 
 Hosting, storage, replay, grants, sign-in, clustering and screens are not part of this compiler. They are built on the
 boundary by other projects.
