@@ -31,9 +31,13 @@ of Elm functions.
 | `repeat(count)` | So many of them |
 | `size(length - 1)` | It fills exactly so many bytes |
 | `until(crlf)`, `until(end)` | It goes on until this |
-| `switch(u8)`, `else` | What is read here decides what follows |
+| `switch(function)`, `else` | A field that is already known decides which message follows |
 | `peek(u8)` | Looks without using it up |
-| `input(asked : ReadRegisters)` | Something that the conversation knows |
+| `input(asked : ReadRegisters)` | Something known outside: to the message around it, or to the conversation |
+
+A branch of a `switch` only names a message, and several values may share one. So the switch of a large protocol is its table
+of contents, each message is short, and they can be in several files. A `switch` is a line like any other, with fields before
+and after it. In Elm it is a custom type with a case for each branch; the field it is about is worked out from the case.
 
 A length or count is said once. `values : u16 repeat(count)` is enough to read, and to work out `count` when writing.
 
@@ -47,24 +51,38 @@ frame Tcp
     unit        : u8
     body        : Request size(length - 1)
 
-message Request switch(u8)
-    0x03 ReadRegisters
-        address : u16
-        count   : u16 range(1..125)
-    0x10 WriteRegisters
-        address : u16
-        count   : u16 range(1..123)
-        bytes   : u8 = count * 2
-        values  : u16 repeat(count)
+message Request
+    function : u8
+    switch(function)
+        0x03 ReadRegisters
+        0x10 WriteRegisters
 
-message Reply input(asked : ReadRegisters) switch(u8)
-    0x03 Registers
-        bytes   : u8 = asked.count * 2
-        values  : u16 repeat(asked.count)
-    0x83 Refused
-        reason  : u8
-    else Unknown
-        rest    : u8 until(end)
+message ReadRegisters
+    address : u16
+    count   : u16 range(1..125)
+
+message WriteRegisters
+    address : u16
+    count   : u16 range(1..123)
+    bytes   : u8 = count * 2
+    values  : u16 repeat(count)
+
+message Reply input(asked : ReadRegisters)
+    function : u8
+    switch(function)
+        0x03 Registers(asked)
+        0x83 Refused
+        else Unknown
+
+message Registers input(asked : ReadRegisters)
+    bytes  : u8 = asked.count * 2
+    values : u16 repeat(asked.count)
+
+message Refused
+    reason : u8
+
+message Unknown
+    rest : u8 until(end)
 ```
 
 ## Modbus on a serial line
@@ -81,19 +99,25 @@ frame Serial ends(silence)
 What it showed:
 
 - `ends(silence)` is a new word. How long the silence is depends on the speed of the line, so the driver decides that.
-- `until(end)` is followed by `crc`. It has to mean the end of the frame less what still follows, which the checker can work
-  out only when that has a fixed size, and must refuse otherwise.
+- `until(end)` is followed by `crc`. It has to mean the end of the frame less what still follows, which the checker can
+  work out only when that has a fixed size, and must refuse otherwise.
 - A checksum is over bytes, not over values. `Crc.modbus` gets the bytes that `unit` and `body` were read from.
 
 ## MIDI
 
 ```text
-message Event input(last : Status) switch(peek(u8))
-    0x80..0xEF Fresh
-        status : Status
-        data   : u8 repeat(status.dataLength)
-    0x00..0x7F Running
-        data   : u8 repeat(last.dataLength)
+message Event input(last : Status)
+    first : peek(u8)
+    switch(first)
+        0x80..0xEF Fresh
+        0x00..0x7F Running(last)
+
+message Fresh
+    status : Status
+    data   : u8 repeat(status.dataLength)
+
+message Running input(last : Status)
+    data : u8 repeat(last.dataLength)
 ```
 
 - 0xF0 to 0xFF is not covered, and the checker says so: system messages are missing here.
@@ -113,29 +137,45 @@ message ReplyLine
 What the client says, in part:
 
 ```text
-message Command switch(text until(crlf, " ") max(12) anyCase)
-    "HELO" Hello
-        gap    : char = " "
-        domain : char until(crlf) max(255)
-    "MAIL" From
-        gap    : text = " FROM:<"
-        sender : char until(">") max(254)
-        end    : text until(crlf) max(200)
-    "DATA" Data
-        end    : text = crlf
-    else Unknown
-        rest   : char until(crlf) max(507)
+message Command
+    verb : text until(crlf, " ") max(12) anyCase
+    switch(verb)
+        "HELO" Hello
+        "MAIL" From
+        "DATA" Data
+        else   Unknown
+
+message Hello
+    gap    : char = " "
+    domain : char until(crlf) max(255)
+
+message From
+    gap    : text = " FROM:<"
+    sender : char until(">") max(254)
+    end    : text until(crlf) max(200)
+
+message Data
+    end : text = crlf
+
+message Unknown
+    rest : char until(crlf) max(507)
 ```
 
 The text of a mail. A line with only `.` ends it, so a line that begins with `.` is sent with one more.
 
 ```text
-message MailLine switch(peek(char))
-    "." Dotted
-        dot  : char = "."
-        rest : char until(crlf) max(998)
-    else Plain
-        text : char until(crlf) max(998)
+message MailLine
+    first : peek(char)
+    switch(first)
+        "."  Dotted
+        else Plain
+
+message Dotted
+    dot  : char = "."
+    rest : char until(crlf) max(998)
+
+message Plain
+    text : char until(crlf) max(998)
 ```
 
 What it showed:
@@ -148,7 +188,12 @@ What it showed:
 - `Dotted` with an empty `rest` is the end of the mail. That is a decision, so it is the conversation's.
 - **Open:** `gap` and `end` have no meaning of their own, and should not become fields of the Elm type. Perhaps a line
   without a name: `" FROM:<"`.
-- **Open:** `until(crlf)` uses up the line break, and `switch(text until(crlf, " "))` must not. One word cannot do both.
+- **Open:** `until(crlf)` uses up the line break, and `verb` must stop before it and leave it. One word cannot do both.
+
+## Not tried yet
+
+- Fields smaller than a byte, such as flags.
+- A message inside itself, such as a list in a list.
 
 ## What is checked
 
