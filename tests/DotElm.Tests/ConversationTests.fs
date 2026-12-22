@@ -62,11 +62,12 @@ let ``it is stopped for using too much memory`` () =
     use it = new Conversation(greedy)
     Assert.Equal(Error Ended.TooMuchMemory, it.Ask("?", 20000))
 
-/// .NET takes process 0 to mean the one that asks, and a program that has not started yet has no other number.
 [<Fact>]
-let ``a program that has not started uses no memory`` () =
-    Assert.Equal(0L, Conversation.MemoryOf 0)
-    Assert.InRange(Conversation.MemoryOf Environment.ProcessId, 1L, Int64.MaxValue)
+let ``no memory is counted for a program that could not start`` () =
+    use missing = new Conversation({ settings "" with Program = "/no/such/program"; MemoryBytes = Some 1L })
+    match missing.Ask("?", 5000) with
+    | Error(Ended.NotStarted _) -> ()
+    | other -> failwith $"%A{other}"
 
 [<Fact>]
 let ``what it started ends with it`` () =

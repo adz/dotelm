@@ -7,8 +7,10 @@
     <PackageReference Include="Axial.Guardrails" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="Clocks.fs" />
-    <Compile Include="Running.fs" />
+    <!-- Reads the real clock and time zone, for the others. -->
+    <Compile Include="Clocks.fs" AxialCapability="clock;timezone" />
+    <!-- Puts work on threads, and a program's logic on one at a time. -->
+    <Compile Include="Running.fs" AxialCapability="concurrency" />
     <PackageReference Include="Axial" />
     <ProjectReference Include="../DotElm.Runtime/DotElm.Runtime.csproj" />
   </ItemGroup>

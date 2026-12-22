@@ -20,39 +20,81 @@ module private Words =
     let get (bytes: byte array) at = BinaryPrimitives.ReadUInt16BigEndian(ReadOnlySpan(bytes, at, 2))
     let put (bytes: byte array) at (value: uint16) = BinaryPrimitives.WriteUInt16BigEndian(Span(bytes, at, 2), value)
 
-type private Answer<'A> = Microsoft.FSharp.Core.Result<'A, string>
-
 /// Where a device is: its host, its port and its unit there.
 type Address = { Host: string; Port: int; Unit: byte }
 
+/// Why a device gave no answer.
+[<RequireQualifiedAccess>]
+type Silence =
+    | NotConnected of reason: string
+    | ConnectionLost of reason: string
+    | NoAnswerWithin of seconds: float
+    /// What came was not an answer to the request.
+    | OtherAnswer
+
+    override this.ToString() =
+        match this with
+        | NotConnected reason
+        | ConnectionLost reason -> reason
+        | NoAnswerWithin seconds -> $"no answer within {seconds} seconds"
+        | OtherAnswer -> "it sent something that is no answer to the request"
+
 /// Asks a device one thing. Both are without the header that Modbus TCP puts before them.
 type IModbus =
-    abstract Ask:
-        Address * request: byte array * stop: CancellationToken ->
-            Task<Microsoft.FSharp.Core.Result<byte array, string>>
+    abstract Ask: Address * request: byte array -> Flow<unit, Silence, byte array>
 
-/// One connection, whose calls take turns.
-type private Line(host: string, port: int) =
-    let turn = new SemaphoreSlim 1
-    let mutable client: TcpClient = null
+[<RequireQualifiedAccess>]
+type private Connection =
+    | Closed
+    | Open of TcpClient
+
+/// The way to one host and port. Its calls take turns.
+type private Line(host: string, port: int, patience: TimeSpan, turn: FlowSemaphore) =
+    let mutable connection = Connection.Closed
     let mutable number = 0us
 
     let close () =
-        if not (isNull client) then client.Dispose()
-        client <- null
+        match connection with
+        | Connection.Open client -> client.Dispose()
+        | Connection.Closed -> ()
+        connection <- Connection.Closed
 
-    /// The device closed it, or something is left from before that no call waits for.
-    let isStale () = client.Client.Poll(0, SelectMode.SelectRead)
+    let reasonOf (error: exn) =
+        match error, error.InnerException with
+        | :? EndOfStreamException, _ -> "it closed the connection"
+        | _, (:? SocketException as inner) -> inner.Message
+        | _ -> error.Message
 
-    let connect (stop: CancellationToken) = task {
-        if not (isNull client) && isStale () then close ()
-        if isNull client then
-            client <- new TcpClient(NoDelay = true)
-            do! client.ConnectAsync(host, port, stop)
+    let connect: Flow<unit, Silence, TcpClient> = flow {
+        let client = new TcpClient(NoDelay = true)
+        // Known from here on, so that it is closed when connecting fails or is stopped.
+        connection <- Connection.Open client
+        do!
+            Flow.attemptTask (fun stop -> task { do! client.ConnectAsync(host, port, stop) })
+            |> Flow.mapError (reasonOf >> Silence.NotConnected)
+        return client
     }
 
-    let exchange unit (request: byte array) (stop: CancellationToken) = task {
-        do! connect stop
+    let connected: Flow<unit, Silence, TcpClient> =
+        Flow.delay (fun () ->
+            match connection with
+            // The device closed it, or something is left from before that no call waits for.
+            | Connection.Open client when client.Client.Poll(0, SelectMode.SelectRead) ->
+                close ()
+                connect
+            | Connection.Open client -> Flow.succeed client
+            | Connection.Closed -> connect)
+
+    let receive (stream: NetworkStream) count = flow {
+        let bytes = Array.zeroCreate<byte> count
+        do!
+            Flow.attemptTask (fun stop -> task { do! stream.ReadExactlyAsync(Memory bytes, stop) })
+            |> Flow.mapError (reasonOf >> Silence.ConnectionLost)
+        return bytes
+    }
+
+    let exchange unit (request: byte array) = flow {
+        let! client = connected
         number <- number + 1us
         let frame = Array.zeroCreate<byte> (7 + request.Length)
         put frame 0 number
@@ -60,55 +102,44 @@ type private Line(host: string, port: int) =
         frame[6] <- unit
         request.CopyTo(frame, 7)
         let stream = client.GetStream()
-        do! stream.WriteAsync(ReadOnlyMemory frame, stop)
-        let header = Array.zeroCreate<byte> 7
-        do! stream.ReadExactlyAsync(Memory header, stop)
+        do!
+            Flow.attemptTask (fun stop -> task { do! stream.WriteAsync(ReadOnlyMemory frame, stop) })
+            |> Flow.mapError (reasonOf >> Silence.ConnectionLost)
+        let! header = receive stream 7
         let length = int (get header 4)
         let isAnswer = get header 0 = number && get header 2 = 0us && header[6] = unit
         if not isAnswer || length < 3 || length > 254 then
-            return raise (InvalidDataException "it sent something that is no answer to the request")
+            return! Flow.fail Silence.OtherAnswer
         else
-            let answer = Array.zeroCreate<byte> (length - 1)
-            do! stream.ReadExactlyAsync(Memory answer, stop)
-            return answer
+            return! receive stream (length - 1)
     }
 
-    member _.Ask(unit, request, patience: TimeSpan, stop: CancellationToken) : Task<Answer<byte array>> = task {
-        do! turn.WaitAsync stop
-        use limit = CancellationTokenSource.CreateLinkedTokenSource stop
-        limit.CancelAfter patience
-        let failed reason = Error $"{host}:{port}: {reason}"
-        try
-            try
-                let! answer = exchange unit request limit.Token
-                return Ok answer
-            with error ->
-                // Half an answer may still be on its way, and must not be taken for the next one.
-                close ()
-                match error with
-                | :? OperationCanceledException when stop.IsCancellationRequested -> return raise error
-                | :? OperationCanceledException -> return failed $"no answer within {patience.TotalSeconds} seconds"
-                | :? EndOfStreamException -> return failed "it closed the connection"
-                | :? IOException when (error.InnerException :? SocketException) ->
-                    return failed error.InnerException.Message
-                | _ -> return failed error.Message
-        finally
-            turn.Release() |> ignore
-    }
+    member _.Ask(unit, request) : Flow<unit, Silence, byte array> =
+        exchange unit request
+        |> Flow.timeout patience (Silence.NoAnswerWithin patience.TotalSeconds)
+        |> Flow.onExit (function
+            | Exit.Success _ -> Flow.succeed ()
+            // Half an answer may still be on its way, and must not be taken for the next one.
+            | Exit.Failure _ -> Flow.sync close)
+        |> Semaphore.withPermit turn
+
     interface IDisposable with
-        member _.Dispose() =
-            close ()
-            turn.Dispose()
+        member _.Dispose() = close ()
 
 /// Devices on the network. Connections are kept for as long as this is.
 type ModbusTcp(patience: TimeSpan) =
     let lines = ConcurrentDictionary<struct (string * int), Line>()
     new() = new ModbusTcp(TimeSpan.FromSeconds 5.)
     interface IModbus with
-        member _.Ask(address, request, stop) =
+        member _.Ask(address, request) = flow {
+            let! turn = Semaphore.make 1
             let line =
-                lines.GetOrAdd(struct (address.Host, address.Port), fun _ -> new Line(address.Host, address.Port))
-            line.Ask(address.Unit, request, patience, stop)
+                lines.GetOrAdd(
+                    struct (address.Host, address.Port),
+                    fun _ -> new Line(address.Host, address.Port, patience, turn)
+                )
+            return! line.Ask(address.Unit, request)
+        }
     interface IDisposable with
         member _.Dispose() =
             for line in lines.Values do
@@ -138,26 +169,26 @@ type Modbus =
             if port < 1L || port > 65535L then Some $"there is no port {port}"
             elif unit < 0L || unit > 255L then Some $"there is no unit {unit}"
             else wrong
-        let failed reason = Error $"Modbus {what} at {host}:{port}: {reason}"
-        let work (service: IModbus) (stop: CancellationToken) : Task<Answer<'A>> = task {
-            match wrong with
-            | Some reason -> return failed reason
-            | None ->
-                let request = request ()
-                let address = { Host = host; Port = int port; Unit = byte unit }
-                match! service.Ask(address, request, stop) with
-                | Error reason -> return Error $"Modbus {what}: {reason}"
-                | Ok answer when answer.Length = 2 && answer[0] = (request[0] ||| 0x80uy) ->
-                    return failed (Modbus.Refusal answer[1])
-                | Ok answer when answer[0] <> request[0] -> return failed "it answered something else"
-                | Ok answer ->
-                    match read answer with
-                    | Some value -> return Ok value
-                    | None -> return failed "it answered with a wrong size or other values"
+        let failed (reason: string) = Flow.fail $"Modbus {what} at {host}:{port}: {reason}"
+        let ask (service: IModbus) = flow {
+            let request = request ()
+            let! answer =
+                service.Ask({ Host = host; Port = int port; Unit = byte unit }, request)
+                |> Flow.localEnv ignore
+                |> Flow.recover (fun silence -> failed (silence.ToString()))
+            if answer.Length = 2 && answer[0] = (request[0] ||| 0x80uy) then
+                return! failed (Modbus.Refusal answer[1])
+            elif answer[0] <> request[0] then
+                return! failed "it answered something else"
+            else
+                match read answer with
+                | Some(value: 'A) -> return value
+                | None -> return! failed "it answered with a wrong size or other values"
         }
         Task<_, _>(
-            Flow.envWith (fun (world: World) -> world.Get<IModbus>())
-            |> Flow.bind (fun service -> Flow.fromTaskResult (work service))
+            match wrong with
+            | Some reason -> failed reason
+            | None -> Flow.envWith (fun (world: World) -> world.Get<IModbus>()) |> Flow.bind ask
         )
 
     static member private Outside(address: int64, count: int64, most: int64) =

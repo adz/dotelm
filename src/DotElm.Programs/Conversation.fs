@@ -1,10 +1,8 @@
 namespace DotElm.Programs
 
 open System
-open System.Collections.Concurrent
 open System.Diagnostics
 open System.Text
-open System.Threading
 open Axial
 open Axial.Process
 
@@ -34,87 +32,92 @@ type Conversing = {
 /// A program that stays running and answers each line it is given with one line.
 /// Once it has ended, every question gives the reason.
 type Conversation(settings: Conversing) =
-    let valueOf (exit: Exit<'value, Never>) =
-        match exit with
+    let now (made: Flow<unit, Never, 'value>) =
+        match made |> Flow.run () with
         | Exit.Success value -> value
         | Exit.Failure cause -> failwith (string cause)
-    let questions = (Queue.unbounded (): Flow<unit, Never, Queue<byte array>>) |> Flow.run () |> valueOf
-    let replies = new BlockingCollection<string>(1)
-    let stop = new CancellationTokenSource()
-    let mutable ended: Ended option = None
-    let mutable identifier = 0
-    let finish reason =
-        Interlocked.CompareExchange(&ended, Some reason, None) |> ignore
-        stop.Cancel()
-    let talking =
-        let set started (name, value) =
+    let questions: Queue<byte array> = now (Queue.unbounded ())
+    let replies: Queue<string> = now (Queue.bounded 1)
+    /// The number of its process, from the moment that there is one.
+    let started: Deferred<Ended, int> = now (Deferred.make ())
+    /// Fails once, with the first reason there is. The program is stopped by that too.
+    let ended: Deferred<Ended, Never> = now (Deferred.make ())
+    let finish reason = Deferred.failNow reason ended |> ignore
+    let program =
+        let set given (name, value) =
             match value with
-            | Some value -> Process.environment name value started
-            | None -> Process.removeEnvironment name started
+            | Some value -> Process.environment name value given
+            | None -> Process.removeEnvironment name given
         let hidden = [ for name in Environment.GetEnvironmentVariables().Keys -> string name, None ]
         let given = [ for name, value in settings.Environment -> name, Some value ]
+        let heard line =
+            match Queue.tryOffer line replies with
+            | QueueTryOfferResult.Accepted -> ()
+            | _ -> finish Ended.UnaskedLine
         (Process.commandArgs settings.Program settings.Arguments, hidden @ given)
         ||> List.fold set
         |> Process.stdinFrom (InputSource.Stream(FlowStream.fromDequeue questions))
         |> Process.maxLineLength settings.ReplyCharacters
         |> Process.maxOutputBytes None (Some settings.ErrorBytes)
-        |> Process.onStarted (fun started ->
-            Volatile.Write(&identifier, started.ProcessId)
-            Flow.succeed ())
+        |> Process.onStarted (fun running -> Deferred.succeed running.ProcessId started |> Flow.ignore)
         |> Process.streamStdoutLines
-        |> ProcessStream.runForEach (fun line -> if not (replies.TryAdd line) then finish Ended.UnaskedLine)
-    let run () =
-        let reason =
-            match talking.RunSynchronously(ProcessHostEnvironment.live, stop.Token) with
-            | Exit.Success _ -> Ended.Stopped "it ended"
-            | Exit.Failure cause ->
-                match Cause.failures cause with
-                | ProcessError.StartFailed failure :: _ -> Ended.NotStarted failure.Message
-                | (ProcessError.OutputTooLarge _ | ProcessError.LineTooLong _) :: _ -> Ended.TooMuchOutput
-                | _ -> Ended.Stopped(string cause)
-        finish reason
-    let runner = Thread(run, IsBackground = true)
-    do runner.Start()
+        |> ProcessStream.runForEach heard
+        |> Flow.mapError (function
+            | ProcessError.StartFailed failure -> Ended.NotStarted failure.Message
+            | ProcessError.OutputTooLarge _
+            | ProcessError.LineTooLong _ -> Ended.TooMuchOutput
+            | problem -> Ended.Stopped(string problem))
+        |> Flow.bind (fun _ -> Flow.fail (Ended.Stopped "it ended"))
+        |> Flow.onExit (function
+            | Exit.Failure(Cause.Fail reason) -> Deferred.fail reason ended |> Flow.ignore
+            | exit -> Deferred.fail (Ended.Stopped(string exit)) ended |> Flow.ignore)
+    let running = program |> Flow.race (Deferred.await ended) |> App.start ProcessHostEnvironment.live
 
-    /// The memory a process uses now, or none if there is no such process.
-    static member MemoryOf(identifier: int) =
-        // .NET takes process 0, the number of a program that has not started yet, to mean this one.
-        if identifier = 0 then
-            0L
-        else
-            try
-                use running = Process.GetProcessById identifier in running.WorkingSet64
-            with
-            | :? ArgumentException
-            | :? InvalidOperationException -> 0L
+    let reasonItEnded: Flow<unit, Ended, string> = Deferred.await ended |> Flow.map Never.absurd
+    let memoryOf (identifier: int) =
+        try
+            use running = Process.GetProcessById identifier in running.WorkingSet64
+        with
+        | :? ArgumentException
+        | :? InvalidOperationException -> 0L
+    /// Fails when it uses more memory than it may, and never succeeds.
+    let watch most : Flow<unit, Ended, string> =
+        let rec look identifier = flow {
+            if memoryOf identifier > most then
+                return! Flow.fail Ended.TooMuchMemory
+            else
+                do! Flow.sleep (TimeSpan.FromMilliseconds 10.)
+                return! look identifier
+        }
+        Deferred.await started |> Flow.bind look
 
     /// The next line it prints, which it may do without being asked when it has just started.
     member _.Hear(milliseconds: int) : Result<string, Ended> =
-        let clock = Stopwatch.StartNew()
-        let mutable reply = null
-        while isNull reply && ended.IsNone do
-            if replies.TryTake(&reply, 10) then
-                ()
-            elif clock.ElapsedMilliseconds >= int64 milliseconds then
-                finish Ended.NoReplyInTime
-            elif
-                settings.MemoryBytes
-                |> Option.exists (fun most -> Conversation.MemoryOf(Volatile.Read &identifier) > most)
-            then
-                finish Ended.TooMuchMemory
-        // It may have answered just before it ended.
-        if isNull reply && not (replies.TryTake &reply) then Error ended.Value else Ok reply
+        let reply = Dequeue.take replies |> Flow.race reasonItEnded
+        let watched =
+            match settings.MemoryBytes with
+            | Some most -> reply |> Flow.race (watch most)
+            | None -> reply
+        watched
+        |> Flow.timeout (TimeSpan.FromMilliseconds(float milliseconds)) Ended.NoReplyInTime
+        |> Flow.recover (fun reason -> flow {
+            finish reason
+            // It may have answered just before it ended.
+            match! Dequeue.poll replies with
+            | Some reply -> return reply
+            | None -> return! reasonItEnded
+        })
+        |> Flow.run ()
+        |> Exit.toResult
 
     member this.Ask(question: string, milliseconds: int) : Result<string, Ended> =
-        match ended with
-        | Some reason -> Error reason
-        | None ->
+        match Deferred.poll ended |> now with
+        | Some(Exit.Failure(Cause.Fail reason)) -> Error reason
+        | _ ->
             Queue.tryOffer (Encoding.UTF8.GetBytes(question + "\n")) questions |> ignore
             this.Hear milliseconds
 
     interface IDisposable with
         member _.Dispose() =
             finish (Ended.Stopped "it is no longer needed")
-            runner.Join()
-            replies.Dispose()
-            stop.Dispose()
+            running.StopAndWait(TimeSpan.FromSeconds 30.) |> ignore

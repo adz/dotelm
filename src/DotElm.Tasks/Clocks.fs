@@ -11,16 +11,24 @@ type IClock =
     abstract Now: float
     /// Finishes when `Now` has reached a time.
     abstract Until: time: float * stop: CancellationToken -> Task
-    /// Whether waiting takes no real time. Then everything runs on one thread, and work that does take real time goes
-    /// first, so that runs repeat.
-    abstract Skips: bool
     abstract Zone: TimeZoneInfo
+
+/// A clock for which waiting takes no real time: it is moved. Then everything runs on one thread, and work that does
+/// take real time goes first, so that runs repeat.
+[<AllowNullLiteral>]
+type ISkippingClock =
+    inherit IClock
+    abstract MoveTo: time: float -> unit
+
+/// Limits on work that a skipping clock cannot measure.
+module internal RealTime =
+    let after (milliseconds: float) (stop: CancellationToken) : Task =
+        Task.Delay(TimeSpan.FromMilliseconds milliseconds, stop)
 
 type SystemClock() =
     interface IClock with
         member _.Zone = TimeZoneInfo.Local
         member _.Now = (DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds
-        member _.Skips = false
         member this.Until(time, stop) = task {
             let left () = time - (this :> IClock).Now
             // One delay has an upper limit of some weeks.
@@ -33,11 +41,12 @@ type SimulatedClock(start: float) =
     let mutable now = start
     new() = SimulatedClock 0.
     member _.Now = now
-    interface IClock with
+    member _.MoveTo time = now <- Math.Max(now, time)
+    interface ISkippingClock with
         member _.Zone = TimeZoneInfo.Utc
         member _.Now = now
-        member _.Skips = true
-        member _.Until(time, stop) =
+        member this.MoveTo time = this.MoveTo time
+        member this.Until(time, stop) =
             stop.ThrowIfCancellationRequested()
-            now <- Math.Max(now, time)
+            this.MoveTo time
             Task.CompletedTask

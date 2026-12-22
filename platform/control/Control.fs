@@ -9,26 +9,50 @@ open DotElm.Core
 [<assembly: ElmPackage("dotelm/control@1.0.0")>]
 do ()
 
-/// One part of a scan had to give up, or went wrong.
-type private Step<'A> = Flow<World, string, 'A>
+[<RequireQualifiedAccess>]
+type private Part =
+    | Reading
+    | Logic
+    | Writing
+    | WritingSafe
+
+    override this.ToString() =
+        match this with
+        | Reading -> "Reading the inputs"
+        | Logic -> "The logic"
+        | Writing -> "Writing the outputs"
+        | WritingSafe -> "Writing the safe outputs"
+
+/// Why a scan cannot go on. Being stopped is not among these: that stays Axial's interruption.
+[<RequireQualifiedAccess>]
+type private Trouble =
+    | TooLate of Part
+    | Failed of Part * reason: string
+
+    override this.ToString() =
+        match this with
+        | TooLate part -> $"{part.ToString()} took longer than the limit"
+        | Failed(part, reason) -> $"{part.ToString()} failed: {reason}"
+
+type private Step<'A> = Flow<World, Trouble, 'A>
 
 [<AbstractClass; Sealed>]
 type Loop =
     /// The first scan waits for code to be compiled and connections to be made, so it gets this long.
     static member private Beginning = 10_000.
 
-    static member private Doing(what: string, milliseconds: float, patience: float, work: Task<string, 'A>) : Step<'A> =
+    static member private Doing(part: Part, milliseconds: float, patience: float, work: Task<string, 'A>) : Step<'A> =
         Flows.Within(milliseconds, patience, work)
         |> Flow.exit
         |> Flow.bind (function
             | Exit.Success(ValueSome value) -> Flow.succeed value
-            | Exit.Success ValueNone -> Flow.fail $"{what} took longer than the limit"
+            | Exit.Success ValueNone -> Flow.fail (Trouble.TooLate part)
             // Who asked for the stop gets it back, so that it stays a stop.
             | Exit.Failure cause when Cause.isInterrupted cause -> Flow.ofExit (Exit.Failure Cause.Interrupt)
             | Exit.Failure cause ->
                 match Cause.failures cause, Cause.defects cause with
-                | problem :: _, _ -> Flow.fail $"{what} failed: {problem}"
-                | [], defects -> Flow.fail $"{what} failed: {(List.head defects).Message}")
+                | problem :: _, _ -> Flow.fail (Trouble.Failed(part, problem))
+                | [], defects -> Flow.fail (Trouble.Failed(part, (List.head defects).Message)))
 
     /// The record's fields, in the order of their names.
     [<Elm("Control.Loop.run"); Needs(typeof<DotElm.Core.IClock>)>]
@@ -46,21 +70,21 @@ type Loop =
         /// Reads and works out the outputs, in what is left of the time since the scan began.
         let calculate state (left: unit -> Step<float>) = flow {
             let! time = left ()
-            let! inputs = Loop.Doing("Reading the inputs", time, 0., read)
+            let! inputs = Loop.Doing(Part.Reading, time, 0., read)
             let! time = left ()
             let logic = Flows.Calculate(fun () -> Apply.Call2(scan, inputs, state))
-            return! Loop.Doing("The logic", time, 0., logic)
+            return! Loop.Doing(Part.Logic, time, 0., logic)
         }
         let rec cycle state due = flow {
             let left () = now |> Flow.map (fun time -> due + float limit - time)
             let! next = calculate state left
             let! time = left ()
-            let what = "Writing the outputs"
             // Until a write answers it may still reach the equipment, and undo safe outputs written meanwhile.
             // So neither a stop nor the limit ends it at once.
-            let! _ = Loop.Doing(what, time + float limit, float limit, write.Call next.Item1) |> Flows.Unstoppable
+            let! _ =
+                Loop.Doing(Part.Writing, time + float limit, float limit, write.Call next.Item1) |> Flows.Unstoppable
             let! time = left ()
-            do! if time < 0. then Flow.fail $"{what} took longer than the limit" else Flow.succeed ()
+            do! if time < 0. then Flow.fail (Trouble.TooLate Part.Writing) else Flow.succeed ()
             let! time = now
             let following = Math.Max(due + float every, time)
             do! Flow.sleep (TimeSpan.FromMilliseconds(following - time))
@@ -68,7 +92,7 @@ type Loop =
         }
         let writeSafe () =
             let work = Task<_, _>(Flow.delay (fun () -> (write.Call safe).Flow))
-            Loop.Doing("Writing the safe outputs", Math.Max(float limit, 1000.), 0., work) |> Flows.Unstoppable
+            Loop.Doing(Part.WritingSafe, Math.Max(float limit, 1000.), 0., work) |> Flows.Unstoppable
         let work = flow {
             let! _ = writeSafe ()
             // Nothing is written, so this only readies everything.
@@ -83,6 +107,7 @@ type Loop =
             |> Flow.recover (fun problem ->
                 atEnd ()
                 |> Flow.bind (function
-                    | Ok _ -> Flow.fail $"{problem}. The outputs are safe."
-                    | Error second -> Flow.fail $"{problem}. THE OUTPUTS MAY NOT BE SAFE: {second}."))
+                    | Ok _ -> Flow.fail $"{problem.ToString()}. The outputs are safe."
+                    | Error second ->
+                        Flow.fail $"{problem.ToString()}. THE OUTPUTS MAY NOT BE SAFE: {second.ToString()}."))
         )
