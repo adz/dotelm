@@ -43,7 +43,8 @@ let private normal (scheme: Scheme) : Scheme =
     let variables, bodies = renumber scheme.Variables [ scheme.Body ]
     { Variables = variables; Body = bodies.Head }
 
-let private mentioned (kinds: Type list) : HashSet<GlobalName> =
+/// Every named type in these.
+let mentioned (kinds: Type list) : HashSet<GlobalName> =
     let found = HashSet<GlobalName>()
     let rec go kind =
         match kind with

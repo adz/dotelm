@@ -13,6 +13,31 @@ let internal withSyntax (report: ParseReport) (context: ModuleContext) : ModuleC
             Damage = report.Damage |> List.map (fun damage -> damage, [ problems[damage.ErrorIndex].Id ])
     }
 
+/// What a module exposes may not show a type of a module that is hidden: whoever uses it could not name that type.
+let private leaks (context: ModuleContext) (origins: Map<OriginKey, Related>) (contract: Interface) =
+    let collector = Diagnostics.Collector(context.Source.Path, [])
+    let check key (name: string) kinds =
+        for kind in Interfaces.mentioned kinds |> Seq.sort do
+            if context.Hidden.Contains kind.Module then
+                let shown = String.concat "." (kind.Module.Name @ [ kind.Name ])
+                collector.Report "R021" origins[key].Range "only types of the library's own" $"{name}, which shows {shown}" []
+                |> ignore
+    if not context.Hidden.IsEmpty then
+        for KeyValue(name, info) in contract.Values do
+            match info.Kind with
+            | ValueKind.Definition
+            | ValueKind.External _ -> check (OriginKey.Value info.Name) name [ info.Scheme.Body ]
+            // Its type says it.
+            | ValueKind.Constructor _
+            | ValueKind.RecordConstructor _ -> ()
+        for KeyValue(name, info) in contract.Types do
+            match info.Shape with
+            | TypeShape.Alias body -> check (OriginKey.Type info.Name) name [ body ]
+            | TypeShape.Union cases -> check (OriginKey.Type info.Name) name (cases |> List.collect _.Arguments)
+            | TypeShape.Opaque
+            | TypeShape.Intrinsic -> ()
+    collector.All
+
 /// Also gives all that was found out about the module, whatever errors it has.
 let internal examine (context: ModuleContext) (tree: Module) : Candidate * CheckResult =
     let resolved = Resolve.run context tree
@@ -34,9 +59,13 @@ let internal examine (context: ModuleContext) (tree: Module) : Candidate * Check
         for KeyValue(_, info) in resolved.Value.StaticValues do
             yield! ResolveTypes.poisonOf info.Scheme.Body
     ]
+    let contract =
+        if diagnostics.IsEmpty && unknown.IsEmpty then Some(Interfaces.create candidate) else None
+    let leaked = contract |> Option.map (leaks context origins) |> Option.defaultValue []
+    let diagnostics = diagnostics @ leaked
     candidate,
-    if diagnostics.IsEmpty && unknown.IsEmpty then
-        let contract = Interfaces.create candidate
+    match contract with
+    | Some contract when leaked.IsEmpty ->
         {
             Checked =
                 Some {
@@ -54,7 +83,7 @@ let internal examine (context: ModuleContext) (tree: Module) : Candidate * Check
             Diagnostics = []
             Origins = origins
         }
-    else
+    | _ ->
         {
             Checked = None
             Diagnostics = diagnostics

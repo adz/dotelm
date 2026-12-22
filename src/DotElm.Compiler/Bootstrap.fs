@@ -15,6 +15,8 @@ type private Package = {
     /// Pinned, with its JavaScript replaced by reviewed signatures. Any other may contain foreign modules.
     Pinned: bool
     Exposed: Set<string list>
+    /// Written by `dotelm bind`.
+    Bound: Set<string list>
     Unavailable: Map<string list, string list>
     Needs: Set<string>
     Sources: Map<ModuleId, SourceFile * Module>
@@ -236,9 +238,10 @@ let private pinnedNeeds (byName: Map<string, Draft>) (draft: Draft) report =
             | None -> report draft.Place $"{name} {range}" "no such package"
     ]
 
-let private unpinned (manifest: Manifest) needs sources text = {
+let private unpinned (manifest: Manifest) bound needs sources text = {
     Pinned = false
     Exposed = manifest.Exposed |> List.map names |> Set.ofList
+    Bound = bound
     Unavailable = Map.empty
     Needs = Set.ofList needs
     Sources = sources
@@ -625,6 +628,7 @@ let internal create (files: Map<string, string>) : Result<Catalog, Diagnostic li
             {
                 Pinned = true
                 Exposed = draft.Manifest.Exposed |> List.map names |> Set.ofList
+                Bound = Set.empty
                 Unavailable = unavailable
                 Needs = Set.ofList needs
                 Sources = draft.Sources
@@ -779,15 +783,19 @@ let internal extend
             if not (files.ContainsKey $"""src/{name.Replace('.', '/')}.elm""") then
                 report $"source for exposed module {name}" "no such file"
         // What `dotelm bind` writes is .NET as it is: the library offers its own module, which a test can replace.
-        for KeyValue(file, text) in files do
-            match boundModule file text with
-            | Some name when List.contains name manifest.Exposed ->
+        let bound = [
+            for KeyValue(file, text) in files do
+                match boundModule file text with
+                | Some name -> file, name
+                | None -> ()
+        ]
+        for file, name in bound do
+            if List.contains name manifest.Exposed then
                 let found = $"exposed module {name}, which dotelm bind writes from {file}"
                 collector.Report "R020" none "only modules written by hand exposed" found [] |> ignore
-            | _ -> ()
         match collector.All @ List.ofSeq problems with
         | [] ->
-            let package = unpinned manifest needs sources files["elm.json"]
+            let package = unpinned manifest (bound |> List.map (snd >> names) |> Set.ofList) needs sources files["elm.json"]
             Ok { catalog with Packages = catalog.Packages.Add(id, package) }
         | problems -> Error(Diagnostics.arrange problems)
 
@@ -963,6 +971,11 @@ let internal context
             AllowKernel = isPinned
             AllowPorts = library.IsNone
             AllowForeign = library.IsSome && not isPinned
+            Hidden =
+                match library with
+                | Some package when package.Exposed.Contains source.Id.Name ->
+                    package.Bound |> Set.map (fun name -> { source.Id with Name = name })
+                | _ -> Set.empty
             PortRules = profile.PortRules
             PortPayload = profile.PortPayload
         }

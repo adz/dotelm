@@ -195,6 +195,8 @@ type ModuleContext = {
     AllowKernel: bool
     AllowPorts: bool
     AllowForeign: bool
+    // Modules whose types may not be in what this one exposes.
+    Hidden: Set<ModuleId>
     PortRules: PortRule list
     PortPayload: PayloadPolicy
 }

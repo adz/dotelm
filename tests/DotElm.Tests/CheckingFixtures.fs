@@ -52,6 +52,7 @@ let private emptyContext id path source = {
     AllowKernel = false
     AllowPorts = false
     AllowForeign = false
+    Hidden = Set.empty
     PortRules = []
     PortPayload = { Atoms = Set.empty; Containers = Set.empty; Unit = false; Tuples = false; Records = false }
 }
