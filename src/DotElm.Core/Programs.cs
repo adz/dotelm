@@ -131,16 +131,20 @@ sealed class BothKinds<Command, Subscription, State, Self>(
 [ElmType("Platform.Router")]
 public sealed class Router<M, Self> : ElmValue
 {
-    internal Router(Action<object> toApp, Action<CancellationToken, Self> toSelf)
+    internal Router(Action<object> toApp, Action<CancellationToken, Self> toSelf, Func<Task> upToNow)
     {
         ToApp = toApp;
         ToSelfUnless = toSelf;
+        UpToNow = upToNow;
     }
 
     internal Action<object> ToApp { get; }
 
     /// <summary>What the manager is not told when, by the time it could be, the sender was stopped.</summary>
     internal Action<CancellationToken, Self> ToSelfUnless { get; }
+
+    /// <summary>Finishes when the manager has handled everything it was sent before this was asked.</summary>
+    internal Func<Task> UpToNow { get; }
 
     public override bool Same(ElmValue other, Equality work) => ReferenceEquals(this, other);
 
@@ -177,7 +181,19 @@ sealed class Running<State, Self> : Running
                             ? Tasks.Succeed<State, Never>(state)
                             : manager.OnSelf(router, message, state)
                     )
-                )
+                ),
+            () =>
+            {
+                var handled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                run.Post(() =>
+                    Ask(state =>
+                    {
+                        handled.SetResult();
+                        return Tasks.Succeed<State, Never>(state);
+                    })
+                );
+                return handled.Task;
+            }
         );
         run.Start(manager.Init, Ended);
     }

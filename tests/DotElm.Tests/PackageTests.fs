@@ -519,6 +519,49 @@ finish model text = ( { model | done = model.done + 1 }, Task.perform (always No
         let found = notes text (fun services -> services.With<IHttp>(SystemHttp client))
         Assert.Equal<string list>([ "Err (BadStatus 404)"; "Ok [1,2,3]"; "big 200000 200000 200000" ], List.sort found))
 
+/// Reports a hundred times and answers at once.
+type private QuickHttp() =
+    interface IHttp with
+        member _.Send(_, _, received, _) =
+            for count in 1L .. 100L do
+                received.Invoke(count, Nullable 100L)
+            Task.FromResult(HttpResult.Answer("http://x/", 200, "OK", [||], ReadOnlyMemory.Empty) :> HttpResult)
+
+[<Fact>]
+let ``all progress is heard before the result, as in Elm`` () =
+    let text =
+        """
+type Msg = Told Http.Progress | Came (Result Http.Error ()) | Noted
+
+main : Program () { seen : Int, ended : Bool } Msg
+main =
+    Platform.worker
+        { init = \_ ->
+            ( { seen = 0, ended = False }
+            , Http.request
+                { method = "GET"
+                , headers = []
+                , url = "http://x/"
+                , body = Http.emptyBody
+                , expect = Http.expectWhatever Came
+                , timeout = Nothing
+                , tracker = Just "x"
+                }
+            )
+        , update = \msg model ->
+            case msg of
+                Told (Http.Receiving { received }) -> ( { model | seen = received }, Cmd.none )
+                Told _ -> ( model, Cmd.none )
+                Came _ ->
+                    ( { model | ended = True }
+                    , Task.perform (always Noted) (Things.note (String.fromInt model.seen))
+                    )
+                Noted -> ( model, Cmd.none )
+        , subscriptions = \model -> if model.ended then Sub.none else Http.track "x" Told
+        }
+"""
+    Assert.Equal<string list>([ "100" ], notes text (fun services -> services.With<IHttp>(QuickHttp())))
+
 /// Reports progress as soon as its request was cancelled, which is when a real connection may still have some to tell.
 type private LateHttp() =
     interface IHttp with

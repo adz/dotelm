@@ -556,19 +556,20 @@ public static class HttpFunctions
             toTask,
             Work.Start<X, M>(
                 async (world, stop) =>
-                    new Result<X, M>.Ok(
-                        expect.Read(
+                {
+                    var answer = await world
+                        .Get<IHttp>()
+                        .Send(
                             request,
-                            await world
-                                .Get<IHttp>()
-                                .Send(
-                                    request,
-                                    (sent, size) => Tell(stop, () => Apply.Call2(sending, sent, size)),
-                                    (received, size) => Tell(stop, () => Apply.Call2(receiving, received, Known(size))),
-                                    stop
-                                )
-                        )
-                    )
+                            (sent, size) => Tell(stop, () => Apply.Call2(sending, sent, size)),
+                            (received, size) => Tell(stop, () => Apply.Call2(receiving, received, Known(size))),
+                            stop
+                        );
+                    // Progress goes by way of the manager, and the result would overtake it.
+                    if (tracker is Maybe<string>.Just)
+                        await router.UpToNow().WaitAsync(stop);
+                    return new Result<X, M>.Ok(expect.Read(request, answer));
+                }
             )
         );
     }
