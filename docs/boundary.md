@@ -63,9 +63,24 @@ description; a library can have others. What it describes happens when an interp
 
 - `Work.Now` describes work done at once, such as reading a clock.
 - `Work.Start` describes work that takes time, and can fail or be stopped.
+- `Work.Open` describes opening something that has to be closed, such as a connection or a file, and how to close it.
 
-Both get a `Services`, where the real things are: `services.Get<IClock>()`. Give another service to run against a real
+Each gets a `Services`, where the real things are: `services.Get<IClock>()`. Give another service to run against a real
 clock, a simulated one or a log. Nothing is read from static state or captured when the description is made.
+
+**What is opened is closed by the runtime.** Elm code cannot forget to close something, because it never closes
+anything: whatever `Work.Open` opened is closed when the process that opened it ends. That is so whether the process
+ended well, failed or was stopped, and things are closed in the reverse order to which they were opened. A
+`Process.kill` goes on only once the stopped process has closed everything. A library that wants something closed
+sooner wraps the work using it in `Work.Scoped`:
+
+```fsharp
+// openReader: Services -> CancellationToken -> Task<Result<'X, Reader>>; readAll: Fn<Reader, Task<'X, ElmList<string>>>
+let reader = Work.Open(openReader, fun reader -> reader.DisposeAsync().AsTask())
+Work.Scoped(Tasks.AndThen(readAll, reader))
+```
+
+Each Elm command runs as its own process, so whatever one command opens is closed when it ends.
 
 **A program cannot start without what it needs.** `[Needs(typeof(IClock))]` on a method names the services its work asks
 for. The compiler lists them for every reachable foreign function, including ones reached only in a branch or later
