@@ -241,19 +241,33 @@ type State
     | ReadingSensor (Question Registers) Int
 ```
 
-`answer : Question reply -> reply -> Action` is the only way to reply.
+Every question ends once, and never by accident. A reply is one way for it to end:
+
+| End | By | What is sent |
+| --- | --- | --- |
+| `answer question reply` | The program | The reply |
+| `letGo question reason` | The program, for example when time is up | Nothing; the reason is logged |
+| `Gone question`, an event | The other side, which closed the connection | Nothing |
+| Restart | State and connections end together | Nothing; the other side sees the connection close |
+
+An upgrade moves the open questions with the rest of the state.
 
 | Mistake | Found by |
 | --- | --- |
 | A reply that nobody asked for, or of another kind | The types |
 | A state that has forgotten who asked | The types: it cannot be made without the question |
-| A question that is dropped, or answered twice | A rule: after each step, every question that was open is in the state or was answered, and only once |
+| A question that disappears without a decision, or ends twice | A rule: after each step, every question that was open is in the state or has ended, and only once |
 | Waiting for ever | Every wait has a limit |
 
 Elm's types cannot say the third, because a value may be used twice or not at all. The compiler knows which states hold a
 `Question`, so it can write that rule itself. **Open:** whether the prover can answer it for real conversations.
 
-The side that asks is the same the other way round: its state holds what it asked until the reply comes.
+The side that asks is the same the other way round: its state holds what it asked until the reply comes or time is up. A
+reply that comes later must not be taken for the answer to the next question, and that is for the driver to prevent:
+
+- Where messages have a number, as in Modbus TCP, it drops a reply with an old one. **Open:** the grammar has to say which
+  field that is.
+- Where they have none, as on a serial line, it waits and drops what comes before it asks again.
 
 ## What exists
 
