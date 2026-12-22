@@ -91,6 +91,12 @@ readLine : Reader -> Task Failure (Maybe String)
   is checked all the same, and a null is a `Failure`.
 - An array, or a collection such as `IEnumerable<T>` or `List<T>` that a method gives, is a `List`, read in full
   while the method is called. An argument may be a `List` where .NET would accept an array.
+- A dictionary is a `List ( key, value )`: `Dict.fromList` makes it a `Dict`. Of two pairs with one key the last counts.
+- An enum's value is a `String` with its name, and the module's documentation lists the names. Another name is a
+  `Failure`. Write a custom type for it in the module you expose.
+- A generic class or method is bound with its types: `System.Linq.Enumerable.Distinct<System.String>(...)`, or
+  `"Names": "System.Collections.Generic.Stack<System.String>"`. .NET does not say whether its items may be null, so
+  text in it is a `Maybe`, for answers unless the list says `"neverNull"`.
 - Async methods are given the token that stops them. A method that is not async gets a thread of its own.
 - A .NET class named under `"types"` is an Elm type that cannot be looked into. An instance method takes it first, a
   constructor (`Type..ctor(...)`) gives one.

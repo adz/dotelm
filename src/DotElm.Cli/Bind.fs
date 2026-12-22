@@ -45,6 +45,11 @@ type Shape =
     | Held of elm: string * Type * shared: bool
     | Optional of Shape
     | Many of Shape
+    /// One of an enum's names. Elm's own custom types exist only in the program, so .NET cannot be given one.
+    | Name of Type
+    | Pair of Shape * Shape
+    /// A dictionary that a method takes. One that it gives is a collection of pairs.
+    | Table of Shape * Shape
     | Empty
 
 /// An argument from Elm, or the token that says when the process is stopped.
@@ -189,6 +194,9 @@ let rec private written whole (kind: Type) =
 /// How C# writes a type, as readers know it.
 let csharp kind = written true kind
 
+/// A class as the list names it.
+let private listed (kind: Type) = if kind.IsGenericType then (csharp kind).Replace("global::", "") else kind.FullName
+
 let private numbers =
     Collections.Generic.HashSet [
         typeof<int64>
@@ -213,10 +221,30 @@ let private collection input (kind: Type) =
         else
             typedefof<Collections.Generic.IEnumerable<_>>.MakeGenericType(item).IsAssignableFrom kind)
 
+let private isGeneric (definition: Type) (kind: Type) =
+    kind.IsGenericType && kind.GetGenericTypeDefinition() = definition
+
+/// Whether a dictionary's own arguments are its keys and values, and it can be made from one, or read as pairs.
+let private isTable input (kind: Type) =
+    kind.IsGenericType
+    && kind.GetGenericArguments().Length = 2
+    && (let arguments = kind.GetGenericArguments()
+        if input then
+            kind.IsAssignableFrom(typedefof<Collections.Generic.Dictionary<_, _>>.MakeGenericType arguments)
+        else
+            let entry = typedefof<Collections.Generic.KeyValuePair<_, _>>.MakeGenericType arguments
+            typedefof<Collections.Generic.IEnumerable<_>>.MakeGenericType(entry).IsAssignableFrom kind)
+
 /// What a value is in Elm. `mayBeNull` says from .NET's nullability information whether a `null` has to be a `Maybe`.
 let rec private shapeOf (objects: Map<string, Type -> Shape>) input mayBeNull (kind: Type) (nulls: NullabilityInfo) =
+    let both () =
+        let part index =
+            shapeOf objects input mayBeNull (kind.GetGenericArguments()[index]) nulls.GenericTypeArguments[index]
+        part 0 |> Result.bind (fun key -> part 1 |> Result.map (fun value -> key, value))
     let plain =
-        if numbers.Contains kind then
+        if objects.ContainsKey(csharp kind) then
+            Ok(objects[csharp kind]kind)
+        elif numbers.Contains kind then
             Ok(Number kind)
         elif kind = typeof<double> || kind = typeof<single> then
             Ok(Real kind)
@@ -224,15 +252,19 @@ let rec private shapeOf (objects: Map<string, Type -> Shape>) input mayBeNull (k
             Ok Truth
         elif kind = typeof<string> then
             Ok Text
+        elif kind.IsEnum then
+            Ok(Name kind)
+        elif isGeneric typedefof<Collections.Generic.KeyValuePair<_, _>> kind then
+            both () |> Result.map Pair
+        elif isTable input kind then
+            both () |> Result.map (if input then Table else Pair >> Many)
         elif kind.IsArray && kind.GetArrayRank() = 1 then
             shapeOf objects input mayBeNull (kind.GetElementType()) nulls.ElementType |> Result.map Many
         elif collection input kind then
             shapeOf objects input mayBeNull (kind.GetGenericArguments()[0]) nulls.GenericTypeArguments[0]
             |> Result.map Many
         else
-            match objects.TryFind kind.FullName with
-            | Some shape -> Ok(shape kind)
-            | None -> Error $"{kind.FullName} has no Elm type: name it under \"types\" to pass it as it is"
+            Error $"{listed kind} has no Elm type: name it under \"types\" to pass it as it is"
     match Nullable.GetUnderlyingType kind with
     | null when kind.IsValueType -> plain
     | null when mayBeNull nulls -> plain |> Result.map Optional
@@ -251,17 +283,12 @@ let private inputOf objects (parameter: ParameterInfo) =
         |> Result.map (fun shape -> parameter.Name, shape)
 
 /// An answer is a `Maybe` where it may be `null`, and also where the library does not say, unless the list does.
-let private answerOf objects neverNull (kind: Type) (nulls: NullabilityInfo) =
+/// In something generic .NET only says that the type it is given might allow a `null`, which the list knows better.
+let private answerOf objects neverNull generic (kind: Type) (nulls: NullabilityInfo) =
     let mayBeNull (nulls: NullabilityInfo) =
-        nulls.ReadState = NullabilityState.Nullable || nulls.ReadState = NullabilityState.Unknown && not neverNull
+        nulls.ReadState = NullabilityState.Nullable && not (neverNull && generic)
+        || nulls.ReadState = NullabilityState.Unknown && not neverNull
     if kind = typeof<Void> then Ok Empty else shapeOf objects false mayBeNull kind nulls
-
-let private findType (assemblies: Assembly list) (name: string) =
-    match Type.GetType name with
-    | null ->
-        assemblies @ List.ofArray (AppDomain.CurrentDomain.GetAssemblies())
-        |> List.tryPick (fun assembly -> Option.ofObj (assembly.GetType name))
-    | found -> Some found
 
 let private sameType (kind: Type) (name: string) =
     // `System.String` and `string` are one name, also inside `IEnumerable<System.String>`.
@@ -293,8 +320,61 @@ let private parameterTypes (text: string) =
             parts[parts.Count - 1].Append character |> ignore
     [| for part in parts -> string part |] |> Array.filter (String.IsNullOrWhiteSpace >> not)
 
+/// `Stack<System.String>` as `Stack` and its types.
+let private generic (name: string) =
+    match name.IndexOf '<' with
+    | -1 -> name, [||]
+    | at when name.EndsWith ">" -> name[.. at - 1], parameterTypes name[at + 1 .. name.Length - 2]
+    | _ -> name, [||]
+
+let rec private findType (assemblies: Assembly list) (name: string) : Type option =
+    match generic (name.Trim()) with
+    | name, [||] ->
+        let alias = aliases |> Seq.tryPick (fun pair -> if pair.Value = name then Some pair.Key else None)
+        let name = Option.defaultValue name alias
+        match Type.GetType name with
+        | null ->
+            assemblies @ List.ofArray (AppDomain.CurrentDomain.GetAssemblies())
+            |> List.tryPick (fun assembly -> Option.ofObj (assembly.GetType name))
+        | found -> Some found
+    | name, arguments ->
+        match findType assemblies $"{name}`{arguments.Length}", Array.map (findType assemblies) arguments with
+        | Some definition, found when Array.forall Option.isSome found ->
+            try
+                Some(definition.MakeGenericType(Array.choose id found))
+            with :? ArgumentException ->
+                None
+        | _ -> None
+
+/// A generic method with the types that the list gives it, or nothing when they do not fit.
+let private given assemblies (types: string array) (found: MethodInfo) : MethodBase option =
+    match types with
+    | [||] -> Some found
+    | _ when not found.IsGenericMethodDefinition || found.GetGenericArguments().Length <> types.Length -> None
+    | _ ->
+        let types = types |> Array.map (findType assemblies)
+        if Array.forall Option.isSome types then
+            try
+                Some(found.MakeGenericMethod(Array.choose id types))
+            with :? ArgumentException ->
+                None
+        else
+            None
+
+/// Splits `A.B<C.D>.E` before `E`, at the last dot outside angle brackets.
+let private lastDot (text: string) =
+    let mutable depth = 0
+    let mutable found = -1
+    for index in 0 .. text.Length - 1 do
+        match text[index] with
+        | '<' -> depth <- depth + 1
+        | '>' -> depth <- depth - 1
+        | '.' when depth = 0 -> found <- index
+        | _ -> ()
+    found
+
 /// `System.IO.Path.Combine(System.String, System.String)`, `System.IO.StringReader..ctor(System.String)`, or a name
-/// alone when it has no overloads.
+/// alone when it has no overloads. A generic class or method is given its types: `Enumerable.Distinct<System.String>`.
 let private findMember assemblies (wanted: Wanted) : Result<MethodBase, string> =
     let spec = wanted.Method
     let named, parameters =
@@ -305,7 +385,8 @@ let private findMember assemblies (wanted: Wanted) : Result<MethodBase, string> 
         if named.EndsWith "..ctor" then
             named[.. named.Length - 7], ".ctor"
         else
-            named[.. named.LastIndexOf '.' - 1], named[named.LastIndexOf '.' + 1 ..]
+            named[.. lastDot named - 1], named[lastDot named + 1 ..]
+    let name, types = generic name
     match findType assemblies typeName with
     | None -> Error $"there is no type {typeName}"
     | Some kind ->
@@ -315,7 +396,7 @@ let private findMember assemblies (wanted: Wanted) : Result<MethodBase, string> 
             else
                 [
                     for found in kind.GetMethods() do
-                        if found.Name = name then found
+                        if found.Name = name then yield! Option.toList (given assemblies types found)
                 ]
         let fits (found: MethodBase) =
             match parameters with
@@ -381,6 +462,8 @@ let private closes (wanted: Wanted) self given output =
         | Held(_, kind, _) -> Some(kind, inList)
         | Optional inner -> held inList inner
         | Many inner -> held true inner
+        | Pair(first, second)
+        | Table(first, second) -> held true first |> Option.orElse (held true second)
         | _ -> None
     match List.choose (held false) shapes with
     | (kind, _) :: _ when wanted.Pure -> Some $"it uses a {kind.FullName}, which can be closed, so it cannot be pure"
@@ -396,9 +479,9 @@ let private callOf (objects: Map<string, Type -> Shape>) (wanted: Wanted) (found
         if found.IsStatic || found.IsConstructor then
             Ok None
         else
-            match objects.TryFind owner.FullName with
+            match objects.TryFind(csharp owner) with
             | Some shape -> Ok(Some(shape owner))
-            | None -> Error $"it is called on a {owner.FullName}, which has no Elm type: name it under \"types\""
+            | None -> Error $"it is called on a {listed owner}, which has no Elm type: name it under \"types\""
     let arguments =
         found.GetParameters()
         |> List.ofArray
@@ -412,18 +495,20 @@ let private callOf (objects: Map<string, Type -> Shape>) (wanted: Wanted) (found
         match found with
         | :? MethodInfo as method ->
             let kind, nulls, async, valueTask = outcome method
-            answerOf objects wanted.NeverNull kind nulls, async, valueTask
+            let generic = method.IsGenericMethod || owner.IsGenericType
+            answerOf objects wanted.NeverNull generic kind nulls, async, valueTask
         | _ ->
-            match objects.TryFind owner.FullName with
+            match objects.TryFind(csharp owner) with
             | Some shape -> Ok(shape owner), false, false
-            | None -> Error $"it makes a {owner.FullName}, which has no Elm type: name it under \"types\"", false, false
+            | None -> Error $"it makes a {listed owner}, which has no Elm type: name it under \"types\"", false, false
     match self, arguments, output with
+    | _ when found.ContainsGenericParameters ->
+        Error $"it is generic, so give its types, as in {found.Name}<System.String>"
     | Error problem, _, _
     | _, Error problem, _
     | _, _, Error problem -> Error problem
     | Ok self, Ok given, Ok output when (closes wanted self given output).IsSome ->
         Error (closes wanted self given output).Value
-    | _ when found.ContainsGenericParameters -> Error "it is generic"
     | _ when wanted.Pure && async -> Error "it is async, so it cannot be pure"
     | _, _, Ok Empty when wanted.Pure -> Error "it is listed as pure but gives nothing, so it would do nothing"
     | _, Ok given, _ when wanted.Pure && List.contains Stopping given -> Error "it can be stopped, so it cannot be pure"
@@ -448,7 +533,7 @@ let bind (request: Request) : Bound =
     let objects =
         Map.ofList [
             for elm, dotnet in request.Types ->
-                dotnet,
+                (findType assemblies dotnet |> Option.map csharp |> Option.defaultValue dotnet),
                 fun kind ->
                     if List.contains elm handles then
                         Held(elm, kind, List.contains elm request.Shared)
@@ -475,13 +560,16 @@ let bind (request: Request) : Bound =
 let rec private elm shape : string =
     let inner shape =
         match elm shape with
-        | text when text.Contains ' ' -> $"({text})"
+        | text when text.Contains ' ' && not (text.StartsWith "( ") -> $"({text})"
         | text -> text
     match shape with
     | Number _ -> "Int"
     | Real _ -> "Float"
     | Truth -> "Bool"
+    | Name _
     | Text -> "String"
+    | Pair(first, second) -> $"( {elm first}, {elm second} )"
+    | Table(key, value) -> elm (Many(Pair(key, value)))
     | Object(name, _)
     | Held(name, _, _) -> name
     | Optional shape -> "Maybe " + inner shape
@@ -497,13 +585,39 @@ let private signature call =
                | Stopping -> None))
     let answer =
         let output = elm call.Output
-        let output = if output.Contains ' ' then $"({output})" else output
+        let output = if output.Contains ' ' && not (output.StartsWith "( ") then $"({output})" else output
         if call.Wanted.Total then elm call.Output
         elif call.Wanted.Pure then $"Result Failure {output}"
         else $"Task Failure {output}"
     (inputs |> List.map (fun shape -> let text = elm shape in if text.Contains "->" then $"({text})" else text))
     @ [ answer ]
     |> String.concat " -> "
+
+/// The names that an enum allows, for whoever reads the module.
+let private names call =
+    let rec enums shape =
+        match shape with
+        | Name kind -> [ kind ]
+        | Optional inner
+        | Many inner -> enums inner
+        | Pair(first, second)
+        | Table(first, second) -> enums first @ enums second
+        | _ -> []
+    let given =
+        call.Arguments
+        |> List.collect (function
+            | Given(_, shape) -> enums shape
+            | Stopping -> [])
+    let most = 30
+    (given @ enums call.Output)
+    |> List.distinct
+    |> List.map (fun kind ->
+        let all = Enum.GetNames kind
+        let shown = all |> Array.truncate most |> Array.toList |> List.chunkBySize 5
+        let lines = shown |> List.map (String.concat ", ") |> String.concat ",\n"
+        let rest = if all.Length > most then $"\nand {all.Length - most} more" else ""
+        $"\n\nA {kind.Name} is one of these names, or for flags several with commas between:\n{lines}{rest}")
+    |> String.concat ""
 
 let private header source =
     $"Written by `dotelm bind` from {source}. Change the list and run it again instead of editing this file."
@@ -524,8 +638,12 @@ let elmModule source (request: Request) (bound: Bound) =
                |> List.map (fun (wanted, why) -> $"  - `{wanted.Elm}`, {wanted.Method}: {why}.")
                |> String.concat "\n")
     let types = request.Types |> List.map (fun (name, dotnet) -> $"{{-| A {dotnet}. -}}\ntype {name}\n\n\n")
+    let described (method: string) =
+        if method.Length <= 110 then method else method.Replace("(", "(\n  ").Replace(">,", ">,\n  ")
     let functions =
-        bound.Calls |> List.map (fun call -> $"{{-| {call.Wanted.Method} -}}\n{call.Wanted.Elm} : {signature call}\n")
+        bound.Calls
+        |> List.map (fun call ->
+            $"{{-| {described call.Wanted.Method}{names call} -}}\n{call.Wanted.Elm} : {signature call}\n")
     String.concat "" [
         $"""foreign module {request.Module} exposing
     ( {String.Join("\n    , ", exposed)}
@@ -553,7 +671,10 @@ let rec private dotnet shape : string =
     | Number _ -> "long"
     | Real _ -> "double"
     | Truth -> "bool"
+    | Name _
     | Text -> "string"
+    | Pair(first, second) -> $"ElmTuple<{dotnet first}, {dotnet second}>"
+    | Table(key, value) -> dotnet (Many(Pair(key, value)))
     | Object(_, kind) -> csharp kind
     | Held(_, kind, _) -> $"Handle<{csharp kind}>"
     | Optional shape -> $"Maybe<{dotnet shape}>"
@@ -582,14 +703,21 @@ let private local (name: string) = if keywords.Contains name then "@" + name els
 /// Elm's value as the method takes it. Narrowing is checked, so a number too big for an `int` is a failure.
 let rec private toDotnet depth shape (value: string) =
     let item = $"item{depth}"
+    let both first second =
+        let key, value = $"key{depth}", $"value{depth}"
+        $"{key} => {toDotnet (depth + 1) first key}, {value} => {toDotnet (depth + 1) second value}"
     match shape with
+    | Name kind -> $"Bound.Named<{csharp kind}>({value})"
+    | Pair(first, second) -> $"Bound.EntryOf({value}, {both first second})"
+    | Table(first, second) -> $"Bound.DictionaryOf({value}, {both first second})"
     | Number kind when kind = typeof<int64> -> value
     | Number kind -> $"checked(({csharp kind}){value})"
     | Real kind when kind = typeof<single> -> $"(float){value}"
     | Optional(Number kind | Real kind) when kind <> typeof<int64> && kind <> typeof<double> ->
         $"checked(({csharp kind}?)Bound.OrNone({value}))"
     | Optional(Number _ | Real _ | Truth) -> $"Bound.OrNone({value})"
-    | Optional(Many inner) -> $"Bound.OrNull({value}) is {{ }} {item} ? {toDotnet (depth + 1) (Many inner) item} : null"
+    | Optional(Many _ | Name _ | Pair _ | Table _ as inner) ->
+        $"Bound.OrNull({value}) is {{ }} {item} ? {toDotnet (depth + 1) inner item} : null"
     | Optional(Held _) -> $"Bound.OrNull({value})?.Value"
     | Optional _ -> $"Bound.OrNull({value})"
     | Held _ -> value + ".Value"
@@ -612,6 +740,13 @@ let rec private toElm depth what shape (value: string) =
     | Real kind when kind = typeof<single> -> $"(double)({value})"
     | Real _
     | Truth -> value
+    | Name _ -> $"Bound.NameOf({value})"
+    | Pair(first, second)
+    | Table(first, second) ->
+        let key, entry = $"key{depth}", $"value{depth}"
+        let first = toElm (depth + 1) ("a key of " + what) first key
+        let second = toElm (depth + 1) ("a value of " + what) second entry
+        $"Bound.PairOf({value}, {key} => {first}, {entry} => {second})"
     | Text
     | Object _ -> $"Bound.NotNull({value}, \"{what}\")"
     | Held(_, _, shared) -> $"Bound.Borrow(Bound.NotNull({value}, \"{what}\"), {sharing shared})"
@@ -667,7 +802,8 @@ let private lambda (text: string) =
 /// Code that is too long for its line is split as C# formatters split it: after an arrow, or one argument a line.
 let rec private layout indent (text: string) =
     let pad width = String(' ', width)
-    if indent + text.Length <= 120 then
+    // One place is for the comma or semicolon that may follow.
+    if indent + text.Length < 120 then
         text
     else
         match lambda text, call text with
@@ -751,19 +887,37 @@ let private method moduleName call =
             if call.Member.IsSpecialName && call.Member.Name.StartsWith "get_" && call.Arguments.IsEmpty then
                 call.Member.Name.Substring 4
             else
-                $"{call.Member.Name}({arguments})"
+                let types =
+                    if call.Member.IsGenericMethod then
+                        let given = call.Member.GetGenericArguments() |> Array.map csharp |> String.concat ", "
+                        $"<{given}>"
+                    else
+                        ""
+                $"{call.Member.Name}{types}({arguments})"
         if call.Member.IsConstructor then $"new {csharp owner}({arguments})"
         elif call.Member.IsStatic then $"{csharp owner}.{used}"
         else $"""{toDotnet 0 call.Self.Value "self"}.{used}"""
-    let returns, body = result call $"{owner.Name}.{call.Member.Name}" invoke (uses call)
+    let returns, body =
+        result
+            call
+            $"{if owner.IsGenericType then written false owner else owner.Name}.{call.Member.Name}"
+            invoke
+            (uses call)
     let effect =
         if call.Wanted.Pure then
             ""
         else
-            let name = call.Wanted.Effect |> Option.defaultValue owner.FullName
+            let name = call.Wanted.Effect |> Option.defaultValue (listed owner)
             $", Effect(\"{name}\")"
+    let declaration =
+        let start = $"    public static {returns} {upper call.Wanted.Elm}("
+        let line = start + String.Join(", ", parameters) + ")"
+        if line.Length + 3 <= 120 then
+            line
+        else
+            start + "\n        " + String.Join(",\n        ", parameters) + "\n    )"
     $"""    [Elm("{moduleName}.{call.Wanted.Elm}"){effect}]
-    public static {returns} {upper call.Wanted.Elm}({String.Join(", ", parameters)}) =>
+{declaration} =>
         {wrapped body};
 """
 

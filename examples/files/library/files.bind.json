@@ -2,7 +2,7 @@
   "package": "example/files@1.0.0",
   "module": "Files",
   "namespace": "Example.Files",
-  "types": { "Reader": "System.IO.StringReader" },
+  "types": { "Reader": "System.IO.StringReader", "Names": "System.Collections.Generic.Stack<System.String>" },
   "functions": [
     { "elm": "combine", "method": "System.IO.Path.Combine(System.String, System.String)", "pure": true },
     { "elm": "extension", "method": "System.IO.Path.GetExtension(System.String)", "pure": true },
@@ -20,6 +20,26 @@
       "method": "System.String.Join(System.String, System.Collections.Generic.IEnumerable<System.String>)",
       "pure": true
     },
+    { "elm": "attributes", "effect": "files", "method": "System.IO.File.GetAttributes(System.String)" },
+    { "elm": "same", "method": "System.String.Equals(System.String, System.String, System.StringComparison)", "pure": true },
+    {
+      "elm": "distinct",
+      "method": "System.Linq.Enumerable.Distinct<System.String>(System.Collections.Generic.IEnumerable<System.String>)",
+      "pure": true,
+      "neverNull": true
+    },
+    {
+      "elm": "merged",
+      "method": "System.Linq.Enumerable.ToDictionary<System.String, System.Int32>(System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<System.String, System.Int32>>)",
+      "pure": true
+    },
+    {
+      "elm": "lookUp",
+      "method": "System.Collections.Generic.CollectionExtensions.GetValueOrDefault<System.String, System.Int64>(System.Collections.Generic.IReadOnlyDictionary<System.String, System.Int64>, System.String)",
+      "pure": true
+    },
+    { "elm": "names", "method": "System.Collections.Generic.Stack<System.String>..ctor(System.Collections.Generic.IEnumerable<System.String>)" },
+    { "elm": "topName", "method": "System.Collections.Generic.Stack<System.String>.Peek", "neverNull": true },
     { "elm": "variable", "effect": "environment", "method": "System.Environment.GetEnvironmentVariable(System.String)" },
     { "elm": "reader", "method": "System.IO.StringReader..ctor(System.String)" },
     { "elm": "readLine", "method": "System.IO.StringReader.ReadLine" },

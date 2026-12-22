@@ -150,6 +150,38 @@ public static class Bound
     public static Maybe<B> MaybeOf<A, B>(A value, Func<A, B> convert)
         where A : class => value is null ? Maybe<B>.Nothing.Value : new Maybe<B>.Just(convert(value));
 
+    public static Maybe<B> MaybeOf<A, B>(A? value, Func<A, B> convert)
+        where A : struct => value is { } some ? new Maybe<B>.Just(convert(some)) : Maybe<B>.Nothing.Value;
+
+    /// <summary>An enum's value by its name, or by several with commas between. Another name is a failure.</summary>
+    public static A Named<A>(string name)
+        where A : struct, Enum =>
+        Enum.TryParse<A>(name, out var found) && !(name.Length > 0 && (char.IsDigit(name[0]) || name[0] is '-' or '+'))
+            ? found
+            : throw new ArgumentException($"{typeof(A).Name} has no value named {name}.");
+
+    public static string NameOf<A>(A value)
+        where A : struct, Enum => value.ToString();
+
+    public static ElmTuple<A, B> PairOf<K, V, A, B>(KeyValuePair<K, V> entry, Func<K, A> key, Func<V, B> value) =>
+        new(key(entry.Key), value(entry.Value));
+
+    public static KeyValuePair<K, V> EntryOf<K, V, A, B>(ElmTuple<A, B> pair, Func<A, K> key, Func<B, V> value) =>
+        new(key(pair.Item0), value(pair.Item1));
+
+    /// <summary>The last value of a key counts, as in Elm's <c>Dict.fromList</c>.</summary>
+    public static Dictionary<K, V> DictionaryOf<K, V, A, B>(
+        ElmList<ElmTuple<A, B>> pairs,
+        Func<A, K> key,
+        Func<B, V> value
+    )
+    {
+        var found = new Dictionary<K, V>();
+        for (var at = pairs; !at.IsEmpty; at = at.Tail)
+            found[key(at.Head.Item0)] = value(at.Head.Item1);
+        return found;
+    }
+
     public static ElmList<B> ListOf<A, B>(IEnumerable<A> items, Func<A, B> convert)
     {
         var list = new ElmList<B>.Builder();

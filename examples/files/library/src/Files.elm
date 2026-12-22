@@ -1,6 +1,7 @@
 foreign module Files exposing
     ( Failure
     , Reader
+    , Names
     , failureCode
     , failureMessage
     , failureName
@@ -13,6 +14,13 @@ foreign module Files exposing
     , exists
     , files
     , join
+    , attributes
+    , same
+    , distinct
+    , merged
+    , lookUp
+    , names
+    , topName
     , variable
     , reader
     , readLine
@@ -36,6 +44,10 @@ type Failure
 
 {-| A System.IO.StringReader. -}
 type Reader
+
+
+{-| A System.Collections.Generic.Stack<System.String>. -}
+type Names
 
 
 failureName : Failure -> String
@@ -77,6 +89,47 @@ files : String -> Task Failure (List String)
 
 {-| System.String.Join(System.String, System.Collections.Generic.IEnumerable<System.String>) -}
 join : Maybe String -> List (Maybe String) -> Result Failure String
+
+
+{-| System.IO.File.GetAttributes(System.String)
+
+A FileAttributes is one of these names, or for flags several with commas between:
+None, ReadOnly, Hidden, System, Directory,
+Archive, Device, Normal, Temporary, SparseFile,
+ReparsePoint, Compressed, Offline, NotContentIndexed, Encrypted,
+IntegrityStream, NoScrubData -}
+attributes : String -> Task Failure String
+
+
+{-| System.String.Equals(System.String, System.String, System.StringComparison)
+
+A StringComparison is one of these names, or for flags several with commas between:
+CurrentCulture, CurrentCultureIgnoreCase, InvariantCulture, InvariantCultureIgnoreCase, Ordinal,
+OrdinalIgnoreCase -}
+same : Maybe String -> Maybe String -> String -> Result Failure Bool
+
+
+{-| System.Linq.Enumerable.Distinct<System.String>(System.Collections.Generic.IEnumerable<System.String>) -}
+distinct : List (Maybe String) -> Result Failure (List String)
+
+
+{-| System.Linq.Enumerable.ToDictionary<System.String, System.Int32>(
+  System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<System.String, System.Int32>>) -}
+merged : List ( String, Int ) -> Result Failure (List ( String, Int ))
+
+
+{-| System.Collections.Generic.CollectionExtensions.GetValueOrDefault<System.String, System.Int64>(
+  System.Collections.Generic.IReadOnlyDictionary<System.String, System.Int64>,
+   System.String) -}
+lookUp : List ( String, Int ) -> String -> Result Failure Int
+
+
+{-| System.Collections.Generic.Stack<System.String>..ctor(System.Collections.Generic.IEnumerable<System.String>) -}
+names : List (Maybe String) -> Task Failure Names
+
+
+{-| System.Collections.Generic.Stack<System.String>.Peek -}
+topName : Names -> Task Failure String
 
 
 {-| System.Environment.GetEnvironmentVariable(System.String) -}

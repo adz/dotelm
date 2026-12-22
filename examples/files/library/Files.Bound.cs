@@ -6,6 +6,7 @@ using DotElm.Core;
 [assembly: ElmPackage("example/files@1.0.0")]
 [assembly: ElmTypeIs("Files.Failure", typeof(Failure))]
 [assembly: ElmTypeIs("Files.Reader", typeof(Handle<global::System.IO.StringReader>))]
+[assembly: ElmTypeIs("Files.Names", typeof(global::System.Collections.Generic.Stack<System.String>))]
 
 namespace Example.Files;
 
@@ -67,6 +68,82 @@ public static class FilesBindings
                 "String.Join"
             )
         );
+
+    [Elm("Files.attributes"), Effect("files")]
+    public static Task<Failure, string> Attributes(string path) =>
+        Bound.Blocking(stop => Bound.NameOf(global::System.IO.File.GetAttributes(path)));
+
+    [Elm("Files.same")]
+    public static Result<Failure, bool> Same(Maybe<string> a, Maybe<string> b, string comparisonType) =>
+        Bound.Pure(() =>
+            string.Equals(
+                Bound.OrNull(a),
+                Bound.OrNull(b),
+                Bound.Named<global::System.StringComparison>(comparisonType)
+            )
+        );
+
+    [Elm("Files.distinct")]
+    public static Result<Failure, ElmList<string>> Distinct(ElmList<Maybe<string>> source) =>
+        Bound.Pure(() =>
+            Bound.ListOf(
+                Bound.NotNull(
+                    global::System.Linq.Enumerable.Distinct<string>(
+                        Bound.ArrayOf(source, item0 => Bound.OrNull(item0))
+                    ),
+                    "Enumerable.Distinct"
+                ),
+                item0 => Bound.NotNull(item0, "an item of Enumerable.Distinct")
+            )
+        );
+
+    [Elm("Files.merged")]
+    public static Result<Failure, ElmList<ElmTuple<string, long>>> Merged(ElmList<ElmTuple<string, long>> source) =>
+        Bound.Pure(() =>
+            Bound.ListOf(
+                Bound.NotNull(
+                    global::System.Linq.Enumerable.ToDictionary<string, int>(
+                        Bound.ArrayOf(
+                            source,
+                            item0 => Bound.EntryOf(item0, key1 => key1, value1 => checked((int)value1))
+                        )
+                    ),
+                    "Enumerable.ToDictionary"
+                ),
+                item0 =>
+                    Bound.PairOf(
+                        item0,
+                        key1 => Bound.NotNull(key1, "a key of an item of Enumerable.ToDictionary"),
+                        value1 => (long)(value1)
+                    )
+            )
+        );
+
+    [Elm("Files.lookUp")]
+    public static Result<Failure, long> LookUp(ElmList<ElmTuple<string, long>> dictionary, string key) =>
+        Bound.Pure(() =>
+            global::System.Collections.Generic.CollectionExtensions.GetValueOrDefault<string, long>(
+                Bound.DictionaryOf(dictionary, key0 => key0, value0 => value0),
+                key
+            )
+        );
+
+    [Elm("Files.names"), Effect("System.Collections.Generic.Stack<string>")]
+    public static Task<Failure, global::System.Collections.Generic.Stack<string>> Names(
+        ElmList<Maybe<string>> collection
+    ) =>
+        Bound.Blocking(stop =>
+            Bound.NotNull(
+                new global::System.Collections.Generic.Stack<string>(
+                    Bound.ArrayOf(collection, item0 => Bound.OrNull(item0))
+                ),
+                "Stack<string>..ctor"
+            )
+        );
+
+    [Elm("Files.topName"), Effect("System.Collections.Generic.Stack<string>")]
+    public static Task<Failure, string> TopName(global::System.Collections.Generic.Stack<string> self) =>
+        Bound.Blocking(stop => Bound.NotNull(self.Peek(), "Stack<string>.Peek"));
 
     [Elm("Files.variable"), Effect("environment")]
     public static Task<Failure, Maybe<string>> Variable(string variable) =>

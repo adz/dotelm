@@ -56,6 +56,13 @@ let ``Elm types follow what .NET says of its nulls`` () =
             "exists : Maybe String -> Task Failure Bool"
             "files : String -> Task Failure (List String)"
             "join : Maybe String -> List (Maybe String) -> Result Failure String"
+            "attributes : String -> Task Failure String"
+            "same : Maybe String -> Maybe String -> String -> Result Failure Bool"
+            "distinct : List (Maybe String) -> Result Failure (List String)"
+            "merged : List ( String, Int ) -> Result Failure (List ( String, Int ))"
+            "lookUp : List ( String, Int ) -> String -> Result Failure Int"
+            "names : List (Maybe String) -> Task Failure Names"
+            "topName : Names -> Task Failure String"
             "variable : String -> Task Failure (Maybe String)"
             "reader : String -> Task Failure Reader"
             "readLine : Reader -> Task Failure (Maybe String)"
@@ -71,6 +78,7 @@ let ``what cannot be bound is left out, with the reason`` () =
             "max", "System.Math.Max"
             "watcher", "System.IO.FileSystemWatcher..ctor(System.String)"
             "missing", "System.IO.Nowhere.Thing"
+            "generic", "System.Array.Empty"
         ]
         |> Bind.bind
         |> _.Refused
@@ -81,6 +89,7 @@ let ``what cannot be bound is left out, with the reason`` () =
             "max", (snd refused[1])
             "watcher", "it makes a System.IO.FileSystemWatcher, which has no Elm type: name it under \"types\""
             "missing", "there is no type System.IO.Nowhere"
+            "generic", "it is generic, so give its types, as in Empty<System.String>"
         ],
         refused
     )
@@ -145,6 +154,16 @@ missing path =
     Files.readText path |> Task.map (\_ -> "") |> Task.onError (Files.failureName >> Task.succeed)
 
 
+same : String -> Result String Bool
+same comparison =
+    named (Files.same (Just "A") (Just "a") comparison)
+
+
+pairs : List ( String, Int )
+pairs =
+    [ ( "a", 1 ), ( "b", 2 ) ]
+
+
 failed : Task Files.Failure a -> Task String a
 failed =
     Task.mapError (\failure -> Files.failureName failure ++ " " ++ Files.failureMessage failure)
@@ -171,6 +190,22 @@ main =
                 |> Task.andThen (expect "files" [ path ])
                 |> Task.andThen
                     (\_ -> expect "join" (Ok "a, b") (named (Files.join (Just ", ") [ Just "a", Just "b" ])))
+                |> Task.andThen (\_ -> Files.attributes path |> failed)
+                |> Task.map (\found -> List.member found [ "Normal", "Archive" ])
+                |> Task.andThen (expect "attributes" True)
+                |> Task.andThen (\_ -> expect "enum" (Ok True) (same "OrdinalIgnoreCase"))
+                |> Task.andThen (\_ -> expect "another" (Ok False) (same "Ordinal"))
+                |> Task.andThen (\_ -> expect "no such name" (Err "System.ArgumentException") (same "ordinal"))
+                |> Task.andThen (\_ -> expect "a number" (Err "System.ArgumentException") (same "4"))
+                |> Task.andThen
+                    (\_ -> expect "distinct" (Ok [ "b" ]) (named (Files.distinct [ Just "b", Just "b" ])))
+                |> Task.andThen (\_ -> expect "pairs" (Ok pairs) (named (Files.merged pairs)))
+                |> Task.andThen
+                    (\_ -> expect "twice" (Err "System.ArgumentException") (named (Files.merged (pairs ++ pairs))))
+                |> Task.andThen
+                    (\_ -> expect "last" (Ok 3) (named (Files.lookUp (pairs ++ [ ( "a", 3 ) ]) "a")))
+                |> Task.andThen (\_ -> Files.names [ Just "x", Just "y" ] |> Task.andThen Files.topName |> failed)
+                |> Task.andThen (expect "generic class" "y")
                 |> Task.andThen (\_ -> missing (path ++ ".missing"))
                 |> Task.andThen (expect "missing" "System.IO.FileNotFoundException")
                 |> Task.andThen (\_ -> Files.variable "DOTELM_BIND_TEST_NEVER_SET" |> failed)
