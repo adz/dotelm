@@ -103,9 +103,6 @@ expects state =
             Just (Modbus.reply asked)
 ```
 
-- **Open:** a reply to `WriteRegisters` looks different, so each request needs a reply of its own, and the conversation must
-  choose the right one. The grammar could say which belongs to which.
-
 ## Modbus on a serial line
 
 The same messages in another frame. It has no length: a frame ends when the line is silent for a while.
@@ -226,9 +223,42 @@ What it showed:
 - Every error names the field and the byte.
 - Reading ends, and holds no more than a known number of bytes.
 
+## Questions and their replies
+
+A request names its reply, so that one can never be taken for another:
+
+```text
+message ReadRegisters reply(Registers)
+```
+
+The reply need not come next. A device may have to wait, or read something else first. So an incoming request gives the
+conversation a `Question Registers`, a value that its state has to carry through as many states as it takes:
+
+```elm
+type State
+    = Idle
+    | Settling (Question Registers) ReadRegisters
+    | ReadingSensor (Question Registers) Int
+```
+
+`answer : Question reply -> reply -> Action` is the only way to reply.
+
+| Mistake | Found by |
+| --- | --- |
+| A reply that nobody asked for, or of another kind | The types |
+| A state that has forgotten who asked | The types: it cannot be made without the question |
+| A question that is dropped, or answered twice | A rule: after each step, every question that was open is in the state or was answered, and only once |
+| Waiting for ever | Every wait has a limit |
+
+Elm's types cannot say the third, because a value may be used twice or not at all. The compiler knows which states hold a
+`Question`, so it can write that rule itself. **Open:** whether the prover can answer it for real conversations.
+
+The side that asks is the same the other way round: its state holds what it asked until the reply comes.
+
 ## Before it is built
 
 1. Settle the two open points on text.
-2. Write the Modbus conversation in Elm against types written by hand. If that is not clearly simpler than `Modbus.fs`, a
-   grammar in front of it will not help.
+2. Write the Modbus conversation in Elm against types written by hand, with the rule about questions written by
+   hand too. If the rule cannot be proved, or this is not clearly simpler than `Modbus.fs`, a grammar in front of it
+   will not help.
 3. Then the grammar itself, with Modbus TCP as its first user and the tests that `Modbus.fs` passes today.
