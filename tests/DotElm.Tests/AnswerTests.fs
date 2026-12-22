@@ -4,29 +4,20 @@
 module DotElm.Tests.AnswerTests
 
 open System
-open System.Diagnostics
 open System.IO
 open System.Text.Json
+open DotElm.Cli
 open Xunit
 
 let private folder name = Path.Combine(__SOURCE_DIRECTORY__, "fixtures", "answers", name)
 
 /// Runs `prove --full` as a user would: each answer's code, property and message.
-let private report name =
-    let start = ProcessStartInfo(RedirectStandardOutput = true, RedirectStandardError = true)
-    if Path.GetFileNameWithoutExtension Environment.ProcessPath = "dotnet" then
-        start.FileName <- Environment.ProcessPath
-        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "dotelm.dll"))
-    else
-        start.FileName <- Path.Combine(AppContext.BaseDirectory, "dotelm")
-    for argument in [ "prove"; "--project"; folder name; "--full"; "--format"; "json" ] do
-        start.ArgumentList.Add argument
-    use command = Process.Start start
-    let output = command.StandardOutput.ReadToEndAsync()
-    let problems = command.StandardError.ReadToEnd()
-    command.WaitForExit()
-    let report = JsonDocument.Parse(output.Result).RootElement
-    Assert.True(report.TryGetProperty("diagnostics") |> fst, problems + output.Result)
+let private readReport name =
+    let arguments = [| "prove"; "--project"; folder name; "--full"; "--format"; "json" |]
+    let _, output, problems = Screen.capture (fun () -> Program.main arguments)
+    use document = JsonDocument.Parse output
+    let report = document.RootElement
+    Assert.True(report.TryGetProperty("diagnostics") |> fst, problems + output)
     [
         for answer in report.GetProperty("diagnostics").EnumerateArray() do
             let id = answer.GetProperty("id").GetString()
@@ -35,6 +26,16 @@ let private report name =
                 id.Substring(id.LastIndexOf ':' + 1),
                 answer.GetProperty("found").GetString()
     ]
+
+// Several assertions inspect the same immutable fixture and command output.
+let private reports =
+    Directory.GetDirectories(Path.Combine(__SOURCE_DIRECTORY__, "fixtures", "answers"))
+    |> Array.map (fun path ->
+        let name = Path.GetFileName path
+        name, lazy (readReport name))
+    |> Map.ofArray
+
+let private report name = reports[name].Value
 
 /// One `CODE property` line per answer, sorted.
 let private answers name = report name |> List.map (fun (code, property, _) -> code + " " + property) |> List.sort
@@ -102,24 +103,21 @@ let ``a sibling promise does not hold back an invariant and messages use the pro
         Assert.False(found.Contains("depends on Meter.add keeping add/"), property + ": " + found)
 
 /// `build --release` as a user runs it: exit code and what it reports on standard error.
-let private release name =
-    let start = ProcessStartInfo(RedirectStandardOutput = true, RedirectStandardError = true)
-    if Path.GetFileNameWithoutExtension Environment.ProcessPath = "dotnet" then
-        start.FileName <- Environment.ProcessPath
-        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "dotelm.dll"))
-    else
-        start.FileName <- Path.Combine(AppContext.BaseDirectory, "dotelm")
+let private buildRelease name =
     let out = Path.Combine(Path.GetTempPath(), $"dotelm-release-{Guid.NewGuid():N}.dll")
     let project = Path.Combine(__SOURCE_DIRECTORY__, "fixtures", "release", name)
-    for argument in [ "build"; "--project"; project; "--out"; out; "--release" ] do
-        start.ArgumentList.Add argument
-    use command = Process.Start start
-    let output = command.StandardOutput.ReadToEndAsync()
-    let problems = command.StandardError.ReadToEnd()
-    command.WaitForExit()
+    let arguments = [| "build"; "--project"; project; "--out"; out; "--release" |]
+    let code, output, problems = Screen.capture (fun () -> Program.main arguments)
     let built = File.Exists out
     if built then File.Delete out
-    command.ExitCode, built, problems + output.Result
+    code, built, problems + output
+
+let private releases =
+    [ "proved"; "refuted"; "unproved"; "approved"; "stale" ]
+    |> List.map (fun name -> name, lazy (buildRelease name))
+    |> Map.ofList
+
+let private release name = releases[name].Value
 
 /// A release build needs everything proved: a failing check always blocks it, an unproved rule blocks it unless
 /// release-exceptions.json lists it with a reason (then the output names it), and a listed property that is now

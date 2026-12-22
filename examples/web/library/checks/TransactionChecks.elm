@@ -1,4 +1,4 @@
-module TransactionChecks exposing (committedMeansCommitted, everyCallAllowed, nothingSkipped, staysRight, startsRight)
+module TransactionChecks exposing (committedMeansCommitted, everyCallAllowed, nothingSkipped, startsRight, staysRight)
 
 {-| What `Transaction.Protocol` does in every phase and after every reply. SQLite itself says whether a transaction is
 open, so nothing is assumed about when it undoes one.

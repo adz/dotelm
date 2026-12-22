@@ -29,7 +29,7 @@ perform connection phase =
     case ( Protocol.op phase, phase ) of
         ( Just call, _ ) ->
             request connection call
-                |> Task.andThen (\( problem, open ) -> perform connection (Protocol.next { problem = problem, open = open } phase))
+                |> Task.andThen (\reply -> perform connection (Protocol.next reply phase))
 
         ( Nothing, Protocol.Ended outcome ) ->
             Task.succeed outcome
@@ -38,20 +38,21 @@ perform connection phase =
             Task.succeed (Broken "the transaction stopped halfway")
 
 
-request : Connection -> Op Statement -> Task x ( Maybe String, Bool )
+request : Connection -> Op Statement -> Task x Protocol.Reply
 request connection call =
-    case call of
-        Begin ->
-            Connection.perform connection "begin immediate" []
+    Task.map (\( problem, open ) -> { problem = problem, open = open }) <|
+        case call of
+            Begin ->
+                Connection.perform connection "begin immediate" []
 
-        Execute { sql, values } ->
-            Connection.perform connection sql values
+            Execute { sql, values } ->
+                Connection.perform connection sql values
 
-        Commit ->
-            Connection.perform connection "commit" []
+            Commit ->
+                Connection.perform connection "commit" []
 
-        Rollback ->
-            Connection.perform connection "rollback" []
+            Rollback ->
+                Connection.perform connection "rollback" []
 
 
 result : Outcome -> Task String ()

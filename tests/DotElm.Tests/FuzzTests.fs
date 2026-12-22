@@ -2,8 +2,31 @@ module DotElm.Tests.FuzzTests
 
 open System.IO
 open System.Text.Json.Nodes
+open DotElm.Cli
+open DotElm.Compiler.Checking
 open DotElm.Tests.VerificationTests
 open Xunit
+
+let private catalog =
+    lazy
+        (Bootstrap.load Project.libraries
+         |> Result.bind Project.withTests
+         |> Result.defaultWith (Diagnostics.text >> failwith))
+
+let private run count evaluationMilliseconds shrinkMilliseconds folder =
+    // Keep every sample, but do not spend production-sized budgets on deliberately endless work.
+    let settings = {
+        Verification.defaults with
+            Count = count
+            Limits = {
+                Verification.defaults.Limits with
+                    EvaluationMilliseconds = evaluationMilliseconds
+                    FuzzMilliseconds = 1000
+                    ShrinkMilliseconds = shrinkMilliseconds
+            }
+    }
+    let report = TestSuite.run catalog.Value [ typeof<DotElm.Core.Order>.Assembly ] folder None settings
+    Verification.exitCode report, Verification.json report, ""
 
 let private source first second =
     "module Spec exposing (suite)\nimport Expect\nimport Fuzz\nimport Test exposing (describe, fuzz)\n"
@@ -54,7 +77,7 @@ let ``hanging fuzz generation and shrinking fail while the next leaf still runs`
         + ") \"hang\" (\\_ -> Expect.fail \"fail\"), "
         + "test \"after\" (\\_ -> Expect.pass) ]\n"
     project body (fun folder ->
-        let code, output, errors = invoke [ "test"; "--project"; folder; "--count"; "1"; "--format"; "json" ]
+        let code, output, errors = run 1 1000 100 folder
         Assert.True((code = 1), output + errors)
         let found =
             JsonNode.Parse(output).["results"].AsArray()
@@ -65,18 +88,20 @@ let ``hanging fuzz generation and shrinking fail while the next leaf still runs`
         Assert.Equal("V001", found["Spec.suite/bounded/after"]))
 
 [<Theory>]
-[<InlineData("Fuzz.int", "Expect.atMost 100 value", "101", "shrinking completed")>]
+[<InlineData("Fuzz.int", "Expect.atMost 100 value", "101", "shrinking completed", 2000)>]
 [<InlineData("Fuzz.custom (Random.constant 5) (\\n -> Shrink.map (always (n + 1)) (Shrink.bool True))",
              "Expect.fail \"no\"",
              "",
-             "a smaller failing value may exist")>]
-let ``a failure found by sampling stays a failure however long shrinking takes`` fuzzer body given shrink =
+             "a smaller failing value may exist",
+             100)>]
+let ``a failure found by sampling stays a failure however long shrinking takes`` fuzzer body given shrink budget =
     let source =
         "module Spec exposing (suite)\nimport Expect\nimport Fuzz\nimport Random\nimport Shrink\n"
         + "import Test exposing (fuzz)\n"
         + $"suite = fuzz ({fuzzer}) \"found\" (\\value -> {body})\n"
     project source (fun folder ->
-        let code, output, errors = invoke [ "test"; "--project"; folder; "--format"; "json" ]
+        let defaults = Verification.defaults
+        let code, output, errors = run defaults.Count defaults.Limits.EvaluationMilliseconds budget folder
         Assert.True((code = 1), output + errors)
         let result = JsonNode.Parse(output).["results"].[0]
         Assert.True((result["code"].GetValue<string>() = "V002"), output)

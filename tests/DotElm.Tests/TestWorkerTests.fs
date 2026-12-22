@@ -5,6 +5,7 @@ open System.Diagnostics
 open System.IO
 open System.Text.Json.Nodes
 open DotElm.Cli
+open DotElm.Compiler.Checking
 open DotElm.Tests.VerificationTests
 open Xunit
 
@@ -32,6 +33,25 @@ children : String -> Bool
     )
     [ "--library"; library; "--assembly"; typeof<WorkerFixtures.Adversary>.Assembly.Location ]
 
+let private catalog =
+    lazy
+        (project "" (fun folder ->
+            foreign folder |> ignore
+            Bootstrap.load Project.libraries
+            |> Result.bind (Bootstrap.add (Path.Combine(folder, "test-library")))
+            |> Result.bind Project.withTests
+            |> Result.defaultWith (Diagnostics.text >> failwith)))
+
+let private run evaluationMilliseconds folder =
+    // These test isolation, not the CLI's default waiting time. Workers are never shared.
+    let settings = {
+        Verification.defaults with
+            Limits = { Verification.defaults.Limits with EvaluationMilliseconds = evaluationMilliseconds }
+    }
+    let assemblies = [ typeof<DotElm.Core.Order>.Assembly; typeof<WorkerFixtures.Adversary>.Assembly ]
+    let report = TestSuite.run catalog.Value assemblies folder None settings
+    Verification.exitCode report, Verification.json report, ""
+
 let private source expression =
     "module Spec exposing (suite)\nimport Expect\nimport Test exposing (describe, test)\nimport Verification\n"
     + "recursive : Int -> Int\nrecursive n = if n < 0 then 0 else 1 + recursive (n + 1)\n"
@@ -55,7 +75,8 @@ let private results (text: string) =
 [<InlineData("Expect.true \"memory\" (Verification.memory ())", "V004", "memory limit")>]
 let ``an unsafe leaf fails with its own code without hiding its sibling`` expression expected detail =
     project (source expression) (fun folder ->
-        let code, output, errors = invoke ([ "test"; "--project"; folder; "--format"; "json" ] @ foreign folder)
+        let budget = if detail = "time limit" then 1000 else Verification.defaults.Limits.EvaluationMilliseconds
+        let code, output, errors = run budget folder
         Assert.True((code = 1), output + errors)
         let found = results output
         Assert.True(found.ContainsKey "Spec.suite/safety/broken", output)
@@ -70,7 +91,7 @@ let ``a timeout kills and reaps the worker descendants`` () =
         let expression =
             "Expect.true \"children\" (Verification.children " + System.Text.Json.JsonSerializer.Serialize path + ")"
         File.WriteAllText(Path.Combine(folder, "tests/Spec.elm"), source expression)
-        let code, output, errors = invoke ([ "test"; "--project"; folder; "--format"; "json" ] @ foreign folder)
+        let code, output, errors = run 1000 folder
         Assert.True((code = 1), output + errors)
         Assert.Equal("V004", (results output).["Spec.suite/safety/broken"].["code"].GetValue<string>())
         Assert.True(File.Exists path, output)

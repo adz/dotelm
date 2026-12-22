@@ -6,6 +6,19 @@ open DotElm.Compiler.Checking
 open DotElm.Tests.GenerateTests
 open Xunit
 
+// Only the application changes; each cold build still starts with an empty generated cache.
+let private libraries =
+    lazy
+        (let snapshot = Libraries.withLibraries ()
+         let _, reply = Session.update 0L [] snapshot
+         let cache, _, _ = Build.prepare catalog.Value snapshot reply.Interfaces Build.empty
+         snapshot, cache)
+
+let private cold files version =
+    let snapshot, cache = libraries.Value
+    let snapshot, reply = Session.update version (List.map Session.Replace files) snapshot
+    snapshot, reply, cache
+
 [<Fact>]
 let ``condition edits rebuild no program code but callers see their new promises`` () =
     let provider condition =
@@ -17,7 +30,8 @@ let ``condition edits rebuild no program code but callers see their new promises
     let caller = {
         source
             "Laws"
-            "module Laws exposing (identity)\nimport Provider\nidentity : Int -> Bool\nidentity number = Provider.keep number == number" with
+            ("module Laws exposing (identity)\nimport Provider\nidentity : Int -> Bool\n"
+             + "identity number = Provider.keep number == number") with
             Path = "checks/Laws.elm"
     }
     let catalog = catalog.Value
@@ -121,7 +135,8 @@ let ``adding private generic code and types does not compile importers`` () =
     let changed = {
         a with
             Text =
-                "module A exposing (f)\ntype Hidden a = Hidden a\nhidden : Hidden a -> a\nhidden (Hidden x) = x\nf x = x\n"
+                "module A exposing (f)\ntype Hidden a = Hidden a\nhidden : Hidden a -> a\n"
+                + "hidden (Hidden x) = x\nf x = x\n"
     }
     let next, reply = Session.update 2L [ Session.Replace changed ] first
     let _, bundle, work = build next reply cache
@@ -134,8 +149,9 @@ let ``adding private generic code and types does not compile importers`` () =
 let ``module assemblies are cold identical after seeded shape and dependency edits`` () =
     let catalog = catalog.Value
     let random = Random 8128
-    let mutable snapshot = Session.empty catalog
-    let mutable cache = Build.empty
+    let initial, initialCache = libraries.Value
+    let mutable snapshot = initial
+    let mutable cache = initialCache
     for version in 1L .. 12L do
         let number = random.Next(1, 100)
         let extra = if random.Next(2) = 0 then "" else ", text = \"new\""
@@ -146,7 +162,8 @@ let ``module assemblies are cold identical after seeded shape and dependency edi
         let b =
             source
                 "B"
-                "module B exposing (it)\nimport A exposing (Box(..))\nit : Int\nit = case A.f 4 of\n    Box row -> row.value\n"
+                ("module B exposing (it)\nimport A exposing (Box(..))\nit : Int\n"
+                 + "it = case A.f 4 of\n    Box row -> row.value\n")
         let files = [ a; b ]
         let next, reply = Session.update version (List.map Session.Replace files) snapshot
         Assert.Empty reply.Diagnostics
@@ -158,8 +175,8 @@ let ``module assemblies are cold identical after seeded shape and dependency edi
             | Ok result -> result
             | Error problems -> failwith (String.Join("\n", problems))
         let updated, incremental, _ = build next reply cache
-        let cold, coldReply = Session.empty catalog |> Session.update version (List.map Session.Replace files)
-        let _, fresh, _ = build cold coldReply Build.empty
+        let cold, coldReply, coldCache = cold files version
+        let _, fresh, _ = build cold coldReply coldCache
         Assert.Equal<string list>(
             Map.keys fresh.Assemblies |> List.ofSeq,
             Map.keys incremental.Assemblies |> List.ofSeq
@@ -177,8 +194,9 @@ let ``module assemblies are cold identical after seeded shape and dependency edi
 let ``cached core gives cold assembly bytes over seeded edits, removals and public changes`` () =
     let catalog = catalog.Value
     let random = Random 20261220
-    let mutable snapshot = Session.empty catalog
-    let mutable cache = Build.empty
+    let initial, initialCache = libraries.Value
+    let mutable snapshot = initial
+    let mutable cache = initialCache
     for version in 1L .. 12L do
         let number = random.Next(1, 100)
         let extra = if random.Next(2) = 0 then "" else ", text = \"new\""
@@ -190,19 +208,16 @@ let ``cached core gives cold assembly bytes over seeded edits, removals and publ
         let next, reply = Session.update version edits snapshot
         Assert.Empty reply.Diagnostics
         let updated, incremental, _ = Build.prepare catalog next reply.Interfaces cache
-        let fresh, coldReply = Session.empty catalog |> Session.update version (List.map Session.Replace files)
-        let _, cold, _ = Build.prepare catalog fresh coldReply.Interfaces Build.empty
+        let fresh, coldReply, coldCache = cold files version
+        let _, cold, _ = Build.prepare catalog fresh coldReply.Interfaces coldCache
         let roots = [ { Module = b.Id; Name = "it" } ]
         let image modules = Generated.image (Bootstrap.contents catalog) modules roots
         Assert.Equal<byte array>(image cold, image incremental)
         snapshot <- next
         cache <- updated
 
-[<Theory>]
-[<InlineData(41)>]
-[<InlineData(7)>]
-let ``edits along a chain of modules give what a cold build gives`` (seed: int) =
-    // What each module may say. Not every choice fits every other: then there are errors, and the next edit goes on from there.
+let private chainChoices () =
+    // Invalid combinations exercise recovery before the next edit.
     let choices =
         [
             "T",
@@ -239,11 +254,19 @@ let ``edits along a chain of modules give what a cold build gives`` (seed: int) 
             "C",
             [
                 "it = ( round (B.go 4 2), List.length B.kept, B.row.one )"
-                "it = ( List.foldl (\\n all -> n + all) 0 (List.map (B.go 4) [ 1, 2 ]) |> round, List.length (B.kept ++ B.kept), .one B.row )"
+                "it = ( List.foldl (\\n all -> n + all) 0 (List.map (B.go 4) [ 1, 2 ]) |> round, "
+                + "List.length (B.kept ++ B.kept), .one B.row )"
             ]
             |> List.map (fun it -> "module C exposing (it)\nimport B\n" + it + "\n")
         ]
         |> List.map (fun (name, texts) -> name, Array.ofList texts)
+    choices
+
+[<Theory>]
+[<InlineData(41)>]
+[<InlineData(7)>]
+let ``edits along a chain of modules give what a cold build gives`` (seed: int) =
+    let choices = chainChoices ()
     let catalog = catalog.Value
     let random = Random seed
     let roots = [ { Module = (source "C" "").Id; Name = "it" } ]
@@ -255,9 +278,10 @@ let ``edits along a chain of modules give what a cold build gives`` (seed: int) 
         | Error problems -> failwith (String.Join("\n", problems))
     let chosen = choices |> List.map (fun (name, _) -> name, 0) |> dict |> System.Collections.Generic.Dictionary
     let files () = [ for name, texts in choices -> source name texts[chosen[name]] ]
-    let mutable snapshot, first = Session.empty catalog |> Session.update 1L (List.map Session.Replace (files ()))
+    let initial, first, initialCache = cold (files ()) 1L
+    let mutable snapshot = initial
     Assert.Empty first.Diagnostics
-    let mutable cache, _, _ = build snapshot first Build.empty
+    let mutable cache, _, _ = build snapshot first initialCache
     let mutable compared = 0
     for version in 2L .. 120L do
         let name, texts = choices[random.Next choices.Length]
@@ -267,8 +291,8 @@ let ``edits along a chain of modules give what a cold build gives`` (seed: int) 
         if reply.Diagnostics.IsEmpty then
             let updated, bundle, _ = build next reply cache
             cache <- updated
-            let cold, coldReply = Session.empty catalog |> Session.update version (List.map Session.Replace (files ()))
-            let _, fresh, _ = build cold coldReply Build.empty
+            let cold, coldReply, coldCache = cold (files ()) version
+            let _, fresh, _ = build cold coldReply coldCache
             let told = String.Join("\n", files () |> List.map _.Text)
             for KeyValue(part, bytes) in fresh.Assemblies do
                 Assert.True(

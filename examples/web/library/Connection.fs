@@ -51,7 +51,8 @@ type Connections =
                 with
                 // The second: a place in the statement has no value.
                 | :? SqliteException as error -> return Maybe<string>.Just error.Message :> Maybe<string>
-                | :? System.InvalidOperationException as error -> return Maybe<string>.Just error.Message :> Maybe<string>
+                | :? System.InvalidOperationException as error ->
+                    return Maybe<string>.Just error.Message :> Maybe<string>
             }
             return Result<_, _>.Ok(ElmTuple<_, _>(problem, connection.InTransaction)) :> Result<_, _>
         })
