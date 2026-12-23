@@ -55,6 +55,8 @@ main =
 ```
 
 - `every` is the time from one scan to the next, in milliseconds. `limit` is the longest that one scan may take.
+- `keep` is for how many milliseconds the last scans are remembered, here ten minutes. See
+  [What happened before a fault](#what-happened-before-a-fault).
 - `read` and `write` talk to the equipment. Nothing else does: the logic only calculates.
 - `safe` are the outputs that can do no harm. Add a check that they are what you mean by that.
 
@@ -71,6 +73,8 @@ everything is ready before time counts. After that it scans until something ends
 The message says whether the safe outputs were written. A write that has begun is waited for first, so that it cannot
 arrive after them.
 
+Setting the computer's clock changes nothing: scans and limits go by the time that has passed.
+
 To start again after a fault, run it again. Wait a moment first, or it tries without pause while a device is away:
 
 ```elm
@@ -78,6 +82,25 @@ main =
     Control.run loop
         |> Task.onError (\_ -> Process.sleep 1000 |> Task.andThen (\_ -> main))
 ```
+
+## What happened before a fault
+
+After a fault the program first makes the outputs safe. Then it saves its last scans and says where:
+
+```text
+Reading the inputs failed: the level sensor does not answer. The outputs are safe. The last 38 scans are in
+/home/me/tank/recordings/2026-12-23T08-40-56-949.recording.jsonl.
+```
+
+The file has a line for how it ended and what the logic remembered before the first scan. Then each scan has a line, with
+its time in UTC, what it read and what it decided. A scan whose logic failed has no outputs.
+
+- The scans are kept in memory, and older ones are overwritten. Keeping one takes well under a microsecond. Ten minutes
+  at ten scans a second, with eight inputs, took about 1 MB. A large state that is new in every scan takes more.
+- `keep = 0` remembers and saves nothing.
+- The folder `recordings` is made where the program runs. It holds the last ten recordings.
+- If saving fails, or takes longer than 10 seconds, the message says so. The outputs are safe by then.
+- A program that is stopped saves nothing. After a power failure or `kill -9` the scans are gone.
 
 ## The equipment
 
