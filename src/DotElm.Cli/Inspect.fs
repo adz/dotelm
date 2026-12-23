@@ -21,6 +21,8 @@ type Outcome =
 /// The program together with its rules and tests, for the catalog it was made with.
 type Whole = {
     For: Bootstrap.Catalog
+    /// The same with the libraries for tests.
+    Catalog: Bootstrap.Catalog
     Held: Held.Held
     Cache: Build.Cache
     /// Or why nothing can be said about it.
@@ -250,42 +252,39 @@ let private listed (write: 'a -> JsonNode) (items: 'a list) : JsonNode =
 
 let private nameJson = Uses.text >> text
 
-/// The program with its rules and tests, kept until a file changes.
+/// The program with its rules and tests, kept until a file changes. It begins with what is checked already.
 let private whole (state: State) : State * Result<Uses.Program, string> =
-    match checks state with
-    | Error problem -> state, Error problem
-    | Ok sources ->
-        let known =
-            match state.Whole with
-            | Some whole when obj.ReferenceEquals(whole.For, state.Held.Catalog) -> Ok whole
-            | _ ->
-                Project.withTests state.Held.Catalog
-                |> Result.mapError Diagnostics.text
-                |> Result.map (fun catalog -> {
-                    For = state.Held.Catalog
-                    Held = Held.empty catalog
-                    Cache = Build.empty
-                    Program = None
-                })
-        match known with
-        | Error problem -> state, Error problem
-        | Ok whole ->
-            match Held.edits sources whole.Held, whole.Program with
-            | [], Some program -> state, program
-            | edits, _ ->
-                let held, reply = Held.step edits whole.Held
-                let catalog = whole.Held.Catalog
-                let cache, program =
-                    if reply.Diagnostics.IsEmpty then
-                        let cache, modules, _ = Build.prepare catalog held.Snapshot reply.Interfaces whole.Cache
-                        cache, Ok(Core.Deep.run (fun () -> Uses.make catalog state.Library modules))
-                    else
-                        whole.Cache,
-                        Error(
-                            "Who uses what is not known while the code has errors:\n"
-                            + Diagnostics.text reply.Diagnostics
-                        )
-                { state with Whole = Some { whole with Held = held; Cache = cache; Program = Some program } }, program
+    let known =
+        match state.Whole with
+        | Some whole when obj.ReferenceEquals(whole.For, state.Held.Catalog) -> Ok whole
+        | _ ->
+            Project.withTests state.Held.Catalog
+            |> Result.mapError Diagnostics.text
+            |> Result.map (fun catalog -> {
+                For = state.Held.Catalog
+                Catalog = catalog
+                Held = state.Held
+                Cache = Build.empty
+                Program = None
+            })
+    match checks state, known with
+    | Error problem, _
+    | _, Error problem -> state, Error problem
+    | Ok sources, Ok whole ->
+        match Held.edits sources whole.Held, whole.Program with
+        | [], Some program -> state, program
+        | _ ->
+            let held, reply = Held.follow whole.Catalog sources whole.Held
+            let cache, program =
+                if reply.Diagnostics.IsEmpty then
+                    let cache, modules, _ = Build.prepare whole.Catalog held.Snapshot reply.Interfaces whole.Cache
+                    cache, Ok(Core.Deep.run (fun () -> Uses.make whole.Catalog state.Library modules))
+                else
+                    whole.Cache,
+                    Error(
+                        "Who uses what is not known while the code has errors:\n" + Diagnostics.text reply.Diagnostics
+                    )
+            { state with Whole = Some { whole with Held = held; Cache = cache; Program = Some program } }, program
 
 let private effectJson (effect: Generate.Emit.Effect) =
     object' [
@@ -367,7 +366,7 @@ let private check (state: State) : State * Outcome =
         | Some(catalog, checker) when obj.ReferenceEquals(catalog, state.Held.Catalog) -> Ok checker
         | _ ->
             Project.withTests state.Held.Catalog
-            |> Result.map (fun catalog -> Everything.Checker(state.Project, catalog, state.Assemblies))
+            |> Result.map (fun catalog -> Everything.Checker(state.Project, catalog, state.Assemblies, state.Held))
             |> Result.mapError Diagnostics.text
     match checker |> Result.bind (fun checker -> checks state |> Result.map (fun sources -> checker, sources)) with
     | Error problem -> state, Bad problem

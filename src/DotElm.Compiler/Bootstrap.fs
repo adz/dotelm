@@ -1001,20 +1001,12 @@ let internal meanings catalog =
 /// Types that are equal, and shown, by what one of their own functions lists.
 let internal contents catalog = catalog.Profile.Contents
 
-/// Equal for two catalogs exactly when they configure a module the same way, apart from the interfaces it imports.
+/// Equal for two catalogs exactly when they configure a module the same way, apart from what it imports: which modules
+/// its imports mean, and the interfaces of those, are compared by themselves.
 let internal policyKey catalog (id: ModuleId) : byte array =
     let text =
         match Map.tryFind id.Package catalog.Packages with
         | Some package -> package.Text
         | None ->
-            String.Join(
-                "\n",
-                [
-                    if catalog.IsLibrary then "library"
-                    for KeyValue(id, package) in catalog.Packages do
-                        id
-                        for name in package.Exposed do
-                            dotted name
-                ]
-            )
+            $"library {catalog.IsLibrary}, repeated imports {catalog.RepeatedImports = RepeatedImports.LastCounts}"
     SHA256.HashData(Encoding.UTF8.GetBytes(catalog.Profile.Text + "\000" + text))

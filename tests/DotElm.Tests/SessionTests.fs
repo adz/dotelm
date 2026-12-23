@@ -164,6 +164,28 @@ let ``errors follow a declaration that moves`` () =
     Assert.Equal<int list>([ 4 ], moved.Diagnostics.Head.Related |> List.map _.Range.Start.Line)
 
 [<Fact>]
+let ``a module is only checked again for libraries that change what its imports mean`` () =
+    let files = files ()
+    let small = build (files |> Map.remove "library-signatures/elm-url.txt")
+    let sources = put "M" "module M exposing (..)\nimport Url\nvalue = 1\n" :: chain
+    let _, snapshot = let next, reply = update 1L sources (empty small) in reply, next
+    let wider, reply = update 2L [ Reconfigure(build files) ] snapshot
+    let isNew (name: string) = name.StartsWith("Url", StringComparison.Ordinal)
+    Assert.Equal<string list>([ "M" ], worked reply |> List.filter (isNew >> not))
+    Assert.Empty reply.Diagnostics
+    let _, reply = update 3L [ Reconfigure small ] wider
+    Assert.Equal<string list>([ "M" ], worked reply)
+    Assert.Equal<string list>([ "M.elm" ], reply.Diagnostics |> List.map _.Path)
+
+[<Fact>]
+let ``changing what repeated imports do checks the project again`` () =
+    let catalog = build (files ())
+    let _, snapshot = let next, reply = update 1L chain (empty catalog) in reply, next
+    let lenient = Bootstrap.withRepeatedImports RepeatedImports.LastCounts catalog
+    let _, reply = update 2L [ Reconfigure lenient ] snapshot
+    Assert.Equal<string list>([ "A"; "B"; "C"; "D" ], worked reply |> List.sort)
+
+[<Fact>]
 let ``a new catalog rechecks what it configures`` () =
     let files = files ()
     let _, snapshot = let next, reply = update 1L chain (empty (build files)) in reply, next

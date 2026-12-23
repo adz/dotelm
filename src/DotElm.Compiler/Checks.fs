@@ -2329,24 +2329,24 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
 
 /// The rules of a program by the names that their answers have, each with the functions of the program it gets to. That
 /// a rule gets to a function does not say that it notices a mistake there; mutation testing does.
-let rules (modules: Map<ModuleId, Module>) : (GlobalName * Set<GlobalName>) list =
-    let contracts = ChecksContracts.prepare modules
-    let prepared = ChecksRules.prepareWith contracts.Forced contracts.Premises contracts.Modules
-    let written = definitionsIn modules
-    let all = Functions.Graph(definitionsIn prepared.Modules)
-    [
-        for _, definition, _ in selectedProperties prepared.Modules (prepared.Forced + contracts.Forced) do
+let rules (functions: Functions.Graph) (modules: Map<ModuleId, Module>) : (GlobalName * Set<GlobalName>) list =
+    let found forced ignored prepared (all: Functions.Graph) = [
+        for _, definition, _ in selectedProperties prepared forced do
             let name = definition.Name
-            let internal' =
-                contracts.Consistency.ContainsKey name
-                || prepared.Consistency.ContainsKey name
-                || name.Name.EndsWith("/$entry", StringComparison.Ordinal)
-            if not internal' then
+            if not (Set.contains name ignored || name.Name.EndsWith("/$entry", StringComparison.Ordinal)) then
                 // `fill/ensures1` is about `fill`, also where the prover takes its body apart.
                 let about = { name with Name = name.Name.Split('/').[0] }
-                let reached = all.Reached [ name; about ] |> List.filter written.ContainsKey
+                let reached = all.Reached [ name; about ] |> List.filter functions.Definitions.ContainsKey
                 name, Set.remove name (Set.ofList reached)
     ]
+    if ChecksContracts.hasContracts modules || ChecksRules.hasRules modules then
+        let contracts = ChecksContracts.prepare modules
+        let prepared = ChecksRules.prepareWith contracts.Forced contracts.Premises contracts.Modules
+        let ignored = Set.ofSeq (Seq.append contracts.Consistency.Keys prepared.Consistency.Keys)
+        Functions.Graph(definitionsIn prepared.Modules)
+        |> found (prepared.Forced + contracts.Forced) ignored prepared.Modules
+    else
+        found Set.empty Set.empty modules functions
 
 let text (report: Report) =
     let notice = report.Notice |> Option.map (fun n -> n + "\n") |> Option.defaultValue ""

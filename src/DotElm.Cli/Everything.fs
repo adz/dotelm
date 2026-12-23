@@ -42,13 +42,14 @@ let private mistake (diagnostic: Diagnostic) : Verification.Finding = {
 }
 
 /// Keeps what it knows between answers, so that after an edit only what depends on it is done again.
-type Checker(project: string, catalog: Bootstrap.Catalog, assemblies: Reflection.Assembly list) =
+/// `start` is a program that is checked already, to begin with.
+type Checker(project: string, catalog: Bootstrap.Catalog, assemblies: Reflection.Assembly list, ?start: Held.Held) =
     let proofs = Build.PropertySession(catalog, assemblies)
-    let tests = TestAdapter.Adapter(catalog, assemblies)
-    let mutable held = Held.empty catalog
+    let mutable held = start |> Option.defaultWith (fun () -> Held.empty catalog)
+    let tests = TestAdapter.Adapter(catalog, assemblies, (fun () -> held))
 
     let update (sources: SourceFile list) =
-        let next, reply = Held.step (Held.edits sources held) held
+        let next, reply = Held.follow catalog sources held
         held <- next
         reply
 

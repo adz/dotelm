@@ -60,7 +60,7 @@ let make catalog (library: Library.Library) (modules: Map<ModuleId, Core.Module>
         Modules = modules
         Graph = graph
         Rules = [
-            for name, reached in Checks.rules modules do
+            for name, reached in Checks.rules graph modules do
                 { Name = text name; Reaches = reached }
         ]
         Tests = [

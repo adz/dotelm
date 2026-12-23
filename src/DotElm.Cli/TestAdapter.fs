@@ -224,15 +224,16 @@ let isSuite (source: SourceFile) =
         | Error _ -> false)
 
 /// Makes programs that run a project's tests. It keeps what it knows of the last sources, so that the next ones only
-/// cost what is different in them.
-type Adapter(catalog: Bootstrap.Catalog, assemblies: Reflection.Assembly list) =
+/// cost what is different in them. `start` gives a program that is checked already, to begin with.
+type Adapter(catalog: Bootstrap.Catalog, assemblies: Reflection.Assembly list, ?start: unit -> Held.Held) =
     let wider =
         lazy (Bootstrap.generated [ bridgeSource () ] catalog |> Result.defaultWith (Diagnostics.text >> invalidOp))
     let library = lazy (Library.load assemblies)
     let mutable known: (Held.Held * Build.Cache) option = None
+    let begun = defaultArg start (fun () -> Held.empty wider.Value)
     let make sources =
-        let held, cache = known |> Option.defaultWith (fun () -> Held.empty wider.Value, Build.empty)
-        let held, reply = Held.step (Held.edits sources held) held
+        let held, cache = known |> Option.defaultWith (fun () -> begun (), Build.empty)
+        let held, reply = Held.follow wider.Value sources held
         if not reply.Diagnostics.IsEmpty then
             (held, cache), Error reply.Diagnostics
         else

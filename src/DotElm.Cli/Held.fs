@@ -41,3 +41,11 @@ let step (edits: Session.Edit list) (held: Held) : Held * Session.Reply =
         | Session.Remove id -> { held with Sources = held.Sources.Remove id }
         | Session.Reconfigure catalog -> { held with Catalog = catalog }
     List.fold apply next edits, reply
+
+/// Exactly these sources with exactly these libraries. What was checked before counts, also with fewer libraries.
+let follow (catalog: Bootstrap.Catalog) (sources: SourceFile list) (held: Held) : Held * Session.Reply =
+    let edits = edits sources held
+    if obj.ReferenceEquals(catalog, held.Catalog) then
+        step edits held
+    else
+        step (Session.Reconfigure catalog :: edits) held
