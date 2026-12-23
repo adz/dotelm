@@ -1,6 +1,6 @@
 # A grammar for messages
 
-**Open:** a design on paper. Nothing of it is built. What the grammar should give for one Modbus request is written by hand in
+**Agreed on 24 December 2026, and not built yet.** Modbus is the first protocol. What the grammar should give for one Modbus request is written by hand in
 [examples/protocol](../examples/protocol), with two state machines, and that is tested and proved.
 
 Programs that talk to devices and servers read and write messages, of bytes or of text. A grammar says what a message

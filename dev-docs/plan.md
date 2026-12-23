@@ -82,8 +82,51 @@ z3's `rlimit` in place of its time limit. Speed has to be measured alone. An eve
 runs the tests that depend on it. Without the 57 tests that take 2 s or more, the rest take about 43 s on four
 threads; but a build after a change to the compiler takes 70 s by itself, so that has to shrink too.
 
-Hosting, storage, replay, grants, sign-in, clustering and screens are not part of this compiler. They are built on the
+Hosting, storage, grants, sign-in, clustering and screens are not part of this compiler. They are built on the
 boundary by other projects.
+
+## Every idea, and where it stands
+
+On 24 December 2026. A line leaves this list when it is built and described in `docs/`, or refused.
+
+**Next, in this order**
+
+1. The tool reads its environment variables once, when it starts, and passes on what each part needs.
+2. Evaluation: how often is a program that an AI writes wrong, in dotelm, C#, F# and Blood? One control project that grows in ten
+   steps against a pretend Modbus plant that fails in many ways, and an ordinary application with several users at once.
+   What counts is unsafe moments, "done" while something is wrong, and old rules broken by a new change.
+3. The [grammar for messages](message-grammar.md), with Modbus as the first protocol. A real device comes later.
+4. dotelm on Axial 0.19: no effect in our own code that Axial does not manage, and the guardrails in the compiler and the command.
+5. A quick proof gets the same answer on a busy computer. A quick check with other builds beside it found 5 right answers in place
+   of 31, though never a wrong one. Deadlines have to count work, not time (18).
+
+**Later**
+
+- *Correctness over time:* what was proved, tested and changed in each version, kept with the program and compared.
+- *Stronger proofs:* `compare`, division by an unknown number, and values inside lists when a recording is repeated.
+- *Mistakes agents make:* a table "write this, not that" in the instructions of a new project, from what the evaluation shows. A
+  message or guide is changed only after comparing agents with the old and the new text.
+- *Readings kept on disk* until they are sent. A `Jobs.Queue` is only in memory.
+- *Changing the interval or the connection* of a control loop while it runs.
+- *Stopping a long calculation* (17).
+- *A download to install,* and systems other than Linux.
+
+**Agreed in principle, and on hold until asked for**
+
+- *Live upgrade:* a new version takes over a running program with all its state and connections, or is refused with the reasons. A changed
+  type of the state needs a function written for it. A restart keeps nothing. See [architecture.md](architecture.md#what-belongs-where).
+- *The platform:* which version runs where, configuration and screens. It is another product.
+- *More tools written in Elm,* the formatter first (14).
+
+**Not settled**
+
+- Axial as a thin layer over a core written in Elm. Until then decisions stay in functions without effects, so that they can move.
+- A language closer to F#, as a compiler of its own, after the Elm path is finished.
+
+**Refused**
+
+- Flow inside Elm, functions named `with...`, parser combinators for protocols, an environment service, and a forced
+  scan style: a program may use one scan, several loops or jobs.
 
 ## How the work is divided
 
