@@ -77,3 +77,8 @@ let ``only the host reads environment variables`` () =
                     yield System.IO.Path.GetRelativePath(root, path)
     ]
     Assert.Empty offenders
+
+[<Fact>]
+let ``the solver is warmed up once, however many checkers there are`` () =
+    let path = ChecksZ3.findZ3 (TestSurroundings.current ()).Z3
+    Assert.Same(ChecksZ3.prepare path, ChecksZ3.prepare path)

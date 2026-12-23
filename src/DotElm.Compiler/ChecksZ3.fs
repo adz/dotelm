@@ -2,6 +2,7 @@
 module internal DotElm.Compiler.ChecksZ3
 
 open System
+open System.Collections.Concurrent
 open System.Collections.Generic
 open System.Text
 open System.Threading
@@ -54,9 +55,11 @@ let private firstRun (path: string) =
          thread.Start()
          thread)
 
-/// Starts the first question in the background and gives the run that ready waits for.
+let private firstRuns = ConcurrentDictionary<string, Lazy<Thread>>()
+
+/// Starts the first question in the background, once for each solver, and gives the run that ready waits for.
 let prepare (path: string) =
-    let run = firstRun path
+    let run = firstRuns.GetOrAdd(path, firstRun)
     run.Force() |> ignore
     run
 
