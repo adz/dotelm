@@ -422,16 +422,15 @@ type Flows =
             | ValueNone -> Flow.succeed ValueNone)
 
     /// Waits for something that another part of this program does. While all wait, a clock that skips may move.
-    static member Await(work: Func<CancellationToken, Task<'A>>) : Task<'X, 'A> =
-        Task<_, _>(
-            Flow.env
-            |> Flow.bind (fun (world: World) ->
-                Flow.fromTask (fun stop -> task {
-                    let work = work.Invoke stop
-                    do! world.Process.Await work
-                    return! work
-                }))
-        )
+    static member Waiting(work: Flow<World, 'X, 'A>) : Flow<World, 'X, 'A> =
+        Flow.env
+        |> Flow.bind (fun (world: World) ->
+            Flow.fromTask (fun stop -> task {
+                let work = work.StartAsValueTask(world, stop).AsTask()
+                do! world.Process.Await work
+                return! work
+            }))
+        |> Flow.bind Flow.ofExit
 
     /// Tells a process to stop, and does not wait for it.
     static member Stop(other: Process) : unit = other.Cancel()
