@@ -185,6 +185,29 @@ let ``stopping the program makes the outputs safe`` () =
     Assert.Equal(None, run tank.Value clock plant (fun plant -> plant.Reads > 5))
     Assert.True plant.Safe
 
+/// This computer's clock, which somebody sets to another time while the program runs.
+type private Adjusted() =
+    let real = SystemClock() :> DotElm.Core.IClock
+    member val Change = 0. with get, set
+    interface DotElm.Core.IClock with
+        member _.Zone = real.Zone
+        member this.Now = real.Now + this.Change
+        member _.Passed = real.Passed
+        member _.Until(time, stop) = real.Until(time, stop)
+
+[<Theory>]
+[<InlineData(-3_600_000.)>]
+[<InlineData(3_600_000.)>]
+let ``scans go on in time when somebody sets the computer's clock`` change =
+    let clock = Adjusted()
+    let plant = Pretend(read = fun count -> Flow.sync (fun () -> if count = 5 then clock.Change <- change))
+    let services = Services.None.With<DotElm.Core.IClock> clock
+    let began = Diagnostics.Stopwatch.StartNew()
+    let late plant = began.Elapsed > TimeSpan.FromSeconds 10. || (plant: Pretend).Reads >= 15
+    Assert.Equal(None, run patientTank.Value services plant late)
+    Assert.True(plant.Reads >= 15, $"{plant.Reads} scans in {began.Elapsed}")
+    Assert.True plant.Safe
+
 /// The second write turns the heater on, and takes this long to arrive.
 let private onItsWay milliseconds = Pretend(filled = 40L, wire = (fun count -> if count = 2 then milliseconds else 0))
 

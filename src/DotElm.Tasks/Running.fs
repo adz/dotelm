@@ -138,7 +138,7 @@ and [<Sealed>] Run(services: Services, outer: CancellationToken) =
 
     /// Finishes after so many milliseconds of the program's clock.
     member internal _.Sleep(milliseconds: float, stop: CancellationToken) : Task =
-        let due = clock.Now + Math.Max(milliseconds, 0.)
+        let due = clock.Passed + Math.Max(milliseconds, 0.)
         if not simulated then
             clock.Until(due, stop)
         else
@@ -269,7 +269,7 @@ and [<Sealed>] Run(services: Services, outer: CancellationToken) =
 and internal ProcessClock(owner: Process, clock: IClock) =
     interface Axial.IClock with
         member _.UtcNow() = DateTimeOffset.UnixEpoch.AddMilliseconds clock.Now
-        member _.Elapsed() = TimeSpan.FromMilliseconds(clock.Now: float)
+        member _.Elapsed() = TimeSpan.FromMilliseconds(clock.Passed: float)
         member _.Sleep(delay, stop) = owner.Await(owner.Run.Sleep(delay.TotalMilliseconds, stop))
 
 /// Elm's `Task x a`: a description of work, as an Axial flow. Making one does nothing.

@@ -35,11 +35,11 @@ type Cycle<'S>(initial: 'S, period: float, step: Fn<float, Fn<'S, 'S>>, show: Fn
         member _.Run(services, stop) : Task<int> = task {
             let clock = services.Get<IClock>()
             let notes = services.Get<INotes>()
-            let start = clock.Now
+            let start = clock.Passed
             let mutable state = initial
             for turn in 1..3 do
                 do! clock.Until(start + float turn * period, stop)
-                state <- Apply.Call2(step, clock.Now - start, state)
+                state <- Apply.Call2(step, clock.Passed - start, state)
                 notes.Write(show.Call state)
             return 0
         }

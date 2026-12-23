@@ -1,6 +1,7 @@
 namespace DotElm.Core
 
 open System
+open System.Diagnostics
 open System.Threading
 open System.Threading.Tasks
 
@@ -9,7 +10,10 @@ open System.Threading.Tasks
 type IClock =
     /// Milliseconds since the start of 1970, in UTC.
     abstract Now: float
-    /// Finishes when `Now` has reached a time.
+    /// Milliseconds since some moment. Unlike `Now` it goes on evenly when somebody sets the computer's clock, so
+    /// everything that waits or measures how long something takes uses this.
+    abstract Passed: float
+    /// Finishes when `Passed` has reached a time.
     abstract Until: time: float * stop: CancellationToken -> Task
     abstract Zone: TimeZoneInfo
 
@@ -29,8 +33,9 @@ type SystemClock() =
     interface IClock with
         member _.Zone = TimeZoneInfo.Local
         member _.Now = (DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds
+        member _.Passed = Stopwatch.GetElapsedTime(0L).TotalMilliseconds
         member this.Until(time, stop) = task {
-            let left () = time - (this :> IClock).Now
+            let left () = time - (this :> IClock).Passed
             // One delay has an upper limit of some weeks.
             while left () > 0. do
                 do! Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(Math.Min(left (), 86_400_000.))), stop)
@@ -45,6 +50,7 @@ type SimulatedClock(start: float) =
     interface ISkippingClock with
         member _.Zone = TimeZoneInfo.Utc
         member _.Now = now
+        member _.Passed = now
         member this.MoveTo time = this.MoveTo time
         member this.Until(time, stop) =
             stop.ThrowIfCancellationRequested()

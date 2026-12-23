@@ -66,7 +66,7 @@ type Loop =
             start: 'S,
             write: Fn<'O, Task<string, Unit>>
         ) : Task<string, Unit> =
-        let now = Flow.envWith (fun (world: World) -> world.Get<DotElm.Core.IClock>().Now)
+        let now = Flow.envWith (fun (world: World) -> world.Get<DotElm.Core.IClock>().Passed)
         /// Reads and works out the outputs, in what is left of the time since the scan began.
         let calculate state (left: unit -> Step<float>) = flow {
             let! time = left ()
