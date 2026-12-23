@@ -38,12 +38,23 @@ let private scanLine time inputs outputs =
         | None -> ""
     "{" + fields + decided + "}"
 
+let private recordingLines start scans =
+    "{\"recording\":1,\"ended\":\"fault\",\"start\":" + quoted start + "}"
+    :: [ for time, inputs, outputs in scans -> scanLine time inputs outputs ]
+
 let private writeRecording folder start (scans: (string * string * string option) list) =
-    let first = "{\"recording\":1,\"ended\":\"fault\",\"start\":" + quoted start + "}"
-    let lines = first :: [ for time, inputs, outputs in scans -> scanLine time inputs outputs ]
     let path = Path.Combine(folder, "test.recording.jsonl")
-    File.WriteAllLines(path, lines)
+    File.WriteAllLines(path, recordingLines start scans)
     path
+
+let private writeKept folder logic name start scans =
+    let place = Path.Combine(folder, "tests", "recordings", logic)
+    Directory.CreateDirectory place |> ignore
+    let path = Path.Combine(place, name + ".jsonl")
+    File.WriteAllLines(path, recordingLines start scans)
+    path
+
+let private tankStart = "{ filling = False, heating = False }"
 
 let private goodScans count = [
     for number in 1..count -> at number, tankInputs 70 50 "False", Some(tankOutputs "True" "False")
@@ -232,3 +243,180 @@ let ``six thousand scans replay`` () =
         Assert.True((code = 0), $"{code}: {output}{errors}")
         Assert.Equal("The logic decides the same in all 6000 scans.\n", output)
         Assert.Equal("", errors))
+
+[<Fact>]
+let ``a broken ensures condition stops replay before a different decision`` () =
+    let broken =
+        tankSource
+            .Replace("inputs.temperature < 60", "inputs.temperature < 22")
+            .Replace("inputs.level < 60 ||", "inputs.level < 50 ||")
+    project broken (fun folder ->
+        let scans = [ at 1, tankInputs 55 27 "False", Some(tankOutputs "True" "True") ]
+        let file = writeRecording folder tankStart scans
+        let code, output, errors = invoke [ "replay"; file; "--project"; folder; "--logic"; "Tank.scan" ]
+        Assert.True((code = 1), $"{code}: {output}{errors}")
+        Assert.Contains("not (Tuple.second result).heater || inputs.temperature < 22", output)
+        Assert.Contains("src/Tank.elm:", output)
+        Assert.Contains("Scan 1 at 2026-01-01T00:00:01.000Z", output)
+        Assert.Contains("State before: { filling = False, heating = False }", output)
+        Assert.Contains("Inputs: { level = 55, stopPressed = False, temperature = 27 }", output)
+        Assert.Contains("Result: ", output)
+        Assert.DoesNotContain("differs.", output)
+        Assert.Equal("", errors))
+
+[<Fact>]
+let ``a broken requires condition is replayed before the decision`` () =
+    let required =
+        tankSource.Replace(
+            "    ensures not (Tuple.second result).heater || inputs.level >= 30",
+            "    requires inputs.level >= 40\n    ensures not (Tuple.second result).heater || inputs.level >= 30"
+        )
+    project required (fun folder ->
+        let scans = [ at 1, tankInputs 35 50 "False", Some(tankOutputs "True" "True") ]
+        let file = writeRecording folder tankStart scans
+        let code, output, errors = invoke [ "replay"; file; "--project"; folder; "--logic"; "Tank.scan" ]
+        Assert.True((code = 1), $"{code}: {output}{errors}")
+        Assert.Contains("requires inputs.level >= 40", output)
+        Assert.Contains("src/Tank.elm:", output)
+        Assert.Contains("Scan 1", output)
+        Assert.Contains("Result: ", output)
+        Assert.Equal("", errors))
+
+let private invariantSource =
+    """module Tank exposing (Inputs, Outputs, State, start, scan)
+
+
+type State
+    = Level Int
+
+
+invariant (Level amount) -> amount >= 0
+
+
+type alias Inputs =
+    { change : Int }
+
+
+type alias Outputs =
+    { amount : Int }
+
+
+start : State
+start =
+    Level 0
+
+
+scan : Inputs -> State -> ( State, Outputs )
+scan inputs (Level amount) =
+    let
+        next =
+            amount + inputs.change
+    in
+    ( Level next, { amount = next } )
+"""
+
+[<Fact>]
+let ``an invariant of the state type is checked at each scan`` () =
+    project invariantSource (fun folder ->
+        let scans = [ at 1, "{ change = 1 }", Some "{ amount = 1 }"; at 2, "{ change = -5 }", Some "{ amount = -4 }" ]
+        let file = writeRecording folder "Level 0" scans
+        let code, output, errors = invoke [ "replay"; file; "--project"; folder; "--logic"; "Tank.scan" ]
+        Assert.True((code = 1), $"{code}: {output}{errors}")
+        Assert.Contains("invariant (Level amount) -> amount >= 0", output)
+        Assert.Contains("src/Tank.elm:", output)
+        Assert.Contains("Scan 2", output)
+        Assert.Contains("State before: Level 1", output)
+        Assert.Contains("Inputs: { change = -5 }", output)
+        Assert.Contains("Result: ", output)
+        Assert.Contains("Level -4", output)
+        Assert.Equal("", errors))
+
+[<Fact>]
+let ``a module that does not compile shows its name and its errors`` () =
+    let broken =
+        tankSource.Replace(
+            "safe : Outputs\nsafe =\n    { heater = False, inlet = False }",
+            "safe : Outputs\nsafe =\n    1"
+        )
+    project broken (fun folder ->
+        let file = writeRecording folder tankStart (goodScans 1)
+        let code, output, errors = invoke [ "replay"; file; "--project"; folder; "--logic"; "Tank.scan" ]
+        Assert.Equal(2, code)
+        let text = output + errors
+        Assert.Contains("Tank", text)
+        Assert.Contains("src/Tank.elm:", text)
+        Assert.Contains("expected", text)
+        Assert.DoesNotContain("The module has errors; correct them first.", text))
+
+[<Fact>]
+let ``check repeats a kept recording and its failure names approve`` () =
+    let changed = tankSource.Replace("inputs.level < 60 ||", "inputs.level < 50 ||")
+    project changed (fun folder ->
+        writeKept folder "Tank.scan" "tank" tankStart [
+            at 1, tankInputs 55 50 "False", Some(tankOutputs "True" "True")
+        ]
+        |> ignore
+        let code, output, errors = invoke [ "check"; "--project"; folder ]
+        Assert.True((code = 1), $"{code}: {output}{errors}")
+        Assert.Contains("Scan 1 at 2026-01-01T00:00:01.000Z differs.", output)
+        Assert.Contains("then: { heater = True, inlet = True }", output)
+        Assert.Contains("now: { heater = True, inlet = False }", output)
+        Assert.Contains("Tank.scan/tank", output)
+        Assert.Contains("dotelm approve", output))
+
+[<Fact>]
+let ``a kept recording that decides the same passes check`` () =
+    project tankSource (fun folder ->
+        writeKept folder "Tank.scan" "tank" tankStart (goodScans 2) |> ignore
+        let code, output, errors = invoke [ "check"; "--project"; folder ]
+        Assert.True((code = 0), $"{code}: {output}{errors}")
+        Assert.Contains("1 test passed", output))
+
+[<Fact>]
+let ``approve writes the new outputs for a kept recording`` () =
+    let changed = tankSource.Replace("inputs.level < 60 ||", "inputs.level < 50 ||")
+    project changed (fun folder ->
+        let path =
+            writeKept folder "Tank.scan" "tank" tankStart [
+                at 1, tankInputs 55 50 "False", Some(tankOutputs "True" "True")
+            ]
+        let code, _, _ = invoke [ "check"; "--project"; folder ]
+        Assert.Equal(1, code)
+        let code, output, errors = invoke [ "approve"; "--project"; folder ]
+        Assert.True((code = 0), $"{code}: {output}{errors}")
+        Assert.Contains("changed tests/recordings/Tank.scan/tank.jsonl", output)
+        let lines = File.ReadAllLines path
+        let scan = JsonDocument.Parse(lines[1]).RootElement
+        Assert.Equal("{ heater = True, inlet = False }", scan.GetProperty("outputs").GetString())
+        let code, output, errors = invoke [ "check"; "--project"; folder ]
+        Assert.True((code = 0), $"{code}: {output}{errors}"))
+
+[<Fact>]
+let ``approve never writes a broken rule or a fault`` () =
+    let broken =
+        tankSource
+            .Replace("inputs.temperature < 60", "inputs.temperature < 22")
+            .Replace("inputs.level < 60 ||", "inputs.level < 50 ||")
+    project broken (fun folder ->
+        let path =
+            writeKept folder "Tank.scan" "tank" tankStart [
+                at 1, tankInputs 55 27 "False", Some(tankOutputs "True" "True")
+            ]
+        let before = File.ReadAllText path
+        let code, _, _ = invoke [ "approve"; "--project"; folder ]
+        Assert.NotEqual(0, code)
+        Assert.Equal(before, File.ReadAllText path))
+    let faulty =
+        tankSource.Replace(
+            "if inputs.stopPressed then",
+            "if (if inputs.level == 99 then 9223372036854775807 + 1 else 0) == 0 && inputs.stopPressed then"
+        )
+    project faulty (fun folder ->
+        let path =
+            writeKept folder "Tank.scan" "tank" tankStart [
+                at 1, tankInputs 99 50 "False", Some(tankOutputs "True" "False")
+            ]
+        let before = File.ReadAllText path
+        let code, _, _ = invoke [ "approve"; "--project"; folder ]
+        Assert.NotEqual(0, code)
+        Assert.Equal(before, File.ReadAllText path))

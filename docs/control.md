@@ -104,8 +104,8 @@ its time in UTC, what it read and what it decided. A scan whose logic failed has
 
 ## Repeating it
 
-`dotelm replay` runs the logic over a recording with the code as it is now, from the remembered state and in the recorded
-order. It says whether every scan decides the same:
+Use a saved recording as a check that the logic still decides the same. `dotelm replay` runs the logic over the recording
+with the code as it is now, from the remembered state and in the recorded order:
 
 ```bash
 dotelm replay recordings/2026-12-23T08-40-56-949.recording.jsonl --project . --logic Tank.scan
@@ -115,22 +115,32 @@ dotelm replay recordings/2026-12-23T08-40-56-949.recording.jsonl --project . --l
 The logic decides the same in all 38 scans.
 ```
 
-Otherwise it stops at the first scan that differs and shows the state before it, its inputs, what the program decided then
-and what it decides now:
+When a scan differs, replay stops at the first one and shows the state before it, its inputs, the recorded decision and
+the new one:
 
 ```text
-Scan 6 at 2026-12-23T08:40:06.000Z differs.
-State before: { filling = False, heating = False }
-Inputs: { level = 55, stopPressed = False, temperature = 50 }
-then: { heater = True, inlet = True }
-now: { heater = True, inlet = False }
+Scan 21 at 2026-12-23T08:40:55.1392275Z differs.
+State before: { filling = True, heating = False }
+Inputs: { level = 20, stopPressed = False, temperature = 20 }
+then: { heater = False, inlet = True }
+now: { heater = True, inlet = True }
 ```
 
-A scan whose logic now faults says which scan, its state and inputs, and the fault's text and place. A scan that was
-recorded without outputs and now decides something says `the recorded program failed here; now it decides` with the
-outputs. The logic must exist in the project and have the type `inputs -> state -> ( state, outputs )`. A missing or
-malformed recording, an unknown logic or a recorded value that cannot be written in the logic's module is one sentence
-and exit 2. Exit 0 means the same decisions, exit 1 a difference or fault.
+It also stops at the first broken `requires`, `ensures` or state-type `invariant`, showing the condition's source text
+and place, then the scan, its time, the state before, the inputs and the result. A scan whose logic now faults says which
+scan, its state and inputs, and the fault's text and place. A scan recorded without outputs that now decides something
+says `the recorded program failed here; now it decides` with the outputs.
+
+Keep a recording as a test by copying it to `tests/recordings/Tank.scan/NAME.jsonl`; the folder is the logic.
+`dotelm check` repeats it with the tests, and `--watch` repeats it only when the logic or something it calls changed.
+When a changed decision is the wanted one, `dotelm approve --project .` writes the new outputs into the recording. It
+never accepts a broken rule or a fault.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | every scan decides the same and all conditions hold |
+| 1 | a differing scan, a broken condition or a fault |
+| 2 | the recording or logic cannot be used |
 
 ## The equipment
 

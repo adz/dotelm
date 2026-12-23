@@ -300,23 +300,51 @@ let private test (options: Options) =
             | Ok catalog -> TestSuite.run catalog (assemblies options) options["--project"] selection settings |> render
         | _ -> invalid "--seed and --count must be signed 32-bit integers."
 
-/// The only command that writes snapshot files. Reviewing them is reviewing the change in git.
+/// The only command that writes snapshot files and approved recordings.
 let private approve (options: Options) =
     match verificationCatalog options () with
     | Error problems -> problem (Diagnostics.text problems)
     | Ok catalog ->
-        match TestSuite.approve catalog (assemblies options) options["--project"] (Map.tryFind "--test" options) with
+        let project = options["--project"]
+        let selection = Map.tryFind "--test" options
+        let sources = read (Project.checks project)
+        let assemblies = assemblies options
+        let runsSnapshots =
+            List.exists TestAdapter.isSuite sources
+            && (match selection with
+                | Some chosen -> not (Replay.matchesKept project chosen)
+                | None -> true)
+        let snapshots =
+            if runsSnapshots then
+                match TestSuite.approve catalog assemblies project selection with
+                | Error reason -> Error reason
+                | Ok result -> Ok result
+            else
+                Ok([], None)
+        match snapshots with
         | Error reason -> problem ("A snapshot could not be written: " + reason)
-        | Ok(written, unfinished) ->
-            for snapshot in written do
-                printfn "%s %s" (if snapshot.Approved.IsSome then "changed" else "added") snapshot.Path
-            match unfinished with
-            | Some report ->
-                eprintf "%s" (Verification.text report)
-                Verification.exitCode report
-            | None ->
-                if written.IsEmpty then printfn "Every snapshot already matches."
-                0
+        | Ok(writtenSnapshots, unfinishedSnapshots) ->
+            match Replay.approve project catalog assemblies selection with
+            | Error reason -> problem ("A recording could not be written: " + reason)
+            | Ok(writtenRecordings, recordingFailures) ->
+                for snapshot in writtenSnapshots do
+                    printfn "%s %s" (if snapshot.Approved.IsSome then "changed" else "added") snapshot.Path
+                for path in writtenRecordings do
+                    printfn "changed %s" path
+                let report =
+                    match unfinishedSnapshots, recordingFailures with
+                    | None, [] -> None
+                    | Some report, [] -> Some report
+                    | None, failures -> Some { TestSuite.nothing Verification.defaults with Results = failures }
+                    | Some report, failures -> Some { report with Results = report.Results @ failures }
+                match report with
+                | Some report ->
+                    eprintf "%s" (Verification.text report)
+                    Verification.exitCode report
+                | None ->
+                    if writtenSnapshots.IsEmpty && writtenRecordings.IsEmpty then
+                        printfn "Every snapshot already matches."
+                    0
 
 /// Writes an output file, making its folders first, as `elm make` and `dotnet build` do. Gives the exit code: `code`,
 /// unless the file cannot be written.
@@ -464,7 +492,9 @@ let private checkEverything (options: Options) =
         | Error problems -> problem (Diagnostics.text problems)
         | Ok catalog ->
             noticed catalog sources |> ignore
-            let checker = Everything.Checker(project, catalog, assemblies options)
+            let assemblies = assemblies options
+            let recordings = Replay.KeptChecker(project, catalog, assemblies)
+            let checker = Everything.Checker(project, catalog, assemblies, recordings = recordings.Check)
             if options.ContainsKey "--watch" then
                 use stop = new DotElm.StopSignals()
                 Everything.watch checker ((Project.checksReader project).Poll(eprintf "%s")) (printf "%s")
@@ -582,7 +612,7 @@ let main arguments =
         }
     | "new" :: rest -> NewProject.run rest
     | "inspect" :: rest -> runInspect rest
-    | "replay" :: rest -> Replay.run rest
+    | "replay" :: rest -> Replay.run Host.live.Console rest
     | "format" :: rest -> Format.run rest
     | "convert" :: rest -> Format.convert rest
     | "bind" :: rest -> Bind.run rest

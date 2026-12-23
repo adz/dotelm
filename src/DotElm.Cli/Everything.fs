@@ -41,12 +41,32 @@ let private mistake (diagnostic: Diagnostic) : Verification.Finding = {
     ExceptionReason = None
 }
 
+/// Repeats kept recordings in the project. Modules are only lowered when the project has some.
+type RecordingCheck =
+    Held.Held
+        -> DotElm.Compiler.Checking.Session.Reply
+        -> (unit -> Map<ModuleId, Core.Module>)
+        -> Verification.Finding list
+
 /// Keeps what it knows between answers, so that after an edit only what depends on it is done again.
 /// `start` is a program that is checked already, to begin with.
-type Checker(project: string, catalog: Bootstrap.Catalog, assemblies: Reflection.Assembly list, ?start: Held.Held) =
+type Checker
+    (
+        project: string,
+        catalog: Bootstrap.Catalog,
+        assemblies: Reflection.Assembly list,
+        ?start: Held.Held,
+        ?recordings: RecordingCheck
+    ) =
     let proofs = Build.PropertySession(catalog, assemblies)
     let mutable held = start |> Option.defaultWith (fun () -> Held.empty catalog)
     let tests = TestAdapter.Adapter(catalog, assemblies, (fun () -> held))
+    let mutable lowered = Build.empty
+
+    let loweredModules (reply: DotElm.Compiler.Checking.Session.Reply) () =
+        let cache, modules, _ = Build.prepare catalog held.Snapshot reply.Interfaces lowered
+        lowered <- cache
+        modules
 
     let update (sources: SourceFile list) =
         let next, reply = Held.follow catalog sources held
@@ -72,6 +92,12 @@ type Checker(project: string, catalog: Bootstrap.Catalog, assemblies: Reflection
                 else
                     nothing
             let report = { report with Results = List.map proof rules.Answers @ report.Results }
+            let report =
+                match recordings with
+                | Some check ->
+                    let found = check held reply (loweredModules reply)
+                    if found.IsEmpty then report else { report with Results = report.Results @ found }
+                | None -> report
             { Report = report; Says = not report.Results.IsEmpty }
 
     /// Changes the program in small ways for as long as it may, and gives the changes that nothing noticed.

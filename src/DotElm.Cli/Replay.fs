@@ -3,21 +3,43 @@ module DotElm.Cli.Replay
 
 open System
 open System.Reflection
+open System.Security.Cryptography
+open System.Text
 open System.Text.Json
 open System.Text.Json.Nodes
 open Axial
+open Axial.Console
 open Axial.FileSystem
 open DotElm.Cli.Host
 open DotElm.Compiler
 open DotElm.Compiler.Checking
+open DotElm.Compiler.Generate
 
 type private Scan = { Time: string; Inputs: string; Outputs: string option }
 
 type private Recording = { Start: string; Scans: Scan list }
 
-type private Logic = { Module: ModuleId; Name: string; FullName: string }
+type private ConditionCheck = { Kind: string; Text: string; Place: string; Expression: string }
 
-type private Difference = { Number: int; StateBefore: string; Inputs: string; Recorded: string option; Now: string }
+type private InvariantFunction = { Name: string; Pattern: string; Body: string }
+
+type private LogicSetup = {
+    Parameters: string option list
+    Invariants: InvariantFunction list
+    Checks: ConditionCheck list
+}
+
+type private Logic = { Module: ModuleId; Name: string; FullName: string; Setup: LogicSetup }
+
+type private Difference = {
+    Number: int
+    StateBefore: string
+    Inputs: string
+    Result: string
+    Recorded: string option
+    Now: string
+    Condition: int option
+}
 
 type private Expression = { Text: string; ValueLines: Map<int, string> }
 
@@ -43,7 +65,17 @@ type private Context = {
 type private Verdict =
     | Same of int
     | Differs of string
+    | HasCondition of string
     | HasFault of string
+
+type private KeptFile = {
+    Path: string
+    Relative: string
+    Logic: string
+    Name: string
+    Lines: string list
+    Content: string
+}
 
 let private str (node: JsonNode) = if isNull node then null else node.GetValue<string>()
 
@@ -180,8 +212,130 @@ let private findLogic (state: Inspect.State) (logicName: string) : Result<Logic,
                     && (item.Item.Kind = Editing.Kind.Function || item.Item.Kind = Editing.Kind.Value))
             match found with
             | None -> Error $"There is no logic '{logicName}' in the module '{moduleName}'."
-            | Some _ -> Ok { Module = id; Name = functionName; FullName = logicName }
+            | Some _ ->
+                Ok {
+                    Module = id
+                    Name = functionName
+                    FullName = logicName
+                    Setup = { Parameters = []; Invariants = []; Checks = [] }
+                }
     | _ -> Error "Give the logic as Module.name, such as Tank.scan."
+
+let private sourceSlice (text: string) (range: SourceRange) =
+    text.Substring(range.Start.Offset, range.End.Offset - range.Start.Offset).Trim()
+
+let private singleLine (text: string) =
+    String.Join(" ", text.Split([| '\r'; '\n' |], StringSplitOptions.RemoveEmptyEntries)).Trim()
+
+let private pathLeaf (path: string) =
+    let mark = path.LastIndexOfAny [| '/'; '\\' |]
+    if mark < 0 then path else path.Substring(mark + 1)
+
+let private withoutExtension (name: string) =
+    if name.EndsWith(".jsonl", StringComparison.Ordinal) then name.Substring(0, name.Length - 6) else name
+
+let private logicDeclaration (name: string) (tree: Module) =
+    tree.Declarations
+    |> List.tryPick (fun declaration ->
+        match declaration.Value with
+        | ConditionedValue(Named(identifier, parameters), conditions, _) when identifier.Value = name ->
+            Some(parameters, conditions)
+        | ValueDeclaration(Named(identifier, parameters), _) when identifier.Value = name ->
+            Some(parameters, ([]: Located<Condition> list))
+        | _ -> None)
+
+let rec private functionArguments (syntax: Located<TypeSyntax>) =
+    match syntax.Value with
+    | FunctionType(argument, rest) -> argument :: functionArguments rest
+    | _ -> []
+
+let rec private namedType (syntax: Located<TypeSyntax>) =
+    match syntax.Value with
+    | TypeName(name) -> List.tryLast name.Value
+    | TypeApplication(head, _) -> namedType head
+    | _ -> None
+
+let private stateTypeName (name: string) (tree: Module) =
+    tree.Declarations
+    |> List.tryPick (fun declaration ->
+        match declaration.Value with
+        | TypeAnnotation(identifier, syntax) when identifier.Value = name ->
+            functionArguments syntax |> List.tryItem 1 |> Option.bind namedType
+        | _ -> None)
+
+let private logicChecks (source: SourceFile) (tree: Module) (name: string) =
+    match logicDeclaration name tree with
+    | None -> [], []
+    | Some(parameters, conditions) ->
+        let patterns =
+            parameters
+            |> List.map (fun pattern ->
+                match pattern.Value with
+                | WildcardPattern -> None
+                | _ -> Some(singleLine (sourceSlice source.Text pattern.Range)))
+        let checks =
+            conditions
+            |> List.map (fun condition ->
+                let body = condition.Value.Body
+                {
+                    Kind =
+                        match condition.Value.Kind with
+                        | Requires -> "requires"
+                        | Ensures -> "ensures"
+                    Text = sourceSlice source.Text body.Range
+                    Place = $"{source.Path}:{condition.Range.Start.Line}:{condition.Range.Start.Column}"
+                    Expression = Printer.printExpression body
+                })
+        patterns, checks
+
+let private invariantChecks (source: SourceFile) (tree: Module) (target: string option) =
+    match target with
+    | None -> [], []
+    | Some target ->
+        let functions = ResizeArray<InvariantFunction>()
+        let checks = ResizeArray<ConditionCheck>()
+        for declaration in tree.Declarations do
+            match declaration.Value with
+            | InvariantDeclaration(targetName, pattern, body) when targetName.Value = target ->
+                let name = $"dotelmReplayInvariant{functions.Count + 1}"
+                functions.Add {
+                    Name = name
+                    Pattern = singleLine (sourceSlice source.Text pattern.Range)
+                    Body = Printer.printExpression body
+                }
+                let text = singleLine (sourceSlice source.Text declaration.Range)
+                let place = $"{source.Path}:{declaration.Range.Start.Line}:{declaration.Range.Start.Column}"
+                checks.Add {
+                    Kind = "invariant"
+                    Text = text
+                    Place = place
+                    Expression = $"dotelmReplayNumber /= 1 || {name} dotelmReplayState"
+                }
+                checks.Add { Kind = "invariant"; Text = text; Place = place; Expression = $"{name} dotelmReplayNext" }
+            | _ -> ()
+        List.ofSeq functions, List.ofSeq checks
+
+let private prepareSetup (state: Inspect.State) (logic: Logic) : LogicSetup =
+    let source = state.Held.Sources[logic.Module]
+    match (Parser.parsePartial source.Text).Tree with
+    | None -> { Parameters = []; Invariants = []; Checks = [] }
+    | Some tree ->
+        let parameters, checks = logicChecks source tree logic.Name
+        let invariants, invariantChecks = invariantChecks source tree (stateTypeName logic.Name tree)
+        { Parameters = parameters; Invariants = invariants; Checks = checks @ invariantChecks }
+
+let private moduleErrors (state: Inspect.State) (diagnostics: Diagnostic list) =
+    let names =
+        state.Held.Sources
+        |> Map.toSeq
+        |> Seq.map (fun (id, source) -> source.Path, String.Join(".", id.Name))
+        |> Map.ofSeq
+    diagnostics
+    |> List.groupBy _.Path
+    |> List.map (fun (path, items) ->
+        let name = Map.tryFind path names |> Option.defaultValue path
+        $"The module {name} has errors:\n" + Diagnostics.text items)
+    |> String.concat "\n"
 
 let private assemblyOf (folder: string) : Flow<Host, string, Reflection.Assembly option> = flow {
     let! built = Libraries.assembly folder
@@ -217,54 +371,7 @@ let private addLine
     | None -> ()
     lines.Count
 
-let private recordLines
-    (lines: ResizeArray<string>)
-    (values: ResizeArray<int * string>)
-    (logicName: string)
-    (firstNumber: int)
-    =
-    let add text value = addLine lines values text value |> ignore
-    add "    dotelmReplayGo dotelmReplayNumber dotelmReplayState dotelmReplayRemaining =" None
-    add "        case dotelmReplayRemaining of" None
-    add "            [] ->" None
-    add "                ( dotelmReplayState, Nothing )" None
-    add "            ( dotelmReplayInputsValue, dotelmReplayRecorded ) :: dotelmReplayRest ->" None
-    add "                let" None
-    add "                    ( dotelmReplayNext, dotelmReplayNow ) =" None
-    add $"                        {logicName} dotelmReplayInputsValue dotelmReplayState" None
-    add "                in" None
-    add "                case dotelmReplayRecorded of" None
-    add "                    Just dotelmReplayExpected ->" None
-    add "                        if dotelmReplayNow == dotelmReplayExpected then" None
-    add "                            dotelmReplayGo (dotelmReplayNumber + 1) dotelmReplayNext dotelmReplayRest" None
-    add "                        else" None
-    add
-        ("                            ( dotelmReplayState, Just { number = dotelmReplayNumber"
-         + ", state = dotelmReplayState, inputs = dotelmReplayInputsValue"
-         + ", recorded = Just dotelmReplayExpected, now = dotelmReplayNow } )")
-        None
-    add "                    Nothing ->" None
-    add
-        ("                        ( dotelmReplayState, Just { number = dotelmReplayNumber"
-         + ", state = dotelmReplayState, inputs = dotelmReplayInputsValue"
-         + ", recorded = Nothing, now = dotelmReplayNow } )")
-        None
-    add "in" None
-    add $"dotelmReplayGo {firstNumber} dotelmReplayStart dotelmReplayScans" None
-
-let private comparisonExpression
-    (logicName: string)
-    (start: string)
-    (firstNumber: int)
-    (scans: (int * Scan) list)
-    : Expression =
-    let lines = ResizeArray<string>()
-    let values = ResizeArray<int * string>()
-    let add text value = addLine lines values text value |> ignore
-    add "let" None
-    add "    dotelmReplayStart =" None
-    add $"        {start}" (Some start)
-    add "    dotelmReplayScans =" None
+let private addScans (add: string -> string option -> unit) (scans: (int * Scan) list) =
     let mutable index = 0
     for _, scan in scans do
         if index = 0 then
@@ -277,8 +384,95 @@ let private comparisonExpression
         add "          )" None
         index <- index + 1
     add "        ]" None
-    recordLines lines values logicName firstNumber
+
+let private addInvariantFunctions (add: string -> string option -> unit) (setup: LogicSetup) =
+    for invariant in setup.Invariants do
+        add $"    {invariant.Name} {invariant.Pattern} =" None
+        add $"        {invariant.Body}" None
+
+let private addGoBindings (add: string -> string option -> unit) (logicName: string) (setup: LogicSetup) =
+    add "    dotelmReplayGo dotelmReplayNumber dotelmReplayState dotelmReplayRemaining =" None
+    add "        case dotelmReplayRemaining of" None
+    add "            [] ->" None
+    add "                ( dotelmReplayState, Nothing )" None
+    add "            ( dotelmReplayInputsValue, dotelmReplayRecorded ) :: dotelmReplayRest ->" None
+    add "                let" None
+    add "                    dotelmReplayArg0 =" None
+    add "                        dotelmReplayInputsValue" None
+    add "                    dotelmReplayArg1 =" None
+    add "                        dotelmReplayState" None
+    setup.Parameters
+    |> List.truncate 2
+    |> List.iteri (fun index pattern ->
+        match pattern with
+        | Some patternText ->
+            add $"                    {patternText} =" None
+            add $"                        dotelmReplayArg{index}" None
+        | None -> ())
+    add "                    dotelmReplayResult =" None
+    add $"                        {logicName} dotelmReplayArg0 dotelmReplayArg1" None
+    add "                    dotelmReplayNext =" None
+    add "                        Tuple.first dotelmReplayResult" None
+    add "                    dotelmReplayNow =" None
+    add "                        Tuple.second dotelmReplayResult" None
+    add "                    result =" None
+    add "                        dotelmReplayResult" None
+    add "                in" None
+
+let private recordBranch (add: string -> string option -> unit) (condition: string) =
+    add
+        ("                            ( dotelmReplayState, Just { number = dotelmReplayNumber"
+         + ", state = dotelmReplayState, inputs = dotelmReplayInputsValue"
+         + $", result = dotelmReplayResult, recorded = dotelmReplayRecorded"
+         + $", now = dotelmReplayNow, condition = {condition} }} )")
+        None
+
+let private addGoDecision (add: string -> string option -> unit) (setup: LogicSetup) =
+    setup.Checks
+    |> List.iteri (fun index check ->
+        let keyword = if index = 0 then "if" else "else if"
+        add $"                {keyword} not ({check.Expression}) then" None
+        recordBranch add $"Just {index + 1}")
+    let indent = if setup.Checks.IsEmpty then "                " else "                    "
+    if not setup.Checks.IsEmpty then add "                else" None
+    add $"{indent}case dotelmReplayRecorded of" None
+    add $"{indent}    Just dotelmReplayExpected ->" None
+    add $"{indent}        if dotelmReplayNow == dotelmReplayExpected then" None
+    add $"{indent}            dotelmReplayGo (dotelmReplayNumber + 1) dotelmReplayNext dotelmReplayRest" None
+    add $"{indent}        else" None
+    recordBranch add "Nothing"
+    add $"{indent}    Nothing ->" None
+    recordBranch add "Nothing"
+
+let private comparisonExpression
+    (logicName: string)
+    (setup: LogicSetup)
+    (start: string)
+    (firstNumber: int)
+    (scans: (int * Scan) list)
+    : Expression =
+    let lines = ResizeArray<string>()
+    let values = ResizeArray<int * string>()
+    let add text value = addLine lines values text value |> ignore
+    add "let" None
+    add "    dotelmReplayStart =" None
+    add $"        {start}" (Some start)
+    add "    dotelmReplayScans =" None
+    addScans add scans
+    addInvariantFunctions add setup
+    addGoBindings add logicName setup
+    addGoDecision add setup
+    add "in" None
+    add $"dotelmReplayGo {firstNumber} dotelmReplayStart dotelmReplayScans" None
     { Text = String.Join("\n", lines); ValueLines = Map.ofSeq values }
+
+let private addInputList (add: string -> string option -> unit) (inputs: string list) =
+    add "    dotelmReplayInputs =" None
+    inputs
+    |> List.iteri (fun index input ->
+        let prefix = if index = 0 then "[ " else ", "
+        add $"        {prefix}{input}" (Some input))
+    add "        ]" None
 
 let private replayExpression (logicName: string) (state: string) (inputs: string list) : Expression =
     let lines = ResizeArray<string>()
@@ -287,13 +481,7 @@ let private replayExpression (logicName: string) (state: string) (inputs: string
     add "let" None
     add "    dotelmReplayStart =" None
     add $"        {state}" (Some state)
-    add "    dotelmReplayInputs =" None
-    let mutable index = 0
-    for input in inputs do
-        let prefix = if index = 0 then "[ " else ", "
-        add $"        {prefix}{input}" (Some input)
-        index <- index + 1
-    add "        ]" None
+    addInputList add inputs
     add "    dotelmReplayGo dotelmReplayState dotelmReplayRemaining =" None
     add "        case dotelmReplayRemaining of" None
     add "            [] ->" None
@@ -306,6 +494,30 @@ let private replayExpression (logicName: string) (state: string) (inputs: string
     add "                dotelmReplayGo dotelmReplayNext dotelmReplayRest" None
     add "in" None
     add "dotelmReplayGo dotelmReplayStart dotelmReplayInputs" None
+    { Text = String.Join("\n", lines); ValueLines = Map.ofSeq values }
+
+let private outputsExpression (logicName: string) (state: string) (inputs: string list) : Expression =
+    let lines = ResizeArray<string>()
+    let values = ResizeArray<int * string>()
+    let add text value = addLine lines values text value |> ignore
+    add "let" None
+    add "    dotelmReplayStart =" None
+    add $"        {state}" (Some state)
+    addInputList add inputs
+    add "    dotelmReplayGo dotelmReplayState dotelmReplayRemaining dotelmReplayCollected =" None
+    add "        case dotelmReplayRemaining of" None
+    add "            [] ->" None
+    add "                ( dotelmReplayState, List.reverse dotelmReplayCollected )" None
+    add "            dotelmReplayInputValue :: dotelmReplayRest ->" None
+    add "                let" None
+    add "                    ( dotelmReplayNext, dotelmReplayOutput ) =" None
+    add $"                        {logicName} dotelmReplayInputValue dotelmReplayState" None
+    add "                in" None
+    add
+        "                dotelmReplayGo dotelmReplayNext dotelmReplayRest (dotelmReplayOutput :: dotelmReplayCollected)"
+        None
+    add "in" None
+    add "dotelmReplayGo dotelmReplayStart dotelmReplayInputs []" None
     { Text = String.Join("\n", lines); ValueLines = Map.ofSeq values }
 
 let private splitTop (text: string) : string list =
@@ -341,6 +553,14 @@ let private parseTuple (text: string) : (string * string) option =
     else
         None
 
+let private parseList (text: string) : string list option =
+    let trimmed = text.Trim()
+    if trimmed.Length >= 2 && trimmed[0] = '[' && trimmed[trimmed.Length - 1] = ']' then
+        let inner = trimmed.Substring(1, trimmed.Length - 2).Trim()
+        if inner = "" then Some [] else Some(splitTop inner |> List.map (fun item -> item.Trim()))
+    else
+        None
+
 let private parseMaybe (text: string) : string option option =
     let trimmed = text.Trim()
     if trimmed = "Nothing" then Some None
@@ -365,24 +585,41 @@ let private parseRecord (text: string) : Map<string, string> option =
     else
         None
 
+let private parseCondition (text: string) : int option option =
+    match parseMaybe text with
+    | Some None -> Some None
+    | Some(Some numberText) ->
+        match Int32.TryParse numberText with
+        | true, number -> Some(Some number)
+        | _ -> None
+    | None -> None
+
 let private parseDifference (text: string) : Difference option =
     match parseRecord text with
     | None -> None
     | Some fields ->
+        let field name = Map.tryFind name fields
         match
-            Map.tryFind "number" fields,
-            Map.tryFind "state" fields,
-            Map.tryFind "inputs" fields,
-            Map.tryFind "recorded" fields,
-            Map.tryFind "now" fields
+            field "number",
+            field "state",
+            field "inputs",
+            field "result",
+            field "recorded",
+            field "now",
+            field "condition"
         with
-        | Some numberText, Some stateBefore, Some inputs, Some recordedText, Some now ->
-            match Int32.TryParse numberText with
-            | true, number ->
-                match parseMaybe recordedText with
-                | Some recorded ->
-                    Some { Number = number; StateBefore = stateBefore; Inputs = inputs; Recorded = recorded; Now = now }
-                | None -> None
+        | Some numberText, Some stateBefore, Some inputs, Some result, Some savedText, Some now, Some ruleText ->
+            match Int32.TryParse numberText, parseMaybe savedText, parseCondition ruleText with
+            | (true, number), Some recorded, Some condition ->
+                Some {
+                    Number = number
+                    StateBefore = stateBefore
+                    Inputs = inputs
+                    Result = result
+                    Recorded = recorded
+                    Now = now
+                    Condition = condition
+                }
             | _ -> None
         | _ -> None
 
@@ -395,20 +632,20 @@ let private parseComparison (text: string) : ChunkResult option =
         | Some None -> Some(ChunkDone finalState)
         | Some(Some differenceText) -> parseDifference differenceText |> Option.map ChunkDiff
 
-let private unknownName (found: string) : string option =
-    let start = found.IndexOf '\''
-    let finish = found.LastIndexOf '\''
-    if found.StartsWith("unknown value", StringComparison.Ordinal) && start >= 0 && finish > start then
-        Some(found.Substring(start + 1, finish - start - 1))
-    else
-        None
-
 let private diagnose (context: Context) (expression: Expression) (errors: JsonArray) : string =
     let first = errors[0]
     let lineNode = first["line"]
     let value = if isNull lineNode then None else Map.tryFind (lineNode.GetValue<int>()) expression.ValueLines
+    let found = str first["found"]
+    let start = found.IndexOf '\''
+    let finish = found.LastIndexOf '\''
+    let unknown =
+        if found.StartsWith("unknown value", StringComparison.Ordinal) && start >= 0 && finish > start then
+            Some(found.Substring(start + 1, finish - start - 1))
+        else
+            None
     let unreadable =
-        match unknownName (str first["found"]) with
+        match unknown with
         | Some name -> Some name
         | None -> value
     match unreadable with
@@ -434,7 +671,7 @@ let private evaluate (context: Context) (expression: Expression) : RunResult =
 
 let private compareChunk (context: Context) (startState: string) (firstNumber: int) (scans: Scan list) : ChunkResult =
     let numbered = scans |> List.mapi (fun index scan -> firstNumber + index, scan)
-    let expression = comparisonExpression context.Logic.Name startState firstNumber numbered
+    let expression = comparisonExpression context.Logic.Name context.Logic.Setup startState firstNumber numbered
     match evaluate context expression with
     | Value(text, false) ->
         match parseComparison text with
@@ -468,8 +705,6 @@ let private locateFault (context: Context) (startState: string) (scans: Scan lis
     | Some message -> Error message
     | None -> Ok(low, goodState)
 
-let private scanTime (recording: Recording) (number: int) = (List.item (number - 1) recording.Scans).Time
-
 let private differenceText (recording: Recording) (difference: Difference) : string =
     let scan = List.item (difference.Number - 1) recording.Scans
     let head = [
@@ -480,6 +715,25 @@ let private differenceText (recording: Recording) (difference: Difference) : str
     match difference.Recorded with
     | Some recorded -> String.Join("\n", head @ [ $"then: {recorded}"; $"now: {difference.Now}" ])
     | None -> String.Join("\n", head @ [ $"the recorded program failed here; now it decides {difference.Now}" ])
+
+let private conditionText (context: Context) (difference: Difference) (number: int) : string =
+    let check =
+        context.Logic.Setup.Checks
+        |> List.tryItem (number - 1)
+        |> Option.defaultValue { Kind = "condition"; Text = ""; Place = ""; Expression = "" }
+    let source =
+        if check.Text.StartsWith(check.Kind, StringComparison.Ordinal) then check.Text else $"{check.Kind} {check.Text}"
+    let scan = List.item (difference.Number - 1) context.Recording.Scans
+    String.Join(
+        "\n",
+        [
+            $"Broken condition at {check.Place}: {source}"
+            $"Scan {difference.Number} at {scan.Time}"
+            $"State before: {difference.StateBefore}"
+            $"Inputs: {difference.Inputs}"
+            $"Result: {difference.Result}"
+        ]
+    )
 
 let private faultText (fault: JsonNode) (number: int) (time: string) (state: string) (inputs: string) : string =
     let place = str fault["place"]
@@ -502,6 +756,9 @@ let private faultText (fault: JsonNode) (number: int) (time: string) (state: str
 [<Literal>]
 let private chunkSize = 250
 
+[<Literal>]
+let private outputChunkSize = 50
+
 let rec private compareAfter
     (context: Context)
     (firstNumber: int)
@@ -515,7 +772,10 @@ let rec private compareAfter
         let rest = List.skip chunk.Length scans
         match compareChunk context startState firstNumber chunk with
         | ChunkDone finalState -> compareAfter context (firstNumber + chunk.Length) finalState rest
-        | ChunkDiff difference -> Ok(Differs(differenceText context.Recording difference))
+        | ChunkDiff difference ->
+            match difference.Condition with
+            | Some number -> Ok(HasCondition(conditionText context difference number))
+            | None -> Ok(Differs(differenceText context.Recording difference))
         | ChunkRefused message -> Error message
         | ChunkFault fault ->
             match locateFault context startState chunk with
@@ -523,27 +783,357 @@ let rec private compareAfter
             | Ok(index, stateBefore) ->
                 let number = firstNumber + index
                 let scan = List.item index chunk
-                Ok(HasFault(faultText fault number (scanTime context.Recording number) stateBefore scan.Inputs))
+                let time = (List.item (number - 1) context.Recording.Scans).Time
+                Ok(HasFault(faultText fault number time stateBefore scan.Inputs))
 
-let private replayInProject project catalog assemblies logicName recording : Result<Verdict, string> =
+let private createContext state runner logic recording : Context = {
+    State = state
+    Runner = runner
+    Logic = { logic with Setup = prepareSetup state logic }
+    Recording = recording
+    Cache = Build.empty
+}
+
+let private evaluateState
+    (state: Inspect.State)
+    (runner: Evaluate.Runner)
+    (logicName: string)
+    (recording: Recording)
+    : Result<Verdict, string> =
+    if not state.Diagnostics.IsEmpty then
+        Error(moduleErrors state state.Diagnostics)
+    else
+        match findLogic state logicName with
+        | Error problem -> Error problem
+        | Ok logic ->
+            let context = createContext state runner logic recording
+            compareAfter context 1 recording.Start recording.Scans
+
+let rec private outputsAfter
+    (context: Context)
+    (stateText: string)
+    (scans: Scan list)
+    (outputs: string list)
+    : Result<string list, string> =
+    match scans with
+    | [] -> Ok outputs
+    | _ ->
+        let chunk = List.truncate outputChunkSize scans
+        let rest = List.skip chunk.Length scans
+        let expression =
+            outputsExpression context.Logic.Name stateText (List.map (fun (scan: Scan) -> scan.Inputs) chunk)
+        match evaluate context expression with
+        | Value(text, false) ->
+            match parseTuple text with
+            | Some(finalState, listText) ->
+                match parseList listText with
+                | Some values when values.Length = chunk.Length ->
+                    outputsAfter context finalState rest (outputs @ values)
+                | _ -> Error "The replay result could not be read."
+            | None -> Error "The replay result could not be read."
+        | Value(_, true) -> Error "The new outputs are larger than 16 KB."
+        | Fault fault ->
+            let found = str fault["found"]
+            Error $"The logic has a fault: {found}."
+        | Refused message -> Error message
+
+let private newOutputs state runner logicName recording : Result<string list, string> =
+    match findLogic state logicName with
+    | Error problem -> Error problem
+    | Ok logic ->
+        let context = createContext state runner logic recording
+        outputsAfter context recording.Start recording.Scans []
+
+let private point = { Offset = 0; Line = 1; Column = 1 }
+let private nowhere = { Start = point; End = point }
+
+let private recodingFinding
+    (path: string)
+    (identifier: string)
+    (logic: string)
+    (code: string)
+    (found: string)
+    (hint: string)
+    : Verification.Finding =
+    {
+        Kind = Verification.Kind.Unit
+        Diagnostic = {
+            Id = identifier
+            Code = code
+            Path = path
+            Range = nowhere
+            Expected = "the recording decides as the logic does now"
+            Found = found
+            Hint = hint
+            Related = []
+        }
+        Basis = "replayed recording"
+        Dependencies = [ logic ]
+        Seed = None
+        Arguments = None
+        Shrink = None
+        Diff = None
+        ExceptionReason = None
+    }
+
+let private identifierOf (file: KeptFile) = $"{file.Logic}/{file.Name}"
+
+let private approveHint (project: string) (file: KeptFile) =
+    $"Run dotelm approve --project {project} --test {identifierOf file} if this is right."
+
+let private keptFinding project file verdict =
+    match verdict with
+    | Ok(Same count) ->
+        recodingFinding
+            file.Relative
+            (identifierOf file)
+            file.Logic
+            "V001"
+            $"The logic decides the same in all {count} scans."
+            ""
+    | Ok(Differs text) ->
+        recodingFinding file.Relative (identifierOf file) file.Logic "V002" (text + "\n" + approveHint project file) ""
+    | Ok(HasCondition text)
+    | Ok(HasFault text) -> recodingFinding file.Relative (identifierOf file) file.Logic "V002" text "Correct the logic."
+    | Error message -> recodingFinding file.Relative (identifierOf file) file.Logic "V002" message ""
+
+let private evaluateKeptFile project state runner file =
+    match parseRecording file.Relative file.Lines |> Result.bind checkValues with
+    | Error message -> recodingFinding file.Relative (identifierOf file) file.Logic "V002" message ""
+    | Ok recording -> keptFinding project file (evaluateState state runner file.Logic recording)
+
+let private stateFor
+    project
+    catalog
+    assemblies
+    (held: Held.Held)
+    (reply: DotElm.Compiler.Checking.Session.Reply)
+    : Inspect.State =
+    {
+        Project = project
+        Catalog = (fun () -> Ok catalog)
+        Held = held
+        Files = Project.sourcesReader project
+        AllFiles = Project.checksReader project
+        Assemblies = assemblies
+        Library = Library.load assemblies
+        Interfaces = reply.Interfaces
+        BuildCache = Build.empty
+        Diagnostics = reply.Diagnostics
+        Answers = Editing.Answers(held.Snapshot, Project.package)
+        Guarded = lazy Map.empty
+        Checker = None
+        Whole = None
+    }
+
+let private keptFiles (project: string) : Flow<Host, string, KeptFile list> = flow {
+    let root = project.TrimEnd('/', '\\') + "/tests/recordings"
+    let! exists = FileSystem.directoryExists root |> Flow.mapError string
+    if not exists then
+        return []
+    else
+        let! folders =
+            FileSystem.getDirectories root "*" System.IO.SearchOption.TopDirectoryOnly |> Flow.mapError string
+        let! found =
+            List.ofArray folders
+            |> Flow.traverse (fun folder -> flow {
+                let logic = pathLeaf folder
+                let! files =
+                    FileSystem.getFiles folder "*.jsonl" System.IO.SearchOption.TopDirectoryOnly
+                    |> Flow.mapError string
+                return!
+                    List.ofArray files
+                    |> Flow.traverse (fun file -> flow {
+                        let! lines = FileSystem.readAllLines file |> Flow.mapError string
+                        let linesList = List.ofArray lines
+                        let name = pathLeaf file
+                        let content =
+                            SHA256.HashData(Encoding.UTF8.GetBytes(String.concat "\n" linesList))
+                            |> Convert.ToHexString
+                        return {
+                            Path = file
+                            Relative = $"tests/recordings/{logic}/{name}"
+                            Logic = logic
+                            Name = withoutExtension name
+                            Lines = linesList
+                            Content = content
+                        }
+                    })
+            })
+        return found |> List.concat |> List.sortBy (fun file -> file.Relative)
+}
+
+let private logicKey (graph: Core.Functions.Graph) (modules: Map<ModuleId, Core.Module>) (logicName: string) =
+    match logicName.LastIndexOf '.' with
+    | mark when mark > 0 && mark < logicName.Length - 1 ->
+        let moduleName = logicName.Substring(0, mark)
+        let functionName = logicName.Substring(mark + 1)
+        let parts = moduleName.Split '.' |> List.ofArray
+        match modules |> Map.tryFindKey (fun id _ -> id.Package = Project.package && id.Name = parts) with
+        | Some id ->
+            let name = { Module = id; Name = functionName }
+            let code = if graph.Definitions.ContainsKey name then (graph.Fingerprint [ name ]).ToString("x32") else ""
+            let owner = modules[id]
+            let conditions =
+                owner.Conditions
+                |> List.filter (fun condition -> condition.Function.Name = functionName)
+                |> List.map (fun condition -> $"{condition.Kind}:{condition.Text}")
+                |> String.concat "\n"
+            let stateType =
+                owner.Definitions
+                |> List.collect snd
+                |> List.tryFind (fun definition -> definition.Name.Name = functionName)
+                |> Option.bind (fun definition -> Arrows.split definition.Body.Type |> fst |> List.tryItem 1)
+            let invariants =
+                match stateType with
+                | None -> ""
+                | Some target ->
+                    modules
+                    |> Map.toSeq
+                    |> Seq.filter (fun (moduleId, _) -> moduleId.Package = Project.package)
+                    |> Seq.collect (fun (_, module') -> module'.Invariants)
+                    |> Seq.filter (fun invariant -> invariant.Target = target)
+                    |> Seq.map (fun invariant -> invariant.Text)
+                    |> String.concat "\n"
+            $"{code}\n{conditions}\n{invariants}"
+        | None -> ""
+    | _ -> ""
+
+/// Repeats recordings under `tests/recordings` and keeps answers by logic fingerprint, so watch does not repeat
+/// them when nothing they call changed.
+type KeptChecker(project: string, catalog: Bootstrap.Catalog, assemblies: Reflection.Assembly list) =
+    let mutable cache: Map<string, string * string * Verification.Finding list> = Map.empty
+    member _.Check
+        (held: Held.Held)
+        (reply: DotElm.Compiler.Checking.Session.Reply)
+        (modules: unit -> Map<ModuleId, Core.Module>)
+        : Verification.Finding list =
+        match Host.run (keptFiles project) with
+        | Error message -> [
+            recodingFinding "tests/recordings" "recordings" "" "V002" $"The recordings could not be read: {message}" ""
+          ]
+        | Ok files when files.IsEmpty -> []
+        | Ok files ->
+            let modules = modules ()
+            let definitions =
+                modules
+                |> Map.toSeq
+                |> Seq.collect (fun (_, owner) -> Core.Definitions.ofModule owner)
+                |> Seq.map (fun definition -> definition.Name, definition)
+                |> Map.ofSeq
+            let graph = Core.Functions.Graph definitions
+            let pending =
+                files
+                |> List.filter (fun file ->
+                    let key = logicKey graph modules file.Logic
+                    match Map.tryFind file.Relative cache with
+                    | Some(cachedKey, content, _) when cachedKey = key && content = file.Content -> false
+                    | _ -> true)
+            if not pending.IsEmpty then
+                use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L)
+                let state = stateFor project catalog assemblies held reply
+                for file in pending do
+                    let key = logicKey graph modules file.Logic
+                    let findings = [ evaluateKeptFile project state runner file ]
+                    cache <- cache.Add(file.Relative, (key, file.Content, findings))
+            files
+            |> List.choose (fun file ->
+                Map.tryFind file.Relative cache |> Option.map (fun (_, _, findings) -> findings))
+            |> List.concat
+
+let private stateFromProject project catalog assemblies : Result<Inspect.State, string> =
     match Inspect.start project assemblies (fun () -> Ok catalog) with
     | Error problems -> Error(Diagnostics.text problems)
     | Ok initial ->
         match Inspect.scan initial with
         | Error problem -> Error problem
-        | Ok state ->
-            match findLogic state logicName with
-            | Error problem -> Error problem
-            | Ok logic ->
+        | Ok state when not state.Diagnostics.IsEmpty -> Error(moduleErrors state state.Diagnostics)
+        | Ok state -> Ok state
+
+let private scanJson (scan: Scan) =
+    let node = JsonObject()
+    node["time"] <- JsonValue.Create(scan.Time: string)
+    node["inputs"] <- JsonValue.Create(scan.Inputs: string)
+    match scan.Outputs with
+    | Some outputs -> node["outputs"] <- JsonValue.Create(outputs: string)
+    | None -> ()
+    node.ToJsonString()
+
+let private encodeRecording (firstLine: string) (recording: Recording) =
+    String.Join("\n", firstLine :: [ for scan in recording.Scans -> scanJson scan ]) + "\n"
+
+let private approveDifference project state runner file recording =
+    match newOutputs state runner file.Logic recording with
+    | Error message -> Error(recodingFinding file.Relative (identifierOf file) file.Logic "V002" message "")
+    | Ok outputs ->
+        let updated = {
+            recording with
+                Scans = List.map2 (fun scan output -> { scan with Outputs = Some output }) recording.Scans outputs
+        }
+        match evaluateState state runner file.Logic updated with
+        | Ok(Same _) ->
+            let firstLine = file.Lines.Head
+            let text = encodeRecording firstLine updated
+            let written = flow { do! Files.writeAtomic file.Path (Encoding.UTF8.GetBytes text) }
+            match Host.run written with
+            | Ok() -> Ok(Some file.Relative)
+            | Error problem ->
+                Error(recodingFinding file.Relative (identifierOf file) file.Logic "V002" (string problem) "")
+        | Ok(Differs message)
+        | Ok(HasCondition message)
+        | Ok(HasFault message) -> Error(recodingFinding file.Relative (identifierOf file) file.Logic "V002" message "")
+        | Error message -> Error(recodingFinding file.Relative (identifierOf file) file.Logic "V002" message "")
+
+let private approveFile project state runner file =
+    match parseRecording file.Relative file.Lines |> Result.bind checkValues with
+    | Error message -> Error(recodingFinding file.Relative (identifierOf file) file.Logic "V002" message "")
+    | Ok recording ->
+        match evaluateState state runner file.Logic recording with
+        | Ok(Same _) -> Ok None
+        | Ok(Differs _) -> approveDifference project state runner file recording
+        | Ok(HasCondition message)
+        | Ok(HasFault message) ->
+            Error(recodingFinding file.Relative (identifierOf file) file.Logic "V002" message "Correct the logic.")
+        | Error message -> Error(recodingFinding file.Relative (identifierOf file) file.Logic "V002" message "")
+
+let private selectedRecording selection file =
+    match selection with
+    | None -> true
+    | Some selected ->
+        selected = identifierOf file || selected = file.Relative || selected = file.Relative.Replace(".jsonl", "")
+
+/// Whether `dotelm approve --test NAME` names a kept recording rather than an Elm test.
+let matchesKept (project: string) (selection: string) : bool =
+    match Host.run (keptFiles project) with
+    | Ok files -> files |> List.exists (selectedRecording (Some selection))
+    | Error _ -> false
+
+/// Writes the new outputs of kept recordings whose decisions changed, but only when the whole recording then passes.
+let approve
+    (project: string)
+    (catalog: Bootstrap.Catalog)
+    (assemblies: Reflection.Assembly list)
+    (selection: string option)
+    : Result<string list * Verification.Finding list, string> =
+    match Host.run (keptFiles project) with
+    | Error message -> Error message
+    | Ok files ->
+        let chosen = files |> List.filter (selectedRecording selection)
+        if chosen.IsEmpty then
+            Ok([], [])
+        else
+            match stateFromProject project catalog assemblies with
+            | Error message -> Error message
+            | Ok state ->
                 use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L)
-                let context = {
-                    State = state
-                    Runner = runner
-                    Logic = logic
-                    Recording = recording
-                    Cache = Build.empty
-                }
-                compareAfter context 1 recording.Start recording.Scans
+                let written = ResizeArray<string>()
+                let failures = ResizeArray<Verification.Finding>()
+                for file in chosen do
+                    match approveFile project state runner file with
+                    | Ok(Some relative) -> written.Add relative
+                    | Ok None -> ()
+                    | Error finding -> failures.Add finding
+                Ok(List.ofSeq written, List.ofSeq failures)
 
 let private usage = "Usage: dotelm replay FILE --project DIR --logic Module.name"
 
@@ -570,26 +1160,28 @@ let private execute file project logicName : Result<Verdict, string> =
         | Ok recording ->
             match Host.run (prepareProject project) with
             | Error message -> Error message
-            | Ok(catalog, assemblies) -> replayInProject project catalog assemblies logicName recording
+            | Ok(catalog, assemblies) ->
+                match stateFromProject project catalog assemblies with
+                | Error message -> Error message
+                | Ok state ->
+                    use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L)
+                    evaluateState state runner logicName recording
 
-let run (given: string list) : int =
-    try
-        match arguments given with
-        | Error message ->
-            eprintfn "%s" message
-            2
-        | Ok(file, project, logicName) ->
-            match execute file project logicName with
-            | Error message ->
-                eprintfn "%s" message
-                2
-            | Ok(Same count) ->
-                printfn "The logic decides the same in all %d scans." count
-                0
-            | Ok(Differs message)
-            | Ok(HasFault message) ->
-                printfn "%s" message
-                1
-    with error ->
-        eprintfn "Replay could not finish: %s." error.Message
+let run (console: IConsole) (given: string list) : int =
+    match arguments given with
+    | Error message ->
+        console.WriteErrorLine message
         2
+    | Ok(file, project, logicName) ->
+        match execute file project logicName with
+        | Error message ->
+            console.WriteErrorLine message
+            2
+        | Ok(Same count) ->
+            console.WriteLine $"The logic decides the same in all {count} scans."
+            0
+        | Ok(Differs message)
+        | Ok(HasCondition message)
+        | Ok(HasFault message) ->
+            console.WriteLine message
+            1
