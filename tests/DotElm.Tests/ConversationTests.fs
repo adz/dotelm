@@ -55,12 +55,16 @@ let ``it says why a conversation ended, and keeps saying it`` () =
 
 [<Fact>]
 let ``it is stopped for using too much memory`` () =
+    // It keeps what it took and never answers. The ':' keeps the shell from becoming the 'sleep' and giving it back.
+    // One that is done sooner than anyone looks was not stopped, but finished.
     let greedy = {
-        settings "read -r line; head -c 200000000 /dev/zero | tail -c 200000000 | wc -c" with
-            MemoryBytes = Some 1000L
+        settings "read -r line; x=$(head -c 50000000 /dev/zero | tr '\\0' x); sleep 60; :" with
+            MemoryBytes = Some 20000000L
     }
     use it = new Conversation(greedy)
-    Assert.Equal(Error Ended.TooMuchMemory, it.Ask("?", 20000))
+    match it.Ask("?", 20000) with
+    | Error Ended.TooMuchMemory -> ()
+    | other -> failwith $"%A{other}"
 
 /// On a busy computer a program waits for its turn, and that is not its fault.
 [<Fact>]
