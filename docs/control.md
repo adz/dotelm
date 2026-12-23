@@ -105,8 +105,113 @@ scan inputs state =
 
 Only `Idle` with start pressed takes a new `inputs.recipe`; a change during a batch waits for the next batch. A lowered
 safety limit applies in the next scan. `dotelm check` proves that a running batch keeps its recipe. A value the logic
-does not use, such as an address or scan interval, does not belong in its inputs: `Control.run` takes those once, at
-the start. The library that reads setpoints must refuse bad ones; nothing checks a .NET value against an `invariant`.
+does not use, such as an address, does not belong in its inputs. The library that reads setpoints must refuse bad ones; nothing checks a .NET value against an `invariant`.
+
+## Slow devices
+
+Reading in `read` is simplest, and right when every device answers well within a scan. For the others there are three
+ways, and one program can use them all:
+
+| The device | Use | Who decides when |
+| --- | --- | --- |
+| Is asked when the logic wants it | `Control.ask` and `Control.answer` | A state of the logic, by the time |
+| Is read every few seconds or minutes | `Jobs.repeat` and `Jobs.shared` | A job beside the loop |
+| Belongs to logic with another rate | A second `Control.run` | That loop |
+
+### Let the logic ask
+
+`Control.now` gives the time as an input, in milliseconds. A state says when to ask next, or when to give up:
+
+```elm
+type Poll
+    = Waiting Int
+    | Asked Int
+
+pollNext now answer poll =
+    case ( answer, poll ) of
+        ( Just _, _ ) ->
+            ( Waiting (now + 2000), False )
+
+        ( Nothing, Waiting next ) ->
+            if now >= next then ( Asked (now + 1000), True ) else ( poll, False )
+
+        ( Nothing, Asked giveUp ) ->
+            if now >= giveUp then ( Asked (now + 1000), True ) else ( poll, False )
+```
+
+The `Bool` goes to the outputs, and `write` starts the question. The scan does not wait for the answer, which `read`
+gives once, in the first scan after it came:
+
+```elm
+main =
+    Control.question |> Task.andThen control
+
+control meter =
+    Control.run
+        { read = Task.map2 inputs Control.now (Control.answer meter)
+        , write = \outputs ->
+            if outputs.askMeter then Meter.read |> Control.ask meter else Task.succeed ()
+        , ...
+        }
+```
+
+- **The answer is a `Maybe (Result String a)`:** `Nothing` until there is one, and `Err` when the device failed. That
+  does not end the program, so the logic must say what it does without a value.
+- **Remember when a value came.** Then a rule can say that an old one never heats, and `dotelm check` proves it:
+  `ensures not (Tuple.second result).heater || isFresh inputs.now (Tuple.first result).temperature`.
+- **A new question replaces one that is still open,** whose answer never comes.
+- **When the loop ends, open questions are stopped before the safe outputs are written.** So read with them, and write
+  outputs only in `write`.
+- **A question and a write to the same connection take turns.** A device that is slow to answer then holds up the write
+  too, and the scan reaches its limit.
+
+A recording has the time and the answers, so replay repeats this as well.
+
+### Read beside the loop
+
+A job runs on .NET's thread pool, and leaves its value where a loop can see it:
+
+```elm
+main =
+    Jobs.shared Nothing
+        |> Task.andThen
+            (\energy ->
+                Jobs.together
+                    [ Control.run (fast energy)
+                    , Control.run slow
+                    , Meter.read
+                        |> Task.andThen (\value -> Jobs.set energy (Just value))
+                        |> Task.onError (\_ -> Task.succeed ())
+                        |> Jobs.repeat 60000
+                    ]
+            )
+```
+
+`fast` reads it with `Jobs.get energy`. Put the time with the value when its age matters.
+
+`Jobs.together` runs loops and jobs at the same time, each loop with its own `every`, `limit` and recording. When one
+fails the others are stopped, and every loop makes its outputs safe. To let the others go on, handle the failure of the
+one, as the job does here with `Task.onError`.
+
+## Sending readings away
+
+A scan must not wait for a message queue or a database either. Put the readings in a `Jobs.Queue`, and let a job send
+them:
+
+```elm
+write readings outputs =
+    Plant.setHeater outputs.heater
+        |> Task.andThen (\_ -> Jobs.put readings outputs.report)
+
+send readings =
+    Jobs.take readings
+        |> Task.andThen (\{ values, lost } -> Broker.publish values lost |> untilItWorks)
+        |> Task.andThen (\_ -> send readings)
+```
+
+- `Jobs.queue 10000` makes one that holds at most so many. `put` never waits: when it is full the oldest value is lost.
+- `take` waits for values and gives all there are, with how many were `lost` since the last time.
+- The values are only in memory. What was not sent is gone when the program ends or the power fails.
 
 ## What happened before a fault
 
