@@ -44,7 +44,7 @@ wrong. Passed tests are only counted. `--format json` gives every result, with i
 | passed on samples | a fuzz test held for every value tried; this is not a proof ([checks.md](checks.md) has those) |
 | failed | the expectation did not hold; for a fuzz test, with the smallest failing value found |
 | crashed | the program stopped with a fault, such as an overflow or `Debug.todo` |
-| timeout | the test took more than 5 seconds, 256 MB, or 16 KB of printed text |
+| timeout | the test worked for more than 5 seconds, or took over 256 MB or 16 KB of printed text; time spent waiting for a busy computer is not counted |
 | not-run, skipped | a `todo`, a `skip`, or left out by `only`; these also exit 1 |
 | missing, changed | a snapshot has no approved file, or differs from it |
 | invalid-suite | an empty suite, two tests with one name, or a test that no exposed suite uses, so it never runs |

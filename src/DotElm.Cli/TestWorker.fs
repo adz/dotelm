@@ -45,10 +45,11 @@ let private mostShrinks = 100000
 let private mostRecorded = 1048576
 
 type private Trace(limits: Verification.Limits, fuzz: bool) =
-    let clock = Stopwatch.StartNew()
+    /// The time this process has worked. Waiting for its turn on a busy computer is not the test's fault.
+    let worked () = int64 Environment.CpuUsage.TotalTime.TotalMilliseconds
     let digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256)
     let mutable phase = if fuzz then "generation" else "evaluation"
-    let mutable since = 0L
+    let mutable since = worked ()
     let mutable spent: Map<string, int64> = Map.empty
     let mutable generated = 0
     let mutable shrinks = 0
@@ -57,7 +58,7 @@ type private Trace(limits: Verification.Limits, fuzz: bool) =
     let mutable recorded = 0
     let mutable conflict: string option = None
     let mutable fault: string option = None
-    let spentIn () = clock.ElapsedMilliseconds - since + (Map.tryFind phase spent |> Option.defaultValue 0L)
+    let spentIn () = worked () - since + (Map.tryFind phase spent |> Option.defaultValue 0L)
     let check () =
         let limit =
             match phase with
@@ -68,7 +69,7 @@ type private Trace(limits: Verification.Limits, fuzz: bool) =
     member _.Phase next =
         check ()
         spent <- spent.Add(phase, spentIn ())
-        since <- clock.ElapsedMilliseconds
+        since <- worked ()
         phase <- next
     member _.Sample value =
         check ()

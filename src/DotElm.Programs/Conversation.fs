@@ -29,18 +29,36 @@ type Conversing = {
     ErrorBytes: int64
 }
 
-module private Memory =
-    let usedBy (identifier: int) =
+/// What a program has used since it started.
+type Used = { Memory: int64; Processor: TimeSpan }
+
+module private Used =
+    let by (identifier: int) =
         try
-            use running = Process.GetProcessById identifier in running.WorkingSet64
+            use running = Process.GetProcessById identifier
+            { Memory = running.WorkingSet64; Processor = running.TotalProcessorTime }
         with
         | :? ArgumentException
-        | :? InvalidOperationException -> 0L
+        | :? InvalidOperationException
+        | :? ComponentModel.Win32Exception -> { Memory = 0L; Processor = TimeSpan.Zero }
+
+    /// How much longer than its own time a program may take, for one that only waits, or waits for its turn.
+    let patience = 6.
+
+/// Settings for a .NET program with little memory and a time of its own: its memory is cleaned by the thread that
+/// works, and in large steps. Nearly full, it would otherwise spend its time on cleaning.
+module Limited =
+    let memory (bytes: int64) = [
+        "DOTNET_GCHeapHardLimit", "0x" + Convert.ToString(bytes, 16)
+        "DOTNET_GCgen0size", "0x4000000"
+        "DOTNET_gcConcurrent", "0"
+        "DOTNET_gcServer", "0"
+    ]
 
 /// A program that stays running and answers each line it is given with one line.
 /// Once it has ended, every question gives the reason.
-type Conversation(settings: Conversing, ?memoryUsedBy: int -> int64) =
-    let memoryOf = defaultArg memoryUsedBy Memory.usedBy
+type Conversation(settings: Conversing, ?usedBy: int -> Used) =
+    let usedBy = defaultArg usedBy Used.by
     let now (made: Flow<unit, Never, 'value>) =
         match made |> Flow.run () with
         | Exit.Success value -> value
@@ -83,28 +101,31 @@ type Conversation(settings: Conversing, ?memoryUsedBy: int -> int64) =
     let running = program |> Flow.race (Deferred.await ended) |> App.start ProcessHostEnvironment.live
 
     let reasonItEnded: Flow<unit, Ended, string> = Deferred.await ended |> Flow.map Never.absurd
-    /// Fails when it uses more memory than it may, and never succeeds. One look proves nothing: for an instant after
-    /// its start, Linux can report the memory of the program that started it.
-    let watch most : Flow<unit, Ended, string> =
-        let rec look before identifier = flow {
-            let over = memoryOf identifier > most
-            if before && over then
-                return! Flow.fail Ended.TooMuchMemory
-            else
-                do! Flow.sleep (TimeSpan.FromMilliseconds 10.)
-                return! look over identifier
-        }
-        Deferred.await started |> Flow.bind (look false)
+    /// Fails when it uses more memory or time of its own than it may, and never succeeds. One look at the memory proves
+    /// nothing: for an instant after its start, Linux can report that of the program that started it.
+    let watch (time: TimeSpan) : Flow<unit, Ended, string> = flow {
+        let! identifier = Deferred.await started
+        let most = settings.MemoryBytes |> Option.defaultValue Int64.MaxValue
+        let already = (usedBy identifier).Processor
+        let before, reason = ref false, ref None
+        while reason.Value.IsNone do
+            let used = usedBy identifier
+            let over = used.Memory > most
+            if over && before.Value then reason.Value <- Some Ended.TooMuchMemory
+            elif used.Processor - already > time then reason.Value <- Some Ended.NoReplyInTime
+            before.Value <- over
+            do! Flow.sleep (TimeSpan.FromMilliseconds 10.)
+        return! Flow.fail reason.Value.Value
+    }
 
-    /// The next line it prints, which it may do without being asked when it has just started.
+    /// The next line it prints, which it may do without being asked when it has just started. Only the time that it
+    /// works itself is counted, so that a busy computer does not change the answer.
     member _.Hear(milliseconds: int) : Result<string, Ended> =
-        let reply = Dequeue.take replies |> Flow.race reasonItEnded
-        let watched =
-            match settings.MemoryBytes with
-            | Some most -> reply |> Flow.race (watch most)
-            | None -> reply
-        watched
-        |> Flow.timeout (TimeSpan.FromMilliseconds(float milliseconds)) Ended.NoReplyInTime
+        let time = TimeSpan.FromMilliseconds(float milliseconds)
+        Dequeue.take replies
+        |> Flow.race reasonItEnded
+        |> Flow.race (watch time)
+        |> Flow.timeout (time * Used.patience) Ended.NoReplyInTime
         |> Flow.recover (fun reason -> flow {
             finish reason
             // It may have answered just before it ended.

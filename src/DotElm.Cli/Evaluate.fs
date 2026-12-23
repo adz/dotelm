@@ -102,8 +102,7 @@ type Runner(seconds: int, memoryBytes: int64) =
                             match Environment.GetEnvironmentVariable name with
                             | null -> ()
                             | value -> name, value
-                        "DOTNET_GCHeapHardLimit", "0x" + Convert.ToString(memoryBytes, 16)
-                        "DOTNET_gcServer", "0"
+                        yield! Limited.memory memoryBytes
                     ]
                     MemoryBytes = None
                     ReplyCharacters = 64 * 1024 * 1024

@@ -108,9 +108,8 @@ let private settings arguments (memoryBytes: int64) (outputBytes: int) =
                 match Environment.GetEnvironmentVariable name with
                 | null -> ()
                 | value -> name, value
-            "DOTNET_gcServer", "0"
             "COMPlus_DbgEnableMiniDump", "0"
-            "DOTNET_GCHeapHardLimit", "0x" + Convert.ToString(memoryBytes, 16)
+            yield! Limited.memory memoryBytes
         ]
         MemoryBytes = Some memoryBytes
         ReplyCharacters = replyCharacters

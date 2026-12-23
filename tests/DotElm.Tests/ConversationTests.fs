@@ -62,15 +62,31 @@ let ``it is stopped for using too much memory`` () =
     use it = new Conversation(greedy)
     Assert.Equal(Error Ended.TooMuchMemory, it.Ask("?", 20000))
 
+/// On a busy computer a program waits for its turn, and that is not its fault.
+[<Fact>]
+let ``only the time that it works itself is counted`` () =
+    let idle _ = { Memory = 0L; Processor = TimeSpan.Zero }
+    use it = new Conversation(settings ("sleep 1; echo ready"), idle)
+    Assert.Equal(Ok "ready", it.Hear 400)
+
+[<Fact>]
+let ``one that works for ever is stopped when its time is used`` () =
+    let watch = Stopwatch.StartNew()
+    use it = new Conversation(settings "echo ready; read -r line; while :; do :; done")
+    Assert.Equal(Ok "ready", it.Hear 5000)
+    Assert.Equal(Error Ended.NoReplyInTime, it.Ask("?", 5000))
+    // Far less than the limit for one that only waits, which is 30 seconds here.
+    Assert.InRange(watch.Elapsed.TotalSeconds, 4., 25.)
+
 /// For an instant after its start, Linux can report the memory of the program that started it.
 [<Fact>]
 let ``it is not stopped for memory that is reported once, when it has just started`` () =
     let looks = ref 0
-    let memory _ =
+    let used _ =
         looks.Value <- looks.Value + 1
-        if looks.Value = 1 then 2000L else 10L
+        { Memory = (if looks.Value = 1 then 2000L else 10L); Processor = TimeSpan.Zero }
     let modest = { settings ("sleep 0.3; echo ready; " + echo) with MemoryBytes = Some 1000L }
-    use it = new Conversation(modest, memory)
+    use it = new Conversation(modest, used)
     Assert.Equal(Ok "ready", it.Hear 5000)
     Assert.Equal(Ok "<1>", it.Ask("1", 5000))
     Assert.True(looks.Value > 1)
