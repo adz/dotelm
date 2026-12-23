@@ -3,6 +3,9 @@ module DotElm.Cli.Project
 
 open System
 open System.IO
+open Axial
+open Axial.FileSystem
+open DotElm.Cli.Host
 open DotElm.Compiler.Checking
 
 /// Verification alone loads the bundled test catalog; application checking keeps its ordinary package scope.
@@ -15,59 +18,86 @@ let package = "app"
 let libraries = Path.Combine(AppContext.BaseDirectory, "libraries")
 
 /// A file as it was last read.
-type private Known = { Size: int64; Written: DateTime; Source: SourceFile }
+type private Known = { Size: int64; Written: DateTimeOffset; Source: SourceFile }
+
+/// How many times in a row a file may be missing or locked, as while an editor replaces it, before that is a problem.
+[<Literal>]
+let private Patience = 5
 
 /// Reads the Elm files under some folders of a project, and again only those whose size or time has changed.
 type Reader(root: string, parts: string list) =
     let mutable known: Map<string, Known> = Map.empty
+    let mutable failed = 0
 
-    let read part folder path =
-        let info = FileInfo path
-        match Map.tryFind path known with
-        | Some before when before.Size = info.Length && before.Written = info.LastWriteTimeUtc -> before
+    let read part folder (file: FileSystemEntry) : Flow<Host, FileSystemError, Known> = flow {
+        match Map.tryFind file.FullPath known with
+        | Some before when before.Size = file.Size && before.Written = file.LastWriteTimeUtc -> return before
         | _ ->
-            let relative = Path.GetRelativePath(folder, path).Replace('\\', '/')
-            {
-                Size = info.Length
-                Written = info.LastWriteTimeUtc
+            let! text = FileSystem.readAllText file.FullPath
+            let relative = Path.GetRelativePath(folder, file.FullPath).Replace('\\', '/')
+            return {
+                Size = file.Size
+                Written = file.LastWriteTimeUtc
                 Source = {
                     Id = {
                         Package = package
                         Name = relative.Substring(0, relative.Length - 4).Split '/' |> List.ofArray
                     }
                     Path = part + "/" + relative
-                    Text = File.ReadAllText path
+                    Text = text
                 }
             }
+    }
 
-    member _.Read() : SourceFile list =
-        let files = [
-            for part in parts do
-                let folder = Path.Combine(root, part)
-                if Directory.Exists folder then
-                    for path in
-                        Directory.GetFiles(folder, "*.elm", SearchOption.AllDirectories)
-                        |> Array.sortWith (fun a b -> String.CompareOrdinal(a, b)) do
-                        path, read part folder path
-        ]
+    let readPart part : Flow<Host, FileSystemError, Known list> = flow {
+        let folder = Path.GetFullPath(Path.Combine(root, part))
+        let! there = FileSystem.directoryExists folder
+        if there then
+            let! files = FileSystem.enumerateFileSystemInfos folder "*.elm" SearchOption.AllDirectories
+            return!
+                files
+                |> Seq.filter (fun file -> file.Kind = FileSystemEntryKind.File)
+                |> Seq.sortWith (fun first second -> String.CompareOrdinal(first.FullPath, second.FullPath))
+                |> Flow.traverse (fun file ->
+                    read part folder file |> Flow.map (fun found -> file.FullPath, found))
+                |> Flow.map (fun found ->
+                    known <- (known, found) ||> List.fold (fun known (path, file) -> known.Add(path, file))
+                    List.map snd found)
+        else
+            return []
+    }
+
+    member _.Read() : Flow<Host, FileSystemError, SourceFile list> = flow {
+        let! files = parts |> Flow.traverse readPart |> Flow.map List.concat
+        let! now = Clock.now
         // A file can change twice within one tick of the disk's clock, so one written just now is read again next time.
-        let settled = DateTime.UtcNow - TimeSpan.FromSeconds 2.
-        known <- files |> List.filter (fun (_, file) -> file.Written <= settled) |> Map.ofList
-        files |> List.map (fun (_, file) -> file.Source)
+        let settled = now - TimeSpan.FromSeconds 2.
+        known <- known |> Map.filter (fun _ file -> file.Written <= settled)
+        return files |> List.map _.Source
+    }
 
-    /// The same, or nothing while an editor is replacing a file.
-    member this.TryRead() =
-        try
-            Some(this.Read())
-        with :? IOException ->
-            None
+    /// The same for someone who asks again and again: nothing while an editor is replacing a file. A problem that stays
+    /// is told once.
+    member this.Poll(say: string -> unit) : Flow<Host, Never, SourceFile list option> =
+        this.Read()
+        |> Flow.map (fun sources ->
+            failed <- 0
+            Some sources)
+        |> Flow.recover (fun problem ->
+            failed <- failed + 1
+            if failed = Patience then say (string problem + "\n")
+            Flow.succeed None)
 
 /// The whole path of a source, for a debugger. The packages that come with the tool have no file, and keep their short one.
-let place root (path: string) =
+let place root (path: string) : Flow<Host, FileSystemError, string> = flow {
     let own = Path.Combine(root, path)
-    if File.Exists own then Path.GetFullPath own
-    elif File.Exists path then Path.GetFullPath path
-    else path
+    let! isOwn = FileSystem.fileExists own
+    let! isWhole = FileSystem.fileExists path
+    return
+        if isOwn then Path.GetFullPath own
+        elif isWhole then Path.GetFullPath path
+        else path
+}
 
 /// Where a program is, and where its properties and tests are: those are not part of their modules' names.
 let private program, private everything = [ "src" ], [ "src"; "checks"; "tests" ]

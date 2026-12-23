@@ -5,6 +5,7 @@ open System
 open System.IO
 open System.Collections.Concurrent
 open System.Threading
+open Axial
 open DotElm.Cli
 open DotElm.Compiler.Checking
 open Xunit
@@ -100,8 +101,8 @@ let ``saving a file gives a new answer`` () =
         use said = new BlockingCollection<string>()
         let watching =
             Tasks.Task.Run(fun () ->
-                Everything.watch checker (Project.checksReader folder).TryRead said.Add
-                |> _.RunSynchronously((), stop.Token)
+                Everything.watch checker ((Project.checksReader folder).Poll said.Add) said.Add
+                |> _.RunSynchronously(Host.live, stop.Token)
                 |> ignore)
         let rec next (start: string) =
             let text = said.Take stop.Token
@@ -125,7 +126,7 @@ let ``a file is read again when it changed, or could have without its time or si
             File.WriteAllText(path, text)
             File.SetLastWriteTimeUtc(path, time)
         let reader = Project.sourcesReader folder
-        let read () = reader.Read() |> List.map _.Text
+        let read () = reader.Read() |> Flow.map (List.map _.Text) |> Host.run |> Result.defaultWith (string >> failwith)
         let now, before = DateTime.UtcNow.AddMinutes 1., DateTime.UtcNow.AddMinutes -1.
         write "one" now
         Assert.Equal<string list>([ "one" ], read ())

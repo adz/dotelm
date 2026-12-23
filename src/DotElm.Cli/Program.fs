@@ -7,6 +7,7 @@ open System.Text.Json.Nodes
 open System.Text.RegularExpressions
 open System.Threading
 open Axial
+open Axial.FileSystem
 open DotElm.Compiler
 open DotElm.Programs
 open DotElm.Compiler.Checking
@@ -125,18 +126,19 @@ let private problem (message: string) =
     2
 
 /// Reads the application's sources, or reports the file that could not be read.
-let private read includeNotices (what: unit -> SourceFile list) =
-    try
-        let sources = what ()
+let private read includeNotices (sources: Flow<Host.Host, FileSystemError, SourceFile list>) =
+    match Host.run sources with
+    | Ok sources ->
         if includeNotices then
             for notice in Conditions.notices (sources |> Seq.map (fun source -> source.Path, source.Text)) do
                 eprintfn "%s" notice
         sources
-    with
-    | :? UnauthorizedAccessException
-    | :? IOException as e ->
-        eprintfn "%s" e.Message
+    | Error problem ->
+        eprintfn "%s" (string problem)
         exit 2
+
+/// The whole path of a source, for a debugger.
+let private place project path = Project.place project path |> Host.run |> Result.defaultValue path
 
 /// Errors as MSBuild wants them, so that a build reports each at its place.
 let private forMsBuild (project: string) (problems: string) =
@@ -242,7 +244,7 @@ let private mutate (options: Options) =
     | None, _
     | _, None -> problem "--count and --seed take whole numbers."
     | Some count, Some seed ->
-        let sources = read false (fun () -> Project.checks options["--project"])
+        let sources = read false (Project.checks options["--project"])
         match verificationCatalog options () with
         | Error problems -> problem (Diagnostics.text problems)
         | Ok catalog ->
@@ -339,7 +341,7 @@ let private reviewBefore (options: Options) catalog : Result<RulesReview.Entry a
                 $"--since {reference}: git cannot give the project at that commit: {reason}")
             |> Result.bind (fun archive ->
                 Formats.Tar.TarFile.ExtractToDirectory(new MemoryStream(archive), folder.FullName, false)
-                let earlier = read false (fun () -> Project.checks folder.FullName)
+                let earlier = read false (Project.checks folder.FullName)
                 match Build.review catalog [ typeof<DotElm.Core.Order>.Assembly ] false false [||] "" earlier with
                 | Error problems ->
                     Error(
@@ -363,7 +365,7 @@ let private releaseTests (options: Options) catalog sources =
         accepted
 
 let private releaseGate (options: Options) catalog =
-    let sources = read false (fun () -> Project.checks options["--project"])
+    let sources = read false (Project.checks options["--project"])
     match ReleaseGate.read options["--project"] |> Host.run with
     | Error reason ->
         eprintfn "%s" reason
@@ -405,7 +407,7 @@ let private effects (options: Options) =
         match catalog options () with
         | Error problems -> problem (Diagnostics.text problems)
         | Ok catalog ->
-            let sources = read true (fun () -> Project.sources options["--project"])
+            let sources = read true (Project.sources options["--project"])
             match Build.effects catalog (assemblies options) sources (purpose options) with
             | Error problems ->
                 printf "%s" problems
@@ -439,7 +441,7 @@ let private effects (options: Options) =
 
 let private checkEverything (options: Options) =
     let project = options["--project"]
-    let sources = read true (fun () -> Project.checks project)
+    let sources = read true (Project.checks project)
     if sources.IsEmpty then
         problem $"""There are no Elm files under {Path.Combine(project, "src")}."""
     elif sources |> List.countBy _.Id |> List.exists (fun (_, count) -> count > 1) then
@@ -451,8 +453,8 @@ let private checkEverything (options: Options) =
             let checker = Everything.Checker(project, catalog, assemblies options)
             if options.ContainsKey "--watch" then
                 use stop = new DotElm.StopSignals()
-                Everything.watch checker (Project.checksReader project).TryRead (printf "%s")
-                |> _.RunSynchronously((), stop.Token)
+                Everything.watch checker ((Project.checksReader project).Poll(eprintf "%s")) (printf "%s")
+                |> _.RunSynchronously(Host.live, stop.Token)
                 |> ignore
                 0
             else
@@ -491,16 +493,16 @@ let private run (options: Options) =
     | Ok catalog ->
         let assemblies = assemblies options
         let build sources =
-            Build.programAt (Project.place project) "Program" catalog assemblies sources (Build.Purpose.Run main)
+            Build.programAt (place project) "Program" catalog assemblies sources (Build.Purpose.Run main)
         if options.ContainsKey "--watch" then
             use stop = new DotElm.StopSignals()
             let files = Project.sourcesReader project
-            RunAgain.watch (fun () -> servicesOf assemblies) files.TryRead build (eprintf "%s")
-            |> _.RunSynchronously((), stop.Token)
+            RunAgain.watch (fun () -> servicesOf assemblies) (files.Poll(eprintf "%s")) build (eprintf "%s")
+            |> _.RunSynchronously(Host.live, stop.Token)
             |> ignore
             stop.Code
         else
-            match build (read true (fun () -> Project.sources project)) with
+            match build (read true (Project.sources project)) with
             | Error problems ->
                 printf "%s" problems
                 1
@@ -613,14 +615,14 @@ let main arguments =
             | Error problems -> problem (Diagnostics.text problems)
             | Ok catalog when options.ContainsKey "--release" && not (releaseGate options catalog) -> 1
             | Ok catalog ->
-                let place = if options.ContainsKey "--short-paths" then id else Project.place options["--project"]
+                let place = if options.ContainsKey "--short-paths" then id else place options["--project"]
                 match
                     Build.programAt
                         place
                         (options |> Map.tryFind "--name" |> Option.defaultValue "Program")
                         catalog
                         (assemblies options)
-                        (read true (fun () -> Project.sources options["--project"]))
+                        (read true (Project.sources options["--project"]))
                         (purpose options)
                 with
                 | Ok image ->
@@ -637,7 +639,7 @@ let main arguments =
         | "effects", Some options when options.ContainsKey "--project" -> effects options
         | "prove", Some options when options.ContainsKey "--project" ->
             let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
-            let sources = read false (fun () -> Project.checks options["--project"])
+            let sources = read false (Project.checks options["--project"])
             if format <> "text" && format <> "json" then
                 problem usage
             elif options.ContainsKey "--background" && not (options.ContainsKey "--full") then
@@ -713,7 +715,7 @@ let main arguments =
             if format <> "text" && format <> "json" then
                 problem usage
             elif options.ContainsKey "--fresh" then
-                let sources = read true (fun () -> Project.sources options["--project"])
+                let sources = read true (Project.sources options["--project"])
                 if sources.IsEmpty then
                     problem $"""There are no Elm files under {Path.Combine(options["--project"], "src")}."""
                 else

@@ -140,7 +140,11 @@ type private Server
     let location (place: Editing.Place) =
         object' [ "uri", text (uriOf place.Source); "range", (linesOf place.Source).Range place.Range ]
 
-    let scan () = files |> Option.iter (fun files -> saved <- files.Read())
+    let scan () = 
+        match files |> Option.map (fun files -> files.Read() |> Host.run) with
+        | Some(Ok sources) -> saved <- sources
+        | Some(Error problem) -> say (string problem)
+        | None -> ()
     /// The project as the editor has it: what is open there wins over what is saved.
     let current () = [
         for source in saved do
@@ -394,7 +398,7 @@ type private Server
             with
             | None -> null
             | Some content ->
-                let outcome = Format.formatText content
+                let outcome = Format.formatText content |> Host.get
                 if outcome.Problem.IsSome || outcome.Left.IsSome || outcome.Text = content then
                     null
                 else

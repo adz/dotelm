@@ -26,3 +26,6 @@ let run (work: Flow<Host, 'problem, 'value>) : Result<'value, 'problem> =
     | Exit.Success value -> Ok value
     | Exit.Failure(Cause.Fail problem) -> Error problem
     | Exit.Failure cause -> failwith (Cause.prettyPrint (fun _ -> "") cause)
+
+/// The same, for work that cannot fail.
+let get (work: Flow<Host, Never, 'value>) : 'value = run work |> Result.defaultWith Never.absurd

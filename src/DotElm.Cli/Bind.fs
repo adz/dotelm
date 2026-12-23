@@ -1,6 +1,9 @@
 /// `dotelm bind`: an Elm foreign module and the C# that implements it, written from a list of .NET methods.
 module DotElm.Cli.Bind
 
+open Axial
+open Axial.FileSystem
+open DotElm.Cli.Host
 open System
 open System.IO
 open System.Reflection
@@ -949,39 +952,54 @@ let files library (request: Request) =
     let code = Path.Combine(library, request.Module.Replace('.', '_') + ".Bound.cs")
     elm, code
 
+/// Writes both files, or only says whether they are current. Gives the exit code.
+let private make check (list: string) library (request: Request) : Flow<Host, string, int> = flow {
+    let bound = bind request
+    let source = Path.GetFileName list
+    let elm, code = files library request
+    let wanted = [ elm, elmModule source request bound; code, csharpFile source request bound ]
+    for wanted, why in bound.Refused do
+        eprintfn "Not bound: %s (%s): %s." wanted.Elm wanted.Method why
+    let isStale (path, text) =
+        flow {
+            let! there = FileSystem.fileExists path
+            if there then
+                let! found = FileSystem.readAllText path
+                return found <> text
+            else
+                return true
+        }
+        |> Flow.mapError string
+    if check then
+        let! stale = wanted |> Flow.traverse isStale
+        let stale = List.zip wanted stale |> List.filter snd |> List.map (fst >> fst)
+        for path in stale do
+            eprintfn "%s is not what %s makes: run dotelm bind %s --library %s" path source list library
+        return if stale.IsEmpty then 0 else 1
+    else
+        for path, text in wanted do
+            do! FileSystem.createDirectory (Path.GetDirectoryName path) |> Flow.mapError string
+            do! Replacing.text path text
+            printfn "Wrote %s" path
+        return 0
+}
+
 /// `dotelm bind LIST --library DIR [--check]`: writes both files, or with --check says whether they are current.
 let run (arguments: string list) : int =
     let check = List.contains "--check" arguments
     match arguments |> List.filter ((<>) "--check") with
-    | [ list; "--library"; library ] when File.Exists list ->
-        match read (File.ReadAllText list) with
-        | Error problem ->
-            eprintfn "%s: %s" list problem
-            2
-        | Ok request ->
-            let bound = bind request
-            let source = Path.GetFileName list
-            let elm, code = files library request
-            let wanted = [ elm, elmModule source request bound; code, csharpFile source request bound ]
-            for wanted, why in bound.Refused do
-                eprintfn "Not bound: %s (%s): %s." wanted.Elm wanted.Method why
-            if check then
-                let stale =
-                    wanted |> List.filter (fun (path, text) -> not (File.Exists path) || File.ReadAllText path <> text)
-                for path, _ in stale do
-                    eprintfn "%s is not what %s makes: run dotelm bind %s --library %s" path source list library
-                if stale.IsEmpty then 0 else 1
-            else
-                let written = [
-                    for path, text in wanted do
-                        Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
-                        match Replacing.text path text with
-                        | Ok() -> printfn "Wrote %s" path
-                        | Error problem ->
-                            eprintfn "%s" problem
-                            problem
-                ]
-                if written.IsEmpty then 0 else 1
+    | [ list; "--library"; library ] ->
+        flow {
+            let! text = FileSystem.readAllText list |> Flow.mapError (fun problem -> 2, string problem)
+            let! request = read text |> Result.mapError (fun problem -> 2, $"{list}: {problem}")
+            return! make check list library request |> Flow.mapError (fun problem -> 1, problem)
+        }
+        |> Host.run
+        |> function
+            | Ok code -> code
+            | Error(code, problem) ->
+                eprintfn "%s" problem
+                code
     | _ ->
         eprintfn "dotelm bind LIST --library DIR [--check]"
         2

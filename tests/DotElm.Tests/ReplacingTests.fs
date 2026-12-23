@@ -56,8 +56,8 @@ let ``formatting a linked file changes the file, and keeps the link and who may 
         let mode = UnixFileMode.UserRead ||| UnixFileMode.UserWrite ||| UnixFileMode.UserExecute
         File.SetUnixFileMode(real, mode)
         File.CreateSymbolicLink(link, "Real.elm") |> ignore
-        match Format.formatFiles folder false [ "Link.elm" ] with
-        | Ok [ outcome ] -> Assert.True(outcome.Changed)
+        match Format.formatFiles folder false [ "Link.elm" ] |> Host.get with
+        | [ outcome ] -> Assert.True(outcome.Changed)
         | other -> failwith $"{other}"
         Assert.Equal("Real.elm", FileInfo(link).LinkTarget)
         Assert.Contains("v =\n    1", File.ReadAllText real)

@@ -69,12 +69,20 @@ let private str (node: JsonNode) = if isNull node then null else node.GetValue<s
 
 // ---- Keeping the snapshot in step with the files on disk
 
-let private scan (state: State) : State =
-    match Held.edits (state.Files.Read()) state.Held with
-    | [] -> state
-    | edits ->
-        let held, reply = Held.step edits state.Held
-        { state with Held = held; Interfaces = reply.Interfaces; Diagnostics = reply.Diagnostics }
+let private scan (state: State) : Result<State, string> =
+    state.Files.Read()
+    |> Host.run
+    |> Result.mapError string
+    |> Result.map (fun sources ->
+        match Held.edits sources state.Held with
+        | [] -> state
+        | edits ->
+            let held, reply = Held.step edits state.Held
+            { state with Held = held; Interfaces = reply.Interfaces; Diagnostics = reply.Diagnostics })
+
+/// The program with its rules and tests.
+let private checks (state: State) : Result<SourceFile list, string> =
+    Project.checks state.Project |> Host.run |> Result.mapError string
 
 let private moduleOf (state: State) (name: string) : ModuleId option =
     let parts = name.Split '.' |> List.ofArray
@@ -279,10 +287,10 @@ let private check (state: State) : State * Outcome =
         | _ ->
             Project.withTests state.Held.Catalog
             |> Result.map (fun catalog -> Everything.Checker(state.Project, catalog, state.Assemblies))
-    match checker with
-    | Error problems -> state, Bad(Diagnostics.text problems)
-    | Ok checker ->
-        let sources = Project.checks state.Project
+            |> Result.mapError Diagnostics.text
+    match checker |> Result.bind (fun checker -> checks state |> Result.map (fun sources -> checker, sources)) with
+    | Error problem -> state, Bad problem
+    | Ok(checker, sources) ->
         let answer = checker.Check sources
         let passed = Everything.exitCode answer = 0
         let missing =
@@ -688,11 +696,13 @@ let private proveGiven (state: State) (rule: string) : Outcome =
 
 let private proveNamed (state: State) (full: bool) : Outcome =
     match
-        Project.withTests state.Held.Catalog
-        |> Result.bind (fun catalog ->
-            Build.properties catalog state.Assemblies (not full) (Project.checks state.Project))
+        checks state
+        |> Result.bind (fun sources ->
+            Project.withTests state.Held.Catalog
+            |> Result.bind (fun catalog -> Build.properties catalog state.Assemblies (not full) sources)
+            |> Result.mapError Diagnostics.text)
     with
-    | Error problems -> Bad(Diagnostics.text problems)
+    | Error problem -> Bad problem
     | Ok report ->
         let notice =
             match report.Notice with
@@ -725,10 +735,12 @@ let private mutate (state: State) (arguments: JsonNode) : Outcome =
             Full = not (isNull arguments["full"]) && arguments["full"].GetValue<bool>()
     }
     match
-        Project.withTests state.Held.Catalog
-        |> Result.mapError Diagnostics.text
-        |> Result.bind (fun catalog ->
-            let sources = Project.checks state.Project
+        checks state
+        |> Result.bind (fun sources ->
+            Project.withTests state.Held.Catalog
+            |> Result.mapError Diagnostics.text
+            |> Result.map (fun catalog -> catalog, sources))
+        |> Result.bind (fun (catalog, sources) ->
             let tests = TestSuite.forMutation state.Project catalog state.Assemblies sources
             MutationTesting.run catalog state.Library tests sources settings)
     with
@@ -763,7 +775,7 @@ let private formatTool (state: State) (arguments: JsonNode) : Outcome =
     let givenText = str arguments["text"]
     let files = arguments["files"]
     if not (isNull givenText) then
-        let outcome = Format.formatText givenText
+        let outcome = Format.formatText givenText |> Host.get
         match outcome.Problem with
         | Some problem -> Bad problem
         | None ->
@@ -781,27 +793,24 @@ let private formatTool (state: State) (arguments: JsonNode) : Outcome =
         match paths |> List.tryFind (isInside project >> not) with
         | Some path -> Bad $"{path} is outside the project {project}; nothing was formatted."
         | None ->
-            match Format.formatFiles project false paths with
-            | Error problem -> Bad problem
-            | Ok outcomes ->
-                let problems = outcomes |> List.choose _.Problem
-                if not (List.isEmpty problems) then
-                    Bad(String.concat "\n" problems)
-                else
-                    let changed = [
-                        for outcome in outcomes do
-                            if outcome.Changed then outcome.Path
-                    ]
-                    let left = outcomes |> List.choose _.Left |> List.distinct
-                    let note = if List.isEmpty left then [] else [ "left", text (String.concat ", " left) ]
-                    Good(object' ([ "changed", array' (changed |> List.map text) ] @ note))
+            let outcomes = Format.formatFiles project false paths |> Host.get
+            let problems = outcomes |> List.choose _.Problem
+            if not (List.isEmpty problems) then
+                Bad(String.concat "\n" problems)
+            else
+                let changed = [
+                    for outcome in outcomes do
+                        if outcome.Changed then outcome.Path
+                ]
+                let left = outcomes |> List.choose _.Left |> List.distinct
+                let note = if List.isEmpty left then [] else [ "left", text (String.concat ", " left) ]
+                Good(object' ([ "changed", array' (changed |> List.map text) ] @ note))
     else
         Bad "Give 'text' or a 'files' array to format."
 
 // ---- The one entry point
 
-let call (state: State) (runner: Evaluate.Runner) (tool: string) (arguments: JsonNode) : State * Outcome =
-    let state = scan state
+let private answer (state: State) (runner: Evaluate.Runner) (tool: string) (arguments: JsonNode) : State * Outcome =
     let arguments: JsonNode = if isNull arguments then JsonObject() :> JsonNode else arguments
     let state, outcome =
         match tool with
@@ -820,3 +829,8 @@ let call (state: State) (runner: Evaluate.Runner) (tool: string) (arguments: Jso
         node["notices"] <- array' (notices |> List.map text)
         state, outcome
     | _ -> state, outcome
+
+let call (state: State) (runner: Evaluate.Runner) (tool: string) (arguments: JsonNode) : State * Outcome =
+    match scan state with
+    | Ok state -> answer state runner tool arguments
+    | Error problem -> state, Bad problem

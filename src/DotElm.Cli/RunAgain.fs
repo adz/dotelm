@@ -8,7 +8,7 @@ open Axial
 open DotElm.Compiler.Checking
 
 /// Runs a program to its end, and tells how that was. Stopping it takes until everything it opened is closed.
-let private program (services: unit -> DotElm.Services) (say: string -> unit) image : Flow<unit, Never, unit> =
+let private program (services: unit -> DotElm.Services) (say: string -> unit) image : Flow<Host.Host, Never, unit> =
     Flow.fromTask (fun stop -> task {
         let services = services ()
         try
@@ -37,15 +37,15 @@ let private stop (say: string -> unit) running = flow {
 /// Runs the newest version that has no errors, from its beginning, until it is stopped.
 let watch
     services
-    (read: unit -> SourceFile list option)
+    (read: Flow<Host.Host, Never, SourceFile list option>)
     (build: SourceFile list -> Result<byte array, string>)
     (say: string -> unit)
-    : Flow<unit, Never, unit> =
+    : Flow<Host.Host, Never, unit> =
     flow {
         let seen = ref None
         let current = ref None
         while true do
-            match read () with
+            match! read with
             | Some sources when Some sources <> seen.Value ->
                 seen.Value <- Some sources
                 match build sources, current.Value with

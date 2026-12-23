@@ -7,6 +7,9 @@ open System
 open System.IO
 open System.Text
 open System.Text.Json
+open Axial
+open Axial.FileSystem
+open DotElm.Cli.Host
 open DotElm.Compiler
 open DotElm.Programs
 
@@ -18,12 +21,13 @@ let private missing path =
 
 // ---- Running elm-format
 
-let private runElmFormat (text: string) : Result<string, string> =
-    match Tools.run elmFormat.Value [ "--stdin"; version ] (Directory.GetCurrentDirectory()) text |> Host.run with
-    | Ok output -> Ok(Encoding.UTF8.GetString output)
-    | Error(Tools.Problem.Refused errors) -> Error errors
-    | Error(Tools.Problem.NotStarted _) -> Error(missing elmFormat.Value)
-    | Error(Tools.Problem.Interrupted reason) -> Error("elm-format could not run: " + reason)
+let private runElmFormat (text: string) : Flow<Host, string, string> =
+    Tools.run elmFormat.Value [ "--stdin"; version ] AppContext.BaseDirectory text
+    |> Flow.map Encoding.UTF8.GetString
+    |> Flow.mapError (function
+        | Tools.Problem.Refused errors -> errors
+        | Tools.Problem.NotStarted _ -> missing elmFormat.Value
+        | Tools.Problem.Interrupted reason -> "elm-format could not run: " + reason)
 
 // ---- Saying what the compiler says
 
@@ -141,65 +145,65 @@ let private protectConditions (text: string) (tree: Module) =
 
 /// Formats one text with elm-format --stdin. A text that cannot be formatted safely comes back
 /// unchanged with the reason in Left, or the compiler's error in Problem.
-let rec formatText (text: string) : TextOutcome =
+let rec formatText (text: string) : Flow<Host, Never, TextOutcome> = flow {
     match classify text with
-    | Foreign -> { Text = text; Left = Some "foreign module"; Problem = None }
-    | CommentInExposing -> { Text = text; Left = Some "comment inside exposing (..)"; Problem = None }
+    | Foreign -> return { Text = text; Left = Some "foreign module"; Problem = None }
+    | CommentInExposing -> return { Text = text; Left = Some "comment inside exposing (..)"; Problem = None }
     | ProofConditions ->
         let tree = Parser.parseModule text |> Result.defaultWith (fun _ -> invalidOp "classified source did not parse")
         let protectedText, restore = protectConditions text tree
-        let formatted = formatText protectedText
+        let! formatted = formatText protectedText
         let unchanged reason = { Text = text; Left = Some reason; Problem = None }
         match formatted.Problem, restore formatted.Text with
-        | Some problem, _ -> unchanged problem
-        | None, Error reason -> unchanged reason
+        | Some problem, _ -> return unchanged problem
+        | None, Error reason -> return unchanged reason
         | None, Ok restored ->
             match Parser.parseModule restored with
-            | Ok after when SyntaxMeaning.equivalent text tree restored after -> {
-                Text = restored
-                Left = None
-                Problem = None
-              }
-            | _ -> unchanged "elm-format would change the parsed tree; original left unchanged"
-    | ParseFailed errors -> { Text = text; Left = None; Problem = Some(errorText None errors) }
+            | Ok after when SyntaxMeaning.equivalent text tree restored after ->
+                return { Text = restored; Left = None; Problem = None }
+            | _ -> return unchanged "elm-format would change the parsed tree; original left unchanged"
+    | ParseFailed errors -> return { Text = text; Left = None; Problem = Some(errorText None errors) }
     | Ready ->
         // elm-format 0.8.8 needs a second pass on a few old doc comments, so run until it is a
         // fixed point. Almost every file settles in one pass.
+        let settled = { Text = text; Left = None; Problem = None }
         let rec settle remaining current =
             if remaining = 0 then
-                { Text = current; Left = None; Problem = None }
+                Flow.succeed { settled with Text = current }
             else
-                match runElmFormat current with
-                | Error problem -> { Text = current; Left = None; Problem = Some problem }
-                | Ok output when output = current -> { Text = output; Left = None; Problem = None }
-                | Ok output -> settle (remaining - 1) output
-        settle 3 text
+                runElmFormat current
+                |> Flow.foldFlow
+                    (fun output ->
+                        if output = current then
+                            Flow.succeed { settled with Text = current }
+                        else
+                            settle (remaining - 1) output)
+                    (fun problem -> Flow.succeed { settled with Text = current; Problem = Some problem })
+        return! settle 3 text
+}
 
 type FileOutcome = { Path: string; Changed: bool; Left: string option; Problem: string option }
 
 /// Each file is replaced only after its complete formatting and safety check succeed.
-let formatFiles (baseDir: string) (check: bool) (files: string list) : Result<FileOutcome list, string> =
-    let one path =
-        let initial = { Path = path; Changed = false; Left = None; Problem = None }
-        try
-            let fullPath = Path.Combine(baseDir, path)
-            let text = File.ReadAllText fullPath
-            let outcome = formatText text
-            let changed = text <> outcome.Text && outcome.Problem.IsNone && outcome.Left.IsNone
-            let written = if changed && not check then Replacing.text fullPath outcome.Text else Ok()
-            {
-                initial with
-                    Changed = changed && written.IsOk
-                    Left = outcome.Left
-                    Problem =
-                        match written with
-                        | Error problem -> Some problem
-                        | Ok() -> outcome.Problem |> Option.map (fun problem -> path + ": " + problem)
-            }
-        with
-        | :? IOException
-        | :? UnauthorizedAccessException as error -> { initial with Problem = Some error.Message }
-    Ok(List.map one files)
+let formatFiles (baseDir: string) (check: bool) (files: string list) : Flow<Host, Never, FileOutcome list> =
+    let one path : Flow<Host, string, FileOutcome> = flow {
+        let fullPath = Path.Combine(baseDir, path)
+        let! text = FileSystem.readAllText fullPath |> Flow.mapError string
+        let! outcome = formatText text |> Flow.widenError
+        let changed = text <> outcome.Text && outcome.Problem.IsNone && outcome.Left.IsNone
+        if changed && not check then do! Replacing.text fullPath outcome.Text
+        return {
+            Path = path
+            Changed = changed
+            Left = outcome.Left
+            Problem = outcome.Problem |> Option.map (fun problem -> path + ": " + problem)
+        }
+    }
+    files
+    |> Flow.traverse (fun path ->
+        one path
+        |> Flow.recover (fun problem ->
+            Flow.succeed { Path = path; Changed = false; Left = None; Problem = Some problem }))
 
 // ---- The command line
 
@@ -240,19 +244,49 @@ let private writeProblems (outcomes: FileOutcome list) =
         | Some problem -> eprintfn "%s" problem
         | None -> ()
 
-/// Replaces each file, says which could not be, and gives the exit code.
-let private replaceAll (files: (string * string) list) =
-    let problems =
-        files
-        |> List.choose (fun (path, text) ->
-            match Replacing.text path text with
-            | Ok() -> None
-            | Error problem -> Some problem)
-    for problem in problems do
-        eprintfn "%s" problem
-    if problems.IsEmpty then 0 else 1
-
 let private convertUsage = "dotelm convert (--to-comments | --from-comments) (--project DIR | FILE ... | --stdin)"
+
+/// The files that were given, or else all of the project's.
+let private pathsOf (project: string option) (files: string list) : Flow<Host, string, string list> =
+    match files, project with
+    | [], Some project ->
+        Project.checks project
+        |> Flow.map (List.map (fun source -> Path.GetFullPath(Path.Combine(project, source.Path))))
+        |> Flow.mapError string
+    | _ -> Flow.succeed (List.map Path.GetFullPath files)
+
+/// Replaces the files, unless one of them has errors, and gives those that changed.
+let private convertFiles conversion check project files : Flow<Host, string, string list> = flow {
+    let! paths = pathsOf project files
+    let! prepared =
+        paths
+        |> Flow.traverse (fun path ->
+            FileSystem.readAllText path
+            |> Flow.map (fun original -> path, original, conversion original)
+            |> Flow.mapError string)
+    let errors =
+        prepared
+        |> List.choose (fun (path, _, result) ->
+            match result with
+            | Error errors -> Some(errorText (Some path) errors)
+            | Ok _ -> None)
+    if not errors.IsEmpty then return! Error(String.concat "\n" errors)
+    let changed =
+        prepared
+        |> List.choose (fun (path, original, result) ->
+            match result with
+            | Ok converted when original <> converted -> Some(path, converted)
+            | _ -> None)
+    if not check then
+        // One that cannot be written does not keep the others from it.
+        let! written =
+            changed
+            |> Flow.traverse (fun (path, text) ->
+                Replacing.text path text |> Flow.map Ok |> Flow.recover (Error >> Flow.succeed))
+        let problems = written |> List.choose (function Error problem -> Some problem | Ok() -> None)
+        if not problems.IsEmpty then return! Error(String.concat "\n" problems)
+    return List.map fst changed
+}
 
 let convert (arguments: string list) : int =
     let direction =
@@ -275,44 +309,13 @@ let convert (arguments: string list) : int =
             eprintfn "%s" (errorText None errors)
             1
     | Some conversion, Some(Files(check, project, files)) when not files.IsEmpty || project.IsSome ->
-        let paths =
-            if files.IsEmpty then
-                Project.checks (Path.GetFullPath project.Value)
-                |> List.map (fun source -> Path.Combine(Path.GetFullPath project.Value, source.Path))
-            else
-                files |> List.map Path.GetFullPath
-        try
-            let prepared =
-                paths
-                |> List.map (fun path ->
-                    let original = File.ReadAllText path
-                    path, original, conversion original)
-            let errors = [
-                for path, _, result in prepared do
-                    match result with
-                    | Error errors -> errorText (Some path) errors
-                    | Ok _ -> ()
-            ]
-            if not errors.IsEmpty then
-                eprintfn "%s" (String.concat "\n" errors)
-                1
-            else
-                let changed = [
-                    for path, original, result in prepared do
-                        match result with
-                        | Ok converted when original <> converted -> path, converted
-                        | _ -> ()
-                ]
-                if check then
-                    changed |> List.iter (fst >> printfn "%s")
-                    if changed.IsEmpty then 0 else 1
-                else
-                    replaceAll changed
-        with
-        | :? IOException
-        | :? UnauthorizedAccessException as error ->
-            eprintfn "%s" error.Message
+        match convertFiles conversion check project files |> Host.run with
+        | Error problem ->
+            eprintfn "%s" problem
             1
+        | Ok changed ->
+            if check then changed |> List.iter (printfn "%s")
+            if check && not changed.IsEmpty then 1 else 0
     | _ -> problem convertUsage
 
 let run (arguments: string list) : int =
@@ -320,7 +323,7 @@ let run (arguments: string list) : int =
     | None -> problem usage
     | Some Stdin ->
         let text = Console.In.ReadToEnd()
-        let outcome = formatText text
+        let outcome = formatText text |> Host.get
         printf "%s" outcome.Text
         match outcome.Problem with
         | Some problem ->
@@ -332,18 +335,17 @@ let run (arguments: string list) : int =
             | None -> ()
             0
     | Some(Files(check, project, files)) ->
-        match files, project with
-        | [], None -> problem usage
-        | _ ->
-            let baseDir =
-                match files with
-                | [] -> Path.GetFullPath project.Value
-                | _ -> Directory.GetCurrentDirectory()
+        if files.IsEmpty && project.IsNone then
+            problem usage
+        else
+            // Names are shown as they are in the project, or as they were given.
+            let baseDir = if files.IsEmpty then project.Value else ""
             let paths =
-                match files with
-                | [] -> Project.checks baseDir |> List.map _.Path
-                | _ -> files |> List.map Path.GetFullPath
-            match formatFiles baseDir check paths with
+                if files.IsEmpty then
+                    Project.checks baseDir |> Flow.map (List.map _.Path) |> Flow.mapError string
+                else
+                    pathsOf None files
+            match paths |> Flow.bind (formatFiles baseDir check >> Flow.widenError) |> Host.run with
             | Error problem ->
                 eprintfn "%s" problem
                 1

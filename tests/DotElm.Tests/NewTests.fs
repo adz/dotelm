@@ -175,6 +175,16 @@ let ``a file that cannot be read or written is a message`` () =
             unreadable "release-exceptions.json" "[]"
             let release = [ "build"; "--project"; "."; "--main"; "Main.main"; "--release"; "--out"; "out/Shop.dll" ]
             told shop release "release-exceptions.json"
+            unreadable "src/Secret.elm" "module Secret exposing (one)\n\n\none =\n    1\n"
+            for arguments in
+                [
+                    [ "inspect"; "--project"; "."; "check" ]
+                    [ "convert"; "--to-comments"; "--project"; "." ]
+                    [ "format"; "--project"; "." ]
+                    [ "prove"; "--project"; "." ]
+                ] do
+                told shop arguments "Secret.elm"
+            File.Delete(Path.Combine(shop, "src/Secret.elm"))
             unreadable "dotelm.json" "{}"
             told shop [ "check"; "--project"; "." ] "dotelm.json"
             File.Delete(Path.Combine(shop, "dotelm.json"))

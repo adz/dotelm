@@ -11,7 +11,7 @@ open Xunit
 let ``official formatter moves condition comments and adds type separation`` () =
     let input =
         "module Account exposing (Account, keep)\ntype Account = Account Int\n--@ invariant (Account number) -> number >= 0\nkeep number =\n--@     requires number > 0\n--@     ensures result == number\n    number\n"
-    let outcome = Format.formatText input
+    let outcome = Format.formatText input |> Host.get
     Assert.Equal(None, outcome.Problem)
     Assert.Contains("    --@     requires number > 0", outcome.Text)
     Assert.Contains("\n\n--@ invariant", outcome.Text)
@@ -20,21 +20,21 @@ let ``official formatter moves condition comments and adds type separation`` () 
 let ``condition formatting restores multiline conditions at the formatted body column`` () =
     let input =
         "module Account exposing (Account, keep)\ntype Account=Account Int\ninvariant (Account number) -> number>=0\nkeep number =\n  requires\n    number>0\n  ensures result==number\n  number\n"
-    let outcome = Format.formatText input
+    let outcome = Format.formatText input |> Host.get
     Assert.Equal(None, outcome.Problem)
     Assert.Equal(None, outcome.Left)
     Assert.Contains("keep number =\n    requires\n      number>0\n    ensures result==number\n    number", outcome.Text)
-    Assert.Equal(outcome.Text, (Format.formatText outcome.Text).Text)
+    Assert.Equal(outcome.Text, (Format.formatText outcome.Text |> Host.get).Text)
 
 [<Fact>]
 let ``condition formatting permits the same exposing sort as ordinary Elm`` () =
     let input =
         "module Account exposing (keep, Account)\ntype Account = Account Int\ninvariant _ -> True\nkeep number =\n    ensures result == number\n    number\n"
-    let outcome = Format.formatText input
+    let outcome = Format.formatText input |> Host.get
     Assert.Equal(None, outcome.Left)
     Assert.Equal(None, outcome.Problem)
     Assert.StartsWith("module Account exposing (Account, keep)", outcome.Text)
-    Assert.Equal(outcome.Text, (Format.formatText outcome.Text).Text)
+    Assert.Equal(outcome.Text, (Format.formatText outcome.Text |> Host.get).Text)
 
 [<Theory>]
 [<InlineData("invariant (T number) -> number > 0\n")>]
@@ -43,18 +43,18 @@ let ``condition formatting permits the same exposing sort as ordinary Elm`` () =
 let ``formatting attaches invariants directly to their type`` invariant =
     for separation in [ "\n"; "\n\n\n" ] do
         let input = "module Main exposing (T)\n\ntype T\n    = T Int" + separation + invariant
-        let outcome = Format.formatText input
+        let outcome = Format.formatText input |> Host.get
         Assert.Equal(None, outcome.Problem)
         Assert.Equal(None, outcome.Left)
         Assert.Contains("    = T Int\ninvariant", outcome.Text)
         Assert.DoesNotContain("\n\ninvariant", outcome.Text)
-        Assert.Equal(outcome.Text, (Format.formatText outcome.Text).Text)
+        Assert.Equal(outcome.Text, (Format.formatText outcome.Text |> Host.get).Text)
 
 [<Fact>]
 let ``formatting an invariant keeps the following definition's documentation attached`` () =
     let input =
         "module Account exposing (Account, make)\ntype Account=Account Int\ninvariant (Account number) -> number >= 0\n\n{-| Make an account. -}\nmake : Int -> Account\nmake number =\n    requires number >= 0\n    Account number\n"
-    let outcome = Format.formatText input
+    let outcome = Format.formatText input |> Host.get
     Assert.Equal(None, outcome.Problem)
     Assert.Equal(None, outcome.Left)
     Assert.Contains("{-| Make an account.\n-}\nmake : Int -> Account", outcome.Text)
@@ -64,7 +64,7 @@ let ``formatting an invariant keeps the following definition's documentation att
             StringComparison.Ordinal
         )
     )
-    Assert.Equal(outcome.Text, (Format.formatText outcome.Text).Text)
+    Assert.Equal(outcome.Text, (Format.formatText outcome.Text |> Host.get).Text)
 
 [<Fact>]
 let ``comment conversion is exactly reversible and leaves standard Elm`` () =
@@ -91,7 +91,7 @@ let private parsed text =
 /// Formatting must keep what the code means, its comments, and which definition each doc comment
 /// belongs to; a second run must change nothing.
 let private assertSafe text =
-    let outcome = Format.formatText text
+    let outcome = Format.formatText text |> Host.get
     match outcome.Problem with
     | Some problem -> failwith problem
     | None ->
@@ -104,7 +104,7 @@ let private assertSafe text =
                 SyntaxMeaning.equivalent text before outcome.Text after,
                 $"formatting changed the meaning of:\n{text}"
             )
-            let again = Format.formatText outcome.Text
+            let again = Format.formatText outcome.Text |> Host.get
             Assert.Equal(None, again.Problem)
             Assert.Equal(outcome.Text, again.Text)
 
@@ -112,7 +112,7 @@ let private elm (lines: string list) = String.concat "\n" lines
 
 [<Fact>]
 let ``formatText writes the standard layout`` () =
-    let outcome = Format.formatText (elm [ "module A exposing (x)"; ""; "x=1" ])
+    let outcome = Format.formatText (elm [ "module A exposing (x)"; ""; "x=1" ]) |> Host.get
     Assert.Equal(None, outcome.Left)
     Assert.Equal(None, outcome.Problem)
     Assert.Equal("module A exposing (x)\n\n\nx =\n    1\n", outcome.Text)
@@ -120,14 +120,14 @@ let ``formatText writes the standard layout`` () =
 [<Fact>]
 let ``formatText leaves a foreign module unchanged`` () =
     let text = elm [ "foreign module M exposing (f)"; ""; "type T"; ""; "f : T" ]
-    let outcome = Format.formatText text
+    let outcome = Format.formatText text |> Host.get
     Assert.Equal(Some "foreign module", outcome.Left)
     Assert.Equal(text, outcome.Text)
 
 [<Fact>]
 let ``formatText reports the compiler's error and leaves text that does not parse`` () =
     let text = elm [ "module A exposing (x)"; ""; "x =" ]
-    let outcome = Format.formatText text
+    let outcome = Format.formatText text |> Host.get
     Assert.Equal(text, outcome.Text)
     Assert.True(outcome.Problem.IsSome)
     Assert.Contains("expected", outcome.Problem.Value)

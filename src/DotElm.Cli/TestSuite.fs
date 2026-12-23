@@ -404,7 +404,7 @@ let private runAll catalog assemblies project selection settings =
         invalid settings selection "--test needs an exact root or leaf ID.", []
     else
         try
-            let sources = Project.checks project
+            let sources = Project.checks project |> Host.run |> Result.defaultWith (string >> failwith)
             match TestAdapter.prepare catalog assemblies sources with
             | Error problems ->
                 let results =

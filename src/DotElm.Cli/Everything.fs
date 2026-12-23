@@ -174,12 +174,16 @@ let exitCode answer = if answer.Says then Verification.exitCode answer.Report el
 let changes = 20
 
 /// Answers again whenever a file is saved, until it is stopped.
-let watch (checker: Checker) (read: unit -> SourceFile list option) (say: string -> unit) : Flow<unit, Never, unit> =
+let watch
+    (checker: Checker)
+    (read: Flow<Host.Host, Never, SourceFile list option>)
+    (say: string -> unit)
+    : Flow<Host.Host, Never, unit> =
     let answer sources (stop: CancellationToken) =
         let answer = checker.Check sources
         say (text answer)
         if answer.Says && exitCode answer = 0 then
-            let same () = not stop.IsCancellationRequested && read () |> Option.forall ((=) sources)
+            let same () = not stop.IsCancellationRequested && Host.get read |> Option.forall ((=) sources)
             match checker.Gaps(sources, changes, same) with
             | Ok gaps when same () -> say (gapsText gaps)
             | Ok _ -> ()
@@ -187,7 +191,7 @@ let watch (checker: Checker) (read: unit -> SourceFile list option) (say: string
     flow {
         let seen = ref []
         while true do
-            match read () with
+            match! read with
             | Some sources when sources <> seen.Value ->
                 seen.Value <- sources
                 do! Flow.fromBlocking (answer sources)

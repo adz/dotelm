@@ -36,11 +36,9 @@ let private readProject (state: State) (asked: string) : SourceFile list =
     let served = withoutTrailingSeparators state.Project
     if asked <> served then refuse "S005" $"This compiler serves {served}; it cannot check {asked}."
     let sources =
-        try
-            state.Files.Read()
-        with
-        | :? UnauthorizedAccessException
-        | :? IOException as problem -> refuse "S005" problem.Message
+        match state.Files.Read() |> Host.run with
+        | Ok sources -> sources
+        | Error problem -> refuse "S005" (string problem)
     if sources.IsEmpty then
         let src = Path.Combine(served, "src")
         refuse "S005" $"There are no Elm files under {src}."
