@@ -37,6 +37,7 @@
     <Compile Include="Emit.fs" />
     <Compile Include="Incremental.fs" />
     <Compile Include="OwnThreads.fs" />
+    <Compile Include="Elapsed.fs" />
     <Compile Include="ChecksBits.fs" />
     <Compile Include="ChecksInput.fs" />
     <Compile Include="ChecksPrimitives.fs" />

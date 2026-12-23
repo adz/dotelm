@@ -336,6 +336,14 @@ let ``changes get the same outcome when the computer is too busy for quick proof
     Assert.True(differing.IsEmpty, sprintf "%A" differing)
 
 [<Fact>]
+let ``the time a change took is measured by the clock that is given`` () =
+    let options = { MutationTesting.defaults with Count = 2; Audit = false; Clock = fun () -> 5L }
+    let report =
+        MutationTesting.run catalog.Value Generated.library None (sample ()) options |> Result.defaultWith failwith
+    Assert.NotEmpty report.Mutants
+    Assert.All(report.Mutants, (fun mutant -> Assert.Equal(0L, mutant.Milliseconds)))
+
+[<Fact>]
 let ``mutation options reject counts outside the work bound`` () =
     for count in [ 0; 2001 ] do
         let result =

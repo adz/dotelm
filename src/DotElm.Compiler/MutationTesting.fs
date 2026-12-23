@@ -1,7 +1,6 @@
 /// Mutation testing is advisory about conditions, but a reproduced wrong proof is a checker bug.
 module DotElm.Compiler.MutationTesting
 
-open System.Diagnostics
 open System.Text.Json
 open DotElm.Compiler.Checking
 open DotElm.Compiler.Core
@@ -12,10 +11,10 @@ type Options = {
     Full: bool
     /// Also runs every answer of the prover in compiled code, to look for its faults. That takes most of the time.
     Audit: bool
-    /// Milliseconds, for the time that a quick proof may take.
-    Clock: unit -> int64
+    /// For the time that a proof may take, and that a change took.
+    Clock: Elapsed.Elapsed
 }
-let defaults = { Count = 50; Seed = 217; Full = false; Audit = true; Clock = fun () -> System.Environment.TickCount64 }
+let defaults = { Count = 50; Seed = 217; Full = false; Audit = true; Clock = Elapsed.live }
 type Mutant = {
     Index: int
     File: string
@@ -191,7 +190,7 @@ let private examine (context: Context) seed changed modules =
 /// The mutant, and whether more time could give it a better answer.
 let private attempt (context: Context) sources index (source: SourceFile) (change: Mutations.Change) =
     let after = { source with Text = change.Source }
-    let watch = Stopwatch.StartNew()
+    let started = context.Options.Clock()
     let snapshot, reply = Session.update 2L [ Session.Replace after ] context.Snapshot
     let outcome, detail, audits, unknowns, hurried =
         if reply.Diagnostics.IsEmpty then
@@ -211,7 +210,7 @@ let private attempt (context: Context) sources index (source: SourceFile) (chang
         Source = change.Source
         Outcome = outcome
         Detail = detail
-        Milliseconds = watch.ElapsedMilliseconds
+        Milliseconds = context.Options.Clock() - started
         Audits = audits
         Unknowns = unknowns
     },

@@ -470,11 +470,11 @@ let forMutation project (adapter: TestAdapter.Adapter) (sources: SourceFile list
             results defaults prepared (fun findings ->
                 use findings = findings.GetEnumerator()
                 let timed = [
-                    let watch = Diagnostics.Stopwatch.StartNew()
+                    let mutable started = Elapsed.live ()
                     while findings.MoveNext() do
-                        slowest.Value <- max slowest.Value watch.ElapsedMilliseconds
+                        slowest.Value <- max slowest.Value (Elapsed.live () - started)
                         yield findings.Current
-                        watch.Restart()
+                        started <- Elapsed.live ()
                 ]
                 Set.ofSeq (failed timed))
         // A change can make an endless loop. Nobody needs to wait for one as long as for a test of their own.

@@ -4,7 +4,6 @@ module DotElm.Compiler.RulesReview
 
 open System
 open System.Collections.Generic
-open System.Diagnostics
 open System.Security.Cryptography
 open System.Text
 open System.Text.Json
@@ -600,7 +599,8 @@ let private applyMutation candidate =
     { candidate.Owner with Definitions = definitions }
 
 let background (checker: Checks.Checker) (modules: Map<ModuleId, Module>) budgetMilliseconds maximumMutations =
-    let timer = Stopwatch.StartNew()
+    let started = checker.Clock()
+    let passed () = checker.Clock() - started
     let findings = ResizeArray<string>()
     let prepared = ChecksRules.prepare modules
     let mutable attempts = 0
@@ -608,12 +608,12 @@ let background (checker: Checks.Checker) (modules: Map<ModuleId, Module>) budget
     for answer in baseline.Answers do
         if answer.Diagnostic.Found.Contains "contradictory" then findings.Add answer.Diagnostic.Found
     let tautologies = tautologyModules prepared.Rules modules
-    if timer.ElapsedMilliseconds < int64 budgetMilliseconds then
+    if passed () < int64 budgetMilliseconds then
         checker.Run(tautologies, quick = true) |> tautologyFindings prepared.Rules |> findings.AddRange
     let definitions = indexDefinitions modules
     let candidates = mutationCandidates modules definitions baseline prepared.Rules
     for candidate in candidates |> Seq.truncate maximumMutations do
-        if timer.ElapsedMilliseconds < int64 budgetMilliseconds then
+        if passed () < int64 budgetMilliseconds then
             attempts <- attempts + 1
             let modified = applyMutation candidate
             let report = checker.Run(modules.Add(modified.Id, modified), quick = true)
@@ -622,8 +622,4 @@ let background (checker: Checks.Checker) (modules: Map<ModuleId, Module>) budget
                 let range = candidate.Owner.Sites[mutation.Site]
                 let location = $"{candidate.Owner.Path}:{range.Start.Line}"
                 findings.Add($"no rule notices if `{mutation.Before}` becomes `{mutation.After}` at {location}")
-    {
-        Findings = findings.ToArray()
-        Attempts = attempts
-        TimedOut = timer.ElapsedMilliseconds >= int64 budgetMilliseconds
-    }
+    { Findings = findings.ToArray(); Attempts = attempts; TimedOut = passed () >= int64 budgetMilliseconds }

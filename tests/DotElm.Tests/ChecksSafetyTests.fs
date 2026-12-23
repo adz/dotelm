@@ -192,7 +192,7 @@ let ``a failed ranking obligation is unknown rather than a false program counter
     Assert.Equal(Checks.Verdict.Unknown, answer.Verdict)
     Assert.True(answer.Counterexample.IsNone)
 
-let private proveInduction text =
+let private proveInductionBy clock text =
     let modules = lower [ property text ]
     let definitions =
         modules
@@ -203,8 +203,20 @@ let private proveInduction text =
     let types = modules |> Map.values |> Seq.collect _.Types |> Seq.map (fun t -> t.Name, t) |> Map.ofSeq
     let root = definitions[{ Module = appModule "Safety"; Name = "p" }]
     let z3 = { ChecksZ3.Z3.Path = ChecksZ3.findZ3 (); ChecksZ3.Z3.Timeout = 2000 }
-    let context = { ChecksTranslate.context definitions with Types = types }
+    let context = { ChecksTranslate.context definitions with Types = types; Clock = clock }
     ChecksInduction.prove context z3 None root
+let private proveInduction = proveInductionBy Elapsed.live
+
+/// Each look at the second clock is a minute later, which is longer than any proof may take.
+[<Fact>]
+let ``a proof by induction ends by the clock that it is given`` () =
+    let rule = "p : List Int -> Bool\np items = case items of\n    [] -> True\n    _ :: rest -> p rest"
+    let mutable time = 0L
+    let hasty () =
+        time <- time + 60000L
+        time
+    Assert.True((proveInductionBy (fun () -> 0L) rule).IsSome)
+    Assert.Equal(None, proveInductionBy hasty rule)
 
 [<Fact>]
 let ``a recursive call that is not smaller makes the step fail rather than count as true under not`` () =

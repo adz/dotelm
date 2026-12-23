@@ -472,6 +472,7 @@ let private shrink (plan: Plan) (attempt: int64 array -> string option) (origina
 type private PropertyPreparation = {
     Inputs: ProofInputs
     Quick: bool
+    Clock: Elapsed.Elapsed
     Expired: unit -> bool
     Producers: Lazy<Map<GlobalName, Definition>>
     Assumptions: Map<GlobalName, Expr>
@@ -566,7 +567,7 @@ let private prepareProperty preparation pendingCost (definition: Definition) arg
 type private ProofRequest = {
     Inputs: ProofInputs
     Solver: ChecksZ3.Z3
-    Clock: unit -> int64
+    Clock: Elapsed.Elapsed
     Started: int64
     Expired: unit -> bool
     Replayed: unit -> unit
@@ -584,7 +585,7 @@ let private functionBasis plan =
     else
         "; passed functions are arbitrary total extensional functions"
 
-let private translationContext (inputs: ProofInputs) : ChecksTranslate.Context = {
+let private translationContext clock (inputs: ProofInputs) : ChecksTranslate.Context = {
     Definitions = inputs.Definitions
     Types = inputs.Types
     Trusted = inputs.Trusted
@@ -594,10 +595,11 @@ let private translationContext (inputs: ProofInputs) : ChecksTranslate.Context =
     InputRules = inputs.Rules
     Facts = Set.empty
     Lemmas = Map.empty
+    Clock = clock
 }
 
 let private solveDiagram request maximum (slot: Slot) =
-    let context = { translationContext request.Inputs with InputRules = Map.empty }
+    let context = { translationContext request.Clock request.Inputs with InputRules = Map.empty }
     match ChecksSymbolic.solve context maximum slot.Definition slot.Plan request.Expired with
     | ChecksOutcome.Valid ->
         Established
@@ -608,7 +610,7 @@ let private solveDiagram request maximum (slot: Slot) =
     | ChecksOutcome.Incomplete(name, site, reason) -> Limited(name, site, reason)
 
 let private solveZ3 request (configuration: ChecksZ3.Z3) (slot: Slot) =
-    let context = translationContext request.Inputs
+    let context = translationContext request.Clock request.Inputs
     let quick = configuration.Timeout < Limits.fullSolverMilliseconds
     match ChecksZ3.solve context configuration slot.Definition slot.Plan with
     | ChecksOutcome.Valid ->
@@ -1274,7 +1276,7 @@ let private tryInduction (preparation: PropertyPreparation) solver lemmas result
     else
         let inputs = preparation.Inputs
         let definition = inputs.Definitions[result.Property]
-        let context = { translationContext inputs with Lemmas = lemmas }
+        let context = { translationContext preparation.Clock inputs with Lemmas = lemmas }
         let premise = Map.tryFind result.Property preparation.Assumptions
         let recursive = lazy (ChecksInduction.proveRecursive context solver premise definition)
         let proved =
@@ -2208,8 +2210,9 @@ module private Vacuity =
         { report with Answers = report.Answers |> List.map classify }
 
 /// Owns cached answers, not generated values or live images. Dependencies are tracked conservatively per core module.
-type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?clock: unit -> int64, ?after: Checker) =
-    let clock = defaultArg clock (fun () -> Environment.TickCount64)
+type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?clock: Elapsed.Elapsed, ?after: Checker)
+    =
+    let clock = defaultArg clock Elapsed.live
     let trusted =
         supported
         |> Set.filter (fun view -> Map.tryFind view library.Functions = Map.tryFind view native.Value.Functions)
@@ -2236,6 +2239,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
     let environment = { Library = library; Trusted = trusted; Reviewed = reviewed; ForeignTypes = foreignTypes }
     do ChecksZ3.prepare ()
     member internal _.Kept: Dictionary<GlobalName, KeptProof> = kept
+    member internal _.Clock: Elapsed.Elapsed = clock
     member private _.RunCore
         (
             modules: Map<ModuleId, Module>,
@@ -2256,6 +2260,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
         let preparation = {
             Inputs = inputs
             Quick = quick
+            Clock = clock
             Expired = expired
             Producers =
                 lazy (inputs.Definitions |> Map.filter (fun name _ -> modules[name.Module].Exports.Contains name.Name))

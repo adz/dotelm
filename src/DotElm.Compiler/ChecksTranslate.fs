@@ -66,6 +66,8 @@ type Context = {
     Facts: Set<GlobalName>
     /// Proved lemmas by the function whose result they speak about.
     Lemmas: Map<GlobalName, Lemma list>
+    /// Only ends a proof that takes very long.
+    Clock: Elapsed.Elapsed
 }
 
 let context definitions : Context = {
@@ -78,6 +80,7 @@ let context definitions : Context = {
     InputRules = Map.empty
     Facts = Set.empty
     Lemmas = Map.empty
+    Clock = Elapsed.live
 }
 
 [<RequireQualifiedAccess>]

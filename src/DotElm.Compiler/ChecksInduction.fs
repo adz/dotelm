@@ -426,14 +426,14 @@ let private solveCases
     }
     // Each question has a budget of work, so that a busy computer does not change the answer. The time that has passed
     // only ends a long row of them.
-    let started = System.Environment.TickCount64
+    let started = context.Clock()
     let quick = z3.Timeout < 1000
     let longest = if quick then 2000L else int64 (2000. * Used.patience)
     let rec each plans =
         match plans with
         | [] -> Step.Holds
         | plan :: rest ->
-            let remaining = longest - (System.Environment.TickCount64 - started)
+            let remaining = longest - (context.Clock() - started)
             if remaining <= 0L then
                 Step.Undecided
             else
