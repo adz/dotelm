@@ -54,11 +54,38 @@ type Loop =
                 | problem :: _, _ -> Flow.fail (Trouble.Failed(part, problem))
                 | [], defects -> Flow.fail (Trouble.Failed(part, (List.head defects).Message)))
 
+    [<AddsServices>]
+    static member Services(services: Services) = services.With<IRecordings>(FolderOfRecordings "recordings")
+
+    /// Says where the last scans can be found, or why they cannot.
+    static member private Save(recording: Recording<'I, 'S, 'O>, ended: string) : Flow<World, string, string> =
+        match recording.Kept with
+        | ValueNone -> Flow.succeed ""
+        | ValueSome(start, scans) -> flow {
+            let! world = Flow.env
+            let clock = (world: World).Get<DotElm.Core.IClock>()
+            let name = DateTimeOffset.UnixEpoch.AddMilliseconds(clock.Now).ToString("yyyy-MM-dd'T'HH-mm-ss-fff")
+            let save () =
+                let text = RecordingText.make ended (clock.Now - clock.Passed) start scans
+                world.Get<IRecordings>().Save(name, text) |> Flow.provide ()
+            let work = Task<_, _>(Flow.delay save |> Flow.runOn RunOn.DedicatedThread)
+            let! saved = Flows.Within(10_000., 0., work) |> Flow.exit
+            return
+                match saved with
+                | Exit.Success(ValueSome path) -> $" The last {scans.Length} scans are in {path}."
+                | Exit.Success ValueNone -> " The last scans could not be saved in 10 seconds."
+                | Exit.Failure cause ->
+                    let reasons = Cause.failures cause @ (Cause.defects cause |> List.map _.Message)
+                    let reasons = String.Join("; ", reasons)
+                    $" The last scans could not be saved: {reasons}"
+          }
+
     /// The record's fields, in the order of their names.
-    [<Elm("Control.Loop.run"); Needs(typeof<DotElm.Core.IClock>)>]
+    [<Elm("Control.Loop.run"); Needs(typeof<DotElm.Core.IClock>); Needs(typeof<IRecordings>)>]
     static member Run
         (
             every: int64,
+            keep: int64,
             limit: int64,
             read: Task<string, 'I>,
             safe: 'O,
@@ -67,13 +94,18 @@ type Loop =
             write: Fn<'O, Task<string, Unit>>
         ) : Task<string, Unit> =
         let now = Flow.envWith (fun (world: World) -> world.Get<DotElm.Core.IClock>().Passed)
+        let mutable recording: Recording<'I, 'S, 'O> = Recording(float keep)
         /// Reads and works out the outputs, in what is left of the time since the scan began.
         let calculate state (left: unit -> Step<float>) = flow {
             let! time = left ()
             let! inputs = Loop.Doing(Part.Reading, time, 0., read)
+            let! time = now
+            recording.Read(time, inputs, state)
             let! time = left ()
             let logic = Flows.Calculate(fun () -> Apply.Call2(scan, inputs, state))
-            return! Loop.Doing(Part.Logic, time, 0., logic)
+            let! result = Loop.Doing(Part.Logic, time, 0., logic)
+            recording.Decided result.Item1
+            return result
         }
         let rec cycle state due = flow {
             let left () = now |> Flow.map (fun time -> due + float limit - time)
@@ -94,9 +126,11 @@ type Loop =
             let work = Task<_, _>(Flow.delay (fun () -> (write.Call safe).Flow))
             Loop.Doing(Part.WritingSafe, Math.Max(float limit, 1000.), 0., work) |> Flows.Unstoppable
         let work = flow {
+            recording <- Recording(float keep)
             let! _ = writeSafe ()
             // Nothing is written, so this only readies everything.
             let! _ = calculate start (fun () -> Flow.succeed Loop.Beginning)
+            recording <- Recording(float keep)
             let! time = now
             return! cycle start time
         }
@@ -104,10 +138,14 @@ type Loop =
         Task<_, _>(
             work
             |> Flow.onInterrupt (atEnd () |> Flow.map ignore)
-            |> Flow.recover (fun problem ->
-                atEnd ()
-                |> Flow.bind (function
-                    | Ok _ -> Flow.fail $"{problem.ToString()}. The outputs are safe."
-                    | Error second ->
-                        Flow.fail $"{problem.ToString()}. THE OUTPUTS MAY NOT BE SAFE: {second.ToString()}."))
+            |> Flow.recover (fun problem -> flow {
+                let! outputs = atEnd ()
+                let state =
+                    match outputs with
+                    | Ok _ -> "The outputs are safe."
+                    | Error second -> $"THE OUTPUTS MAY NOT BE SAFE: {second.ToString()}."
+                // Only now, so that nothing about a recording can keep the outputs from becoming safe.
+                let! recorded = Loop.Save(recording, problem.ToString())
+                return! Flow.fail $"{problem.ToString()}. {state}{recorded}"
+            })
         )

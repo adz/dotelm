@@ -8,6 +8,7 @@
   <ItemGroup>
     <Compile Include="Recording.fs" />
     <Compile Include="Control.fs" />
+    <PackageReference Include="Axial.FileSystem" />
     <ProjectReference Include="../../src/DotElm.Core/DotElm.Core.csproj" />
   </ItemGroup>
 </Project>

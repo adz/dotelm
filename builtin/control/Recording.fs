@@ -1,6 +1,12 @@
 namespace DotElm.Control
 
-open System.Collections.Generic
+open System
+open System.IO
+open System.Text
+open System.Text.Json
+open Axial
+open Axial.FileSystem
+open DotElm
 
 /// One scan: when it read, what it read, and what it decided. A scan whose logic failed has decided nothing.
 [<Struct>]
@@ -18,7 +24,7 @@ type private Part<'I, 'S, 'O>(size: int) =
 type Recording<'I, 'S, 'O>(milliseconds: float) =
     /// To be repeated, the scans need a state to begin from. It is kept once for this many, and they go together.
     let size = 64
-    let parts = Queue<Part<'I, 'S, 'O>>()
+    let parts = System.Collections.Generic.Queue<Part<'I, 'S, 'O>>()
     let mutable current: Part<'I, 'S, 'O> = Unchecked.defaultof<_>
     let isOld time (part: Part<'I, 'S, 'O>) = part.Scans[part.Count - 1].Time < time - milliseconds
     let next time =
@@ -54,3 +60,61 @@ type Recording<'I, 'S, 'O>(milliseconds: float) =
                         part.Scans[index]
             ]
             ValueSome(parts.Peek().Start, scans)
+
+/// Where a control program leaves its recordings.
+type IRecordings =
+    /// Gives the place where it can be found.
+    abstract Save: name: string * text: string -> Flow<unit, string, string>
+
+type private Disk = {
+    FileSystem: IFileSystem
+} with
+
+    interface IHasFileSystem with
+        member disk.FileSystem = disk.FileSystem
+
+/// Files in a folder. It holds the last ten, so a program that starts and fails again and again does not fill the disk.
+type FolderOfRecordings(folder: string) =
+    let most = 10
+    let ending = ".recording.jsonl"
+    interface IRecordings with
+        member _.Save(name, text) =
+            flow {
+                let path = Path.Combine(Path.GetFullPath folder, name + ending)
+                do! FileSystem.createDirectory folder
+                do! Files.writeAtomic path (Encoding.UTF8.GetBytes text)
+                let! all = FileSystem.getFiles folder ("*" + ending) SearchOption.TopDirectoryOnly
+                // The names begin with the time.
+                for old in all |> Seq.sortDescending |> Seq.skip (min most (Seq.length all)) do
+                    do! FileSystem.deleteFile old
+                return path
+            }
+            |> Flow.mapError string
+            |> Flow.provide { FileSystem = FileSystem.live }
+
+/// A recording as text: a line for how it began and ended, then one for each scan. Elm's values are as Elm writes them.
+module internal RecordingText =
+    let private line (write: Utf8JsonWriter -> unit) =
+        use bytes = new MemoryStream()
+        use writer = new Utf8JsonWriter(bytes)
+        writer.WriteStartObject()
+        write writer
+        writer.WriteEndObject()
+        writer.Flush()
+        Encoding.UTF8.GetString(bytes.ToArray())
+
+    /// `epoch` is what to add to the time of a scan for the time of day.
+    let make (ended: string) (epoch: float) (start: 'S) (scans: Scan<'I, 'O> list) =
+        let first =
+            line (fun writer ->
+                writer.WriteNumber("recording", 1)
+                writer.WriteString("ended", ended)
+                writer.WriteString("start", Display.Of start))
+        let each (scan: Scan<'I, 'O>) =
+            line (fun writer ->
+                writer.WriteString("time", DateTimeOffset.UnixEpoch.AddMilliseconds(scan.Time + epoch).UtcDateTime)
+                writer.WriteString("inputs", Display.Of scan.Inputs)
+                match scan.Outputs with
+                | ValueSome outputs -> writer.WriteString("outputs", Display.Of outputs)
+                | ValueNone -> ())
+        first :: List.map each scans |> List.map (fun text -> text + "\n") |> String.concat ""

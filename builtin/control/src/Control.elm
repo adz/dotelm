@@ -13,6 +13,8 @@ import Task exposing (Task)
 {-| What a controller is made of.
 
   - `every` is the time from one scan to the next, and `limit` the longest that one scan may take, both in milliseconds.
+  - `keep` is for how many milliseconds the last scans are remembered. After a fault they are saved in the folder
+    `recordings`, which holds the last ten. With 0 nothing is remembered or saved.
   - `scan` is the logic. It only calculates: nothing but `run` writes outputs.
   - `safe` are the outputs that can do no harm.
 
@@ -20,6 +22,7 @@ import Task exposing (Task)
 type alias Loop inputs state outputs =
     { every : Int
     , limit : Int
+    , keep : Int
     , read : Task String inputs
     , scan : inputs -> state -> ( state, outputs )
     , write : outputs -> Task String ()

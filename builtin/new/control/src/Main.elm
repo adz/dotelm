@@ -11,6 +11,7 @@ main =
     Control.run
         { every = 100
         , limit = 50
+        , keep = 10 * 60 * 1000
         , read = Task.map2 inputs Plant.level Plant.temperature
         , scan = Tank.scan
         , write = write

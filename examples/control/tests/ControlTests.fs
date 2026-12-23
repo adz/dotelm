@@ -92,7 +92,19 @@ type private Pretend
         }
         member _.SetInlet on = flow { inlet <- on }
 
-let private simulated = Services.None.With<DotElm.Core.IClock>(SimulatedClock())
+/// What programs save, in the order in which they do.
+type private Recordings(?fail: string) =
+    member val Saved = ConcurrentQueue<string>()
+    interface IRecordings with
+        member this.Save(name, text) = flow {
+            match fail with
+            | Some reason -> return! Flow.fail reason
+            | None ->
+                this.Saved.Enqueue text
+                return name
+        }
+let private noRecordings = Services.None.With<IRecordings>(Recordings())
+let private simulated = noRecordings.With<DotElm.Core.IClock>(SimulatedClock())
 
 let private run (image: ElmImage) (services: Services) (plant: Pretend) stopAfter =
     use stop = new CancellationTokenSource()
@@ -132,7 +144,7 @@ let ``a device that ignores being stopped does not keep the outputs from becomin
     use forever = new ManualResetEventSlim()
     let block count = Flow.sync (fun () -> if count = 5 then forever.Wait(TimeSpan.FromSeconds 20.) |> ignore)
     let plant = Pretend(read = block)
-    let clock = Services.None.With<DotElm.Core.IClock>(SystemClock())
+    let clock = noRecordings.With<DotElm.Core.IClock>(SystemClock())
     let began = DateTime.UtcNow
     Assert.Equal(Some 1, run tank.Value clock plant never)
     Assert.True(DateTime.UtcNow - began < TimeSpan.FromSeconds 10.)
@@ -150,7 +162,7 @@ let ``logic that never ends does not either`` () =
             )
     let image = load (build endless)
     let plant = Pretend()
-    let clock = Services.None.With<DotElm.Core.IClock>(SystemClock())
+    let clock = noRecordings.With<DotElm.Core.IClock>(SystemClock())
     Assert.Equal(Some 1, run image clock plant never)
     Assert.Equal(5L, plant.Level)
     Assert.True plant.Safe
@@ -181,7 +193,7 @@ let ``after a fault the program can start again`` () =
 [<Fact>]
 let ``stopping the program makes the outputs safe`` () =
     let plant = Pretend()
-    let clock = Services.None.With<DotElm.Core.IClock>(SystemClock())
+    let clock = noRecordings.With<DotElm.Core.IClock>(SystemClock())
     Assert.Equal(None, run tank.Value clock plant (fun plant -> plant.Reads > 5))
     Assert.True plant.Safe
 
@@ -201,7 +213,7 @@ type private Adjusted() =
 let ``scans go on in time when somebody sets the computer's clock`` change =
     let clock = Adjusted()
     let plant = Pretend(read = fun count -> Flow.sync (fun () -> if count = 5 then clock.Change <- change))
-    let services = Services.None.With<DotElm.Core.IClock> clock
+    let services = noRecordings.With<DotElm.Core.IClock> clock
     let began = Diagnostics.Stopwatch.StartNew()
     let late plant = began.Elapsed > TimeSpan.FromSeconds 10. || (plant: Pretend).Reads >= 15
     Assert.Equal(None, run patientTank.Value services plant late)
@@ -219,14 +231,14 @@ let private safeAfterArrival (plant: Pretend) =
 [<Fact>]
 let ``a write that was on its way when the program was stopped does not undo the safe outputs`` () =
     let plant = onItsWay 40
-    let clock = Services.None.With<DotElm.Core.IClock>(SystemClock())
+    let clock = noRecordings.With<DotElm.Core.IClock>(SystemClock())
     Assert.Equal(None, run patientTank.Value clock plant (fun plant -> plant.Writes = 2))
     safeAfterArrival plant
 
 [<Fact>]
 let ``a write that arrives after the limit does not either`` () =
     let plant = onItsWay 75
-    let clock = Services.None.With<DotElm.Core.IClock>(SystemClock())
+    let clock = noRecordings.With<DotElm.Core.IClock>(SystemClock())
     Assert.Equal(Some 1, run tank.Value clock plant never)
     safeAfterArrival plant
 
@@ -234,7 +246,80 @@ let ``a write that arrives after the limit does not either`` () =
 let ``stopping while the inputs are read makes the outputs safe, also when a write takes time`` () =
     let read count = if count = 3 then slow 45 else Flow.succeed ()
     let plant = Pretend(filled = 40L, read = read, write = (fun _ -> slow 5))
-    let clock = Services.None.With<DotElm.Core.IClock>(SystemClock())
+    let clock = noRecordings.With<DotElm.Core.IClock>(SystemClock())
     Assert.Equal(None, run patientTank.Value clock plant (fun plant -> plant.Reads = 3))
     Assert.Equal<string>([ "heater False"; "heater True"; "heater False" ], plant.Log)
     Assert.True plant.Safe
+
+let private fromZero () = Services.None.With<DotElm.Core.IClock>(SimulatedClock())
+let private lines (text: string) = text.TrimEnd('\n').Split '\n' |> List.ofArray
+
+[<Fact>]
+let ``after a fault the last scans are saved, once the outputs are safe`` () =
+    let plant = Pretend(read = fun count -> if count = 50 then Flow.fail "no answer" else Flow.succeed ())
+    let safe = ref false
+    let recordings = Recordings()
+    let watching =
+        { new IRecordings with
+            member _.Save(name, text) =
+                safe.Value <- plant.Safe
+                (recordings :> IRecordings).Save(name, text)
+        }
+    Assert.Equal(Some 1, run tank.Value (fromZero().With<IRecordings> watching) plant never)
+    Assert.True safe.Value
+    match lines (Assert.Single recordings.Saved) with
+    | first :: scans ->
+        Assert.Contains("Reading the inputs failed: no answer", first)
+        Assert.Contains("\"start\":\"{ filling = False, heating = False }\"", first)
+        // The first reading only readies everything, and the last one failed.
+        Assert.Equal(48, scans.Length)
+        Assert.StartsWith("{\"time\":\"1970-01-01T00:00:00Z\",\"inputs\":\"{ level = ", scans.Head)
+        Assert.Contains("\"outputs\":\"{ heater = ", scans.Head)
+    | [] -> failwith "nothing was saved"
+
+[<Fact>]
+let ``a scan whose logic failed is saved with its inputs`` () =
+    let fault (text: string) =
+        text.Replace(
+            "    if inputs.stopPressed then",
+            "    if inputs.level > 50 && 9223372036854775807 + inputs.level < 0 then"
+        )
+    let recordings = Recordings()
+    let plant = Pretend(filled = 45L)
+    Assert.Equal(Some 1, run (load (build fault)) (fromZero().With<IRecordings> recordings) plant never)
+    let last = lines (Assert.Single recordings.Saved) |> List.last
+    Assert.Contains("level = 51", last)
+    Assert.DoesNotContain("outputs", last)
+
+[<Fact>]
+let ``a recording that cannot be saved changes nothing else`` () =
+    let plant = Pretend(read = fun count -> if count = 50 then Flow.fail "no answer" else Flow.succeed ())
+    let services = fromZero().With<IRecordings>(Recordings(fail = "the disk is full"))
+    Assert.Equal(Some 1, run tank.Value services plant never)
+    Assert.True plant.Safe
+
+[<Fact>]
+let ``with keep = 0, or when it is stopped, a program saves nothing`` () =
+    let recordings = Recordings()
+    let services = fromZero().With<IRecordings> recordings
+    let image = load (build _.Replace("keep = 10 * 60 * 1000", "keep = 0"))
+    let plant = Pretend(read = fun count -> if count = 50 then Flow.fail "no answer" else Flow.succeed ())
+    Assert.Equal(Some 1, run image services plant never)
+    let real = services.With<DotElm.Core.IClock>(SystemClock())
+    Assert.Equal(None, run tank.Value real (Pretend()) (fun plant -> plant.Reads > 5))
+    Assert.Empty recordings.Saved
+
+[<Fact>]
+let ``a folder holds the last ten recordings, and touches nothing else`` () =
+    let folder = Directory.CreateTempSubdirectory "dotelm-recordings-"
+    try
+        File.WriteAllText(Path.Combine(folder.FullName, "0-mine.txt"), "mine")
+        let recordings = FolderOfRecordings folder.FullName :> IRecordings
+        for number in 10..25 do
+            match recordings.Save($"{number}", $"text {number}").RunSynchronously((), CancellationToken.None) with
+            | Exit.Success path -> Assert.Equal($"text {number}", File.ReadAllText path)
+            | Exit.Failure cause -> failwith (string cause)
+        let names = [ for path in Directory.GetFiles folder.FullName -> Path.GetFileName path ] |> List.sort
+        Assert.Equal<string list>("0-mine.txt" :: [ for number in 16..25 -> $"{number}.recording.jsonl" ], names)
+    finally
+        folder.Delete true

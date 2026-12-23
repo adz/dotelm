@@ -20,6 +20,7 @@ main =
     Control.run
         { every = 100
         , limit = 50
+        , keep = 10 * 60 * 1000
         , read = read
         , scan = Tank.scan
         , write = write

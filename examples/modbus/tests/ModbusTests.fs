@@ -48,7 +48,13 @@ let private device () =
 
 let private services (patience: float) =
     let modbus = new ModbusTcp(TimeSpan.FromMilliseconds patience)
-    modbus, Services.None.With<IClock>(SystemClock()).With<IModbus>(modbus)
+    modbus,
+    Services.None
+        .With<IClock>(SystemClock())
+        .With<IModbus>(modbus)
+        .With<DotElm.Control.IRecordings>(
+            DotElm.Control.FolderOfRecordings(Path.Combine(Path.GetTempPath(), "dotelm-modbus-tests"))
+        )
 
 /// Runs a task written in Elm. It fails with what it found when that is not what was expected.
 let private runTask patience port (work: string) =

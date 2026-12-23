@@ -165,6 +165,7 @@
       "dotelm.control": {
         "type": "Project",
         "dependencies": {
+          "Axial.FileSystem": "[0.18.0, )",
           "DotElm.Core": "[1.0.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
