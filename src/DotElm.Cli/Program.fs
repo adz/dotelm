@@ -201,13 +201,10 @@ let private runInspect (arguments: string list) : int =
                     JsonNode.Parse argumentsJson
                 with :? JsonException ->
                     JsonObject()
-            match Inspect.call state runner tool arguments |> snd with
+            match Inspect.Session(state, runner).Ask(tool, arguments) with
             | Inspect.Outcome.Bad message -> problem message
             | Inspect.Outcome.Good node ->
-                if format = "json" then
-                    printfn "%s" (node.ToJsonString())
-                else
-                    printfn "%s" (node.ToJsonString(JsonSerializerOptions(WriteIndented = true)))
+                printfn "%s" (node.ToJsonString(if format = "json" then Json.serializer else Json.indented))
                 0
     match read Map.empty arguments with
     | Some(options, tool, rest) when options.ContainsKey "--project" ->
@@ -558,7 +555,7 @@ let private serveAgent (options: Options) =
         use input = Console.OpenStandardInput()
         use output = Console.OpenStandardOutput()
         use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L)
-        Mcp.run input output state runner
+        Mcp.run input output (Inspect.Session(state, runner))
 
 [<EntryPoint>]
 let main arguments =

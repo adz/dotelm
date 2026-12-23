@@ -90,10 +90,13 @@ let private tools () =
         object' [
             "name", text "uses"
             "description",
-            text
-                "For one declaration: who uses it, what its module imports and uses, and what a change to it would affect."
-            "inputSchema",
-            schema [ "module", object' [ "type", text "string" ]; "name", object' [ "type", text "string" ] ]
+            text (
+                "Ask this before changing a function: its type, what it uses, who uses it, every function that a "
+                + "change can affect, the effects it can cause, and the rules and tests that get to it. With 'to', the "
+                + "way from it to another function, such as Main.update. Without arguments, the functions that no rule "
+                + "or test gets to. Lists give their real count and the first 40."
+            )
+            "inputSchema", schema [ for name in [ "module"; "name"; "to" ] -> name, object' [ "type", text "string" ] ]
         ]
         object' [
             "name", text "run"
@@ -136,7 +139,7 @@ let private fail (id: JsonNode) code message =
     ]
 
 /// Serves one MCP client until its input ends. Nothing but JSON-RPC messages are written to the output.
-let run (input: Stream) (output: Stream) (state: Inspect.State) (runner: Evaluate.Runner) : int =
+let run (input: Stream) (output: Stream) (session: Inspect.Session) : int =
     use reader = new StreamReader(input, UTF8Encoding false, false, 65536, leaveOpen = true)
     use writer = new StreamWriter(output, UTF8Encoding false, 65536, leaveOpen = true, NewLine = "\n")
     let send (message: JsonNode) =
@@ -184,8 +187,7 @@ let run (input: Stream) (output: Stream) (state: Inspect.State) (runner: Evaluat
                         let parameters = message["params"]
                         let toolName = parameters.["name"].GetValue<string>()
                         let arguments = parameters.["arguments"]
-                        let _, outcome = Inspect.call state runner toolName arguments
-                        match outcome with
+                        match session.Ask(toolName, arguments) with
                         | Inspect.Outcome.Good found ->
                             send (
                                 reply

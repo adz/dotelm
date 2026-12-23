@@ -150,6 +150,10 @@ let effects catalog (assemblies: Reflection.Assembly list) sources purpose : Res
     |> Result.map (fun (modules, roots, main) ->
         Emit.effects (Library.load assemblies) (Bootstrap.contents catalog) modules roots main)
 
+/// The same for one function of modules that `prepare` gave.
+let effectsOf catalog library modules (name: GlobalName) : Emit.Effect list =
+    Emit.effects library (Bootstrap.contents catalog) modules [ name ] None
+
 /// The same with the short source paths, so that equal sources give equal bytes wherever they are.
 let program name catalog assemblies sources purpose = programAt id name catalog assemblies sources purpose
 

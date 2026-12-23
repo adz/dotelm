@@ -27,6 +27,8 @@
     <Compile Include="Editing.fs" />
     <Compile Include="CoreCheck.fs" />
     <Compile Include="CoreText.fs" />
+    <Compile Include="Fingerprints.fs" />
+    <Compile Include="Functions.fs" />
     <Compile Include="Lower.fs" />
     <Compile Include="Flat.fs" />
     <Compile Include="Library.fs" />

@@ -29,7 +29,7 @@ type private Symbol =
     | Global of OriginKey
     | Home of ModuleId
 
-type private View = { Source: SourceFile; Report: ParseReport; Found: Candidate option; Mentions: Mention array }
+type internal View = { Source: SourceFile; Report: ParseReport; Found: Candidate option; Mentions: Mention array }
 
 let private dotted (parts: string list) = String.Join(".", parts)
 let private nameOf key =
@@ -160,10 +160,28 @@ let private writtenScheme found (scheme: Scheme) =
              | None -> variableOf found id))
     TypeText.mono (Map.ofSeq all) scheme.Body
 
-/// Answers about one state of a project. What it works out for one question, it keeps for the next.
-type Answers(snapshot: Session.Snapshot, application: string) =
+/// A declaration as `look` shows it.
+type Declared = { Item: Outline; Type: string; Doc: string option }
+
+/// What was worked out about modules that are still the very same. Nothing here may hold on to the older answers, or
+/// every version of the project would stay in memory.
+let private carried (now: Map<ModuleId, CheckedModule>) before : ConcurrentDictionary<ModuleId, Lazy<'a>> =
+    match before with
+    | None -> ConcurrentDictionary()
+    | Some(modules: Map<ModuleId, CheckedModule>, known: ConcurrentDictionary<ModuleId, Lazy<'a>>) ->
+        let same (item: Collections.Generic.KeyValuePair<ModuleId, Lazy<'a>>) =
+            match Map.tryFind item.Key now, Map.tryFind item.Key modules with
+            | Some a, Some b -> obj.ReferenceEquals(a, b)
+            | _ -> false
+        ConcurrentDictionary(Seq.filter same known)
+
+/// Answers about one state of a project. What it works out for one question, it keeps for the next. `before` are the
+/// answers about an earlier state, whose work is used again for every module that was not checked again since.
+type Answers(snapshot: Session.Snapshot, application: string, ?before: Answers) =
     let sources = Session.sources snapshot
-    let views = ConcurrentDictionary<ModuleId, Lazy<View>>()
+    let modules = Session.modules snapshot
+    let views = before |> Option.map (fun it -> it.Modules, it.Views) |> carried modules
+    let declared = before |> Option.map (fun it -> it.Modules, it.Known) |> carried modules
     let view id =
         match Map.tryFind id sources with
         | None -> None
@@ -430,6 +448,23 @@ type Answers(snapshot: Session.Snapshot, application: string) =
                         :: read rest
                     | (InfixDeclaration _ | ValueDeclaration _ | ConditionedValue _), _ -> read rest
             read tree.Declarations
+
+    member internal _.Modules = modules
+    member internal _.Views = views
+    member internal _.Known = declared
+
+    /// Every declaration of a module, those inside others too, with its type and what documents it.
+    member this.Declared id : Declared list =
+        let find () = [
+            for item in this.Outline id do
+                for item in item :: item.Inside do
+                    let text, doc =
+                        match this.Hover(id, item.Range.Start.Offset) with
+                        | Some(text, doc, _) -> text, doc
+                        | None -> "", None
+                    { Item = item; Type = text; Doc = doc }
+        ]
+        declared.GetOrAdd(id, (fun _ -> lazy (find ()))).Value
 
     /// The application's declarations with these letters in their names.
     member this.Search(text: string) : (SourceFile * Outline) list = [

@@ -1121,7 +1121,7 @@ type private CachedAnswer = {
 }
 
 /// A proof, and what it holds for. `Quick` says with which inputs it was made.
-type internal KeptProof = { Basis: ChecksKept.Basis; Quick: bool; Proof: Answer }
+type internal KeptProof = { Basis: Fingerprints.Fingerprint; Quick: bool; Proof: Answer }
 
 type private AnswerBatch
     (
@@ -1153,18 +1153,20 @@ type private AnswerBatch
             Settled = false
         }
         answers[result.Property] <- result
-    let around: ChecksKept.Surroundings = {
-        Rules = preparation.Inputs.Rules
-        Types = preparation.Inputs.Types
-        Opaque = preparation.Inputs.Opaque
-    }
-    let comparison = ChecksKept.Comparison around
+    let functions = Functions.Graph preparation.Inputs.Definitions
+    let bases =
+        ChecksKept.Bases {
+            Rules = preparation.Inputs.Rules
+            Types = preparation.Inputs.Types
+            Opaque = preparation.Inputs.Opaque
+            Functions = functions
+        }
     let basis quick (definition: Definition) =
         try
             let plan = sampledPlan { preparation with Quick = quick } definition (fst (arrows definition.Body.Type))
             let premise = Map.tryFind definition.Name preparation.Assumptions
             let roots = Set.add definition.Name (globals plan)
-            Some(ChecksKept.basis around preparation.Inputs.Definitions premise plan roots)
+            Some(bases.Of premise plan roots, roots)
         with Unsupported _ ->
             None
     /// The proof from before, when all that it rests on is the same. Its place in the source may be another.
@@ -1172,9 +1174,12 @@ type private AnswerBatch
         match kept.TryGetValue definition.Name with
         | true, before ->
             match basis before.Quick definition with
-            | Some now when comparison.Same(before.Basis, now) ->
+            | Some(now, roots) when now = before.Basis ->
                 let place = diagnostic owner definition.Body.Site definition.Name.Name Verdict.Proved ""
-                Some(now, { before.Proof with Diagnostic = { place with Found = before.Proof.Diagnostic.Found } })
+                Some(
+                    functions.Reached roots,
+                    { before.Proof with Diagnostic = { place with Found = before.Proof.Diagnostic.Found } }
+                )
             | _ -> None
         | _ -> None
     let saveReached reached result =
@@ -1208,7 +1213,8 @@ type private AnswerBatch
             }
             if result.Verdict = Verdict.Proved then
                 match basis preparation.Quick preparation.Inputs.Definitions[result.Property] with
-                | Some basis -> kept[result.Property] <- { Basis = basis; Quick = preparation.Quick; Proof = result }
+                | Some(basis, _) ->
+                    kept[result.Property] <- { Basis = basis; Quick = preparation.Quick; Proof = result }
                 | None -> ()
             result
     member _.Prepare forced =
@@ -1226,9 +1232,9 @@ type private AnswerBatch
             | _ ->
                 try
                     match stillProved owner definition with
-                    | Some(basis, result) ->
+                    | Some(reached, result) ->
                         reused <- reused + 1
-                        saveReached basis.Definitions.Keys result
+                        saveReached reached result
                         cache[definition.Name] <- { cache[definition.Name] with Settled = true }
                     | None -> prepare owner definition arguments
                 with Unsupported(at, site, reason) ->
@@ -2320,6 +2326,27 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
         | _ when ChecksRules.hasRules modules ->
             this.RunRules(modules, Set.empty, Map.empty, ?quick = quick) |> withNotices modules
         | _ -> this.RunCore(modules, Set.empty, Map.empty, Map.empty, Set.empty, ?quick = quick) |> withNotices modules
+
+/// The rules of a program by the names that their answers have, each with the functions of the program it gets to. That
+/// a rule gets to a function does not say that it notices a mistake there; mutation testing does.
+let rules (modules: Map<ModuleId, Module>) : (GlobalName * Set<GlobalName>) list =
+    let contracts = ChecksContracts.prepare modules
+    let prepared = ChecksRules.prepareWith contracts.Forced contracts.Premises contracts.Modules
+    let written = definitionsIn modules
+    let all = Functions.Graph(definitionsIn prepared.Modules)
+    [
+        for _, definition, _ in selectedProperties prepared.Modules (prepared.Forced + contracts.Forced) do
+            let name = definition.Name
+            let internal' =
+                contracts.Consistency.ContainsKey name
+                || prepared.Consistency.ContainsKey name
+                || name.Name.EndsWith("/$entry", StringComparison.Ordinal)
+            if not internal' then
+                // `fill/ensures1` is about `fill`, also where the prover takes its body apart.
+                let about = { name with Name = name.Name.Split('/').[0] }
+                let reached = all.Reached [ name; about ] |> List.filter written.ContainsKey
+                name, Set.remove name (Set.ofList reached)
+    ]
 
 let text (report: Report) =
     let notice = report.Notice |> Option.map (fun n -> n + "\n") |> Option.defaultValue ""

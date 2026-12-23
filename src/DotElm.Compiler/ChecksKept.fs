@@ -1,105 +1,100 @@
 /// Which proofs still hold after a change: those of rules that rest on exactly the same things as before.
 module internal DotElm.Compiler.ChecksKept
 
-open System.Collections.Generic
-open System.Runtime.CompilerServices
 open DotElm.Compiler.Checking
 open DotElm.Compiler.Core
+open DotElm.Compiler.Core.Fingerprints
 
 /// What all rules of one run have in common.
-type Surroundings = { Rules: Map<Type, Expr list>; Types: Map<GlobalName, TypeDefinition>; Opaque: Set<GlobalName> }
-
-/// Everything that a proof looked at or could have looked at, but not where it is written.
-type Basis = {
-    Around: Surroundings
-    Premise: Expr option
-    Plan: ChecksInput.Plan
-    /// The rule and every function that it can reach.
-    Definitions: Map<GlobalName, Definition>
+type Surroundings = {
+    Rules: Map<Type, Expr list>
+    Types: Map<GlobalName, TypeDefinition>
+    Opaque: Set<GlobalName>
+    Functions: Functions.Graph
 }
 
-/// The same expression wherever it stands: places are left out, and variables are numbered from the start of it.
-let private bare (root: Expr) : Expr =
-    let numbers = Dictionary<Local, Local>()
-    let number local =
-        match numbers.TryGetValue local with
-        | true, known -> known
-        | _ ->
-            numbers[local] <- numbers.Count
-            numbers[local]
-    let rec go (item: Expr) =
-        let form =
-            match item.Form with
-            | Form.Local(local, types) -> Form.Local(number local, types)
-            | Form.Lambda(parameters, body) -> Form.Lambda(List.map parameter parameters, body)
-            | Form.Let(group, body) ->
-                let bindings = group.Bindings |> List.map (fun it -> { it with Binding.Local = number it.Local })
-                Form.Let({ group with Bindings = bindings }, body)
-            | Form.Match(subject, tree, branches) ->
-                let branches =
-                    branches |> List.map (fun it -> { it with Branch.Parameters = List.map parameter it.Parameters })
-                Form.Match(subject, tree, branches)
-            | form -> form
-        { item with Site = 0; Form = Exprs.withChildren form (Exprs.children form |> List.map go) }
-    and parameter (it: Parameter) = { it with Local = number it.Local }
-    go root
-
-let private known = ConditionalWeakTable<Definition, Definition>()
-let private bareDefinition (definition: Definition) =
-    known.GetValue(definition, fun definition -> { definition with Body = bare definition.Body })
-
-/// `roots` are the rule and whatever its generated inputs call.
-let basis
-    (around: Surroundings)
-    (definitions: Map<GlobalName, Definition>)
-    premise
-    plan
-    (roots: GlobalName seq)
-    : Basis =
-    let found = Dictionary<GlobalName, Definition>()
-    let rec reach name =
-        if not (found.ContainsKey name) then
-            match Map.tryFind name definitions with
-            | Some definition ->
-                found[name] <- bareDefinition definition
-                within definition.Body
-            | None -> ()
-    and within (item: Expr) =
+let private shape (writer: Writer) (plan: ChecksInput.Plan) =
+    let kind number = writer.Number number
+    let rec write (item: ChecksInput.Shape) =
+        writer.Type item.Type
         match item.Form with
-        | Form.Global(name, _) -> reach name
-        | form -> Exprs.children form |> List.iter within
-    Seq.iter reach roots
-    Option.iter within premise
-    for KeyValue(_, rules) in around.Rules do
-        List.iter within rules
-    {
-        Around = around
-        Premise = Option.map bare premise
-        Plan = plan
-        Definitions = found |> Seq.map (|KeyValue|) |> Map.ofSeq
-    }
+        | ChecksInput.Whole slot ->
+            kind 0
+            writer.Number slot
+        | ChecksInput.Text slot ->
+            kind 1
+            writer.Number slot
+        | ChecksInput.Bit slot ->
+            kind 2
+            writer.Number slot
+        | ChecksInput.Unit -> kind 3
+        | ChecksInput.Tuple items ->
+            kind 4
+            writer.Many write items
+        | ChecksInput.Record fields ->
+            kind 5
+            fields
+            |> writer.Many(fun (name, item) ->
+                writer.Text name
+                write item)
+        | ChecksInput.Case(constructor, types, items) ->
+            kind 6
+            writer.Constructor constructor
+            writer.Many writer.Type types
+            writer.Many write items
+        | ChecksInput.Nil -> kind 7
+        | ChecksInput.Cons(first, second) ->
+            kind 8
+            write first
+            write second
+        | ChecksInput.Select(slot, first, second) ->
+            kind 9
+            writer.Number slot
+            write first
+            write second
+        | ChecksInput.Pick(slot, items) ->
+            kind 10
+            writer.Number slot
+            writer.Many write items
+        | ChecksInput.Call(name, items) ->
+            kind 11
+            writer.Name name
+            writer.Many write items
+        | ChecksInput.Function(keys, result, other) ->
+            kind 12
+            writer.Many write keys
+            write result
+            write other
+    writer.Many write plan.Arguments
+    writer.Many writer.Flag (List.ofArray plan.Bits)
+    writer.Flag plan.Bounded
+    writer.Many writer.Number (List.ofArray plan.Sizes)
 
-let private sameAround (a: Surroundings) (b: Surroundings) =
-    let rules (it: Surroundings) = it.Rules |> Map.map (fun _ rules -> List.map bare rules)
-    obj.ReferenceEquals(a, b) || (a.Types = b.Types && a.Opaque = b.Opaque && rules a = rules b)
+let private used = Functions.usedIn >> fst
 
-/// Says whether things that one run has in common are what they were, and remembers it.
-type Comparison(now: Surroundings) =
-    let answers = Dictionary<Surroundings, bool>(HashIdentity.Reference)
-    member _.Same(before: Basis, after: Basis) =
-        let around =
-            match answers.TryGetValue before.Around with
-            | true, answer -> answer
-            | _ ->
-                let answer = sameAround before.Around now
-                answers[before.Around] <- answer
-                answer
-        around
-        && before.Premise = after.Premise
-        && before.Plan = after.Plan
-        && before.Definitions.Count = after.Definitions.Count
-        && before.Definitions
-           |> Map.forall (fun name definition ->
-               match Map.tryFind name after.Definitions with
-               | Some other -> obj.ReferenceEquals(definition, other) || definition = other
-               | None -> false)
+/// The part that is the same for all rules of a run. Every type counts, whether or not a rule gets to it.
+let private common (around: Surroundings) =
+    make (fun writer ->
+        writer.Many (snd >> writer.TypeDefinition) (Map.toList around.Types)
+        writer.Many writer.Name (Set.toList around.Opaque)
+        around.Rules
+        |> Map.toList
+        |> writer.Many(fun (kind, rules) ->
+            writer.Fingerprint(make (fun writer -> writer.Type kind))
+            for rule in rules do
+                writer.Fingerprint(make (fun writer -> writer.Expression rule))
+            writer.Number rules.Length)
+        let roots = around.Rules |> Map.toSeq |> Seq.collect (snd >> Seq.collect used)
+        writer.Fingerprint(around.Functions.Fingerprint roots))
+
+/// Of everything that proofs of one run look at or could look at, but not of where it is written.
+type Bases(around: Surroundings) =
+    let common = lazy (common around)
+    /// `roots` are the rule and whatever its generated inputs call.
+    member _.Of (premise: Expr option) (plan: ChecksInput.Plan) (roots: GlobalName seq) : Fingerprint =
+        make (fun writer ->
+            writer.Fingerprint common.Value
+            writer.Many writer.Expression (Option.toList premise)
+            shape writer plan
+            let roots = Seq.append roots (premise |> Option.toList |> Seq.collect used)
+            writer.Fingerprint(around.Functions.Fingerprint roots))

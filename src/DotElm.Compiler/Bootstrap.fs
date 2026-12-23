@@ -788,11 +788,20 @@ let noticesIn (catalog: Catalog) (text: string) : (string * Error) list =
        | RepeatedImports.LastCounts -> Imports.notices text |> List.map (fun notice -> "N002", notice)
        | RepeatedImports.Refused -> [])
 
-/// The same for several files, in words.
+let private told = Runtime.CompilerServices.ConditionalWeakTable<SourceFile, RepeatedImports * string list>()
+
+/// The same for several files, in words. A file is only read again when it is another one.
 let notices (catalog: Catalog) (sources: SourceFile seq) : string list = [
     for source in sources do
-        for code, notice in noticesIn catalog source.Text do
-            Conditions.told source.Path (if code = "N001" then "notice" else "warning") notice
+        match told.TryGetValue source with
+        | true, (rule, known) when rule = catalog.RepeatedImports -> yield! known
+        | _ ->
+            let found = [
+                for code, notice in noticesIn catalog source.Text do
+                    Conditions.told source.Path (if code = "N001" then "notice" else "warning") notice
+            ]
+            told.AddOrUpdate(source, (catalog.RepeatedImports, found))
+            yield! found
 ]
 
 /// Adds fresh tooling modules to an existing package in a separate catalog, never mutating pinned source files.

@@ -5,4 +5,5 @@ open System.Text.Encodings.Web
 open System.Text.Json
 
 let serializer = JsonSerializerOptions(Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping)
+let indented = JsonSerializerOptions(serializer, WriteIndented = true)
 let writer = JsonWriterOptions(Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping)

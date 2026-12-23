@@ -6,6 +6,8 @@ open System.Diagnostics
 open System.IO
 open System.Text.Json
 open System.Text.Json.Nodes
+open DotElm.Cli
+open DotElm.Compiler
 open Xunit
 
 let private mainSource =
@@ -150,7 +152,7 @@ let ``look uses check and prove answer about the project`` () =
     Assert.Equal<string list>([ "double"; "total"; "hidden" ], names)
     let uses = parsed (session.Ask(4, "tools/call", """{"name":"uses","arguments":{"module":"Main","name":"total"}}"""))
     Assert.Equal("Main.total", uses |> property "name" |> text)
-    Assert.Contains("Main", [ for item in (property "affects" uses).EnumerateArray() -> text item ])
+    Assert.Equal("List Int -> Int", uses |> property "type" |> text)
     let check = parsed (session.Ask(5, "tools/call", """{"name":"check","arguments":{}}"""))
     Assert.Equal(0, (property "diagnostics" check).GetArrayLength())
     session.Write(
@@ -161,6 +163,103 @@ let ``look uses check and prove answer about the project`` () =
     Assert.Equal("proved", prove |> property "answers" |> at 0 |> property "verdict" |> text)
     let given = parsed (session.Ask(7, "tools/call", """{"name":"prove","arguments":{"rule":"Main.double 3 == 6"}}"""))
     Assert.Equal("proved", given |> property "verdict" |> text)
+
+[<Fact>]
+let ``a question costs nothing again while no file has changed`` () =
+    let folder = Directory.CreateTempSubdirectory("dotelm-inspect-").FullName
+    let write (text': string) = File.WriteAllText(Path.Combine(folder, "src", "Main.elm"), text')
+    try
+        Directory.CreateDirectory(Path.Combine(folder, "src")) |> ignore
+        write mainSource
+        let catalog () = Ok Libraries.catalog.Value
+        let state =
+            Inspect.start folder [ typeof<DotElm.Core.Order>.Assembly ] catalog
+            |> Result.defaultWith (DotElm.Compiler.Checking.Diagnostics.text >> failwith)
+        use runner = new Evaluate.Runner(5, 268435456L)
+        let session = Inspect.Session(state, runner)
+        let ask () =
+            match session.Ask("uses", JsonNode.Parse """{"module":"Main","name":"double"}""") with
+            | Inspect.Outcome.Good answer -> answer["usedBy"].["count"].GetValue<int>()
+            | Inspect.Outcome.Bad problem -> failwith problem
+        Assert.Equal(1, ask ())
+        Assert.Equal(1, ask ())
+        Assert.Equal(1L, session.Checked)
+        write (mainSource + "\nmore : Int\nmore = double 4\n")
+        Assert.Equal(2, ask ())
+        Assert.Equal(2L, session.Checked)
+    finally
+        Directory.Delete(folder, true)
+
+let private tank =
+    """module Tank exposing (..)
+
+import Task
+import Time
+
+step : Int -> Int
+step level =
+    ensures result >= 0
+    capped level
+
+capped : Int -> Int
+capped level =
+    max 0 (min 100 level)
+
+shown : Int -> String
+shown level =
+    String.fromInt (step level)
+
+later : (Time.Posix -> msg) -> Cmd msg
+later message =
+    Task.perform message Time.now
+
+ticks : (Time.Posix -> msg) -> Sub msg
+ticks message =
+    Time.every 1000 message
+
+forgotten : Int -> Int
+forgotten level =
+    level + 1
+"""
+
+[<Fact>]
+let ``uses tells what a function rests on, who rests on it, what guards it and what it can do`` () =
+    let spec =
+        "module Spec exposing (suite)\nimport Expect\nimport Tank\nimport Test exposing (test)\n"
+        + "suite = test \"shown\" (\\_ -> Expect.equal \"5\" (Tank.shown 5))\n"
+    use session = ready [ "Tank.elm", tank; "../tests/Spec.elm", spec ]
+    let mutable asked = 1
+    let ask arguments =
+        asked <- asked + 1
+        parsed (session.Ask(asked, "tools/call", $"""{{"name":"uses","arguments":{arguments}}}"""))
+    let about name = ask $"""{{"module":"Tank","name":"{name}"}}"""
+    let items list answer = [ for item in (answer |> property list |> property "items").EnumerateArray() -> item ]
+    let texts list answer = items list answer |> List.map text
+    let names list answer = items list answer |> List.map (property "name" >> text)
+    let capped = about "capped"
+    Assert.Equal<string list>([ "Tank.step" ], names "usedBy" capped)
+    Assert.Equal<string list>([ "Tank.shown"; "Tank.step" ], texts "affects" capped)
+    Assert.Equal<string list>([ "Tank.step/ensures1" ], texts "rules" capped)
+    Assert.Equal<string list>([ "Spec.suite" ], texts "tests" capped)
+    Assert.Empty(items "effects" capped)
+    Assert.Contains("Basics.max", names "uses" capped)
+    // The rule is about `step`, which `shown` uses, and says nothing about `shown`.
+    Assert.Empty(texts "rules" (about "shown"))
+    Assert.NotEmpty(items "effects" (about "later"))
+    Assert.NotEmpty(items "effects" (about "ticks"))
+    let way = ask """{"module":"Tank","name":"shown","to":"Tank.capped"}""" |> property "way"
+    Assert.Equal<string list>(
+        [ "Tank.shown"; "Tank.step"; "Tank.capped" ],
+        [ for item in way.EnumerateArray() -> text item ]
+    )
+    let back = ask """{"module":"Tank","name":"capped","to":"Tank.shown"}""" |> property "way"
+    Assert.Equal(JsonValueKind.Null, back.ValueKind)
+    Assert.Equal<string list>([ "Tank.forgotten"; "Tank.later"; "Tank.ticks" ], texts "unguarded" (ask "{}"))
+    // The answer is about the files as they are now, or says why there is none.
+    session.Write("src/Tank.elm", tank.Replace("level + 1", "capped level"))
+    Assert.Equal<string list>([ "Tank.forgotten"; "Tank.step" ], names "usedBy" (about "capped"))
+    session.Write("src/Tank.elm", tank.Replace("level + 1", "level + \"1\""))
+    Assert.Contains("while the code has errors", about "capped" |> property "incomplete" |> text)
 
 [<Fact>]
 let ``check answers about types, rules and tests together, as the files are now`` () =

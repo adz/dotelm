@@ -18,19 +18,43 @@ type Outcome =
     | Good of JsonNode
     | Bad of string
 
+/// The program together with its rules and tests, for the catalog it was made with.
+type Whole = {
+    For: Bootstrap.Catalog
+    Held: Held.Held
+    Cache: Build.Cache
+    /// Or why nothing can be said about it.
+    Program: Result<Uses.Program, string> option
+}
+
 type State = {
     Project: string
     Catalog: unit -> Result<Bootstrap.Catalog, Diagnostic list>
     Held: Held.Held
     Files: Project.Reader
+    /// The same with the rules and tests.
+    AllFiles: Project.Reader
     Assemblies: Assembly list
     Library: Library.Library
     Interfaces: Map<ModuleId, Interface>
     BuildCache: Build.Cache
     Diagnostics: Diagnostic list
+    /// Answers about names and places in the version that is held, and the rule that each guarded name has.
+    Answers: Editing.Answers
+    Guarded: Lazy<Map<string, string>>
     /// What `check` knows from the last time, for the catalog it was made with.
     Checker: (Bootstrap.Catalog * Everything.Checker) option
+    /// What `uses` knows from the last time.
+    Whole: Whole option
 }
+
+let private ruleTargets catalog snapshot interfaces : Map<string, string> =
+    try
+        RulesReview.annotatedRules catalog snapshot interfaces
+        |> Array.map (fun rule -> rule.Name, rule.Type)
+        |> Map.ofArray
+    with _ ->
+        Map.empty
 
 let start
     project
@@ -45,12 +69,16 @@ let start
             Catalog = catalog
             Held = held
             Files = Project.sourcesReader project
+            AllFiles = Project.checksReader project
             Assemblies = assemblies
             Library = Library.load assemblies
             Interfaces = reply.Interfaces
             BuildCache = Build.empty
             Diagnostics = []
+            Answers = Editing.Answers(held.Snapshot, Project.package)
+            Guarded = lazy Map.empty
             Checker = None
+            Whole = None
         }))
 
 // ---- Small JSON and text helpers
@@ -78,11 +106,18 @@ let private scan (state: State) : Result<State, string> =
         | [] -> state
         | edits ->
             let held, reply = Held.step edits state.Held
-            { state with Held = held; Interfaces = reply.Interfaces; Diagnostics = reply.Diagnostics })
+            {
+                state with
+                    Held = held
+                    Interfaces = reply.Interfaces
+                    Diagnostics = reply.Diagnostics
+                    Answers = Editing.Answers(held.Snapshot, Project.package, state.Answers)
+                    Guarded = lazy (ruleTargets held.Catalog held.Snapshot reply.Interfaces)
+            })
 
 /// The program with its rules and tests.
 let private checks (state: State) : Result<SourceFile list, string> =
-    Project.checks state.Project |> Host.run |> Result.mapError string
+    state.AllFiles.Read() |> Host.run |> Result.mapError string
 
 let private moduleOf (state: State) (name: string) : ModuleId option =
     let parts = name.Split '.' |> List.ofArray
@@ -117,34 +152,20 @@ let private kindName kind =
 
 // ---- look
 
-let private ruleTargets (state: State) : Map<string, string> =
-    try
-        RulesReview.annotatedRules state.Held.Catalog state.Held.Snapshot state.Interfaces
-        |> Array.map (fun rule -> rule.Name, rule.Type)
-        |> Map.ofArray
-    with _ ->
-        Map.empty
-
-let private itemJson (rules: Map<string, string>) (answers: Editing.Answers) id (item: Editing.Outline) : JsonNode =
-    let hover = answers.Hover(id, item.Range.Start.Offset)
-    let typeText, doc =
-        match hover with
-        | Some(code, documentation, _) -> code, documentation
-        | None -> "", None
-    let fields =
-        [
-            "name", text item.Name
-            "kind", text (kindName item.Kind)
-            "line", number item.Range.Start.Line
-            if typeText <> "" then "type", text typeText
-            match doc with
-            | Some found -> "doc", text found
-            | None -> ()
-        ]
-        @ (match Map.tryFind (dotted id.Name + "." + item.Name) rules with
-           | Some guarded -> [ "rule", text guarded ]
-           | None -> [])
-    object' fields
+let private itemJson (rules: Map<string, string>) (id: ModuleId) (found: Editing.Declared) : JsonNode =
+    let item = found.Item
+    object' [
+        "name", text item.Name
+        "kind", text (kindName item.Kind)
+        "line", number item.Range.Start.Line
+        if found.Type <> "" then "type", text found.Type
+        match found.Doc with
+        | Some doc -> "doc", text doc
+        | None -> ()
+        match Map.tryFind (dotted id.Name + "." + item.Name) rules with
+        | Some guarded -> "rule", text guarded
+        | None -> ()
+    ]
 
 let private offered (state: State) =
     Bootstrap.offered state.Held.Catalog |> List.map (fun id -> dotted id.Name) |> List.distinct |> List.sort
@@ -164,55 +185,34 @@ let private lookInLibrary (state: State) (answers: Editing.Answers) named : Outc
         let isExposed (item: Editing.Outline) =
             contract.Values.ContainsKey item.Name || contract.Types.ContainsKey item.Name
         let items = [
-            for item in answers.Outline id do
-                for item in item :: item.Inside do
-                    if isExposed item then itemJson Map.empty answers id item
+            for found in answers.Declared id do
+                if isExposed found.Item then itemJson Map.empty id found
         ]
         Good(object' [ "module", text named; "items", array' items ])
 
 /// The project's declarations with `query` in their names, or in their types.
-let private search (state: State) (answers: Editing.Answers) rules (query: string) byType : Outcome =
-    let found = [
-        for KeyValue(id, source) in state.Held.Sources do
-            if id.Package = Project.package then
-                for item in answers.Outline id do
-                    for item in item :: item.Inside do
-                        let hover = answers.Hover(id, item.Range.Start.Offset)
-                        let typeText =
-                            match hover with
-                            | Some(code, _, _) -> code
-                            | None -> ""
-                        let matches =
-                            if byType then
-                                typeText.Contains(query, StringComparison.OrdinalIgnoreCase)
-                            else
-                                item.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
-                        if matches then
-                            let guarded =
-                                match Map.tryFind (dotted id.Name + "." + item.Name) rules with
-                                | Some target -> [ "rule", text target ]
-                                | None -> []
-                            yield
-                                object' (
-                                    [
-                                        "module", text (dotted id.Name)
-                                        "name", text item.Name
-                                        "kind", text (kindName item.Kind)
-                                        "line", number item.Range.Start.Line
-                                        if typeText <> "" then "type", text typeText
-                                    ]
-                                    @ guarded
-                                )
-    ]
-    Good(array' found)
+let private search (state: State) rules (query: string) byType : Outcome =
+    let matches (found: Editing.Declared) =
+        (if byType then found.Type else found.Item.Name).Contains(query, StringComparison.OrdinalIgnoreCase)
+    let shown (id: ModuleId) (found: Editing.Declared) =
+        let item: JsonNode = itemJson rules id { found with Doc = None }
+        item["module"] <- text (dotted id.Name)
+        item
+    state.Held.Sources.Keys
+    |> Seq.filter (fun id -> id.Package = Project.package)
+    |> Array.ofSeq
+    |> Array.Parallel.map (fun id -> id, state.Answers.Declared id |> List.filter matches)
+    |> Seq.collect (fun (id, found) -> List.map (shown id) found)
+    |> array'
+    |> Good
 
 let private look (state: State) (arguments: JsonNode) : Outcome =
-    let answers = Editing.Answers(state.Held.Snapshot, Project.package)
-    let rules = ruleTargets state
+    let answers = state.Answers
+    let rules = state.Guarded.Value
     let query = str arguments["query"]
     let named = str arguments["module"]
     if not (isNull query) then
-        search state answers rules query (str arguments["by"] = "type")
+        search state rules query (str arguments["by"] = "type")
     elif not (isNull named) then
         match moduleOf state named with
         | None -> lookInLibrary state answers named
@@ -220,12 +220,7 @@ let private look (state: State) (arguments: JsonNode) : Outcome =
             match answers.Source id with
             | None -> Bad $"Module '{named}' has no source."
             | Some _ ->
-                let items = [
-                    for item in answers.Outline id do
-                        yield itemJson rules answers id item
-                        for inside in item.Inside do
-                            yield itemJson rules answers id inside
-                ]
+                let items = answers.Declared id |> List.map (itemJson rules id)
                 Good(object' [ "module", text named; "items", array' items ])
     else
         Good(
@@ -243,38 +238,124 @@ let private look (state: State) (arguments: JsonNode) : Outcome =
 // ---- uses
 
 let private placeJson (place: Editing.Place) =
+    text $"{place.Source.Path}:{place.Range.Start.Line}:{place.Range.Start.Column}"
+
+/// The most items of one list in an answer. A model pays for every word, and can ask on from what it gets.
+[<Literal>]
+let private mostListed = 40
+
+/// The first items and how many there really are.
+let private listed (write: 'a -> JsonNode) (items: 'a list) : JsonNode =
+    object' [ "count", number items.Length; "items", array' (items |> List.truncate mostListed |> List.map write) ]
+
+let private nameJson = Uses.text >> text
+
+/// The program with its rules and tests, kept until a file changes.
+let private whole (state: State) : State * Result<Uses.Program, string> =
+    match checks state with
+    | Error problem -> state, Error problem
+    | Ok sources ->
+        let known =
+            match state.Whole with
+            | Some whole when obj.ReferenceEquals(whole.For, state.Held.Catalog) -> Ok whole
+            | _ ->
+                Project.withTests state.Held.Catalog
+                |> Result.mapError Diagnostics.text
+                |> Result.map (fun catalog -> {
+                    For = state.Held.Catalog
+                    Held = Held.empty catalog
+                    Cache = Build.empty
+                    Program = None
+                })
+        match known with
+        | Error problem -> state, Error problem
+        | Ok whole ->
+            match Held.edits sources whole.Held, whole.Program with
+            | [], Some program -> state, program
+            | edits, _ ->
+                let held, reply = Held.step edits whole.Held
+                let catalog = whole.Held.Catalog
+                let cache, program =
+                    if reply.Diagnostics.IsEmpty then
+                        let cache, modules, _ = Build.prepare catalog held.Snapshot reply.Interfaces whole.Cache
+                        cache, Ok(Core.Deep.run (fun () -> Uses.make catalog state.Library modules))
+                    else
+                        whole.Cache,
+                        Error(
+                            "Who uses what is not known while the code has errors:\n"
+                            + Diagnostics.text reply.Diagnostics
+                        )
+                { state with Whole = Some { whole with Held = held; Cache = cache; Program = Some program } }, program
+
+let private effectJson (effect: Generate.Emit.Effect) =
     object' [
-        "path", text place.Source.Path
-        "line", number place.Range.Start.Line
-        "column", number place.Range.Start.Column
+        "name", text effect.Name
+        "kind", text (if effect.IsService then "service" else "effect")
+        "function", text effect.Function
+        "usedBy", text effect.Owner
     ]
 
-let private uses (state: State) (arguments: JsonNode) : Outcome =
-    let named = str arguments["module"]
-    let name = str arguments["name"]
-    if isNull named || isNull name then
-        Bad "Give 'module' and 'name'."
+/// Only values and functions. A type is used in many ways that are not a call.
+let private functionJson (program: Uses.Program) name : (string * JsonNode) list =
+    let answer = Uses.about program name
+    let typed (name: GlobalName) =
+        object' [ "name", nameJson name; "type", text (Uses.typeOf program.Graph.Definitions[name]) ]
+    [
+        "type", text answer.Type
+        "path", text answer.Path
+        "line", number answer.Line
+        "uses", listed typed answer.Uses
+        "usedBy", listed typed answer.UsedBy
+        "affects", listed nameJson answer.Affects
+        "effects", listed effectJson answer.Effects
+        "rules", listed text answer.Rules
+        "tests", listed text answer.Tests
+    ]
+
+let private references (state: State) (named: string) (name: string) : Result<JsonNode, string> =
+    match moduleOf state named with
+    | None -> Error $"There is no module '{named}'."
+    | Some id ->
+        let answers = state.Answers
+        answers.Outline id
+        |> List.tryPick (fun item -> if item.Name = name then Some item.Range.Start.Offset else None)
+        |> Option.map (fun offset -> listed placeJson (answers.References(id, offset, true)))
+        |> function
+            | Some places -> Ok places
+            | None -> Error $"'{named}' has no declaration named '{name}'."
+
+let private unguarded (state: State) =
+    let state, program = whole state
+    state,
+    match program with
+    | Error problem -> Bad problem
+    | Ok program -> Good(object' [ "unguarded", listed nameJson (Uses.unguarded program) ])
+
+let private uses (state: State) (arguments: JsonNode) : State * Outcome =
+    let named, name, target = str arguments["module"], str arguments["name"], str arguments["to"]
+    if isNull named && isNull name then
+        unguarded state
+    elif isNull named || isNull name then
+        state, Bad "Give 'module' and 'name', or neither to list the functions that no rule or test gets to."
     else
-        match moduleOf state named with
-        | None -> Bad $"There is no module '{named}'."
-        | Some id ->
-            let answers = Editing.Answers(state.Held.Snapshot, Project.package)
-            let offset =
-                answers.Outline id
-                |> List.tryPick (fun item -> if item.Name = name then Some item.Range.Start.Offset else None)
-            match offset with
-            | None -> Bad $"'{named}' has no declaration named '{name}'."
-            | Some offset ->
-                Good(
-                    object' [
-                        "name", text (dotted id.Name + "." + name)
-                        "references", array' (answers.References(id, offset, true) |> List.map placeJson)
-                        "imports", array' (answers.Imports id |> List.map text)
-                        "uses", array' (answers.Uses id |> List.map text)
-                        "affects",
-                        array' (answers.Affected id |> List.map (fun moduleId -> text (dotted moduleId.Name)))
-                    ]
-                )
+        match references state named name with
+        | Error problem -> state, Bad problem
+        | Ok places ->
+            let state, program = whole state
+            let full = named + "." + name
+            let head = [ "name", text full; "references", places ]
+            state,
+            match program with
+            | Error problem -> Good(object' (head @ [ "incomplete", text problem ]))
+            | Ok program ->
+                match Uses.find program full, Option.ofObj target |> Option.map (Uses.find program) with
+                | _, Some None -> Bad $"There is no function '{target}' in the project. Give it with its module."
+                | None, _ -> Good(object' head)
+                | Some name, Some(Some other) ->
+                    match Uses.way program name other with
+                    | Some way -> Good(object' [ "way", array' (List.map nameJson way) ])
+                    | None -> Good(object' [ "way", null ])
+                | Some name, None -> Good(object' (head @ functionJson program name))
 
 // ---- check
 
@@ -808,14 +889,14 @@ let private formatTool (state: State) (arguments: JsonNode) : Outcome =
     else
         Bad "Give 'text' or a 'files' array to format."
 
-// ---- The one entry point
+// ---- The one way in
 
 let private answer (state: State) (runner: Evaluate.Runner) (tool: string) (arguments: JsonNode) : State * Outcome =
     let arguments: JsonNode = if isNull arguments then JsonObject() :> JsonNode else arguments
     let state, outcome =
         match tool with
         | "look" -> state, look state arguments
-        | "uses" -> state, uses state arguments
+        | "uses" -> uses state arguments
         | "run" -> runTool state runner arguments
         | "check" -> check state
         | "prove" -> state, prove state arguments
@@ -830,7 +911,17 @@ let private answer (state: State) (runner: Evaluate.Runner) (tool: string) (argu
         state, outcome
     | _ -> state, outcome
 
-let call (state: State) (runner: Evaluate.Runner) (tool: string) (arguments: JsonNode) : State * Outcome =
+let private call (state: State) (runner: Evaluate.Runner) (tool: string) (arguments: JsonNode) : State * Outcome =
     match scan state with
     | Ok state -> answer state runner tool arguments
     | Error problem -> state, Bad problem
+
+/// A project that is asked about again and again. It keeps what it knows, so that a question only costs what changed.
+type Session(start: State, runner: Evaluate.Runner) =
+    let mutable state = start
+    member _.Ask(tool: string, arguments: JsonNode) : Outcome =
+        let next, outcome = call state runner tool arguments
+        state <- next
+        outcome
+    /// How many times the program was checked because files had changed.
+    member _.Checked: int64 = state.Held.Version

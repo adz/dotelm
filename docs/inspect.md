@@ -14,13 +14,33 @@ The answer includes the value `5` with type `Int`. Private names in the selected
 | Tool | Arguments | Answers |
 | --- | --- | --- |
 | `look` | `module`, or `query` and `by`, or none | Modules, also those of libraries; declarations, types, docs and invariants; search |
-| `uses` | `module`, `name` | Uses, imports, and what a change would affect |
+| `uses` | `module`, `name`, and `to` (optional), or none | What a function uses, who uses it, and what a change would affect ([below](#before-changing-a-function)) |
 | `run` | `module`, `expressions` | Expressions evaluated in the module's scope and shown as Elm values |
 | `check` | none | Whether the program is right: types, rules and tests in one report, and what no rule or test would notice |
 | `prove` | `rule`, or none | One Bool rule as text, or all exposed Bool rules under `checks/` and `tests/` |
 | `test` | `test`, `count`, `seed` (optional) | Whether the Elm tests passed, and what did not ([test.md](test.md)) |
 | `mutate` | `count`, `seed`, `full` (optional) | Code changes caught by conditions, missed changes and prover bugs |
 | `format` | `text`, or `files` | Formatted text, or files formatted in place with the changed paths |
+
+## Before changing a function
+
+`uses` with a `module` and a `name` tells, for the code as it is now:
+
+- `type`, `path` and `line`, and in `references` every place that names it, as
+  `src/Main.elm:14:28`;
+- `uses` and `usedBy`: the functions it uses itself, and those that use it, with their types;
+- `affects`: every function that can behave differently when it changes, also through others;
+- `effects`: what it can do to the world outside, also through others;
+- `rules` and `tests`: those that get to it. Whether they would notice a mistake is another question, which `mutate`
+  answers.
+
+With `to`, such as `"to":"Main.openValve"`, it gives the shortest way from the first function to the other, or `null`
+if there is none. Without arguments, it lists the functions that no rule and no test gets to.
+
+Every list has its real `count` and at most 40 `items`. While the code has errors, `incomplete` says so instead of
+giving an answer about older code.
+
+## Searches and other programs
 
 For `look` searches, `by` is `name` or `type`.
 The one-shot command takes the tool name and its JSON arguments. The optional `--format` selects `text` or `json`.

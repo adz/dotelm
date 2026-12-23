@@ -177,7 +177,7 @@ type private Server
         | Some(before, edits) when not edits.IsEmpty || before.Version = 0L ->
             let after, reply = Held.step edits before
             held <- Some after
-            answers <- Some(Editing.Answers(after.Snapshot, Project.package))
+            answers <- Some(Editing.Answers(after.Snapshot, Project.package, ?before = answers))
             lines.Clear()
             let byPath = after.Sources.Values |> Seq.map (fun source -> source.Path, source) |> dict
             let related (item: Related) =
