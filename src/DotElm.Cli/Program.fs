@@ -184,7 +184,7 @@ let private assemblies options =
            not (List.contains found (typeof<DotElm.Core.Order>.Assembly :: Libraries.builtInCode))
            && found.IsDefined(typeof<DotElm.ElmPackageAttribute>, false)))
 
-let private runInspect (arguments: string list) : int =
+let private runInspect (surroundings: Surroundings) (arguments: string list) : int =
     let rec read (found: Options) arguments =
         match arguments with
         | ("--project" | "--format") as name :: value :: rest -> read (found.Add(name, value)) rest
@@ -194,10 +194,10 @@ let private runInspect (arguments: string list) : int =
         | _ -> None
     let one (options: Options) tool (argumentsJson: string) format =
         let options = options |> withLibraries |> Result.defaultWith (problem >> exit)
-        match Inspect.start options["--project"] (assemblies options) (catalog options) with
+        match Inspect.start options["--project"] (assemblies options) (catalog options) surroundings with
         | Error problems -> problem (Diagnostics.text problems)
         | Ok state ->
-            use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L)
+            use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L, surroundings)
             let arguments =
                 try
                     JsonNode.Parse argumentsJson
@@ -235,7 +235,7 @@ let private showBuild format reply =
         if built.GetProperty("loaded").GetBoolean() then 0 else 1
 
 /// `mutate`: exits 1 only when a prover bug was found, so that weak conditions never block anyone.
-let private mutate (options: Options) =
+let private mutate (options: Options) (surroundings: Surroundings) =
     let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
     let whole name fallback =
         match Map.tryFind name options with
@@ -259,19 +259,20 @@ let private mutate (options: Options) =
                     options["--project"]
                     (TestAdapter.Adapter(catalog, [ typeof<DotElm.Core.Order>.Assembly ]))
                     sources
+                    surroundings
             let settings = {
                 MutationTesting.defaults with
                     Count = count
                     Seed = seed
                     Full = options.ContainsKey "--full"
             }
-            match MutationTesting.run catalog library tests sources settings with
+            match MutationTesting.run catalog library tests sources settings surroundings with
             | Error reason -> problem reason
             | Ok report ->
                 printf "%s" (if format = "json" then MutationTesting.json report else MutationTesting.text report)
                 if MutationTesting.hasBugs report then 1 else 0
 
-let private test (options: Options) =
+let private test (options: Options) (surroundings: Surroundings) =
     let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
     let selection = Map.tryFind "--test" options
     let whole name fallback =
@@ -297,11 +298,13 @@ let private test (options: Options) =
             let settings = { Verification.defaults with Seed = seed; Count = count }
             match verificationCatalog options () with
             | Error problems -> invalid (Diagnostics.text problems)
-            | Ok catalog -> TestSuite.run catalog (assemblies options) options["--project"] selection settings |> render
+            | Ok catalog ->
+                TestSuite.run catalog (assemblies options) surroundings options["--project"] selection settings
+                |> render
         | _ -> invalid "--seed and --count must be signed 32-bit integers."
 
 /// The only command that writes snapshot files and approved recordings.
-let private approve (options: Options) =
+let private approve (options: Options) (surroundings: Surroundings) =
     match verificationCatalog options () with
     | Error problems -> problem (Diagnostics.text problems)
     | Ok catalog ->
@@ -316,7 +319,7 @@ let private approve (options: Options) =
                 | None -> true)
         let snapshots =
             if runsSnapshots then
-                match TestSuite.approve catalog assemblies project selection with
+                match TestSuite.approve catalog assemblies surroundings project selection with
                 | Error reason -> Error reason
                 | Ok result -> Ok result
             else
@@ -324,7 +327,7 @@ let private approve (options: Options) =
         match snapshots with
         | Error reason -> problem ("A snapshot could not be written: " + reason)
         | Ok(writtenSnapshots, unfinishedSnapshots) ->
-            match Kept.approve project catalog assemblies selection with
+            match Kept.approve project catalog assemblies surroundings selection with
             | Error reason -> problem ("A recording could not be written: " + reason)
             | Ok(writtenRecordings, recordingFailures) ->
                 for snapshot in writtenSnapshots do
@@ -361,7 +364,7 @@ let private writeMaking (path: string) (content: byte array) code =
 /// approved exception, and names each approved one. Anything that blocks is printed with what to do about it.
 /// The "before" side of a review: the project's rules, conditions and checks as they were at the git commit given by
 /// --since, reviewed from its files at that commit; without --since, nothing, so every rule is listed as new.
-let private reviewBefore (options: Options) catalog : Result<RulesReview.Entry array * string, string> =
+let private reviewBefore (options: Options) catalog surroundings : Result<RulesReview.Entry array * string, string> =
     match Map.tryFind "--since" options with
     | None -> Ok([||], "every rule, as no --since commit was given")
     | Some reference ->
@@ -383,7 +386,17 @@ let private reviewBefore (options: Options) catalog : Result<RulesReview.Entry a
             |> Result.bind (fun archive ->
                 Formats.Tar.TarFile.ExtractToDirectory(new MemoryStream(archive), folder.FullName, false)
                 let earlier = read (Project.checks folder.FullName)
-                match Build.review catalog [ typeof<DotElm.Core.Order>.Assembly ] false false [||] "" earlier with
+                match
+                    Build.review
+                        catalog
+                        [ typeof<DotElm.Core.Order>.Assembly ]
+                        surroundings
+                        false
+                        false
+                        [||]
+                        ""
+                        earlier
+                with
                 | Error problems ->
                     Error(
                         $"--since {reference}: the project at that commit does not check:\n"
@@ -395,17 +408,18 @@ let private reviewBefore (options: Options) catalog : Result<RulesReview.Entry a
             folder.Delete true
 
 /// The project's tests, when it has any: a release needs every one of them to run and pass.
-let private releaseTests (options: Options) catalog sources =
+let private releaseTests (options: Options) catalog sources surroundings =
     if not (List.exists TestAdapter.isSuite sources) then
         true
     else
-        let report = TestSuite.run catalog (assemblies options) options["--project"] None Verification.defaults
+        let report =
+            TestSuite.run catalog (assemblies options) surroundings options["--project"] None Verification.defaults
         eprintf "%s" (Verification.text report)
         let accepted = Verification.releaseDecision report
         if not accepted then eprintfn "Release blocked: a test did not pass."
         accepted
 
-let private releaseGate (options: Options) catalog =
+let private releaseGate (options: Options) catalog surroundings =
     let sources = read (Project.checks options["--project"])
     match ReleaseGate.read options["--project"] |> Host.run with
     | Error reason ->
@@ -415,7 +429,7 @@ let private releaseGate (options: Options) catalog =
         match
             Project.withTests catalog
             |> Result.bind (fun catalog ->
-                Build.properties catalog (assemblies options) false sources
+                Build.properties catalog (assemblies options) surroundings false sources
                 |> Result.map (fun report -> report, catalog))
         with
         | Error problems ->
@@ -427,7 +441,7 @@ let private releaseGate (options: Options) catalog =
             | Ok approved ->
                 for line in approved do
                     eprintfn "%s" line
-                releaseTests options catalog sources
+                releaseTests options catalog sources surroundings
             | Error blocking ->
                 eprintfn "Release blocked:"
                 for line in blocking do
@@ -480,7 +494,7 @@ let private effects (options: Options) =
                         effect.Range.Start.Line
                 0
 
-let private checkEverything (options: Options) =
+let private checkEverything (options: Options) (surroundings: Surroundings) =
     let project = options["--project"]
     let sources = read (Project.checks project)
     if sources.IsEmpty then
@@ -493,8 +507,8 @@ let private checkEverything (options: Options) =
         | Ok catalog ->
             noticed catalog sources |> ignore
             let assemblies = assemblies options
-            let recordings = Kept.Checker(project, catalog, assemblies)
-            let checker = Everything.Checker(project, catalog, assemblies, recordings = recordings.Check)
+            let recordings = Kept.Checker(project, catalog, assemblies, surroundings)
+            let checker = Everything.Checker(project, catalog, assemblies, surroundings, recordings = recordings.Check)
             if options.ContainsKey "--watch" then
                 use stop = new DotElm.StopSignals()
                 Everything.watch checker ((Project.checksReader project).Poll(eprintf "%s")) (printf "%s")
@@ -572,7 +586,7 @@ let private serve (options: Options) =
         |> ignore
         0
 
-let private serveEditor (options: Options) =
+let private serveEditor (options: Options) (surroundings: Surroundings) =
     let libraries = options |> Map.tryFind "--libraries" |> Option.defaultValue Project.libraries
     use input = Host.live.Console.OpenStandardInput()
     use output = Host.live.Console.OpenStandardOutput()
@@ -583,21 +597,22 @@ let private serveEditor (options: Options) =
         |> Result.bind (fun settings ->
             catalog (settings.Libraries |> List.fold (fun options folder -> add "--library" folder options) options) ()
             |> Result.mapError Diagnostics.text)
-    LanguageServer.run input output (Map.tryFind "--project" options) libraries forProject
+    LanguageServer.run input output (Map.tryFind "--project" options) libraries surroundings.Formatter forProject
 
-let private serveAgent (options: Options) =
-    match Inspect.start options["--project"] (assemblies options) (catalog options) with
+let private serveAgent (options: Options) (surroundings: Surroundings) =
+    match Inspect.start options["--project"] (assemblies options) (catalog options) surroundings with
     | Error problems -> problem (Diagnostics.text problems)
     | Ok state ->
         use input = Host.live.Console.OpenStandardInput()
         use output = Host.live.Console.OpenStandardOutput()
-        use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L)
+        use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L, surroundings)
         Mcp.run input output (Inspect.Session(state, runner))
 
 [<EntryPoint>]
 let main arguments =
+    let surroundings, variables = Host.readSurroundings ()
     match List.ofArray arguments with
-    | ("serve" | "language-server" | "mcp") :: _ -> Collector.ensure ()
+    | ("serve" | "language-server" | "mcp") :: _ -> Collector.ensure variables
     | _ -> ()
     match List.ofArray arguments with
     | [ "--internal-check-replay"; image; home; methodName ] ->
@@ -611,9 +626,9 @@ let main arguments =
             ShrinkMilliseconds = Int32.Parse shrink
         }
     | "new" :: rest -> NewProject.run rest
-    | "inspect" :: rest -> runInspect rest
-    | "replay" :: rest -> Replay.run Host.live.Console rest
-    | "format" :: rest -> Format.run rest
+    | "inspect" :: rest -> runInspect surroundings rest
+    | "replay" :: rest -> Replay.run Host.live.Console surroundings rest
+    | "format" :: rest -> Format.run surroundings.Formatter rest
     | "convert" :: rest -> Format.convert rest
     | "bind" :: rest -> Bind.run rest
     | command :: rest ->
@@ -631,8 +646,8 @@ let main arguments =
         match command, options with
         | "run", Some options when options.ContainsKey "--project" -> run options
         | "serve", Some options when options.ContainsKey "--project" && options.ContainsKey "--pipe" -> serve options
-        | "language-server", Some options -> serveEditor options
-        | "mcp", Some options when options.ContainsKey "--project" -> serveAgent options
+        | "language-server", Some options -> serveEditor options surroundings
+        | "mcp", Some options when options.ContainsKey "--project" -> serveAgent options surroundings
         | "inspect-evaluate", Some _ ->
             Evaluate.serve (Host.live.Console.OpenStandardInput()) (Host.live.Console.OpenStandardOutput())
         | "build", Some options when
@@ -660,7 +675,7 @@ let main arguments =
             ->
             match catalog options () with
             | Error problems -> problem (Diagnostics.text problems)
-            | Ok catalog when options.ContainsKey "--release" && not (releaseGate options catalog) -> 1
+            | Ok catalog when options.ContainsKey "--release" && not (releaseGate options catalog surroundings) -> 1
             | Ok catalog ->
                 let place = if options.ContainsKey "--short-paths" then id else place options["--project"]
                 match
@@ -696,7 +711,7 @@ let main arguments =
                 match verificationCatalog options () with
                 | Error problems -> problem (Diagnostics.text problems)
                 | Ok catalog ->
-                    match if reviewing then reviewBefore options catalog else Ok([||], "") with
+                    match if reviewing then reviewBefore options catalog surroundings else Ok([||], "") with
                     | Error reason -> problem reason
                     | Ok(before, title) ->
                         let checkedRules =
@@ -704,6 +719,7 @@ let main arguments =
                                 Build.review
                                     catalog
                                     [ typeof<DotElm.Core.Order>.Assembly ]
+                                    surroundings
                                     (not (options.ContainsKey "--full"))
                                     (options.ContainsKey "--background")
                                     before
@@ -714,6 +730,7 @@ let main arguments =
                                 Build.properties
                                     catalog
                                     [ typeof<DotElm.Core.Order>.Assembly ]
+                                    surroundings
                                     (not (options.ContainsKey "--full"))
                                     sources
                                 |> Result.map (fun report -> report, None)
@@ -744,14 +761,14 @@ let main arguments =
                             | Some path, Some review ->
                                 writeMaking path (Text.Encoding.UTF8.GetBytes(review: string)) code
                             | _ -> code
-        | "mutate", Some options when options.ContainsKey "--project" -> mutate options
-        | "approve", Some options when options.ContainsKey "--project" -> approve options
-        | "test", Some options when options.ContainsKey "--project" -> test options
+        | "mutate", Some options when options.ContainsKey "--project" -> mutate options surroundings
+        | "approve", Some options when options.ContainsKey "--project" -> approve options surroundings
+        | "test", Some options when options.ContainsKey "--project" -> test options surroundings
         | "check", Some options when
             options.ContainsKey "--project"
             && not (options.ContainsKey "--pipe" || options.ContainsKey "--fresh" || options.ContainsKey "--format")
             ->
-            checkEverything options
+            checkEverything options surroundings
         | "check", Some options when
             options.ContainsKey "--project" && options.ContainsKey "--pipe" <> options.ContainsKey "--fresh"
             ->

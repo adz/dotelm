@@ -26,7 +26,14 @@ let private run count evaluationMilliseconds shrinkMilliseconds folder =
                     ShrinkMilliseconds = shrinkMilliseconds
             }
     }
-    let report = TestSuite.run catalog.Value [ typeof<DotElm.Core.Order>.Assembly ] folder None settings
+    let report =
+        TestSuite.run
+            catalog.Value
+            [ typeof<DotElm.Core.Order>.Assembly ]
+            (TestSurroundings.current ())
+            folder
+            None
+            settings
     Verification.exitCode report, Verification.json report, ""
 
 let private source first second =

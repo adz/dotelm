@@ -86,15 +86,21 @@ let started () = Volatile.Read &processes
 
 let private seen = [ "PATH"; "HOME"; "DOTNET_ROOT"; "DOTNET_ROOT_X64"; "SystemRoot"; "TEMP"; "TMP" ]
 
+let private chosen (forChildren: (string * string) list) = [
+    for name in seen do
+        match forChildren |> List.tryFind (fun (found, _) -> found = name) with
+        | Some pair -> yield pair
+        | None -> ()
+]
+
 /// A reply lists a whole suite, or shows two large values, so the limit on what a program prints is too small for it.
 let private replyCharacters = 8 * 1024 * 1024
 
-let private settings arguments (memoryBytes: int64) (outputBytes: int) =
+let private settings arguments (memoryBytes: int64) (outputBytes: int) (surroundings: Surroundings) =
     let host =
-        match Environment.GetEnvironmentVariable "DOTELM_CHECKS_HOST" with
-        | null
-        | "" -> Path.Combine(AppContext.BaseDirectory, if OperatingSystem.IsWindows() then "dotelm.exe" else "dotelm")
-        | value -> value
+        match surroundings.ChecksHost with
+        | None -> Path.Combine(AppContext.BaseDirectory, if OperatingSystem.IsWindows() then "dotelm.exe" else "dotelm")
+        | Some value -> value
     let program, arguments =
         if OperatingSystem.IsWindows() then
             host, arguments
@@ -105,13 +111,11 @@ let private settings arguments (memoryBytes: int64) (outputBytes: int) =
         Program = program
         Arguments = arguments
         Environment = [
-            for name in seen do
-                match Environment.GetEnvironmentVariable name with
-                | null -> ()
-                | value -> name, value
+            yield! chosen surroundings.ForChildren
             "COMPlus_DbgEnableMiniDump", "0"
             yield! Limited.memory memoryBytes
         ]
+        Names = surroundings.Names
         MemoryBytes = Some memoryBytes
         ReplyCharacters = replyCharacters
         ErrorBytes = int64 outputBytes
@@ -140,7 +144,8 @@ type Worker
         timeout: int,
         memoryBytes: int64,
         outputBytes: int,
-        references: string list
+        references: string list,
+        surroundings: Surroundings
     ) =
     let folder = Directory.CreateTempSubdirectory("dotelm-replay-")
     let conversation =
@@ -149,7 +154,7 @@ type Worker
         for reference in references do
             File.Copy(reference, Path.Combine(folder.FullName, Path.GetFileName reference), true)
         Interlocked.Increment &processes |> ignore
-        new Conversation(settings (arguments.Head :: path :: arguments.Tail) memoryBytes outputBytes)
+        new Conversation(settings (arguments.Head :: path :: arguments.Tail) memoryBytes outputBytes surroundings)
     let mutable failed =
         match conversation.Hear timeout with
         | Ok "ready" -> None
@@ -179,8 +184,9 @@ type Worker
             (conversation :> IDisposable).Dispose()
             Directory.Delete(folder.FullName, true)
 
-type internal Client(image: byte array, home: string, methodName: string, timeout: int) =
-    let worker = new Worker(image, [ "--internal-check-replay"; home; methodName ], timeout, 268435456L, 16384, [])
+type internal Client(image: byte array, home: string, methodName: string, timeout: int, surroundings: Surroundings) =
+    let worker =
+        new Worker(image, [ "--internal-check-replay"; home; methodName ], timeout, 268435456L, 16384, [], surroundings)
     member _.Attempt values =
         worker.Attempt(values, timeout)
         |> Result.map (fun failure -> if String.IsNullOrEmpty failure then None else Some failure)

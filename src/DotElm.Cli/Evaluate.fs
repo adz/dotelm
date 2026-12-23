@@ -85,9 +85,16 @@ let serve (input: Stream) (output: Stream) : int =
 
 let private seen = [ "PATH"; "HOME"; "DOTNET_ROOT"; "DOTNET_ROOT_X64" ]
 
+let private chosen (forChildren: (string * string) list) = [
+    for name in seen do
+        match forChildren |> List.tryFind (fun (found, _) -> found = name) with
+        | Some pair -> yield pair
+        | None -> ()
+]
+
 /// A warm child process that runs one bundle at a time. A run that faults, errs or times out replaces the process, so nothing
 /// of it remains for the next run. It is asked by one thread at a time.
-type Runner(seconds: int, memoryBytes: int64) =
+type Runner(seconds: int, memoryBytes: int64, surroundings: Surroundings) =
     let mutable child: Conversation option = None
     let stop () =
         child |> Option.iter (fun running -> (running :> IDisposable).Dispose())
@@ -104,13 +111,8 @@ type Runner(seconds: int, memoryBytes: int64) =
                     Program = program
                     Arguments = first @ [ "inspect-evaluate" ]
                     // Only what the runtime needs; nothing else of the user's environment reaches untrusted code.
-                    Environment = [
-                        for name in seen do
-                            match Environment.GetEnvironmentVariable name with
-                            | null -> ()
-                            | value -> name, value
-                        yield! Limited.memory memoryBytes
-                    ]
+                    Environment = [ yield! chosen surroundings.ForChildren; yield! Limited.memory memoryBytes ]
+                    Names = surroundings.Names
                     MemoryBytes = None
                     ReplyCharacters = 64 * 1024 * 1024
                     ErrorBytes = 1024L * 1024L

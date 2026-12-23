@@ -7,10 +7,9 @@ open System.IO
 /// copy in the repository root's tools folder is used (walking up from the running assembly), then the
 /// copy a publish places beside the tool, then the bare name on PATH.
 module Bundled =
-    let find (environmentVariable: string) (folder: string) (file: string) =
-        match Environment.GetEnvironmentVariable environmentVariable with
-        | null
-        | "" ->
+    let find (overridePath: string option) (folder: string) (file: string) =
+        match overridePath with
+        | None ->
             let rec inRepo (dir: DirectoryInfo) up =
                 if up > 12 || isNull dir then
                     None
@@ -28,4 +27,4 @@ module Bundled =
                 if File.Exists fromSource then fromSource
                 elif File.Exists beside then beside
                 else file
-        | path -> path
+        | Some path -> path

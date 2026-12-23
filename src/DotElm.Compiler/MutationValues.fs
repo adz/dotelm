@@ -3,6 +3,7 @@ module internal DotElm.Compiler.MutationValues
 
 open DotElm.Compiler.Checking
 open DotElm.Compiler.Core
+open DotElm.Programs
 
 let rec private rewrite names (expression: Expr) =
     let form =
@@ -194,6 +195,7 @@ let compare
     (original: Map<ModuleId, Module>)
     (changed: Map<ModuleId, Module>)
     seed
+    surroundings
     =
     let contracts, rules = MutationReplay.prepare original
     let definitions =
@@ -238,5 +240,6 @@ let compare
                             report
                             seed
                             "difference"
+                            surroundings
                 | _ -> ()
     ]

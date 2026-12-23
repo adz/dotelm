@@ -7,6 +7,7 @@ open DotElm.Compiler.Core
 open DotElm.Compiler.Generate
 
 open DotElm.Compiler.Mutations
+open DotElm.Programs
 
 let prepare modules =
     let contracts = ChecksContracts.prepare modules
@@ -236,7 +237,7 @@ let private replay (client: ChecksReplay.Client) (answer: Checks.Answer) argumen
             | Ok None -> search finding
     search start
 
-let private examine library contents assumed prepared definitions types (answer: Checks.Answer) seed =
+let private examine library contents assumed prepared definitions types (answer: Checks.Answer) seed surroundings =
     match Map.tryFind answer.Property definitions with
     | None -> { nothing with Problem = "no executable obligation" }
     | Some(definition: Definition) ->
@@ -247,7 +248,7 @@ let private examine library contents assumed prepared definitions types (answer:
             match compile library contents assumed prepared definition plan with
             | Error reason -> { nothing with Problem = reason }
             | Ok(image, home, name) ->
-                use client = new ChecksReplay.Client(image, home, name, 1000)
+                use client = new ChecksReplay.Client(image, home, name, 1000, surroundings)
                 replay client answer arguments plan (numbersIn definitions definition) seed
 
 let private nameOf (answer: Checks.Answer) = String.concat "." (answer.Property.Module.Name @ [ answer.Property.Name ])
@@ -261,7 +262,7 @@ let seenBefore (before: Observation list) (answer: Checks.Answer) =
         && seen.Counterexample = defaultArg answer.Counterexample "")
 
 /// Checks every decided answer against compiled code: a proved property must not fail, a counterexample must reproduce.
-let inspect library contents assumed (prepared: Map<ModuleId, Module>) (report: Checks.Report) seed tier =
+let inspect library contents assumed (prepared: Map<ModuleId, Module>) (report: Checks.Report) seed tier surroundings =
     let definitions =
         prepared
         |> Map.values
@@ -275,7 +276,7 @@ let inspect library contents assumed (prepared: Map<ModuleId, Module>) (report: 
         |> Seq.map (fun definition -> definition.Name, definition)
         |> Map.ofSeq
     let observe (answer: Checks.Answer) =
-        let finding = examine library contents assumed prepared definitions types answer seed
+        let finding = examine library contents assumed prepared definitions types answer seed surroundings
         {
             Tier = tier
             Property = nameOf answer
@@ -290,9 +291,9 @@ let inspect library contents assumed (prepared: Map<ModuleId, Module>) (report: 
     // Each answer has a process of its own. With more of them at once, some would start too slowly.
     decided |> OwnThreads.map (OwnThreads.perProcessor (min 4)) observe |> List.ofArray
 
-let audit library contents modules report seed tier =
+let audit library contents modules report seed tier surroundings =
     let _, rules = prepare modules
-    inspect library contents (assumed rules) rules.Modules report seed tier
+    inspect library contents (assumed rules) rules.Modules report seed tier surroundings
 
 /// The answers without running them: the prover saw each counterexample fail in compiled code before it gave it.
 let trusted (report: Checks.Report) tier = [

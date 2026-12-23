@@ -4,6 +4,7 @@ module DotElm.Compiler.MutationTesting
 open System.Text.Json
 open DotElm.Compiler.Checking
 open DotElm.Compiler.Core
+open DotElm.Programs
 
 type Options = {
     Count: int
@@ -71,6 +72,7 @@ type private Context = {
     Tests: Tests option
     /// What is proved of the program as it is. A change is only asked about what it can touch.
     Proved: Checks.Checker option
+    Surroundings: Surroundings
 }
 
 let private refused (tests: Tests option) (sources: SourceFile list) (options: Options) =
@@ -92,7 +94,14 @@ let private hurried (answers: Checks.Answer list) =
 
 /// What fails and what is not decided before any change.
 let private baseline (context: Context) original =
-    let checker = Checks.Checker(context.Library, context.Contents, context.Options.Clock, ?after = context.Proved)
+    let checker =
+        Checks.Checker(
+            context.Library,
+            context.Contents,
+            context.Surroundings,
+            context.Options.Clock,
+            ?after = context.Proved
+        )
     let answers, slow =
         try
             let answers = checker.Run(original, quick = not context.Options.Full).Answers
@@ -135,7 +144,14 @@ let private judge (context: Context) (audits: Mutations.Observation list) detail
 
 /// Proves a changed program that compiles, and replays every answer in compiled code when the options ask for it.
 let private examineProofs (context: Context) seed modules =
-    let checker = Checks.Checker(context.Library, context.Contents, context.Options.Clock, ?after = context.Proved)
+    let checker =
+        Checks.Checker(
+            context.Library,
+            context.Contents,
+            context.Surroundings,
+            context.Options.Clock,
+            ?after = context.Proved
+        )
     let mutable detail = ""
     let prove quick =
         try
@@ -149,7 +165,7 @@ let private examineProofs (context: Context) seed modules =
     let complete = if context.Options.Full && not onlyFull then prove false else quick
     let audit report tier =
         if context.Options.Audit then
-            MutationReplay.audit context.Library context.Contents modules report seed tier
+            MutationReplay.audit context.Library context.Contents modules report seed tier context.Surroundings
         else
             MutationReplay.trusted report tier
     let first = audit quick (if onlyFull then "full" else "quick")
@@ -182,7 +198,14 @@ let private examine (context: Context) seed changed modules =
         outcome, detail, audits, unknowns, hurried
     | None, None ->
         let differences =
-            MutationValues.compare context.Library context.Contents context.Own context.Original modules seed
+            MutationValues.compare
+                context.Library
+                context.Contents
+                context.Own
+                context.Original
+                modules
+                seed
+                context.Surroundings
         let outcome =
             if differences |> List.exists (fun audit -> audit.Failure.IsSome) then "MISSED" else "POSSIBLY-EQUIVALENT"
         outcome, detail, audits @ differences, unknowns, false
@@ -260,6 +283,7 @@ let runWhile
     (tests: Tests option)
     (sources: SourceFile list)
     (options: Options)
+    (surroundings: Surroundings)
     =
     match refused tests sources options with
     | Some reason -> Error reason
@@ -287,6 +311,7 @@ let runWhile
                 Options = options
                 Tests = tests
                 Proved = if options.Audit then None else proved
+                Surroundings = surroundings
             }
             let context = baseline context original
             let valid, mutants = campaign go context sources
@@ -299,7 +324,8 @@ let runWhile
                 Mutants = mutants
             }
 
-let run catalog library tests sources options = runWhile (fun () -> true) None catalog library tests sources options
+let run catalog library tests sources options surroundings =
+    runWhile (fun () -> true) None catalog library tests sources options surroundings
 
 let hasBugs report =
     report.Mutants

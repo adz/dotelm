@@ -13,7 +13,7 @@ open DotElm.Cli.Host
 open DotElm.Compiler
 open DotElm.Programs
 
-let private elmFormat = lazy (Bundled.find "DOTELM_FORMATTER" "elm-format" "elm-format")
+let elmFormat (formatter: string option) = Bundled.find formatter "elm-format" "elm-format"
 let private version = "--elm-version=0.19"
 
 let private missing path =
@@ -21,12 +21,13 @@ let private missing path =
 
 // ---- Running elm-format
 
-let private runElmFormat (text: string) : Flow<Host, string, string> =
-    Tools.run elmFormat.Value [ "--stdin"; version ] AppContext.BaseDirectory text
+let private runElmFormat (formatter: string option) (text: string) : Flow<Host, string, string> =
+    let path = elmFormat formatter
+    Tools.run path [ "--stdin"; version ] AppContext.BaseDirectory text
     |> Flow.map Encoding.UTF8.GetString
     |> Flow.mapError (function
         | Tools.Problem.Refused errors -> errors
-        | Tools.Problem.NotStarted _ -> missing elmFormat.Value
+        | Tools.Problem.NotStarted _ -> missing path
         | Tools.Problem.Interrupted reason -> "elm-format could not run: " + reason)
 
 // ---- Saying what the compiler says
@@ -145,14 +146,14 @@ let private protectConditions (text: string) (tree: Module) =
 
 /// Formats one text with elm-format --stdin. A text that cannot be formatted safely comes back
 /// unchanged with the reason in Left, or the compiler's error in Problem.
-let rec formatText (text: string) : Flow<Host, Never, TextOutcome> = flow {
+let rec formatText (formatter: string option) (text: string) : Flow<Host, Never, TextOutcome> = flow {
     match classify text with
     | Foreign -> return { Text = text; Left = Some "foreign module"; Problem = None }
     | CommentInExposing -> return { Text = text; Left = Some "comment inside exposing (..)"; Problem = None }
     | ProofConditions ->
         let tree = Parser.parseModule text |> Result.defaultWith (fun _ -> invalidOp "classified source did not parse")
         let protectedText, restore = protectConditions text tree
-        let! formatted = formatText protectedText
+        let! formatted = formatText formatter protectedText
         let unchanged reason = { Text = text; Left = Some reason; Problem = None }
         match formatted.Problem, restore formatted.Text with
         | Some problem, _ -> return unchanged problem
@@ -171,7 +172,7 @@ let rec formatText (text: string) : Flow<Host, Never, TextOutcome> = flow {
             if remaining = 0 then
                 Flow.succeed { settled with Text = current }
             else
-                runElmFormat current
+                runElmFormat formatter current
                 |> Flow.foldFlow
                     (fun output ->
                         if output = current then
@@ -185,11 +186,16 @@ let rec formatText (text: string) : Flow<Host, Never, TextOutcome> = flow {
 type FileOutcome = { Path: string; Changed: bool; Left: string option; Problem: string option }
 
 /// Each file is replaced only after its complete formatting and safety check succeed.
-let formatFiles (baseDir: string) (check: bool) (files: string list) : Flow<Host, Never, FileOutcome list> =
+let formatFiles
+    (formatter: string option)
+    (baseDir: string)
+    (check: bool)
+    (files: string list)
+    : Flow<Host, Never, FileOutcome list> =
     let one path : Flow<Host, string, FileOutcome> = flow {
         let fullPath = Path.Combine(baseDir, path)
         let! text = FileSystem.readAllText fullPath |> Flow.mapError string
-        let! outcome = formatText text |> Flow.widenError
+        let! outcome = formatText formatter text |> Flow.widenError
         let changed = text <> outcome.Text && outcome.Problem.IsNone && outcome.Left.IsNone
         if changed && not check then do! Replacing.text fullPath outcome.Text
         return {
@@ -322,12 +328,12 @@ let convert (arguments: string list) : int =
             if check && not changed.IsEmpty then 1 else 0
     | _ -> problem convertUsage
 
-let run (arguments: string list) : int =
+let run (formatter: string option) (arguments: string list) : int =
     match request arguments with
     | None -> problem usage
     | Some Stdin ->
         let text = Host.live.Console.In.ReadToEnd()
-        let outcome = formatText text |> Host.get
+        let outcome = formatText formatter text |> Host.get
         printf "%s" outcome.Text
         match outcome.Problem with
         | Some problem ->
@@ -349,7 +355,7 @@ let run (arguments: string list) : int =
                     Project.checks baseDir |> Flow.map (List.map _.Path) |> Flow.mapError string
                 else
                     pathsOf None files
-            match paths |> Flow.bind (formatFiles baseDir check >> Flow.widenError) |> Host.run with
+            match paths |> Flow.bind (formatFiles formatter baseDir check >> Flow.widenError) |> Host.run with
             | Error problem ->
                 eprintfn "%s" problem
                 1

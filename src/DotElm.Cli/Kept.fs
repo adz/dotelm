@@ -11,6 +11,7 @@ open DotElm.Cli.Host
 open DotElm.Cli.RecordingFile
 open DotElm.Compiler
 open DotElm.Compiler.Checking
+open DotElm.Programs
 
 type private KeptFile = {
     Path: string
@@ -162,7 +163,8 @@ let private logicKey (graph: Core.Functions.Graph) (modules: Map<ModuleId, Core.
 
 /// Repeats recordings under `tests/recordings` and keeps answers by logic fingerprint, so watch does not repeat
 /// them when nothing they call changed.
-type Checker(project: string, catalog: Bootstrap.Catalog, assemblies: Reflection.Assembly list) =
+type Checker
+    (project: string, catalog: Bootstrap.Catalog, assemblies: Reflection.Assembly list, surroundings: Surroundings) =
     let mutable cache: Map<string, string * string * Verification.Finding list> = Map.empty
     member _.Check
         (held: Held.Held)
@@ -191,8 +193,8 @@ type Checker(project: string, catalog: Bootstrap.Catalog, assemblies: Reflection
                     | Some(cachedKey, content, _) when cachedKey = key && content = file.Content -> false
                     | _ -> true)
             if not pending.IsEmpty then
-                use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L)
-                let state = Replay.stateFor project catalog assemblies held reply
+                use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L, surroundings)
+                let state = Replay.stateFor project catalog assemblies held reply surroundings
                 for file in pending do
                     let key = logicKey graph modules file.Logic
                     let findings = [ evaluateKeptFile project state runner file ]
@@ -251,6 +253,7 @@ let approve
     (project: string)
     (catalog: Bootstrap.Catalog)
     (assemblies: Reflection.Assembly list)
+    (surroundings: Surroundings)
     (selection: string option)
     : Result<string list * Verification.Finding list, string> =
     match Host.run (keptFiles project) with
@@ -260,10 +263,10 @@ let approve
         if chosen.IsEmpty then
             Ok([], [])
         else
-            match Replay.stateFromProject project catalog assemblies with
+            match Replay.stateFromProject project catalog assemblies surroundings with
             | Error message -> Error message
             | Ok state ->
-                use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L)
+                use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L, surroundings)
                 let written = ResizeArray<string>()
                 let failures = ResizeArray<Verification.Finding>()
                 for file in chosen do

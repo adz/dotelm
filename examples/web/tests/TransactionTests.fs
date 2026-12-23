@@ -193,7 +193,13 @@ let ``the protocol's rules are proved`` () =
         DotElm.Cli.Catalogs.load root
         |> Axial.Flow.bind (DotElm.Cli.Catalogs.forProject library)
         |> DotElm.Cli.Host.run
-        |> Result.bind (fun catalog -> Build.properties catalog [ typeof<Order>.Assembly ] false sources)
+        |> Result.bind (fun catalog ->
+            Build.properties
+                catalog
+                [ typeof<Order>.Assembly ]
+                (fst (DotElm.Cli.Host.readSurroundings ()))
+                false
+                sources)
         |> Result.defaultWith (Diagnostics.text >> failwith)
     let answers = List.ofSeq report.Answers
     Assert.Equal(5, answers.Length)

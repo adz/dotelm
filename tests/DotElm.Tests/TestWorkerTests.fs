@@ -49,7 +49,7 @@ let private run evaluationMilliseconds folder =
             Limits = { Verification.defaults.Limits with EvaluationMilliseconds = evaluationMilliseconds }
     }
     let assemblies = [ typeof<DotElm.Core.Order>.Assembly; typeof<WorkerFixtures.Adversary>.Assembly ]
-    let report = TestSuite.run catalog.Value assemblies folder None settings
+    let report = TestSuite.run catalog.Value assemblies (TestSurroundings.current ()) folder None settings
     Verification.exitCode report, Verification.json report, ""
 
 let private source expression =

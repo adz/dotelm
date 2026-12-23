@@ -6,6 +6,7 @@ open System.Threading
 open Axial
 open DotElm.Compiler
 open DotElm.Compiler.Checking
+open DotElm.Programs
 
 /// A changed program that no rule and no test told from the original, so something is left unsaid.
 type Gap = { Path: string; Line: int; Column: int; Before: string; After: string }
@@ -55,10 +56,11 @@ type Checker
         project: string,
         catalog: Bootstrap.Catalog,
         assemblies: Reflection.Assembly list,
+        surroundings: Surroundings,
         ?start: Held.Held,
         ?recordings: RecordingCheck
     ) =
-    let proofs = Build.PropertySession(catalog, assemblies)
+    let proofs = Build.PropertySession(catalog, assemblies, surroundings)
     let mutable held = start |> Option.defaultWith (fun () -> Held.empty catalog)
     let tests = TestAdapter.Adapter(catalog, assemblies, (fun () -> held))
     let mutable lowered = Build.empty
@@ -88,7 +90,7 @@ type Checker
         | Ok rules ->
             let report =
                 if List.exists TestAdapter.isSuite sources then
-                    TestSuite.runWith tests project None Verification.defaults
+                    TestSuite.runWith tests project surroundings None Verification.defaults
                 else
                     nothing
             let report = { report with Results = List.map proof rules.Answers @ report.Results }
@@ -103,9 +105,9 @@ type Checker
     /// Changes the program in small ways for as long as it may, and gives the changes that nothing noticed.
     member _.Gaps(sources: SourceFile list, count: int, go: unit -> bool) : Result<Gap list, string> =
         let library = Generate.Library.load assemblies
-        let tests = TestSuite.forMutation project tests sources
+        let tests = TestSuite.forMutation project tests sources surroundings
         let settings = { MutationTesting.defaults with Count = count; Audit = false }
-        MutationTesting.runWhile go (Some proofs.Checker) catalog library tests sources settings
+        MutationTesting.runWhile go (Some proofs.Checker) catalog library tests sources settings surroundings
         |> Result.bind (fun report ->
             if MutationTesting.hasBugs report then
                 Error("The prover contradicted itself. Please report this:\n" + MutationTesting.text report)

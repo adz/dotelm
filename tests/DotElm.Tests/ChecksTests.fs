@@ -12,7 +12,8 @@ let private property text = {
     source "Properties" ("module Properties exposing (..)\n" + text) with
         Path = "checks/Properties.elm"
 }
-let private checker () = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value)
+let private checker () =
+    Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
 
 [<Fact>]
 let ``commented conditions give one notice per file and are never checked`` () =
@@ -398,7 +399,7 @@ let ``generated expressions agree with compiled execution including both Int ext
                 if useZ3 then
                     ChecksZ3.solve
                         (ChecksTranslate.context definitions)
-                        { Path = ChecksZ3.findZ3 (); Timeout = 2000 }
+                        { Path = ChecksZ3.findZ3 ((TestSurroundings.current ()).Z3); Timeout = 2000 }
                         definitions[name]
                         plan
                 else
@@ -456,7 +457,7 @@ let ``random function-argument programs never prove a compiled counterexample`` 
             let z3 =
                 ChecksZ3.solve
                     (ChecksTranslate.context definitions)
-                    { Path = ChecksZ3.findZ3 (); Timeout = 2000 }
+                    { Path = ChecksZ3.findZ3 ((TestSurroundings.current ()).Z3); Timeout = 2000 }
                     root
                     plan
             if diagram = ChecksOutcome.Valid || z3 = ChecksOutcome.Valid then
@@ -538,7 +539,7 @@ let ``replacing a primitive implementation disables its trusted model`` () =
                     Generated.library.Functions["Elm.Kernel.Basics.sub"]
                 )
     }
-    let checks = Checks.Checker(library, Bootstrap.contents catalog.Value)
+    let checks = Checks.Checker(library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
     let answer = (checks.Run(lower [ property "p : Int -> Bool\np n = n + 0 == n" ])).Answers |> Assert.Single
     Assert.Equal(Checks.Verdict.Unknown, answer.Verdict)
     Assert.Contains("foreign", answer.Diagnostic.Found)
@@ -672,7 +673,8 @@ let ``quick checks settle cheap laws before starting many isolated samplers`` ()
 let ``resident checked snapshots keep property answers across edits`` () =
     let law = property "p : Int -> Bool\np n = n == n"
     let snapshot, reply = Session.empty catalog.Value |> Session.update 1L [ Session.Replace law ]
-    let checks = Build.PropertySession(catalog.Value, [ typeof<DotElm.Core.Order>.Assembly ])
+    let checks =
+        Build.PropertySession(catalog.Value, [ typeof<DotElm.Core.Order>.Assembly ], TestSurroundings.current ())
     let run snapshot reply = checks.Run(snapshot, reply) |> Result.defaultWith (Diagnostics.text >> failwith)
     Assert.Equal(Checks.Verdict.Proved, (run snapshot reply).Answers.Head.Verdict)
     Assert.Equal(1, (run snapshot reply).Reused)

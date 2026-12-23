@@ -9,6 +9,7 @@ open System.Text
 open System.Text.Json.Nodes
 open DotElm
 open DotElm.Compiler
+open DotElm.Programs
 
 exception private ResourceLimit of string
 
@@ -147,7 +148,7 @@ let serve console image limits = ChecksReplay.valueWorker console image (evaluat
 /// Runs an image's tests in one worker process for as long as it stays healthy. A test that stops the process, or is
 /// stopped by a limit, takes that process with it. If others ran there before, it is tried once more in a new one,
 /// because the memory they left behind may be what stopped it.
-type Session(image: byte array, references: string list, limits: Verification.Limits) =
+type Session(image: byte array, references: string list, limits: Verification.Limits, surroundings: Surroundings) =
     let arguments = [
         "--internal-value-replay"
         string limits.EvaluationMilliseconds
@@ -169,7 +170,15 @@ type Session(image: byte array, references: string list, limits: Verification.Li
         | Some worker -> worker
         | None ->
             let made =
-                new ChecksReplay.Worker(image, arguments, starting, limits.MemoryBytes, limits.OutputBytes, references)
+                new ChecksReplay.Worker(
+                    image,
+                    arguments,
+                    starting,
+                    limits.MemoryBytes,
+                    limits.OutputBytes,
+                    references,
+                    surroundings
+                )
             current <- Some made
             made
     let read (response: string) =

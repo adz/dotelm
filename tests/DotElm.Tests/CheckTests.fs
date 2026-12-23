@@ -97,7 +97,8 @@ let ``saving a file gives a new answer`` () =
             |> Host.run
             |> Result.bind Project.withTests
             |> Result.defaultWith (fun _ -> failwith "catalog")
-        let checker = Everything.Checker(folder, catalog, [ typeof<DotElm.Core.Order>.Assembly ])
+        let checker =
+            Everything.Checker(folder, catalog, [ typeof<DotElm.Core.Order>.Assembly ], TestSurroundings.current ())
         use stop = new CancellationTokenSource(TimeSpan.FromMinutes 1.)
         use said = new BlockingCollection<string>()
         let watching =

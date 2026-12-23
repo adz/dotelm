@@ -80,7 +80,7 @@ let ``both solvers are measured on thirty two realistic rules and replay their a
                     else
                         ChecksZ3.solve
                             (ChecksTranslate.context definitions)
-                            { Path = ChecksZ3.findZ3 (); Timeout = 2000 }
+                            { Path = ChecksZ3.findZ3 ((TestSurroundings.current ()).Z3); Timeout = 2000 }
                             root
                             plan
                 match outcome with
@@ -122,7 +122,9 @@ let ``z3 stops after a fixed amount of work, so a busy machine does not change i
                  "(get-info :reason-unknown)"
              ])
     let ask () =
-        match DotElm.Programs.Tools.runWithin 10000 (ChecksZ3.findZ3 ()) [ "-in" ] script with
+        match
+            DotElm.Programs.Tools.runWithin 10000 (ChecksZ3.findZ3 ((TestSurroundings.current ()).Z3)) [ "-in" ] script
+        with
         | Some(Ok(reply: byte array)) -> Text.Encoding.UTF8.GetString reply
         | other -> failwith $"z3 did not answer: {other}"
     let first = ask ()

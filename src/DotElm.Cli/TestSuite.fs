@@ -9,6 +9,7 @@ open System.Text.Json.Nodes
 open Axial
 open DotElm.Compiler
 open DotElm.Compiler.Checking
+open DotElm.Programs
 open DotElm.Cli.Verification
 
 let private point = { Offset = 0; Line = 1; Column = 1 }
@@ -114,11 +115,16 @@ let private resultFailure (response: JsonNode) =
         | "crash" -> Some(ChecksReplay.WorkerFailure.Crash message)
         | _ -> Some(ChecksReplay.WorkerFailure.Infrastructure message)
 
-let private discover (prepared: TestAdapter.Prepared) (settings: Options) (root: TestAdapter.Root) =
+let private discover
+    (prepared: TestAdapter.Prepared)
+    (settings: Options)
+    (surroundings: Surroundings)
+    (root: TestAdapter.Root)
+    =
     match TestAdapter.image prepared root with
     | Error problems -> Error(rootFinding root "V012" (String.concat "\n" problems))
     | Ok image ->
-        let session = new TestWorker.Session(image, prepared.References, settings.Limits)
+        let session = new TestWorker.Session(image, prepared.References, settings.Limits, surroundings)
         match session.Run [ 0L ] with
         | Error failure -> Error(workerFailure root None failure)
         | Ok response ->
@@ -329,9 +335,9 @@ let private unused (prepared: TestAdapter.Prepared) (selection: string option) =
 ]
 
 /// Both in reverse order.
-let private discoverAll prepared settings roots =
+let private discoverAll prepared settings surroundings roots =
     roots
-    |> List.map (discover prepared settings)
+    |> List.map (discover prepared settings surroundings)
     |> List.fold
         (fun (good, bad) outcome ->
             match outcome with
@@ -339,14 +345,21 @@ let private discoverAll prepared settings roots =
             | Error finding -> good, finding :: bad)
         ([], [])
 
-let private campaign project (prepared: TestAdapter.Prepared) settings selection (sources: SourceFile list) =
+let private campaign
+    project
+    (prepared: TestAdapter.Prepared)
+    settings
+    surroundings
+    selection
+    (sources: SourceFile list)
+    =
     let chosen =
         prepared.Roots
         |> List.filter (fun root ->
             match selection with
             | None -> true
             | Some selected -> selected = root.Id || selected.StartsWith(root.Id + "/", StringComparison.Ordinal))
-    let discoveries, failures = discoverAll prepared settings chosen
+    let discoveries, failures = discoverAll prepared settings surroundings chosen
     let executed =
         try
             runLeaves project settings selection (List.rev discoveries) |> List.ofSeq
@@ -397,7 +410,7 @@ let private campaign project (prepared: TestAdapter.Prepared) settings selection
     else
         report, snapshots
 
-let private runAll (adapter: TestAdapter.Adapter) project selection settings =
+let private runAll (adapter: TestAdapter.Adapter) project surroundings selection settings =
     if settings.Count < 1 || settings.Count > 100000 then
         invalid settings selection "--count must be between 1 and 100000.", []
     elif selection = Some "" then
@@ -421,22 +434,23 @@ let private runAll (adapter: TestAdapter.Adapter) project selection settings =
                                 "source checking"
                         { item with Diagnostic = diagnostic })
                 { empty settings selection with Results = results }, []
-            | Ok prepared -> campaign project prepared settings selection sources
+            | Ok prepared -> campaign project prepared settings surroundings selection sources
         with error ->
             let problem =
                 finding Kind.Unit "verification" project nowhere "V012" error.Message "verification infrastructure"
             { empty settings selection with Results = [ problem ] }, []
 
 /// The same with an adapter that may know the project from before.
-let runWith adapter project selection settings = runAll adapter project selection settings |> fst
+let runWith adapter project surroundings selection settings =
+    runAll adapter project surroundings selection settings |> fst
 
-let run catalog assemblies project selection settings =
-    runWith (TestAdapter.Adapter(catalog, assemblies)) project selection settings
+let run catalog assemblies surroundings project selection settings =
+    runWith (TestAdapter.Adapter(catalog, assemblies)) project surroundings selection settings
 
 /// Runs the tests, then writes the snapshots that differ from their approved files. Gives the paths it wrote, and what
 /// the run found apart from them. A test that did not pass has nothing to approve.
-let approve catalog assemblies project selection =
-    let report, snapshots = runAll (TestAdapter.Adapter(catalog, assemblies)) project selection defaults
+let approve catalog assemblies surroundings project selection =
+    let report, snapshots = runAll (TestAdapter.Adapter(catalog, assemblies)) project surroundings selection defaults
     let written = snapshots |> List.filter (Snapshots.matches >> not)
     let saved = written |> Flow.forEach (Snapshots.approve project) |> Host.run |> Result.mapError string
     let others =
@@ -448,7 +462,12 @@ let approve catalog assemblies project selection =
         (if report.RequestError.IsSome || not others.IsEmpty then Some { report with Results = others } else None))
 
 /// The tests as mutation testing uses them, or none when the project has no suite.
-let forMutation project (adapter: TestAdapter.Adapter) (sources: SourceFile list) : MutationTesting.Tests option =
+let forMutation
+    project
+    (adapter: TestAdapter.Adapter)
+    (sources: SourceFile list)
+    (surroundings: Surroundings)
+    : MutationTesting.Tests option =
     let fails (item: Finding) = List.contains item.Diagnostic.Code [ "V002"; "V003"; "V004"; "V008" ]
     let ready (prepared: Result<TestAdapter.Prepared, Diagnostic list>) =
         match prepared with
@@ -456,7 +475,7 @@ let forMutation project (adapter: TestAdapter.Adapter) (sources: SourceFile list
         | Ok prepared when prepared.Roots.IsEmpty -> None
         | Ok prepared -> Some prepared
     let results settings (prepared: TestAdapter.Prepared) (use': Finding seq -> 'a) : 'a =
-        let discoveries, failures = discoverAll prepared settings prepared.Roots
+        let discoveries, failures = discoverAll prepared settings surroundings prepared.Roots
         try
             Seq.append failures (runLeaves project settings None (List.rev discoveries) |> Seq.map _.Finding) |> use'
         finally

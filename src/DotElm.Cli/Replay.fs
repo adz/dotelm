@@ -14,6 +14,7 @@ open DotElm.Cli.RecordingFile
 open DotElm.Compiler
 open DotElm.Compiler.Checking
 open DotElm.Compiler.Generate
+open DotElm.Programs
 
 type Verdict =
     | Same of int
@@ -556,6 +557,7 @@ let stateFor
     assemblies
     (held: Held.Held)
     (reply: DotElm.Compiler.Checking.Session.Reply)
+    (surroundings: Surroundings)
     : Inspect.State =
     {
         Project = project
@@ -564,6 +566,7 @@ let stateFor
         Files = Project.sourcesReader project
         AllFiles = Project.checksReader project
         Assemblies = assemblies
+        Surroundings = surroundings
         Library = Library.load assemblies
         Interfaces = reply.Interfaces
         BuildCache = Build.empty
@@ -574,8 +577,8 @@ let stateFor
         Whole = None
     }
 
-let stateFromProject project catalog assemblies : Result<Inspect.State, string> =
-    match Inspect.start project assemblies (fun () -> Ok catalog) with
+let stateFromProject project catalog assemblies surroundings : Result<Inspect.State, string> =
+    match Inspect.start project assemblies (fun () -> Ok catalog) surroundings with
     | Error problems -> Error(Diagnostics.text problems)
     | Ok initial ->
         match Inspect.scan initial with
@@ -599,26 +602,26 @@ let private arguments (given: string list) : Result<string * string * string, st
     | Some file, Some project, Some logic -> Ok(file, project, logic)
     | _ -> Error usage
 
-let private execute file project logicName : Result<Verdict, string> =
+let private execute file project logicName surroundings : Result<Verdict, string> =
     match Host.run (RecordingFile.readFile file) with
     | Error message -> Error message
     | Ok recording ->
         match Host.run (prepareProject project) with
         | Error message -> Error message
         | Ok(catalog, assemblies) ->
-            match stateFromProject project catalog assemblies with
+            match stateFromProject project catalog assemblies surroundings with
             | Error message -> Error message
             | Ok state ->
-                use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L)
+                use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L, surroundings)
                 evaluateState state runner logicName recording
 
-let run (console: IConsole) (given: string list) : int =
+let run (console: IConsole) (surroundings: Surroundings) (given: string list) : int =
     match arguments given with
     | Error message ->
         console.WriteErrorLine message
         2
     | Ok(file, project, logicName) ->
-        match execute file project logicName with
+        match execute file project logicName surroundings with
         | Error message ->
             console.WriteErrorLine message
             2

@@ -16,7 +16,8 @@ let private modules body =
     ]
 let private snapshot body =
     let core = modules body
-    let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run core
+    let report =
+        Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ()).Run core
     RulesReview.snapshot core report
 
 [<Fact>]
@@ -27,7 +28,8 @@ let ``review records requires even when no ensures or caller creates an answer``
                 "Amount"
                 "module Amount exposing (keep)\nkeep : Int -> Int\nkeep number =\n    requires number > 0\n    number"
         ]
-    let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run core
+    let report =
+        Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ()).Run core
     let entry = RulesReview.snapshot core report |> Assert.Single
     Assert.Equal("Amount.keep/requires1", entry.Name)
     Assert.Contains("requires number > 0", entry.Elm)
@@ -41,7 +43,9 @@ let private conditions ensures =
                  + ensures
                  + "    number")
         ]
-    RulesReview.snapshot core (Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run core)
+    RulesReview.snapshot
+        core
+        (Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ()).Run core)
 
 /// A changed `ensures` is listed with its text before and after even when it is still proved, and a removed one is
 /// listed first: removing a promise always loosens what callers are told.
@@ -140,7 +144,11 @@ let ``background audit shows unnoticed comparison replacements as Elm`` () =
                 "module Guarded exposing (Guarded, make)\ntype Guarded = Guarded Int\ninvariant _ -> True\nmake : Int -> Guarded\nmake number = if number >= 0 then Guarded 1 else Guarded 0"
         ]
     let report =
-        RulesReview.background (Checks.Checker(Generated.library, Bootstrap.contents catalog.Value)) core 60000 12
+        RulesReview.background
+            (Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ()))
+            core
+            60000
+            12
     Assert.Contains(
         report.Findings,
         fun f -> f.Contains("no rule notices") && f.Contains(">=") && f.Contains("becomes")
@@ -151,7 +159,11 @@ let ``background audit shows unnoticed comparison replacements as Elm`` () =
 let ``background mutation reports weak rules without changing source`` () =
     let core = modules "True"
     let report =
-        RulesReview.background (Checks.Checker(Generated.library, Bootstrap.contents catalog.Value)) core 60000 8
+        RulesReview.background
+            (Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ()))
+            core
+            60000
+            8
     Assert.Contains(report.Findings, fun f -> f.Contains "accepts every")
     Assert.Contains(report.Findings, fun f -> f.Contains "no rule notices")
     Assert.True(report.Attempts > 0)

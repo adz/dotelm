@@ -29,7 +29,8 @@ let private model text =
 let private results definitions root plan =
     let context = ChecksTranslate.context definitions
     let diagram = ChecksSymbolic.solve context 30000 root plan (fun () -> false)
-    let z3 = ChecksZ3.solve context { Path = ChecksZ3.findZ3 (); Timeout = 2000 } root plan
+    let z3 =
+        ChecksZ3.solve context { Path = ChecksZ3.findZ3 ((TestSurroundings.current ()).Z3); Timeout = 2000 } root plan
     diagram, z3
 
 [<Theory>]
@@ -100,7 +101,8 @@ p a b =
     let diagram, z3 = results definitions root plan
     Assert.True((diagram = ChecksOutcome.Valid), $"diagram: {diagram}")
     Assert.True((z3 = ChecksOutcome.Valid), $"z3: {z3}")
-    let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run modules
+    let report =
+        Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ()).Run modules
     Assert.All(report.Answers, fun answer -> Assert.True(answer.Verdict = Checks.Verdict.Proved, Checks.text report))
 
 [<Fact>]

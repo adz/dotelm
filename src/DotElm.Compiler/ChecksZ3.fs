@@ -12,13 +12,13 @@ open DotElm.Compiler.Core
 
 open DotElm.Compiler.ChecksOutcome
 
-/// Finds the z3 program like every bundled program: DOTELM_Z3 overrides, then the repository
+/// Finds the z3 program like every bundled program: the override, then the repository
 /// copy, then the copy a publish places beside the tool, then PATH.
-let findZ3 () = Bundled.find "DOTELM_Z3" "z3" "z3"
+let findZ3 (overridePath: string option) = Bundled.find overridePath "z3" "z3"
 
 /// The one notice a prove run shows when z3 was not found beside the tool.
-let missingNotice () =
-    if findZ3 () = "z3" then
+let missingNotice (path: string) =
+    if path = "z3" then
         Some
             "z3 was not found beside the tool; run scripts/restore-z3.sh or set DOTELM_Z3 to its path before a full check."
     else
@@ -47,17 +47,21 @@ let private termBudgetReason = Reason.TermBudget(maximumTermCharacters, maximumT
 
 /// The first program this process runs takes some 200 ms longer than the rest, while .NET prepares the code for it.
 /// A quick proof has less time than that, so a question without content goes first, beside other work.
-let private firstRun =
+let private firstRun (path: string) =
     lazy
-        (let ask () = Tools.runWithin 5000 (findZ3 ()) [ "-in" ] "(check-sat)\n" |> ignore
+        (let ask () = Tools.runWithin 5000 path [ "-in" ] "(check-sat)\n" |> ignore
          let thread = Thread(ask, IsBackground = true)
          thread.Start()
          thread)
 
-let prepare () = firstRun.Force() |> ignore
+/// Starts the first question in the background and gives the run that ready waits for.
+let prepare (path: string) =
+    let run = firstRun path
+    run.Force() |> ignore
+    run
 
 /// Waits until a question takes only its own time.
-let ready () = firstRun.Value.Join()
+let ready (run: Lazy<Thread>) = run.Value.Join()
 
 let private runZ3 (configuration: Z3) (script: string) : Result<string, Reason> =
     match

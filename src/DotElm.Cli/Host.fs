@@ -2,11 +2,14 @@
 /// test can give it a pretend one, and a problem comes back as a value.
 module DotElm.Cli.Host
 
+open System
+open System.Collections
 open System.Threading
 open Axial
 open Axial.Console
 open Axial.FileSystem
 open Axial.Process
+open DotElm.Programs
 
 type Host = {
     FileSystem: IFileSystem
@@ -24,6 +27,14 @@ type Host = {
         member host.Console = host.Console
 
 let live = { FileSystem = FileSystem.live; Process = Process.live FileSystem.live Console.live; Console = Console.live }
+
+/// Reads the process environment once, as its typed surroundings and as the raw pairs that restarting the process needs.
+let readSurroundings () : Surroundings * (string * string) list =
+    let variables = [
+        for item in Environment.GetEnvironmentVariables() |> Seq.cast<DictionaryEntry> ->
+            string item.Key, string item.Value
+    ]
+    Surroundings.ofPairs variables, variables
 
 /// Does the work in the real world. Only the code that answers a command calls this.
 let run (work: Flow<Host, 'problem, 'value>) : Result<'value, 'problem> =

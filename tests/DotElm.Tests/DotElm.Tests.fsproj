@@ -9,6 +9,7 @@
   <ItemGroup>
     <Compile Include="Serial.fs" />
     <Compile Include="Screen.fs" />
+    <Compile Include="TestSurroundings.fs" />
     <Compile Include="VendorTests.fs" />
     <Compile Include="SyntaxAssertions.fs" />
     <Compile Include="ToolsTests.fs" />
@@ -53,6 +54,7 @@
     <Compile Include="AnswerTests.fs" />
     <Compile Include="EmittedTests.fs" />
     <Compile Include="ChecksTests.fs" />
+    <Compile Include="SurroundingsTests.fs" />
     <Compile Include="TestWorkerFixtures.fs" />
     <Compile Include="TestAdapterTests.fs" />
     <Compile Include="VerificationReportTests.fs" />

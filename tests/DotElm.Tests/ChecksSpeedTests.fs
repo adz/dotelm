@@ -15,7 +15,8 @@ type ChecksSpeedCollection() = class end
 type ChecksSpeedTests() =
     [<Fact>]
     member _.``one thousand fresh quick properties beside the hundred thousand line workload fit one second``() =
-        let checker () = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value)
+        let checker () =
+            Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
         let application = DotElm.Speed.Workload.application |> List.map (fun (name, text) -> source name text)
         let laws = [ for index in 0..999 -> $"p{index} : Int -> Bool\np{index} n = n == n" ] |> String.concat "\n"
         let property = {

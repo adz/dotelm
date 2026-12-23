@@ -7,7 +7,8 @@ open DotElm.Compiler.Checking
 open DotElm.Tests.GenerateTests
 open Xunit
 
-let private run sources = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run(lower sources)
+let private run sources =
+    Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ()).Run(lower sources)
 
 [<Fact>]
 let ``a guarded value handed to a function argument still appears`` () =
@@ -84,7 +85,7 @@ let ``a warm quick tier settles the diagram answers instead of exhausting its bu
                 Path = "checks/Laws.elm"
         }
     ]
-    let checker = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value)
+    let checker = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
     checker.Run(lower sources) |> ignore
     let edited =
         lower (
@@ -149,7 +150,11 @@ let ``sampling text cannot prove that its finite vocabulary covers every string`
             Path = "checks/Laws.elm"
     }
     let answer =
-        Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run(lower [ laws ]).Answers |> Assert.Single
+        Checks
+            .Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
+            .Run(lower [ laws ])
+            .Answers
+        |> Assert.Single
     Assert.Equal(Checks.Verdict.Unknown, answer.Verdict)
     Assert.True(answer.Samples > 0)
 
@@ -163,7 +168,10 @@ let ``recursive inputs run compiled cases without pretending induction`` quick =
             "module Laws exposing (.. )\ntype Tree a = Empty | Fork (Tree a) a (Tree a)\nsize t = case t of\n    Empty -> 0\n    Fork l _ r -> 1 + size l + size r\nbad : Tree Int -> Bool\nbad t = size t /= 1\ngood : Tree Int -> Bool\ngood t = size t >= 0\n" with
             Path = "checks/Laws.elm"
     }
-    let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run(lower [ laws ], quick = quick)
+    let report =
+        Checks
+            .Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
+            .Run(lower [ laws ], quick = quick)
     let bad = report.Answers |> List.find (fun a -> a.Property.Name = "bad")
     Assert.Equal(Checks.Verdict.Refuted, bad.Verdict)
     Assert.Contains("Fork", bad.Counterexample.Value)
@@ -186,7 +194,10 @@ let ``small recursive shapes include recursion through data wrappers`` (declarat
             ($"module Laws exposing (.. )\n{declaration}\nbad : Nest -> Bool\nbad value = value /= ({example})\n") with
             Path = "checks/Laws.elm"
     }
-    let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run(lower [ laws ])
+    let report =
+        Checks
+            .Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
+            .Run(lower [ laws ])
     let bad = report.Answers |> List.find (fun a -> a.Property.Name = "bad")
     Assert.Equal(Checks.Verdict.Refuted, bad.Verdict)
 
@@ -197,7 +208,11 @@ let ``a recursive type with no finite value says so without looping`` () =
             Path = "checks/Laws.elm"
     }
     let answer =
-        Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run(lower [ laws ]).Answers |> Assert.Single
+        Checks
+            .Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
+            .Run(lower [ laws ])
+            .Answers
+        |> Assert.Single
     Assert.Equal(Checks.Verdict.Unknown, answer.Verdict)
     Assert.Contains("no finite value", answer.Diagnostic.Found)
     Assert.Equal(0, answer.Samples)
@@ -215,7 +230,10 @@ let ``recursive inputs rejected by quick compilation limits still report zero co
             Path = "checks/Laws.elm"
     }
     let answer =
-        Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run(lower [ laws ], quick = true).Answers
+        Checks
+            .Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
+            .Run(lower [ laws ], quick = true)
+            .Answers
         |> Assert.Single
     Assert.Equal(Checks.Verdict.Unknown, answer.Verdict)
     Assert.Contains("compilation-work budget", answer.Diagnostic.Found)
@@ -237,7 +255,10 @@ let ``full recursive sampling has an aggregate per property deadline`` () =
         ticks <- ticks + 6001L
         ticks
     let answer =
-        Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, clock = clock).Run(lower [ laws ]).Answers
+        Checks
+            .Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current (), clock = clock)
+            .Run(lower [ laws ])
+            .Answers
         |> Assert.Single
     Assert.Equal(Checks.Verdict.Unknown, answer.Verdict)
     Assert.Equal(1, answer.Samples)
@@ -255,7 +276,10 @@ let ``time spent waiting for a busy computer does not turn a proof into a doubt`
             Path = "checks/Laws.elm"
     }
     let verdict clock =
-        Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, clock = clock).Run(lower [ laws ]).Answers
+        Checks
+            .Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current (), clock = clock)
+            .Run(lower [ laws ])
+            .Answers
         |> Assert.Single
         |> fun answer -> answer.Verdict, answer.Diagnostic.Found
     let mutable ticks = 0L
@@ -275,7 +299,10 @@ let ``shrinking retries smaller structures after payloads change and replays the
             "module Laws exposing (.. )\ntype Nest = Z | S Bool Int Nest\nbad : Nest -> Bool\nbad tree = case tree of\n    S flag n (S _ _ Z) -> not (flag && n == 0)\n    S flag _ (S _ _ (S _ _ Z)) -> not flag\n    _ -> True\n" with
             Path = "checks/Laws.elm"
     }
-    let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run(lower [ laws ])
+    let report =
+        Checks
+            .Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
+            .Run(lower [ laws ])
     let answer = Assert.Single report.Answers
     Assert.Equal(Checks.Verdict.Refuted, answer.Verdict)
     Assert.Equal(2, answer.Counterexample.Value.Split("S ").Length - 1)
@@ -291,7 +318,11 @@ let ``recursive scalar samples mix equal keys with different neighbouring payloa
             Path = "checks/Laws.elm"
     }
     let answer =
-        Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run(lower [ laws ]).Answers |> Assert.Single
+        Checks
+            .Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
+            .Run(lower [ laws ])
+            .Answers
+        |> Assert.Single
     Assert.Equal(Checks.Verdict.Refuted, answer.Verdict)
 
 [<Fact>]
@@ -364,7 +395,10 @@ let ``quick forwarding proofs compose current proved contracts without expanding
             "Client"
             "module Client exposing (forward)\nimport Cell exposing (Cell)\nimport Relay\nforward : Int -> Cell -> Cell\nforward n cell = Relay.forward n (Relay.forward n cell)\n"
     ]
-    let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run(lower sources, quick = true)
+    let report =
+        Checks
+            .Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
+            .Run(lower sources, quick = true)
     Assert.DoesNotContain(report.Answers, fun a -> a.Verdict <> Checks.Verdict.Proved)
 
 [<Fact>]
@@ -385,7 +419,7 @@ let ``forwarding contracts prove unmodelled argument work only through the provi
 
 [<Fact>]
 let ``a three module caller replays failing providers and follows resident changes both ways`` () =
-    let checker = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value)
+    let checker = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
     let check implementation expected =
         let report = checker.Run(lower (contractChain implementation "Cell.make n"))
         for home in [ "Cell"; "Relay"; "Client" ] do
@@ -417,7 +451,7 @@ let ``unrefuted callers lead with the failing provider through every contract st
 [<Fact>]
 let ``unknown providers stay conditional through a three module chain`` () =
     let sources = contractChain "if n == 0 then Cell 0 else make (n - 1)" "Cell.make 0"
-    let checker = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value)
+    let checker = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
     for sources, expected in
         [
             sources, Checks.Verdict.Unknown
@@ -457,7 +491,7 @@ let ``cheap properties placed after an expensive one are still answered in the q
             "module Laws exposing (..)\nexpensive : Int -> Int -> Bool\nexpensive a b = not (a > 0 && b > 0 && a < 1000 && b < 1000) || a * b == b * a\ncheapProved : Int -> Bool\ncheapProved n = n == n\ncheapRefuted : Int -> Bool\ncheapRefuted n = n /= 1\ncheapAlsoProved : Int -> Bool\ncheapAlsoProved n = not (n > 100) || n > 0\n" with
             Path = "checks/Laws.elm"
     }
-    let checker = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value)
+    let checker = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
     let report = checker.Run(lower [ laws ], quick = true)
     let verdict name = (report.Answers |> List.find (fun a -> a.Property.Name = name)).Verdict
     Assert.Equal(Checks.Verdict.Proved, verdict "cheapProved")

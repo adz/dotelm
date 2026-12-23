@@ -3,7 +3,6 @@
 module DotElm.Cli.Collector
 
 open System
-open System.Collections
 open System.Runtime
 open System.Runtime.InteropServices
 
@@ -16,11 +15,7 @@ let private chooses (name: string) =
 
 /// Starts this process again without the variable, in its own place: the same process, input and output. Call it before
 /// anything else. Where that cannot be done it goes on, only slower.
-let ensure () =
-    let variables = [
-        for item in Environment.GetEnvironmentVariables() |> Seq.cast<DictionaryEntry> ->
-            string item.Key, string item.Value
-    ]
+let ensure (variables: (string * string) list) =
     if
         not GCSettings.IsServerGC
         && Environment.ProcessorCount > 1

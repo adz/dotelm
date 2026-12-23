@@ -8,7 +8,8 @@ open DotElm.Compiler.Checking
 open DotElm.Tests.GenerateTests
 open Xunit
 
-let private checker () = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value)
+let private checker () =
+    Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
 
 let private verdict (report: Checks.Report) name =
     match report.Answers |> List.tryFind (fun answer -> answer.Property.Name = name) with
@@ -125,7 +126,13 @@ let ``after any small change the kept proofs and fresh ones agree`` () =
     let mutable kept = 0
     for change in compiled do
         let modules = lower [ source "Tank" change.Source ]
-        let make after = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, ?after = after)
+        let make after =
+            Checks.Checker(
+                Generated.library,
+                Bootstrap.contents catalog.Value,
+                TestSurroundings.current (),
+                ?after = after
+            )
         let verdicts (report: Checks.Report) =
             report.Answers |> List.map (fun answer -> answer.Property.Name, answer.Verdict)
         let fresh, after = (make None).Run modules, (make (Some known)).Run modules

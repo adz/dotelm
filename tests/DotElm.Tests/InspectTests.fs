@@ -171,9 +171,13 @@ let private served (source: string) (messages: string list) =
         Directory.CreateDirectory(Path.Combine(folder, "src")) |> ignore
         File.WriteAllText(Path.Combine(folder, "src", "Main.elm"), source)
         let state =
-            Inspect.start folder [ typeof<DotElm.Core.Order>.Assembly ] (fun () -> Ok Libraries.catalog.Value)
+            Inspect.start
+                folder
+                [ typeof<DotElm.Core.Order>.Assembly ]
+                (fun () -> Ok Libraries.catalog.Value)
+                (TestSurroundings.current ())
             |> Result.defaultWith (DotElm.Compiler.Checking.Diagnostics.text >> failwith)
-        use runner = new Evaluate.Runner(5, 268435456L)
+        use runner = new Evaluate.Runner(5, 268435456L, TestSurroundings.current ())
         let session = Inspect.Session(state, runner)
         use input = new MemoryStream(Text.Encoding.UTF8.GetBytes(String.concat "\n" messages))
         use output = new MemoryStream()
@@ -212,9 +216,9 @@ let ``a question costs nothing again while no file has changed`` () =
         write mainSource
         let catalog () = Ok Libraries.catalog.Value
         let state =
-            Inspect.start folder [ typeof<DotElm.Core.Order>.Assembly ] catalog
+            Inspect.start folder [ typeof<DotElm.Core.Order>.Assembly ] catalog (TestSurroundings.current ())
             |> Result.defaultWith (DotElm.Compiler.Checking.Diagnostics.text >> failwith)
-        use runner = new Evaluate.Runner(5, 268435456L)
+        use runner = new Evaluate.Runner(5, 268435456L, TestSurroundings.current ())
         let session = Inspect.Session(state, runner)
         let ask () =
             match session.Ask("uses", JsonNode.Parse """{"module":"Main","name":"double"}""") with

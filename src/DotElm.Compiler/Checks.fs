@@ -571,6 +571,7 @@ type private ProofRequest = {
     Started: int64
     Expired: unit -> bool
     Replayed: unit -> unit
+    Ready: unit -> unit
 }
 
 type private ProofAttempt =
@@ -720,7 +721,7 @@ let private quickSolver request (slots: Slot array) =
         |> Array.filter (fun slot -> slot.NeedsZ3 && slot.Result.IsNone)
         |> Array.sortBy (fun slot -> slot.Plan.Bits.Length)
     if ordered.Length > 0 && not (request.Expired()) then
-        ChecksZ3.ready ()
+        request.Ready()
         // Parallel queries share one deadline; none may claim the whole request budget afresh.
         let remaining =
             max Limits.minimumSolverMilliseconds (Limits.quickMilliseconds - (request.Clock() - request.Started))
@@ -942,6 +943,7 @@ type private ReplayBatch = {
     Pending: PendingProperty array
     WorkCosts: Dictionary<GlobalName, int>
     Compile: string -> ReplayProgram -> Result<byte array, string list>
+    Surroundings: Surroundings
 }
 
 type private ReplayAttempt(batch: ReplayBatch, assembly: Assembly, initializationFailed, index, run) =
@@ -965,7 +967,8 @@ type private ReplayAttempt(batch: ReplayBatch, assembly: Assembly, initializatio
             | None ->
                 let timeout =
                     if batch.Preparation.Quick then Limits.quickReplayMilliseconds else Limits.fullReplayMilliseconds
-                let client = new ChecksReplay.Client(image, program.Bridge.Name.Head, methodName, timeout)
+                let client =
+                    new ChecksReplay.Client(image, program.Bridge.Name.Head, methodName, timeout, batch.Surroundings)
                 worker <- Some client
                 client
         match client.Attempt values with
@@ -1970,6 +1973,7 @@ module private ContractAnswers =
 
     type private ModularProofs = {
         Environment: ProofLibrary
+        SolverPath: string
         Definitions: Lazy<Map<GlobalName, Definition>>
         Types: Map<GlobalName, TypeDefinition>
         Opaque: Set<GlobalName>
@@ -2011,7 +2015,7 @@ module private ContractAnswers =
                 match
                     ChecksZ3.solve
                         context
-                        { Path = ChecksZ3.findZ3 (); Timeout = Limits.fullSolverMilliseconds }
+                        { Path = proofs.SolverPath; Timeout = Limits.fullSolverMilliseconds }
                         definition
                         plan
                 with
@@ -2092,10 +2096,11 @@ module private ContractAnswers =
                     Diagnostic = { result.Diagnostic with Found = result.Diagnostic.Found + "; condition " + quoted }
             }
 
-    let finish environment modules (prepared: ChecksContracts.Prepared) quick report =
+    let finish environment solverPath modules (prepared: ChecksContracts.Prepared) quick report =
         let propagation = Propagation(prepared, report.Answers)
         let proofs = {
             Environment = environment
+            SolverPath = solverPath
             Definitions =
                 lazy
                     (ChecksRules.prepareWith prepared.Forced prepared.Premises prepared.Modules
@@ -2210,9 +2215,17 @@ module private Vacuity =
         { report with Answers = report.Answers |> List.map classify }
 
 /// Owns cached answers, not generated values or live images. Dependencies are tracked conservatively per core module.
-type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?clock: Elapsed.Elapsed, ?after: Checker)
-    =
+type Checker
+    (
+        library: Library.Library,
+        contents: Map<GlobalName, GlobalName>,
+        surroundings: Surroundings,
+        ?clock: Elapsed.Elapsed,
+        ?after: Checker
+    ) =
     let clock = defaultArg clock Elapsed.live
+    let solverPath = ChecksZ3.findZ3 surroundings.Z3
+    let warmup = ChecksZ3.prepare solverPath
     let trusted =
         supported
         |> Set.filter (fun view -> Map.tryFind view library.Functions = Map.tryFind view native.Value.Functions)
@@ -2237,7 +2250,6 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
             Dictionary(before)
         | None -> Dictionary()
     let environment = { Library = library; Trusted = trusted; Reviewed = reviewed; ForeignTypes = foreignTypes }
-    do ChecksZ3.prepare ()
     member internal _.Kept: Dictionary<GlobalName, KeptProof> = kept
     member internal _.Clock: Elapsed.Elapsed = clock
     member private _.RunCore
@@ -2253,7 +2265,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
         let started = clock ()
         let expired () = quick && clock () - started >= Limits.quickMilliseconds
         let solver = {
-            ChecksZ3.Z3.Path = ChecksZ3.findZ3 ()
+            ChecksZ3.Z3.Path = solverPath
             ChecksZ3.Z3.Timeout = if quick then Limits.quickSolverMilliseconds else Limits.fullSolverMilliseconds
         }
         let inputs = proofInputs environment modules inputRules
@@ -2278,6 +2290,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                 Pending = pending
                 WorkCosts = answers.WorkCosts
                 Compile = compileReplay library contents
+                Surroundings = surroundings
             }
             let request = {
                 Inputs = inputs
@@ -2286,6 +2299,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                 Started = started
                 Expired = expired
                 Replayed = fun () -> replayed <- replayed + 1
+                Ready = fun () -> ChecksZ3.ready warmup
             }
             executeReplay request batch answers.SaveReached
         let complete = completeCoverage inputs >> tryInduction preparation solver Map.empty
@@ -2298,7 +2312,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                 |> List.map finish
             Replayed = replayed
             Reused = answers.Reused
-            Notice = ChecksZ3.missingNotice ()
+            Notice = ChecksZ3.missingNotice solverPath
         }
 
     member private this.RunRules
@@ -2327,7 +2341,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
         | _ when ChecksContracts.hasContracts modules ->
             let prepared = ChecksContracts.prepare modules
             let report = this.RunRules(prepared.Modules, prepared.Forced, prepared.Premises, ?quick = quick)
-            ContractAnswers.finish environment modules prepared (defaultArg quick false) report
+            ContractAnswers.finish environment solverPath modules prepared (defaultArg quick false) report
         | _ when ChecksRules.hasRules modules ->
             this.RunRules(modules, Set.empty, Map.empty, ?quick = quick) |> withNotices modules
         | _ -> this.RunCore(modules, Set.empty, Map.empty, Map.empty, Set.empty, ?quick = quick) |> withNotices modules

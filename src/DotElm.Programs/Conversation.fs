@@ -23,6 +23,8 @@ type Conversing = {
     Arguments: string list
     /// Everything it can see of the environment. Nothing of this program's own reaches it otherwise.
     Environment: (string * string) list
+    /// The environment variable names of this process, which the child is started without.
+    Names: string list
     /// Looked at while waiting for a reply.
     MemoryBytes: int64 option
     ReplyCharacters: int
@@ -75,7 +77,7 @@ type Conversation(settings: Conversing, ?usedBy: int -> Used) =
             match value with
             | Some value -> Process.environment name value given
             | None -> Process.removeEnvironment name given
-        let hidden = [ for name in Environment.GetEnvironmentVariables().Keys -> string name, None ]
+        let hidden = [ for name in settings.Names -> name, None ]
         let given = [ for name, value in settings.Environment -> name, Some value ]
         let heard line =
             match Queue.tryOffer line replies with

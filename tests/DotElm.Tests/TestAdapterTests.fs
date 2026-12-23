@@ -106,7 +106,9 @@ let ``a change that makes an endless loop is caught without waiting for the whol
     let adapter = TestAdapter.Adapter(realCatalog (), assemblies)
     let folder = IO.Directory.CreateTempSubdirectory "dotelm-endless-"
     try
-        let tests = TestSuite.forMutation folder.FullName adapter (counted "up n = n") |> Option.get
+        let tests =
+            TestSuite.forMutation folder.FullName adapter (counted "up n = n") (TestSurroundings.current ())
+            |> Option.get
         Assert.Empty tests.Baseline
         Assert.Equal(None, tests.Failing(counted "up n = n + 0"))
         let watch = Diagnostics.Stopwatch.StartNew()

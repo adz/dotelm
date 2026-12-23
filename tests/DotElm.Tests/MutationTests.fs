@@ -18,11 +18,13 @@ let private sample () =
     |> List.ofArray
 
 let private run count full sources =
-    MutationTesting.run catalog.Value Generated.library None sources {
-        MutationTesting.defaults with
-            Count = count
-            Full = full
-    }
+    MutationTesting.run
+        catalog.Value
+        Generated.library
+        None
+        sources
+        { MutationTesting.defaults with Count = count; Full = full }
+        (TestSurroundings.current ())
     |> Result.defaultWith failwith
 
 [<Fact>]
@@ -96,7 +98,8 @@ trueLaw number = number == number""" with
                     Path = "checks/Oracle.elm"
             }
         ]
-    let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run modules
+    let report =
+        Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ()).Run modules
     let answers =
         report.Answers
         |> List.map (fun answer ->
@@ -112,6 +115,7 @@ trueLaw number = number == number""" with
             { report with Answers = answers }
             217
             "full"
+            (TestSurroundings.current ())
     Assert.Contains(results, fun result -> result.Property = "Oracle.falseLaw" && result.Failure.IsSome)
     Assert.Contains(results, fun result -> result.Property = "Oracle.trueLaw" && result.Reproduced = Some false)
 
@@ -187,8 +191,13 @@ one yes = if yes then 1 else 0"""
 [<Fact>]
 let ``a rule that only a full proof decides still notices changes`` () =
     let report =
-        { MutationTesting.defaults with Count = 40; Audit = false }
-        |> MutationTesting.run catalog.Value Generated.library None [ { queue with Path = "checks/Queue.elm" } ]
+        MutationTesting.run
+            catalog.Value
+            Generated.library
+            None
+            [ { queue with Path = "checks/Queue.elm" } ]
+            { MutationTesting.defaults with Count = 40; Audit = false }
+            (TestSurroundings.current ())
         |> Result.defaultWith failwith
     // Whoever hangs up would be kept waiting, which the rule forbids.
     let kept = report.Mutants |> List.filter (fun mutant -> mutant.After = "((gone == who) && False)")
@@ -247,6 +256,7 @@ value number =
             original
             changed
             217
+            (TestSurroundings.current ())
     Assert.NotEmpty differences
     Assert.All(differences, fun audit -> Assert.True(audit.Failure.IsNone, sprintf "%A" audit))
 
@@ -274,6 +284,7 @@ unrelated number = number"""
             (program "number")
             (program "if number < 0 then\n        0\n    else\n        number")
             217
+            (TestSurroundings.current ())
     let compared = differences |> List.map (fun audit -> audit.Property.Substring(audit.Property.IndexOf '/' + 1))
     Assert.Equal<string list>([ "caller"; "changed" ], List.sort compared)
     Assert.All(differences, fun audit -> Assert.True(audit.Failure.IsSome, sprintf "%A" audit))
@@ -292,17 +303,20 @@ let ``numbers in the code are tried when it is compared`` () =
             (program 73192)
             (program 73191)
             217
+            (TestSurroundings.current ())
     Assert.Contains("73192", (Assert.Single differences).Failure |> Option.defaultValue "no difference found")
 
 [<Fact>]
 let ``changes get the same outcome without a second run of the prover's answers`` () =
     let outcomes audit =
         let report =
-            MutationTesting.run catalog.Value Generated.library None (sample ()) {
-                MutationTesting.defaults with
-                    Count = 30
-                    Audit = audit
-            }
+            MutationTesting.run
+                catalog.Value
+                Generated.library
+                None
+                (sample ())
+                { MutationTesting.defaults with Count = 30; Audit = audit }
+                (TestSurroundings.current ())
             |> Result.defaultWith failwith
         let trials =
             report.Mutants
@@ -324,7 +338,7 @@ let ``changes get the same outcome without a second run of the prover's answers`
 let ``changes get the same outcome when the computer is too busy for quick proofs`` () =
     let outcomes clock =
         let options = { MutationTesting.defaults with Count = 30; Audit = false; Clock = clock }
-        MutationTesting.run catalog.Value Generated.library None (sample ()) options
+        MutationTesting.run catalog.Value Generated.library None (sample ()) options (TestSurroundings.current ())
         |> Result.defaultWith failwith
         |> _.Mutants
         |> List.map (fun mutant -> mutant.Line, mutant.Before, mutant.After, mutant.Outcome)
@@ -339,7 +353,8 @@ let ``changes get the same outcome when the computer is too busy for quick proof
 let ``the time a change took is measured by the clock that is given`` () =
     let options = { MutationTesting.defaults with Count = 2; Audit = false; Clock = fun () -> 5L }
     let report =
-        MutationTesting.run catalog.Value Generated.library None (sample ()) options |> Result.defaultWith failwith
+        MutationTesting.run catalog.Value Generated.library None (sample ()) options (TestSurroundings.current ())
+        |> Result.defaultWith failwith
     Assert.NotEmpty report.Mutants
     Assert.All(report.Mutants, (fun mutant -> Assert.Equal(0L, mutant.Milliseconds)))
 
@@ -347,10 +362,13 @@ let ``the time a change took is measured by the clock that is given`` () =
 let ``mutation options reject counts outside the work bound`` () =
     for count in [ 0; 2001 ] do
         let result =
-            MutationTesting.run catalog.Value Generated.library None (sample ()) {
-                MutationTesting.defaults with
-                    Count = count
-            }
+            MutationTesting.run
+                catalog.Value
+                Generated.library
+                None
+                (sample ())
+                { MutationTesting.defaults with Count = count }
+                (TestSurroundings.current ())
         Assert.Equal(Error "Mutation count must be between 1 and 2000; reduce --count.", result)
 
 [<Fact>]
@@ -433,10 +451,21 @@ open = Account { balance = 0, limit = 0 }
 same : Account -> Account
 same a = a"""
         ]
-    let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run(modules, quick = false)
+    let report =
+        Checks
+            .Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
+            .Run(modules, quick = false)
     let same = report.Answers |> List.find (fun answer -> answer.Property.Name = "same/Account.invariant1")
     Assert.Equal(Checks.Verdict.Proved, same.Verdict)
-    let results = MutationReplay.audit Generated.library (Bootstrap.contents catalog.Value) modules report 217 "full"
+    let results =
+        MutationReplay.audit
+            Generated.library
+            (Bootstrap.contents catalog.Value)
+            modules
+            report
+            217
+            "full"
+            (TestSurroundings.current ())
     let audited = results |> List.find (fun result -> result.Property = "Ledger.same/Account.invariant1")
     Assert.True(audited.Failure.IsNone, defaultArg audited.Failure "")
     Assert.True(audited.Trials > 0)

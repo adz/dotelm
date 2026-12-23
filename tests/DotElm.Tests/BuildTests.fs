@@ -59,7 +59,7 @@ let ``condition edits rebuild no program code but callers see their new promises
     let second, reply = Session.update 2L [ Session.Replace(provider "False") ] first
     let _, _, work = build second reply cache
     Assert.Empty work.Compiled
-    let resident = Checks.Checker(Generated.library, Bootstrap.contents catalog)
+    let resident = Checks.Checker(Generated.library, Bootstrap.contents catalog, TestSurroundings.current ())
     let before = resident.Run(lower [ provider "result == number"; caller ])
     Assert.Contains(
         before.Answers,

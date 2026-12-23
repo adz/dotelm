@@ -10,6 +10,7 @@ let private settings script = {
     Program = "/bin/sh"
     Arguments = [ "-c"; script ]
     Environment = [ "PATH", "/usr/bin:/bin"; "GIVEN", "yes" ]
+    Names = (TestSurroundings.current ()).Names
     MemoryBytes = None
     ReplyCharacters = 1000
     ErrorBytes = 1000L
@@ -25,6 +26,23 @@ let ``each line is answered with a line, and the program stays`` () =
         Assert.Equal(Ok "ready", it.Hear 5000)
         for number in 1..500 do
             Assert.Equal(Ok $"<{number}>", it.Ask(string number, 5000)))
+
+[<Fact>]
+let ``a child is started without the names it is told to hide`` () =
+    let name = "DOTELM_VERIFY_SENTINEL"
+    let before = Environment.GetEnvironmentVariable name
+    Environment.SetEnvironmentVariable(name, "private application value")
+    try
+        let hidden = (TestSurroundings.current ()).Names
+        let visible = {
+            settings "read -r line; printf '%s' \"${DOTELM_VERIFY_SENTINEL-unset}\"" with
+                Names = hidden
+                Environment = [ "PATH", "/usr/bin:/bin" ]
+        }
+        use it = new Conversation(visible)
+        Assert.Equal(Ok "unset", it.Ask("", 5000))
+    finally
+        Environment.SetEnvironmentVariable(name, before)
 
 [<Fact>]
 let ``only the environment it is given reaches it`` () =

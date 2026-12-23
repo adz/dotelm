@@ -85,7 +85,13 @@ type private Lines(content: string) =
         object' [ "start", this.Place range.Start.Offset; "end", this.Place range.End.Offset ]
 
 type private Server
-    (output: Stream, project: string option, libraries: string, catalog: string -> Result<Bootstrap.Catalog, string>) =
+    (
+        output: Stream,
+        project: string option,
+        libraries: string,
+        catalog: string -> Result<Bootstrap.Catalog, string>,
+        formatter: string option
+    ) =
     let mutable root = project |> Option.map Path.GetFullPath
     let mutable held: Held.Held option = None
     let mutable files: Project.Reader option = None
@@ -410,7 +416,7 @@ type private Server
             with
             | None -> null
             | Some content ->
-                let outcome = Format.formatText content |> Host.get
+                let outcome = Format.formatText formatter content |> Host.get
                 if outcome.Problem.IsSome || outcome.Left.IsSome || outcome.Text = content then
                     null
                 else
@@ -536,8 +542,15 @@ let private listen input withdraw (waiting: Queue<JsonNode option>) =
             more <- false
 
 /// Serves one editor until it says to stop, and gives the exit code.
-let run (input: Stream) (output: Stream) (project: string option) (libraries: string) catalog : int =
-    let server = Server(output, project, libraries, catalog)
+let run
+    (input: Stream)
+    (output: Stream)
+    (project: string option)
+    (libraries: string)
+    (formatter: string option)
+    catalog
+    : int =
+    let server = Server(output, project, libraries, catalog, formatter)
     let withdrawn = ConcurrentDictionary<string, bool>()
     let settle () =
         try

@@ -13,6 +13,7 @@ open DotElm
 open DotElm.Compiler
 open DotElm.Compiler.Checking
 open DotElm.Compiler.Generate
+open DotElm.Programs
 
 type Outcome =
     | Good of JsonNode
@@ -37,6 +38,7 @@ type State = {
     /// The same with the rules and tests.
     AllFiles: Project.Reader
     Assemblies: Assembly list
+    Surroundings: Surroundings
     Library: Library.Library
     Interfaces: Map<ModuleId, Interface>
     BuildCache: Build.Cache
@@ -62,6 +64,7 @@ let start
     project
     assemblies
     (catalog: unit -> Result<Bootstrap.Catalog, Diagnostic list>)
+    (surroundings: Surroundings)
     : Result<State, Diagnostic list> =
     catalog ()
     |> Result.bind (fun found ->
@@ -73,6 +76,7 @@ let start
             Files = Project.sourcesReader project
             AllFiles = Project.checksReader project
             Assemblies = assemblies
+            Surroundings = surroundings
             Library = Library.load assemblies
             Interfaces = reply.Interfaces
             BuildCache = Build.empty
@@ -366,7 +370,14 @@ let private check (state: State) : State * Outcome =
         | Some(catalog, checker) when obj.ReferenceEquals(catalog, state.Held.Catalog) -> Ok checker
         | _ ->
             Project.withTests state.Held.Catalog
-            |> Result.map (fun catalog -> Everything.Checker(state.Project, catalog, state.Assemblies, state.Held))
+            |> Result.map (fun catalog ->
+                Everything.Checker(
+                    state.Project,
+                    catalog,
+                    state.Assemblies,
+                    state.Surroundings,
+                    ?start = Some state.Held
+                ))
             |> Result.mapError Diagnostics.text
     match checker |> Result.bind (fun checker -> checks state |> Result.map (fun sources -> checker, sources)) with
     | Error problem -> state, Bad problem
@@ -738,7 +749,7 @@ let private proveGiven (state: State) (rule: string) : Outcome =
             $"{line}:{column}: {code}: expected {expected}; found {found}. {hint}"
         Bad(String.Join("\n", mapped |> List.map describe))
     else
-        let session = Build.PropertySession(state.Held.Catalog, state.Assemblies)
+        let session = Build.PropertySession(state.Held.Catalog, state.Assemblies, state.Surroundings)
         match session.Run(snapshot, reply) with
         | Error problems -> Bad(Diagnostics.text problems)
         | Ok report ->
@@ -779,7 +790,8 @@ let private proveNamed (state: State) (full: bool) : Outcome =
         checks state
         |> Result.bind (fun sources ->
             Project.withTests state.Held.Catalog
-            |> Result.bind (fun catalog -> Build.properties catalog state.Assemblies (not full) sources)
+            |> Result.bind (fun catalog ->
+                Build.properties catalog state.Assemblies state.Surroundings (not full) sources)
             |> Result.mapError Diagnostics.text)
     with
     | Error problem -> Bad problem
@@ -821,8 +833,13 @@ let private mutate (state: State) (arguments: JsonNode) : Outcome =
             |> Result.mapError Diagnostics.text
             |> Result.map (fun catalog -> catalog, sources))
         |> Result.bind (fun (catalog, sources) ->
-            let tests = TestSuite.forMutation state.Project (TestAdapter.Adapter(catalog, state.Assemblies)) sources
-            MutationTesting.run catalog state.Library tests sources settings)
+            let tests =
+                TestSuite.forMutation
+                    state.Project
+                    (TestAdapter.Adapter(catalog, state.Assemblies))
+                    sources
+                    state.Surroundings
+            MutationTesting.run catalog state.Library tests sources settings state.Surroundings)
     with
     | Error reason -> Bad reason
     | Ok report -> Good(JsonNode.Parse(MutationTesting.json report))
@@ -837,7 +854,13 @@ let private test (state: State) (arguments: JsonNode) : Outcome =
     | Error problems -> Bad(Diagnostics.text problems)
     | Ok catalog ->
         let report =
-            TestSuite.run catalog state.Assemblies state.Project (Option.ofObj (str arguments["test"])) settings
+            TestSuite.run
+                catalog
+                state.Assemblies
+                state.Surroundings
+                state.Project
+                (Option.ofObj (str arguments["test"]))
+                settings
         match report.RequestError with
         | Some reason -> Bad reason
         | None ->
@@ -855,7 +878,7 @@ let private formatTool (state: State) (arguments: JsonNode) : Outcome =
     let givenText = str arguments["text"]
     let files = arguments["files"]
     if not (isNull givenText) then
-        let outcome = Format.formatText givenText |> Host.get
+        let outcome = Format.formatText state.Surroundings.Formatter givenText |> Host.get
         match outcome.Problem with
         | Some problem -> Bad problem
         | None ->
@@ -873,7 +896,7 @@ let private formatTool (state: State) (arguments: JsonNode) : Outcome =
         match paths |> List.tryFind (isInside project >> not) with
         | Some path -> Bad $"{path} is outside the project {project}; nothing was formatted."
         | None ->
-            let outcomes = Format.formatFiles project false paths |> Host.get
+            let outcomes = Format.formatFiles state.Surroundings.Formatter project false paths |> Host.get
             let problems = outcomes |> List.choose _.Problem
             if not (List.isEmpty problems) then
                 Bad(String.concat "\n" problems)

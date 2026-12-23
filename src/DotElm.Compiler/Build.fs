@@ -5,6 +5,7 @@ open System
 open DotElm.Compiler.Checking
 open DotElm.Compiler.Core
 open DotElm.Compiler.Generate
+open DotElm.Programs
 
 type Cache = private {
     Catalog: Bootstrap.Catalog option
@@ -162,8 +163,8 @@ let effectsOf catalog library modules (name: GlobalName) : Emit.Effect list =
 let program name catalog assemblies sources purpose = programAt id name catalog assemblies sources purpose
 
 /// Retains lowered modules as well as answers. Recreate it when the library catalog or bindings change; call it serially.
-type PropertySession(catalog: Bootstrap.Catalog, assemblies: Reflection.Assembly list) =
-    let checker = Checks.Checker(Library.load assemblies, Bootstrap.contents catalog)
+type PropertySession(catalog: Bootstrap.Catalog, assemblies: Reflection.Assembly list, surroundings: Surroundings) =
+    let checker = Checks.Checker(Library.load assemblies, Bootstrap.contents catalog, surroundings)
     let lowered = Collections.Generic.Dictionary<ModuleId, struct (CheckedModule * Module)>()
     /// What it has proved, for others to start from while it is not at work.
     member _.Checker = checker
@@ -225,15 +226,17 @@ type PropertySession(catalog: Bootstrap.Catalog, assemblies: Reflection.Assembly
 let properties
     (catalog: Bootstrap.Catalog)
     (assemblies: Reflection.Assembly list)
+    (surroundings: Surroundings)
     quick
     (sources: SourceFile list)
     : Result<Checks.Report, Diagnostic list> =
     let snapshot, reply = Session.empty catalog |> Session.update 1L (List.map Session.Replace sources)
-    PropertySession(catalog, assemblies).Run(snapshot, reply, quick = quick)
+    PropertySession(catalog, assemblies, surroundings).Run(snapshot, reply, quick = quick)
 
 let review
     (catalog: Bootstrap.Catalog)
     (assemblies: Reflection.Assembly list)
+    (surroundings: Surroundings)
     quick
     background
     before
@@ -241,4 +244,5 @@ let review
     (sources: SourceFile list)
     =
     let snapshot, reply = Session.empty catalog |> Session.update 1L (List.map Session.Replace sources)
-    PropertySession(catalog, assemblies).Review(snapshot, reply, before, title, quick = quick, background = background)
+    PropertySession(catalog, assemblies, surroundings)
+        .Review(snapshot, reply, before, title, quick = quick, background = background)

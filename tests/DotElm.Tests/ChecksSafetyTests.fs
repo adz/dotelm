@@ -22,7 +22,9 @@ let ``adversarial laws cannot leak promises or turn nontermination into proofs``
             }
     ]
     let report =
-        Checks.Checker(Generated.library, Bootstrap.contents GenerateTests.catalog.Value).Run(GenerateTests.lower files)
+        Checks
+            .Checker(Generated.library, Bootstrap.contents GenerateTests.catalog.Value, TestSurroundings.current ())
+            .Run(GenerateTests.lower files)
     let falseLaws =
         if fixture = "prove-attacks" then
             [
@@ -103,7 +105,7 @@ let ``value mediated recursion and explosive equality cannot kill or hang the ch
 let ``nested finite instances of one generic type are not recursive`` () =
     let report =
         Checks
-            .Checker(Generated.library, Bootstrap.contents catalog.Value)
+            .Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
             .Run(lower [ property "p : Maybe (Int, Maybe Int) -> Bool\np value = value == value" ])
     let answer = Assert.Single report.Answers
     Assert.True(answer.Verdict = Checks.Verdict.Proved, answer.Diagnostic.Found)
@@ -116,14 +118,18 @@ let ``z3 shares repeated arithmetic rather than exponentially expanding text`` (
             ($"p : Int -> Int -> Bool\np x y =\n    if x > 1 && y > 1 && x < 5000 && y < 5000 then\n        let\n            a0 = x * y\n{bindings}\n        in\n        a30 == y * x\n    else\n        True")
             [ ChecksInput.intType; ChecksInput.intType ]
     let result =
-        ChecksZ3.solve (ChecksTranslate.context definitions) { Path = ChecksZ3.findZ3 (); Timeout = 2000 } root plan
+        ChecksZ3.solve
+            (ChecksTranslate.context definitions)
+            { Path = ChecksZ3.findZ3 ((TestSurroundings.current ()).Z3); Timeout = 2000 }
+            root
+            plan
     Assert.True((result = ChecksOutcome.Valid), $"{result}")
 
 [<Fact>]
 let ``structurally decreasing list helpers receive an explicitly bounded answer`` () =
     let report =
         Checks
-            .Checker(Generated.library, Bootstrap.contents catalog.Value)
+            .Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
             .Run(
                 lower [ property "p : List Int -> Bool\np xs = List.length (List.map (\\x -> x) xs) == List.length xs" ]
             )
@@ -152,7 +158,8 @@ countdown : Int -> Bool
 countdown n = if n <= 0 then True else countdown (n - 1)
 """
         ]
-    let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run modules
+    let report =
+        Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ()).Run modules
     for name in [ "listLaw"; "treeLaw"; "countdown" ] do
         let answer = report.Answers |> List.find (fun a -> a.Property.Name = name)
         Assert.True(answer.Verdict = Checks.Verdict.Proved, Checks.text report)
@@ -175,7 +182,8 @@ overflow xs =
         h :: t -> h + 1 > h && overflow t
 """
         ]
-    let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run modules
+    let report =
+        Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ()).Run modules
     Assert.All(
         report.Answers,
         fun a ->
@@ -188,7 +196,11 @@ overflow xs =
 let ``a failed ranking obligation is unknown rather than a false program counterexample`` () =
     let modules = lower [ property "p : Int -> Bool\np n = if n >= 0 then True else p (n + 1)" ]
     let answer =
-        Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run(modules).Answers |> Assert.Single
+        Checks
+            .Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
+            .Run(modules)
+            .Answers
+        |> Assert.Single
     Assert.Equal(Checks.Verdict.Unknown, answer.Verdict)
     Assert.True(answer.Counterexample.IsNone)
 
@@ -202,7 +214,7 @@ let private proveInductionBy clock text =
         |> Map.ofSeq
     let types = modules |> Map.values |> Seq.collect _.Types |> Seq.map (fun t -> t.Name, t) |> Map.ofSeq
     let root = definitions[{ Module = appModule "Safety"; Name = "p" }]
-    let z3 = { ChecksZ3.Z3.Path = ChecksZ3.findZ3 (); ChecksZ3.Z3.Timeout = 2000 }
+    let z3 = { ChecksZ3.Z3.Path = ChecksZ3.findZ3 ((TestSurroundings.current ()).Z3); ChecksZ3.Z3.Timeout = 2000 }
     let context = { ChecksTranslate.context definitions with Types = types; Clock = clock }
     ChecksInduction.prove context z3 None root
 let private proveInduction = proveInductionBy Elapsed.live
@@ -250,7 +262,8 @@ notAlwaysPositive : (Int -> Int) -> Int -> Bool
 notAlwaysPositive f n = f n > 0
 """
         ]
-    let report = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value).Run modules
+    let report =
+        Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ()).Run modules
     for name in [ "same"; "congruent"; "clamped" ] do
         let answer = report.Answers |> List.find (fun a -> a.Property.Name = name)
         Assert.True(answer.Verdict = Checks.Verdict.Proved, Checks.text report)
@@ -267,7 +280,8 @@ let ``an expired quick tier says time and the full tier replaces it`` () =
     let clock () =
         calls <- calls + 1
         if calls = 1 then 0L else 851L
-    let checker = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, clock = clock)
+    let checker =
+        Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current (), clock = clock)
     let modules = lower [ property "p : Int -> Bool\np n = n == n" ]
     let quick = checker.Run(modules, quick = true)
     Assert.Equal(Checks.Verdict.Unknown, quick.Answers.Head.Verdict)
@@ -287,7 +301,7 @@ let ``account rules settle in full checks and quick unknowns identify their budg
             Path = "checks/Rules.elm"
     }
     let modules = lower [ account; rules ]
-    let checker = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value)
+    let checker = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
     let quick = checker.Run(modules, quick = true)
     let full = checker.Run modules
     for name in [ "trueWithdrawKeeps"; "trueDepositKeeps"; "trueUpdateButRaise"; "trueSwap" ] do
@@ -319,6 +333,8 @@ let ``different opaque evaluations do not prove disequality in either solver`` (
     match ChecksSymbolic.solve context 30000 root plan (fun () -> false) with
     | ChecksOutcome.Incomplete(_, _, reason) -> Assert.Contains("opaque", ChecksOutcome.Reason.text reason)
     | other -> failwithf "different opaque values have unestablished equality: %A" other
-    match ChecksZ3.solve context { Path = ChecksZ3.findZ3 (); Timeout = 2000 } root plan with
+    match
+        ChecksZ3.solve context { Path = ChecksZ3.findZ3 ((TestSurroundings.current ()).Z3); Timeout = 2000 } root plan
+    with
     | ChecksOutcome.Incomplete(_, _, reason) -> Assert.Contains("opaque", ChecksOutcome.Reason.text reason)
     | other -> failwithf "different opaque values have unestablished equality: %A" other
