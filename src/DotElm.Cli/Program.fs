@@ -6,6 +6,7 @@ open System.Text.Json
 open System.Text.Json.Nodes
 open System.Text.RegularExpressions
 open System.Threading
+open Axial
 open DotElm.Compiler
 open DotElm.Programs
 open DotElm.Compiler.Checking
@@ -102,18 +103,13 @@ let private withLibraries (options: Options) : Result<Options, string> =
     match Map.tryFind "--project" options with
     | None -> Ok options
     | Some project ->
-        Libraries.named project
-        |> Result.bind (fun folders ->
-            (Ok options, folders)
-            ||> List.fold (fun found folder ->
-                found
-                |> Result.bind (fun options ->
-                    Libraries.assembly folder
-                    |> Result.map (fun built ->
-                        let options = add "--library" folder options
-                        match built with
-                        | Some path -> add "--assembly" path options
-                        | None -> options))))
+        flow {
+            let! folders = Libraries.named project
+            let! assemblies = folders |> Flow.traverse Libraries.assembly
+            let options = folders |> List.fold (fun options folder -> add "--library" folder options) options
+            return assemblies |> List.choose id |> List.fold (fun options path -> add "--assembly" path options) options
+        }
+        |> Host.run
 
 let private catalog (options: Options) () =
     Bootstrap.load (options |> Map.tryFind "--libraries" |> Option.defaultValue Project.libraries)
@@ -299,9 +295,9 @@ let private approve (options: Options) =
     match verificationCatalog options () with
     | Error problems -> problem (Diagnostics.text problems)
     | Ok catalog ->
-        try
-            let written, unfinished =
-                TestSuite.approve catalog (assemblies options) options["--project"] (Map.tryFind "--test" options)
+        match TestSuite.approve catalog (assemblies options) options["--project"] (Map.tryFind "--test" options) with
+        | Error reason -> problem ("A snapshot could not be written: " + reason)
+        | Ok(written, unfinished) ->
             for snapshot in written do
                 printfn "%s %s" (if snapshot.Approved.IsSome then "changed" else "added") snapshot.Path
             match unfinished with
@@ -311,9 +307,6 @@ let private approve (options: Options) =
             | None ->
                 if written.IsEmpty then printfn "Every snapshot already matches."
                 0
-        with
-        | :? IOException
-        | :? UnauthorizedAccessException as error -> problem ("A snapshot could not be written: " + error.Message)
 
 /// `build --release` first runs the full check: it goes on only when every condition and check is proved or is an
 /// approved exception, and names each approved one. Anything that blocks is printed with what to do about it.
@@ -332,6 +325,7 @@ let private reviewBefore (options: Options) catalog : Result<RulesReview.Entry a
         let project = options["--project"]
         let git arguments =
             Tools.run "git" arguments project ""
+            |> Host.run
             |> Result.mapError (function
                 | Tools.Problem.NotStarted reason -> "git could not be started: " + reason
                 | Tools.Problem.Refused reason
@@ -370,7 +364,7 @@ let private releaseTests (options: Options) catalog sources =
 
 let private releaseGate (options: Options) catalog =
     let sources = read false (fun () -> Project.checks options["--project"])
-    match ReleaseGate.read options["--project"] with
+    match ReleaseGate.read options["--project"] |> Host.run with
     | Error reason ->
         eprintfn "%s" reason
         false
@@ -539,6 +533,7 @@ let private serveEditor (options: Options) =
     // Only the Elm of a library matters while typing, so its .NET code is not built.
     let forProject folder =
         Libraries.named folder
+        |> Host.run
         |> Result.bind (fun folders ->
             catalog (folders |> List.fold (fun options folder -> add "--library" folder options) options) ()
             |> Result.mapError Diagnostics.text)

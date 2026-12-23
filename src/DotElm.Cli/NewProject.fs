@@ -3,35 +3,52 @@ module DotElm.Cli.NewProject
 
 open System
 open System.IO
+open Axial
+open Axial.FileSystem
+open DotElm.Cli.Host
 
 let private templates = Path.Combine(AppContext.BaseDirectory, "libraries", "new")
 
-let rec private copy (source: string) (target: string) =
-    Directory.CreateDirectory target |> ignore
-    for file in Directory.GetFiles source do
-        File.Copy(file, Path.Combine(target, Path.GetFileName file))
-    for folder in Directory.GetDirectories source do
-        copy folder (Path.Combine(target, Path.GetFileName folder))
+let rec private copy (source: string) (target: string) : Flow<Host, FileSystemError, unit> = flow {
+    do! FileSystem.createDirectory target
+    let! files = FileSystem.getFiles source "*" SearchOption.TopDirectoryOnly
+    for file in files do
+        do! FileSystem.copyFile file (Path.Combine(target, Path.GetFileName file)) false
+    let! folders = FileSystem.getDirectories source "*" SearchOption.TopDirectoryOnly
+    for folder in folders do
+        do! copy folder (Path.Combine(target, Path.GetFileName folder))
+}
+
+/// Whether something would be lost, or mixed with the new project.
+let private taken (folder: string) : Flow<Host, FileSystemError, bool> = flow {
+    let! file = FileSystem.fileExists folder
+    let! there = FileSystem.directoryExists folder
+    if there then
+        let! inside = FileSystem.getFileSystemEntries folder "*" SearchOption.TopDirectoryOnly
+        return inside.Length > 0
+    else
+        return file
+}
+
+let private make (template: string) (folder: string) : Flow<Host, string, unit> = flow {
+    let! taken = taken folder |> Flow.mapError string
+    if taken then
+        return! Error $"{folder} is already there. Give a new or empty folder."
+    else
+        do! copy (Path.Combine(templates, template)) folder |> Flow.mapError string
+}
 
 let private start (template: string) (folder: string) =
-    if
-        File.Exists folder || Directory.Exists folder && Seq.length (Directory.EnumerateFileSystemEntries folder) > 0
-    then
-        eprintfn "%s is already there. Give a new or empty folder." folder
+    match make template folder |> Host.run with
+    | Error problem ->
+        eprintfn "%s" problem
         2
-    else
-        try
-            copy (Path.Combine(templates, template)) folder
-            printfn "Made %s. Next:" folder
-            printfn "  cd %s" folder
-            printfn "  dotelm run --project ."
-            printfn "  dotelm check --project . --watch"
-            0
-        with
-        | :? IOException
-        | :? UnauthorizedAccessException as error ->
-            eprintfn "%s" error.Message
-            2
+    | Ok() ->
+        printfn "Made %s. Next:" folder
+        printfn "  cd %s" folder
+        printfn "  dotelm run --project ."
+        printfn "  dotelm check --project . --watch"
+        0
 
 let run (arguments: string list) =
     match arguments with

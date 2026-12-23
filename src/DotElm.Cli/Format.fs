@@ -19,7 +19,7 @@ let private missing path =
 // ---- Running elm-format
 
 let private runElmFormat (text: string) : Result<string, string> =
-    match Tools.run elmFormat.Value [ "--stdin"; version ] (Directory.GetCurrentDirectory()) text with
+    match Tools.run elmFormat.Value [ "--stdin"; version ] (Directory.GetCurrentDirectory()) text |> Host.run with
     | Ok output -> Ok(Encoding.UTF8.GetString output)
     | Error(Tools.Problem.Refused errors) -> Error errors
     | Error(Tools.Problem.NotStarted _) -> Error(missing elmFormat.Value)

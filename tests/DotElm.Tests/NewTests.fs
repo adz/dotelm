@@ -55,18 +55,19 @@ let ``a new control program builds its .NET code, and makes the outputs safe how
             dotelm folder [ "new"; "tank"; "--control" ] |> expect 0 "Made tank"
             let tank = Path.Combine(folder, "tank")
             use running = start tank [ "run"; "--project"; "." ]
-            let errors = running.StandardError.ReadToEndAsync()
-            let first = running.StandardOutput.ReadLineAsync()
-            if not (first.Wait 120_000) then
-                running.Kill true
-                failwith "The tank did not start."
-            Assert.True((first.Result = "level 0, temperature 20: inlet on"), $"{first.Result}{errors}")
-            use stop = Process.Start("kill", [ "-" + signal; string running.Id ])
-            stop.WaitForExit()
-            let rest = running.StandardOutput.ReadToEndAsync()
-            Assert.True(running.WaitForExit 30_000)
-            Assert.EndsWith("inlet off\n", rest.Result)
-            Assert.Equal(code, running.ExitCode))
+            try
+                let errors = running.StandardError.ReadToEndAsync()
+                let first = running.StandardOutput.ReadLineAsync()
+                if not (first.Wait 120_000) then failwith "The tank did not start."
+                Assert.True((first.Result = "level 0, temperature 20: inlet on"), $"{first.Result}{errors}")
+                use stop = Process.Start("kill", [ "-" + signal; string running.Id ])
+                stop.WaitForExit()
+                let rest = running.StandardOutput.ReadToEndAsync()
+                Assert.True(running.WaitForExit 30_000)
+                Assert.EndsWith("inlet off\n", rest.Result)
+                Assert.Equal(code, running.ExitCode)
+            finally
+                if not running.HasExited then running.Kill true)
 
 [<Fact>]
 let ``a new control program is right as it is made`` () =
@@ -156,3 +157,30 @@ let ``a watched control program makes its outputs safe before the next version s
                 Assert.Equal(130, running.ExitCode)
             finally
                 if not running.HasExited then running.Kill true)
+
+[<Fact>]
+let ``a file that cannot be read or written is a message`` () =
+    let told (folder: string) arguments (part: string) =
+        let code, output, errors = dotelm folder arguments
+        Assert.True((code = 2 || code = 1), $"{code}: {output}{errors}")
+        Assert.Contains(part, output + errors)
+        Assert.DoesNotContain("Unhandled exception", errors)
+    if not (OperatingSystem.IsWindows()) then
+        inFolder (fun folder ->
+            dotelm folder [ "new"; "shop" ] |> expect 0 "Made shop"
+            let shop = Path.Combine(folder, "shop")
+            let unreadable (name: string) (text: string) =
+                File.WriteAllText(Path.Combine(shop, name), text)
+                File.SetUnixFileMode(Path.Combine(shop, name), UnixFileMode.None)
+            unreadable "release-exceptions.json" "[]"
+            let release = [ "build"; "--project"; "."; "--main"; "Main.main"; "--release"; "--out"; "out/Shop.dll" ]
+            told shop release "release-exceptions.json"
+            unreadable "dotelm.json" "{}"
+            told shop [ "check"; "--project"; "." ] "dotelm.json"
+            File.Delete(Path.Combine(shop, "dotelm.json"))
+            // The file that a build writes to is a file, and not a folder.
+            let library = Directory.CreateDirectory(Path.Combine(folder, "plant")).FullName
+            File.WriteAllText(Path.Combine(library, "Plant.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\"/>")
+            File.WriteAllText(Path.Combine(library, "obj"), "")
+            File.WriteAllText(Path.Combine(shop, "dotelm.json"), "{ \"libraries\": [ \"../plant\" ] }")
+            told shop [ "check"; "--project"; "." ] "Plant.csproj could not be built")

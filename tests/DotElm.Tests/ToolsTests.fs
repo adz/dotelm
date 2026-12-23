@@ -3,10 +3,11 @@ module DotElm.Tests.ToolsTests
 open System
 open System.IO
 open System.Text
+open DotElm.Cli
 open DotElm.Programs
 open Xunit
 
-let private run script input = Tools.run "/bin/sh" [ "-c"; script ] (Path.GetTempPath()) input
+let private run script input = Tools.run "/bin/sh" [ "-c"; script ] (Path.GetTempPath()) input |> Host.run
 let private text bytes = Result.map (fun (bytes: byte array) -> Encoding.UTF8.GetString bytes) bytes
 
 [<Fact>]
@@ -26,7 +27,7 @@ let ``a program that fails or is missing says so`` () =
     Assert.Equal(Error(Tools.Problem.Refused "no such thing"), run "echo part; echo no such thing >&2; exit 3" "")
     // It may end without reading what it was given.
     Assert.Equal(Error(Tools.Problem.Refused "done"), run "echo done >&2; exit 1" (String('x', 3_000_000)))
-    match Tools.run "/no/such/program" [] (Path.GetTempPath()) "" with
+    match Tools.run "/no/such/program" [] (Path.GetTempPath()) "" |> Host.run with
     | Error(Tools.Problem.NotStarted _) -> ()
     | other -> failwith $"%A{other}"
 

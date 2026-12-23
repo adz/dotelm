@@ -5,6 +5,9 @@ module DotElm.Cli.ReleaseGate
 
 open System.IO
 open System.Text.Json
+open Axial
+open Axial.FileSystem
+open DotElm.Cli.Host
 open DotElm.Compiler
 
 /// The file beside elm.json, a JSON array of { "property": "Module.name", "reason": "..." }.
@@ -13,14 +16,9 @@ let FileName = "release-exceptions.json"
 
 let private qualified (name: Checking.GlobalName) = String.concat "." (name.Module.Name @ [ name.Name ])
 
-/// The approved exceptions by property, or why the file cannot be read.
-let read (project: string) : Result<Map<string, string>, string> =
-    let path = Path.Combine(project, FileName)
-    if not (File.Exists path) then
-        Ok Map.empty
-    else
+let private approved (text: string) : Result<Map<string, string>, string> =
         try
-            use document = JsonDocument.Parse(File.ReadAllText path)
+            use document = JsonDocument.Parse text
             [
                 for item in document.RootElement.EnumerateArray() do
                     let text (field: string) =
@@ -38,6 +36,17 @@ let read (project: string) : Result<Map<string, string>, string> =
         | :? JsonException
         | :? System.InvalidOperationException ->
             Error $"{FileName} must be a JSON array of {{ \"property\": ..., \"reason\": ... }} objects."
+
+/// The approved exceptions by property, or why the file cannot be read.
+let read (project: string) : Flow<Host, string, Map<string, string>> = flow {
+    let path = Path.Combine(project, FileName)
+    let! there = FileSystem.fileExists path |> Flow.mapError string
+    if there then
+        let! text = FileSystem.readAllText path |> Flow.mapError string
+        return! approved text
+    else
+        return Map.empty
+}
 
 /// The lines that block the release, or the approved exceptions to name in its output. An exception for a property
 /// that is proved, or that no longer exists, blocks too, so the list only keeps what is still needed.

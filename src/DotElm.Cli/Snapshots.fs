@@ -4,6 +4,9 @@ module DotElm.Cli.Snapshots
 open System
 open System.IO
 open System.Text
+open Axial
+open Axial.FileSystem
+open DotElm.Cli.Host
 
 [<Literal>]
 let private Folder = "tests/snapshots"
@@ -21,34 +24,42 @@ let private segment (value: string) = if value |> Seq.forall ((=) '.') then valu
 let private bytes (value: string) = Encoding.UTF8.GetBytes value
 
 /// What a test recorded, with the approved file as it is now. Only the test's name is encoded already.
-let read (project: string) (test: string) (name: string) content =
+let read (project: string) (test: string) (name: string) content : Flow<Host, FileSystemError, Snapshot> = flow {
     let segments = Array.append (test.Split '/') [| Uri.EscapeDataString name |] |> Array.map segment
     let path = Folder + "/" + String.Join("/", segments) + ".txt"
     let file = Path.Combine(project, path)
-    { Path = path; Content = content; Approved = if File.Exists file then Some(File.ReadAllText file) else None }
+    let! there = FileSystem.fileExists file
+    if there then
+        let! approved = FileSystem.readAllText file
+        return { Path = path; Content = content; Approved = Some approved }
+    else
+        return { Path = path; Content = content; Approved = None }
+}
 
 let matches snapshot = snapshot.Approved |> Option.exists (fun approved -> bytes approved = bytes snapshot.Content)
 
 /// Writes what the test made as the approved file.
-let approve (project: string) snapshot =
+let approve (project: string) snapshot : Flow<Host, FileSystemError, unit> = flow {
     let file = Path.Combine(project, snapshot.Path)
-    Directory.CreateDirectory(Path.GetDirectoryName file) |> ignore
-    // Through another file, so that stopping halfway leaves the old one.
-    let next = file + ".new"
-    File.WriteAllBytes(next, bytes snapshot.Content)
-    File.Move(next, file, true)
+    do! FileSystem.createDirectory (Path.GetDirectoryName file)
+    do! Files.writeAtomic file (bytes snapshot.Content)
+}
 
 /// Approved files that are not among these.
-let unused (project: string) (used: Set<string>) =
+let unused (project: string) (used: Set<string>) : Flow<Host, FileSystemError, string list> = flow {
     let folder = Path.Combine(project, Folder)
-    if Directory.Exists folder then
-        Directory.GetFiles(folder, "*.txt", SearchOption.AllDirectories)
-        |> Array.map (fun path -> Path.GetRelativePath(project, path).Replace('\\', '/'))
-        |> Array.filter (used.Contains >> not)
-        |> Array.sortWith (fun a b -> String.CompareOrdinal(a, b))
-        |> List.ofArray
+    let! there = FileSystem.directoryExists folder
+    if there then
+        let! files = FileSystem.getFiles folder "*.txt" SearchOption.AllDirectories
+        return
+            files
+            |> Array.map (fun path -> Path.GetRelativePath(project, path).Replace('\\', '/'))
+            |> Array.filter (used.Contains >> not)
+            |> Array.sortWith (fun a b -> String.CompareOrdinal(a, b))
+            |> List.ofArray
     else
-        []
+        return []
+}
 
 [<Literal>]
 let private MostLines = 40

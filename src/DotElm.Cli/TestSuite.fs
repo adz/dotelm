@@ -6,6 +6,7 @@ open System.IO
 open System.Security.Cryptography
 open System.Text
 open System.Text.Json.Nodes
+open Axial
 open DotElm.Compiler
 open DotElm.Compiler.Checking
 open DotElm.Cli.Verification
@@ -215,8 +216,10 @@ let private compared project (result: Finding) (response: JsonNode) =
     }
     let snapshots =
         response["snapshots"].AsObject()
-        |> Seq.map (fun item -> Snapshots.read project result.Diagnostic.Id item.Key (item.Value.GetValue<string>()))
-        |> List.ofSeq
+        |> Flow.traverse (fun item ->
+            Snapshots.read project result.Diagnostic.Id item.Key (item.Value.GetValue<string>()))
+        |> Host.run
+        |> Result.defaultWith (string >> failwith)
     let different = snapshots |> List.filter (Snapshots.matches >> not)
     let told (snapshot: Snapshots.Snapshot) = snapshot.Path + "\n" + Snapshots.diff snapshot
     let diff = different |> List.map told |> String.concat "\n"
@@ -366,6 +369,8 @@ let private campaign project (prepared: TestAdapter.Prepared) settings selection
     let abandoned =
         if selection.IsNone && complete then
             Snapshots.unused project (snapshots |> List.map _.Path |> Set.ofList)
+            |> Host.run
+            |> Result.defaultWith (string >> failwith)
         else
             []
     let next =
@@ -429,12 +434,14 @@ let run catalog assemblies project selection settings = runAll catalog assemblie
 let approve catalog assemblies project selection =
     let report, snapshots = runAll catalog assemblies project selection defaults
     let written = snapshots |> List.filter (Snapshots.matches >> not)
-    for snapshot in written do
-        Snapshots.approve project snapshot
+    let saved = written |> Flow.forEach (Snapshots.approve project) |> Host.run |> Result.mapError string
     let others =
         report.Results
         |> List.filter (fun item -> not (List.contains item.Diagnostic.Code [ "V001"; "Q004"; "V007"; "V008" ]))
-    written, (if report.RequestError.IsSome || not others.IsEmpty then Some { report with Results = others } else None)
+    saved
+    |> Result.map (fun () ->
+        written,
+        (if report.RequestError.IsSome || not others.IsEmpty then Some { report with Results = others } else None))
 
 /// The tests as mutation testing uses them, or none when the project has no suite.
 let forMutation project catalog assemblies (sources: SourceFile list) : MutationTesting.Tests option =

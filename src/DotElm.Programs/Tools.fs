@@ -14,22 +14,21 @@ type Problem =
     | Refused of string
     | Interrupted of string
 
-let private printed (finished: Exit<ProcessResult, ProcessError>) =
-    match finished with
-    | Exit.Success result -> Ok result.StdOutCapture.Bytes
-    | Exit.Failure(Cause.Fail(ProcessError.StartFailed reason)) -> Error(Problem.NotStarted reason.Message)
-    | Exit.Failure(Cause.Fail(ProcessError.StageFailed failure)) ->
-        Error(Problem.Refused(failure.Stage.StdErrCapture.Text.Trim()))
-    | Exit.Failure cause -> Error(Problem.Interrupted(string cause))
+let private problem error =
+    match error with
+    | ProcessError.StartFailed reason -> Problem.NotStarted reason.Message
+    | ProcessError.StageFailed failure -> Problem.Refused(failure.Stage.StdErrCapture.Text.Trim())
+    | other -> Problem.Interrupted(string other)
 
 /// The bytes it printed.
-let run program arguments folder (input: string) : Result<byte array, Problem> =
+let run<'env when 'env :> IHasProcess> program arguments folder (input: string) : Flow<'env, Problem, byte array> =
     Process.commandArgs program arguments
     |> Process.workingDirectory folder
     |> Process.stdinFromText input
     |> Process.captureStderrAll
-    |> Process.tryRun
-    |> printed
+    |> DSL.toFlow
+    |> Flow.map _.StdOutCapture.Bytes
+    |> Flow.mapError problem
 
 /// The bytes it printed, or `None` if it was stopped for still running at the end of its time. The time includes
 /// giving it the input and reading what it prints.
@@ -41,4 +40,6 @@ let runWithin (milliseconds: int) program arguments (input: string) : Result<byt
     |> Process.tryRun
     |> function
         | Exit.Failure(Cause.Fail(ProcessError.OverallTimedOut _)) -> None
-        | finished -> Some(printed finished)
+        | Exit.Success result -> Some(Ok result.StdOutCapture.Bytes)
+        | Exit.Failure(Cause.Fail error) -> Some(Error(problem error))
+        | Exit.Failure cause -> Some(Error(Problem.Interrupted(string cause)))
