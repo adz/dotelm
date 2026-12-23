@@ -83,35 +83,30 @@ main =
         |> Task.onError (\_ -> Process.sleep 1000 |> Task.andThen (\_ -> main))
 ```
 
-## Settings
+## Changing a setpoint while it runs
 
-For a scan program this is advice, not something dotelm requires: a setpoint is an input like a measured value. Keep the
-limits the logic needs in `inputs.settings` and the requested recipe in `inputs.recipe`, not one big record everywhere.
-The logic sees new inputs from the next scan; the state keeps the recipe of the batch it is running:
+When the logic uses a setpoint, it is an input like a measured value, here `inputs.recipe`; the state keeps the recipe
+of the batch it runs, and safety limits are read from `inputs.settings` directly:
 
 ```elm
-type Settings = Settings { low : Int, high : Int }
-invariant (Settings bounds) -> bounds.low < bounds.high
-type State = Idle | Filling Recipe | Heating Recipe
+type State
+    = Idle
+    | Filling Recipe
+    | Heating Recipe
+
 scan inputs state =
     ensures recipeStays state (Tuple.first result)
     case state of
-        Idle -> if inputs.start then ( Filling inputs.recipe, safe ) else ( Idle, safe )
-        Filling recipe -> ( Heating recipe, { heater = canHeat recipe } )
+        Idle ->
+            ( Filling inputs.recipe, safe )
         Heating recipe ->
-            if inputs.temperature >= recipe.target then ( Idle, safe )
-            else if inputs.temperature >= high inputs.settings then ( Heating recipe, safe )
-            else ( Heating recipe, { heater = canHeat recipe } )
+            ( Heating recipe, { heater = canHeat recipe } )
 ```
 
-Only `Idle` with start pressed takes `inputs.recipe`; a recipe changed during a batch waits for the next batch, which
-takes the latest. Safety limits are read from `inputs.settings` directly, so lowering one applies in the next scan.
-`dotelm check` proves the invariant and the rule that while a batch runs its recipe stays the same. In the example's
-plant library F#, new limits that break `low < high` are refused: the last good ones are kept and `settings refused...`
-is printed. Nothing checks .NET values against an Elm `invariant` automatically. Do not give settings as a separate
-argument of `scan`: replay refuses that and says to put them in `inputs.settings`. Hold the settings value in `read` and
-return the same value while it is unchanged; a recording keeps a reference, not a new value in every scan. Programs with
-messages take the settings as the first message and later ones as changes; a running job keeps its own copy.
+Only `Idle` with start pressed takes a new `inputs.recipe`; a change during a batch waits for the next batch. A lowered
+safety limit applies in the next scan. `dotelm check` proves that a running batch keeps its recipe. A value the logic
+does not use, such as an address or scan interval, does not belong in its inputs: `Control.run` takes those once, at
+the start. The library that reads setpoints must refuse bad ones; nothing checks a .NET value against an `invariant`.
 
 ## What happened before a fault
 
