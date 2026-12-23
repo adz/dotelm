@@ -1,5 +1,6 @@
 module Jobs exposing
-    ( together, repeat, timeout
+    ( together, repeat
+    , timeout
     , Shared, shared, get, set
     , Queue, queue, put, take
     )
