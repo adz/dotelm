@@ -234,7 +234,11 @@ and [<Sealed>] Run(services: Services, outer: CancellationToken) =
         let! _ = asker.Await(Task.WhenAny(all, failed.Task))
         if failed.Task.IsCompleted then stopAll ()
         do! asker.Await all
-        return if failed.Task.IsCompleted then ValueSome failed.Task.Result else ValueNone
+        if failed.Task.IsCompleted then
+            let! exit = failed.Task
+            return ValueSome exit
+        else
+            return ValueNone
     }
 
     /// Starts work beside the logic, which is told its result.
@@ -425,7 +429,7 @@ type Flows =
                 Flow.fromTask (fun stop -> task {
                     let work = work.Invoke stop
                     do! world.Process.Await work
-                    return work.Result
+                    return! work
                 }))
         )
 
