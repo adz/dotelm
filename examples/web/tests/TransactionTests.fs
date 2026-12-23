@@ -40,8 +40,8 @@ statement row =
 let private image =
     lazy
         (let catalog =
-            Bootstrap.load root
-            |> Result.bind (Bootstrap.add (Path.Combine(root, "examples", "web", "library")))
+            DotElm.Cli.Catalogs.loadWith root [ Path.Combine(root, "examples", "web", "library") ]
+            |> DotElm.Cli.Host.run
             |> Result.defaultWith (Diagnostics.text >> failwith)
          let bytes =
              Build.program
@@ -190,8 +190,9 @@ let ``the protocol's rules are proved`` () =
                 }
     ]
     let report =
-        Bootstrap.load root
-        |> Result.map (Bootstrap.forProject library)
+        DotElm.Cli.Catalogs.load root
+        |> Axial.Flow.bind (DotElm.Cli.Catalogs.forProject library)
+        |> DotElm.Cli.Host.run
         |> Result.bind (fun catalog -> Build.properties catalog [ typeof<Order>.Assembly ] false sources)
         |> Result.defaultWith (Diagnostics.text >> failwith)
     let answers = List.ofSeq report.Answers

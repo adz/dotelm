@@ -16,8 +16,8 @@ let private folder = Path.Combine(root, "examples", "terminal")
 let private image =
     lazy
         (let catalog =
-            Bootstrap.load root
-            |> Result.bind (Bootstrap.add (Path.Combine(folder, "..", "..", "builtin", "terminal")))
+            DotElm.Cli.Catalogs.loadWith root [ Path.Combine(root, "builtin", "terminal") ]
+            |> DotElm.Cli.Host.run
             |> function
                 | Ok value -> value
                 | Error errors -> failwith (Diagnostics.text errors)

@@ -23,9 +23,8 @@ let private folder name = Path.Combine(root, "builtin", name)
 
 let private build (change: string -> string) =
     let catalog =
-        Bootstrap.load root
-        |> Result.bind (Bootstrap.add (folder "control"))
-        |> Result.bind (Bootstrap.add (folder "new/control/plant"))
+        DotElm.Cli.Catalogs.loadWith root [ folder "control"; folder "new/control/plant" ]
+        |> DotElm.Cli.Host.run
         |> Result.defaultWith (Diagnostics.text >> failwith)
     let source name : SourceFile = {
         Id = { Package = "app"; Name = [ name ] }

@@ -102,7 +102,7 @@ let private run arguments =
     if application.Length <> 100 || lineCount <> 100_000 then
         fail $"The workload has {application.Length} modules and {lineCount} lines."
     let catalog =
-        match Bootstrap.load Project.libraries with
+        match Catalogs.load Project.libraries |> DotElm.Cli.Host.run with
         | Ok catalog -> catalog
         | Error problems -> fail (Diagnostics.text problems)
     if arguments = [| "programs" |] then

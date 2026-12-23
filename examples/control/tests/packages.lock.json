@@ -113,6 +113,20 @@
           "xunit.extensibility.core": "[2.9.3]"
         }
       },
+      "dotelm": {
+        "type": "Project",
+        "dependencies": {
+          "Axial.FileSystem": "[0.18.0, )",
+          "DotElm.Compiler": "[1.0.0, )",
+          "DotElm.Control": "[1.0.0, )",
+          "DotElm.Core": "[1.0.0, )",
+          "DotElm.Modbus": "[1.0.0, )",
+          "DotElm.Programs": "[1.0.0, )",
+          "DotElm.Runtime": "[1.0.0, )",
+          "DotElm.Terminal": "[1.0.0, )",
+          "FSharp.Core": "[10.1.204, )"
+        }
+      },
       "dotelm.compiler": {
         "type": "Project",
         "dependencies": {
@@ -136,6 +150,13 @@
           "DotElm.Tasks": "[1.0.0, )"
         }
       },
+      "dotelm.modbus": {
+        "type": "Project",
+        "dependencies": {
+          "DotElm.Core": "[1.0.0, )",
+          "FSharp.Core": "[10.1.204, )"
+        }
+      },
       "dotelm.programs": {
         "type": "Project",
         "dependencies": {
@@ -152,6 +173,12 @@
           "Axial": "[0.18.0, )",
           "DotElm.Runtime": "[1.0.0, )",
           "FSharp.Core": "[10.1.204, )"
+        }
+      },
+      "dotelm.terminal": {
+        "type": "Project",
+        "dependencies": {
+          "DotElm.Core": "[1.0.0, )"
         }
       },
       "Axial": {

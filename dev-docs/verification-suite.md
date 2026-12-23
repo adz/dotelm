@@ -46,7 +46,7 @@ Hints use `test --test ID`. Ordinary builds stay fast and ungated; `--release` i
    Commands reading `tests/` load it without an option; ordinary builds, runs, checks and resident application snapshots
    do not read, parse or check it. The compiler fixture shim is not installed.
    `Test.Html.*` requires elm/html and elm/virtual-dom, which are not bundled; imports report those missing dependencies
-   explicitly rather than loading broken modules. Local extra libraries still use `Bootstrap.add` in dependency order.
+   explicitly rather than loading broken modules. Local extra libraries still use `Catalogs.add` in dependency order.
    The command does not download, solve versions, edit manifests or search arbitrary machine directories.
 3. Keep upstream package sources unchanged. A content-pinned, versioned runner bridge in test tooling uses the public
    runner where sufficient. For generator traces, typed arguments and private runner state, it adds generated wrappers

@@ -23,9 +23,10 @@ let private root =
 
 let private build (sources: (string * string) list) =
     let catalog =
-        Bootstrap.load root
-        |> Result.bind (Bootstrap.add (Path.Combine(root, "builtin", "control")))
-        |> Result.bind (Bootstrap.add (Path.Combine(root, "builtin", "modbus")))
+        [ "control"; "modbus" ]
+        |> List.map (fun name -> Path.Combine(root, "builtin", name))
+        |> DotElm.Cli.Catalogs.loadWith root
+        |> DotElm.Cli.Host.run
         |> Result.defaultWith (Diagnostics.text >> failwith)
     let sources: SourceFile list = [
         for name, text in sources ->

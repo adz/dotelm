@@ -9,7 +9,8 @@ open Xunit
 
 let private catalog =
     lazy
-        (Bootstrap.load Project.libraries
+        (Catalogs.load Project.libraries
+         |> DotElm.Cli.Host.run
          |> Result.bind Project.withTests
          |> Result.defaultWith (Diagnostics.text >> failwith))
 

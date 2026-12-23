@@ -247,7 +247,7 @@ let private exposingFiles () =
     let manifest = File.ReadAllText(Path.Combine(library, "elm.json")).Replace("[\"Storage\"]", "[\"Files\"]")
     let files =
         Map.ofList [ "elm.json", manifest; "src/Files.elm", File.ReadAllText(Path.Combine(library, "src/Files.elm")) ]
-    Bootstrap.load Libraries.root |> Result.bind (Bootstrap.extend "files" files)
+    Bootstrap.extend "files" files Libraries.catalog.Value
 
 [<Fact>]
 let ``an Elm program uses what was bound, and every exception is a failure it can read`` () =
@@ -261,7 +261,7 @@ let ``an Elm program uses what was bound, and every exception is a failure it ca
 let ``a program sees the library's own record, not the generated module`` () =
     let folder = Directory.CreateTempSubdirectory "dotelm-storage-"
     try
-        let catalog = Bootstrap.load Libraries.root |> Result.bind (Bootstrap.add library)
+        let catalog = Libraries.withLibrary library
         let path = Path.Combine(folder.FullName, "note.txt")
         let app =
             $"""module Main exposing (main)
@@ -298,7 +298,7 @@ let ``a library may not expose the module that dotelm bind writes`` () =
         let manifest =
             File.ReadAllText(Path.Combine(library, "elm.json")).Replace("[\"Storage\"]", "[\"Storage\", \"Files\"]")
         File.WriteAllText(Path.Combine(folder.FullName, "elm.json"), manifest)
-        match Bootstrap.load Libraries.root |> Result.bind (Bootstrap.add folder.FullName) with
+        match Libraries.withLibrary folder.FullName with
         | Ok _ -> failwith "the library was accepted"
         | Error problems ->
             Assert.Equal<string list>([ "R020" ], problems |> List.map _.Code)
@@ -317,8 +317,7 @@ let private offering text =
             "src/Offer.elm", text
         ]
     let catalog =
-        Bootstrap.load Libraries.root
-        |> Result.bind (Bootstrap.extend "files" files)
+        Bootstrap.extend "files" files Libraries.catalog.Value
         |> Result.defaultWith (Diagnostics.text >> failwith)
     let app = "module Main exposing (main)\n\nimport Offer\n\n\nmain : Int\nmain =\n    1\n"
     let source = { Id = { Package = "app"; Name = [ "Main" ] }; Path = "src/Main.elm"; Text = app }

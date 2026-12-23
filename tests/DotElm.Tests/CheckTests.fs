@@ -93,7 +93,8 @@ let ``without rules or tests it says so`` () =
 let ``saving a file gives a new answer`` () =
     inProject [ "src/Stock.elm", stock strong ] (fun folder ->
         let catalog =
-            Bootstrap.load Project.libraries
+            Catalogs.load Project.libraries
+            |> Host.run
             |> Result.bind Project.withTests
             |> Result.defaultWith (fun _ -> failwith "catalog")
         let checker = Everything.Checker(folder, catalog, [ typeof<DotElm.Core.Order>.Assembly ])

@@ -8,7 +8,7 @@ open DotElm.Compiler.Checking
 open Xunit
 
 let private realCatalog () =
-    match Bootstrap.loadIncluding "verification-signatures" Libraries.root with
+    match Catalogs.loadWithTests Libraries.root |> DotElm.Cli.Host.run with
     | Ok catalog -> catalog
     | Error problems -> failwith (Diagnostics.text problems)
 
@@ -39,9 +39,9 @@ let ``unbundled html dependencies are explicit`` name =
 
 [<Fact>]
 let ``ordinary catalogs never parse or check test package modules`` () =
-    let catalog = Bootstrap.load Libraries.root |> Result.defaultWith (Diagnostics.text >> failwith)
+    let catalog = Libraries.catalog.Value
     Assert.DoesNotContain(Bootstrap.trees catalog, fun (source, _) -> source.Id.Package = "elm-explorations/test@1.2.1")
-    Assert.False((Bootstrap.read Libraries.root).ContainsKey "vendor/elm-explorations-test/src/Test.elm")
+    Assert.False((Libraries.files ()).ContainsKey "vendor/elm-explorations-test/src/Test.elm")
 
 [<Fact>]
 let ``the fuzz adapter has verified IL and direct calls rather than reflective test discovery`` () =

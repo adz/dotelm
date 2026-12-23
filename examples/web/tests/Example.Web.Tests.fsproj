@@ -8,7 +8,7 @@
     <Compile Include="WebTests.fs" />
     <Compile Include="TransactionTests.fs" />
     <ProjectReference Include="../library/Example.Web.fsproj" />
-    <ProjectReference Include="../../../src/DotElm.Compiler/DotElm.Compiler.fsproj" />
+    <ProjectReference Include="../../../src/DotElm.Cli/DotElm.Cli.fsproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />

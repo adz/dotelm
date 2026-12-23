@@ -22,7 +22,7 @@ let private root =
 let private web = Path.Combine(root, "examples", "web")
 let private catalog =
     lazy
-        (match Bootstrap.load root |> Result.bind (Bootstrap.add (Path.Combine(web, "library"))) with
+        (match DotElm.Cli.Catalogs.loadWith root [ Path.Combine(web, "library") ] |> DotElm.Cli.Host.run with
          | Ok catalog -> catalog
          | Error problems -> failwith (Diagnostics.text problems))
 let private app = File.ReadAllText(Path.Combine(web, "app", "src", "Main.elm"))

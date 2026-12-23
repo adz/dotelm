@@ -113,11 +113,14 @@ let private withLibraries (options: Options) : Result<Options, string> =
         |> Host.run
 
 let private catalog (options: Options) () =
-    Bootstrap.load (options |> Map.tryFind "--libraries" |> Option.defaultValue Project.libraries)
-    |> List.foldBack
-        (fun folder -> Result.bind (Bootstrap.add folder))
-        (List.rev (Libraries.builtIn @ several "--library" options))
-    |> Result.map (options |> Map.tryFind "--project" |> Option.map Bootstrap.forProject |> Option.defaultValue id)
+    flow {
+        let root = options |> Map.tryFind "--libraries" |> Option.defaultValue Project.libraries
+        let! catalog = Catalogs.loadWith root (Libraries.builtIn @ several "--library" options)
+        match Map.tryFind "--project" options with
+        | Some project -> return! Catalogs.forProject project catalog
+        | None -> return catalog
+    }
+    |> Host.run
 
 let private verificationCatalog options () = catalog options () |> Result.bind Project.withTests
 

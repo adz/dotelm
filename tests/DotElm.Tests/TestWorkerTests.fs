@@ -37,8 +37,8 @@ let private catalog =
     lazy
         (project "" (fun folder ->
             foreign folder |> ignore
-            Bootstrap.load Project.libraries
-            |> Result.bind (Bootstrap.add (Path.Combine(folder, "test-library")))
+            Catalogs.loadWith Project.libraries [ Path.Combine(folder, "test-library") ]
+            |> DotElm.Cli.Host.run
             |> Result.bind Project.withTests
             |> Result.defaultWith (Diagnostics.text >> failwith)))
 

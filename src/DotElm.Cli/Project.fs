@@ -10,7 +10,9 @@ open DotElm.Compiler.Checking
 
 /// Verification alone loads the bundled test catalog; application checking keeps its ordinary package scope.
 let withTests catalog =
-    Bootstrap.includePinned "verification-signatures" (Path.Combine(AppContext.BaseDirectory, "libraries")) catalog
+    Catalogs.loadWithTests (Path.Combine(AppContext.BaseDirectory, "libraries"))
+    |> Flow.map (fun wider -> Bootstrap.including wider catalog)
+    |> Host.run
 
 let package = "app"
 

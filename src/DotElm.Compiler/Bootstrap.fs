@@ -1,5 +1,5 @@
 /// The pinned library sources, and the small trusted part of them that Elm cannot check: what the JavaScript promises.
-/// Everything the compiler knows about particular libraries comes from the files read here.
+/// Everything the compiler knows about particular libraries comes from the texts given here.
 module DotElm.Compiler.Checking.Bootstrap
 
 open System
@@ -259,7 +259,7 @@ let private unpinned (manifest: Manifest) bound needs sources text = {
 let private profileName = "library-signatures/profile.txt"
 
 /// Builds a catalog from file contents by path. Paths are relative to the project and use `/`.
-let internal create (files: Map<string, string>) : Result<Catalog, Diagnostic list> =
+let create (files: Map<string, string>) : Result<Catalog, Diagnostic list> =
     let none = { Start = { Offset = 0; Line = 1; Column = 1 }; End = { Offset = 0; Line = 1; Column = 1 } }
     let collectors = ResizeArray<Diagnostics.Collector>()
     let collect path =
@@ -656,69 +656,27 @@ let internal create (files: Map<string, string>) : Result<Catalog, Diagnostic li
         | [] -> Ok { Profile = profile; Packages = packages; IsLibrary = false }
         | problems -> Error(Diagnostics.arrange problems)
 
-/// The files a catalog is built from.
-let internal read (projectRoot: string) : Map<string, string> =
-    let under folder pattern =
-        let path = Path.Combine(projectRoot, folder)
-        if Directory.Exists path then Directory.GetFiles(path, pattern, SearchOption.AllDirectories) else [||]
-    let signatures = under "library-signatures" "*.txt"
-    let packages =
-        signatures
-        |> Array.choose (fun path ->
-            entries (File.ReadAllText path)
-            |> List.tryPick (fun entry ->
-                match words entry.Text with
-                | [ "package"; _; _; "in"; folder ] -> Some folder
-                | _ -> None))
-    Array.concat [
-        signatures
-        yield! packages |> Array.map (fun folder -> under folder "elm.json")
-        yield! packages |> Array.map (fun folder -> under folder "*.elm")
-    ]
-    |> Array.map (fun path -> Path.GetRelativePath(projectRoot, path).Replace('\\', '/'), File.ReadAllText path)
-    |> Map.ofArray
+/// The folders of the packages that a text with signatures is about.
+let packageFolders (signatures: string) : string list =
+    entries signatures
+    |> List.choose (fun entry ->
+        match words entry.Text with
+        | [ "package"; _; _; "in"; folder ] -> Some folder
+        | _ -> None)
 
-let load (projectRoot: string) : Result<Catalog, Diagnostic list> = create (read projectRoot)
+/// Adds the packages of a wider catalog, and keeps this one's own where both have one.
+let including (wider: Catalog) (catalog: Catalog) = {
+    catalog with
+        Packages = Map.fold (fun packages name package -> Map.add name package packages) wider.Packages catalog.Packages
+}
 
-/// Loads an additional pinned catalog only for the caller's wider source scope.
-let loadIncluding (signatures: string) (projectRoot: string) : Result<Catalog, Diagnostic list> =
-    let extra = Path.Combine(projectRoot, signatures)
-    let files = read projectRoot
-    let files =
-        if Directory.Exists extra then
-            Directory.GetFiles(extra, "*.txt")
-            |> Array.fold
-                (fun files path ->
-                    let text = File.ReadAllText path
-                    let files = Map.add ("library-signatures/" + Path.GetFileName path) text files
-                    (files, entries text)
-                    ||> List.fold (fun files entry ->
-                        match words entry.Text with
-                        | [ "package"; _; _; "in"; folder ] ->
-                            let root = Path.Combine(projectRoot, folder)
-                            Directory.GetFiles(root, "*", SearchOption.AllDirectories)
-                            |> Array.filter (fun path -> path.EndsWith(".elm") || Path.GetFileName path = "elm.json")
-                            |> Array.fold
-                                (fun files path ->
-                                    Map.add
-                                        (Path.GetRelativePath(projectRoot, path).Replace('\\', '/'))
-                                        (File.ReadAllText path)
-                                        files)
-                                files
-                        | _ -> files))
-                files
-        else
-            files
-    create files
+let private nowhere = { Start = { Offset = 0; Line = 1; Column = 1 }; End = { Offset = 0; Line = 1; Column = 1 } }
 
-/// Adds a wider pinned source scope without replacing the caller's existing package configuration.
-let includePinned signatures root (catalog: Catalog) =
-    loadIncluding signatures root
-    |> Result.map (fun wider -> {
-        catalog with
-            Packages =
-                Map.fold (fun packages name package -> Map.add name package packages) wider.Packages catalog.Packages
-    })
+/// For whoever reads the files: one of them cannot be read.
+let unreadable (path: string) (reason: string) : Diagnostic list =
+    let collector = Diagnostics.Collector(path, [])
+    collector.Report "K002" nowhere "library files that can be read" reason [] |> ignore
+    collector.All
 
 /// The module that a list for `dotelm bind` beside elm.json has written.
 let private boundModule (file: string) (text: string) =
@@ -750,13 +708,13 @@ let private boundModules files (manifest: Manifest) report =
 
 /// Adds a library from its files, named by where they are in its folder: `elm.json`, and modules under `src`. What they
 /// depend on must be there already.
-let internal extend
+let extend
     (folder: string)
     (files: Map<string, string>)
     (catalog: Catalog)
     : Result<Catalog, Diagnostic list> =
     let path = folder + "/elm.json"
-    let none = { Start = { Offset = 0; Line = 1; Column = 1 }; End = { Offset = 0; Line = 1; Column = 1 } }
+    let none = nowhere
     let collector = Diagnostics.Collector(path, [])
     let report expected found = collector.Report "K002" none expected found [] |> ignore
     let read =
@@ -810,32 +768,17 @@ let internal extend
             Ok { catalog with Packages = catalog.Packages.Add(id, package) }
         | problems -> Error(Diagnostics.arrange problems)
 
-/// The same for the project in this folder, which may be a library whose own code is checked and proved.
-let forProject (folder: string) (catalog: Catalog) =
-    let path = Path.Combine(folder, "elm.json")
+/// The same for a project with this elm.json, which may be a library whose own code is checked and proved.
+let forProject (manifest: string) (catalog: Catalog) =
     let isLibrary =
-        File.Exists path
-        && (try
-                use document = JsonDocument.Parse(File.ReadAllText path)
-                match document.RootElement.TryGetProperty "type" with
-                | true, kind -> kind.ValueKind = JsonValueKind.String && kind.GetString() = "package"
-                | _ -> false
-            with :? JsonException ->
-                false)
+        try
+            use document = JsonDocument.Parse manifest
+            match document.RootElement.TryGetProperty "type" with
+            | true, kind -> kind.ValueKind = JsonValueKind.String && kind.GetString() = "package"
+            | _ -> false
+        with :? JsonException ->
+            false
     { catalog with IsLibrary = isLibrary }
-
-/// Adds the library in a folder.
-let add (folder: string) (catalog: Catalog) : Result<Catalog, Diagnostic list> =
-    let name = Path.GetFileName(Path.GetFullPath folder)
-    let modules = Path.Combine(folder, "src")
-    [
-        if File.Exists(Path.Combine(folder, "elm.json")) then Path.Combine(folder, "elm.json")
-        if Directory.Exists modules then yield! Directory.GetFiles(modules, "*.elm", SearchOption.AllDirectories)
-        yield! Directory.GetFiles(folder, "*.bind.json")
-    ]
-    |> List.map (fun path -> Path.GetRelativePath(folder, path).Replace('\\', '/'), File.ReadAllText path)
-    |> Map.ofList
-    |> fun files -> extend name files catalog
 
 /// Adds fresh tooling modules to an existing package in a separate catalog, never mutating pinned source files.
 let generated (sources: SourceFile list) (catalog: Catalog) =

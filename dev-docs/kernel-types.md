@@ -7,7 +7,7 @@ reviewable trusted input, not evidence that an implementation has the right ABI.
 
 Task 04e creates versioned data under `library-signatures/`, outside compiler source. Each entry identifies the package,
 version and source checksum it authorises, a nominal header or kernel reference, a fully qualified rank-1 scheme, its allowed
-owners, and a short source-contract reason. `Bootstrap.load` validates the catalog and the pinned `elm.json` dependency /
+owners, and a short source-contract reason. `Bootstrap.create` validates the catalog and the pinned `elm.json` dependency /
 exposed-module lists. Local application sources receive no kernel/effect-manager authority. An import of a kernel name never
 grants authority by itself. There is no network fallback, wildcard signature, or “unknown kernel has type a”.
 

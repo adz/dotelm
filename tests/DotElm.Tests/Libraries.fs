@@ -9,7 +9,14 @@ open DotElm.Compiler
 open DotElm.Compiler.Checking
 
 let root = Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, "../.."))
-let files () = Bootstrap.read root
+let files () =
+    DotElm.Cli.Catalogs.read root [ "library-signatures" ]
+    |> DotElm.Cli.Host.run
+    |> Result.defaultWith (string >> failwith)
+
+/// The library in a folder, beside the pinned ones.
+let withLibrary folder =
+    DotElm.Cli.Catalogs.loadWith root [ folder ] |> DotElm.Cli.Host.run
 
 let build files =
     match Bootstrap.create files with
