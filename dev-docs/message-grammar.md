@@ -34,7 +34,7 @@ of Elm functions.
 | `until("\r\n")`, `until(boundary)` | It goes on until this text, or what this field holds, and stops in front of it |
 | `untilEnd` | It goes on to the end of what is around it |
 | `untilComplete` | A frame ends as soon as its fields say that it is complete |
-| `untilSilence(4ms)`, `untilSilence(quiet)` | A frame ends when no byte has come for this time |
+| `untilSilence(3.5bytes)`, `untilSilence(33bits)`, `untilSilence(4ms)`, `untilSilence(quiet)` | A frame ends when no byte has come for this time: what so many bytes or bits take on this line, or a fixed time |
 | `switch(function)`, `else` | A field that is already known decides which message follows |
 | `bigEndian`, `littleEndian`, `endian(wiring)` | Which byte of a number comes first, or which field says so |
 | `skip : u8` | A line without a name: it is read past, and is not in the Elm type |
@@ -79,7 +79,7 @@ frame Tcp(Body)
     unit        : u8
     body        : Body size(length - 1)
 
-frame Serial(Body) untilComplete else untilSilence(4ms)    -- 3.5 bytes at 9600 baud
+frame Serial(Body) untilComplete else untilSilence(3.5bytes)
     unit : u8
     body : Body max(253)
     crc  : u16 littleEndian = Crc.modbus(unit, body)
@@ -201,18 +201,18 @@ It has the same messages in another frame, without a length. What ends a frame i
 Nothing about it is left to the driver:
 
 - `untilComplete`: the fields say so themselves. We asked for three registers, so we know how long the answer is.
-- `else untilSilence(4ms)`: for a message that does not say it, such as `Unexpected`, or that stopped halfway. After
+- `else untilSilence(3.5bytes)`: for a message that does not say it, such as `Unexpected`, or that stopped halfway. After
   a bad message, everything up to the next silence is dropped.
 
-The specification says the time of 3.5 bytes, which is 4 ms at 9600 baud. A faster line needs less, and a USB adapter can
-hold bytes back for longer, so a program can choose. The frame then takes the time as an input:
+That is the time in which 3.5 bytes could be sent, as in the specification: 4 ms at 9600 baud, and less on a faster line. A
+USB adapter can hold bytes back for longer, so a program can choose. The frame then takes the time as an input:
 `frame Serial(Body) input(quiet : Time) untilComplete else untilSilence(quiet)`.
 
 What it showed:
 
-- `untilComplete` and `untilSilence` are new words, and so is a time, such as `4ms`. There is no unit that follows the
-  speed of the line. Counting in bytes is a habit of Modbus. PROFIBUS and BACnet MS/TP count in bits, so a unit `bits` is
-  worth adding when one of them gets a grammar.
+- `untilComplete` and `untilSilence` are new words, and so are times. Serial protocols count silence in the time that data
+  takes: Modbus in bytes, PROFIBUS and BACnet MS/TP in bits. A byte on the line is more than 8 bits, because it has a start
+  bit, a stop bit and perhaps a parity bit. So the settings of the line decide how long `3.5bytes` is.
 - Silence alone is a poor end. A computer that is busy, or a USB adapter, makes a pause inside a message, and one message
   becomes two.
 - `untilEnd` is followed by `crc`. It has to mean the end of the frame less what still follows, which the checker can
