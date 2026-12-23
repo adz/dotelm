@@ -161,8 +161,8 @@ let private answer (session: Inspect.Session) (parameters: JsonNode) =
 let private prepare (session: Inspect.Session) =
     try
         session.Prepare()
-    with _ ->
-        ()
+    with problem ->
+        eprintfn "The project could not be checked before the first question: %s" problem.Message
 
 /// Answers one message, if it asks for an answer.
 let private respond (session: Inspect.Session) (send: JsonNode -> unit) (message: JsonNode) =

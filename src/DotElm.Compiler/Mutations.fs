@@ -227,7 +227,7 @@ let generate (source: string) =
         changes |> Seq.distinctBy _.Source |> List.ofSeq
 
 let spread projectName seed maximum (items: ('project * Change) list) =
-    let random = Random seed
+    let random = Axial.Random.seeded seed
     let groups =
         items
         |> List.groupBy (fun (_, change) -> change.Kind)

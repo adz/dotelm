@@ -227,7 +227,7 @@ let private campaign (go: unit -> bool) (context: Context) (sources: SourceFile 
     let selected = Mutations.spread (fun (file: SourceFile) -> file.Path) context.Options.Seed 2000 candidates
     // Several at a time, but never more than are still wanted, so that the answer is the one that they give in turn.
     // A proof uses more than one thread itself, and has a time limit.
-    let several = max 1 (System.Environment.ProcessorCount / 2)
+    let several = OwnThreads.perProcessor (fun processors -> processors / 2)
     let rec next valid index remaining found =
         let wanted = List.truncate (context.Options.Count - valid) remaining
         let tried =

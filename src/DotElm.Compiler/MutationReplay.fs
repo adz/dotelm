@@ -288,7 +288,7 @@ let inspect library contents assumed (prepared: Map<ModuleId, Module>) (report: 
         }
     let decided = report.Answers |> List.filter (fun answer -> answer.Verdict <> Checks.Verdict.Unknown) |> Array.ofList
     // Each answer has a process of its own. With more of them at once, some would start too slowly.
-    decided |> OwnThreads.map (min 4 Environment.ProcessorCount) observe |> List.ofArray
+    decided |> OwnThreads.map (OwnThreads.perProcessor (min 4)) observe |> List.ofArray
 
 let audit library contents modules report seed tier =
     let _, rules = prepare modules
