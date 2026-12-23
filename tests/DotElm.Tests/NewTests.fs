@@ -73,7 +73,7 @@ let ``a new control program is right as it is made`` () =
     inFolder (fun folder ->
         dotelm folder [ "new"; "tank"; "--control" ] |> expect 0 "Made tank"
         let tank = Path.Combine(folder, "tank")
-        dotelm tank [ "check"; "--project"; "." ] |> expect 0 "OK: 5 rules proved, 2 tests passed."
+        dotelm tank [ "check"; "--project"; "." ] |> expect 0 "OK: 5 rules proved, 3 tests passed."
         dotelm tank [ "format"; "--project"; "."; "--check" ] |> expect 0 "")
 
 [<Fact>]

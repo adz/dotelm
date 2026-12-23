@@ -252,10 +252,28 @@ let ``changes get the same outcome without a second run of the prover's answers`
         report.Mutants |> List.map (fun mutant -> mutant.Line, mutant.Before, mutant.After, mutant.Outcome), trials
     let audited, trials = outcomes true
     let quick, none = outcomes false
-    Assert.Equal<(int * string * string * string) list>(audited, quick)
+    Assert.Equal(audited.Length, quick.Length)
+    let differing = List.zip audited quick |> List.filter (fun (one, other) -> one <> other)
+    Assert.True(differing.IsEmpty, sprintf "%A" differing)
     Assert.Contains(quick, fun (_, _, _, outcome) -> outcome = "KILLED")
     Assert.True(trials > 0)
     Assert.Equal(0, none)
+
+/// Every look at the clock costs 25 ms here. Quick proofs run out of time, as on a busy computer, and full ones do not.
+[<Fact>]
+let ``changes get the same outcome when the computer is too busy for quick proofs`` () =
+    let outcomes clock =
+        let options = { MutationTesting.defaults with Count = 30; Audit = false; Clock = clock }
+        MutationTesting.run catalog.Value Generated.library None (sample ()) options
+        |> Result.defaultWith failwith
+        |> _.Mutants
+        |> List.map (fun mutant -> mutant.Line, mutant.Before, mutant.After, mutant.Outcome)
+    let calm = outcomes MutationTesting.defaults.Clock
+    let time = ref 0L
+    let busy = outcomes (fun () -> System.Threading.Interlocked.Add(time, 25L))
+    Assert.Equal(calm.Length, busy.Length)
+    let differing = List.zip calm busy |> List.filter (fun (one, other) -> one <> other)
+    Assert.True(differing.IsEmpty, sprintf "%A" differing)
 
 [<Fact>]
 let ``mutation options reject counts outside the work bound`` () =

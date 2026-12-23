@@ -5,7 +5,7 @@ import Bitwise
 
 modbus : List Int -> Int
 modbus bytes =
-    List.foldl (\byte crc -> shift 8 (Bitwise.xor crc byte)) 0xFFFF bytes
+    bytes |> List.foldl (\byte crc -> Bitwise.xor crc byte |> shift 8) 0xFFFF
 
 
 shift : Int -> Int -> Int

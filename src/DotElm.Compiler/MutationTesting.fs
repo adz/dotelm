@@ -12,8 +12,10 @@ type Options = {
     Full: bool
     /// Also runs every answer of the prover in compiled code, to look for its faults. That takes most of the time.
     Audit: bool
+    /// Milliseconds, for the time that a quick proof may take.
+    Clock: unit -> int64
 }
-let defaults = { Count = 50; Seed = 217; Full = false; Audit = true }
+let defaults = { Count = 50; Seed = 217; Full = false; Audit = true; Clock = fun () -> System.Environment.TickCount64 }
 type Mutant = {
     Index: int
     File: string
@@ -83,11 +85,17 @@ let private refused (tests: Tests option) (sources: SourceFile list) (options: O
     else
         None
 
+/// Whether a quick proof stopped only because its time was up, which may be the computer's fault.
+let private hurried (answers: Checks.Answer list) =
+    answers |> List.exists (fun answer -> answer.Reason = Some ChecksOutcome.Reason.QuickTimeBudget)
+
 /// What fails and what is not decided before any change.
 let private baseline (context: Context) original =
+    let checker = Checks.Checker(context.Library, context.Contents, context.Options.Clock)
     let answers =
         try
-            Checks.Checker(context.Library, context.Contents).Run(original, quick = not context.Options.Full).Answers
+            let answers = checker.Run(original, quick = not context.Options.Full).Answers
+            if hurried answers then checker.Run(original, quick = false).Answers else answers
         with _ -> []
     let having verdict =
         answers
@@ -117,7 +125,7 @@ let private judge (context: Context) (audits: Mutations.Observation list) detail
 
 /// Proves a changed program that compiles, and replays every answer in compiled code when the options ask for it.
 let private examineProofs (context: Context) seed modules =
-    let checker = Checks.Checker(context.Library, context.Contents)
+    let checker = Checks.Checker(context.Library, context.Contents, context.Options.Clock)
     let mutable detail = ""
     let prove quick =
         try
@@ -149,33 +157,36 @@ let private examineProofs (context: Context) seed modules =
         |> List.filter (fun answer ->
             answer.Verdict = Checks.Verdict.Unknown && not (context.Undecided.Contains(qualified answer.Property)))
         |> List.map _.Diagnostic.Found
-    judge context audits detail unknowns, detail, audits, unknowns
+    judge context audits detail unknowns, detail, audits, unknowns, hurried complete.Answers
 
 let private examine (context: Context) seed changed modules =
-    let outcome, detail, audits, unknowns = examineProofs context seed modules
+    let outcome, detail, audits, unknowns, hurried = examineProofs context seed modules
     let undecided = outcome |> Option.forall (fun name -> List.contains name [ "SURVIVED-UNKNOWN"; "BASELINE-FAILS" ])
     let failing = if undecided then context.Tests |> Option.bind (fun tests -> tests.Failing changed) else None
     match failing, outcome with
-    | Some test, _ -> "KILLED-BY-TEST", test, audits, unknowns
-    | None, Some outcome -> outcome, detail, audits, unknowns
+    | Some test, _ -> "KILLED-BY-TEST", test, audits, unknowns, false
+    | None, Some outcome ->
+        let hurried = hurried && outcome = "SURVIVED-UNKNOWN"
+        outcome, detail, audits, unknowns, hurried
     | None, None ->
         let differences =
             MutationValues.compare context.Library context.Contents context.Own context.Original modules seed
         let outcome =
             if differences |> List.exists (fun audit -> audit.Failure.IsSome) then "MISSED" else "POSSIBLY-EQUIVALENT"
-        outcome, detail, audits @ differences, unknowns
+        outcome, detail, audits @ differences, unknowns, false
 
+/// The mutant, and whether more time could give it a better answer.
 let private attempt (context: Context) sources index (source: SourceFile) (change: Mutations.Change) =
     let after = { source with Text = change.Source }
     let watch = Stopwatch.StartNew()
     let snapshot, reply = Session.update 2L [ Session.Replace after ] context.Snapshot
-    let outcome, detail, audits, unknowns =
+    let outcome, detail, audits, unknowns, hurried =
         if reply.Diagnostics.IsEmpty then
             let changed =
                 sources |> List.map (fun (file: SourceFile) -> if file.Path = source.Path then after else file)
             examine context (context.Options.Seed + index) changed (context.Lower snapshot reply.Interfaces)
         else
-            "INVALID", Diagnostics.text reply.Diagnostics, [], []
+            "INVALID", Diagnostics.text reply.Diagnostics, [], [], false
     {
         Index = index
         File = source.Path
@@ -190,7 +201,8 @@ let private attempt (context: Context) sources index (source: SourceFile) (chang
         Milliseconds = watch.ElapsedMilliseconds
         Audits = audits
         Unknowns = unknowns
-    }
+    },
+    hurried
 
 /// Tries changes in seeded order until `Count` of them compile, for as long as it may.
 let private campaign (go: unit -> bool) (context: Context) (sources: SourceFile list) =
@@ -212,7 +224,14 @@ let private campaign (go: unit -> bool) (context: Context) (sources: SourceFile 
             |> OwnThreads.map several (fun (offset, (source, change)) ->
                 if go () then Some(attempt context sources (index + offset) source change) else None)
             |> List.ofArray
-        let mutants = List.choose id tried
+        // They take time from each other, so one that ran out of it is tried again alone, and gets more.
+        let patient = { context with Context.Options = { context.Options with Full = true } }
+        let mutants =
+            List.zip wanted tried
+            |> List.choose (function
+                | (source, change), Some(mutant, true) when go () ->
+                    Some(attempt patient sources mutant.Index source change |> fst)
+                | _, found -> Option.map fst found)
         let valid = valid + (mutants |> List.filter (fun mutant -> mutant.Outcome <> "INVALID") |> List.length)
         let found = found @ mutants
         if wanted.IsEmpty || mutants.Length < wanted.Length then

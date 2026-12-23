@@ -31,12 +31,31 @@ of Elm functions.
 | `range(1..125)`, `oneOf(" -")` | It is one of these |
 | `repeat(count)` | So many of them |
 | `size(length - 1)` | It fills exactly so many bytes |
-| `until(crlf)`, `until(end)` | It goes on until this |
+| `until("\r\n")`, `until(boundary)` | It goes on until this text, or what this field holds, and stops in front of it |
+| `untilEnd`, `untilSilence` | It goes on to the end of what is around it, or until the line is quiet |
 | `switch(function)`, `else` | A field that is already known decides which message follows |
-| `order(big)`, `order(little)` | Which byte of a number comes first |
+| `bigEndian`, `littleEndian`, `endian(wiring)` | Which byte of a number comes first, or which field says so |
 | `skip : u8` | A line without a name: it is read past, and is not in the Elm type |
 | `peek(u8)` | Looks without using it up |
-| `input(asked : Request)` | Something known outside: to the message around it, or to the conversation |
+| `input(count : u16)` | What a message has to be given: by the message that names it, or by the conversation |
+| `reply(Registers(count))` | The message that answers this one, and what it is given |
+
+Inside parentheses are only names and values of the grammar itself, and the words of the language are always outside. So a
+field may have any name, such as `end`.
+
+The types are `u8`, `u16` and so on by the number of bits, so also `u1` for a flag; `s16` for a number that may be negative;
+`f32`; `char` and `text`. A message fills whole bytes. Codes with a meaning get names, and `else` keeps a number that is not
+in the list, because devices send those:
+
+```text
+values Reason : u8
+    1 IllegalFunction
+    2 IllegalAddress
+    3 IllegalValue
+    4 DeviceFailed
+    6 DeviceBusy
+    else Other
+```
 
 A branch of a `switch` only names a message, and several values may share one. So the switch of a large protocol is its table
 of contents, each message is short, and they can be in several files. A `switch` is a line like any other, with fields before
@@ -47,7 +66,7 @@ A length or count is said once. `values : u16 repeat(count)` is enough to read, 
 ## Modbus
 
 ```text
-grammar Modbus order(big)
+grammar Modbus bigEndian
 
 -- The two frames. The messages inside are the same.
 
@@ -58,10 +77,10 @@ frame Tcp(Body)
     unit        : u8
     body        : Body size(length - 1)
 
-frame Serial(Body) ends(silence)
+frame Serial(Body) untilSilence
     unit : u8
-    body : Body until(end) max(253)
-    crc  : u16 order(little) = Crc.modbus(unit, body)
+    body : Body untilEnd max(253)
+    crc  : u16 littleEndian = Crc.modbus(unit, body)
 
 -- What can be asked, and what the answer to each looks like.
 
@@ -86,74 +105,75 @@ message Reply input(asked : Request)
 
 -- Reading
 
-message ReadCoils reply(Bits)
+message ReadCoils reply(Bits(count))
     address : u16
     count   : u16 range(1..2000)
 
-message ReadInputs reply(Bits)
+message ReadInputs reply(Bits(count))
     address : u16
     count   : u16 range(1..2000)
 
-message ReadHoldingRegisters reply(Registers)
+message ReadHoldingRegisters reply(Registers(count))
     address : u16
     count   : u16 range(1..125)
 
-message ReadInputRegisters reply(Registers)
+message ReadInputRegisters reply(Registers(count))
     address : u16
     count   : u16 range(1..125)
 
-message Bits input(asked)
-    bytes  : u8 = (asked.count + 7) / 8
+message Bits input(count : u16)
+    bytes  : u8 = (count + 7) / 8
     packed : u8 repeat(bytes)              -- eight coils in a byte, the lowest bit first
 
-message Registers input(asked)
-    bytes  : u8 = asked.count * 2
-    values : u16 repeat(asked.count)
+message Registers input(count : u16)
+    bytes  : u8 = count * 2
+    values : u16 repeat(count)
 
 -- Writing
 
-message WriteCoil reply(SameCoil)
+message WriteCoil reply(SameCoil(address, value))
     address : u16
     value   : u16 oneOf(0x0000, 0xFF00)    -- off, on
 
-message WriteRegister reply(SameRegister)
+message WriteRegister reply(SameRegister(address, value))
     address : u16
     value   : u16
 
-message WriteCoils reply(Written)
+message WriteCoils reply(Written(address, count))
     address : u16
     count   : u16 range(1..1968)
     bytes   : u8 = (count + 7) / 8
     packed  : u8 repeat(bytes)
 
-message WriteRegisters reply(Written)
+message WriteRegisters reply(Written(address, count))
     address : u16
     count   : u16 range(1..123)
     bytes   : u8 = count * 2
     values  : u16 repeat(count)
 
-message SameCoil input(asked)
-    address : u16 = asked.address
-    value   : u16 = asked.value
+message SameCoil input(sentAddress : u16, sentValue : u16)
+    address : u16 = sentAddress
+    value   : u16 = sentValue
 
-message SameRegister input(asked)
-    address : u16 = asked.address
-    value   : u16 = asked.value
+message SameRegister input(sentAddress : u16, sentValue : u16)
+    address : u16 = sentAddress
+    value   : u16 = sentValue
 
-message Written input(asked)
-    address : u16 = asked.address
-    count   : u16 = asked.count
+message Written input(sentAddress : u16, sentCount : u16)
+    address : u16 = sentAddress
+    count   : u16 = sentCount
 
 -- When it goes wrong
 
 message Refused
-    reason : u8    -- 1 function, 2 address, 3 value not allowed; 4 device failed
+    reason : Reason
 
 message Unexpected
-    rest : u8 until(end) max(252)
+    rest : u8 untilEnd max(252)
 ```
 
-`asked.reply` is the message that the request names as its reply.
+`asked.reply` is the message that the request names as its reply. A request says what it passes on, and the reply says
+what it needs, with a type, as a call and a function do. So two requests can share one reply.
 
 `Request` is a message of this grammar, and so also a type of the Elm module made from it. `input(asked : Request)` makes the
 reader of a reply a function of one. The conversation keeps what it sent, and gives it:
@@ -179,8 +199,8 @@ It has the same messages in another frame, without a length: a frame ends when t
 
 What it showed:
 
-- `ends(silence)` is a new word. How long the silence is depends on the speed of the line, so the driver decides that.
-- `until(end)` is followed by `crc`. It has to mean the end of the frame less what still follows, which the checker can
+- `untilSilence` is a new word. How long the silence is depends on the speed of the line, so the driver decides that.
+- `untilEnd` is followed by `crc`. It has to mean the end of the frame less what still follows, which the checker can
   work out only when that has a fixed size, and must refuse otherwise.
 - A checksum is over bytes, not over values. `Crc.modbus` gets the bytes that `unit` and `body` were read from.
 
@@ -212,14 +232,15 @@ collects them.
 message ReplyLine
     code : digit repeat(3)
     mark : char oneOf(" -")
-    text : char until(crlf) max(507)
+    text : char until("\r\n") max(507)
+    skip : text = "\r\n"
 ```
 
 What the client says, in part:
 
 ```text
 message Command
-    verb : text until(crlf, " ") max(12) anyCase
+    verb : text until("\r\n", " ") max(12) anyCase
     switch(verb)
         "HELO" Hello
         "MAIL" From
@@ -227,19 +248,22 @@ message Command
         else   Unknown
 
 message Hello
-    gap    : char = " "
-    domain : char until(crlf) max(255)
+    skip   : text = " "
+    domain : char until("\r\n") max(255)
+    skip   : text = "\r\n"
 
 message From
-    gap    : text = " FROM:<"
+    skip   : text = " FROM:<"
     sender : char until(">") max(254)
-    end    : text until(crlf) max(200)
+    skip   : text until("\r\n") max(200)
+    skip   : text = "\r\n"
 
 message Data
-    end : text = crlf
+    skip : text = "\r\n"
 
 message Unknown
-    rest : char until(crlf) max(507)
+    rest : char until("\r\n") max(507)
+    skip : text = "\r\n"
 ```
 
 The text of a mail. A line with only `.` ends it, so a line that begins with `.` is sent with one more.
@@ -252,11 +276,13 @@ message MailLine
         else Plain
 
 message Dotted
-    dot  : char = "."
-    rest : char until(crlf) max(998)
+    skip : char = "."
+    rest : char until("\r\n") max(998)
+    skip : text = "\r\n"
 
 message Plain
-    text : char until(crlf) max(998)
+    text : char until("\r\n") max(998)
+    skip : text = "\r\n"
 ```
 
 What it showed:
@@ -267,14 +293,15 @@ What it showed:
 - Writing `Plain` with a text that begins with `.` gives a line that reads back as `Dotted`. The checker has to find this,
   and the writer has to refuse it. A mail with such a line is otherwise cut short, or lets its author give commands.
 - `Dotted` with an empty `rest` is the end of the mail. That is a decision, so it is the conversation's.
-- `gap` and `end` have no meaning of their own, so they are better written as `skip`, which keeps them out of the Elm type.
-- **Open:** `until(crlf)` uses up the line break, and `verb` must stop before it and leave it. One word cannot do both.
+- The space and the line break have no meaning of their own. `skip` keeps them out of the Elm type.
+- `verb` must stop before the space and leave it. So `until` never uses up what it stops at, and the next line reads it.
+- The mark may also occur in the data. Reading would then stop too soon, so writing such a value is refused.
 
 ## Not tried yet
 
 - A field that decides what the fields before it mean: `kind : peek(u8) at(3)`, three bytes further on. Every branch then
   needs that field in that place, or what is written reads back as something else.
-- Fields smaller than a byte, such as flags, and the order of bits, which messages on a CAN bus need.
+- The order of bits, which messages on a CAN bus need.
 - The order of a number of 64 bits in four registers.
 - A message inside itself, such as a list in a list.
 
@@ -285,11 +312,18 @@ What it showed:
 - Whatever is written reads back as the same value. What would not is refused.
 - Every error names the field and the byte.
 - Reading ends, and holds no more than a known number of bytes.
+- Every field can be reached.
+- `Other 2` would read back as `IllegalAddress`, so writing it is refused.
+- After `untilEnd` only fields of a known size follow.
+
+Whether the grammar is the right one shows only on recorded messages. A project keeps two folders of them, which must be read
+and which must be refused, and the tool says which lines of the grammar none of them used.
 
 ## Byte order
 
-`order(...)` can stand on the grammar, a message, a branch or a field. The nearest one holds, also for the messages inside.
-Without any, a number of more than one byte is refused: a forgotten order gives wrong numbers and no error.
+`bigEndian`, `littleEndian` and `endian(...)` can stand on the grammar, a message, a branch or a field. The nearest one holds,
+also for the messages inside. Without any, a number of more than one byte is refused: a forgotten byte order gives wrong
+numbers and no error.
 
 The message may decide it, as in a TIFF file:
 
@@ -297,17 +331,23 @@ The message may decide it, as in a TIFF file:
 message Tiff
     mark : char repeat(2)
     switch(mark)
-        "II" Body order(little)
-        "MM" Body order(big)
+        "II" Body littleEndian
+        "MM" Body bigEndian
 ```
 
-Or the device does. Modbus has no numbers of 32 bits, so makers put them in two registers, in the order that they like. The
-four ways are known by letters: `abcd`, `cdab`, `badc` and `dcba`.
+Or the device does. Modbus has no numbers of 32 bits, so makers put them in two registers, each in their own way:
 
 ```text
-message Temperature input(wiring : Order)
-    value : f32 order(wiring)
+message Temperature input(wiring : Endian)
+    value : f32 endian(wiring)
 ```
+
+| `Endian` | Bytes on the line |
+| --- | --- |
+| `BigEndian` | A B C D |
+| `LittleEndian` | D C B A |
+| `BigEndianSwapped` | B A D C |
+| `LittleEndianSwapped` | C D A B |
 
 The order has to be known before the first number that needs it. Whether it is the right one for a device cannot be checked.
 A tool could show one known value in all four.
@@ -317,7 +357,7 @@ A tool could show one known value in all four.
 A request names its reply, so that one can never be taken for another:
 
 ```text
-message ReadHoldingRegisters reply(Registers)
+message ReadHoldingRegisters reply(Registers(count))
 ```
 
 The reply need not come next. A device may have to wait, or read something else first. So an incoming request gives the
@@ -386,12 +426,12 @@ What a new device does is found by recording it. The recording stays as a test, 
 | [Spicy](https://docs.zeek.org/projects/spicy) (C++) | Reads | Code in hooks inside the grammar | No |
 | [Kaitai Struct](https://doc.kaitai.io/serialization.html) (many) | Writes only in Java and Python | No | No |
 
-RecordFlux is nearest, and is to be read before the grammar is settled: what its messages can say, and which mistakes in a
-specification it finds. Its state machines are a second language; here they are Elm, which has a checker and a prover already.
+RecordFlux is nearest. Named values, sizes in bits, the two folders of recorded messages and the check that every field can
+be reached come from it. Its code is proved, where here only the state machines are. It has one byte order for a message, no
+text up to a mark, no negative numbers and no time limits, and its state machines are a second language beside Elm.
 
 ## Before it is built
 
-1. Settle the two open points on text.
-2. Write the driver, so that the state machines in [examples/protocol](../examples/protocol) reach a real line. If that is not
+1. Write the driver, so that the state machines in [examples/protocol](../examples/protocol) reach a real line. If that is not
    clearly simpler than `Modbus.fs`, a grammar in front of it will not help.
-3. Then the grammar itself, with Modbus TCP as its first user and the tests that `Modbus.fs` passes today.
+2. Then the grammar itself, with Modbus TCP as its first user and the tests that `Modbus.fs` passes today.

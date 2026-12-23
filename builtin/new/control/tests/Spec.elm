@@ -50,4 +50,11 @@ suite =
                 simulate 10 { level = 0, temperature = 10 }
                     |> List.any (\( _, outputs ) -> outputs.heater)
                     |> Expect.equal False
+        , test "is not filled again before the level is below 60" <|
+            \_ ->
+                Tank.start
+                    |> Tank.scan { level = 70, temperature = 60, stopPressed = False }
+                    |> Tuple.second
+                    |> .inlet
+                    |> Expect.equal False
         ]

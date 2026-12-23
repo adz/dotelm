@@ -23,13 +23,15 @@ read body bytes =
             List.length bytes - 2
 
         crc =
-            Crc.modbus (List.take end bytes)
+            bytes |> List.take end |> Crc.modbus
     in
     if end < 1 then
         Err { field = "crc", at = List.length bytes, found = "the end" }
 
-    else if List.drop end bytes /= [ modBy 256 crc, crc // 256 ] then
+    else if (bytes |> List.drop end) /= [ modBy 256 crc, crc // 256 ] then
         Err { field = "crc", at = end, found = "another checksum" }
 
     else
-        Wire.read (Wire.map2 (\unit value -> { unit = unit, body = value }) (Wire.u8 "unit") body) (List.take end bytes)
+        bytes
+            |> List.take end
+            |> Wire.read (Wire.map2 (\unit value -> { unit = unit, body = value }) (Wire.u8 "unit") body)

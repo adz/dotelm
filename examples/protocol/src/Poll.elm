@@ -4,7 +4,7 @@ module Poll exposing (Action(..), Event(..), Fault(..), State(..), next)
 -}
 
 import Modbus.ReadHoldingRegisters exposing (Registers, Request)
-import Modbus.Reply exposing (Reply(..))
+import Modbus.Reply exposing (Reason, Reply(..))
 import Wire exposing (Problem)
 
 
@@ -29,7 +29,8 @@ type Action
 
 type Fault
     = NoAnswer
-    | DeviceRefused Int
+    | Unreadable Problem
+    | DeviceRefused Reason
     | ConnectionLost
 
 
@@ -46,11 +47,11 @@ next event state =
         ( Arrived (Refused reason), Waiting _ ) ->
             ( Resting, [ Report (DeviceRefused reason) ] )
 
-        ( Garbled _, Waiting { asked, tries } ) ->
-            askAgain asked tries
+        ( Garbled problem, Waiting { asked, tries } ) ->
+            askAgain asked tries (Unreadable problem)
 
         ( TimeUp, Waiting { asked, tries } ) ->
-            askAgain asked tries
+            askAgain asked tries NoAnswer
 
         ( Disconnected, _ ) ->
             ( Resting, [ Report ConnectionLost ] )
@@ -69,10 +70,10 @@ ask request tries =
     )
 
 
-askAgain : Request -> Int -> ( State, List Action )
-askAgain request tries =
+askAgain : Request -> Int -> Fault -> ( State, List Action )
+askAgain request tries fault =
     if tries < 3 then
         ask request (tries + 1)
 
     else
-        ( Resting, [ Report NoAnswer ] )
+        ( Resting, [ Report fault ] )

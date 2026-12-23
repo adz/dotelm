@@ -29,9 +29,18 @@ type Conversing = {
     ErrorBytes: int64
 }
 
+module private Memory =
+    let usedBy (identifier: int) =
+        try
+            use running = Process.GetProcessById identifier in running.WorkingSet64
+        with
+        | :? ArgumentException
+        | :? InvalidOperationException -> 0L
+
 /// A program that stays running and answers each line it is given with one line.
 /// Once it has ended, every question gives the reason.
-type Conversation(settings: Conversing) =
+type Conversation(settings: Conversing, ?memoryUsedBy: int -> int64) =
+    let memoryOf = defaultArg memoryUsedBy Memory.usedBy
     let now (made: Flow<unit, Never, 'value>) =
         match made |> Flow.run () with
         | Exit.Success value -> value
@@ -74,22 +83,18 @@ type Conversation(settings: Conversing) =
     let running = program |> Flow.race (Deferred.await ended) |> App.start ProcessHostEnvironment.live
 
     let reasonItEnded: Flow<unit, Ended, string> = Deferred.await ended |> Flow.map Never.absurd
-    let memoryOf (identifier: int) =
-        try
-            use running = Process.GetProcessById identifier in running.WorkingSet64
-        with
-        | :? ArgumentException
-        | :? InvalidOperationException -> 0L
-    /// Fails when it uses more memory than it may, and never succeeds.
+    /// Fails when it uses more memory than it may, and never succeeds. One look proves nothing: for an instant after
+    /// its start, Linux can report the memory of the program that started it.
     let watch most : Flow<unit, Ended, string> =
-        let rec look identifier = flow {
-            if memoryOf identifier > most then
+        let rec look before identifier = flow {
+            let over = memoryOf identifier > most
+            if before && over then
                 return! Flow.fail Ended.TooMuchMemory
             else
                 do! Flow.sleep (TimeSpan.FromMilliseconds 10.)
-                return! look identifier
+                return! look over identifier
         }
-        Deferred.await started |> Flow.bind look
+        Deferred.await started |> Flow.bind (look false)
 
     /// The next line it prints, which it may do without being asked when it has just started.
     member _.Hear(milliseconds: int) : Result<string, Ended> =

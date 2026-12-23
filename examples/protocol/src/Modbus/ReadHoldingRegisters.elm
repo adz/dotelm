@@ -1,6 +1,6 @@
 module Modbus.ReadHoldingRegisters exposing (Registers, Request, readReply, readRequest, writeReply, writeRequest)
 
-import Modbus.Reply exposing (Reply(..))
+import Modbus.Reply as Reply exposing (Reply(..))
 import Wire exposing (Reader)
 
 
@@ -21,7 +21,8 @@ writeRequest request =
 
 readRequest : Reader Request
 readRequest =
-    Wire.exactly "function" 0x03 (Wire.u8 "function")
+    Wire.u8 "function"
+        |> Wire.exactly "function" 0x03
         |> Wire.andThen
             (\_ ->
                 Wire.map2 Request
@@ -36,10 +37,10 @@ writeReply reply =
         Answered registers ->
             Wire.write8 0x03
                 ++ Wire.write8 (List.length registers.values * 2)
-                ++ List.concatMap Wire.write16 registers.values
+                ++ (registers.values |> List.concatMap Wire.write16)
 
         Refused reason ->
-            Wire.write8 0x83 ++ Wire.write8 reason
+            Wire.write8 0x83 ++ Reply.writeReason reason
 
 
 readReply : Request -> Reader (Reply Registers)
@@ -49,18 +50,19 @@ readReply asked =
             (\function ->
                 case function of
                     0x03 ->
-                        Wire.map Answered (registersFor asked)
+                        registersFor asked.count |> Wire.map Answered
 
                     0x83 ->
-                        Wire.map Refused (Wire.u8 "reason")
+                        Reply.readReason |> Wire.map Refused
 
                     _ ->
                         Wire.fail "function" function
             )
 
 
-registersFor : Request -> Reader Registers
-registersFor asked =
-    Wire.exactly "bytes" (asked.count * 2) (Wire.u8 "bytes")
-        |> Wire.andThen (\_ -> Wire.repeat asked.count (Wire.u16 "values"))
+registersFor : Int -> Reader Registers
+registersFor count =
+    Wire.u8 "bytes"
+        |> Wire.exactly "bytes" (count * 2)
+        |> Wire.andThen (\_ -> Wire.u16 "values" |> Wire.repeat count)
         |> Wire.map Registers

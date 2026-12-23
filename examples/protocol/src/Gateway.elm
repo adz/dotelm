@@ -4,7 +4,7 @@ module Gateway exposing (Action(..), Event(..), Question(..), State(..), next)
 -}
 
 import Modbus.ReadHoldingRegisters exposing (Registers, Request)
-import Modbus.Reply exposing (Reply(..))
+import Modbus.Reply exposing (Reason(..), Reply(..))
 
 
 {-| Someone who asked and has not been answered. Only the driver makes one.
@@ -41,10 +41,10 @@ next event state =
                 ( Settling question, [ Wait 50 ] )
 
             else
-                ( Idle, [ Answer question (Refused noSuchAddress) ] )
+                ( Idle, [ Answer question (Refused IllegalAddress) ] )
 
         ( Asked question _, _ ) ->
-            ( state, [ Answer question (Refused busy) ] )
+            ( state, [ Answer question (Refused DeviceBusy) ] )
 
         ( TimeUp, Settling question ) ->
             ( ReadingSensor question, [ ReadSensor { within = 200 } ] )
@@ -72,13 +72,3 @@ hungUp gone question state =
 
     else
         ( state, [] )
-
-
-noSuchAddress : Int
-noSuchAddress =
-    2
-
-
-busy : Int
-busy =
-    6
