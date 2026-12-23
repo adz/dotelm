@@ -316,14 +316,19 @@ let private approve (options: Options) =
                 if written.IsEmpty then printfn "Every snapshot already matches."
                 0
 
+/// Writes an output file, making its folders first, as `elm make` and `dotnet build` do. Gives the exit code: `code`,
+/// unless the file cannot be written.
+let private writeMaking (path: string) (content: byte array) code =
+    let written = flow {
+        do! FileSystem.createDirectory (Path.GetDirectoryName(Path.GetFullPath path))
+        do! FileSystem.writeAllBytes path content
+    }
+    match Host.run written with
+    | Ok() -> code
+    | Error reason -> problem $"{path} could not be written: {reason}"
+
 /// `build --release` first runs the full check: it goes on only when every condition and check is proved or is an
 /// approved exception, and names each approved one. Anything that blocks is printed with what to do about it.
-/// Writes an output file, making its folders first, as `elm make` and `dotnet build` do.
-let private writeMaking (path: string) (write: string -> unit) =
-    let folder = Path.GetDirectoryName(Path.GetFullPath path)
-    Directory.CreateDirectory folder |> ignore
-    write path
-
 /// The "before" side of a review: the project's rules, conditions and checks as they were at the git commit given by
 /// --since, reviewed from its files at that commit; without --since, nothing, so every rule is listed as new.
 let private reviewBefore (options: Options) catalog : Result<RulesReview.Entry array * string, string> =
@@ -632,9 +637,7 @@ let main arguments =
                         (read (Project.sources options["--project"]) |> noticed catalog)
                         (purpose options)
                 with
-                | Ok image ->
-                    writeMaking options["--out"] (fun path -> File.WriteAllBytes(path, image))
-                    0
+                | Ok image -> writeMaking options["--out"] image 0
                 | Error problems ->
                     printf
                         "%s"
@@ -671,17 +674,14 @@ let main arguments =
                                     before
                                     title
                                     sources
-                                |> Result.map (fun (report, review, _) ->
-                                    Map.tryFind "--review" options
-                                    |> Option.iter (fun path ->
-                                        writeMaking path (fun path -> File.WriteAllText(path, review)))
-                                    report)
+                                |> Result.map (fun (report, review, _) -> report, Some review)
                             else
                                 Build.properties
                                     catalog
                                     [ typeof<DotElm.Core.Order>.Assembly ]
                                     (not (options.ContainsKey "--full"))
                                     sources
+                                |> Result.map (fun report -> report, None)
                         match checkedRules with
                         | Error problems ->
                             printf
@@ -691,22 +691,24 @@ let main arguments =
                                  else
                                      Diagnostics.text problems)
                             1
-                        | Ok report when report.Answers.IsEmpty ->
+                        | Ok(report, _) when report.Answers.IsEmpty ->
                             problem (
                                 "No exposed Bool properties were found under checks/ or tests/. "
                                 + "Add a concrete Bool-returning property."
                             )
-                        | Ok report ->
+                        | Ok(report, review) ->
                             printf
                                 "%s"
                                 (if format = "json" then
                                      Checks.json (Diagnostics.lineAt sources) report
                                  else
                                      Checks.text report)
-                            if report.Answers |> List.forall (fun answer -> answer.Verdict = Checks.Verdict.Proved) then
-                                0
-                            else
-                                1
+                            let proved = report.Answers |> List.forall (fun it -> it.Verdict = Checks.Verdict.Proved)
+                            let code = if proved then 0 else 1
+                            match Map.tryFind "--review" options, review with
+                            | Some path, Some review ->
+                                writeMaking path (Text.Encoding.UTF8.GetBytes(review: string)) code
+                            | _ -> code
         | "mutate", Some options when options.ContainsKey "--project" -> mutate options
         | "approve", Some options when options.ContainsKey "--project" -> approve options
         | "test", Some options when options.ContainsKey "--project" -> test options

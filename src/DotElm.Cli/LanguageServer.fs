@@ -10,6 +10,7 @@ open System.Text
 open System.Text.Json
 open System.Text.Json.Nodes
 open Axial
+open Axial.FileSystem
 open DotElm.Compiler
 open DotElm.Compiler.Checking
 
@@ -125,6 +126,13 @@ type private Server
                     Package = Project.package
                     Name = relative.Substring(0, relative.Length - 4).Split '/' |> List.ofArray
                 }
+    /// The user hears of a place that cannot be looked at.
+    let isThere path =
+        match FileSystem.fileExists path |> Host.run with
+        | Ok there -> there
+        | Error problem ->
+            say (string problem)
+            false
     /// A library's file is beside the compiler, or in the library's own folder.
     let uriOf (source: SourceFile) =
         match opened.TryGetValue source.Id with
@@ -135,7 +143,7 @@ type private Server
                     Path.Combine(root.Value, source.Path)
                 else
                     let beside = Path.GetFullPath(Path.Combine(libraries, source.Path))
-                    if File.Exists beside then beside else Path.GetFullPath source.Path
+                    if isThere beside then beside else Path.GetFullPath source.Path
             Uri(path).AbsoluteUri
     let location (place: Editing.Place) =
         object' [ "uri", text (uriOf place.Source); "range", (linesOf place.Source).Range place.Range ]
@@ -157,7 +165,7 @@ type private Server
         // The nearest folder around a path that has an elm.json.
         let rec find (path: string) =
             if isNull path then None
-            elif File.Exists(Path.Combine(path, "elm.json")) then Some path
+            elif isThere (Path.Combine(path, "elm.json")) then Some path
             else find (Path.GetDirectoryName path)
         if root.IsNone then root <- find from
         if root.IsSome && held.IsNone then

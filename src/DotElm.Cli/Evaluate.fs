@@ -7,6 +7,8 @@ open System.IO
 open System.Text
 open System.Text.Json
 open System.Text.Json.Nodes
+open Axial
+open Axial.FileSystem
 open DotElm
 open DotElm.Compiler
 open DotElm.Programs
@@ -19,6 +21,15 @@ let private write (output: StreamWriter) (fields: (string * JsonNode) list) =
         node.Add(name, value)
     output.WriteLine(node.ToJsonString encoding)
     output.Flush()
+
+let private readAssemblies folder : Flow<Host.Host, FileSystemError, Map<string, byte array>> = flow {
+    let! paths = FileSystem.getFiles folder "*.dll" SearchOption.TopDirectoryOnly
+    let! found =
+        List.ofSeq paths
+        |> Flow.traverse (fun path ->
+            FileSystem.readAllBytes path |> Flow.map (fun bytes -> Path.GetFileNameWithoutExtension path, bytes))
+    return Map.ofList found
+}
 
 /// One request is one JSON line: `{ "dir": "...", "entry": "...", "limit": n }`. The folder holds one `.dll` per assembly.
 /// The reply is one JSON line, either `value` (cut to the limit) or a `fault`/`error`.
@@ -35,12 +46,7 @@ let serve (input: Stream) (output: Stream) : int =
                 let folder = request["dir"].GetValue<string>()
                 let entry = request["entry"].GetValue<string>()
                 let limit = request["limit"].GetValue<int>()
-                let assemblies =
-                    [
-                        for path in Directory.GetFiles(folder, "*.dll") ->
-                            Path.GetFileNameWithoutExtension path, File.ReadAllBytes path
-                    ]
-                    |> Map.ofList
+                let assemblies = readAssemblies folder |> Host.run |> Result.defaultWith (string >> failwith)
                 let loaded = Incremental.load { Entry = entry; Assemblies = assemblies; References = Map.empty }
                 try
                     try

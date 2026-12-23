@@ -100,6 +100,20 @@ let ``a build makes the folder its output goes in`` () =
     finally
         IO.Directory.Delete(folder.FullName, true)
 
+/// A file stands here where a folder is needed.
+[<Fact>]
+let ``an output that cannot be written is named, and costs only itself`` () =
+    let body = "module Spec exposing (always)\n\nalways : Int -> Bool\nalways number =\n    number == number\n"
+    project body (fun folder ->
+        let path = IO.Path.Combine(folder, "tests", "Spec.elm", "out")
+        let code, output, errors = invoke [ "build"; "--project"; folder; "--out"; path ]
+        Assert.Equal((2, ""), (code, output))
+        Assert.Contains($"{path} could not be written", errors)
+        let code, output, errors = invoke [ "prove"; "--project"; folder; "--review"; path ]
+        Assert.Equal(2, code)
+        Assert.Contains("proved", output)
+        Assert.Contains($"{path} could not be written", errors))
+
 /// Alone, because it counts what this whole process starts.
 [<Fact>]
 let ``a long suite does not start a process for each test`` () =
