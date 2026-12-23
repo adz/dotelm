@@ -77,7 +77,7 @@ let ``a check on a list inside a type is proved by cases or not at all`` claim e
 /// Each step gives a list of actions with a length of its own, which the rule walks over.
 [<Theory>]
 [<InlineData("", "", "Proved")>]
-[<InlineData("( state, [ Answer question (Refused busy) ] )", "( state, [] )", "Refuted")>]
+[<InlineData("( state, [ Answer question (Refused DeviceBusy) ] )", "( state, [] )", "Refuted")>]
 [<InlineData("( Idle, [ LetGo question \"the sensor was too slow\" ] )", "( Idle, [] )", "Refuted")>]
 [<InlineData("( state, [] )\n\n\nhungUp", "( Idle, [] )\n\n\nhungUp", "Refuted")>]
 let ``a state machine that forgets nobody is proved, and one that does is refuted`` (part: string) instead expected =
