@@ -91,13 +91,13 @@ On 24 December 2026. A line leaves this list when it is built and described in `
 
 **Next, in this order**
 
-1. The tool reads its environment variables once, when it starts, and passes on what each part needs.
-2. Evaluation: how often is a program that an AI writes wrong, in dotelm, C#, F# and Blood? One control project that grows in ten
+1. Evaluation: how often is a program that an AI writes wrong, in dotelm, C#, F# and Blood? One control project that grows in ten
    steps against a pretend Modbus plant that fails in many ways, and an ordinary application with several users at once.
    What counts is unsafe moments, "done" while something is wrong, and old rules broken by a new change.
-3. The [grammar for messages](message-grammar.md), with Modbus as the first protocol. A real device comes later.
-4. dotelm on Axial 0.19: no effect in our own code that Axial does not manage, and the guardrails in the compiler and the command.
-5. A quick proof gets the same answer on a busy computer. A quick check with other builds beside it found 5 right answers in place
+2. The [grammar for messages](message-grammar.md), with Modbus as the first protocol. A real device comes later.
+3. No effect in our own code that Axial does not manage: the guardrails of Axial 0.19 in the compiler and the command too, which find
+   67 places in the compiler.
+4. A quick proof gets the same answer on a busy computer. A quick check with other builds beside it found 5 right answers in place
    of 31, though never a wrong one. Deadlines have to count work, not time (18).
 
 **Later**

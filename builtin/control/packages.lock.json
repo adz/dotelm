@@ -4,19 +4,19 @@
     "net10.0": {
       "Axial.FileSystem": {
         "type": "Direct",
-        "requested": "[0.18.0, )",
-        "resolved": "0.18.0",
-        "contentHash": "e+3QEIxvmSFsyi36CgQJUwZDvIf5QPzmcKkOJV8j9h+7APnaLB6JHGEdhVZbRpDMm7JpJxp48VTyiK0eWLsbAQ==",
+        "requested": "[0.19.0, )",
+        "resolved": "0.19.0",
+        "contentHash": "FbA5INhauuSDBE02p50oyJSsUjWaSl6jttV+IK+Gk5eFSGbUfQ9xXselWy3FS5roGtB/Tjw/+eXVjeL9cm2APQ==",
         "dependencies": {
-          "Axial": "0.18.0",
+          "Axial": "0.19.0",
           "FSharp.Core": "6.0.7"
         }
       },
       "Axial.Guardrails": {
         "type": "Direct",
-        "requested": "[0.18.0, )",
-        "resolved": "0.18.0",
-        "contentHash": "Aw52V/anbOSmPp5lJ6Zi2iqQoEtN4ThtTnS2QqUyEwBSiPYpH+YG5PgHsHFnVADrADqQwsMZjVYtGc/RAmaA4w=="
+        "requested": "[0.19.0, )",
+        "resolved": "0.19.0",
+        "contentHash": "7CATuZXAOMHkE7dDkAtUPQr710wVedjZmgvzH5JESMmZKwAES1HWwYsSqxjwL8NhkC2ShrqKHgGrFCGThE1AIQ=="
       },
       "FSharp.Core": {
         "type": "Direct",
@@ -42,16 +42,16 @@
       "dotelm.tasks": {
         "type": "Project",
         "dependencies": {
-          "Axial": "[0.18.0, )",
+          "Axial": "[0.19.0, )",
           "DotElm.Runtime": "[1.0.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
       },
       "Axial": {
         "type": "CentralTransitive",
-        "requested": "[0.18.0, )",
-        "resolved": "0.18.0",
-        "contentHash": "HwoluPUKu8XLVGcFpakVhRIYYxosy2dHVWw6d1htIX7iUYqQYNXKKEM2LqP0zz/JirkWvxnASBJzJahV0G8LDA==",
+        "requested": "[0.19.0, )",
+        "resolved": "0.19.0",
+        "contentHash": "swQ6Di8N4pDxHryX3mbJj92Emj7m7DQEYbACwpaUCWptAmo2l2rYcZaIUuotHMtiqH55nWLB2mjx1GZpkco25g==",
         "dependencies": {
           "FSharp.Core": "6.0.7",
           "Fable.Core": "4.3.0"

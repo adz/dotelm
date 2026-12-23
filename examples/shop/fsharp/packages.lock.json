@@ -117,7 +117,7 @@
       "dotelm.tasks": {
         "type": "Project",
         "dependencies": {
-          "Axial": "[0.18.0, )",
+          "Axial": "[0.19.0, )",
           "DotElm.Runtime": "[1.0.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
@@ -137,9 +137,9 @@
       },
       "Axial": {
         "type": "CentralTransitive",
-        "requested": "[0.18.0, )",
-        "resolved": "0.18.0",
-        "contentHash": "HwoluPUKu8XLVGcFpakVhRIYYxosy2dHVWw6d1htIX7iUYqQYNXKKEM2LqP0zz/JirkWvxnASBJzJahV0G8LDA==",
+        "requested": "[0.19.0, )",
+        "resolved": "0.19.0",
+        "contentHash": "swQ6Di8N4pDxHryX3mbJj92Emj7m7DQEYbACwpaUCWptAmo2l2rYcZaIUuotHMtiqH55nWLB2mjx1GZpkco25g==",
         "dependencies": {
           "FSharp.Core": "6.0.7",
           "Fable.Core": "4.3.0"
