@@ -42,6 +42,9 @@ type internal OneByOne() =
 type World internal (services: Services, owner: Process) =
     member _.Services = services
     member _.Get<'T when 'T: not struct>() = services.Get<'T>()
+    member _.Has<'T when 'T: not struct>() = services.Has typeof<'T>
+    /// The same world with one more thing in it, for work that is done with `Flow.localEnv`.
+    member _.With<'T when 'T: not struct>(service: 'T) = World(services.With<'T> service, owner)
     member internal _.Process = owner
 
 /// Elm's `Process.Id`: one line of work, with what it has open.
@@ -213,6 +216,25 @@ and [<Sealed>] Run(services: Services, outer: CancellationToken) =
             child.Settle()
         inTime.Cancel()
         return if finished then result else ValueNone
+    }
+
+    /// Does all of it at once, each in a process of its own. The first that fails stops the others. It ends once all
+    /// have closed what they had open.
+    member internal this.Together(works: Flow<World, 'X, 'A> list, asker: Process, stop: CancellationToken) = task {
+        let failed = TaskCompletionSource<Exit<'A, 'X>>(TaskCreationOptions.RunContinuationsAsynchronously)
+        let over (owner: Process) exit =
+            match exit with
+            | Exit.Success _ -> ()
+            | Exit.Failure _ -> failed.TrySetResult exit |> ignore
+            owner.Settle()
+        let children = works |> List.map (fun work -> this.Launch(work, false, false, over))
+        let stopAll () = children |> List.iter _.Cancel()
+        use _ = stop.Register stopAll
+        let all = Task.WhenAll(children |> List.map _.Settled)
+        let! _ = asker.Await(Task.WhenAny(all, failed.Task))
+        if failed.Task.IsCompleted then stopAll ()
+        do! asker.Await all
+        return if failed.Task.IsCompleted then ValueSome failed.Task.Result else ValueNone
     }
 
     /// Starts work beside the logic, which is told its result.
@@ -394,6 +416,32 @@ type Flows =
             | ValueSome(Exit.Success value) -> Flow.succeed (ValueSome value)
             | ValueSome(Exit.Failure cause) -> Flow.ofExit (Exit.Failure cause)
             | ValueNone -> Flow.succeed ValueNone)
+
+    /// Waits for something that another part of this program does. While all wait, a clock that skips may move.
+    static member Await(work: Func<CancellationToken, Task<'A>>) : Task<'X, 'A> =
+        Task<_, _>(
+            Flow.env
+            |> Flow.bind (fun (world: World) ->
+                Flow.fromTask (fun stop -> task {
+                    let work = work.Invoke stop
+                    do! world.Process.Await work
+                    return work.Result
+                }))
+        )
+
+    /// Tells a process to stop, and does not wait for it.
+    static member Stop(other: Process) : unit = other.Cancel()
+
+    /// Does all of it at once. The first that fails stops the others, and is the failure of the whole.
+    static member Together(works: Task<'X, Unit> list) : Task<'X, Unit> =
+        Task<_, _>(
+            Flow.env
+            |> Flow.bind (fun (world: World) ->
+                Flow.fromTask (fun stop -> world.Process.Run.Together(works |> List.map _.Flow, world.Process, stop)))
+            |> Flow.bind (function
+                | ValueSome exit -> Flow.ofExit exit
+                | ValueNone -> Flow.succeed (Unit()))
+        )
 
     /// A long calculation, on a thread of its own.
     static member Calculate(work: Func<'A>) : Task<'X, 'A> =

@@ -97,6 +97,53 @@ type Loop =
             return! Flow.fail $"{problem.ToString()}. {state}{recorded}"
         }
 
+    static member private Now: Step<float> = Flow.envWith (fun (world: World) -> world.Get<DotElm.Core.IClock>().Passed)
+
+    static member private Asking(questions: OpenQuestions, work: Task<string, 'A>) : Task<string, 'A> =
+        Task<_, _>(work.Flow |> Flow.localEnv (fun (world: World) -> world.With questions))
+
+    /// One run of a loop, with a recording of its own, also when one loop runs twice at once.
+    static member private Scan
+        (
+            every: float,
+            limit: float,
+            recording: Recording<'I, 'S, 'O>,
+            read: Task<string, 'I>,
+            scan: Fn<'I, Fn<'S, ElmTuple<'S, 'O>>>,
+            write: 'O -> Task<string, Unit>
+        ) =
+        /// Reads and works out the outputs, in what is left of the time since the scan began.
+        let calculate (recording: Recording<'I, 'S, 'O>) state (left: unit -> Step<float>) = flow {
+            let! time = left ()
+            let! inputs = Loop.Doing(Part.Reading, time, 0., read)
+            let! time = Loop.Now
+            recording.Read(time, inputs, state)
+            let! time = left ()
+            let logic = Flows.Calculate(fun () -> Apply.Call2(scan, inputs, state))
+            let! result = Loop.Doing(Part.Logic, time, 0., logic)
+            recording.Decided result.Item1
+            return result
+        }
+        let rec cycle state due = flow {
+            let left () = Loop.Now |> Flow.map (fun time -> due + limit - time)
+            let! next = calculate recording state left
+            let! time = left ()
+            // Until a write answers it may still reach the equipment, and undo safe outputs written meanwhile.
+            // So neither a stop nor the limit ends it at once.
+            let! _ = Loop.Doing(Part.Writing, time + limit, limit, write next.Item1) |> Flows.Unstoppable
+            let! time = left ()
+            do! if time < 0. then Flow.fail (Trouble.TooLate Part.Writing) else Flow.succeed ()
+            let! time = Loop.Now
+            let following = Math.Max(due + every, time)
+            do! Flow.sleep (TimeSpan.FromMilliseconds(following - time))
+            return! cycle next.Item0 following
+        }
+        fun start -> flow {
+            // Nothing is written and nothing is kept, so this only readies everything.
+            let! _ = calculate (Recording 0.) start (fun () -> Flow.succeed Loop.Beginning)
+            return! Loop.Now |> Flow.bind (cycle start)
+        }
+
     /// The record's fields, in the order of their names.
     [<Elm("Control.Loop.run"); Needs(typeof<DotElm.Core.IClock>); Needs(typeof<IRecordings>)>]
     static member Run
@@ -110,50 +157,21 @@ type Loop =
             start: 'S,
             write: Fn<'O, Task<string, Unit>>
         ) : Task<string, Unit> =
-        let now = Flow.envWith (fun (world: World) -> world.Get<DotElm.Core.IClock>().Passed)
-        /// Reads and works out the outputs, in what is left of the time since the scan began.
-        let calculate (recording: Recording<'I, 'S, 'O>) state (left: unit -> Step<float>) = flow {
-            let! time = left ()
-            let! inputs = Loop.Doing(Part.Reading, time, 0., read)
-            let! time = now
-            recording.Read(time, inputs, state)
-            let! time = left ()
-            let logic = Flows.Calculate(fun () -> Apply.Call2(scan, inputs, state))
-            let! result = Loop.Doing(Part.Logic, time, 0., logic)
-            recording.Decided result.Item1
-            return result
-        }
-        let rec cycle recording state due = flow {
-            let left () = now |> Flow.map (fun time -> due + float limit - time)
-            let! next = calculate recording state left
-            let! time = left ()
-            // Until a write answers it may still reach the equipment, and undo safe outputs written meanwhile.
-            // So neither a stop nor the limit ends it at once.
-            let! _ =
-                Loop.Doing(Part.Writing, time + float limit, float limit, write.Call next.Item1) |> Flows.Unstoppable
-            let! time = left ()
-            do! if time < 0. then Flow.fail (Trouble.TooLate Part.Writing) else Flow.succeed ()
-            let! time = now
-            let following = Math.Max(due + float every, time)
-            do! Flow.sleep (TimeSpan.FromMilliseconds(following - time))
-            return! cycle recording next.Item0 following
-        }
-        let writeSafe () =
-            let work = Task<_, _>(Flow.delay (fun () -> (write.Call safe).Flow))
-            Loop.Doing(Part.WritingSafe, Math.Max(float limit, 1000.), 0., work) |> Flows.Unstoppable
-        let work (current: Recording<'I, 'S, 'O> ref) = flow {
-            let! _ = writeSafe ()
-            // Nothing is written, so this only readies everything.
-            let! _ = calculate current.Value start (fun () -> Flow.succeed Loop.Beginning)
-            current.Value <- Recording(float keep)
-            return! now |> Flow.bind (cycle current.Value start)
-        }
-        let atEnd () = writeSafe () |> Flow.map Ok |> Flow.recover (Error >> Flow.succeed)
-        Task<_, _>(
-            // Each run has a recording of its own, also when one loop runs twice at once.
-            Flow.delay (fun () ->
-                let recording = ref (Recording(float keep))
-                work recording
-                |> Flow.onInterrupt (atEnd () |> Flow.map ignore)
-                |> Flow.recover (fun problem -> Loop.Fail(problem, atEnd (), recording.Value)))
-        )
+        let run () =
+            let recording = Recording(float keep)
+            let questions = OpenQuestions()
+            /// Work of the loop itself, which may ask questions.
+            let read = Loop.Asking(questions, read)
+            let write outputs = Loop.Asking(questions, Task<_, _>(Flow.delay (fun () -> (write.Call outputs).Flow)))
+            let writeSafe =
+                Loop.Doing(Part.WritingSafe, Math.Max(float limit, 1000.), 0., write safe) |> Flows.Unstoppable
+            let atEnd () =
+                Flow.sync questions.Stop
+                |> Flow.bind (fun () -> writeSafe)
+                |> Flow.map Ok
+                |> Flow.recover (Error >> Flow.succeed)
+            writeSafe
+            |> Flow.bind (fun _ -> Loop.Scan (float every, float limit, recording, read, scan, write) start)
+            |> Flow.onInterrupt (atEnd () |> Flow.map ignore)
+            |> Flow.recover (fun problem -> Loop.Fail(problem, atEnd (), recording))
+        Task<_, _>(Flow.delay run)

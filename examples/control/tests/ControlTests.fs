@@ -15,6 +15,10 @@ open DotElm.Compiler
 open DotElm.Compiler.Checking
 open Xunit
 
+// Some of them read what is written to the console, of which there is one.
+[<assembly: CollectionBehavior(DisableTestParallelization = true)>]
+do ()
+
 let private root =
     let rec up folder =
         if File.Exists(Path.Combine(folder, "DotElm.slnx")) then folder else up (Path.GetDirectoryName folder)
@@ -22,7 +26,7 @@ let private root =
 
 let private folder name = Path.Combine(root, "builtin", name)
 
-let private buildSources (main: string) (tank: string) =
+let internal buildSources (main: string) (tank: string) =
     let catalog =
         DotElm.Cli.Catalogs.loadWith root [
             folder "control"
@@ -48,18 +52,21 @@ let private build (change: string -> string) =
     let source name = change (File.ReadAllText(Path.Combine(folder "new/control", "src", name + ".elm")))
     buildSources (source "Main") (source "Tank")
 
-let private load (bytes: byte array) = Host.Load(new MemoryStream(bytes))
+let internal load (bytes: byte array) = Host.Load(new MemoryStream(bytes))
 let private tank = lazy (load (build id))
 /// A slow computer does not end this one with a fault.
 let private patientTank = lazy (load (build _.Replace("limit = 50", "limit = 5000")))
 
 /// Fills by one and warms by one with every scan, so that after 50 scans both outputs are on.
 /// `wire` is how many milliseconds a write of the heater is on its way. Nothing can call it back.
-type private Pretend
+type internal Pretend
     (
         ?read: int -> Flow<World, string, unit>,
         ?write: int -> Flow<World, string, unit>,
         ?wire: int -> int,
+        ?asked: int -> Flow<World, string, unit>,
+        ?oneLine: bool,
+        ?inletSet: bool -> unit,
         ?filled: int64,
         ?temperatureAt: int -> int64,
         ?recipeAt: int -> int64,
@@ -68,6 +75,13 @@ type private Pretend
     let mutable reads, writes, temperature, heater, inlet = 0, 0, 10L, true, true
     let mutable level = defaultArg filled 0L
     let mutable attempts = 0
+    let turn = new SemaphoreSlim(1)
+    let onLine (work: Flow<World, string, 'A>) : Flow<World, string, 'A> =
+        if defaultArg oneLine false then
+            Flow.fromTask (fun stop -> task { do! turn.WaitAsync stop })
+            |> Flow.bind (fun () -> work |> Flow.ensuring (Flow.sync (fun () -> turn.Release() |> ignore)))
+        else
+            work
     let doing (work: (int -> Flow<World, string, unit>) option) count =
         match work with
         | Some work -> work count
@@ -86,28 +100,36 @@ type private Pretend
             level <- level + (if inlet then 1L else 0L)
             return level
         }
-        member _.Temperature = flow {
-            attempts <- attempts + 1
-            match temperatureAt with
-            | Some at -> return at attempts
-            | None ->
-                temperature <- temperature + (if heater then 1L else 0L)
-                return temperature
+        member _.Temperature =
+            onLine
+            <| flow {
+                attempts <- attempts + 1
+                do! doing asked attempts
+                match temperatureAt with
+                | Some at -> return at attempts
+                | None ->
+                    temperature <- temperature + (if heater then 1L else 0L)
+                    return temperature
+            }
+        member this.SetHeater on =
+            onLine
+            <| flow {
+                writes <- writes + 1
+                do! doing write writes
+                let arrive () =
+                    heater <- on
+                    this.Log.Enqueue $"heater {on}"
+                match wire with
+                | Some wire when wire writes > 0 ->
+                    let arrival = Threading.Tasks.Task.Delay(wire writes).ContinueWith(fun _ -> arrive ())
+                    this.Arrival <- arrival
+                    do! Flow.fromTask (fun stop -> task { do! arrival.WaitAsync stop })
+                | _ -> arrive ()
+            }
+        member _.SetInlet on = flow {
+            inlet <- on
+            Option.iter (fun set -> set on) inletSet
         }
-        member this.SetHeater on = flow {
-            writes <- writes + 1
-            do! doing write writes
-            let arrive () =
-                heater <- on
-                this.Log.Enqueue $"heater {on}"
-            match wire with
-            | Some wire when wire writes > 0 ->
-                let arrival = Threading.Tasks.Task.Delay(wire writes).ContinueWith(fun _ -> arrive ())
-                this.Arrival <- arrival
-                do! Flow.fromTask (fun stop -> task { do! arrival.WaitAsync stop })
-            | _ -> arrive ()
-        }
-        member _.SetInlet on = flow { inlet <- on }
     interface ISettingsPlant with
         member _.Limits = flow {
             return
@@ -123,7 +145,7 @@ type private Pretend
         }
 
 /// What programs save, in the order in which they do.
-type private Recordings(?fail: string) =
+type internal Recordings(?fail: string) =
     member val Saved = ConcurrentQueue<string>()
     interface IRecordings with
         member this.Save(name, text) = flow {
@@ -134,9 +156,9 @@ type private Recordings(?fail: string) =
                 return name
         }
 let private noRecordings = Services.None.With<IRecordings>(Recordings())
-let private simulated = noRecordings.With<DotElm.Core.IClock>(SimulatedClock())
+let internal simulated = noRecordings.With<DotElm.Core.IClock>(SimulatedClock())
 
-let private run (image: ElmImage) (services: Services) (plant: Pretend) stopAfter =
+let internal run (image: ElmImage) (services: Services) (plant: Pretend) stopAfter =
     use stop = new CancellationTokenSource()
     let services = services.With<IPlant>(plant).With<ISettingsPlant>(plant)
     use watcher =
@@ -148,8 +170,8 @@ let private run (image: ElmImage) (services: Services) (plant: Pretend) stopAfte
     with :? OperationCanceledException ->
         None
 
-let private never (_: Pretend) = false
-let private slow milliseconds : Flow<World, string, unit> =
+let internal never (_: Pretend) = false
+let internal slow milliseconds : Flow<World, string, unit> =
     Flow.sleep (TimeSpan.FromMilliseconds(float (milliseconds: int)))
 
 [<Fact>]
@@ -281,8 +303,8 @@ let ``stopping while the inputs are read makes the outputs safe, also when a wri
     Assert.Equal<string>([ "heater False"; "heater True"; "heater False" ], plant.Log)
     Assert.True plant.Safe
 
-let private fromZero () = Services.None.With<DotElm.Core.IClock>(SimulatedClock())
-let private lines (text: string) = text.TrimEnd('\n').Split '\n' |> List.ofArray
+let internal fromZero () = Services.None.With<DotElm.Core.IClock>(SimulatedClock())
+let internal lines (text: string) = text.TrimEnd('\n').Split '\n' |> List.ofArray
 
 [<Fact>]
 let ``after a fault the last scans are saved, once the outputs are safe`` () =
@@ -544,7 +566,7 @@ write outputs =
 
 let private recipeImage = lazy (load (buildSources recipeMain recipeTank))
 
-let private capture arguments =
+let internal capture arguments =
     let previousOutput, previousError = Console.Out, Console.Error
     use output = new StringWriter()
     use error = new StringWriter()

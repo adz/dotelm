@@ -1,12 +1,21 @@
-module Control exposing (Loop, run, simulate)
+module Control exposing
+    ( Loop, run, simulate
+    , now, Question, question, ask, answer
+    )
 
 {-| Runs control logic as a PLC does: read the inputs, work out the outputs, write them, at a fixed interval.
 
 @docs Loop, run, simulate
 
+
+# Slow devices, when the logic says so
+
+@docs now, Question, question, ask, answer
+
 -}
 
 import Control.Loop
+import Control.Question
 import Task exposing (Task)
 
 
@@ -40,6 +49,45 @@ To start again after a fault, wait a moment and run it again, with `Task.onError
 run : Loop inputs state outputs -> Task String ()
 run loop =
     Control.Loop.run loop
+
+
+{-| The milliseconds that have passed since some moment before the program began. Setting the computer's clock does not
+change it. Read it with the inputs, and the logic can decide by it when to ask a device and when to give up.
+-}
+now : Task x Int
+now =
+    Control.Question.now
+
+
+{-| A place for one question to a slow device at a time, and for its answer.
+-}
+type alias Question answer =
+    Control.Question.Question answer
+
+
+{-| A new place, without a question.
+-}
+question : Task x (Question answer)
+question =
+    Control.Question.question
+
+
+{-| Starts some work beside the loop and does not wait for it: `Meter.read |> Control.ask meter`. For `write`.
+
+A question that is still open in the same place is stopped first, and its answer never comes. When the loop ends, open
+questions are stopped before the safe outputs are written. So use it for reading, not for outputs.
+
+-}
+ask : Question answer -> Task String answer -> Task String ()
+ask =
+    Control.Question.ask
+
+
+{-| The answer, once, in the first scan after it came. For `read`. A failure is an answer too.
+-}
+answer : Question answer -> Task String (Maybe (Result String answer))
+answer =
+    Control.Question.answer
 
 
 {-| The first scans of the logic against a pretend machine, without time or hardware: what each scan read and wrote.
