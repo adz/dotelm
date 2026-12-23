@@ -357,6 +357,28 @@ let ``a name that would be taken for another is refused`` () =
     )
 
 [<Fact>]
+let ``renaming is refused while a file that may use the name cannot be read`` () =
+    let shapes = "module Shapes exposing (..)\n\ndouble n = n * 2\n"
+    let main = "module Main exposing (..)\n\nimport Shapes\n\nfour = (Shapes.double 2\n"
+    use session = ready [ "Shapes.elm", shapes; "Main.elm", main ]
+    let at = JsonSerializer.SerializeToElement(session.At("Shapes.elm", shapes, "double", 1, 0))
+    let reply =
+        session.Editor.Reply(
+            session.Editor.Post(
+                "textDocument/rename",
+                {|
+                    textDocument = at.GetProperty "textDocument"
+                    position = at.GetProperty "position"
+                    newName = "twice"
+                |}
+            )
+        )
+    Assert.Equal(
+        "src/Main.elm cannot be read completely. Correct its syntax first.",
+        reply.GetProperty("error").GetProperty("message").GetString()
+    )
+
+[<Fact>]
 let ``completion works in the middle of a change`` () =
     use session = ready both
     let complete (unfinished: string) =

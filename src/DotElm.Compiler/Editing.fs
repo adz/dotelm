@@ -219,12 +219,27 @@ type Answers(snapshot: Session.Snapshot, application: string, ?before: Answers) 
             home :: (Session.importers snapshot home |> List.filter (fun id -> id.Package = application && id <> home))
         | Symbol.Home home ->
             home :: (Session.importers snapshot home |> List.filter (fun id -> id.Package = application && id <> home))
+    /// What each module names, made once, because a question about one name must not look at all the others.
+    let named = ConcurrentDictionary<ModuleId, Lazy<View * Dictionary<Symbol, Mention array>>>()
+    let namedIn id =
+        view id
+        |> Option.map (fun view ->
+            let index () =
+                view,
+                view.Mentions
+                |> Array.groupBy (fun item -> symbolOf id item.Meaning)
+                |> Seq.map Collections.Generic.KeyValuePair
+                |> Dictionary
+            named.GetOrAdd(id, (fun _ -> lazy (index ()))).Value)
     let mentionsOf symbol =
         places symbol
         |> Array.ofList
-        |> Array.Parallel.choose view
-        |> Array.map (fun view ->
-            view, view.Mentions |> Array.filter (fun item -> symbolOf view.Source.Id item.Meaning = symbol))
+        |> Array.Parallel.choose namedIn
+        // Also a module without it: if it cannot be read completely, the name may be in the rest of it.
+        |> Array.map (fun (view, found) ->
+            match found.TryGetValue symbol with
+            | true, items -> view, items
+            | _ -> view, [||])
 
     let declaration symbol : Place option =
         match symbol with
