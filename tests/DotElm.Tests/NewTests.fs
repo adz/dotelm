@@ -96,6 +96,8 @@ let ``a library is built again when its code changes, and its mistakes are told`
 [<InlineData("{ \"libraries\": [ \"gone\" ] }", "there is no folder")>]
 [<InlineData("{ \"library\": [] }", "\"library\" means nothing here")>]
 [<InlineData("{ \"libraries\": \"plant\" }", "it must be like")>]
+[<InlineData("{ \"repeatedImports\": \"never\" }", "is \"error\" or \"warn\", not \"never\"")>]
+[<InlineData("{ \"repeatedImports\": 1 }", "it must be like")>]
 [<InlineData("[]", "it must be like")>]
 [<InlineData("{", "dotelm.json: ")>]
 let ``a dotelm.json that is not right is told`` (text: string, expected: string) =

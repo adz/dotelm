@@ -29,6 +29,8 @@ let all: (string * string) list = [
     "R020",
     "Keep what dotelm bind writes unexposed; expose your own module, such as a record of functions a test can replace."
     "R021", "Put it in a custom type of your own whose constructor is not exposed."
+    "R022",
+    "Name the type in one import, and write the other with its module's name. See language.md for a warning instead."
     "T001", "Change this expression to match the expected type."
     "T002", "Break the self-application or use a custom recursive type."
     "T003", "Add the field or correct its name."
@@ -70,6 +72,7 @@ let all: (string * string) list = [
     "V011", "Suite or persistence is invalid"
     "V012", "Verification infrastructure failed"
     "N001", "Commented proof conditions are not checked; convert them with dotelm convert --from-comments FILE."
+    "N002", "One type is named in two imports and the last one counts; leave out the other."
     "S001", "Invalid JSON."
     "S002", "Unsupported protocol version."
     "S003", "Stale version."

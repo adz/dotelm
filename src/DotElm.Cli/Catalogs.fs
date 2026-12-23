@@ -72,11 +72,13 @@ let loadWith root (folders: string list) : Flow<Host, Diagnostic list, Bootstrap
 let forProject (folder: string) (catalog: Bootstrap.Catalog) : Flow<Host, Diagnostic list, Bootstrap.Catalog> =
     flow {
         let path = Path.Combine(folder, "elm.json")
-        let! there = FileSystem.fileExists path
+        let! settings = Settings.read folder
+        let catalog = Bootstrap.withRepeatedImports settings.RepeatedImports catalog
+        let! there = FileSystem.fileExists path |> Flow.mapError string
         if there then
-            let! manifest = FileSystem.readAllText path
+            let! manifest = FileSystem.readAllText path |> Flow.mapError string
             return Bootstrap.forProject manifest catalog
         else
             return catalog
     }
-    |> Flow.mapError (string >> Bootstrap.unreadable folder)
+    |> Flow.mapError (Bootstrap.unreadable folder)

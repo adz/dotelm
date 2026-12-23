@@ -823,7 +823,7 @@ let private answer (state: State) (runner: Evaluate.Runner) (tool: string) (argu
         | "mutate" -> state, mutate state arguments
         | "test" -> state, test state arguments
         | _ -> state, Bad $"There is no tool '{tool}'. Try look, uses, run, check, prove, test, format or mutate."
-    let notices = Conditions.notices (state.Held.Sources.Values |> Seq.map (fun source -> source.Path, source.Text))
+    let notices = Bootstrap.notices state.Held.Catalog state.Held.Sources.Values
     match outcome with
     | Good(:? JsonObject as node) when tool <> "prove" && not notices.IsEmpty ->
         node["notices"] <- array' (notices |> List.map text)

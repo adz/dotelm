@@ -68,10 +68,9 @@ let notice (text: string) : Error option =
             else
                 None)
 
+/// A notice about the file with this path, in words.
+let told path (kind: string) (notice: Error) =
+    $"{path}:{notice.Range.Start.Line}:{notice.Range.Start.Column}: {kind}: {notice.Found}. {notice.Hint}"
+
 let notices (sources: seq<string * string>) =
-    sources
-    |> Seq.choose (fun (path, text) ->
-        notice text
-        |> Option.map (fun notice ->
-            $"{path}:{notice.Range.Start.Line}:{notice.Range.Start.Column}: notice: {notice.Found}. {notice.Hint}"))
-    |> Seq.toList
+    sources |> Seq.choose (fun (path, text) -> notice text |> Option.map (told path "notice")) |> Seq.toList

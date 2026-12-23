@@ -92,6 +92,37 @@ let ``two things with one name are ambiguous only where the name is used`` () =
     accepts [ body ] "import Body as Body exposing (Body)\nf : Body -> Body\nf x = x\ng = Body.Body 1" |> ignore
 
 [<Fact>]
+let ``a type is imported by name once, or the last import counts`` () =
+    let a, b = app "A" "type T = T Int\n", app "B" "type T = T Bool\n"
+    let twice = "import A exposing (T)\nimport B exposing («T»)\nf : T -> T\nf x = x\ng : T\ng = B.T True"
+    let refused = error 1 "R022" "one import of each type name" "'T' from A and from B"
+    rejects [ a; b ] twice [ refused ]
+    // Also when nothing uses it: the import itself is the mistake.
+    rejects [ a; b ] "import A exposing (T)\nimport B exposing («T»)\nf = 1" [ refused ]
+    // One type named twice is no doubt, and neither is taking everything from one of the modules.
+    accepts [ a ] "import A exposing (T)\nimport A as Q exposing (T)\nf : T -> T\nf x = x" |> ignore
+    // Like the official compiler.
+    let lenient body =
+        let fixture = inModule body
+        let context = { application [ a; b ] fixture.Text with RepeatedImports = RepeatedImports.LastCounts }
+        let result = Resolve.run context (parse fixture.Text)
+        equal "" (Diagnostics.text result.Diagnostics)
+        result.Value
+    let meansB body =
+        match (definition "f" (lenient body)).Annotation with
+        | Some { Body = Type.Function(Type.Named(name, []), _) } -> equal "B" (String.Join(".", name.Module.Name))
+        | other -> failwith $"{other}"
+    meansB (twice.Replace("«", "").Replace("»", ""))
+    meansB "import A exposing (..)\nimport B exposing (T)\nf : T -> T\nf x = x"
+    // What a later import brings in with (..) is one more meaning, there as well.
+    let both = inModule "import B exposing (T)\nimport A exposing (..)\nf : «T»\nf = B.T True"
+    let context = { application [ a; b ] both.Text with RepeatedImports = RepeatedImports.LastCounts }
+    sameErrors
+        both
+        [ error 1 "R003" "one type in scope" "ambiguous type 'T': A.T, B.T" ]
+        (Resolve.run context (parse both.Text)).Diagnostics
+
+[<Fact>]
 let ``a name must exist and be offered by the module it is taken from`` () =
     let a =
         signatures

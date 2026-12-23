@@ -174,6 +174,13 @@ type Meanings = {
     Gifts: Map<string, Gift>
 }
 
+/// What it means when a module names one type in several imports.
+[<RequireQualifiedAccess>]
+type RepeatedImports =
+    | Refused
+    /// As in the official compiler: naming a type or an operator replaces what the name meant.
+    | LastCounts
+
 type ModuleContext = {
     Source: SourceFile
     Problems: Diagnostic list
@@ -193,6 +200,7 @@ type ModuleContext = {
     KernelViews: Map<string, Map<string list, ValueInfo>>
     AllowOperators: bool
     AllowKernel: bool
+    RepeatedImports: RepeatedImports
     AllowPorts: bool
     AllowForeign: bool
     // Modules whose types may not be in what this one exposes.

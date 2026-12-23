@@ -67,12 +67,12 @@ let private failure (problem: Failure) =
 
 let private answer
     (withText: bool)
-    (sources: Map<ModuleId, SourceFile>)
+    (held: Held.Held)
     (reply: Session.Reply)
     (built: (Build.Work * bool * string list) option)
     =
-    let lineAt = Diagnostics.lineAt (sources |> Map.toList |> List.map snd)
-    let notices = Conditions.notices (sources.Values |> Seq.map (fun source -> source.Path, source.Text))
+    let lineAt = Diagnostics.lineAt (List.ofSeq held.Sources.Values)
+    let notices = Bootstrap.notices held.Catalog held.Sources.Values
     write (fun writer ->
         writer.WriteNumber("version", reply.Version)
         if not notices.IsEmpty then
@@ -181,7 +181,7 @@ let start project catalog = startWith project [ typeof<DotElm.Core.Order>.Assemb
 
 let private compile (withText: bool) (state: State) (reply: Session.Reply) name main roots =
     let noWork: Build.Work = { Lowered = []; Compiled = [] }
-    let answer work loaded errors = state, answer withText state.Held.Sources reply (Some(work, loaded, errors))
+    let answer work loaded errors = state, answer withText state.Held reply (Some(work, loaded, errors))
     let find (qualified: string) =
         let at = qualified.LastIndexOf '.'
         if at < 1 || at = qualified.Length - 1 then
@@ -287,7 +287,7 @@ let handle (state: State) (line: string) : State * string =
         | "check" ->
             let sources = readProject state (text root "project")
             let next, reply = step state (Held.edits sources state.Held)
-            next, answer true next.Held.Sources reply None
+            next, answer true next.Held reply None
         | "buildProject" ->
             let sources = readProject state (text root "project")
             let next, reply = step state (Held.edits sources state.Held)
@@ -317,7 +317,7 @@ let handle (state: State) (line: string) : State * string =
                     []
             let next, reply = step state (reload @ edits)
             match configuration with
-            | None -> next, answer false next.Held.Sources reply None
+            | None -> next, answer false next.Held reply None
             | Some(name, main, roots) -> compile false next reply name main roots
         | _ -> refuse "S001" "Invalid JSON."
     with Refused problem ->

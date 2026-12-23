@@ -1,16 +1,13 @@
-/// The libraries that a project names in its dotelm.json, with the .NET code of each built when it has changed.
+/// The libraries that every program may use, and the .NET code of a project's own, built when it has changed.
 module DotElm.Cli.Libraries
 
 open System
 open System.IO
 open System.Text
-open System.Text.Json
 open Axial
 open Axial.FileSystem
 open DotElm.Cli.Host
 open DotElm.Programs
-
-let private settings = "dotelm.json"
 
 /// The ones that come with the tool, which every program may use.
 let builtIn = [
@@ -23,42 +20,6 @@ let builtInCode = [
     typeof<DotElm.Modbus.IModbus>.Assembly
     typeof<DotElm.Terminal.ITerminal>.Assembly
 ]
-
-/// The folders that a dotelm.json with this text names. They are given from the folder that it is in.
-let private folders (path: string) (text: string) : Result<string list, string> =
-    try
-        use document = JsonDocument.Parse text
-        let unknown = [
-            for part in document.RootElement.EnumerateObject() do
-                if part.Name <> "libraries" then part.Name
-        ]
-        match unknown, document.RootElement.TryGetProperty "libraries" with
-        | name :: _, _ -> Error $"{path}: \"{name}\" means nothing here. It can only have \"libraries\"."
-        | [], (false, _) -> Ok []
-        | [], (true, found) ->
-            Ok [
-                for folder in found.EnumerateArray() ->
-                    Path.GetFullPath(folder.GetString(), Path.GetDirectoryName(Path.GetFullPath path))
-            ]
-    with
-    | :? JsonException as error -> Error $"{path}: {error.Message}"
-    | :? InvalidOperationException ->
-        Error $"{path}: it must be like {{ \"libraries\": [ \"../plant\" ] }}, with the folders as text."
-
-/// The folders that `{ "libraries": [ "../plant" ] }` names, from the project's folder.
-let named (project: string) : Flow<Host, string, string list> = flow {
-    let path = Path.Combine(project, settings)
-    let! there = FileSystem.fileExists path |> Flow.mapError string
-    if there then
-        let! text = FileSystem.readAllText path |> Flow.mapError string
-        let! folders = folders path text
-        for folder in folders do
-            let! there = FileSystem.directoryExists folder |> Flow.mapError string
-            if not there then return! Error $"{path}: there is no folder {folder}."
-        return folders
-    else
-        return []
-}
 
 /// When something that a build could read was last written. What builds write themselves does not count.
 let rec private written (folder: string) : Flow<Host, FileSystemError, DateTime> = flow {

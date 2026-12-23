@@ -50,6 +50,7 @@ let private emptyContext id path source = {
     KernelViews = Map.empty
     AllowOperators = false
     AllowKernel = false
+    RepeatedImports = RepeatedImports.Refused
     AllowPorts = false
     AllowForeign = false
     Hidden = Set.empty

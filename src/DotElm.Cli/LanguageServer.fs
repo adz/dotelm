@@ -192,11 +192,10 @@ type private Server
                 | _ -> None
             let notices = [
                 for source in after.Sources.Values do
-                    match Conditions.notice source.Text with
-                    | Some notice ->
+                    for code, notice in Bootstrap.noticesIn after.Catalog source.Text do
                         yield {
-                            Id = source.Path + ":N001"
-                            Code = "N001"
+                            Id = $"{source.Path}:{notice.Range.Start.Offset}:{code}"
+                            Code = code
                             Path = source.Path
                             Range = notice.Range
                             Expected = notice.Expected
@@ -204,7 +203,6 @@ type private Server
                             Hint = notice.Hint
                             Related = []
                         }
-                    | None -> ()
             ]
             let found =
                 (reply.Diagnostics @ notices)
@@ -217,7 +215,13 @@ type private Server
                     |> Seq.map (fun item ->
                         object' [
                             "range", (linesOf source).Range item.Range
-                            "severity", number (if item.Code = "N001" then 3 else 1)
+                            "severity",
+                            number (
+                                match item.Code with
+                                | "N001" -> 3
+                                | "N002" -> 2
+                                | _ -> 1
+                            )
                             "code", text item.Code
                             "source", text "elm"
                             "message", text (message item)

@@ -22,6 +22,14 @@ with let-polymorphism, extensible records, constrained type variables (`number`,
 `compappend`) and exhaustive `case`. The compatibility oracle is the official Elm **0.19.1** compiler,
 pinned independently.
 
+One rule is stricter. Naming the same type in two imports, as in `import A exposing (T)` and `import B exposing (T)`, is
+an error, where the official compiler silently takes the last one. For code written elsewhere, a project can have a
+warning instead, and then the last import counts here too. In `dotelm.json`, beside `elm.json`:
+
+```json
+{ "repeatedImports": "warn" }
+```
+
 The elm/\* packages in `vendor/` compile from unmodified source, except for their JavaScript implementations and effect
 managers. Both are replaced through the .NET boundary. As in Elm, only elm/\* packages may declare operators.
 JavaScript kernel code, elm/browser and elm/html are not supported. Ports pass Elm's static checks but have no runtime

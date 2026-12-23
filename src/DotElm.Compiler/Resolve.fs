@@ -117,6 +117,10 @@ type private Scope<'a>() =
         | true, candidates -> List.ofSeq candidates.Values
         | _ -> []
     member _.Expose(name, candidate) = add unqualified name candidate
+    /// The name means only this from here on.
+    member _.Replace(name, candidate) =
+        unqualified.Remove name |> ignore
+        add unqualified name candidate
     member _.Qualify(qualifier, name, candidate) = add qualified (struct (qualifier, name)) candidate
     member _.Unqualified name = find unqualified name
     member _.Qualified(qualifier, name) = find qualified (struct (qualifier, name))
@@ -291,6 +295,19 @@ type private Resolver(context: ModuleContext, written: Module) =
              | true, existing -> List.distinct (existing @ ids)
              | _ -> ids)
 
+    let lastCounts = context.RepeatedImports = RepeatedImports.LastCounts
+    let repeated = if lastCounts then [] else Imports.repeated tree.Imports
+    do
+        for item in repeated do
+            let written = $"'{item.Name}' from {item.Before} and from {item.After}"
+            report "R022" item.Range "one import of each type name" written [] |> ignore
+    let refused = repeated |> List.map _.Name |> Set.ofList
+    // A name that was refused is told once, where it is imported, and not again wherever it is used.
+    let exposeType text candidate =
+        if lastCounts || refused.Contains text then types.Replace(text, candidate) else types.Expose(text, candidate)
+    let exposeOperator text candidate =
+        if lastCounts then operators.Replace(text, candidate) else operators.Expose(text, candidate)
+
     let exposeFrom (contract: Interface) (items: Located<Exposed> list) =
         let name text = { Module = contract.Module; Name = text }
         let shown text = dotted contract.Module.Name + "." + text
@@ -304,18 +321,18 @@ type private Resolver(context: ModuleContext, written: Module) =
                     values.Expose(value.Value, Candidate.Blocked(name value.Value, [ id ]))
             | ExposedOperator operator ->
                 match Map.tryFind operator.Value contract.Operators with
-                | Some info -> operators.Expose(operator.Value, Candidate.Known(info.Name, info))
+                | Some info -> exposeOperator operator.Value (Candidate.Known(info.Name, info))
                 | None ->
                     let id =
                         report "R002" item.Range "exposed operator" $"unexposed operator '{shown operator.Value}'" []
-                    operators.Expose(operator.Value, Candidate.Blocked(name operator.Value, [ id ]))
+                    exposeOperator operator.Value (Candidate.Blocked(name operator.Value, [ id ]))
             | ExposedType(kind, constructors) ->
                 match Map.tryFind kind.Value contract.Types with
                 | None ->
                     let id = reportUnexposed contract.Module item.Range "type" (shown kind.Value)
-                    types.Expose(kind.Value, Candidate.Blocked(name kind.Value, [ id ]))
+                    exposeType kind.Value (Candidate.Blocked(name kind.Value, [ id ]))
                 | Some info ->
-                    types.Expose(kind.Value, Candidate.Known(info.Name, info))
+                    exposeType kind.Value (Candidate.Known(info.Name, info))
                     match info.Shape, constructors with
                     | TypeShape.Union cases, true ->
                         for case in cases do
@@ -341,9 +358,9 @@ type private Resolver(context: ModuleContext, written: Module) =
         for item in items do
             match item.Value with
             | ExposedValue value -> values.Expose(value.Value, Candidate.Blocked(name value.Value, ids))
-            | ExposedOperator operator -> operators.Expose(operator.Value, Candidate.Blocked(name operator.Value, ids))
+            | ExposedOperator operator -> exposeOperator operator.Value (Candidate.Blocked(name operator.Value, ids))
             | ExposedType(kind, constructors) ->
-                types.Expose(kind.Value, Candidate.Blocked(name kind.Value, ids))
+                exposeType kind.Value (Candidate.Blocked(name kind.Value, ids))
                 // Which constructors belong to the type is not known, so any name it might have brought in is in doubt.
                 if constructors then doubt "" ids
                 match known with

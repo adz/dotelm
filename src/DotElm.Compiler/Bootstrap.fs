@@ -44,6 +44,7 @@ type Catalog = private {
     Packages: Map<string, Package>
     /// Whether the project is itself a library, so that it may have foreign modules.
     IsLibrary: bool
+    RepeatedImports: RepeatedImports
 }
 
 let private dotted (parts: string list) = String.Join(".", parts)
@@ -653,7 +654,8 @@ let create (files: Map<string, string>) : Result<Catalog, Diagnostic list> =
 
         let packages = drafts |> List.map (fun draft -> draft.Id, package draft) |> Map.ofList
         match collectors |> Seq.collect _.All |> List.ofSeq with
-        | [] -> Ok { Profile = profile; Packages = packages; IsLibrary = false }
+        | [] ->
+            Ok { Profile = profile; Packages = packages; IsLibrary = false; RepeatedImports = RepeatedImports.Refused }
         | problems -> Error(Diagnostics.arrange problems)
 
 /// The folders of the packages that a text with signatures is about.
@@ -776,6 +778,23 @@ let forProject (manifest: string) (catalog: Catalog) =
             false
     { catalog with IsLibrary = isLibrary }
 
+let withRepeatedImports repeated (catalog: Catalog) = { catalog with RepeatedImports = repeated }
+
+/// What the author of this text should hear that is no error, each with its code: N001 is only good to know, and N002
+/// is a warning.
+let noticesIn (catalog: Catalog) (text: string) : (string * Error) list =
+    (Conditions.notice text |> Option.toList |> List.map (fun notice -> "N001", notice))
+    @ (match catalog.RepeatedImports with
+       | RepeatedImports.LastCounts -> Imports.notices text |> List.map (fun notice -> "N002", notice)
+       | RepeatedImports.Refused -> [])
+
+/// The same for several files, in words.
+let notices (catalog: Catalog) (sources: SourceFile seq) : string list = [
+    for source in sources do
+        for code, notice in noticesIn catalog source.Text do
+            Conditions.told source.Path (if code = "N001" then "notice" else "warning") notice
+]
+
 /// Adds fresh tooling modules to an existing package in a separate catalog, never mutating pinned source files.
 let generated (sources: SourceFile list) (catalog: Catalog) =
     (Ok catalog, sources)
@@ -897,6 +916,10 @@ let private hidden (id: ModuleId) (package: Package) =
     else
         Set.empty
 
+/// Nobody can change a library that they only use.
+let private repeatedImports catalog (library: Package option) =
+    if library.IsSome then RepeatedImports.LastCounts else catalog.RepeatedImports
+
 /// Everything checking one module may look at. `modules` is every module there is, `available` at least those it imports.
 let internal context
     catalog
@@ -947,6 +970,7 @@ let internal context
                 |> Option.defaultValue Map.empty
             AllowOperators = isPinned
             AllowKernel = isPinned
+            RepeatedImports = repeatedImports catalog library
             AllowPorts = library.IsNone
             AllowForeign =
                 match library with

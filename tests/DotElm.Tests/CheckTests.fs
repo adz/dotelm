@@ -144,3 +144,26 @@ let ``a file is read again when it changed, or could have without its time or si
         Assert.Empty(read ())
     finally
         Directory.Delete(folder, true)
+
+[<Fact>]
+let ``a project can take a repeated import as a warning`` () =
+    let files settings = [
+        "src/A.elm", "module A exposing (T)\n\n\ntype T\n    = T Int\n"
+        "src/B.elm", "module B exposing (T)\n\n\ntype T\n    = T Bool\n"
+        "src/Use.elm",
+        "module Use exposing (same)\n\nimport A exposing (T)\nimport B exposing (T)\n\n\n"
+        + "same : T -> T\nsame t =\n    t\n"
+        yield! settings
+    ]
+    let said settings expectedCode (expected: string) =
+        inProject (files settings) (fun folder ->
+            for arguments in [ []; [ "--fresh" ] ] do
+                let code, output, errors = VerificationTests.invoke ([ "check"; "--project"; folder ] @ arguments)
+                Assert.True((code = expectedCode), $"{code}: {output}{errors}")
+                Assert.Contains(expected, output + errors))
+    said [] 1 "'T' from A and from B"
+    said [ "dotelm.json", "{ \"repeatedImports\": \"error\" }" ] 1 "'T' from A and from B"
+    said
+        [ "dotelm.json", "{ \"repeatedImports\": \"warn\" }" ]
+        0
+        "src/Use.elm:4:20: warning: 'T' is imported from A and from B. The last one counts."

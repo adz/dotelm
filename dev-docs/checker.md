@@ -20,6 +20,9 @@ The backend trial does not block checking. There is no IL, runtime, foreign synt
   exposing adds unqualified access, not access to private names. Repeated imports of the same canonical symbol are idempotent.
   Candidate sets, not “last import wins”, handle colliding imports and qualifiers. Local declarations beat imported names;
   two distinct imported candidates for the same name are ambiguous **when used**, whether named in an exposing list or brought in by `(..)`. An unused collision alone is not an error.
+  Types named in several imports are stricter: naming one type from two modules is R022 at the second import, used or not.
+  A project with `"repeatedImports": "warn"`, and every library, follows 0.19.1 instead (`Canonicalize.Environment.Foreign`):
+  naming a type or an operator replaces what the name meant, and a later `(..)` adds to it.
 - Elm forbids shadowing a visible **local** binder, including an enclosing top-level binding. Imported names can be replaced
   by local names. Sibling branches and unrelated function bodies have separate scopes. All binders in a binding group are
   visible throughout that group; resolution does not depend on declaration order. Reject duplicate declarations, fields,
