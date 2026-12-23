@@ -102,6 +102,36 @@ its time in UTC, what it read and what it decided. A scan whose logic failed has
 - If saving fails, or takes longer than 10 seconds, the message says so. The outputs are safe by then.
 - A program that is stopped saves nothing. After a power failure or `kill -9` the scans are gone.
 
+## Repeating it
+
+`dotelm replay` runs the logic over a recording with the code as it is now, from the remembered state and in the recorded
+order. It says whether every scan decides the same:
+
+```bash
+dotelm replay recordings/2026-12-23T08-40-56-949.recording.jsonl --project . --logic Tank.scan
+```
+
+```text
+The logic decides the same in all 38 scans.
+```
+
+Otherwise it stops at the first scan that differs and shows the state before it, its inputs, what the program decided then
+and what it decides now:
+
+```text
+Scan 6 at 2026-12-23T08:40:06.000Z differs.
+State before: { filling = False, heating = False }
+Inputs: { level = 55, stopPressed = False, temperature = 50 }
+then: { heater = True, inlet = True }
+now: { heater = True, inlet = False }
+```
+
+A scan whose logic now faults says which scan, its state and inputs, and the fault's text and place. A scan that was
+recorded without outputs and now decides something says `the recorded program failed here; now it decides` with the
+outputs. The logic must exist in the project and have the type `inputs -> state -> ( state, outputs )`. A missing or
+malformed recording, an unknown logic or a recorded value that cannot be written in the logic's module is one sentence
+and exit 2. Exit 0 means the same decisions, exit 1 a difference or fault.
+
 ## The equipment
 
 `plant/` is a library of the project: `Plant.elm` declares what can be read and written, and `Plant.fs` does it in .NET.

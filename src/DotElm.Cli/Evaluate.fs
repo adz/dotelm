@@ -64,6 +64,7 @@ let serve (input: Stream) (output: Stream) : int =
                         let struct (line, column) = fault.Start
                         let node = JsonObject()
                         node["code"] <- fault.Code
+                        node["place"] <- fault.Place
                         node["line"] <- line
                         node["column"] <- column
                         node["expected"] <- fault.Expected

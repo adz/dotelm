@@ -30,6 +30,7 @@
     <Compile Include="Everything.fs" />
     <Compile Include="Uses.fs" />
     <Compile Include="Inspect.fs" />
+    <Compile Include="Replay.fs" />
     <Compile Include="Mcp.fs" />
     <Compile Include="ReleaseGate.fs" />
     <Compile Include="RunAgain.fs" />

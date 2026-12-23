@@ -57,6 +57,8 @@ dotelm mcp --project DIR [--library DIR]... [--assembly FILE]... [--libraries DI
     Serves the look, uses, run, check, prove, test, mutate and format tools as an MCP server over stdin and stdout.
 dotelm inspect --project DIR [--format text|json] (look|uses|run|check|prove|test|mutate) [JSON-arguments]
     One inspect operation as a command. The JSON arguments are the same object the MCP tools take.
+dotelm replay FILE --project DIR --logic Module.name
+    Runs the logic over a control program's recording and says whether it decides the same.
 dotelm bind LIST --library DIR [--check]
     Writes an Elm foreign module and the C# behind it for the .NET methods that the JSON file LIST names, in the library
     folder DIR. Every call is a Task Failure, a pure one a Result Failure. --check says whether the files are current.
@@ -580,6 +582,7 @@ let main arguments =
         }
     | "new" :: rest -> NewProject.run rest
     | "inspect" :: rest -> runInspect rest
+    | "replay" :: rest -> Replay.run rest
     | "format" :: rest -> Format.run rest
     | "convert" :: rest -> Format.convert rest
     | "bind" :: rest -> Bind.run rest

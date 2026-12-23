@@ -99,7 +99,7 @@ let private str (node: JsonNode) = if isNull node then null else node.GetValue<s
 
 // ---- Keeping the snapshot in step with the files on disk
 
-let private scan (state: State) : Result<State, string> =
+let scan (state: State) : Result<State, string> =
     state.Files.Read()
     |> Host.run
     |> Result.mapError string
@@ -550,7 +550,32 @@ let private typeOf (snapshot: Session.Snapshot) (id: ModuleId) (nameOffset: int)
         | _ -> Some code
     | None -> None
 
-let private runOne
+let private faultAnswer
+    (source: SourceFile)
+    (moduleName: string)
+    (name: string)
+    (span: Span)
+    (syntheticText: string)
+    (fault: JsonNode)
+    : JsonNode =
+    let code = str fault["code"]
+    let expected = str fault["expected"]
+    let found = str fault["found"]
+    let fix = str fault["fix"]
+    let place = str fault["place"]
+    let line = fault["line"].GetValue<int>()
+    let column = fault["column"].GetValue<int>()
+    let fields = [ "code", text code; "expected", text expected; "found", text found; "hint", text fix ]
+    if place = $"{source.Path} {moduleName}.{name}" then
+        let offset = offsetOfLine syntheticText line column
+        match placeIn span offset with
+        | Some(line, column, source) ->
+            object' ([ "line", number line; "column", number column ] @ fields @ [ "source", text source ])
+        | None -> object' fields
+    else
+        object' ([ "line", number line; "column", number column ] @ fields @ [ "place", text place ])
+
+let runOne
     (state: State)
     (runner: Evaluate.Runner)
     (id: ModuleId)
@@ -612,34 +637,7 @@ let private runOne
                         let problem = str answer["error"]
                         object' [ "expression", text expr; "error", text problem ], nextCache
                     | fault ->
-                        let code = str fault["code"]
-                        let expected = str fault["expected"]
-                        let found = str fault["found"]
-                        let fix = str fault["fix"]
-                        let offset =
-                            offsetOfLine
-                                synthetic.Text
-                                (fault["line"].GetValue<int>())
-                                (fault["column"].GetValue<int>())
-                        let mapped =
-                            match placeIn span offset with
-                            | Some(line, column, source) ->
-                                object' [
-                                    "line", number line
-                                    "column", number column
-                                    "code", text code
-                                    "expected", text expected
-                                    "found", text found
-                                    "hint", text fix
-                                    "source", text source
-                                ]
-                            | None ->
-                                object' [
-                                    "code", text code
-                                    "expected", text expected
-                                    "found", text found
-                                    "hint", text fix
-                                ]
+                        let mapped = faultAnswer source (dotted id.Name) name span synthetic.Text fault
                         object' [ "expression", text expr; "errors", array' [ mapped ] ], nextCache
                 | value ->
                     let fields = [
