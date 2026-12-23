@@ -85,9 +85,9 @@ let private refused (tests: Tests option) (sources: SourceFile list) (options: O
     else
         None
 
-/// Whether a quick proof stopped only because its time was up, which may be the computer's fault.
+/// Whether a quick proof stopped at a limit that a full one does not have. Its silence says nothing about the rule.
 let private hurried (answers: Checks.Answer list) =
-    answers |> List.exists (fun answer -> answer.Reason = Some ChecksOutcome.Reason.QuickTimeBudget)
+    answers |> List.exists (fun answer -> answer.Reason |> Option.exists ChecksOutcome.Reason.isDeferred)
 
 /// What fails and what is not decided before any change.
 let private baseline (context: Context) original =

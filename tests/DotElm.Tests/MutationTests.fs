@@ -135,6 +135,66 @@ capped n =
     Assert.Contains(ofCapped, fun mutant -> mutant.Outcome = "MISSED")
     Assert.DoesNotContain(ofCapped, fun mutant -> mutant.Outcome = "SURVIVED-UNKNOWN")
 
+let private queue =
+    source
+        "Queue"
+        """module Queue exposing (Action(..), Event(..), State(..), next, nobodyIsForgotten)
+type State = Idle | Holding Int
+type Event = Asked Int | Ready | Gone Int
+type Action = Answer Int | Refuse Int | Log
+next : Event -> State -> ( State, List Action )
+next event state =
+    case ( event, state ) of
+        ( Asked who, Idle ) -> ( Holding who, [ Log ] )
+        ( Asked who, _ ) -> ( state, [ Refuse who ] )
+        ( Ready, Holding who ) -> ( Idle, [ Answer who, Log ] )
+        ( Gone gone, Holding who ) -> if gone == who then ( Idle, [] ) else ( state, [] )
+        _ -> ( state, [] )
+nobodyIsForgotten : Int -> Event -> State -> Bool
+nobodyIsForgotten who event state =
+    let
+        ( after, actions ) = next event state
+    in
+    if event == Gone who then
+        waiting who after == 0 && ended who actions == 0
+    else
+        waiting who state + asks who event == waiting who after + ended who actions
+waiting : Int -> State -> Int
+waiting who state =
+    case state of
+        Idle -> 0
+        Holding held -> one (held == who)
+asks : Int -> Event -> Int
+asks who event =
+    case event of
+        Asked new -> one (new == who)
+        _ -> 0
+ended : Int -> List Action -> Int
+ended who actions =
+    case actions of
+        [] -> 0
+        action :: rest -> ends who action + ended who rest
+ends : Int -> Action -> Int
+ends who action =
+    case action of
+        Answer answered -> one (answered == who)
+        Refuse refused -> one (refused == who)
+        Log -> 0
+one : Bool -> Int
+one yes = if yes then 1 else 0"""
+
+/// A quick proof has little time and work. What it leaves open is no reason to say that nothing notices a change.
+[<Fact>]
+let ``a rule that only a full proof decides still notices changes`` () =
+    let report =
+        { MutationTesting.defaults with Count = 40; Audit = false }
+        |> MutationTesting.run catalog.Value Generated.library None [ { queue with Path = "checks/Queue.elm" } ]
+        |> Result.defaultWith failwith
+    // Whoever hangs up would be kept waiting, which the rule forbids.
+    let kept = report.Mutants |> List.filter (fun mutant -> mutant.After = "((gone == who) && False)")
+    Assert.NotEmpty kept
+    Assert.All(kept, fun mutant -> Assert.Equal("KILLED", mutant.Outcome))
+
 [<Fact>]
 let ``changed results that satisfy weak conditions are missed rather than equivalent`` () =
     let report =
