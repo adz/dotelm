@@ -103,11 +103,8 @@ let private baseline (context: Context) original =
             ?after = context.Proved
         )
     let answers, slow =
-        try
-            let answers = checker.Run(original, quick = not context.Options.Full).Answers
-            if hurried answers then checker.Run(original, quick = false).Answers, true else answers, false
-        with _ ->
-            [], false
+        let answers = checker.Run(original, quick = not context.Options.Full).Answers
+        if hurried answers then checker.Run(original, quick = false).Answers, true else answers, false
     let having verdict =
         answers
         |> List.filter (fun answer -> answer.Verdict = verdict)

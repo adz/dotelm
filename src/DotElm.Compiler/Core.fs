@@ -198,7 +198,7 @@ module Types =
             | Some(Type.Variable id) -> if fields.IsEmpty then Type.Variable id else Type.Record(fields, Some id)
             | Some(Type.Record(more, tail)) ->
                 Type.Record(Map.fold (fun all name item -> Map.add name item all) more fields, tail)
-            | Some other -> invalidOp $"a record's remainder became {other}"
+            | Some _ -> invalidOp "a record's remainder became something that is no record"
 
     let instantiate (variables: TypeVariable list) (arguments: Type list) kind =
         if variables.IsEmpty then
@@ -225,25 +225,3 @@ module Types =
             | None -> inside
         | Type.Unit
         | Type.Poison _ -> Set.empty
-
-/// Runs work that follows a program's nesting. Source can be nested far deeper than an ordinary stack allows.
-module Deep =
-    let run (work: unit -> 'a) : 'a =
-        let store = ref Unchecked.defaultof<Result<'a, exn>>
-        let thread =
-            System.Threading.Thread(
-                (fun () ->
-                    store.Value <-
-                        try
-                            Ok(work ())
-                        with error ->
-                            Error error),
-                1 <<< 29
-            )
-        thread.Start()
-        thread.Join()
-        match store.Value with
-        | Ok value -> value
-        | Error error ->
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw error
-            Unchecked.defaultof<'a>

@@ -331,7 +331,7 @@ type private Writer
         | Type.Record(_, Some _) ->
             match types.TryGetValue kind with
             | true, found -> found
-            | _ -> invalidOp $"a type is not one of its method's: {kind}"
+            | _ -> invalidOp $"a type is not one of its method's: {CoreText.typeText kind}"
         | Type.Unit -> typeof<DotElm.Unit>
         | Type.Function(argument, result) ->
             typedefof<Fn<_, _>>.MakeGenericType(this.Clr types argument, this.Clr types result)

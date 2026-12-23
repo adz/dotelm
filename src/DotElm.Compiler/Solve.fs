@@ -92,7 +92,7 @@ let private flatten arena fields tail =
             | Type.Variable id -> fields, Tail.Open id
             | Type.Record(inner, next) -> go (Map.fold (fun all name kind -> Map.add name kind all) inner fields) next
             | Type.Poison origins -> fields, Tail.Broken origins
-            | other -> invalidOp $"a record's remainder became {other}"
+            | _ -> invalidOp "a record's remainder became something that is no record"
     go fields tail
 
 let rec freeze kind arena =

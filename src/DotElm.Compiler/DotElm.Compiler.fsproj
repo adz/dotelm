@@ -24,9 +24,10 @@
     <Compile Include="Checker.fs" />
     <Compile Include="Session.fs" />
     <Compile Include="Core.fs" />
+    <Compile Include="Deep.fs" AxialCapability="concurrency" />
     <Compile Include="Editing.fs" />
-    <Compile Include="CoreCheck.fs" />
     <Compile Include="CoreText.fs" />
+    <Compile Include="CoreCheck.fs" />
     <Compile Include="Fingerprints.fs" />
     <Compile Include="Functions.fs" />
     <Compile Include="Lower.fs" />
@@ -60,6 +61,7 @@
     <Compile Include="Build.fs" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="Axial.Guardrails" PrivateAssets="all" />
     <ProjectReference Include="../DotElm.Runtime/DotElm.Runtime.csproj" />
     <ProjectReference Include="../DotElm.Core/DotElm.Core.csproj" />
     <ProjectReference Include="../DotElm.Programs/DotElm.Programs.fsproj" />

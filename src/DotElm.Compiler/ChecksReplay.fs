@@ -6,7 +6,9 @@ open System.Threading
 open System.IO
 open System.Runtime.Loader
 open System.Text.Json
+open Axial
 open Axial.Console
+open Axial.FileSystem
 open DotElm
 open DotElm.Programs
 
@@ -26,7 +28,7 @@ let worker (console: IConsole) image home methodName =
             { new IDisposable with
                 member _.Dispose() = context.Unload()
             }
-        use stream = File.OpenRead image
+        use stream = Files.now (FileSystem.openRead image)
         let assembly = context.LoadFromStream stream
         let program = assembly.GetType("Image").GetConstructor(Type.EmptyTypes).Invoke([||]) :?> ElmImage
         let run = assembly.GetType(home).GetMethod(methodName).CreateDelegate<Func<ElmList<int64>, bool>>()
@@ -147,12 +149,16 @@ type Worker
         references: string list,
         surroundings: Surroundings
     ) =
-    let folder = Directory.CreateTempSubdirectory("dotelm-replay-")
+    let folder = Files.now (Files.newFolder "dotelm-replay-")
     let conversation =
-        let path = Path.Combine(folder.FullName, "Replay.dll")
-        File.WriteAllBytes(path, image)
-        for reference in references do
-            File.Copy(reference, Path.Combine(folder.FullName, Path.GetFileName reference), true)
+        let path = Path.Combine(folder, "Replay.dll")
+        Files.now (
+            flow {
+                do! FileSystem.writeAllBytes path image
+                for reference in references do
+                    do! FileSystem.copyFile reference (Path.Combine(folder, Path.GetFileName reference)) true
+            }
+        )
         Interlocked.Increment &processes |> ignore
         new Conversation(settings (arguments.Head :: path :: arguments.Tail) memoryBytes outputBytes surroundings)
     let mutable failed =
@@ -182,7 +188,7 @@ type Worker
     interface IDisposable with
         member _.Dispose() =
             (conversation :> IDisposable).Dispose()
-            Directory.Delete(folder.FullName, true)
+            Files.now (FileSystem.deleteDirectory folder true)
 
 type internal Client(image: byte array, home: string, methodName: string, timeout: int, surroundings: Surroundings) =
     let worker =
@@ -201,8 +207,8 @@ let valueWorker (console: IConsole) image evaluate =
     let folder = Path.GetDirectoryName(Path.GetFullPath image)
     AssemblyLoadContext.Default.add_Resolving (fun context name ->
         let path = Path.Combine(folder, name.Name + ".dll")
-        if File.Exists path then context.LoadFromAssemblyPath path else null)
-    use stream = File.OpenRead image
+        if Files.exists path then context.LoadFromAssemblyPath path else null)
+    use stream = Files.now (FileSystem.openRead image)
     let program = Host.Load stream
     protocol.WriteLine "ready"
     let mutable line = console.ReadLine()

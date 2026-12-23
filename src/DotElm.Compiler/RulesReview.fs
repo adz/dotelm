@@ -89,7 +89,7 @@ let propose (title: string) (before: Entry array) (after: Entry array) =
     let previous = before |> Array.map (fun entry -> entry.Name, entry) |> Map.ofArray
     let current = after |> Array.map (fun entry -> entry.Name, entry) |> Map.ofArray
     let changes = ResizeArray<int * string * string>()
-    let add priority title (beforeEntry: Entry option) (afterEntry: Entry option) =
+    let add priority (title: string) (beforeEntry: Entry option) (afterEntry: Entry option) =
         let entry = afterEntry |> Option.orElse beforeEntry |> Option.get
         let text value = value |> Option.map _.Elm |> Option.defaultValue "(absent)"
         let beforeBlock = $"## {title}: {entry.Name} ({entry.Type})\nBefore:\n```elm\n{text beforeEntry}\n```\n"
@@ -367,7 +367,7 @@ let private conditionEntries touched (report: Checks.Report) (modules: Map<Modul
             let status =
                 report.Answers
                 |> List.tryFind (fun answer -> answer.Property = subject)
-                |> Option.map (fun answer -> answer.Verdict.ToString().ToLowerInvariant())
+                |> Option.map (fun answer -> answer.Verdict.Word)
                 |> Option.defaultValue "premise"
             yield {
                 Name = name subject
@@ -399,7 +399,7 @@ let private obligationEntry (modules: Map<ModuleId, Module>) touched (answer: Ch
             Type = CoreText.typeText definition.Body.Type
             Elm = text
             Hash = hash text
-            Status = (if answer.Bound.IsSome then "bounded" else answer.Verdict.ToString().ToLowerInvariant())
+            Status = (if answer.Bound.IsSome then "bounded" else answer.Verdict.Word)
             Touches = touched
         })
 

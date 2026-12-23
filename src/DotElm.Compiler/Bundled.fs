@@ -2,6 +2,7 @@ namespace DotElm.Compiler
 
 open System
 open System.IO
+open DotElm.Programs
 
 /// Finds a program that ships beside the tool: the environment variable overrides; otherwise the one
 /// copy in the repository root's tools folder is used (walking up from the running assembly), then the
@@ -15,7 +16,7 @@ module Bundled =
                     None
                 else
                     let candidate = Path.Combine(dir.FullName, "tools", folder, file)
-                    if File.Exists candidate then Some candidate else inRepo dir.Parent (up + 1)
+                    if Files.exists candidate then Some candidate else inRepo dir.Parent (up + 1)
             let beside = Path.Combine(AppContext.BaseDirectory, "libraries", folder, file)
             // The build output is a link to another disk here, so the walk from the running
             // assembly misses the repository. The source folder is a compile-time path to it.
@@ -24,7 +25,7 @@ module Bundled =
             match inRepo (DirectoryInfo AppContext.BaseDirectory) 0 with
             | Some found -> found
             | None ->
-                if File.Exists fromSource then fromSource
-                elif File.Exists beside then beside
+                if Files.exists fromSource then fromSource
+                elif Files.exists beside then beside
                 else file
         | Some path -> path

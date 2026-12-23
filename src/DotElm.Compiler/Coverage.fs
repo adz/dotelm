@@ -47,7 +47,7 @@ let rec private headOf part =
             match info.Kind with
             | ValueKind.Constructor(owner, index) ->
                 Some(Head.Case(owner, index, info.Name.Name, items.Length), List.map Part.Shape items)
-            | kind -> invalidOp $"{kind} cannot be a pattern"
+            | _ -> invalidOp $"{info.Name.Name} is no constructor, so it cannot be a pattern"
 
 let private anything count = List.replicate count Part.Any
 

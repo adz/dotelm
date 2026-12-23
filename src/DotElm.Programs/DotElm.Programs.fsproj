@@ -4,8 +4,10 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Surroundings.fs" />
+    <Compile Include="Files.fs" />
     <Compile Include="Tools.fs" />
     <Compile Include="Conversation.fs" />
+    <PackageReference Include="Axial.FileSystem" />
     <PackageReference Include="Axial.Process" />
   </ItemGroup>
 </Project>

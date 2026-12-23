@@ -26,6 +26,15 @@ let rec typeText kind =
         "{" + rest + String.Join(", ", [ for KeyValue(name, item) in fields -> $"{name}: {typeText item}" ]) + "}"
     | Type.Poison _ -> "?"
 
+/// What a type variable is limited to.
+let limit constraint' =
+    match constraint' with
+    | Constraint.Any -> "any"
+    | Constraint.Number -> "number"
+    | Constraint.Comparable -> "comparable"
+    | Constraint.Appendable -> "appendable"
+    | Constraint.CompAppend -> "compappend"
+
 let private variables (quantified: TypeVariable list) =
     if quantified.IsEmpty then
         ""
@@ -34,12 +43,12 @@ let private variables (quantified: TypeVariable list) =
             let limit =
                 match variable.Constraint with
                 | Constraint.Any -> ""
-                | limit -> $" {(string limit).ToLowerInvariant()}"
+                | other -> " " + limit other
             $"""'{variable.Id}{limit}{if variable.RecordOnly then " record" else ""}"""
         $"""<{String.Join(", ", List.map one quantified)}>"""
 let private given types = if List.isEmpty types then "" else $"""<{String.Join(", ", List.map typeText types)}>"""
 
-let private constant value =
+let constant value =
     match value with
     | Constant.Number(Integer number) -> number.ToString CultureInfo.InvariantCulture
     | Constant.Number(FloatingPoint(significand, exponent)) ->
@@ -49,7 +58,7 @@ let private constant value =
     | Constant.String text -> Printer.stringLiteral text
     | Constant.Unit -> "()"
 
-let private step value =
+let step value =
     match value with
     | Step.Item index -> $".{index}"
     | Step.Head -> ".head"
@@ -60,7 +69,7 @@ let rec private place value =
     match value with
     | Place.Subject -> "subject"
     | Place.Part(inner, part, _) -> place inner + step part
-let private test value =
+let test value =
     match value with
     | Test.Case constructor -> constructor.Name
     | Test.Nil -> "[]"
@@ -70,7 +79,7 @@ let private test value =
 let write (item: Module) : string =
     let out = StringBuilder()
     let line indent (text: string) = out.Append(' ', indent * 2).Append(text).Append('\n') |> ignore
-    let name local text = $"{text}_{local}"
+    let name (local: Local) (text: string) = $"{text}_{local}"
     let names = Collections.Generic.Dictionary<Local, string>()
     let bind local text =
         names[local] <- name local text

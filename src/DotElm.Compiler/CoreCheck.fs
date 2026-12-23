@@ -21,9 +21,10 @@ let run (interfaces: Map<ModuleId, Interface>) (item: Module) : Problem list =
     let say message =
         let range = if site.Value >= 0 && site.Value < item.Sites.Length then Some item.Sites[site.Value] else None
         problems.Add { Path = item.Path; Range = range; Message = message }
-    let text kind = sprintf "%A" kind
-    let same what expected actual =
-        if expected <> actual then say $"{what}: expected {text expected}; found {text actual}"
+    let text = CoreText.typeText
+    let optional = Option.map text >> Option.defaultValue "nothing"
+    let differs (what: string) (expected: string) (actual: string) = say $"{what}: expected {expected}; found {actual}"
+    let same what expected actual = if expected <> actual then differs what (text expected) (text actual)
 
     let bound = System.Collections.Generic.HashSet<Local>()
     let bind local quantified kind scope =
@@ -88,7 +89,7 @@ let run (interfaces: Map<ModuleId, Interface>) (item: Module) : Problem list =
             | Constraint.Comparable, Type.Tuple items -> items |> List.forall (satisfies scope variable)
             | _ -> false)
     /// The type of a definition used at these types.
-    let used scope what (variables: TypeVariable list, kind) (types: Type list) =
+    let used scope (what: string) (variables: TypeVariable list, kind) (types: Type list) =
         List.iter (wellFormed scope) types
         if variables.Length <> types.Length then
             say $"{what} has {variables.Length} type variables and is given {types.Length} types"
@@ -98,7 +99,7 @@ let run (interfaces: Map<ModuleId, Interface>) (item: Module) : Problem list =
                 if
                     Types.mentioned kind |> Set.forall scope.Types.ContainsKey && not (satisfies scope variable kind)
                 then
-                    say $"{what}: {text kind} is not {variable.Constraint}"
+                    say $"{what}: {text kind} is not {CoreText.limit variable.Constraint}"
             Some(Types.instantiate variables types kind)
 
     let local =
@@ -125,7 +126,7 @@ let run (interfaces: Map<ModuleId, Interface>) (item: Module) : Problem list =
             ->
             Some(cases[constructor.Index] |> List.map (Types.instantiate parameters types))
         | _ ->
-            say $"{constructor} is not a constructor of its type"
+            say $"{constructor.Name} is not a constructor of its type"
             None
     let isPrimitive kind expected =
         match kind with
@@ -161,7 +162,7 @@ let run (interfaces: Map<ModuleId, Interface>) (item: Module) : Problem list =
             | Constant.Char _, _ -> isPrimitive kind Primitive.Char
             | Constant.String _, _ -> isPrimitive kind Primitive.String
             | Constant.Unit, _ -> kind = Type.Unit
-        if not fits then say $"{value} is not a {text kind}"
+        if not fits then say $"{CoreText.constant value} is not a {text kind}"
 
     /// The type of a place, if the tests above it prove that it exists.
     let rec place subject (proved: Map<Place, Test>) at =
@@ -176,13 +177,13 @@ let run (interfaces: Map<ModuleId, Interface>) (item: Module) : Problem list =
                 | Step.Head
                 | Step.Tail -> proof = Some Test.Cons
                 | Step.Argument(constructor, _) -> proof = Some(Test.Case constructor) || isOnlyCase constructor
-            if not exists then say $"{step} is read before a test shows that it is there"
+            if not exists then say $"{CoreText.step step} is read before a test shows that it is there"
             match place subject proved inner |> Option.bind (fun outer -> part outer step) with
             | Some found ->
                 same "a place" found kind
                 Some kind
             | None ->
-                say $"{step} is not part of its value"
+                say $"{CoreText.step step} is not part of its value"
                 None
 
     let rec expression scope (expr: Expr) : unit =
@@ -272,7 +273,7 @@ let run (interfaces: Map<ModuleId, Interface>) (item: Module) : Problem list =
             | _ -> ()
             match part target.Type step with
             | Some found -> here (Some found)
-            | None -> say $"{step} is not part of {text target.Type}"
+            | None -> say $"{CoreText.step step} is not part of {text target.Type}"
         | Form.Lambda(parameters, body) ->
             if parameters.IsEmpty then say "a function without parameters"
             let inside =
@@ -338,10 +339,9 @@ let run (interfaces: Map<ModuleId, Interface>) (item: Module) : Problem list =
                     else
                         reached[index] <- true
                         let found = places |> List.map (place subject.Type proved)
-                        same
-                            "a branch's parameters"
-                            (branches[index].Parameters |> List.map (fun parameter -> Some parameter.Type))
-                            found
+                        let expected = branches[index].Parameters |> List.map (fun parameter -> Some parameter.Type)
+                        let texts = List.map optional >> String.concat ", "
+                        if expected <> found then differs "a branch's parameters" (texts expected) (texts found)
                 | Tree.Switch(at, cases, otherwise) ->
                     if proved.ContainsKey at then say "a place is tested twice"
                     let kind = place subject.Type proved at
@@ -356,7 +356,7 @@ let run (interfaces: Map<ModuleId, Interface>) (item: Module) : Problem list =
                             ->
                             ()
                         | Test.Constant value, Some kind -> constant kind value
-                        | _ -> say $"{test} does not apply to its value"
+                        | _ -> say $"{CoreText.test test} does not apply to its value"
                         walk (proved.Add(at, test)) rest
                     Option.iter (walk proved) otherwise
             walk Map.empty tree

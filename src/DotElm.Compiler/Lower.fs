@@ -175,7 +175,7 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
             Name = info.Name.Name
             Arity = Arrows.split info.Scheme.Body |> fst |> List.length
           }
-        | other -> invalidOp $"{other} is not a constructor"
+        | _ -> invalidOp $"{info.Name.Name} is not a constructor"
 
     let localGiven name =
         let case =
@@ -216,7 +216,7 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
                 let form types =
                     match info.Kind with
                     | ValueKind.Definition -> Form.Global(info.Name, types)
-                    | other -> invalidOp $"{name} is {other}, which cannot be given"
+                    | _ -> invalidOp $"{info.Name.Name} is no definition, so it cannot be given"
                 form, info.Scheme
             | Some _
             | None -> localGiven name
@@ -334,7 +334,7 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
                     match kind with
                     | Type.Function(_, rest) -> result rest
                     | Type.Named(_, types) -> types
-                    | other -> invalidOp $"a constructor makes {other}"
+                    | other -> invalidOp $"a constructor makes {CoreText.typeText other}"
                 make (Form.Constructor(constructor info, result kind))
             | ValueKind.RecordConstructor fields -> make (recordConstructor kind fields)
         | Reference.Broken _ -> invalidOp "a checked module has no broken names"
@@ -383,7 +383,7 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
                 let known =
                     match pattern.Type with
                     | Type.Record(known, _) -> known
-                    | other -> invalidOp $"a record pattern has the type {other}"
+                    | other -> invalidOp $"a record pattern has the type {CoreText.typeText other}"
                 for name, binder in fields do
                     bound <- bound.Add(binder.Id, part (Step.Label name) known[name])
             | PatternForm.Constructor(info, items) when
@@ -410,7 +410,7 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
         | PatternForm.Nil -> Test.Nil
         | PatternForm.Cons _ -> Test.Cons
         | PatternForm.Literal value -> Test.Constant(constant value)
-        | other -> invalidOp $"{other} needs no test"
+        | _ -> invalidOp "a pattern that always fits needs no test"
 
     let partsOf scope place (pattern: Pattern<Type>) =
         let part step (item: Pattern<Type>) = Place.Part(place, step, typeIn scope item.Type), item
@@ -563,7 +563,7 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
                 let body = make (Form.Local(parameter.Local, []))
                 let body = { body with Type = argument }
                 make (Form.Lambda([ parameter ], like body result (Form.Part(body, Step.Label name.Value))))
-            | other -> invalidOp $"an accessor has the type {other}"
+            | other -> invalidOp $"an accessor has the type {CoreText.typeText other}"
         | ExprForm.Negate { Form = ExprForm.Literal(Literal.Number number) } ->
             match number with
             | Integer number -> make (Form.Constant(Constant.Number(Integer -number)))

@@ -170,6 +170,7 @@
       "dotelm.programs": {
         "type": "Project",
         "dependencies": {
+          "Axial.FileSystem": "[0.19.0, )",
           "Axial.Process": "[0.19.0, )",
           "FSharp.Core": "[10.1.204, )"
         }

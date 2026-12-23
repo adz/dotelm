@@ -104,7 +104,7 @@ let private scheme (types: Map<string list, TypeInfo>) (text: string) : Result<S
     parseText $"entry : {text}\nentry = ()\n"
     |> Result.bind (fun tree ->
         let mutable problem = None
-        let report _ _ expected found _ =
+        let report _ _ (expected: string) (found: string) _ =
             if problem.IsNone then problem <- Some $"{found}, where {expected} should be"
             "catalog"
         let source = { Id = { Package = ""; Name = [ "Catalog" ] }; Path = ""; Text = text }

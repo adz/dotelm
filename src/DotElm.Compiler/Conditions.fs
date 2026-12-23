@@ -69,7 +69,7 @@ let notice (text: string) : Error option =
                 None)
 
 /// A notice about the file with this path, in words.
-let told path (kind: string) (notice: Error) =
+let told (path: string) (kind: string) (notice: Error) =
     $"{path}:{notice.Range.Start.Line}:{notice.Range.Start.Column}: {kind}: {notice.Found}. {notice.Hint}"
 
 let notices (sources: seq<string * string>) =

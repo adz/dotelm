@@ -3,7 +3,6 @@
 module internal DotElm.Compiler.OwnThreads
 
 open System.Runtime.ExceptionServices
-open System.Threading
 open Axial
 
 /// How many to run at once, from the number of processors of this computer.
@@ -19,7 +18,7 @@ let map (atOnce: int) (work: 'item -> 'result) (items: 'item array) : 'result ar
             with error ->
                 Flow.fail error)
     let all = items |> Flow.traversePar (Parallelism.blocking (max 1 atOnce)) one
-    match all.RunSynchronously((), CancellationToken.None) with
+    match all |> Flow.run () with
     | Exit.Success results -> Array.ofList results
     | Exit.Failure cause ->
         let first = Cause.failures cause @ Cause.defects cause |> List.tryHead

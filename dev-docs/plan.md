@@ -95,8 +95,8 @@ On 24 December 2026. A line leaves this list when it is built and described in `
    steps against a pretend Modbus plant that fails in many ways, and an ordinary application with several users at once.
    What counts is unsafe moments, "done" while something is wrong, and old rules broken by a new change.
 2. The [grammar for messages](message-grammar.md), with Modbus as the first protocol. A real device comes later.
-3. No effect in our own code that Axial does not manage: the guardrails of Axial 0.19 in the compiler and the command too, which find
-   67 places in the compiler.
+3. No effect in our own code that Axial does not manage: the guardrails are on in the compiler, and still to come in the command,
+   where they find about 100 places.
 4. A quick proof gets the same answer on a busy computer. A quick check with other builds beside it found 5 right answers in place
    of 31, though never a wrong one. Deadlines have to count work, not time (18).
 

@@ -112,7 +112,7 @@ let declare
         | true, (_, first) -> duplicate "unique constructor name" name first |> ignore
         | _ -> constructors[name.Value] <- (information, name)
 
-    let plural count word = if count = 1 then $"1 {word}" else $"{count} {word}s"
+    let plural (count: int) (word: string) = if count = 1 then $"1 {word}" else $"{count} {word}s"
 
     let substitute range (arguments: Map<int, Type>) body =
         let rec go kind =
@@ -289,7 +289,7 @@ let declare
                         }
                     | _ -> ()
                     Ok finished[name]
-            | other -> invalidOp $"{other} does not declare a type"
+            | _ -> invalidOp "this declaration does not declare a type"
 
     for declaration in tree.Declarations do
         match declaration.Value with

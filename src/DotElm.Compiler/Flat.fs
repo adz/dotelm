@@ -216,7 +216,7 @@ type private Linker(sources: Sources) =
         methods.Add method
         method
     let nameCounts = Dictionary<struct (ModuleId * string), int>()
-    let innerName (scope: Scope) name =
+    let innerName (scope: Scope) (name: string) =
         let full = $"{scope.Owner}.{name}"
         let key = struct (scope.Home.Id, full)
         let count =

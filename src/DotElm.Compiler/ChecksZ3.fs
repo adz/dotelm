@@ -5,8 +5,8 @@ open System
 open System.Collections.Concurrent
 open System.Collections.Generic
 open System.Text
-open System.Threading
 open System.Text.RegularExpressions
+open Axial
 open DotElm.Programs
 open DotElm.Compiler.Checking
 open DotElm.Compiler.Core
@@ -50,12 +50,15 @@ let private termBudgetReason = Reason.TermBudget(maximumTermCharacters, maximumT
 /// A quick proof has less time than that, so a question without content goes first, beside other work.
 let private firstRun (path: string) =
     lazy
-        (let ask () = Tools.runWithin 5000 path [ "-in" ] "(check-sat)\n" |> ignore
-         let thread = Thread(ask, IsBackground = true)
-         thread.Start()
-         thread)
+        (let over: Deferred<Never, unit> =
+            Deferred.make () |> Flow.run () |> Exit.toResult |> Result.defaultWith Never.absurd
+         Flow.attemptBlocking (fun _ -> Tools.runWithin 5000 path [ "-in" ] "(check-sat)\n")
+         |> Flow.onExit (fun _ -> Deferred.succeed () over |> Flow.ignore)
+         |> App.start ()
+         |> ignore
+         over)
 
-let private firstRuns = ConcurrentDictionary<string, Lazy<Thread>>()
+let private firstRuns = ConcurrentDictionary<string, Lazy<Deferred<Never, unit>>>()
 
 /// Starts the first question in the background, once for each solver, and gives the run that ready waits for.
 let prepare (path: string) =
@@ -64,7 +67,7 @@ let prepare (path: string) =
     run
 
 /// Waits until a question takes only its own time.
-let ready (run: Lazy<Thread>) = run.Value.Join()
+let ready (run: Lazy<Deferred<Never, unit>>) = Deferred.await run.Value |> Flow.run () |> ignore
 
 let private runZ3 (configuration: Z3) (script: string) : Result<string, Reason> =
     match
@@ -194,7 +197,7 @@ let private choose terms sort condition whenTrue whenFalse =
     | Boolean, _, False, True -> negate terms condition
     | _ -> share terms sort $"(ite {termText condition} {termText whenTrue} {termText whenFalse})"
 
-let private checkedArithmetic terms operation overflow left right =
+let private checkedArithmetic terms (operation: string) (overflow: string) left right =
     share terms Integer $"({operation} {termText left} {termText right})",
     negate terms (share terms Boolean $"({overflow} {termText left} {termText right})")
 
@@ -233,7 +236,7 @@ let private divide terms left right =
         choose terms Integer byZero (Whole 0L) quotient, negate terms faults
 
 /// `remainderBy` and `modBy` as Numbers runs them: bvsrem has the number's sign and bvsmod the divisor's, also by -1.
-let private remainder terms operation divisor number =
+let private remainder terms (operation: string) divisor number =
     match divisor with
     | Whole 0L -> Whole 0L, False
     | Whole 1L -> Whole 0L, True
@@ -317,7 +320,7 @@ type private Status =
     | Unsatisfiable
     | Undecided
 let private status (reply: string) =
-    let matches word = Regex.Match(reply, $@"^\s*{word}\s*$", RegexOptions.Multiline).Success
+    let matches (word: string) = Regex.Match(reply, $@"^\s*{word}\s*$", RegexOptions.Multiline).Success
     match reply with
     | _ when matches "unsat" -> Unsatisfiable
     | _ when matches "sat" -> Satisfiable

@@ -20,6 +20,15 @@ type Verdict =
     | Refuted
     | Unknown
 
+    override this.ToString() =
+        match this with
+        | Proved -> "Proved"
+        | Refuted -> "Refuted"
+        | Unknown -> "Unknown"
+
+    /// As it stands in a sentence.
+    member this.Word = this.ToString().ToLowerInvariant()
+
 type Answer = {
     Property: GlobalName
     Verdict: Verdict
@@ -167,7 +176,7 @@ let private dependencies inputs (root: Definition) (alreadyReached: Set<GlobalNa
     let cost = visitDefinition 0 root.Name
     Set.ofSeq reached, cost
 
-let private diagnostic (owner: Module) site name verdict reason =
+let private diagnostic (owner: Module) site (name: string) (verdict: Verdict) (reason: string) =
     let code, hint =
         match verdict with
         | Verdict.Proved -> "Q001", "Keep this property when changing its dependencies."
@@ -181,7 +190,7 @@ let private diagnostic (owner: Module) site name verdict reason =
         Path = owner.Path
         Range = owner.Sites[site]
         Expected = $"{name} returns True without a fault for all its arguments"
-        Found = $"{verdict.ToString().ToLowerInvariant()}: {reason}"
+        Found = $"{verdict.Word}: {reason}"
         Hint = hint
         Related = []
     }
@@ -1664,7 +1673,7 @@ module internal RuleAnswers =
             }
             let candidate = normalize context candidate |> Option.defaultValue actual
             if candidate.Verdict = Verdict.Proved then candidate else actual
-        let blocked actual blocker =
+        let blocked actual (blocker: (GlobalName * string * Verdict) option) =
             match blocker with
             | Some(provider, rule, verdict) when actual.Verdict <> Verdict.Refuted ->
                 let reason =
@@ -1885,7 +1894,7 @@ module private ContractAnswers =
                 match Map.tryFind property answersByName with
                 | Some result when result.Verdict = Verdict.Proved -> None
                 | Some result ->
-                    let verdict = result.Verdict.ToString().ToLowerInvariant()
+                    let verdict = result.Verdict.Word
                     match property.Name.Split('/') |> Array.last with
                     | "$entry" -> Some(blocker $"the body of {qualified target} is {verdict}: fix that first")
                     | label -> Some(blocker $"{qualified target} contract {label} is {verdict}: fix that first")

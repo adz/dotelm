@@ -192,7 +192,7 @@ type private Resolver(context: ModuleContext, written: Module) =
     let diagnostics = Diagnostics.Collector(path, context.Problems)
     let report = diagnostics.Report
     /// A name that a module does not expose. Nobody can change a library, so there the advice is what it does offer.
-    let reportUnexposed (id: ModuleId) (range: SourceRange) kind written =
+    let reportUnexposed (id: ModuleId) (range: SourceRange) (kind: string) (written: string) =
         let start = diagnostics.Count
         let reported = report "R002" range $"exposed {kind}" $"unexposed {kind} '{written}'" []
         match Map.tryFind id context.Dependencies with
@@ -469,7 +469,7 @@ type private Resolver(context: ModuleContext, written: Module) =
     // A condition keyword found inside a body. The enclosing operator chain collapses to
     // this one error instead of also reporting the type mistakes that follow from the parse.
     let mutable conditionMistake = None
-    let choose kind (range: SourceRange) (written: string) candidates =
+    let choose (kind: string) (range: SourceRange) (written: string) candidates =
         match candidates with
         | [ Candidate.Known(_, info) ] -> Some(Ok info)
         | [] -> None
@@ -1343,7 +1343,7 @@ type private Resolver(context: ModuleContext, written: Module) =
                 match seen.TryGetValue name.Value with
                 | true, first -> duplicate "name exposed once" name first |> ignore
                 | _ -> seen[name.Value] <- name
-            let missing kind (name: Identifier) damage =
+            let missing (kind: string) (name: Identifier) damage =
                 if List.isEmpty damage && unknownBindings.IsEmpty then
                     report "R001" name.Range $"{kind} declared in this module" $"unknown {kind} '{name.Value}'" []
                     |> ignore
