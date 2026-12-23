@@ -109,6 +109,7 @@ let ``a comment edit updates its checksum without regenerating an unchanged impo
                 None
                 cache
                 false
+                false
         with
         | Ok result -> result
         | Error errors -> failwith (String.concat "\n" errors)
@@ -150,6 +151,7 @@ let ``an entry alias refreshes source metadata after a private edit`` () =
                 None
                 cache
                 false
+                false
         with
         | Ok result -> result
         | Error errors -> failwith (String.concat "\n" errors)
@@ -164,6 +166,23 @@ let ``an entry alias refreshes source metadata after a private edit`` () =
         Session.empty catalog.Value |> Session.update 1L [ Session.Replace target; Session.Replace changed ]
     let _, cold, _ = build snapshot reply DotElm.Compiler.Build.empty
     Assert.Equal<byte array>(cold.Assemblies["Alias"], updated.Assemblies["Alias"])
+
+let private editBuild roots (snapshot: Session.Snapshot) (reply: Session.Reply) cache =
+    match
+        DotElm.Compiler.Build.incremental
+            "Edit"
+            Generated.library
+            catalog.Value
+            snapshot
+            reply.Interfaces
+            roots
+            None
+            cache
+            false
+            false
+    with
+    | Ok result -> result
+    | Error errors -> failwith (String.concat "\n" errors)
 
 type Measurements(output: Xunit.Abstractions.ITestOutputHelper) =
     [<Fact>]
@@ -180,20 +199,7 @@ type Measurements(output: Xunit.Abstractions.ITestOutputHelper) =
             Session.empty catalog.Value |> Session.update 1L [ Session.Replace(make 1); Session.Replace importer ]
         let build snapshot (reply: Session.Reply) cache =
             Assert.Empty reply.Diagnostics
-            match
-                DotElm.Compiler.Build.incremental
-                    "Edit"
-                    Generated.library
-                    catalog.Value
-                    snapshot
-                    reply.Interfaces
-                    roots
-                    None
-                    cache
-                    false
-            with
-            | Ok result -> result
-            | Error errors -> failwith (String.concat "\n" errors)
+            editBuild roots snapshot reply cache
         let mutable snapshot = initial
         let mutable cache, _, _ = build snapshot reply DotElm.Compiler.Build.empty
         let elapsed = ResizeArray<float>()

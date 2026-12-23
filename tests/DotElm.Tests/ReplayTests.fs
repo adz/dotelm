@@ -279,7 +279,6 @@ let ``a broken requires condition is replayed before the decision`` () =
         Assert.Contains("requires inputs.level >= 40", output)
         Assert.Contains("src/Tank.elm:", output)
         Assert.Contains("Scan 1", output)
-        Assert.Contains("Result: ", output)
         Assert.Equal("", errors))
 
 let private invariantSource =
@@ -327,8 +326,6 @@ let ``an invariant of the state type is checked at each scan`` () =
         Assert.Contains("Scan 2", output)
         Assert.Contains("State before: Level 1", output)
         Assert.Contains("Inputs: { change = -5 }", output)
-        Assert.Contains("Result: ", output)
-        Assert.Contains("Level -4", output)
         Assert.Equal("", errors))
 
 [<Fact>]
@@ -459,3 +456,417 @@ let ``a logic with three arguments whose first is a record is sent the way out``
         Assert.Contains("inputs.settings", output + errors)
         Assert.Contains("inputs -> state -> ( state, outputs )", output + errors)
         Assert.DoesNotContain("Exception", output + errors))
+
+let private withFiles (files: (string * string) list) (action: string -> unit) =
+    let folder = Directory.CreateTempSubdirectory("dotelm-replay-")
+    try
+        for relative, content in files do
+            let path = Path.Combine(folder.FullName, relative)
+            Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
+            File.WriteAllText(path, content)
+        action folder.FullName
+    finally
+        folder.Delete true
+
+let private helperProject body = [
+    "elm.json", "{}"
+    "src/Tank.elm",
+    "module Tank exposing (Inputs, Outputs, State, safe, scan, start)\n\n"
+    + "type alias Inputs =\n    { value : Int }\n\n"
+    + "type alias Outputs =\n    { result : Int }\n\n"
+    + "type alias State =\n    { count : Int }\n\n"
+    + "start : State\nstart =\n    { count = 0 }\n\n"
+    + "safe : Outputs\nsafe =\n    { result = 0 }\n\n"
+    + "helper : Int -> Int\nhelper x =\n    requires x >= 0\n    ensures result == x + 1\n"
+    + body
+    + "\n\nscan : Inputs -> State -> ( State, Outputs )\nscan inputs state =\n"
+    + "    ( { state | count = state.count + 1 }, { result = helper inputs.value } )\n"
+]
+
+[<Fact>]
+let ``a broken requires and ensures on a helper stops replay`` () =
+    let start = "{ count = 0 }"
+    withFiles (helperProject "    x + 1") (fun folder ->
+        let file = writeRecording folder start [ at 1, "{ value = 1 }", Some "{ result = 2 }" ]
+        let code, output, errors = invoke [ "replay"; file; "--project"; folder; "--logic"; "Tank.scan" ]
+        Assert.True((code = 0), $"{code}: {output}{errors}")
+        let bad = writeRecording folder start [ at 1, "{ value = -1 }", Some "{ result = 0 }" ]
+        let code, output, errors = invoke [ "replay"; bad; "--project"; folder; "--logic"; "Tank.scan" ]
+        Assert.True((code = 1), $"{code}: {output}{errors}")
+        Assert.Contains("Broken condition", output)
+        Assert.Contains("Tank.helper", output)
+        Assert.Contains("requires x >= 0", output)
+        Assert.Contains("Scan 1", output))
+    withFiles (helperProject "    x + 2") (fun folder ->
+        let file = writeRecording folder "{ count = 0 }" [ at 1, "{ value = 1 }", Some "{ result = 2 }" ]
+        let code, output, errors = invoke [ "replay"; file; "--project"; folder; "--logic"; "Tank.scan" ]
+        Assert.True((code = 1), $"{code}: {output}{errors}")
+        Assert.Contains("Tank.helper", output)
+        Assert.Contains("ensures result == x + 1", output)
+        Assert.Contains("Result: 3", output))
+
+let private guardSource =
+    """module Guard exposing (Bounded, badList, fromBounds)
+
+type Bounded
+    = Bounded { low : Int, high : Int }
+invariant (Bounded bounds) -> bounds.low < bounds.high
+
+fromBounds : Int -> Int -> Bounded
+fromBounds low high =
+    if low < high then
+        Bounded { low = low, high = high }
+    else
+        Bounded { low = 0, high = 1 }
+
+badList : List Bounded
+badList =
+    [ Bounded { low = 5, high = 5 } ]
+"""
+
+let private guardTank =
+    """module Tank exposing (Inputs, Outputs, State, safe, scan, start)
+
+import Guard
+
+type alias Inputs =
+    { limit : Guard.Bounded }
+
+type alias Outputs =
+    { heater : Bool }
+
+type alias State =
+    { bound : Guard.Bounded }
+
+start : State
+start =
+    { bound = Guard.fromBounds 0 10 }
+
+safe : Outputs
+safe =
+    { heater = False }
+
+scan : Inputs -> State -> ( State, Outputs )
+scan inputs state =
+    ( state, safe )
+"""
+
+[<Fact>]
+let ``an invariant of a type in another module is checked on inputs and state`` () =
+    let files = [ "elm.json", "{}"; "src/Guard.elm", guardSource; "src/Tank.elm", guardTank ]
+    let bad = "Maybe.withDefault (Guard.fromBounds 0 1) (List.head Guard.badList)"
+    withFiles files (fun folder ->
+        let file =
+            writeRecording folder "{ bound = Guard.fromBounds 0 10 }" [
+                at 1, $"{{ limit = {bad} }}", Some "{ heater = False }"
+            ]
+        let code, output, errors = invoke [ "replay"; file; "--project"; folder; "--logic"; "Tank.scan" ]
+        Assert.True((code = 1), $"{code}: {output}{errors}")
+        Assert.Contains("invariant (Bounded bounds) -> bounds.low < bounds.high", output)
+        Assert.Contains("Guard.elm:", output)
+        Assert.Contains("in Tank.scan", output)
+        let file =
+            writeRecording folder $"{{ bound = {bad} }}" [
+                at 1, "{ limit = Guard.fromBounds 0 10 }", Some "{ heater = False }"
+            ]
+        let code, output, errors = invoke [ "replay"; file; "--project"; folder; "--logic"; "Tank.scan" ]
+        Assert.True((code = 1), $"{code}: {output}{errors}")
+        Assert.Contains("invariant (Bounded bounds) -> bounds.low < bounds.high", output)
+        Assert.Contains("Guard.elm:", output))
+
+[<Fact>]
+let ``a requires broken by the logic input stops before the body runs`` () =
+    let source =
+        """module Tank exposing (Inputs, Outputs, State, safe, scan, start)
+
+type alias Inputs =
+    { level : Int }
+
+type alias Outputs =
+    { heater : Bool }
+
+type alias State =
+    { heating : Bool }
+
+start : State
+start =
+    { heating = False }
+
+safe : Outputs
+safe =
+    { heater = False }
+
+scan : Inputs -> State -> ( State, Outputs )
+scan inputs state =
+    requires inputs.level >= 40
+    if (if inputs.level == 20 then 9223372036854775807 + 1 else 0) == 0 then
+        ( state, safe )
+    else
+        ( state, safe )
+"""
+    project source (fun folder ->
+        let file = writeRecording folder "{ heating = False }" [ at 1, "{ level = 20 }", Some "{ heater = False }" ]
+        let code, output, errors = invoke [ "replay"; file; "--project"; folder; "--logic"; "Tank.scan" ]
+        Assert.True((code = 1), $"{code}: {output}{errors}")
+        Assert.Contains("requires inputs.level >= 40", output)
+        Assert.DoesNotContain("F001", output))
+
+let private libraryElm =
+    """{
+    "type": "package",
+    "name": "local/lib",
+    "summary": "A rule in a library",
+    "license": "BSD-3-Clause",
+    "version": "1.0.0",
+    "exposed-modules": [ "Lib" ],
+    "elm-version": "0.19.0 <= v < 0.20.0",
+    "dependencies": { "elm/core": "1.0.0 <= v < 2.0.0" },
+    "test-dependencies": {}
+}"""
+
+let private libraryProjectElm =
+    """{
+    "type": "application",
+    "source-directories": [ "src" ],
+    "elm-version": "0.19.1",
+    "dependencies": { "direct": { "elm/core": "1.0.5", "local/lib": "1.0.0" }, "indirect": {} },
+    "test-dependencies": { "direct": {}, "indirect": {} }
+}"""
+
+let private libraryLib =
+    """module Lib exposing (check)
+
+check : Int -> Int
+check n =
+    ensures result == n
+    if n == 99 then n + 1 else n
+"""
+
+let private libraryTank =
+    """module Tank exposing (Inputs, Outputs, State, safe, scan, start)
+
+import Lib
+
+type alias Inputs =
+    { n : Int }
+
+type alias Outputs =
+    { value : Int }
+
+type alias State =
+    { ready : Bool }
+
+start : State
+start =
+    { ready = True }
+
+safe : Outputs
+safe =
+    { value = 0 }
+
+scan : Inputs -> State -> ( State, Outputs )
+scan inputs state =
+    ( state, { value = Lib.check inputs.n } )
+"""
+
+[<Fact>]
+let ``replay checks a rule in a library`` () =
+    let files = [
+        "project/elm.json", libraryProjectElm
+        "project/dotelm.json", "{ \"libraries\": [ \"../lib\" ] }"
+        "project/src/Tank.elm", libraryTank
+        "lib/elm.json", libraryElm
+        "lib/src/Lib.elm", libraryLib
+    ]
+    withFiles files (fun folder ->
+        let projectFolder = Path.Combine(folder, "project")
+        let file = writeRecording projectFolder "{ ready = True }" [ at 1, "{ n = 99 }", Some "{ value = 99 }" ]
+        let code, output, errors = invoke [ "replay"; file; "--project"; projectFolder; "--logic"; "Tank.scan" ]
+        Assert.True((code = 1), $"{code}: {output}{errors}")
+        Assert.Contains("Broken condition", output)
+        Assert.Contains("Lib.check", output)
+        Assert.Contains("ensures result == n", output)
+        Assert.Contains("Result: 100", output))
+
+[<Fact>]
+let ``a watched self-tail-recursive function handles one hundred thousand steps`` () =
+    let source =
+        """module Tank exposing (Inputs, Outputs, State, safe, scan, start)
+
+type alias Inputs =
+    { steps : Int }
+
+type alias Outputs =
+    { total : Int }
+
+type alias State =
+    { done : Bool }
+
+start : State
+start =
+    { done = False }
+
+safe : Outputs
+safe =
+    { total = 0 }
+
+count : Int -> Int
+count n =
+    ensures result >= 0
+    if n <= 0 then 0 else count (n - 1)
+
+scan : Inputs -> State -> ( State, Outputs )
+scan inputs state =
+    ( state, { total = count inputs.steps } )
+"""
+    project source (fun folder ->
+        let file = writeRecording folder "{ done = False }" [ at 1, "{ steps = 100000 }", Some "{ total = 0 }" ]
+        let code, output, errors = invoke [ "replay"; file; "--project"; folder; "--logic"; "Tank.scan" ]
+        Assert.True((code = 0), $"{code}: {output}{errors}")
+        Assert.Contains("The logic decides the same in all 1 scans.", output))
+
+let private curriedSource (ensuresLine: string) =
+    """module Tank exposing (Inputs, Outputs, State, safe, scan, start)
+
+type alias Inputs =
+    { x : Int, y : Int }
+
+type alias Outputs =
+    { total : Int }
+
+type alias State =
+    { ready : Bool }
+
+start : State
+start =
+    { ready = True }
+
+safe : Outputs
+safe =
+    { total = 0 }
+
+f : Int -> Int -> Int
+f x =
+    """
+    + ensuresLine
+    + """
+    \y -> x + y
+
+scan : Inputs -> State -> ( State, Outputs )
+scan inputs state =
+    ( state, { total = f inputs.x inputs.y } )
+"""
+
+[<Fact>]
+let ``a curried function with fewer parameters than arrows keeps its conditions`` () =
+    let start = "{ ready = True }"
+    let good = curriedSource "ensures result 0 == x"
+    project good (fun folder ->
+        let file = writeRecording folder start [ at 1, "{ x = 1, y = 2 }", Some "{ total = 3 }" ]
+        let code, output, errors = invoke [ "replay"; file; "--project"; folder; "--logic"; "Tank.scan" ]
+        Assert.True((code = 0), $"{code}: {output}{errors}"))
+    let bad = curriedSource "ensures result 0 == x + 1"
+    project bad (fun folder ->
+        let file = writeRecording folder start [ at 1, "{ x = 1, y = 2 }", Some "{ total = 3 }" ]
+        let code, output, errors = invoke [ "replay"; file; "--project"; folder; "--logic"; "Tank.scan" ]
+        Assert.True((code = 1), $"{code}: {output}{errors}")
+        Assert.Contains("Tank.f", output)
+        Assert.Contains("ensures result 0 == x + 1", output)
+        Assert.Contains("Result: <function>", output))
+
+let private aliasSource (ensuresLine: string) =
+    """module Tank exposing (Inputs, Outputs, State, safe, scan, start)
+
+type alias Inputs =
+    { x : Int }
+
+type alias Outputs =
+    { total : Int }
+
+type alias State =
+    { ready : Bool }
+
+start : State
+start =
+    { ready = True }
+
+safe : Outputs
+safe =
+    { total = 0 }
+
+g : Int -> Int
+g x =
+    x + 1
+
+f : Int -> Int
+f =
+    """
+    + ensuresLine
+    + """
+    g
+
+scan : Inputs -> State -> ( State, Outputs )
+scan inputs state =
+    ( state, { total = f inputs.x } )
+"""
+
+[<Fact>]
+let ``a value alias with fewer parameters than arrows keeps its conditions`` () =
+    let start = "{ ready = True }"
+    let good = aliasSource "ensures result 5 == 6"
+    project good (fun folder ->
+        let file = writeRecording folder start [ at 1, "{ x = 2 }", Some "{ total = 3 }" ]
+        let code, output, errors = invoke [ "replay"; file; "--project"; folder; "--logic"; "Tank.scan" ]
+        Assert.True((code = 0), $"{code}: {output}{errors}"))
+    let bad = aliasSource "ensures result 5 == 7"
+    project bad (fun folder ->
+        let file = writeRecording folder start [ at 1, "{ x = 2 }", Some "{ total = 3 }" ]
+        let code, output, errors = invoke [ "replay"; file; "--project"; folder; "--logic"; "Tank.scan" ]
+        Assert.True((code = 1), $"{code}: {output}{errors}")
+        Assert.Contains("Tank.f", output)
+        Assert.Contains("ensures result 5 == 7", output)
+        Assert.Contains("Result: <function>", output))
+
+[<Fact>]
+let ``a value alias whose result type has an invariant is checked`` () =
+    let tank =
+        """module Tank exposing (Inputs, Outputs, State, safe, scan, start)
+
+import Guard
+
+type alias Inputs =
+    { n : Int }
+
+type alias Outputs =
+    { ok : Bool }
+
+type alias State =
+    { ready : Bool }
+
+start : State
+start =
+    { ready = True }
+
+safe : Outputs
+safe =
+    { ok = True }
+
+bad : Guard.Bounded
+bad =
+    Maybe.withDefault (Guard.fromBounds 0 1) (List.head Guard.badList)
+
+f : Guard.Bounded
+f =
+    bad
+
+scan : Inputs -> State -> ( State, Outputs )
+scan inputs state =
+    ( state, { ok = f == Guard.fromBounds 0 1 } )
+"""
+    let files = [ "elm.json", "{}"; "src/Guard.elm", guardSource; "src/Tank.elm", tank ]
+    withFiles files (fun folder ->
+        let file = writeRecording folder "{ ready = True }" [ at 1, "{ n = 1 }", Some "{ ok = True }" ]
+        let code, output, errors = invoke [ "replay"; file; "--project"; folder; "--logic"; "Tank.scan" ]
+        Assert.True((code = 1), $"{code}: {output}{errors}")
+        Assert.Contains("invariant (Bounded bounds) -> bounds.low < bounds.high", output)
+        Assert.Contains("Guard.elm:", output))

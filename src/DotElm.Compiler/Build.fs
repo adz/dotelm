@@ -54,14 +54,18 @@ let incremental
     (main: GlobalName option)
     cache
     (valueMain: bool)
+    (watched: bool)
     =
-    let cache, modules, lowered = prepare catalog snapshot interfaces cache
+
+    let cache, original, lowered = prepare catalog snapshot interfaces cache
+    let modules = if watched then Watched.run original else original
     let missing =
         roots @ Option.toList main |> List.filter (fun name -> Definitions.tryFindIn modules name |> Option.isNone)
     if not missing.IsEmpty then
         Error [ for name in missing -> $"""There is no definition {String.Join(".", name.Module.Name)}.{name.Name}.""" ]
     else
-        let generated = if cache.Library |> Option.exists ((=) library) then cache.Generated else Incremental.empty
+        let generated =
+            if not watched && cache.Library |> Option.exists ((=) library) then cache.Generated else Incremental.empty
         // What an importer can name of a module: its exported types and the types its exported values mention.
         let publicTypes =
             interfaces

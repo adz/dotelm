@@ -51,6 +51,7 @@ let all: (string * string) list = [
     "F007", "calls that end"
     "F008", "a value that can be worked out"
     "F009", "a value from Elm or a library that describes its types"
+    "F010", "a condition or invariant that holds"
     "B001", "a service of the type the host needs"
     "Q001", "Proved"
     "Q002", "Fails"

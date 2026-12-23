@@ -179,6 +179,19 @@ let startWith
 
 let start project catalog = startWith project [ typeof<DotElm.Core.Order>.Assembly ] catalog
 
+let private incrementalBuild (state: State) (reply: Session.Reply) name roots main =
+    Build.incremental
+        name
+        state.Library
+        state.Held.Catalog
+        state.Held.Snapshot
+        reply.Interfaces
+        roots
+        main
+        state.BuildCache
+        false
+        false
+
 let private compile (withText: bool) (state: State) (reply: Session.Reply) name main roots =
     let noWork: Build.Work = { Lowered = []; Compiled = [] }
     let answer work loaded errors = state, answer withText state.Held reply (Some(work, loaded, errors))
@@ -222,18 +235,7 @@ let private compile (withText: bool) (state: State) (reply: Session.Reply) name 
         match targets with
         | Error problem -> answer noWork false [ problem ]
         | Ok(roots, main) ->
-            match
-                Build.incremental
-                    name
-                    state.Library
-                    state.Held.Catalog
-                    state.Held.Snapshot
-                    reply.Interfaces
-                    roots
-                    main
-                    state.BuildCache
-                    false
-            with
+            match incrementalBuild state reply name roots main with
             | Error problems -> answer noWork false problems
             | Ok(cache, bundle, work) ->
                 let loaded =

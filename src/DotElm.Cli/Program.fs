@@ -312,7 +312,7 @@ let private approve (options: Options) =
         let runsSnapshots =
             List.exists TestAdapter.isSuite sources
             && (match selection with
-                | Some chosen -> not (Replay.matchesKept project chosen)
+                | Some chosen -> not (Kept.matchesKept project chosen)
                 | None -> true)
         let snapshots =
             if runsSnapshots then
@@ -324,7 +324,7 @@ let private approve (options: Options) =
         match snapshots with
         | Error reason -> problem ("A snapshot could not be written: " + reason)
         | Ok(writtenSnapshots, unfinishedSnapshots) ->
-            match Replay.approve project catalog assemblies selection with
+            match Kept.approve project catalog assemblies selection with
             | Error reason -> problem ("A recording could not be written: " + reason)
             | Ok(writtenRecordings, recordingFailures) ->
                 for snapshot in writtenSnapshots do
@@ -493,7 +493,7 @@ let private checkEverything (options: Options) =
         | Ok catalog ->
             noticed catalog sources |> ignore
             let assemblies = assemblies options
-            let recordings = Replay.KeptChecker(project, catalog, assemblies)
+            let recordings = Kept.Checker(project, catalog, assemblies)
             let checker = Everything.Checker(project, catalog, assemblies, recordings = recordings.Check)
             if options.ContainsKey "--watch" then
                 use stop = new DotElm.StopSignals()

@@ -38,7 +38,17 @@ let ``condition edits rebuild no program code but callers see their new promises
     let roots = [ { Module = caller.Id; Name = "identity" } ]
     let build snapshot (reply: Session.Reply) cache =
         match
-            Build.incremental "Conditions" Generated.library catalog snapshot reply.Interfaces roots None cache false
+            Build.incremental
+                "Conditions"
+                Generated.library
+                catalog
+                snapshot
+                reply.Interfaces
+                roots
+                None
+                cache
+                false
+                false
         with
         | Ok result -> result
         | Error problems -> failwith (String.Join("\n", problems))
@@ -92,7 +102,7 @@ let ``cached module code binds an unchanged importer to a changed dependency`` (
     let roots = [ { Module = b.Id; Name = "it" } ]
     let build snapshot (reply: Session.Reply) cache =
         match
-            Build.incremental "Program" Generated.library catalog snapshot reply.Interfaces roots None cache false
+            Build.incremental "Program" Generated.library catalog snapshot reply.Interfaces roots None cache false false
         with
         | Ok result -> result
         | Error problems -> failwith (String.Join("\n", problems))
@@ -127,7 +137,7 @@ let ``adding private generic code and types does not compile importers`` () =
     let roots = [ { Module = b.Id; Name = "it" } ]
     let build snapshot (reply: Session.Reply) cache =
         match
-            Build.incremental "Program" Generated.library catalog snapshot reply.Interfaces roots None cache false
+            Build.incremental "Program" Generated.library catalog snapshot reply.Interfaces roots None cache false false
         with
         | Ok result -> result
         | Error problems -> failwith (String.Join("\n", problems))
@@ -170,7 +180,17 @@ let ``module assemblies are cold identical after seeded shape and dependency edi
         let roots = [ { Module = b.Id; Name = "it" } ]
         let build snapshot (reply: Session.Reply) cache =
             match
-                Build.incremental "Program" Generated.library catalog snapshot reply.Interfaces roots None cache false
+                Build.incremental
+                    "Program"
+                    Generated.library
+                    catalog
+                    snapshot
+                    reply.Interfaces
+                    roots
+                    None
+                    cache
+                    false
+                    false
             with
             | Ok result -> result
             | Error problems -> failwith (String.Join("\n", problems))
@@ -272,7 +292,7 @@ let ``edits along a chain of modules give what a cold build gives`` (seed: int) 
     let roots = [ { Module = (source "C" "").Id; Name = "it" } ]
     let build snapshot (reply: Session.Reply) cache =
         match
-            Build.incremental "Program" Generated.library catalog snapshot reply.Interfaces roots None cache false
+            Build.incremental "Program" Generated.library catalog snapshot reply.Interfaces roots None cache false false
         with
         | Ok result -> result
         | Error problems -> failwith (String.Join("\n", problems))

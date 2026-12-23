@@ -151,10 +151,12 @@ then: { heater = False, inlet = True }
 now: { heater = True, inlet = True }
 ```
 
-It also stops at the first broken `requires`, `ensures` or state-type `invariant`, showing the condition's source text
-and place, then the scan, its time, the state before, the inputs and the result. A scan whose logic now faults says which
-scan, its state and inputs, and the fault's text and place. A scan recorded without outputs that now decides something
-says `the recorded program failed here; now it decides` with the outputs.
+It watches every `requires` and `ensures` on every function it runs, and every `invariant` on values that functions take
+or return, including records and tuples, in the program and its libraries; values inside lists or custom type cases are
+not watched. A broken one stops at its scan with the condition's source text and place, the scan, its time, the state
+before and the inputs, and with the result when it is an `ensures`. A scan whose logic now faults says which scan, its
+state and inputs, and the fault's text and place. A scan recorded without outputs that now decides something says
+`the recorded program failed here; now it decides` with the outputs.
 
 Keep a recording as a test by copying it to `tests/recordings/Tank.scan/NAME.jsonl`; the folder is the logic.
 `dotelm check` repeats it with the tests, and `--watch` repeats it only when the logic or something it calls changed.

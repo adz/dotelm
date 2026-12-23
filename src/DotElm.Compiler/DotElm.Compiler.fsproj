@@ -56,6 +56,7 @@
     <Compile Include="MutationValues.fs" />
     <Compile Include="MutationTesting.fs" />
     <Compile Include="RulesReview.fs" />
+    <Compile Include="Watched.fs" />
     <Compile Include="Build.fs" />
   </ItemGroup>
   <ItemGroup>

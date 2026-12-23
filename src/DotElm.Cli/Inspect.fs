@@ -581,6 +581,7 @@ let runOne
     (id: ModuleId)
     (expr: string)
     (cache: Build.Cache)
+    (watched: bool)
     : JsonNode * Build.Cache =
     let cache = Build.withoutGenerated cache
     let source = state.Held.Sources[id]
@@ -624,6 +625,7 @@ let runOne
                     (Some root)
                     cache
                     true
+                    watched
             with
             | Error problems -> object' [ "expression", text expr; "error", text (String.Join("\n", problems)) ], cache
             | Ok(nextCache, bundle, _) ->
@@ -673,7 +675,7 @@ let private runTool (state: State) (runner: Evaluate.Runner) (arguments: JsonNod
                 let cache, results =
                     ((state.BuildCache, []), list)
                     ||> List.fold (fun (cache, made) expr ->
-                        let node, cache = runOne state runner id expr cache
+                        let node, cache = runOne state runner id expr cache false
                         cache, node :: made)
                 { state with BuildCache = cache },
                 Good(object' [ "module", text named; "results", array' (List.rev results) ])

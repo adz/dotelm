@@ -116,6 +116,7 @@ let ``a fault inside an Elm task callback retains its Elm line`` development =
                 (Some { Module = (app "").Id; Name = "main" })
                 Build.empty
                 false
+                false
         with
         | Error problems -> failwith (String.Join("\n", problems))
         | Ok(_, bundle, _) ->
