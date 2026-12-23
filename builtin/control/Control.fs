@@ -80,6 +80,23 @@ type Loop =
                     $" The last scans could not be saved: {reasons}"
           }
 
+    static member private Fail
+        (
+            problem: Trouble,
+            atEnd: Flow<World, string, Microsoft.FSharp.Core.Result<Unit, Trouble>>,
+            recording: Recording<'I, 'S, 'O>
+        ) : Flow<World, string, Unit> =
+        flow {
+            let! outputs = atEnd
+            let state =
+                match outputs with
+                | Ok _ -> "The outputs are safe."
+                | Error second -> $"THE OUTPUTS MAY NOT BE SAFE: {second.ToString()}."
+            // Only now, so that nothing about a recording can keep the outputs from becoming safe.
+            let! recorded = Loop.Save(recording, problem.ToString())
+            return! Flow.fail $"{problem.ToString()}. {state}{recorded}"
+        }
+
     /// The record's fields, in the order of their names.
     [<Elm("Control.Loop.run"); Needs(typeof<DotElm.Core.IClock>); Needs(typeof<IRecordings>)>]
     static member Run
@@ -94,9 +111,8 @@ type Loop =
             write: Fn<'O, Task<string, Unit>>
         ) : Task<string, Unit> =
         let now = Flow.envWith (fun (world: World) -> world.Get<DotElm.Core.IClock>().Passed)
-        let mutable recording: Recording<'I, 'S, 'O> = Recording(float keep)
         /// Reads and works out the outputs, in what is left of the time since the scan began.
-        let calculate state (left: unit -> Step<float>) = flow {
+        let calculate (recording: Recording<'I, 'S, 'O>) state (left: unit -> Step<float>) = flow {
             let! time = left ()
             let! inputs = Loop.Doing(Part.Reading, time, 0., read)
             let! time = now
@@ -107,9 +123,9 @@ type Loop =
             recording.Decided result.Item1
             return result
         }
-        let rec cycle state due = flow {
+        let rec cycle recording state due = flow {
             let left () = now |> Flow.map (fun time -> due + float limit - time)
-            let! next = calculate state left
+            let! next = calculate recording state left
             let! time = left ()
             // Until a write answers it may still reach the equipment, and undo safe outputs written meanwhile.
             // So neither a stop nor the limit ends it at once.
@@ -120,32 +136,24 @@ type Loop =
             let! time = now
             let following = Math.Max(due + float every, time)
             do! Flow.sleep (TimeSpan.FromMilliseconds(following - time))
-            return! cycle next.Item0 following
+            return! cycle recording next.Item0 following
         }
         let writeSafe () =
             let work = Task<_, _>(Flow.delay (fun () -> (write.Call safe).Flow))
             Loop.Doing(Part.WritingSafe, Math.Max(float limit, 1000.), 0., work) |> Flows.Unstoppable
-        let work = flow {
-            recording <- Recording(float keep)
+        let work (current: Recording<'I, 'S, 'O> ref) = flow {
             let! _ = writeSafe ()
             // Nothing is written, so this only readies everything.
-            let! _ = calculate start (fun () -> Flow.succeed Loop.Beginning)
-            recording <- Recording(float keep)
-            let! time = now
-            return! cycle start time
+            let! _ = calculate current.Value start (fun () -> Flow.succeed Loop.Beginning)
+            current.Value <- Recording(float keep)
+            return! now |> Flow.bind (cycle current.Value start)
         }
         let atEnd () = writeSafe () |> Flow.map Ok |> Flow.recover (Error >> Flow.succeed)
         Task<_, _>(
-            work
-            |> Flow.onInterrupt (atEnd () |> Flow.map ignore)
-            |> Flow.recover (fun problem -> flow {
-                let! outputs = atEnd ()
-                let state =
-                    match outputs with
-                    | Ok _ -> "The outputs are safe."
-                    | Error second -> $"THE OUTPUTS MAY NOT BE SAFE: {second.ToString()}."
-                // Only now, so that nothing about a recording can keep the outputs from becoming safe.
-                let! recorded = Loop.Save(recording, problem.ToString())
-                return! Flow.fail $"{problem.ToString()}. {state}{recorded}"
-            })
+            // Each run has a recording of its own, also when one loop runs twice at once.
+            Flow.delay (fun () ->
+                let recording = ref (Recording(float keep))
+                work recording
+                |> Flow.onInterrupt (atEnd () |> Flow.map ignore)
+                |> Flow.recover (fun problem -> Loop.Fail(problem, atEnd (), recording.Value)))
         )

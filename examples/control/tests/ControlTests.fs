@@ -4,6 +4,7 @@ module Example.Control.Tests.ControlTests
 open System
 open System.Collections.Concurrent
 open System.IO
+open System.Text
 open System.Threading
 open Axial
 open DotElm.Control
@@ -308,6 +309,31 @@ let ``with keep = 0, or when it is stopped, a program saves nothing`` () =
     let real = services.With<DotElm.Core.IClock>(SystemClock())
     Assert.Equal(None, run tank.Value real (Pretend()) (fun plant -> plant.Reads > 5))
     Assert.Empty recordings.Saved
+
+/// One loop runs twice, side by side. The second begins half a scan later, and is also the second to fail, because the
+/// program ends with it.
+[<Fact>]
+let ``each run of a loop has a recording of its own`` () =
+    let twice (text: string) =
+        text
+            .Replace("import Tank\n", "import Process\nimport Tank\n")
+            .Replace(
+                "main =\n",
+                "main =\n    Process.spawn loop\n        |> Task.andThen (\\_ -> Process.sleep 50)\n"
+                + "        |> Task.andThen (\\_ -> loop)\n\n\nloop : Task String ()\nloop =\n"
+            )
+    let recordings = Recordings()
+    let plant = Pretend(read = fun count -> if count >= 41 then Flow.fail "gone" else Flow.succeed ())
+    Assert.Equal(Some 1, run (load (build twice)) (fromZero().With<IRecordings> recordings) plant never)
+    Assert.Equal(2, recordings.Saved.Count)
+    for text in recordings.Saved do
+        let times = [
+            for line in (lines text).Tail do
+                (Json.JsonDocument.Parse line).RootElement.GetProperty("time").GetDateTime()
+        ]
+        Assert.True(times.Length > 10)
+        for earlier, later in List.pairwise times do
+            Assert.Equal(100., (later - earlier).TotalMilliseconds)
 
 [<Fact>]
 let ``a folder holds the last ten recordings, and touches nothing else`` () =
