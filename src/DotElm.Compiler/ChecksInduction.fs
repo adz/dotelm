@@ -1,6 +1,7 @@
 /// Solver-only induction steps. Their models are never replay witnesses: a step need not be reachable.
 module internal DotElm.Compiler.ChecksInduction
 
+open DotElm.Programs
 open System.Collections.Generic
 open DotElm.Compiler.Checking
 open DotElm.Compiler.Core
@@ -423,16 +424,20 @@ let private solveCases
             Contracts = contracts
             Facts = facts definitions
     }
+    // Each question has a budget of work, so that a busy computer does not change the answer. The time that has passed
+    // only ends a long row of them.
     let started = System.Environment.TickCount64
+    let quick = z3.Timeout < 1000
+    let longest = if quick then 2000L else int64 (2000. * Used.patience)
     let rec each plans =
         match plans with
         | [] -> Step.Holds
         | plan :: rest ->
-            let remaining = 2000L - (System.Environment.TickCount64 - started)
+            let remaining = longest - (System.Environment.TickCount64 - started)
             if remaining <= 0L then
                 Step.Undecided
             else
-                let limit = min z3.Timeout (max 1 (int remaining / 2))
+                let limit = min z3.Timeout (if quick then max 1 (int remaining / 2) else 1000)
                 match ChecksZ3.solve context { z3 with Timeout = limit } obligation plan with
                 | ChecksOutcome.Valid -> each rest
                 | ChecksOutcome.Counterexample _ -> Step.Breaks

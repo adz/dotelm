@@ -110,7 +110,7 @@ let ``both solvers are measured on thirty two realistic rules and replay their a
 let ``z3 stops after a fixed amount of work, so a busy machine does not change its answers`` () =
     let settings = ChecksZ3.settings { Path = "z3"; Timeout = 150 }
     // Time is only a safety net, well beyond what that work takes.
-    Assert.Equal<string list>([ "(set-option :rlimit 600000)"; "(set-option :timeout 450)" ], settings)
+    Assert.Equal<string list>([ "(set-option :rlimit 600000)"; "(set-option :timeout 900)" ], settings)
     let script =
         String.concat
             "\n"

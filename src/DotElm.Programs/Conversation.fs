@@ -32,7 +32,7 @@ type Conversing = {
 /// What a program has used since it started.
 type Used = { Memory: int64; Processor: TimeSpan }
 
-module private Used =
+module Used =
     let by (identifier: int) =
         try
             use running = Process.GetProcessById identifier
@@ -42,7 +42,7 @@ module private Used =
         | :? InvalidOperationException
         | :? ComponentModel.Win32Exception -> { Memory = 0L; Processor = TimeSpan.Zero }
 
-    /// How much longer than its own time a program may take, for one that only waits, or waits for its turn.
+    /// How much longer than its own time work may take, when it only waits, or waits for its turn on a busy computer.
     let patience = 6.
 
 /// Settings for a .NET program with little memory and a time of its own: its memory is cleaned by the thread that
@@ -142,6 +142,12 @@ type Conversation(settings: Conversing, ?usedBy: int -> Used) =
         | _ ->
             Queue.tryOffer (Encoding.UTF8.GetBytes(question + "\n")) questions |> ignore
             this.Hear milliseconds
+
+    /// How long it has worked since it started. Nothing once it has ended.
+    member _.Worked: TimeSpan =
+        match Deferred.poll started |> now with
+        | Some(Exit.Success identifier) -> (usedBy identifier).Processor
+        | _ -> TimeSpan.Zero
 
     interface IDisposable with
         member _.Dispose() =

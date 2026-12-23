@@ -31,9 +31,12 @@ type Z3 = { Path: string; Timeout: int }
 /// About what z3 does in a millisecond here (`:rlimit-count`): 3.7 million in a second was measured.
 let private workPerMillisecond = 4000L
 
+/// When to stop a z3 that hangs, in milliseconds.
+let private patient (configuration: Z3) = int (float configuration.Timeout * Used.patience)
+
 let settings (configuration: Z3) = [
     $"(set-option :rlimit {int64 configuration.Timeout * workPerMillisecond})"
-    $"(set-option :timeout {configuration.Timeout * 3})"
+    $"(set-option :timeout {patient configuration})"
 ]
 
 // Bound both the generated script and the isolated solver's memory, independently of its deadline.
@@ -59,7 +62,7 @@ let ready () = firstRun.Value.Join()
 let private runZ3 (configuration: Z3) (script: string) : Result<string, Reason> =
     match
         Tools.runWithin
-            (configuration.Timeout * 3 + 100)
+            (patient configuration + 100)
             configuration.Path
             [ "-in"; $"-memory:{solverMemoryMegabytes}" ]
             script

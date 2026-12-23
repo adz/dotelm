@@ -234,7 +234,7 @@ let ``full recursive sampling has an aggregate per property deadline`` () =
     }
     let mutable ticks = 0L
     let clock () =
-        ticks <- ticks + 1001L
+        ticks <- ticks + 6001L
         ticks
     let answer =
         Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, clock = clock).Run(lower [ laws ]).Answers
@@ -243,6 +243,29 @@ let ``full recursive sampling has an aggregate per property deadline`` () =
     Assert.Equal(1, answer.Samples)
     Assert.Contains("sampling time budget", answer.Diagnostic.Found)
     Assert.Contains("size reached 0", answer.Diagnostic.Found)
+
+/// Every look at the clock costs 100 ms here, as on a busy computer, and hardly any work is done in that time.
+[<Fact>]
+let ``time spent waiting for a busy computer does not turn a proof into a doubt`` () =
+    let laws = {
+        source
+            "Laws"
+            ("module Laws exposing (.. )\ntype Colour = Red | Green\nsame : (Colour -> Int) -> Colour -> Bool\n"
+             + "same f c =\n    c /= Red || f c == f Red\n") with
+            Path = "checks/Laws.elm"
+    }
+    let verdict clock =
+        Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, clock = clock).Run(lower [ laws ]).Answers
+        |> Assert.Single
+        |> fun answer -> answer.Verdict, answer.Diagnostic.Found
+    let mutable ticks = 0L
+    let calm = verdict (fun () -> 0L)
+    let busy =
+        verdict (fun () ->
+            ticks <- ticks + 100L
+            ticks)
+    Assert.Equal(Checks.Verdict.Proved, fst calm)
+    Assert.Equal(calm, busy)
 
 [<Fact>]
 let ``shrinking retries smaller structures after payloads change and replays the minimum`` () =

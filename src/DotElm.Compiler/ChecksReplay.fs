@@ -172,6 +172,7 @@ type Worker
                         WorkerFailure.Crash
                             $"compiled evaluation stopped unexpectedly, and the last it said was: {last}"
                     )
+    member _.Worked = conversation.Worked
     interface IDisposable with
         member _.Dispose() =
             (conversation :> IDisposable).Dispose()
@@ -183,6 +184,7 @@ type internal Client(image: byte array, home: string, methodName: string, timeou
         worker.Attempt(values, timeout)
         |> Result.map (fun failure -> if String.IsNullOrEmpty failure then None else Some failure)
         |> Result.mapError failureText
+    member _.Worked = worker.Worked
     interface IDisposable with
         member _.Dispose() = (worker :> IDisposable).Dispose()
 

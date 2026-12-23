@@ -1,6 +1,7 @@
 /// Properties are ordinary exposed Bool definitions under checks/ or tests/.
 module DotElm.Compiler.Checks
 
+open DotElm.Programs
 open System
 open System.Collections.Generic
 open System.IO
@@ -48,6 +49,8 @@ type private Slot = {
     mutable Result: Answer option
     mutable NeedsZ3: bool
     Attempt: int64 array -> Trial
+    /// How long the process has worked that runs its attempts, if it has one of its own.
+    Worked: unit -> TimeSpan
     mutable Random: Random
 }
 
@@ -758,14 +761,24 @@ let private runQuick request (workCosts: Dictionary<GlobalName, int>) (slots: Sl
                 }
         save slot (withCoverage slot result)
 
+/// Whether a property has had its time. What counts is the time worked for it, here or in a process of its own, so
+/// that a busy computer does not change the answer. Work of other threads here counts as well, but never more than
+/// the time that has passed.
+let private samplingTime request (slot: Slot) =
+    let worked () = (Environment.CpuUsage.TotalTime + slot.Worked()).TotalMilliseconds
+    let started, before = request.Clock(), worked ()
+    let budget = float Limits.fullSamplingMilliseconds
+    fun () ->
+        let passed = float (request.Clock() - started)
+        passed >= budget && (worked () - before >= budget || passed >= budget * Used.patience)
+
 let private sampleFull request (slot: Slot) =
     let limit =
         if slot.Plan.Sizes.Length = 0 then
             Limits.fullScalarSamples
         else
             min Limits.fullRecursiveSamples (slot.Plan.Sizes.Length * Limits.samplesPerShape)
-    let started = request.Clock()
-    let expired () = request.Clock() - started >= Limits.fullSamplingMilliseconds
+    let expired = samplingTime request slot
     let mutable found = None
     let mutable unavailable = None
     while slot.Samples < limit && found.IsNone && unavailable.IsNone && not (expired ()) do
@@ -962,6 +975,7 @@ type private ReplayAttempt(batch: ReplayBatch, assembly: Assembly, initializatio
         | false, true ->
             isolatedTrial (fun image -> replayImage image program.Bridge.Name.Head methodName values |> replayTrial)
         | false, false -> invokeReplay run guard values
+    member _.Worked = worker |> Option.map _.Worked |> Option.defaultValue TimeSpan.Zero
     interface IDisposable with
         member _.Dispose() = worker |> Option.iter (fun client -> (client :> IDisposable).Dispose())
 
@@ -985,6 +999,7 @@ let private replaySlots (pending: PendingProperty array) (attempts: ResizeArray<
         Result = None
         NeedsZ3 = false
         Attempt = attempts[index].Run
+        Worked = fun () -> attempts[index].Worked
         Random = Random 0
     })
 
