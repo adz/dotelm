@@ -96,7 +96,30 @@ let private typing (application: SourceFile list) : float array =
     finally
         Directory.Delete(folder, true)
 
-let private run arguments =
+/// A compiler in a process of its own, and the name of the pipe to reach it by.
+let private serve () =
+    let pipe = $"dotelm-speed-{Environment.ProcessId}"
+    let start = ProcessStartInfo(Environment.ProcessPath, RedirectStandardOutput = true)
+    if Path.GetFileNameWithoutExtension Environment.ProcessPath = "dotnet" then
+        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "dotelm.dll"))
+    else
+        start.FileName <- Path.Combine(AppContext.BaseDirectory, "dotelm")
+    for argument in [ "serve"; "--project"; "."; "--pipe"; pipe ] do
+        start.ArgumentList.Add argument
+    // These would replace the settings the compiler ships with, and some build environments set them.
+    for name in List.ofSeq start.Environment.Keys do
+        if name.StartsWith("DOTNET_GC", StringComparison.OrdinalIgnoreCase) then start.Environment.Remove name |> ignore
+    let server = Process.Start start
+    if server.StandardOutput.ReadLine() <> "ready" then fail "The compiler did not start."
+    server, new Service.Client(pipe)
+
+let private timed (client: Service.Client) (line: string) =
+    let watch = Stopwatch.StartNew()
+    let reply = client.Ask line
+    let document = JsonDocument.Parse reply
+    watch.Elapsed.TotalMilliseconds, document
+
+let private run (arguments: string array) =
     let application = Workload.application |> List.map (fun (name, text) -> source name text)
     let lineCount = application |> List.sumBy (fun item -> item.Text |> Seq.filter ((=) '\n') |> Seq.length)
     if application.Length <> 100 || lineCount <> 100_000 then
@@ -108,6 +131,14 @@ let private run arguments =
     if arguments = [| "programs" |] then
         Programs.run catalog application
         0
+    elif arguments.Length = 2 && arguments[0] = "folder" then
+        let server, client = serve ()
+        use server = server
+        try
+            use client = client
+            Folder.run catalog arguments[1] (timed client)
+        finally
+            server.Kill()
     else
         let cold = Stopwatch.StartNew()
         let fresh = Session.check application catalog
@@ -115,33 +146,17 @@ let private run arguments =
         if not fresh.Diagnostics.IsEmpty then
             fail (String.Join("\n", (Diagnostics.text fresh.Diagnostics).Split '\n' |> Array.truncate 20))
 
-        let pipe = $"dotelm-speed-{Environment.ProcessId}"
-        let start = ProcessStartInfo(Environment.ProcessPath, RedirectStandardOutput = true)
-        if Path.GetFileNameWithoutExtension Environment.ProcessPath = "dotnet" then
-            start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "dotelm.dll"))
-        else
-            start.FileName <- Path.Combine(AppContext.BaseDirectory, "dotelm")
-        for argument in [ "serve"; "--project"; "."; "--pipe"; pipe ] do
-            start.ArgumentList.Add argument
-        // These would replace the settings the compiler ships with, and some build environments set them.
-        for name in List.ofSeq start.Environment.Keys do
-            if name.StartsWith("DOTNET_GC", StringComparison.OrdinalIgnoreCase) then
-                start.Environment.Remove name |> ignore
-        use server = Process.Start start
+        let server, client = serve ()
+        use server = server
         try
-            if server.StandardOutput.ReadLine() <> "ready" then fail "The compiler did not start."
-            use client = new Service.Client(pipe)
+            use client = client
             let mutable version = 0L
             let mutable current = application |> List.map (fun item -> item.Id, item) |> Map.ofList
             let request (items: SourceFile list) =
                 version <- version + 1L
                 // Everything else is left as the compiler has it.
                 Protocol.edit version Set.empty items
-            let ask (line: string) =
-                let watch = Stopwatch.StartNew()
-                let reply = client.Ask line
-                let document = JsonDocument.Parse reply
-                watch.Elapsed.TotalMilliseconds, document
+            let ask = timed client
             let first, reply = ask (request application)
             if reply.RootElement.GetProperty("diagnostics").GetArrayLength() <> 0 then
                 fail "The first check found errors."
