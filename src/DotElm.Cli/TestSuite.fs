@@ -345,6 +345,12 @@ let private discoverAll prepared settings surroundings roots =
             | Error finding -> good, finding :: bad)
         ([], [])
 
+/// Whether the selection names this root or something inside it.
+let private isChosen selection (root: TestAdapter.Root) =
+    match selection with
+    | None -> true
+    | Some selected -> selected = root.Id || selected.StartsWith(root.Id + "/", StringComparison.Ordinal)
+
 let private campaign
     project
     (prepared: TestAdapter.Prepared)
@@ -353,13 +359,8 @@ let private campaign
     selection
     (sources: SourceFile list)
     =
-    let chosen =
-        prepared.Roots
-        |> List.filter (fun root ->
-            match selection with
-            | None -> true
-            | Some selected -> selected = root.Id || selected.StartsWith(root.Id + "/", StringComparison.Ordinal))
-    let discoveries, failures = discoverAll prepared settings surroundings chosen
+    let discoveries, failures =
+        prepared.Roots |> List.filter (isChosen selection) |> discoverAll prepared settings surroundings
     let executed =
         try
             runLeaves project settings selection (List.rev discoveries) |> List.ofSeq

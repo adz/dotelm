@@ -2214,6 +2214,11 @@ module private Vacuity =
                 | None -> answer
         { report with Answers = report.Answers |> List.map classify }
 
+let private solverFor path quick : ChecksZ3.Z3 = {
+    Path = path
+    Timeout = if quick then Limits.quickSolverMilliseconds else Limits.fullSolverMilliseconds
+}
+
 /// Owns cached answers, not generated values or live images. Dependencies are tracked conservatively per core module.
 type Checker
     (
@@ -2264,10 +2269,7 @@ type Checker
         let quick = defaultArg quick false
         let started = clock ()
         let expired () = quick && clock () - started >= Limits.quickMilliseconds
-        let solver = {
-            ChecksZ3.Z3.Path = solverPath
-            ChecksZ3.Z3.Timeout = if quick then Limits.quickSolverMilliseconds else Limits.fullSolverMilliseconds
-        }
+        let solver = solverFor solverPath quick
         let inputs = proofInputs environment modules inputRules
         let preparation = {
             Inputs = inputs

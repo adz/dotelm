@@ -42,7 +42,8 @@ let ``a checker uses the z3 path it is given instead of the bundled one`` () =
     let property = {
         source
             "Properties"
-            "module Properties exposing (..)\np : Int -> Int -> Bool\np first second = if first >= 0 && second > 0 then first // second <= first else True" with
+            ("module Properties exposing (..)\np : Int -> Int -> Bool\n"
+             + "p first second =\n    first < 0 || second <= 0 || first // second <= first") with
             Path = "checks/Properties.elm"
     }
     let report = checks.Run(lower [ property ])

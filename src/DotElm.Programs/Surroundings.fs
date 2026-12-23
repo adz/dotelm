@@ -8,9 +8,9 @@ type Surroundings = {
     Formatter: string option
     /// The executable override for the compiled replay check host, from DOTELM_CHECKS_HOST. None when unset or empty.
     ChecksHost: string option
-    /// The environment variables a child process may inherit, with their values: only the names that running a program needs.
+    /// The variables a child process may inherit, with their values: only those that running a program needs.
     ForChildren: (string * string) list
-    /// Every environment variable name this process saw. A child is started with none of them, then given its allowed ones.
+    /// The name of every variable of this process. A child starts with none of them, and gets those it may have.
     Names: string list
 }
 

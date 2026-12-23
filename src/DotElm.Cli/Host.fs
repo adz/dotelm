@@ -28,7 +28,7 @@ type Host = {
 
 let live = { FileSystem = FileSystem.live; Process = Process.live FileSystem.live Console.live; Console = Console.live }
 
-/// Reads the process environment once, as its typed surroundings and as the raw pairs that restarting the process needs.
+/// Reads the process environment once: as its typed surroundings, and as the raw pairs that a restart needs.
 let readSurroundings () : Surroundings * (string * string) list =
     let variables = [
         for item in Environment.GetEnvironmentVariables() |> Seq.cast<DictionaryEntry> ->
