@@ -394,8 +394,6 @@ Every question ends once, and never by accident. A reply is one way for it to en
 | `Gone question`, an event | The other side, which closed the connection | Nothing |
 | Restart | State and connections end together | Nothing; the other side sees the connection close |
 
-An upgrade moves the open questions with the rest of the state.
-
 | Mistake | Found by |
 | --- | --- |
 | A reply that nobody asked for, or of another kind | The types |

@@ -12,13 +12,9 @@
 A platform needs three things from a program: to start it, to stop it so that it ends safely, and to hear whether it is well.
 It gives each program a process of its own, so that no program can take it down.
 
-A program gets a new version in one of two ways, with nothing in between:
-
-- **Restart:** the old version ends and closes every connection, and the new one starts as if for the first time. State is lost.
-  `dotelm run --watch` does this while someone edits.
-- **Upgrade:** the new version gets the whole state and every connection. When the type of the state has changed in any way, that
-  needs a function written for it, and without one the upgrade is refused with the reasons. **Open:** the design, including
-  what happens when that function fails; nothing of it is built.
+A program gets a new version by unloading it and loading the new one, while other programs go on: the old version makes its
+outputs safe, closes every connection and ends, and the new one starts as if for the first time. No state is carried over,
+and no compiler is needed there. `dotelm run --watch` does this while someone edits.
 
 ## Stages
 

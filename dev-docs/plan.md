@@ -61,7 +61,7 @@ in Elm where the cost allows, so that proofs can see them. Then the formatter, i
 - *Threads.* Waiting stays on the threads .NET shares, a call that blocks gets one of its own, and a long calculation in
   Elm can be given to a few set aside. Stopping a calculation needs the same checks as the limit on recursion.
 - *Steps in order.* Whether they need syntax of their own is decided on a real sequence written with these.
-- A running program gets a new version as [architecture.md](architecture.md#what-belongs-where) says: by a restart, or later by an upgrade.
+- A running program gets a new version as [architecture.md](architecture.md#what-belongs-where) says: the old one is unloaded and the new one loaded.
 
 **17: A limit on recursion** with a fault of its own. It never supports a proof.
 
@@ -96,11 +96,8 @@ On 24 December 2026. A line leaves this list when it is built and described in `
    steps against a pretend Modbus plant that fails in many ways, and an ordinary application with several users at once.
    What counts is unsafe moments, "done" while something is wrong, and old rules broken by a new change.
 3. The [grammar for messages](message-grammar.md), with Modbus as the first protocol. A real device comes later.
-4. Finished control programs on Windows 10 IoT Enterprise and on Yocto Linux, where they are needed. Native code (AOT)
-   first, as [examples/terminal](../examples/terminal/README.md) is built; one folder with .NET in it where that fails.
-   Started as a service, with safe outputs however it is stopped. The tool may stay on Linux. Tested on both, not assumed.
-5. dotelm on Axial 0.19: no effect in our own code that Axial does not manage, and the guardrails in the compiler and the command.
-6. A quick proof gets the same answer on a busy computer. A quick check with other builds beside it found 5 right answers in place
+4. dotelm on Axial 0.19: no effect in our own code that Axial does not manage, and the guardrails in the compiler and the command.
+5. A quick proof gets the same answer on a busy computer. A quick check with other builds beside it found 5 right answers in place
    of 31, though never a wrong one. Deadlines have to count work, not time (18).
 
 **Later**
@@ -112,12 +109,15 @@ On 24 December 2026. A line leaves this list when it is built and described in `
 - *Readings kept on disk* until they are sent. A `Jobs.Queue` is only in memory.
 - *Changing the interval or the connection* of a control loop while it runs.
 - *Stopping a long calculation* (17).
+- *Finished control programs on Windows 10 IoT Enterprise and on Yocto Linux.* Native code (AOT) first, as
+  [examples/terminal](../examples/terminal/README.md) is built; one folder with .NET in it where that fails. Started as a
+  service, with safe outputs however it is stopped. Tested on both, not assumed. The tool may stay on Linux.
+- *Unloading an app and loading its new version* while the other apps go on. The new version starts from `init`: no state is
+  carried over, and no compiler is needed where it runs.
 - *A download to install,* and the tool itself on systems other than Linux.
 
 **Agreed in principle, and on hold until asked for**
 
-- *Live upgrade:* a new version takes over a running program with all its state and connections, or is refused with the reasons. A changed
-  type of the state needs a function written for it. A restart keeps nothing. See [architecture.md](architecture.md#what-belongs-where).
 - *The platform:* which version runs where, configuration and screens. It is another product.
 - *More tools written in Elm,* the formatter first (14).
 
@@ -128,6 +128,7 @@ On 24 December 2026. A line leaves this list when it is built and described in `
 
 **Refused**
 
+- Carrying the state of a running program over to a new version, with a function that changes its type (24 December 2026).
 - Flow inside Elm, functions named `with...`, parser combinators for protocols, an environment service, and a forced
   scan style: a program may use one scan, several loops or jobs.
 
