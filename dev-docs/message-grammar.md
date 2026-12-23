@@ -32,7 +32,9 @@ of Elm functions.
 | `repeat(count)` | So many of them |
 | `size(length - 1)` | It fills exactly so many bytes |
 | `until("\r\n")`, `until(boundary)` | It goes on until this text, or what this field holds, and stops in front of it |
-| `untilEnd`, `untilSilence` | It goes on to the end of what is around it, or until the line is quiet |
+| `untilEnd` | It goes on to the end of what is around it |
+| `untilComplete` | A frame ends as soon as its fields say that it is complete |
+| `untilSilence(3.5chars)`, `untilSilence(20ms)`, `untilSilence(quiet)` | A frame ends when no byte has come for this time |
 | `switch(function)`, `else` | A field that is already known decides which message follows |
 | `bigEndian`, `littleEndian`, `endian(wiring)` | Which byte of a number comes first, or which field says so |
 | `skip : u8` | A line without a name: it is read past, and is not in the Elm type |
@@ -77,9 +79,9 @@ frame Tcp(Body)
     unit        : u8
     body        : Body size(length - 1)
 
-frame Serial(Body) untilSilence
+frame Serial(Body) untilComplete else untilSilence(3.5chars)
     unit : u8
-    body : Body untilEnd max(253)
+    body : Body max(253)
     crc  : u16 littleEndian = Crc.modbus(unit, body)
 
 -- What can be asked, and what the answer to each looks like.
@@ -195,11 +197,23 @@ expects state =
 
 ### The serial line
 
-It has the same messages in another frame, without a length: a frame ends when the line is silent for a while.
+It has the same messages in another frame, without a length. What ends a frame is always written down, with its numbers.
+Nothing about it is left to the driver:
+
+- `untilComplete`: the fields say so themselves. We asked for three registers, so we know how long the answer is.
+- `else untilSilence(3.5chars)`: for a message that does not say it, such as `Unexpected`, or that stopped halfway. After
+  a bad message, everything up to the next silence is dropped.
+
+The number is the one in the specification: the time of 3.5 characters, 4 ms at 9600 baud. A USB adapter can hold bytes
+back for longer than that, so a program can choose. The frame then takes the time as an input:
+`frame Serial(Body) input(quiet : Time) untilComplete else untilSilence(quiet)`.
 
 What it showed:
 
-- `untilSilence` is a new word. How long the silence is depends on the speed of the line, so the driver decides that.
+- `untilComplete` and `untilSilence` are new words, and so are times: `3.5chars` depends on the speed of the line, `20ms`
+  does not.
+- Silence alone is a poor end. A computer that is busy, or a USB adapter, makes a pause inside a message, and one message
+  becomes two.
 - `untilEnd` is followed by `crc`. It has to mean the end of the frame less what still follows, which the checker can
   work out only when that has a fixed size, and must refuse otherwise.
 - A checksum is over bytes, not over values. `Crc.modbus` gets the bytes that `unit` and `body` were read from.
