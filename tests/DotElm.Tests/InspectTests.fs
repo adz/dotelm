@@ -164,6 +164,45 @@ let ``look uses check and prove answer about the project`` () =
     let given = parsed (session.Ask(7, "tools/call", """{"name":"prove","arguments":{"rule":"Main.double 3 == 6"}}"""))
     Assert.Equal("proved", given |> property "verdict" |> text)
 
+/// What the server says to these messages, and how often it has checked the program by then.
+let private served (source: string) (messages: string list) =
+    let folder = Directory.CreateTempSubdirectory("dotelm-inspect-").FullName
+    try
+        Directory.CreateDirectory(Path.Combine(folder, "src")) |> ignore
+        File.WriteAllText(Path.Combine(folder, "src", "Main.elm"), source)
+        let state =
+            Inspect.start folder [ typeof<DotElm.Core.Order>.Assembly ] (fun () -> Ok Libraries.catalog.Value)
+            |> Result.defaultWith (DotElm.Compiler.Checking.Diagnostics.text >> failwith)
+        use runner = new Evaluate.Runner(5, 268435456L)
+        let session = Inspect.Session(state, runner)
+        use input = new MemoryStream(Text.Encoding.UTF8.GetBytes(String.concat "\n" messages))
+        use output = new MemoryStream()
+        Mcp.run input output session |> ignore
+        let replies = Text.Encoding.UTF8.GetString(output.ToArray()).Trim().Split '\n'
+        [ for reply in replies -> JsonDocument.Parse(reply).RootElement.Clone() ], session.Checked
+    finally
+        Directory.Delete(folder, true)
+
+[<Fact>]
+let ``the program is checked once the tools are listed, before the first question`` () =
+    let greeting = """{"jsonrpc":"2.0","id":1,"method":"initialize"}"""
+    let tools = """{"jsonrpc":"2.0","id":2,"method":"tools/list"}"""
+    let question =
+        """{"jsonrpc":"2.0","id":3,"method":"tools/call","params":"""
+        + """{"name":"uses","arguments":{"module":"Main","name":"double"}}}"""
+    let ids replies = replies |> List.map (fun reply -> (property "id" reply).GetInt32())
+    Assert.Equal(0L, served mainSource [ greeting ] |> snd)
+    let replies, checks = served mainSource [ greeting; tools ]
+    Assert.Equal<int list>([ 1; 2 ], ids replies)
+    Assert.Equal(1L, checks)
+    let replies, checks = served mainSource [ greeting; tools; question ]
+    Assert.Equal<int list>([ 1; 2; 3 ], ids replies)
+    Assert.False(isError replies[2])
+    Assert.Equal(1L, checks)
+    // Code with errors is not the business of the list of tools.
+    let replies, _ = served "module Main exposing (..)\nbad = 1 +\n" [ greeting; tools ]
+    Assert.Equal<int list>([ 1; 2 ], ids replies)
+
 [<Fact>]
 let ``a question costs nothing again while no file has changed`` () =
     let folder = Directory.CreateTempSubdirectory("dotelm-inspect-").FullName

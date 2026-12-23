@@ -700,13 +700,6 @@
     "Kind": "line"
   },
   {
-    "File": "src/DotElm.Cli/Mcp.fs",
-    "Name": "run",
-    "Size": 91,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
     "File": "src/DotElm.Cli/Program.fs",
     "Name": "\u0022\u0022\u0022dotelm build --project DIR --out FILE [--main Main.main] [--name NAME] [--format text|msbuild] [--library DIR]... [--assembly FILE]...",
     "Size": 146,

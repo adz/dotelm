@@ -138,6 +138,64 @@ let private fail (id: JsonNode) code message =
         "error", object' [ "code", number code; "message", text message ]
     ]
 
+let private greeting (parameters: JsonNode) =
+    let requested =
+        match if isNull parameters then null else parameters["protocolVersion"] with
+        | null -> "2024-11-05"
+        | found -> found.GetValue<string>()
+    object' [
+        "protocolVersion", text requested
+        "capabilities", object' [ "tools", object' [] ]
+        "serverInfo", object' [ "name", text "dotelm"; "version", text "0.1.0" ]
+    ]
+
+let private answer (session: Inspect.Session) (parameters: JsonNode) =
+    let said isError (found: string) =
+        object' [ "content", array' [ object' [ "type", text "text"; "text", text found ] ]; "isError", truth isError ]
+    match session.Ask(parameters["name"].GetValue<string>(), parameters["arguments"]) with
+    | Inspect.Outcome.Good found -> said false (found.ToJsonString encoding)
+    | Inspect.Outcome.Bad problem -> said true problem
+
+/// A client lists the tools once, and then thinks before it asks. What goes wrong here goes wrong again for the
+/// question, which can answer with it.
+let private prepare (session: Inspect.Session) =
+    try
+        session.Prepare()
+    with _ ->
+        ()
+
+/// Answers one message, if it asks for an answer.
+let private respond (session: Inspect.Session) (send: JsonNode -> unit) (message: JsonNode) =
+    match message["id"], message["method"] with
+    // An answer to nothing we asked, or a notification. None of those asks anything of this server.
+    | _, null
+    | null, _ -> ()
+    | id, method ->
+        match method.GetValue<string>() with
+        | "initialize" -> send (reply id (greeting message["params"]))
+        | "ping" -> send (reply id (object' []))
+        | "tools/list" ->
+            send (reply id (object' [ "tools", tools () ]))
+            prepare session
+        | "tools/call" -> send (reply id (answer session message["params"]))
+        | name -> send (fail id -32601 $"This server has no method '{name}'.")
+
+/// What to say about a line that could not be answered, if anything.
+let private refusal (line: string) (problem: exn) : JsonNode option =
+    try
+        match (JsonNode.Parse line)["id"] with
+        | null -> None
+        | id -> Some(fail id -32602 problem.Message)
+    with _ ->
+        // Not a JSON object, so there is no id to answer to; the protocol asks for null.
+        Some(
+            object' [
+                "jsonrpc", text "2.0"
+                "id", null
+                "error", object' [ "code", number -32700; "message", text "This line is not a JSON-RPC message." ]
+            ]
+        )
+
 /// Serves one MCP client until its input ends. Nothing but JSON-RPC messages are written to the output.
 let run (input: Stream) (output: Stream) (session: Inspect.Session) : int =
     use reader = new StreamReader(input, UTF8Encoding false, false, 65536, leaveOpen = true)
@@ -145,86 +203,11 @@ let run (input: Stream) (output: Stream) (session: Inspect.Session) : int =
     let send (message: JsonNode) =
         writer.WriteLine(message.ToJsonString encoding)
         writer.Flush()
-    let mutable more = true
-    let mutable stopped = false
-    while more && not stopped do
-        match reader.ReadLine() with
-        | null -> more <- false
-        | line ->
-            try
-                let message = JsonNode.Parse line
-                let id = message["id"]
-                let method = message["method"]
-                if isNull method then
-                    () // An answer to nothing we asked.
-                else
-                    let name = method.GetValue<string>()
-                    if isNull id then
-                        // A notification. Only initialized matters, and only to be acknowledged by doing nothing.
-                        ()
-                    elif name = "initialize" then
-                        let requested =
-                            if isNull message["params"] then
-                                "2024-11-05"
-                            else
-                                match message["params"].["protocolVersion"] with
-                                | null -> "2024-11-05"
-                                | found -> found.GetValue<string>()
-                        send (
-                            reply
-                                id
-                                (object' [
-                                    "protocolVersion", text requested
-                                    "capabilities", object' [ "tools", object' [] ]
-                                    "serverInfo", object' [ "name", text "dotelm"; "version", text "0.1.0" ]
-                                ])
-                        )
-                    elif name = "ping" then
-                        send (reply id (object' []))
-                    elif name = "tools/list" then
-                        send (reply id (object' [ "tools", tools () ]))
-                    elif name = "tools/call" then
-                        let parameters = message["params"]
-                        let toolName = parameters.["name"].GetValue<string>()
-                        let arguments = parameters.["arguments"]
-                        match session.Ask(toolName, arguments) with
-                        | Inspect.Outcome.Good found ->
-                            send (
-                                reply
-                                    id
-                                    (object' [
-                                        "content",
-                                        array' [
-                                            object' [ "type", text "text"; "text", text (found.ToJsonString encoding) ]
-                                        ]
-                                        "isError", truth false
-                                    ])
-                            )
-                        | Inspect.Outcome.Bad problem ->
-                            send (
-                                reply
-                                    id
-                                    (object' [
-                                        "content", array' [ object' [ "type", text "text"; "text", text problem ] ]
-                                        "isError", truth true
-                                    ])
-                            )
-                    else
-                        send (fail id -32601 $"This server has no method '{name}'.")
-            with problem ->
-                // A message that cannot be read is answered, when it had an id, and the server goes on.
-                try
-                    let message = JsonNode.Parse line
-                    let id = message["id"]
-                    if not (isNull id) then send (fail id -32602 problem.Message)
-                with _ ->
-                    // Not a JSON object, so there is no id to answer to; the protocol asks for null.
-                    send (
-                        object' [
-                            "jsonrpc", text "2.0"
-                            "id", null
-                            "error",
-                            object' [ "code", number -32700; "message", text "This line is not a JSON-RPC message." ]
-                        ]
-                    )
+    let mutable line = reader.ReadLine()
+    while not (isNull line) do
+        try
+            respond session send (JsonNode.Parse line)
+        with problem ->
+            refusal line problem |> Option.iter send
+        line <- reader.ReadLine()
     0

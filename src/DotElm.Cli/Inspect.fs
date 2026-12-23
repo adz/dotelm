@@ -922,5 +922,22 @@ type Session(start: State, runner: Evaluate.Runner) =
         let next, outcome = call state runner tool arguments
         state <- next
         outcome
+    /// Does the work that every question needs, before the first one is asked. A project with errors is no problem
+    /// here: the question tells about them.
+    member _.Prepare() : unit =
+        match scan state with
+        | Error _ -> ()
+        | Ok scanned ->
+            let someFunction =
+                scanned.Held.Sources.Keys
+                |> Seq.tryPick (fun id ->
+                    scanned.Answers.Outline id |> List.tryHead |> Option.map (fun item -> dotted id.Name, item.Name))
+            let question = JsonObject()
+            match someFunction with
+            | Some(home, name) ->
+                question["module"] <- text home
+                question["name"] <- text name
+            | None -> ()
+            state <- answer scanned runner "uses" question |> fst
     /// How many times the program was checked because files had changed.
     member _.Checked: int64 = state.Held.Version
