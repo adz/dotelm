@@ -223,34 +223,44 @@ let isSuite (source: SourceFile) =
             |> List.exists (fun item -> List.contains item.Value.Name.Value [ [ "Test" ]; [ "Expect" ]; [ "Fuzz" ] ])
         | Error _ -> false)
 
-let prepare catalog assemblies sources =
-    let snapshot, reply = Session.empty catalog |> Session.update 1L (List.map Session.Replace sources)
-    if not reply.Diagnostics.IsEmpty then
-        Error reply.Diagnostics
-    else
-        let wider = Bootstrap.generated [ bridgeSource () ] catalog
-        let catalog = wider |> Result.defaultWith (Diagnostics.text >> invalidOp)
-        let snapshot, checkedBridge = Session.empty catalog |> Session.update 1L (List.map Session.Replace sources)
-        if not checkedBridge.Diagnostics.IsEmpty then
-            Error checkedBridge.Diagnostics
+/// Makes programs that run a project's tests. It keeps what it knows of the last sources, so that the next ones only
+/// cost what is different in them.
+type Adapter(catalog: Bootstrap.Catalog, assemblies: Reflection.Assembly list) =
+    let wider =
+        lazy (Bootstrap.generated [ bridgeSource () ] catalog |> Result.defaultWith (Diagnostics.text >> invalidOp))
+    let library = lazy (Library.load assemblies)
+    let mutable known: (Held.Held * Build.Cache) option = None
+    let make sources =
+        let held, cache = known |> Option.defaultWith (fun () -> Held.empty wider.Value, Build.empty)
+        let held, reply = Held.step (Held.edits sources held) held
+        if not reply.Diagnostics.IsEmpty then
+            (held, cache), Error reply.Diagnostics
         else
-            let library = Library.load assemblies
-            let _, modules, _ = Build.prepare catalog snapshot checkedBridge.Interfaces Build.empty
+            let cache, modules, _ = Build.prepare wider.Value held.Snapshot reply.Interfaces cache
             validate modules
             let found = roots modules
+            (held, cache),
             Ok {
                 Modules = instrumentation modules
                 Roots = found
                 Unused = unused modules found
                 Entry = { Module = bridge; Name = "entry" }
                 Placeholder = { Module = bridge; Name = "root" }
-                Library = library
-                Catalog = catalog
+                Library = library.Value
+                Catalog = wider.Value
                 References =
                     assemblies
                     |> List.filter (fun assembly -> assembly <> typeof<DotElm.Core.Order>.Assembly)
                     |> List.map _.Location
             }
+    member _.Prepare(sources: SourceFile list) : Result<Prepared, Diagnostic list> =
+        let next, answer = make sources
+        known <- Some next
+        answer
+    /// For sources that are only tried. Several can be tried at once, as long as nothing is prepared meanwhile.
+    member _.Try(sources: SourceFile list) : Result<Prepared, Diagnostic list> = snd (make sources)
+
+let prepare catalog assemblies sources = Adapter(catalog, assemblies).Prepare sources
 
 let image prepared (root: Root) =
     let owner = prepared.Modules[bridge]

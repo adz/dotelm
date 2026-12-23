@@ -157,6 +157,8 @@ let program name catalog assemblies sources purpose = programAt id name catalog 
 type PropertySession(catalog: Bootstrap.Catalog, assemblies: Reflection.Assembly list) =
     let checker = Checks.Checker(Library.load assemblies, Bootstrap.contents catalog)
     let lowered = Collections.Generic.Dictionary<ModuleId, struct (CheckedModule * Module)>()
+    /// What it has proved, for others to start from while it is not at work.
+    member _.Checker = checker
     member _.Run
         (snapshot: Session.Snapshot, reply: Session.Reply, ?quick: bool)
         : Result<Checks.Report, Diagnostic list> =

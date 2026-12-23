@@ -741,7 +741,7 @@ let private mutate (state: State) (arguments: JsonNode) : Outcome =
             |> Result.mapError Diagnostics.text
             |> Result.map (fun catalog -> catalog, sources))
         |> Result.bind (fun (catalog, sources) ->
-            let tests = TestSuite.forMutation state.Project catalog state.Assemblies sources
+            let tests = TestSuite.forMutation state.Project (TestAdapter.Adapter(catalog, state.Assemblies)) sources
             MutationTesting.run catalog state.Library tests sources settings)
     with
     | Error reason -> Bad reason

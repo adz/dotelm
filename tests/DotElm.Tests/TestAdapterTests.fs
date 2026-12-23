@@ -61,6 +61,61 @@ suite = fuzz (Fuzz.intRange 10 50) "broken" (\value -> Expect.equal 0 value)
     let problems = Generated.verify image
     Assert.True(problems.IsEmpty, String.concat "\n" problems)
 
+/// `code` is tested by one test that is there from the start.
+let private counted code =
+    let file path text = { Libraries.moduleOf text with Path = path }
+    [
+        file "src/Count.elm" ("module Count exposing (..)\n" + code)
+        file
+            "tests/Spec.elm"
+            """module Spec exposing (suite)
+import Count
+import Expect
+import Test exposing (test)
+suite = test "counts" (\_ -> Expect.equal 3 (Count.up 3))
+"""
+    ]
+
+let private assemblies = [ typeof<DotElm.Core.Order>.Assembly ]
+
+[<Fact>]
+let ``an adapter that knows the project from before makes the same programs as a new one`` () =
+    let catalog = realCatalog ()
+    let known = TestAdapter.Adapter(catalog, assemblies)
+    let images (prepared: Result<TestAdapter.Prepared, Diagnostic list>) =
+        prepared
+        |> Result.mapError (List.map _.Code)
+        |> Result.map (fun prepared -> [
+            for root in prepared.Roots do
+                root.Id, TestAdapter.image prepared root |> Result.map Convert.ToHexString
+        ])
+    let first = counted "up n = n"
+    let same (prepare: SourceFile list -> Result<TestAdapter.Prepared, Diagnostic list>) sources =
+        Assert.Equal(images (TestAdapter.prepare catalog assemblies sources), images (prepare sources))
+    same known.Prepare first
+    // What is only tried leaves nothing behind.
+    same known.Try (counted "up n = n + 1")
+    same known.Try (counted "up n = n +")
+    same known.Try first
+    same known.Prepare (counted "up n = missing")
+    same known.Prepare (counted "step = 1\nup n = n + step")
+    same known.Prepare first
+
+[<Fact>]
+let ``a change that makes an endless loop is caught without waiting for the whole time limit`` () =
+    let adapter = TestAdapter.Adapter(realCatalog (), assemblies)
+    let folder = IO.Directory.CreateTempSubdirectory "dotelm-endless-"
+    try
+        let tests = TestSuite.forMutation folder.FullName adapter (counted "up n = n") |> Option.get
+        Assert.Empty tests.Baseline
+        Assert.Equal(None, tests.Failing(counted "up n = n + 0"))
+        let watch = Diagnostics.Stopwatch.StartNew()
+        Assert.Equal(Some "Spec.suite/counts", tests.Failing(counted "up n = up n"))
+        // The usual limit is five seconds, and a test that reaches it is tried twice.
+        Assert.True(watch.ElapsedMilliseconds < 8000L, $"{watch.ElapsedMilliseconds} ms")
+    finally
+        folder.Delete true
+
 [<Fact>]
 let ``runThunk returns only Elm faults and preserves their message`` () =
     let fault = ElmFault("F006", "tests/M.elm M.value", 0L, "finished code", "todo", "Write it.")

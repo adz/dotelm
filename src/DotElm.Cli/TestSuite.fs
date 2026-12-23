@@ -397,7 +397,7 @@ let private campaign project (prepared: TestAdapter.Prepared) settings selection
     else
         report, snapshots
 
-let private runAll catalog assemblies project selection settings =
+let private runAll (adapter: TestAdapter.Adapter) project selection settings =
     if settings.Count < 1 || settings.Count > 100000 then
         invalid settings selection "--count must be between 1 and 100000.", []
     elif selection = Some "" then
@@ -405,7 +405,7 @@ let private runAll catalog assemblies project selection settings =
     else
         try
             let sources = Project.checks project |> Host.run |> Result.defaultWith (string >> failwith)
-            match TestAdapter.prepare catalog assemblies sources with
+            match adapter.Prepare sources with
             | Error problems ->
                 let results =
                     problems
@@ -427,12 +427,16 @@ let private runAll catalog assemblies project selection settings =
                 finding Kind.Unit "verification" project nowhere "V012" error.Message "verification infrastructure"
             { empty settings selection with Results = [ problem ] }, []
 
-let run catalog assemblies project selection settings = runAll catalog assemblies project selection settings |> fst
+/// The same with an adapter that may know the project from before.
+let runWith adapter project selection settings = runAll adapter project selection settings |> fst
+
+let run catalog assemblies project selection settings =
+    runWith (TestAdapter.Adapter(catalog, assemblies)) project selection settings
 
 /// Runs the tests, then writes the snapshots that differ from their approved files. Gives the paths it wrote, and what
 /// the run found apart from them. A test that did not pass has nothing to approve.
 let approve catalog assemblies project selection =
-    let report, snapshots = runAll catalog assemblies project selection defaults
+    let report, snapshots = runAll (TestAdapter.Adapter(catalog, assemblies)) project selection defaults
     let written = snapshots |> List.filter (Snapshots.matches >> not)
     let saved = written |> Flow.forEach (Snapshots.approve project) |> Host.run |> Result.mapError string
     let others =
@@ -444,28 +448,44 @@ let approve catalog assemblies project selection =
         (if report.RequestError.IsSome || not others.IsEmpty then Some { report with Results = others } else None))
 
 /// The tests as mutation testing uses them, or none when the project has no suite.
-let forMutation project catalog assemblies (sources: SourceFile list) : MutationTesting.Tests option =
+let forMutation project (adapter: TestAdapter.Adapter) (sources: SourceFile list) : MutationTesting.Tests option =
     let fails (item: Finding) = List.contains item.Diagnostic.Code [ "V002"; "V003"; "V004"; "V008" ]
-    let ready (sources: SourceFile list) =
-        match TestAdapter.prepare catalog assemblies sources with
+    let ready (prepared: Result<TestAdapter.Prepared, Diagnostic list>) =
+        match prepared with
         | Error _ -> None
         | Ok prepared when prepared.Roots.IsEmpty -> None
         | Ok prepared -> Some prepared
-    let results (prepared: TestAdapter.Prepared) use' =
-        let discoveries, failures = discoverAll prepared defaults prepared.Roots
+    let results settings (prepared: TestAdapter.Prepared) (use': Finding seq -> 'a) : 'a =
+        let discoveries, failures = discoverAll prepared settings prepared.Roots
         try
-            Seq.append failures (runLeaves project defaults None (List.rev discoveries) |> Seq.map _.Finding)
-            |> Seq.filter fails
-            |> Seq.map _.Diagnostic.Id
-            |> use'
+            Seq.append failures (runLeaves project settings None (List.rev discoveries) |> Seq.map _.Finding) |> use'
         finally
             for discovery in discoveries do
                 (discovery.Session :> IDisposable).Dispose()
-    ready sources
+    let failed (findings: Finding seq) = findings |> Seq.filter fails |> Seq.map _.Diagnostic.Id
+    ready (adapter.Prepare sources)
     |> Option.map (fun prepared ->
-        let baseline = results prepared Set.ofSeq
+        let slowest = ref 0L
+        let baseline =
+            results defaults prepared (fun findings ->
+                use findings = findings.GetEnumerator()
+                let timed = [
+                    let watch = Diagnostics.Stopwatch.StartNew()
+                    while findings.MoveNext() do
+                        slowest.Value <- max slowest.Value watch.ElapsedMilliseconds
+                        yield findings.Current
+                        watch.Restart()
+                ]
+                Set.ofSeq (failed timed))
+        // A change can make an endless loop. Nobody needs to wait for one as long as for a test of their own.
+        let limit = min (int64 defaults.Limits.EvaluationMilliseconds) (max 1000L (10L * slowest.Value)) |> int
+        let settings = { defaults with Limits = { defaults.Limits with EvaluationMilliseconds = limit } }
         {
             Holds = TestAdapter.isSuite
             Baseline = Set.toList baseline
-            Failing = ready >> Option.bind (fun prepared -> results prepared (Seq.tryFind (baseline.Contains >> not)))
+            Failing =
+                adapter.Try
+                >> ready
+                >> Option.bind (fun prepared ->
+                    results settings prepared (failed >> Seq.tryFind (baseline.Contains >> not)))
         })

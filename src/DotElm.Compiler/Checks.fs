@@ -1112,11 +1112,23 @@ let private memoizedComparison compare =
 type private CachedAnswer = {
     Modules: Module list
     Types: Map<ModuleId, TypeDefinition list>
+    Premise: Expr option
+    Rules: Map<Type, Expr list>
     Quick: bool
     Answer: Answer
+    /// Whether everything has been tried, also what comes after the solvers.
+    Settled: bool
 }
 
-type private AnswerBatch(preparation: PropertyPreparation, cache: Dictionary<GlobalName, CachedAnswer>) =
+/// A proof, and what it holds for. `Quick` says with which inputs it was made.
+type internal KeptProof = { Basis: ChecksKept.Basis; Quick: bool; Proof: Answer }
+
+type private AnswerBatch
+    (
+        preparation: PropertyPreparation,
+        cache: Dictionary<GlobalName, CachedAnswer>,
+        kept: Dictionary<GlobalName, KeptProof>
+    ) =
     let modules = preparation.Inputs.Modules
     let types = modules |> Map.map (fun _ owner -> owner.Types) |> Map.filter (fun _ types -> not types.IsEmpty)
     let sameTypes = memoizedComparison (fun before -> unbox<Map<ModuleId, TypeDefinition list>> before = types)
@@ -1131,12 +1143,41 @@ type private AnswerBatch(preparation: PropertyPreparation, cache: Dictionary<Glo
     let workCosts = Dictionary<GlobalName, int>()
     let mutable reused = 0
     let save homes result =
-        cache[result.Property] <- { Modules = homes; Types = types; Quick = preparation.Quick; Answer = result }
+        cache[result.Property] <- {
+            Modules = homes
+            Types = types
+            Premise = Map.tryFind result.Property preparation.Assumptions
+            Rules = preparation.Inputs.Rules
+            Quick = preparation.Quick
+            Answer = result
+            Settled = false
+        }
         answers[result.Property] <- result
-    member _.Pending = pending.ToArray()
-    member _.WorkCosts = workCosts
-    member _.Reused = reused
-    member _.SaveReached reached result =
+    let around: ChecksKept.Surroundings = {
+        Rules = preparation.Inputs.Rules
+        Types = preparation.Inputs.Types
+        Opaque = preparation.Inputs.Opaque
+    }
+    let comparison = ChecksKept.Comparison around
+    let basis quick (definition: Definition) =
+        try
+            let plan = sampledPlan { preparation with Quick = quick } definition (fst (arrows definition.Body.Type))
+            let premise = Map.tryFind definition.Name preparation.Assumptions
+            let roots = Set.add definition.Name (globals plan)
+            Some(ChecksKept.basis around preparation.Inputs.Definitions premise plan roots)
+        with Unsupported _ ->
+            None
+    /// The proof from before, when all that it rests on is the same. Its place in the source may be another.
+    let stillProved (owner: Module) (definition: Definition) =
+        match kept.TryGetValue definition.Name with
+        | true, before ->
+            match basis before.Quick definition with
+            | Some now when comparison.Same(before.Basis, now) ->
+                let place = diagnostic owner definition.Body.Site definition.Name.Name Verdict.Proved ""
+                Some(now, { before.Proof with Diagnostic = { place with Found = before.Proof.Diagnostic.Found } })
+            | _ -> None
+        | _ -> None
+    let saveReached reached result =
         let homes =
             reached
             |> Seq.map (fun (name: GlobalName) -> name.Module)
@@ -1144,28 +1185,52 @@ type private AnswerBatch(preparation: PropertyPreparation, cache: Dictionary<Glo
             |> Seq.map (fun identifier -> modules[identifier])
             |> List.ofSeq
         save homes result
+    let mutable pendingCost = 0
+    let prepare owner definition arguments =
+        let prepared = prepareProperty preparation pendingCost definition arguments
+        pendingCost <- pendingCost + prepared.CompilationCharge
+        pending.Add { Owner = owner; Definition = definition; Plan = prepared.Plan; Reached = prepared.Reached }
+        workCosts[definition.Name] <- prepared.Work.Compilation
+    member _.Pending = pending.ToArray()
+    member _.WorkCosts = workCosts
+    member _.Reused = reused
+    member _.SaveReached reached result = saveReached reached result
+    /// The last word on a rule in this run, which is kept if it is a proof. `complete` finds it if it isn't known yet.
+    member _.Settled (complete: Answer -> Answer) (result: Answer) =
+        if cache[result.Property].Settled then
+            result
+        else
+            let result = complete result
+            cache[result.Property] <- {
+                cache[result.Property] with
+                    Answer = result
+                    Settled = not preparation.Quick || result.Verdict <> Verdict.Unknown
+            }
+            if result.Verdict = Verdict.Proved then
+                match basis preparation.Quick preparation.Inputs.Definitions[result.Property] with
+                | Some basis -> kept[result.Property] <- { Basis = basis; Quick = preparation.Quick; Proof = result }
+                | None -> ()
+            result
     member _.Prepare forced =
-        let mutable pendingCost = 0
         for owner, definition, arguments in selectedProperties modules forced do
             match cache.TryGetValue definition.Name with
             | true, before when
                 (preparation.Quick || not before.Quick || before.Answer.Verdict <> Verdict.Unknown)
                 && sameTypes before.Types
+                && before.Premise = Map.tryFind definition.Name preparation.Assumptions
+                && before.Rules = preparation.Inputs.Rules
                 && before.Modules |> List.forall (box >> sameModule)
                 ->
                 reused <- reused + 1
                 answers[definition.Name] <- before.Answer
             | _ ->
                 try
-                    let prepared = prepareProperty preparation pendingCost definition arguments
-                    pendingCost <- pendingCost + prepared.CompilationCharge
-                    pending.Add {
-                        Owner = owner
-                        Definition = definition
-                        Plan = prepared.Plan
-                        Reached = prepared.Reached
-                    }
-                    workCosts[definition.Name] <- prepared.Work.Compilation
+                    match stillProved owner definition with
+                    | Some(basis, result) ->
+                        reused <- reused + 1
+                        saveReached basis.Definitions.Keys result
+                        cache[definition.Name] <- { cache[definition.Name] with Settled = true }
+                    | None -> prepare owner definition arguments
                 with Unsupported(at, site, reason) ->
                     // A line in somebody else's package helps nobody: show the rule or the call that led there.
                     let at, site = if at.Id.Package = owner.Id.Package then at, site else owner, definition.Body.Site
@@ -1996,7 +2061,7 @@ module private ContractAnswers =
                             Hint = "Fix the prerequisite contract or call before relying on its promises."
                     }
               }
-            | None when not proofs.Quick && not proofs.Summaries.IsEmpty ->
+            | None when result.Verdict <> Verdict.Proved && not proofs.Quick && not proofs.Summaries.IsEmpty ->
                 let known = proofs.Summaries |> Map.filter (fun name _ -> Some name <> contractUse.OwnPostcondition)
                 if Set.intersect (known |> Map.keys |> Set.ofSeq) contractUse.Dependencies |> Set.isEmpty then
                     result
@@ -2137,7 +2202,7 @@ module private Vacuity =
         { report with Answers = report.Answers |> List.map classify }
 
 /// Owns cached answers, not generated values or live images. Dependencies are tracked conservatively per core module.
-type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?clock: unit -> int64) =
+type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?clock: unit -> int64, ?after: Checker) =
     let clock = defaultArg clock (fun () -> Environment.TickCount64)
     let trusted =
         supported
@@ -2155,8 +2220,16 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
         |> Set.ofSeq
         |> Set.union (contents |> Map.keys |> Set.ofSeq)
     let cache = Dictionary<GlobalName, CachedAnswer>()
+    /// The last proof of each rule. With `after` they start as those of another checker, which must not be at work.
+    let kept: Dictionary<GlobalName, KeptProof> =
+        match after with
+        | Some(checker: Checker) ->
+            let before: Dictionary<GlobalName, KeptProof> = checker.Kept
+            Dictionary(before)
+        | None -> Dictionary()
     let environment = { Library = library; Trusted = trusted; Reviewed = reviewed; ForeignTypes = foreignTypes }
     do ChecksZ3.prepare ()
+    member internal _.Kept: Dictionary<GlobalName, KeptProof> = kept
     member private _.RunCore
         (
             modules: Map<ModuleId, Module>,
@@ -2183,7 +2256,7 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
             Assumptions = assumptions
             Witnesses = witnesses
         }
-        let answers = AnswerBatch(preparation, cache)
+        let answers = AnswerBatch(preparation, cache, kept)
         answers.Prepare forced
         let mutable replayed = 0
         let pending = answers.Pending
@@ -2204,11 +2277,12 @@ type Checker(library: Library.Library, contents: Map<GlobalName, GlobalName>, ?c
                 Replayed = fun () -> replayed <- replayed + 1
             }
             executeReplay request batch answers.SaveReached
+        let complete = completeCoverage inputs >> tryInduction preparation solver Map.empty
         {
             Answers =
                 answers.RetainAnswers()
-                |> Seq.map (completeCoverage inputs >> tryInduction preparation solver Map.empty)
                 |> List.ofSeq
+                |> List.map (answers.Settled complete)
                 |> withLemmas preparation solver
                 |> List.map finish
             Replayed = replayed

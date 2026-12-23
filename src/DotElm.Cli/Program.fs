@@ -256,7 +256,10 @@ let private mutate (options: Options) =
         | Ok catalog ->
             let library = Generate.Library.load [ typeof<DotElm.Core.Order>.Assembly ]
             let tests =
-                TestSuite.forMutation options["--project"] catalog [ typeof<DotElm.Core.Order>.Assembly ] sources
+                TestSuite.forMutation
+                    options["--project"]
+                    (TestAdapter.Adapter(catalog, [ typeof<DotElm.Core.Order>.Assembly ]))
+                    sources
             let settings = {
                 MutationTesting.defaults with
                     Count = count

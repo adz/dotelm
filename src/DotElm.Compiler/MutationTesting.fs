@@ -70,6 +70,8 @@ type private Context = {
     Undecided: Set<string>
     Options: Options
     Tests: Tests option
+    /// What is proved of the program as it is. A change is only asked about what it can touch.
+    Proved: Checks.Checker option
 }
 
 let private refused (tests: Tests option) (sources: SourceFile list) (options: Options) =
@@ -91,18 +93,27 @@ let private hurried (answers: Checks.Answer list) =
 
 /// What fails and what is not decided before any change.
 let private baseline (context: Context) original =
-    let checker = Checks.Checker(context.Library, context.Contents, context.Options.Clock)
-    let answers =
+    let checker = Checks.Checker(context.Library, context.Contents, context.Options.Clock, ?after = context.Proved)
+    let answers, slow =
         try
             let answers = checker.Run(original, quick = not context.Options.Full).Answers
-            if hurried answers then checker.Run(original, quick = false).Answers else answers
-        with _ -> []
+            if hurried answers then checker.Run(original, quick = false).Answers, true else answers, false
+        with _ ->
+            [], false
     let having verdict =
         answers
         |> List.filter (fun answer -> answer.Verdict = verdict)
         |> List.map (fun answer -> qualified answer.Property)
         |> Set.ofList
-    { context with Baseline = having Checks.Verdict.Refuted; Undecided = having Checks.Verdict.Unknown }
+    {
+        context with
+            Baseline = having Checks.Verdict.Refuted
+            Undecided = having Checks.Verdict.Unknown
+            // An audit is there to doubt the prover, so it takes nothing from before.
+            Proved = if context.Options.Audit then None else Some checker
+            // What a quick proof leaves open here it leaves open after a change too, so it is not tried again.
+            Options = { context.Options with Full = context.Options.Full || (slow && not context.Options.Audit) }
+    }
 
 /// The answer for one changed program, from its audits, in order of how much each finding matters.
 let private judge (context: Context) (audits: Mutations.Observation list) detail (unknowns: string list) =
@@ -125,7 +136,7 @@ let private judge (context: Context) (audits: Mutations.Observation list) detail
 
 /// Proves a changed program that compiles, and replays every answer in compiled code when the options ask for it.
 let private examineProofs (context: Context) seed modules =
-    let checker = Checks.Checker(context.Library, context.Contents, context.Options.Clock)
+    let checker = Checks.Checker(context.Library, context.Contents, context.Options.Clock, ?after = context.Proved)
     let mutable detail = ""
     let prove quick =
         try
@@ -133,16 +144,18 @@ let private examineProofs (context: Context) seed modules =
         with error ->
             detail <- error.Message
             { Checks.Report.Answers = []; Replayed = 0; Reused = 0; Notice = Some error.Message }
-    let quick = prove true
-    let complete = if context.Options.Full then prove false else quick
+    // Without an audit nothing is asked about the quick answers, so a full proof does not need them first.
+    let onlyFull = context.Options.Full && not context.Options.Audit
+    let quick = prove (not onlyFull)
+    let complete = if context.Options.Full && not onlyFull then prove false else quick
     let audit report tier =
         if context.Options.Audit then
             MutationReplay.audit context.Library context.Contents modules report seed tier
         else
             MutationReplay.trusted report tier
-    let first = audit quick "quick"
+    let first = audit quick (if onlyFull then "full" else "quick")
     let again =
-        if context.Options.Full then
+        if context.Options.Full && not onlyFull then
             let seen, unseen =
                 complete.Answers
                 |> List.map (fun answer -> answer, MutationReplay.seenBefore first answer)
@@ -240,7 +253,15 @@ let private campaign (go: unit -> bool) (context: Context) (sources: SourceFile 
             next valid (index + wanted.Length) (List.skip wanted.Length remaining) found
     next 0 0 selected []
 
-let runWhile go catalog library (tests: Tests option) (sources: SourceFile list) (options: Options) =
+let runWhile
+    go
+    (proved: Checks.Checker option)
+    catalog
+    library
+    (tests: Tests option)
+    (sources: SourceFile list)
+    (options: Options)
+    =
     match refused tests sources options with
     | Some reason -> Error reason
     | None ->
@@ -266,6 +287,7 @@ let runWhile go catalog library (tests: Tests option) (sources: SourceFile list)
                 Undecided = Set.empty
                 Options = options
                 Tests = tests
+                Proved = if options.Audit then None else proved
             }
             let context = baseline context original
             let valid, mutants = campaign go context sources
@@ -278,7 +300,7 @@ let runWhile go catalog library (tests: Tests option) (sources: SourceFile list)
                 Mutants = mutants
             }
 
-let run catalog library tests sources options = runWhile (fun () -> true) catalog library tests sources options
+let run catalog library tests sources options = runWhile (fun () -> true) None catalog library tests sources options
 
 let hasBugs report =
     report.Mutants

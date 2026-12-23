@@ -959,10 +959,7 @@ let internal context
                 else
                     Map.empty
             Defaults = fst (imports catalog source tree)
-            AddedValues =
-                library
-                |> Option.bind (fun package -> Map.tryFind source.Id package.Added)
-                |> Option.defaultValue Map.empty
+            AddedValues = library |> Option.bind (_.Added >> Map.tryFind source.Id) |> Option.defaultValue Map.empty
             TypeHeaders = profile.Headers
             KernelViews =
                 library

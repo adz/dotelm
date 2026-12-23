@@ -11,6 +11,18 @@ depends on all modules. Unrelated value-module changes do not discard successful
 delegates or load contexts are cached. Quick unknowns can be replaced by `Run(coreModules)` without the quick aggregate
 budget; schedule that off the feedback path.
 
+A proof is kept beside that, by function (`ChecksKept.fs`). It rests on the rule, the function, everything these reach,
+the invariants and types in them, and the ways to make a value of an opaque type. Source places and the numbers of local
+names are left out, so a proof survives edits elsewhere in its module, and its answer gets the new place. Proofs by
+induction are kept too, and the quick tier may use what the full one proved. Mutation testing starts from the proofs of
+the unchanged program, except with an audit, which proves everything itself. Only proofs are kept: a counterexample, an
+unknown, and that a condition can be met at all are worked out again.
+
+`TestAdapter.Adapter` does the same for tests: it keeps the checked and lowered modules, so a mutant costs its own
+change. A test gets ten times what the slowest one needed on the unchanged code, at least one second and at most the
+usual limit, because a mutant may loop for ever.
+
+
 `Build.PropertySession(catalog, assemblies).Run(snapshot, reply)` retains lowering and answers beside a public `Session`
 snapshot/reply pair and returns source errors instead of checking broken modules.
 Recreate it on catalog/binding changes.

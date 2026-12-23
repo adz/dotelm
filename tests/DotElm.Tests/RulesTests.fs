@@ -362,7 +362,7 @@ let ``contract callers name the current transitive prerequisite instead of trust
             Assert.Contains("Provider.keep", law.Diagnostic.Found)
             Assert.Contains("ensures1", law.Diagnostic.Found)
         else
-            Assert.Contains("proved contracts", law.Diagnostic.Found)
+            Assert.StartsWith("proved: ", law.Diagnostic.Found)
 
 [<Fact>]
 let ``argument rules guard requires before a predicate can inspect invalid data`` () =

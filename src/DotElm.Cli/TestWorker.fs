@@ -162,19 +162,14 @@ type Session(image: byte array, references: string list, limits: Verification.Li
         current |> Option.iter (fun worker -> (worker :> IDisposable).Dispose())
         current <- None
         used <- false
+    /// Starting takes as long as it takes, however little time a test gets.
+    let starting = max limits.EvaluationMilliseconds Verification.defaults.Limits.EvaluationMilliseconds
     let worker () =
         match current with
         | Some worker -> worker
         | None ->
             let made =
-                new ChecksReplay.Worker(
-                    image,
-                    arguments,
-                    limits.EvaluationMilliseconds,
-                    limits.MemoryBytes,
-                    limits.OutputBytes,
-                    references
-                )
+                new ChecksReplay.Worker(image, arguments, starting, limits.MemoryBytes, limits.OutputBytes, references)
             current <- Some made
             made
     let read (response: string) =

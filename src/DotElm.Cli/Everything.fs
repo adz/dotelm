@@ -44,6 +44,7 @@ let private mistake (diagnostic: Diagnostic) : Verification.Finding = {
 /// Keeps what it knows between answers, so that after an edit only what depends on it is done again.
 type Checker(project: string, catalog: Bootstrap.Catalog, assemblies: Reflection.Assembly list) =
     let proofs = Build.PropertySession(catalog, assemblies)
+    let tests = TestAdapter.Adapter(catalog, assemblies)
     let mutable held = Held.empty catalog
 
     let update (sources: SourceFile list) =
@@ -66,7 +67,7 @@ type Checker(project: string, catalog: Bootstrap.Catalog, assemblies: Reflection
         | Ok rules ->
             let report =
                 if List.exists TestAdapter.isSuite sources then
-                    TestSuite.run catalog assemblies project None Verification.defaults
+                    TestSuite.runWith tests project None Verification.defaults
                 else
                     nothing
             let report = { report with Results = List.map proof rules.Answers @ report.Results }
@@ -75,9 +76,9 @@ type Checker(project: string, catalog: Bootstrap.Catalog, assemblies: Reflection
     /// Changes the program in small ways for as long as it may, and gives the changes that nothing noticed.
     member _.Gaps(sources: SourceFile list, count: int, go: unit -> bool) : Result<Gap list, string> =
         let library = Generate.Library.load assemblies
-        let tests = TestSuite.forMutation project catalog assemblies sources
+        let tests = TestSuite.forMutation project tests sources
         let settings = { MutationTesting.defaults with Count = count; Audit = false }
-        MutationTesting.runWhile go catalog library tests sources settings
+        MutationTesting.runWhile go (Some proofs.Checker) catalog library tests sources settings
         |> Result.bind (fun report ->
             if MutationTesting.hasBugs report then
                 Error("The prover contradicted itself. Please report this:\n" + MutationTesting.text report)
