@@ -75,10 +75,7 @@ let serve (input: Stream) (output: Stream) : int =
                         write writer [ "error", JsonValue.Create "The result was larger than the memory limit." ]
                     | problem -> write writer [ "error", JsonValue.Create("The evaluation failed: " + problem.Message) ]
                 finally
-                    try
-                        (loaded :> IDisposable).Dispose()
-                    with _ ->
-                        ()
+                    (loaded :> IDisposable).Dispose()
             with problem ->
                 write writer [ "error", JsonValue.Create("The request could not be read: " + problem.Message) ]
     0

@@ -41,13 +41,13 @@ let private make (template: string) (folder: string) : Flow<Host, string, unit> 
 let private start (template: string) (folder: string) =
     match make template folder |> Host.run with
     | Error problem ->
-        eprintfn "%s" problem
+        Say.asideLine problem
         2
     | Ok() ->
-        printfn "Made %s. Next:" folder
-        printfn "  cd %s" folder
-        printfn "  dotelm run --project ."
-        printfn "  dotelm check --project . --watch"
+        Say.line $"Made {folder}. Next:"
+        Say.line $"  cd {folder}"
+        Say.line "  dotelm run --project ."
+        Say.line "  dotelm check --project . --watch"
         0
 
 let run (arguments: string list) =
@@ -56,5 +56,5 @@ let run (arguments: string list) =
     | [ folder; "--control" ]
     | [ "--control"; folder ] when not (folder.StartsWith '-') -> start "control" folder
     | _ ->
-        eprintfn "Usage: dotelm new DIR [--control]"
+        Say.asideLine "Usage: dotelm new DIR [--control]"
         2

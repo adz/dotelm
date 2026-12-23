@@ -493,7 +493,7 @@ let private handle (server: Server) (withdrawn: string -> bool) (stopping: bool 
         try
             server.Hear(name, message["params"])
         with problem ->
-            eprintfn "%s: %O" name problem
+            Say.asideLine (name + ": " + problem.ToString())
         None
     | _ when withdrawn (id.ToJsonString()) ->
         server.Fail(id, -32800, "Cancelled.")
@@ -507,7 +507,7 @@ let private handle (server: Server) (withdrawn: string -> bool) (stopping: bool 
         with
         | Refused(code, problem) -> server.Fail(id, code, problem)
         | problem ->
-            eprintfn "%s: %O" name problem
+            Say.asideLine (name + ": " + problem.ToString())
             server.Fail(id, -32603, problem.Message)
         None
 
@@ -524,7 +524,7 @@ let private listen input withdraw (waiting: Queue<JsonNode option>) =
                 Error problem.Message
         match found with
         | Error problem ->
-            eprintfn "The editor's message could not be read: %s" problem
+            Say.asideLine $"The editor's message could not be read: {problem}"
             Queue.tryOffer None waiting |> ignore
             more <- false
         | Ok(Some(:? JsonObject as message)) ->
@@ -556,7 +556,7 @@ let run
         try
             server.Settle()
         with problem ->
-            eprintfn "%O" problem
+            Say.asideLine (problem.ToString())
     flow {
         let! waiting = Queue.unbounded ()
         let! _ =

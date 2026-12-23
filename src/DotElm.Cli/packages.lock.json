@@ -12,6 +12,12 @@
           "FSharp.Core": "6.0.7"
         }
       },
+      "Axial.Guardrails": {
+        "type": "Direct",
+        "requested": "[0.19.0, )",
+        "resolved": "0.19.0",
+        "contentHash": "7CATuZXAOMHkE7dDkAtUPQr710wVedjZmgvzH5JESMmZKwAES1HWwYsSqxjwL8NhkC2ShrqKHgGrFCGThE1AIQ=="
+      },
       "FSharp.Core": {
         "type": "Direct",
         "requested": "[10.1.204, )",

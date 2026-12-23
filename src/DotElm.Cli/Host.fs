@@ -4,7 +4,6 @@ module DotElm.Cli.Host
 
 open System
 open System.Collections
-open System.Threading
 open Axial
 open Axial.Console
 open Axial.FileSystem
@@ -38,7 +37,7 @@ let readSurroundings () : Surroundings * (string * string) list =
 
 /// Does the work in the real world. Only the code that answers a command calls this.
 let run (work: Flow<Host, 'problem, 'value>) : Result<'value, 'problem> =
-    match work.RunSynchronously(live, CancellationToken.None) with
+    match work |> Flow.run live with
     | Exit.Success value -> Ok value
     | Exit.Failure(Cause.Fail problem) -> Error problem
     | Exit.Failure cause -> failwith (Cause.prettyPrint (fun _ -> "") cause)

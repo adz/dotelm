@@ -92,7 +92,12 @@ let private states = [
     "Q007", "advisory"
 ]
 let state code = states |> List.tryFind (fst >> (=) code) |> Option.map snd |> Option.defaultValue "error"
-let private kindName kind = kind.ToString().ToLowerInvariant()
+let private kindName kind =
+    match kind with
+    | Kind.Unit -> "unit"
+    | Kind.Fuzz -> "fuzz"
+    | Kind.Snapshot -> "snapshot"
+    | Kind.Proof -> "proof"
 let private unknown code = List.contains code [ "Q004"; "Q005"; "Q006" ]
 let private succeeds code = unknown code || List.contains code [ "V001"; "Q001"; "Q007" ]
 let private requestError report =

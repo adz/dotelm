@@ -114,11 +114,10 @@ type private Trace(limits: Verification.Limits, fuzz: bool) =
 let private evaluate limits (values: ElmList<int64>) run =
     let words = values.ToArray()
     use trace = new Trace(limits, words.Length = 5 && words[4] = 1L)
-    let output, errors, log = Console.Out, Console.Error, DotElm.Core.Debugging.Log
+    let log = DotElm.Core.Debugging.Log
     use budget = new OutputBudget(limits.OutputBytes)
+    use _ = Printed.into budget
     try
-        Console.SetOut budget
-        Console.SetError budget
         DotElm.Core.Debugging.Log <- Action<string>(budget.WriteLine)
         DotElm.Core.Testing.Faulted <- Action<ElmFault>(trace.Fault)
         DotElm.Core.Testing.Recorded <- Action<string, string>(fun name content -> trace.Record name content)
@@ -133,8 +132,6 @@ let private evaluate limits (values: ElmList<int64>) run =
         | :? OutOfMemoryException -> failure "resource" "compiled execution exhausted the memory limit"
         | error -> failure "crash" (error.GetType().Name + ": " + error.Message)
     finally
-        Console.SetOut output
-        Console.SetError errors
         DotElm.Core.Debugging.Log <- log
         DotElm.Core.Testing.Faulted <- null
         DotElm.Core.Testing.PhaseChanged <- null

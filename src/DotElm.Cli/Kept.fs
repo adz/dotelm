@@ -139,7 +139,10 @@ let private logicKey (graph: Core.Functions.Graph) (modules: Map<ModuleId, Core.
             let conditions =
                 owner.Conditions
                 |> List.filter (fun condition -> condition.Function.Name = functionName)
-                |> List.map (fun condition -> $"{condition.Kind}:{condition.Text}")
+                |> List.map (fun condition ->
+                    match condition.Kind with
+                    | Requires -> "requires:" + condition.Text
+                    | Ensures -> "ensures:" + condition.Text)
                 |> String.concat "\n"
             let stateType =
                 owner.Definitions

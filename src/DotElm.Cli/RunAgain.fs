@@ -15,9 +15,8 @@ let private program (services: unit -> DotElm.Services) (say: string -> unit) im
             try
                 let! code = DotElm.Host.Run(DotElm.Host.Load(new MemoryStream(image: byte array)), services, stop)
                 say $"The program ended with code {code}. It starts again when its code changes.\n"
-            with
-            | :? OperationCanceledException when stop.IsCancellationRequested -> ()
-            | error -> say $"The program failed: {error.Message}\nIt starts again when its code changes.\n"
+            with error when not stop.IsCancellationRequested ->
+                say ("The program failed: " + error.Message + "\nIt starts again when its code changes.\n")
         finally
             services.Close()
     })

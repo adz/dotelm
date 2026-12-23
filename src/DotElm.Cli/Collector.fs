@@ -5,6 +5,7 @@ module DotElm.Cli.Collector
 open System
 open System.Runtime
 open System.Runtime.InteropServices
+open Axial
 
 [<DllImport("libc", SetLastError = true)>]
 extern int private execve(string path, string[] arguments, string[] environment)
@@ -18,7 +19,7 @@ let private chooses (name: string) =
 let ensure (variables: (string * string) list) =
     if
         not GCSettings.IsServerGC
-        && Environment.ProcessorCount > 1
+        && Parallelism.count (Parallelism.ofProcessors id) > 1
         && not (OperatingSystem.IsWindows())
         && variables |> List.exists (fst >> chooses)
     then

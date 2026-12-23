@@ -622,7 +622,7 @@ let private names call =
         $"\n\nA {kind.Name} is one of these names, or for flags several with commas between:\n{lines}{rest}")
     |> String.concat ""
 
-let private header source =
+let private header (source: string) =
     $"Written by `dotelm bind` from {source}. Change the list and run it again instead of editing this file."
 
 /// The foreign module, with what was left out and why in its documentation.
@@ -845,10 +845,10 @@ let private uses call =
     |> String.concat ""
 
 /// What a method returns to Elm, and the code that calls the .NET method.
-let private result call what invoke uses =
+let private result call (what: string) (invoke: string) (uses: string) =
     let answer = dotnet call.Output
     let task = $"Task<Failure, {answer}>"
-    let opening name shared value =
+    let opening (name: string) shared (value: string) =
         let start = if call.Async then $"async stop => await {value}" else $"Bound.OwnThread(stop => {value})"
         task, $"Bound.{name}({start}, {sharing shared}{uses})"
     match call.Output with
@@ -868,7 +868,7 @@ let private result call what invoke uses =
     | Empty -> task, $"Bound.Blocking(stop => Bound.Done(() => {invoke}){uses})"
     | output -> task, $"Bound.Blocking(stop => {toElm 0 what output invoke}{uses})"
 
-let private method moduleName call =
+let private method (moduleName: string) call =
     let given =
         call.Arguments
         |> List.choose (function
@@ -959,7 +959,7 @@ let private make check (list: string) library (request: Request) : Flow<Host, st
     let elm, code = files library request
     let wanted = [ elm, elmModule source request bound; code, csharpFile source request bound ]
     for wanted, why in bound.Refused do
-        eprintfn "Not bound: %s (%s): %s." wanted.Elm wanted.Method why
+        Say.asideLine $"Not bound: {wanted.Elm} ({wanted.Method}): {why}."
     let isStale (path, text) =
         flow {
             let! there = FileSystem.fileExists path
@@ -974,13 +974,13 @@ let private make check (list: string) library (request: Request) : Flow<Host, st
         let! stale = wanted |> Flow.traverse isStale
         let stale = List.zip wanted stale |> List.filter snd |> List.map (fst >> fst)
         for path in stale do
-            eprintfn "%s is not what %s makes: run dotelm bind %s --library %s" path source list library
+            Say.asideLine $"{path} is not what {source} makes: run dotelm bind {list} --library {library}"
         return if stale.IsEmpty then 0 else 1
     else
         for path, text in wanted do
             do! FileSystem.createDirectory (Path.GetDirectoryName path) |> Flow.mapError string
             do! Replacing.text path text
-            printfn "Wrote %s" path
+            Say.line $"Wrote {path}"
         return 0
 }
 
@@ -998,8 +998,8 @@ let run (arguments: string list) : int =
         |> function
             | Ok code -> code
             | Error(code, problem) ->
-                eprintfn "%s" problem
+                Say.asideLine problem
                 code
     | _ ->
-        eprintfn "dotelm bind LIST --library DIR [--check]"
+        Say.asideLine "dotelm bind LIST --library DIR [--check]"
         2

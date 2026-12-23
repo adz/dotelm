@@ -162,7 +162,7 @@ let private prepare (session: Inspect.Session) =
     try
         session.Prepare()
     with problem ->
-        eprintfn "The project could not be checked before the first question: %s" problem.Message
+        Say.asideLine ("The project could not be checked before the first question: " + problem.Message)
 
 /// Answers one message, if it asks for an answer.
 let private respond (session: Inspect.Session) (send: JsonNode -> unit) (message: JsonNode) =
@@ -182,11 +182,17 @@ let private respond (session: Inspect.Session) (send: JsonNode -> unit) (message
 
 /// What to say about a line that could not be answered, if anything.
 let private refusal (line: string) (problem: exn) : JsonNode option =
-    try
-        match (JsonNode.Parse line)["id"] with
+    let message =
+        try
+            JsonNode.Parse line
+        with :? JsonException ->
+            null
+    match message with
+    | :? JsonObject as asked ->
+        match asked["id"] with
         | null -> None
         | id -> Some(fail id -32602 problem.Message)
-    with _ ->
+    | _ ->
         // Not a JSON object, so there is no id to answer to; the protocol asks for null.
         Some(
             object' [

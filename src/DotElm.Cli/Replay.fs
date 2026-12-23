@@ -159,7 +159,7 @@ let private comparisonExpression (logicName: string) (start: string) (firstNumbe
                 | None -> "Nothing"
             $"{prefix}( {scan.Inputs}\n          , {recorded}\n          )")
         |> String.concat "\n"
-    let recordTail indent condition = [
+    let recordTail (indent: string) (condition: string) = [
         $"{indent}( dotelmReplayState, Just {{ number = dotelmReplayNumber"
         + ", state = dotelmReplayState, inputs = dotelmReplayInputsValue"
         + $", recorded = {condition}, now = dotelmReplayNow }} )"

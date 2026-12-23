@@ -9,6 +9,8 @@ open System.IO
 open System.Reflection
 open System.Text
 open System.Text.Json.Nodes
+open Axial
+open Axial.FileSystem
 open DotElm
 open DotElm.Compiler
 open DotElm.Compiler.Checking
@@ -53,12 +55,9 @@ type State = {
 }
 
 let private ruleTargets catalog snapshot interfaces : Map<string, string> =
-    try
-        RulesReview.annotatedRules catalog snapshot interfaces
-        |> Array.map (fun rule -> rule.Name, rule.Type)
-        |> Map.ofArray
-    with _ ->
-        Map.empty
+    RulesReview.annotatedRules catalog snapshot interfaces
+    |> Array.map (fun rule -> rule.Name, rule.Type)
+    |> Map.ofArray
 
 let start
     project
@@ -547,10 +546,14 @@ let private mappedDiagnostic (span: Span) (item: Diagnostic) : JsonNode option =
         )
 
 let private writeBundle (bundle: Incremental.Bundle) : string =
-    let folder = Directory.CreateTempSubdirectory("dotelm-eval-").FullName
-    for KeyValue(name, bytes) in bundle.Assemblies do
-        File.WriteAllBytes(Path.Combine(folder, name + ".dll"), bytes)
-    folder
+    Files.now (
+        flow {
+            let! folder = Files.newFolder "dotelm-eval-"
+            for KeyValue(name, bytes) in bundle.Assemblies do
+                do! FileSystem.writeAllBytes (Path.Combine(folder, name + ".dll")) bytes
+            return folder
+        }
+    )
 
 let private typeOf (snapshot: Session.Snapshot) (id: ModuleId) (nameOffset: int) : string option =
     let answers = Editing.Answers(snapshot, Project.package)
@@ -642,7 +645,7 @@ let runOne
             | Ok(nextCache, bundle, _) ->
                 let folder = writeBundle bundle
                 let answer = runner.Run(folder, bundle.Entry, 16384)
-                Directory.Delete(folder, true)
+                Files.now (FileSystem.deleteDirectory folder true)
                 match answer["value"] with
                 | null ->
                     match answer["fault"] with

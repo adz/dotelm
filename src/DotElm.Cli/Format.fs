@@ -16,7 +16,7 @@ open DotElm.Programs
 let elmFormat (formatter: string option) = Bundled.find formatter "elm-format" "elm-format"
 let private version = "--elm-version=0.19"
 
-let private missing path =
+let private missing (path: string) =
     $"elm-format was not found at {path}; run scripts/restore-elm-format.sh or set DOTELM_FORMATTER to its path"
 
 // ---- Running elm-format
@@ -35,7 +35,7 @@ let private runElmFormat (formatter: string option) (text: string) : Flow<Host, 
 type private Classification =
     | Foreign
     | CommentInExposing
-    | ProofConditions
+    | ProofConditions of Module
     | ParseFailed of Error list
     | Ready
 
@@ -62,7 +62,7 @@ let private classify (text: string) =
             | InvariantDeclaration _ -> true
             | _ -> false)
         ->
-        ProofConditions
+        ProofConditions tree
     | Ok _ -> Ready
     | Error errors -> ParseFailed errors
 
@@ -150,8 +150,7 @@ let rec formatText (formatter: string option) (text: string) : Flow<Host, Never,
     match classify text with
     | Foreign -> return { Text = text; Left = Some "foreign module"; Problem = None }
     | CommentInExposing -> return { Text = text; Left = Some "comment inside exposing (..)"; Problem = None }
-    | ProofConditions ->
-        let tree = Parser.parseModule text |> Result.defaultWith (fun _ -> invalidOp "classified source did not parse")
+    | ProofConditions tree ->
         let protectedText, restore = protectConditions text tree
         let! formatted = formatText formatter protectedText
         let unchanged reason = { Text = text; Left = Some reason; Problem = None }
@@ -219,7 +218,7 @@ let private usage =
     + "dotelm format --stdin\n    Formats standard input to standard output."
 
 let private problem (message: string) =
-    eprintfn "%s" (message.TrimEnd())
+    Say.asideLine (message.TrimEnd())
     2
 
 type private Request =
@@ -242,12 +241,12 @@ let private request (arguments: string list) =
 
 let private note (outcomes: FileOutcome list) =
     for reason in outcomes |> List.choose _.Left |> List.distinct do
-        eprintfn "Skipped files that cannot be formatted safely: %s." reason
+        Say.asideLine $"Skipped files that cannot be formatted safely: {reason}."
 
 let private writeProblems (outcomes: FileOutcome list) =
     for outcome in outcomes do
         match outcome.Problem with
-        | Some problem -> eprintfn "%s" problem
+        | Some problem -> Say.asideLine problem
         | None -> ()
 
 let private convertUsage = "dotelm convert (--to-comments | --from-comments) (--project DIR | FILE ... | --stdin)"
@@ -313,18 +312,18 @@ let convert (arguments: string list) : int =
     | Some conversion, Some Stdin ->
         match conversion (Host.live.Console.In.ReadToEnd()) with
         | Ok converted ->
-            printf "%s" converted
+            Say.text converted
             0
         | Error errors ->
-            eprintfn "%s" (errorText None errors)
+            Say.asideLine (errorText None errors)
             1
     | Some conversion, Some(Files(check, project, files)) when not files.IsEmpty || project.IsSome ->
         match convertFiles conversion check project files |> Host.run with
         | Error problem ->
-            eprintfn "%s" problem
+            Say.asideLine problem
             1
         | Ok changed ->
-            if check then changed |> List.iter (printfn "%s")
+            if check then changed |> List.iter Say.line
             if check && not changed.IsEmpty then 1 else 0
     | _ -> problem convertUsage
 
@@ -334,14 +333,14 @@ let run (formatter: string option) (arguments: string list) : int =
     | Some Stdin ->
         let text = Host.live.Console.In.ReadToEnd()
         let outcome = formatText formatter text |> Host.get
-        printf "%s" outcome.Text
+        Say.text outcome.Text
         match outcome.Problem with
         | Some problem ->
-            eprintfn "%s" problem
+            Say.asideLine problem
             1
         | None ->
             match outcome.Left with
-            | Some reason -> eprintfn "Skipped: %s." reason
+            | Some reason -> Say.asideLine $"Skipped: {reason}."
             | None -> ()
             0
     | Some(Files(check, project, files)) ->
@@ -357,14 +356,14 @@ let run (formatter: string option) (arguments: string list) : int =
                     pathsOf None files
             match paths |> Flow.bind (formatFiles formatter baseDir check >> Flow.widenError) |> Host.run with
             | Error problem ->
-                eprintfn "%s" problem
+                Say.asideLine problem
                 1
             | Ok outcomes ->
                 note outcomes
                 writeProblems outcomes
                 if check then
                     for outcome in outcomes do
-                        if outcome.Changed then printfn "%s" outcome.Path
+                        if outcome.Changed then Say.line outcome.Path
                 let failed = outcomes |> List.exists _.Problem.IsSome
                 let differs = outcomes |> List.exists _.Changed
                 if failed || (check && differs) then 1 else 0

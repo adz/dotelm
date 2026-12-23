@@ -2,6 +2,7 @@ module DotElm.Cli.Program
 
 open System
 open System.IO
+open System.Runtime.ExceptionServices
 open System.Text.Json
 open System.Text.Json.Nodes
 open System.Text.RegularExpressions
@@ -128,7 +129,7 @@ let private catalog (options: Options) () =
 let private verificationCatalog options () = catalog options () |> Result.bind Project.withTests
 
 let private problem (message: string) =
-    eprintfn "%s" (message.TrimEnd())
+    Say.asideLine (message.TrimEnd())
     2
 
 /// Reads the application's sources, or reports the file that could not be read.
@@ -136,13 +137,13 @@ let private read (sources: Flow<Host.Host, FileSystemError, SourceFile list>) =
     match Host.run sources with
     | Ok sources -> sources
     | Error problem ->
-        eprintfn "%s" (string problem)
+        Say.asideLine (string problem)
         exit 2
 
 /// The same sources, after telling what is no error but should be known.
 let private noticed catalog (sources: SourceFile list) =
     for notice in Bootstrap.notices catalog sources do
-        eprintfn "%s" notice
+        Say.asideLine notice
     sources
 
 /// The whole path of a source, for a debugger.
@@ -171,9 +172,9 @@ let private show format (reply: string) =
                 match root.TryGetProperty "notices" with
                 | true, notices -> ",\"notices\":" + notices.GetRawText()
                 | _ -> ""
-            printf "%s" $"{{\"version\":1,\"diagnostics\":{diagnostics.GetRawText()}{notices}}}\n"
+            Say.text $"{{\"version\":1,\"diagnostics\":{diagnostics.GetRawText()}{notices}}}\n"
         else
-            printf "%s" (root.GetProperty("text").GetString())
+            Say.text (root.GetProperty("text").GetString())
         if diagnostics.GetArrayLength() = 0 then 0 else 1
 
 let private assemblies options =
@@ -206,7 +207,7 @@ let private runInspect (surroundings: Surroundings) (arguments: string list) : i
             match Inspect.Session(state, runner).Ask(tool, arguments) with
             | Inspect.Outcome.Bad message -> problem message
             | Inspect.Outcome.Good node ->
-                printfn "%s" (node.ToJsonString(if format = "json" then Json.serializer else Json.indented))
+                Say.line (node.ToJsonString(if format = "json" then Json.serializer else Json.indented))
                 0
     match read Map.empty arguments with
     | Some(options, tool, rest) when options.ContainsKey "--project" ->
@@ -227,11 +228,11 @@ let private showBuild format reply =
     | false, _ -> show format reply
     | true, built ->
         if format = "json" then
-            printfn "%s" reply
+            Say.line reply
         else
             show "text" reply |> ignore
             for error in built.GetProperty("errors").EnumerateArray() do
-                printfn "%s" (error.GetString())
+                Say.line (error.GetString())
         if built.GetProperty("loaded").GetBoolean() then 0 else 1
 
 /// `mutate`: exits 1 only when a prover bug was found, so that weak conditions never block anyone.
@@ -269,7 +270,7 @@ let private mutate (options: Options) (surroundings: Surroundings) =
             match MutationTesting.run catalog library tests sources settings surroundings with
             | Error reason -> problem reason
             | Ok report ->
-                printf "%s" (if format = "json" then MutationTesting.json report else MutationTesting.text report)
+                Say.text (if format = "json" then MutationTesting.json report else MutationTesting.text report)
                 if MutationTesting.hasBugs report then 1 else 0
 
 let private test (options: Options) (surroundings: Surroundings) =
@@ -283,7 +284,7 @@ let private test (options: Options) (surroundings: Surroundings) =
             | true, number -> Some number
             | _ -> None
     let render report =
-        printf "%s" (if format = "json" then Verification.json report else Verification.text report)
+        Say.text (if format = "json" then Verification.json report else Verification.text report)
         Verification.exitCode report
     let invalid message = render (TestSuite.invalid Verification.defaults selection message)
     let allowed =
@@ -331,9 +332,10 @@ let private approve (options: Options) (surroundings: Surroundings) =
             | Error reason -> problem ("A recording could not be written: " + reason)
             | Ok(writtenRecordings, recordingFailures) ->
                 for snapshot in writtenSnapshots do
-                    printfn "%s %s" (if snapshot.Approved.IsSome then "changed" else "added") snapshot.Path
+                    let change = if snapshot.Approved.IsSome then "changed" else "added"
+                    Say.line $"{change} {snapshot.Path}"
                 for path in writtenRecordings do
-                    printfn "changed %s" path
+                    Say.line $"changed {path}"
                 let report =
                     match unfinishedSnapshots, recordingFailures with
                     | None, [] -> None
@@ -342,11 +344,11 @@ let private approve (options: Options) (surroundings: Surroundings) =
                     | Some report, failures -> Some { report with Results = report.Results @ failures }
                 match report with
                 | Some report ->
-                    eprintf "%s" (Verification.text report)
+                    Say.aside (Verification.text report)
                     Verification.exitCode report
                 | None ->
                     if writtenSnapshots.IsEmpty && writtenRecordings.IsEmpty then
-                        printfn "Every snapshot already matches."
+                        Say.line "Every snapshot already matches."
                     0
 
 /// Writes an output file, making its folders first, as `elm make` and `dotnet build` do. Gives the exit code: `code`,
@@ -376,7 +378,7 @@ let private reviewBefore (options: Options) catalog surroundings : Result<RulesR
                 | Tools.Problem.NotStarted reason -> "git could not be started: " + reason
                 | Tools.Problem.Refused reason
                 | Tools.Problem.Interrupted reason -> reason)
-        let folder = Directory.CreateTempSubdirectory "dotelm-review-"
+        let folder = Files.now (Files.newFolder "dotelm-review-")
         try
             git [ "rev-parse"; "--show-prefix" ]
             |> Result.bind (fun prefix ->
@@ -384,8 +386,8 @@ let private reviewBefore (options: Options) catalog surroundings : Result<RulesR
             |> Result.mapError (fun reason ->
                 $"--since {reference}: git cannot give the project at that commit: {reason}")
             |> Result.bind (fun archive ->
-                Formats.Tar.TarFile.ExtractToDirectory(new MemoryStream(archive), folder.FullName, false)
-                let earlier = read (Project.checks folder.FullName)
+                Formats.Tar.TarFile.ExtractToDirectory(new MemoryStream(archive), folder, false)
+                let earlier = read (Project.checks folder)
                 match
                     Build.review
                         catalog
@@ -405,7 +407,7 @@ let private reviewBefore (options: Options) catalog surroundings : Result<RulesR
                 | Ok(_, _, snapshot) -> RulesReview.parseSnapshot snapshot)
             |> Result.map (fun before -> before, $"changes since {reference}")
         finally
-            folder.Delete true
+            Files.now (FileSystem.deleteDirectory folder true)
 
 /// The project's tests, when it has any: a release needs every one of them to run and pass.
 let private releaseTests (options: Options) catalog sources surroundings =
@@ -414,16 +416,16 @@ let private releaseTests (options: Options) catalog sources surroundings =
     else
         let report =
             TestSuite.run catalog (assemblies options) surroundings options["--project"] None Verification.defaults
-        eprintf "%s" (Verification.text report)
+        Say.aside (Verification.text report)
         let accepted = Verification.releaseDecision report
-        if not accepted then eprintfn "Release blocked: a test did not pass."
+        if not accepted then Say.asideLine "Release blocked: a test did not pass."
         accepted
 
 let private releaseGate (options: Options) catalog surroundings =
     let sources = read (Project.checks options["--project"])
     match ReleaseGate.read options["--project"] |> Host.run with
     | Error reason ->
-        eprintfn "%s" reason
+        Say.asideLine reason
         false
     | Ok exceptions ->
         match
@@ -433,19 +435,19 @@ let private releaseGate (options: Options) catalog surroundings =
                 |> Result.map (fun report -> report, catalog))
         with
         | Error problems ->
-            eprintf "%s" (Diagnostics.text problems)
+            Say.aside (Diagnostics.text problems)
             false
         | Ok(report, catalog) ->
-            eprintfn "%s" (ReleaseGate.evidence report)
+            Say.asideLine (ReleaseGate.evidence report)
             match ReleaseGate.judge report.Answers exceptions with
             | Ok approved ->
                 for line in approved do
-                    eprintfn "%s" line
+                    Say.asideLine line
                 releaseTests options catalog sources surroundings
             | Error blocking ->
-                eprintfn "Release blocked:"
+                Say.asideLine "Release blocked:"
                 for line in blocking do
-                    eprintfn "  %s" line
+                    Say.asideLine $"  {line}"
                 false
 
 let private purpose (options: Options) =
@@ -465,7 +467,7 @@ let private effects (options: Options) =
             let sources = read (Project.sources options["--project"]) |> noticed catalog
             match Build.effects catalog (assemblies options) sources (purpose options) with
             | Error problems ->
-                printf "%s" problems
+                Say.text problems
                 1
             | Ok found when format = "json" ->
                 let items = JsonArray()
@@ -478,20 +480,14 @@ let private effects (options: Options) =
                     item["line"] <- effect.Range.Start.Line
                     item["owner"] <- effect.Owner
                     items.Add item
-                printfn "%s" (items.ToJsonString())
+                Say.line (items.ToJsonString())
                 0
             | Ok found ->
-                if found.IsEmpty then printfn "No effects."
+                if found.IsEmpty then Say.line "No effects."
                 for effect in found do
                     let kind = if effect.IsService then "service " else ""
-                    printfn
-                        "%s%s: %s, used by %s at %s:%d"
-                        kind
-                        effect.Name
-                        effect.Function
-                        effect.Owner
-                        effect.Path
-                        effect.Range.Start.Line
+                    let place = $"{effect.Path}:{effect.Range.Start.Line}"
+                    Say.line $"{kind}{effect.Name}: {effect.Function}, used by {effect.Owner} at {place}"
                 0
 
 let private checkEverything (options: Options) (surroundings: Surroundings) =
@@ -511,23 +507,23 @@ let private checkEverything (options: Options) (surroundings: Surroundings) =
             let checker = Everything.Checker(project, catalog, assemblies, surroundings, recordings = recordings.Check)
             if options.ContainsKey "--watch" then
                 use stop = new DotElm.StopSignals()
-                Everything.watch checker ((Project.checksReader project).Poll(eprintf "%s")) (printf "%s")
+                Everything.watch checker ((Project.checksReader project).Poll Say.aside) Say.text
                 |> _.RunSynchronously(Host.live, stop.Token)
                 |> ignore
                 0
             else
                 let answer = checker.Check sources
-                printf "%s" (Everything.text answer)
+                Say.text (Everything.text answer)
                 let code = Everything.exitCode answer
                 if code <> 0 || not answer.Says then
                     code
                 else
                     if not Host.live.Console.IsOutputRedirected then
-                        printfn "Now changing the program in small ways, to find rules that are missing..."
+                        Say.line "Now changing the program in small ways, to find rules that are missing..."
                     match checker.Gaps(sources, Everything.changes, fun () -> true) with
                     | Ok gaps ->
-                        if gaps.IsEmpty && not Host.live.Console.IsOutputRedirected then printfn "None found."
-                        printf "%s" (Everything.gapsText gaps)
+                        if gaps.IsEmpty && not Host.live.Console.IsOutputRedirected then Say.line "None found."
+                        Say.text (Everything.gapsText gaps)
                         0
                     | Error reason -> problem reason
 
@@ -555,25 +551,28 @@ let private run (options: Options) =
         if options.ContainsKey "--watch" then
             use stop = new DotElm.StopSignals()
             let files = Project.sourcesReader project
-            RunAgain.watch (fun () -> servicesOf assemblies) (files.Poll(eprintf "%s")) build (eprintf "%s")
+            RunAgain.watch (fun () -> servicesOf assemblies) (files.Poll Say.aside) build Say.aside
             |> _.RunSynchronously(Host.live, stop.Token)
             |> ignore
             stop.Code
         else
             match build (read (Project.sources project) |> noticed catalog) with
             | Error problems ->
-                printf "%s" problems
+                Say.text problems
                 1
             | Ok image ->
                 let services = servicesOf assemblies
                 use stop = new DotElm.StopSignals()
-                try
-                    DotElm.Host
-                        .Run(DotElm.Host.Load(new MemoryStream(image)), services, stop.Token)
-                        .GetAwaiter()
-                        .GetResult()
-                with :? OperationCanceledException when stop.Token.IsCancellationRequested ->
-                    stop.Code
+                let program =
+                    Flow.fromTask (fun token ->
+                        DotElm.Host.Run(DotElm.Host.Load(new MemoryStream(image)), services, token))
+                match program.RunSynchronously((), stop.Token) with
+                | Exit.Success code -> code
+                | Exit.Failure Cause.Interrupt when stop.Token.IsCancellationRequested -> stop.Code
+                | Exit.Failure(Cause.Die error) ->
+                    ExceptionDispatchInfo.Throw error
+                    1
+                | Exit.Failure cause -> failwith (Cause.prettyPrint Never.absurd cause)
 
 /// `serve`: keeps the compiler for one project until Ctrl+C.
 let private serve (options: Options) =
@@ -581,7 +580,7 @@ let private serve (options: Options) =
     | Error problems -> problem (Diagnostics.text problems)
     | Ok state ->
         use stop = new DotElm.StopSignals()
-        Service.serve options["--pipe"] state (fun () -> printfn "ready")
+        Service.serve options["--pipe"] state (fun () -> Say.line "ready")
         |> _.RunSynchronously((), stop.Token)
         |> ignore
         0
@@ -689,12 +688,12 @@ let main arguments =
                 with
                 | Ok image -> writeMaking options["--out"] image 0
                 | Error problems ->
-                    printf
-                        "%s"
-                        (if Map.tryFind "--format" options = Some "msbuild" then
-                             forMsBuild options["--project"] problems
-                         else
-                             problems)
+                    Say.text (
+                        if Map.tryFind "--format" options = Some "msbuild" then
+                            forMsBuild options["--project"] problems
+                        else
+                            problems
+                    )
                     1
         | "effects", Some options when options.ContainsKey "--project" -> effects options
         | "prove", Some options when options.ContainsKey "--project" ->
@@ -736,12 +735,12 @@ let main arguments =
                                 |> Result.map (fun report -> report, None)
                         match checkedRules with
                         | Error problems ->
-                            printf
-                                "%s"
-                                (if format = "json" then
-                                     Diagnostics.json (Diagnostics.lineAt sources) problems
-                                 else
-                                     Diagnostics.text problems)
+                            Say.text (
+                                if format = "json" then
+                                    Diagnostics.json (Diagnostics.lineAt sources) problems
+                                else
+                                    Diagnostics.text problems
+                            )
                             1
                         | Ok(report, _) when report.Answers.IsEmpty ->
                             problem (
@@ -749,12 +748,12 @@ let main arguments =
                                 + "Add a concrete Bool-returning property."
                             )
                         | Ok(report, review) ->
-                            printf
-                                "%s"
-                                (if format = "json" then
-                                     Checks.json (Diagnostics.lineAt sources) report
-                                 else
-                                     Checks.text report)
+                            Say.text (
+                                if format = "json" then
+                                    Checks.json (Diagnostics.lineAt sources) report
+                                else
+                                    Checks.text report
+                            )
                             let proved = report.Answers |> List.forall (fun it -> it.Verdict = Checks.Verdict.Proved)
                             let code = if proved then 0 else 1
                             match Map.tryFind "--review" options, review with
@@ -784,12 +783,12 @@ let main arguments =
                     | Error problems -> problem (Diagnostics.text problems)
                     | Ok catalog ->
                         let reply = Session.check (noticed catalog sources) catalog
-                        printf
-                            "%s"
-                            (if format = "json" then
-                                 Diagnostics.json (Diagnostics.lineAt sources) reply.Diagnostics
-                             else
-                                 Diagnostics.text reply.Diagnostics)
+                        Say.text (
+                            if format = "json" then
+                                Diagnostics.json (Diagnostics.lineAt sources) reply.Diagnostics
+                            else
+                                Diagnostics.text reply.Diagnostics
+                        )
                         if reply.Diagnostics.IsEmpty then 0 else 1
             else
                 try
