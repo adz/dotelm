@@ -23,12 +23,17 @@ notice, and `dotelm build --release` refuses to build until everything is proved
 
 **Status:** Elm programs compile and run with Elm's own packages unchanged: core, json, bytes, url, random, time, file and
 http. Compiled code takes between 0.6 and 3.2 times as long as C# for the same job, depending on the program
-([running-speed.md](docs/running-speed.md)). There is no packaged release yet; build it from this repository.
+([running-speed.md](docs/running-speed.md)). There is no packaged release yet; on Linux,
+`scripts/install.sh` installs it from this repository.
+
+Start with `dotelm new shop`, or `dotelm new tank --control` for a program that controls equipment.
 
 | Read | For |
 | --- | --- |
 | [Getting started](docs/getting-started.md) | Set up, prove a module, find a missing condition, build |
 | [The language](docs/language.md) | What source is accepted, and exactly what it means |
+| [Control programs](docs/control.md) | Fixed scans, safe outputs on a fault, and a pretend machine to test against |
+| [Modbus](docs/modbus.md) | Reading and writing devices over Modbus TCP |
 | [Checks and proofs](docs/checks.md) | What each answer means and what it rests on |
 | [Elm tests](docs/test.md) | Run unit, fuzz and snapshot tests with `dotelm test` |
 | [Mutation testing](docs/mutate.md) | How strong your conditions are |

@@ -92,12 +92,13 @@ On 24 December 2026. A line leaves this list when it is built and described in `
 
 **Next, in this order**
 
-1. Evaluation: how often is a program that an AI writes wrong, in dotelm, C#, F# and Blood? One control project that grows in ten
+1. A check that takes minutes, not a quarter of an hour (18), with the first of our own tools in Elm (14).
+2. Evaluation: how often is a program that an AI writes wrong, in dotelm, C#, F# and Blood? One control project that grows in ten
    steps against a pretend Modbus plant that fails in many ways, and an ordinary application with several users at once.
-   What counts is unsafe moments, "done" while something is wrong, and old rules broken by a new change.
-2. The [grammar for messages](message-grammar.md), with Modbus as the first protocol. A real device comes later.
-3. No effect in our own code that Axial does not manage: the guardrails are on in the compiler and the command. Still to come are
-   the connections of `builtin/modbus` and of `dotelm serve`, which belong on `Axial.Network`.
+   What counts is unsafe moments, "done" while something is wrong, and old rules broken by a new change. The control project
+   was done once each in dotelm, C# and F# on 24 December 2026. What it showed is fixed before the next, harder round.
+3. The [grammar for messages](message-grammar.md), with Modbus as the first protocol. A real device comes later. Its connection
+   replaces the one in `builtin/modbus`, on `Axial.Network`.
 4. A quick proof gets the same answer on a busy computer. A quick check with other builds beside it found 5 right answers in place
    of 31, though never a wrong one. Deadlines have to count work, not time (18).
 
@@ -120,7 +121,6 @@ On 24 December 2026. A line leaves this list when it is built and described in `
 **Agreed in principle, and on hold until asked for**
 
 - *The platform:* which version runs where, configuration and screens. It is another product.
-- *More tools written in Elm,* the formatter first (14).
 
 **Not settled**
 

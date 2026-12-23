@@ -3,40 +3,39 @@ module DotElm.Cli.Service
 
 open System
 open System.IO
-open System.IO.Pipes
-open System.Text
 open System.Text.Json
 open System.Text.Json.Nodes
 open Axial
+open Axial.Network
 open DotElm.Compiler.Checking
 
-let private reader (stream: Stream) = new StreamReader(stream, UTF8Encoding false, false, 65536, leaveOpen = true)
-let private writer (stream: Stream) =
-    new StreamWriter(stream, UTF8Encoding false, 65536, leaveOpen = true, NewLine = "\n")
+/// A request can hold every source of a project, so only what one text can hold limits it.
+let private longest = Int32.MaxValue
+
+/// Clients that are answered at once. Another one waits until one of them leaves.
+let private mostClients = 100
 
 /// One client's requests, each answered before the next is read. A client may leave at any time: what it asked for has
 /// either been done completely or not at all.
-let private converse (handle: string -> string) turn (connection: NamedPipeServerStream) : Flow<unit, Never, unit> =
-    let input, output = reader connection, writer connection
+let private converse (handle: string -> string) turn (connection: Connection) : Flow<'env, Never, unit> =
     flow {
         let more = ref true
         while more.Value do
-            match! Flow.attemptTask (fun stop -> input.ReadLineAsync(stop).AsTask()) with
-            | null -> more.Value <- false
-            | line ->
+            match! Network.readLine longest connection with
+            | None -> more.Value <- false
+            | Some line ->
                 let! reply = Semaphore.withPermit turn (Flow.fromBlocking (fun _ -> handle line))
-                do!
-                    Flow.attemptTask (fun stop -> task {
-                        do! output.WriteLineAsync(reply.AsMemory(), stop)
-                        do! output.FlushAsync stop
-                    })
+                do! Network.writeLine reply connection
     }
     |> Flow.recover (fun _ -> Flow.succeed ())
 
 /// Serves every client that connects, until it is stopped. Requests are answered one at a time, whoever sends them.
-let serve (pipe: string) (start: Protocol.State) (ready: unit -> unit) : Flow<unit, Never, unit> =
+let serve
+    (pipe: string)
+    (start: Protocol.State)
+    (ready: unit -> unit)
+    : Flow<'env, NetworkError, unit> when 'env :> IHasNetwork =
     let state = ref start
-    let dispose (it: IDisposable) = Flow.sync it.Dispose
     let handle line =
         let before = state.Value.Loaded
         let next, reply = Protocol.handle state.Value line
@@ -46,79 +45,51 @@ let serve (pipe: string) (start: Protocol.State) (ready: unit -> unit) : Flow<un
             (previous :> IDisposable).Dispose()
         | _ -> ()
         reply
-    let create () =
-        new NamedPipeServerStream(
-            pipe,
-            PipeDirection.InOut,
-            NamedPipeServerStream.MaxAllowedServerInstances,
-            PipeTransmissionMode.Byte,
-            PipeOptions.Asynchronous ||| PipeOptions.CurrentUserOnly,
-            65536,
-            65536
-        )
-    let connect (waiting: NamedPipeServerStream) =
-        Flow.attemptTask (fun stop -> task {
-            do! waiting.WaitForConnectionAsync stop
-            return true
-        })
-        |> Flow.recover (fun _ -> Flow.succeed false)
-        |> Flow.onInterrupt (dispose waiting)
     flow {
         let! turn = Semaphore.make 1
-        let waiting = ref (create ())
+        let! listener = Network.listen (Network.local pipe)
         ready ()
-        while true do
-            let! connected = connect waiting.Value
-            let client = waiting.Value
-            // The next pipe is there before this client is answered, so that another client always finds one.
-            waiting.Value <- create ()
-            let answers = if connected then converse handle turn client else Flow.succeed ()
-            let! _ = answers |> Flow.ensuring (dispose client) |> Flow.fork
-            ()
+        do! Network.serve mostClients (converse handle turn) listener
     }
     |> Flow.scoped
     |> Flow.ensuring (Flow.sync (fun () -> state.Value.Loaded |> Option.iter (fun it -> (it :> IDisposable).Dispose())))
 
-/// A connection to a running compiler.
-type Client(pipe: string) =
-    let connection = new NamedPipeClientStream(".", pipe, PipeDirection.InOut, PipeOptions.CurrentUserOnly)
-    do connection.Connect 5000
-    let input, output = reader connection, writer connection
-    /// Sends one line and waits for the line that answers it.
-    member _.Ask(line: string) : string =
-        output.WriteLine line
-        output.Flush()
-        match input.ReadLine() with
-        | null -> raise (IOException "The compiler closed the connection.")
-        | reply -> reply
-    interface IDisposable with
-        member _.Dispose() =
-            input.Dispose()
-            connection.Dispose()
+/// Connects to a running compiler for as long as the work takes. One that is still starting gets a few seconds.
+let connected (pipe: string) (work: Connection -> Flow<'env, NetworkError, 'value>) =
+    let again = Schedule.spaced (TimeSpan.FromMilliseconds 100.) |> Schedule.intersect (Schedule.recurs 4)
+    Network.connect (Network.local pipe) |> Flow.retry again |> Flow.bind work |> Flow.scoped
 
-/// Brings a running compiler up to date with these sources and returns its whole reply.
-let private synchronize make (client: Client) (sources: SourceFile list) : string =
-    let rec attempt remaining =
-        use status = JsonDocument.Parse(client.Ask """{"protocol":1,"op":"status"}""")
-        let root = status.RootElement
-        let had =
-            [
+/// Sends one line and waits for the line that answers it.
+let ask (line: string) (connection: Connection) : Flow<'env, NetworkError, string> = flow {
+    do! Network.writeLine line connection
+    match! Network.readLine longest connection with
+    | Some reply -> return reply
+    | None -> return! Flow.fail (NetworkError.ConnectionLost "the compiler closed it")
+}
+
+/// Brings a running compiler up to date with these sources and gives its whole reply.
+let check (sources: SourceFile list) (connection: Connection) : Flow<'env, NetworkError, string> =
+    let rec attempt remaining = flow {
+        let! answer = ask """{"protocol":1,"op":"status"}""" connection
+        let version, had =
+            use status = JsonDocument.Parse answer
+            let root = status.RootElement
+            let had = [
                 for item in root.GetProperty("sources").EnumerateArray() do
                     {
                         Package = item.GetProperty("package").GetString()
                         Name = item.GetProperty("module").GetString().Split '.' |> List.ofArray
                     }
             ]
-            |> Set.ofList
-        let reply = client.Ask(make (root.GetProperty("version").GetInt64() + 1L) had sources)
+            root.GetProperty("version").GetInt64(), Set.ofList had
+        let! reply = ask (Protocol.edit (version + 1L) had sources) connection
         // Another client got in between the two questions, so ask again what it left. Each time, some client was answered.
-        if remaining > 0 && reply.Contains "\"requestError\":{\"code\":\"S003\"" then attempt (remaining - 1) else reply
+        if remaining > 0 && reply.Contains "\"requestError\":{\"code\":\"S003\"" then
+            return! attempt (remaining - 1)
+        else
+            return reply
+    }
     attempt 100
-
-let check client sources = synchronize Protocol.edit client sources
-
-let build client sources name main =
-    synchronize (fun version had sources -> Protocol.build version had sources name main None) client sources
 
 /// Asks the running compiler to check a project's files as they are on disk, and to write the finished text itself.
 let private projectRequest (op: string) (project: string) (fields: (string * JsonNode) list) =
@@ -130,11 +101,13 @@ let private projectRequest (op: string) (project: string) (fields: (string * Jso
         made.Add(name, value)
     made.ToJsonString()
 
-let checkProject (client: Client) (project: string) = client.Ask(projectRequest "check" project [])
+let checkProject (project: string) (connection: Connection) = ask (projectRequest "check" project []) connection
 
-let buildProject (client: Client) (project: string) (name: string) (main: string option) =
+let buildProject (project: string) (name: string) (main: string option) (connection: Connection) =
     let main =
         match main with
         | Some main -> JsonValue.Create main :> JsonNode
         | None -> null
-    client.Ask(projectRequest "buildProject" project [ "name", JsonValue.Create name; "main", main; "roots", null ])
+    ask
+        (projectRequest "buildProject" project [ "name", JsonValue.Create name; "main", main; "roots", null ])
+        connection

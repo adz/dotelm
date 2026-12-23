@@ -12,7 +12,8 @@ It prints `ready`. In another terminal:
 dotelm check --project examples/contracts --pipe docs-guides
 ```
 
-This project passes with exit code 0 and no output. Stop the server with Ctrl+C when finished.
+This project passes with exit code 0 and no output. Without a running compiler, `--fresh` in place of `--pipe NAME` gives
+the same answer from nothing. Stop the server with Ctrl+C when finished.
 
 ## Check files on disk
 

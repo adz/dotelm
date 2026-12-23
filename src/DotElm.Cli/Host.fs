@@ -7,6 +7,7 @@ open System.Collections
 open Axial
 open Axial.Console
 open Axial.FileSystem
+open Axial.Network
 open Axial.Process
 open DotElm.Programs
 
@@ -14,6 +15,7 @@ type Host = {
     FileSystem: IFileSystem
     Process: IProcess
     Console: IConsole
+    Network: INetwork
 } with
 
     interface IHasFileSystem with
@@ -25,7 +27,15 @@ type Host = {
     interface IHasConsole with
         member host.Console = host.Console
 
-let live = { FileSystem = FileSystem.live; Process = Process.live FileSystem.live Console.live; Console = Console.live }
+    interface IHasNetwork with
+        member host.Network = host.Network
+
+let live = {
+    FileSystem = FileSystem.live
+    Process = Process.live FileSystem.live Console.live
+    Console = Console.live
+    Network = Network.live
+}
 
 /// Reads the process environment once: as its typed surroundings, and as the raw pairs that a restart needs.
 let readSurroundings () : Surroundings * (string * string) list =

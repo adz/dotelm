@@ -350,7 +350,7 @@ let ``a client that asks for another project is refused and leaves the compiler'
             Assert.Contains("other", error)
         runOne runCli
         runOne runClient
-        use client = new Service.Client(pipe)
+        use client = new PipeClient.Client(pipe)
         let status = client.Ask """{"protocol":1,"op":"status"}"""
         Assert.Contains("Server", status)
         Assert.DoesNotContain("Other", status)

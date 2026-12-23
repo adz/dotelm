@@ -126,6 +126,10 @@ let ``a watched control program makes its outputs safe before the next version s
         inFolder (fun folder ->
             dotelm folder [ "new"; "tank"; "--control" ] |> expect 0 "Made tank"
             let tank = Path.Combine(folder, "tank")
+            let main = Path.Combine(tank, "src", "Main.elm")
+            // This is not about time, and 50 ms is too short on a computer that also runs the other tests.
+            File.WriteAllText(main, File.ReadAllText(main).Replace("limit = 50", "limit = 20000"))
+            Assert.Contains("limit = 20000", File.ReadAllText main)
             use running = start tank [ "run"; "--project"; "."; "--watch" ]
             try
                 let output = lines running.StandardOutput
@@ -138,7 +142,6 @@ let ``a watched control program makes its outputs safe before the next version s
                     let line = next lines
                     if line.Contains part then line else until part lines
                 Assert.Equal("level 0, temperature 20: inlet on", next output)
-                let main = Path.Combine(tank, "src", "Main.elm")
                 let right = File.ReadAllText main
                 File.WriteAllText(main, right.Replace("every = 100", "every = True"))
                 until "T001" errors |> ignore

@@ -4,6 +4,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../PipeClient.fs" />
     <Compile Include="Workload.fs" />
     <Compile Include="Editor.fs" />
     <Compile Include="Programs.fs" />

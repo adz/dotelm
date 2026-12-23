@@ -26,7 +26,9 @@ A foreign module has imports, aliases, types without constructors and signatures
 (R016). Only a library may have one (R010); applications use ordinary Elm 0.19. Put associated Elm code in an ordinary
 module of the same library, usually the one to expose.
 
-A library is a folder with `elm.json` and `src`, and an assembly. The assembly names the package; its methods name what
+A library is a folder with `elm.json` and `src`, and an assembly. A project names the folder under `libraries` in its
+`dotelm.json`, and dotelm builds the .NET code when it has changed. For a library that is not named there, a command takes
+`--library DIR` and `--assembly FILE`. The assembly names the package; its methods name what
 they implement:
 
 ```fsharp

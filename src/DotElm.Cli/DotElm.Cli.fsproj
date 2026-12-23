@@ -42,6 +42,7 @@
     <Compile Include="Program.fs" />
     <PackageReference Include="Axial.FileSystem" />
     <PackageReference Include="Axial.Guardrails" PrivateAssets="all" />
+    <PackageReference Include="Axial.Network" />
     <ProjectReference Include="../DotElm.Programs/DotElm.Programs.fsproj" />
     <ProjectReference Include="../DotElm.Compiler/DotElm.Compiler.fsproj" />
     <ProjectReference Include="../DotElm.Core/DotElm.Core.csproj" />

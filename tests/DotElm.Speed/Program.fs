@@ -6,6 +6,7 @@ open System.Diagnostics
 open System.IO
 open System.Text.Json
 open DotElm.Cli
+open DotElm.Tests
 open DotElm.Compiler.Checking
 
 let private digest (text: string) =
@@ -111,9 +112,9 @@ let private serve () =
         if name.StartsWith("DOTNET_GC", StringComparison.OrdinalIgnoreCase) then start.Environment.Remove name |> ignore
     let server = Process.Start start
     if server.StandardOutput.ReadLine() <> "ready" then fail "The compiler did not start."
-    server, new Service.Client(pipe)
+    server, new PipeClient.Client(pipe)
 
-let private timed (client: Service.Client) (line: string) =
+let private timed (client: PipeClient.Client) (line: string) =
     let watch = Stopwatch.StartNew()
     let reply = client.Ask line
     let document = JsonDocument.Parse reply

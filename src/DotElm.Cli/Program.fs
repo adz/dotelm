@@ -9,6 +9,7 @@ open System.Text.RegularExpressions
 open System.Threading
 open Axial
 open Axial.FileSystem
+open Axial.Network
 open DotElm.Compiler
 open DotElm.Programs
 open DotElm.Compiler.Checking
@@ -581,9 +582,18 @@ let private serve (options: Options) =
     | Ok state ->
         use stop = new DotElm.StopSignals()
         Service.serve options["--pipe"] state (fun () -> Say.line "ready")
-        |> _.RunSynchronously((), stop.Token)
-        |> ignore
-        0
+        |> _.RunSynchronously(Host.live, stop.Token)
+        |> function
+            | Exit.Failure(Cause.Fail reason) -> problem (reason.ToString())
+            | _ -> 0
+
+/// Asks the compiler that runs on the pipe, if there is one.
+let private askRunning (options: Options) question (show: string -> int) =
+    match Service.connected options["--pipe"] question |> Host.run with
+    | Ok reply -> show reply
+    | Error(NetworkError.ConnectFailed _) ->
+        problem $"""No compiler is running on the pipe "{options["--pipe"]}". Start one with dotelm serve."""
+    | Error lost -> problem (lost.ToString())
 
 let private serveEditor (options: Options) (surroundings: Surroundings) =
     let libraries = options |> Map.tryFind "--libraries" |> Option.defaultValue Project.libraries
@@ -656,19 +666,9 @@ let main arguments =
             if format <> "text" && format <> "json" then
                 problem usage
             else
-                try
-                    use client = new Service.Client(options["--pipe"])
-                    Service.buildProject
-                        client
-                        options["--project"]
-                        (options |> Map.tryFind "--name" |> Option.defaultValue "Program")
-                        (Map.tryFind "--main" options)
-                    |> showBuild format
-                with
-                | :? IOException
-                | :? TimeoutException ->
-                    problem
-                        $"""No compiler is running on the pipe "{options["--pipe"]}". Start one with dotelm serve."""
+                let name = options |> Map.tryFind "--name" |> Option.defaultValue "Program"
+                let question = Service.buildProject options["--project"] name (Map.tryFind "--main" options)
+                askRunning options question (showBuild format)
         | "build", Some options when
             options.ContainsKey "--project" && options.ContainsKey "--out" && not (options.ContainsKey "--pipe")
             ->
@@ -791,13 +791,6 @@ let main arguments =
                         )
                         if reply.Diagnostics.IsEmpty then 0 else 1
             else
-                try
-                    use client = new Service.Client(options["--pipe"])
-                    Service.checkProject client options["--project"] |> show format
-                with
-                | :? IOException
-                | :? TimeoutException ->
-                    problem
-                        $"""No compiler is running on the pipe "{options["--pipe"]}". Start one with dotelm serve."""
+                askRunning options (Service.checkProject options["--project"]) (show format)
         | _ -> problem usage
     | [] -> problem usage

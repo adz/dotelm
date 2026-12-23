@@ -44,7 +44,7 @@ giving an answer about older code.
 
 For `look` searches, `by` is `name` or `type`.
 The one-shot command takes the tool name and its JSON arguments. The optional `--format` selects `text` or `json`.
-To let an agent call these tools repeatedly, start the `mcp` subcommand with the same `--project` selection. It serves
+To let an agent call these tools repeatedly, start `dotelm mcp --project DIR`. It serves
 MCP over standard input and output: one UTF-8 JSON-RPC message per line, with nothing else on the output.
 Both interfaces use the same tools and JSON arguments.
 

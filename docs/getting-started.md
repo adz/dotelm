@@ -128,7 +128,7 @@ dotelm build --project . --out out/Stock.dll
 ```
 
 `format` lays out `src/`, `checks/` and `tests/` with the pinned elm-format. `build` makes a .NET assembly that C# or F#
-calls ([dotnet.md](dotnet.md)); `--main Main.main` makes a program instead. `--release` refuses to build until every
+calls ([dotnet.md](dotnet.md)); `--main Main.main` makes a program instead, and `--name Stock` names it. `--release` refuses to build until every
 condition and check is proved, or listed with a reason in `release-exceptions.json` ([checks.md](checks.md#release-builds)).
 
 ## Next

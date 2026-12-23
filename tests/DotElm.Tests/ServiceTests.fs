@@ -142,7 +142,8 @@ let ``clients that ask at once each get the answer to their own sources`` () =
     let pipe = $"dotelm-tests-{Guid.NewGuid():N}"
     use stop = new CancellationTokenSource()
     let serving =
-        Tasks.Task.Run(fun () -> (Service.serve pipe (start ()) ignore).RunSynchronously((), stop.Token) |> ignore)
+        Tasks.Task.Run(fun () ->
+            (Service.serve pipe (start ()) ignore).RunSynchronously(Host.live, stop.Token) |> ignore)
     // Each has one module of its own and its own idea of the one they share.
     let sources index round = [
         file "Shared" $"module Shared exposing (..)\nvalue = ( {index}, {round}, () )\n"
@@ -151,7 +152,6 @@ let ``clients that ask at once each get the answer to their own sources`` () =
             $"module Only{index} exposing (..)\nimport Shared\nbad : String\nbad = Shared.value\n{String('\n', round)}worse = 'a' + {index}\n"
     ]
     let work index () =
-        use client = new Service.Client(pipe)
         for round in 1..5 do
             let mine = sources index round
             Assert.Equal<DotElm.Compiler.Checking.Diagnostic list>(
@@ -160,11 +160,14 @@ let ``clients that ask at once each get the answer to their own sources`` () =
                     item with
                         Related = item.Related |> List.map (fun related -> { related with Origin = None })
                 }),
-                errorsOf (Service.check client mine)
+                Service.connected pipe (Service.check mine)
+                |> Host.run
+                |> Result.defaultWith (fun problem -> failwith (problem.ToString()))
+                |> errorsOf
             )
     [| for index in 1..4 -> Tasks.Task.Run(work index) |] |> Tasks.Task.WaitAll
     // Of several edits made from the same version, exactly one is taken.
-    let clients = [| for _ in 1..4 -> new Service.Client(pipe) |]
+    let clients = [| for _ in 1..4 -> new PipeClient.Client(pipe) |]
     use together = new Barrier(clients.Length)
     let mutable version =
         JsonDocument
@@ -190,7 +193,7 @@ let ``clients that ask at once each get the answer to their own sources`` () =
      leaver.Write("{\"protocol\":1,"B))
     work 1 ()
     // A client that is still there does not keep it from stopping.
-    use _idle = new Service.Client(pipe)
+    use _idle = new PipeClient.Client(pipe)
     stop.Cancel()
     Assert.True(serving.Wait(TimeSpan.FromSeconds 20.))
 
