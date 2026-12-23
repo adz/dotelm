@@ -197,6 +197,55 @@ let private moduleOf (state: Inspect.State) (name: string) : ModuleId option =
     let parts = name.Split '.' |> List.ofArray
     state.Held.Sources |> Map.keys |> Seq.tryFind (fun id -> id.Package = Project.package && id.Name = parts)
 
+let rec private functionArguments (syntax: Located<TypeSyntax>) =
+    match syntax.Value with
+    | FunctionType(argument, rest) -> argument :: functionArguments rest
+    | _ -> []
+
+let rec private namedType (syntax: Located<TypeSyntax>) =
+    match syntax.Value with
+    | TypeName(name) -> List.tryLast name.Value
+    | TypeApplication(head, _) -> namedType head
+    | _ -> None
+
+let private separateSettingsRefusal (source: SourceFile) (functionName: string) (logicName: string) =
+    match (Parser.parsePartial source.Text).Tree with
+    | None -> None
+    | Some tree ->
+        let aliases =
+            tree.Declarations
+            |> List.choose (fun declaration ->
+                match declaration.Value with
+                | TypeAlias(identifier, _, syntax) -> Some(identifier.Value, syntax)
+                | _ -> None)
+            |> Map.ofList
+        let rec isRecord seen (syntax: Located<TypeSyntax>) =
+            match syntax.Value with
+            | RecordType _ -> true
+            | TypeName(name) ->
+                match List.tryLast name.Value with
+                | Some last when not (Set.contains last seen) ->
+                    aliases |> Map.tryFind last |> Option.exists (isRecord (Set.add last seen))
+                | _ -> false
+            | TypeApplication(head, _) -> isRecord seen head
+            | _ -> false
+        let annotation =
+            tree.Declarations
+            |> List.tryPick (fun declaration ->
+                match declaration.Value with
+                | TypeAnnotation(identifier, syntax) when identifier.Value = functionName -> Some syntax
+                | _ -> None)
+        match annotation with
+        | Some syntax ->
+            match functionArguments syntax with
+            | first :: _ :: _ :: _ when isRecord Set.empty first ->
+                Some(
+                    $"The logic '{logicName}' takes settings as a separate record argument; "
+                    + "put them inside inputs as inputs.settings and keep inputs -> state -> ( state, outputs )."
+                )
+            | _ -> None
+        | None -> None
+
 let private findLogic (state: Inspect.State) (logicName: string) : Result<Logic, string> =
     match logicName.LastIndexOf '.' with
     | mark when mark > 0 && mark < logicName.Length - 1 ->
@@ -213,12 +262,15 @@ let private findLogic (state: Inspect.State) (logicName: string) : Result<Logic,
             match found with
             | None -> Error $"There is no logic '{logicName}' in the module '{moduleName}'."
             | Some _ ->
-                Ok {
-                    Module = id
-                    Name = functionName
-                    FullName = logicName
-                    Setup = { Parameters = []; Invariants = []; Checks = [] }
-                }
+                match separateSettingsRefusal state.Held.Sources[id] functionName logicName with
+                | Some refusal -> Error refusal
+                | None ->
+                    Ok {
+                        Module = id
+                        Name = functionName
+                        FullName = logicName
+                        Setup = { Parameters = []; Invariants = []; Checks = [] }
+                    }
     | _ -> Error "Give the logic as Module.name, such as Tank.scan."
 
 let private sourceSlice (text: string) (range: SourceRange) =
@@ -243,17 +295,6 @@ let private logicDeclaration (name: string) (tree: Module) =
         | ValueDeclaration(Named(identifier, parameters), _) when identifier.Value = name ->
             Some(parameters, ([]: Located<Condition> list))
         | _ -> None)
-
-let rec private functionArguments (syntax: Located<TypeSyntax>) =
-    match syntax.Value with
-    | FunctionType(argument, rest) -> argument :: functionArguments rest
-    | _ -> []
-
-let rec private namedType (syntax: Located<TypeSyntax>) =
-    match syntax.Value with
-    | TypeName(name) -> List.tryLast name.Value
-    | TypeApplication(head, _) -> namedType head
-    | _ -> None
 
 let private stateTypeName (name: string) (tree: Module) =
     tree.Declarations

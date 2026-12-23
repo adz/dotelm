@@ -54,3 +54,19 @@ let ``a program that has run for a while makes nothing new to keep its scans`` (
     let before = GC.GetAllocatedBytesForCurrentThread()
     scans recording 100_001L 100_000L
     Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0L, 10_000L)
+
+type private Settings = { Low: int64; High: int64 }
+type private Inputs = { Level: int64; Settings: Settings }
+
+[<Fact>]
+let ``unchanged settings are kept as one reference`` () =
+    let settings = { Low = 55L; High = 60L }
+    let recording = Recording<Inputs, int64, int64> 60_000.
+    for number in 1L .. 1000L do
+        recording.Read(float number * 100., { Level = number; Settings = settings }, 0L)
+        recording.Decided 0L
+    match recording.Kept with
+    | ValueSome(_, kept) ->
+        Assert.NotEmpty kept
+        Assert.True(kept |> List.forall (fun scan -> obj.ReferenceEquals(scan.Inputs.Settings, settings)))
+    | ValueNone -> failwith "nothing was kept"

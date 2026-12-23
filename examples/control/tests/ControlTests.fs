@@ -22,23 +22,31 @@ let private root =
 
 let private folder name = Path.Combine(root, "builtin", name)
 
-let private build (change: string -> string) =
+let private buildSources (main: string) (tank: string) =
     let catalog =
-        DotElm.Cli.Catalogs.loadWith root [ folder "control"; folder "new/control/plant" ]
+        DotElm.Cli.Catalogs.loadWith root [
+            folder "control"
+            folder "new/control/plant"
+            Path.Combine(root, "examples/control/tests/settings-library")
+        ]
         |> DotElm.Cli.Host.run
         |> Result.defaultWith (Diagnostics.text >> failwith)
-    let source name : SourceFile = {
+    let source name text : SourceFile = {
         Id = { Package = "app"; Name = [ name ] }
         Path = $"src/{name}.elm"
-        Text = change (File.ReadAllText(Path.Combine(folder "new/control", "src", name + ".elm")))
+        Text = text
     }
     Build.program
         "Tank"
         catalog
-        [ typeof<Order>.Assembly; typeof<Loop>.Assembly; typeof<Plant>.Assembly ]
-        [ source "Main"; source "Tank" ]
+        [ typeof<Order>.Assembly; typeof<Loop>.Assembly; typeof<Plant>.Assembly; typeof<SettingsPlant>.Assembly ]
+        [ source "Main" main; source "Tank" tank ]
         (Build.Purpose.Run "Main.main")
     |> Result.defaultWith failwith
+
+let private build (change: string -> string) =
+    let source name = change (File.ReadAllText(Path.Combine(folder "new/control", "src", name + ".elm")))
+    buildSources (source "Main") (source "Tank")
 
 let private load (bytes: byte array) = Host.Load(new MemoryStream(bytes))
 let private tank = lazy (load (build id))
@@ -52,10 +60,14 @@ type private Pretend
         ?read: int -> Flow<World, string, unit>,
         ?write: int -> Flow<World, string, unit>,
         ?wire: int -> int,
-        ?filled: int64
+        ?filled: int64,
+        ?temperatureAt: int -> int64,
+        ?recipeAt: int -> int64,
+        ?settingsAt: int -> int64 * int64
     ) =
     let mutable reads, writes, temperature, heater, inlet = 0, 0, 10L, true, true
     let mutable level = defaultArg filled 0L
+    let mutable attempts = 0
     let doing (work: (int -> Flow<World, string, unit>) option) count =
         match work with
         | Some work -> work count
@@ -75,8 +87,12 @@ type private Pretend
             return level
         }
         member _.Temperature = flow {
-            temperature <- temperature + (if heater then 1L else 0L)
-            return temperature
+            attempts <- attempts + 1
+            match temperatureAt with
+            | Some at -> return at attempts
+            | None ->
+                temperature <- temperature + (if heater then 1L else 0L)
+                return temperature
         }
         member this.SetHeater on = flow {
             writes <- writes + 1
@@ -92,6 +108,19 @@ type private Pretend
             | _ -> arrive ()
         }
         member _.SetInlet on = flow { inlet <- on }
+    interface ISettingsPlant with
+        member _.Limits = flow {
+            return
+                match settingsAt with
+                | Some at -> at attempts
+                | None -> 55L, 60L
+        }
+        member _.Recipe = flow {
+            return
+                match recipeAt with
+                | Some at -> at attempts
+                | None -> 50L
+        }
 
 /// What programs save, in the order in which they do.
 type private Recordings(?fail: string) =
@@ -109,7 +138,7 @@ let private simulated = noRecordings.With<DotElm.Core.IClock>(SimulatedClock())
 
 let private run (image: ElmImage) (services: Services) (plant: Pretend) stopAfter =
     use stop = new CancellationTokenSource()
-    let services = services.With<IPlant> plant
+    let services = services.With<IPlant>(plant).With<ISettingsPlant>(plant)
     use watcher =
         new Timer((fun _ -> if stopAfter plant then stop.Cancel()), null, TimeSpan.Zero, TimeSpan.FromMilliseconds 1.)
     use errors = new StringWriter()
@@ -347,5 +376,281 @@ let ``a folder holds the last ten recordings, and touches nothing else`` () =
             | Exit.Failure cause -> failwith (string cause)
         let names = [ for path in Directory.GetFiles folder.FullName -> Path.GetFileName path ] |> List.sort
         Assert.Equal<string list>("0-mine.txt" :: [ for number in 16..25 -> $"{number}.recording.jsonl" ], names)
+    finally
+        folder.Delete true
+
+let private recipeTank =
+    """module Tank exposing (Inputs, Outputs, Recipe, Settings, State, fromBounds, safe, scan, start)
+
+
+type Settings
+    = Settings
+        { low : Int
+        , high : Int
+        }
+invariant (Settings bounds) -> bounds.low < bounds.high
+
+
+fromBounds : Int -> Int -> Settings
+fromBounds lowest highest =
+    if lowest < highest then
+        Settings { low = lowest, high = highest }
+
+    else
+        Settings { low = 0, high = 1 }
+
+
+low : Settings -> Int
+low (Settings bounds) =
+    bounds.low
+
+
+high : Settings -> Int
+high (Settings bounds) =
+    bounds.high
+
+
+type alias Recipe =
+    { target : Int }
+
+
+type alias Inputs =
+    { temperature : Int
+    , recipe : Recipe
+    , settings : Settings
+    , start : Bool
+    }
+
+
+type alias Outputs =
+    { heater : Bool }
+
+
+type State
+    = Idle
+    | Filling Recipe
+    | Heating Recipe
+
+
+recipeStays : State -> State -> Bool
+recipeStays before after =
+    case ( before, after ) of
+        ( Filling first, Filling second ) ->
+            first == second
+
+        ( Filling first, Heating second ) ->
+            first == second
+
+        ( Heating first, Filling second ) ->
+            first == second
+
+        ( Heating first, Heating second ) ->
+            first == second
+
+        _ ->
+            True
+
+
+start : State
+start =
+    Idle
+
+
+safe : Outputs
+safe =
+    { heater = False }
+
+
+scan : Inputs -> State -> ( State, Outputs )
+scan inputs state =
+    ensures recipeStays state (Tuple.first result)
+    ensures
+        not (Tuple.second result).heater
+            || (low inputs.settings <= inputs.temperature && inputs.temperature < high inputs.settings)
+    let
+        limit =
+            high inputs.settings
+
+        canHeat recipe =
+            low inputs.settings <= inputs.temperature
+                && inputs.temperature < recipe.target
+                && inputs.temperature < limit
+    in
+    case state of
+        Idle ->
+            if inputs.start then
+                ( Filling inputs.recipe, safe )
+
+            else
+                ( Idle, safe )
+
+        Filling recipe ->
+            ( Heating recipe, { heater = canHeat recipe } )
+
+        Heating recipe ->
+            if inputs.temperature >= recipe.target then
+                ( Idle, safe )
+
+            else if inputs.temperature >= limit then
+                ( Heating recipe, safe )
+
+            else
+                ( Heating recipe, { heater = canHeat recipe } )
+"""
+
+let private recipeMain =
+    """module Main exposing (main)
+
+import Control
+import Plant
+import Settings
+import Tank
+import Task exposing (Task)
+
+
+main : Task String ()
+main =
+    Control.run
+        { every = 100
+        , limit = 50
+        , keep = 10 * 60 * 1000
+        , read = read
+        , scan = Tank.scan
+        , write = write
+        , safe = Tank.safe
+        , start = Tank.start
+        }
+
+
+read : Task String Tank.Inputs
+read =
+    Task.map3
+        (\temperature recipe settings ->
+            { temperature = temperature
+            , recipe = { target = recipe }
+            , settings = settings
+            , start = True
+            }
+        )
+        Plant.temperature
+        Settings.recipe
+        (Settings.limits Tank.fromBounds)
+
+
+write : Tank.Outputs -> Task String ()
+write outputs =
+    Plant.setHeater outputs.heater
+"""
+
+let private recipeImage = lazy (load (buildSources recipeMain recipeTank))
+
+let private capture arguments =
+    let previousOutput, previousError = Console.Out, Console.Error
+    use output = new StringWriter()
+    use error = new StringWriter()
+    try
+        Console.SetOut output
+        Console.SetError error
+        let code = DotElm.Cli.Program.main (Array.ofList arguments)
+        code, output.ToString(), error.ToString()
+    finally
+        Console.SetOut previousOutput
+        Console.SetError previousError
+
+let private settingsAt count =
+    if count <= 3 then 10L, 60L
+    elif count = 4 then 60L, 50L
+    elif count = 5 then 10L, 11L
+    else 10L, 60L
+
+let private temperatureAt count =
+    match count with
+    | 1
+    | 2
+    | 3 -> 10L
+    | 4 -> 11L
+    | 5
+    | 6 -> 12L
+    | 7 -> 30L
+    | _ -> 15L
+
+let private recipeAt count = if count < 4 then 30L else 12L
+
+[<Fact>]
+let ``a recipe change waits for the next batch and a safety limit applies in the next scan`` () =
+    let plant = Pretend(temperatureAt = temperatureAt, recipeAt = recipeAt, settingsAt = settingsAt)
+    let previous = Console.Out
+    use output = new StringWriter()
+    try
+        Console.SetOut output
+        let clock = noRecordings.With<DotElm.Core.IClock>(SimulatedClock())
+        Assert.Equal(None, run recipeImage.Value clock plant (fun plant -> plant.Writes >= 9))
+    finally
+        Console.SetOut previous
+    Assert.Equal<string list>(
+        [
+            "heater False"
+            "heater False"
+            "heater True"
+            "heater True"
+            "heater False"
+            "heater True"
+            "heater False"
+            "heater False"
+            "heater False"
+        ],
+        [ for line in plant.Log |> Seq.truncate 9 -> line ]
+    )
+    Assert.Contains("settings refused: low 60 must be below high 50", output.ToString())
+
+[<Fact>]
+let ``the settings invariant is proved for the logic rules`` () =
+    let folder = Directory.CreateTempSubdirectory("dotelm-settings-")
+    try
+        Directory.CreateDirectory(Path.Combine(folder.FullName, "src")) |> ignore
+        File.WriteAllText(Path.Combine(folder.FullName, "elm.json"), "{}")
+        File.WriteAllText(Path.Combine(folder.FullName, "src/Tank.elm"), recipeTank)
+        let code, output, errors = capture [ "prove"; "--project"; folder.FullName; "--full"; "--format"; "json" ]
+        Assert.True((code = 0), $"{code}: {output}{errors}")
+        Assert.Contains("fromBounds/Settings.invariant1", output)
+        Assert.Contains("scan/ensures1", output)
+        Assert.Contains("\"code\":\"Q001\"", output)
+    finally
+        folder.Delete true
+
+[<Fact>]
+let ``a recording with a changed recipe and limit replays, and changed logic names the scan`` () =
+    let recordings = Recordings()
+    let plant =
+        Pretend(
+            temperatureAt = temperatureAt,
+            recipeAt = recipeAt,
+            settingsAt = settingsAt,
+            write = (fun count -> if count = 10 then Flow.fail "cable" else Flow.succeed ())
+        )
+    Assert.Equal(Some 1, run recipeImage.Value (fromZero().With<IRecordings> recordings) plant never)
+    let saved = Assert.Single recordings.Saved
+    let folder = Directory.CreateTempSubdirectory("dotelm-settings-replay-")
+    try
+        Directory.CreateDirectory(Path.Combine(folder.FullName, "src")) |> ignore
+        File.WriteAllText(Path.Combine(folder.FullName, "elm.json"), "{}")
+        let tankFile = Path.Combine(folder.FullName, "src/Tank.elm")
+        let recordingFile = Path.Combine(folder.FullName, "test.recording.jsonl")
+        File.WriteAllText(recordingFile, saved)
+        File.WriteAllText(tankFile, recipeTank)
+        let code, output, errors =
+            capture [ "replay"; recordingFile; "--project"; folder.FullName; "--logic"; "Tank.scan" ]
+        Assert.True((code = 0), $"{code}: {output}{errors}")
+        Assert.Contains("The logic decides the same in all", output)
+        File.WriteAllText(
+            tankFile,
+            recipeTank.Replace("inputs.temperature >= recipe.target", "inputs.temperature > recipe.target")
+        )
+        let code, output, errors =
+            capture [ "replay"; recordingFile; "--project"; folder.FullName; "--logic"; "Tank.scan" ]
+        Assert.True((code = 1), $"{code}: {output}{errors}")
+        Assert.Contains("Scan 7 at ", output)
+        Assert.Contains("then: { heater = False }", output)
+        Assert.Contains("now: { heater = True }", output)
     finally
         folder.Delete true

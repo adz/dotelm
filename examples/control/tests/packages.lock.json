@@ -182,6 +182,14 @@
           "DotElm.Core": "[1.0.0, )"
         }
       },
+      "settingsplant": {
+        "type": "Project",
+        "dependencies": {
+          "DotElm.Core": "[1.0.0, )",
+          "DotElm.Runtime": "[1.0.0, )",
+          "FSharp.Core": "[10.1.204, )"
+        }
+      },
       "Axial": {
         "type": "CentralTransitive",
         "requested": "[0.18.0, )",

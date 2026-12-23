@@ -420,3 +420,42 @@ let ``approve never writes a broken rule or a fault`` () =
         let code, _, _ = invoke [ "approve"; "--project"; folder ]
         Assert.NotEqual(0, code)
         Assert.Equal(before, File.ReadAllText path))
+
+let private threeArgumentSource =
+    """module Tank exposing (Inputs, Outputs, Settings, State, safe, scan, start)
+
+type alias Settings =
+    { margin : Int }
+
+type alias Inputs =
+    { temperature : Int }
+
+type alias Outputs =
+    { heater : Bool }
+
+type alias State =
+    { heating : Bool }
+
+start : State
+start =
+    { heating = False }
+
+safe : Outputs
+safe =
+    { heater = False }
+
+scan : Settings -> Inputs -> State -> ( State, Outputs )
+scan settings inputs state =
+    ( state, { heater = inputs.temperature < settings.margin } )
+"""
+
+[<Fact>]
+let ``a logic with three arguments whose first is a record is sent the way out`` () =
+    project threeArgumentSource (fun folder ->
+        let scans = [ at 1, "{ temperature = 15 }", Some "{ heater = True }" ]
+        let file = writeRecording folder "{ heating = False }" scans
+        let code, output, errors = invoke [ "replay"; file; "--project"; folder; "--logic"; "Tank.scan" ]
+        Assert.Equal(2, code)
+        Assert.Contains("inputs.settings", output + errors)
+        Assert.Contains("inputs -> state -> ( state, outputs )", output + errors)
+        Assert.DoesNotContain("Exception", output + errors))
