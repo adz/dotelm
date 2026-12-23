@@ -96,8 +96,10 @@ On 24 December 2026. A line leaves this list when it is built and described in `
    steps against a pretend Modbus plant that fails in many ways, and an ordinary application with several users at once.
    What counts is unsafe moments, "done" while something is wrong, and old rules broken by a new change.
 3. The [grammar for messages](message-grammar.md), with Modbus as the first protocol. A real device comes later.
-4. dotelm on Axial 0.19: no effect in our own code that Axial does not manage, and the guardrails in the compiler and the command.
-5. A quick proof gets the same answer on a busy computer. A quick check with other builds beside it found 5 right answers in place
+4. Finished control programs on Windows 10 IoT Enterprise and on Yocto Linux, where they are needed: one folder to copy, with .NET
+   in it, started as a service, and safe outputs however it is stopped. The tool may stay on Linux. Tested on both, not assumed.
+5. dotelm on Axial 0.19: no effect in our own code that Axial does not manage, and the guardrails in the compiler and the command.
+6. A quick proof gets the same answer on a busy computer. A quick check with other builds beside it found 5 right answers in place
    of 31, though never a wrong one. Deadlines have to count work, not time (18).
 
 **Later**
@@ -109,7 +111,7 @@ On 24 December 2026. A line leaves this list when it is built and described in `
 - *Readings kept on disk* until they are sent. A `Jobs.Queue` is only in memory.
 - *Changing the interval or the connection* of a control loop while it runs.
 - *Stopping a long calculation* (17).
-- *A download to install,* and systems other than Linux.
+- *A download to install,* and the tool itself on systems other than Linux.
 
 **Agreed in principle, and on hold until asked for**
 
