@@ -2,6 +2,16 @@
   "version": 2,
   "dependencies": {
     "net10.0": {
+      "Axial.FileSystem": {
+        "type": "Direct",
+        "requested": "[0.18.0, )",
+        "resolved": "0.18.0",
+        "contentHash": "e+3QEIxvmSFsyi36CgQJUwZDvIf5QPzmcKkOJV8j9h+7APnaLB6JHGEdhVZbRpDMm7JpJxp48VTyiK0eWLsbAQ==",
+        "dependencies": {
+          "Axial": "0.18.0",
+          "FSharp.Core": "6.0.7"
+        }
+      },
       "FSharp.Core": {
         "type": "Direct",
         "requested": "[10.1.204, )",
@@ -12,15 +22,6 @@
         "type": "Transitive",
         "resolved": "0.18.0",
         "contentHash": "/bNGwCtVNcdTzA7apJDzfcONpTsA0tzjo+clYKxqMbpkWGnS3cRHP6uk0u7TZY3p5ph/ZkqhizbyucKfTDhmIQ==",
-        "dependencies": {
-          "Axial": "0.18.0",
-          "FSharp.Core": "6.0.7"
-        }
-      },
-      "Axial.FileSystem": {
-        "type": "Transitive",
-        "resolved": "0.18.0",
-        "contentHash": "e+3QEIxvmSFsyi36CgQJUwZDvIf5QPzmcKkOJV8j9h+7APnaLB6JHGEdhVZbRpDMm7JpJxp48VTyiK0eWLsbAQ==",
         "dependencies": {
           "Axial": "0.18.0",
           "FSharp.Core": "6.0.7"

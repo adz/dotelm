@@ -972,11 +972,16 @@ let run (arguments: string list) : int =
                     eprintfn "%s is not what %s makes: run dotelm bind %s --library %s" path source list library
                 if stale.IsEmpty then 0 else 1
             else
-                for path, text in wanted do
-                    Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
-                    File.WriteAllText(path, text)
-                    printfn "Wrote %s" path
-                0
+                let written = [
+                    for path, text in wanted do
+                        Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
+                        match Replacing.text path text with
+                        | Ok() -> printfn "Wrote %s" path
+                        | Error problem ->
+                            eprintfn "%s" problem
+                            problem
+                ]
+                if written.IsEmpty then 0 else 1
     | _ ->
         eprintfn "dotelm bind LIST --library DIR [--check]"
         2

@@ -186,12 +186,15 @@ let formatFiles (baseDir: string) (check: bool) (files: string list) : Result<Fi
             let text = File.ReadAllText fullPath
             let outcome = formatText text
             let changed = text <> outcome.Text && outcome.Problem.IsNone && outcome.Left.IsNone
-            if changed && not check then File.WriteAllText(fullPath, outcome.Text)
+            let written = if changed && not check then Replacing.text fullPath outcome.Text else Ok()
             {
                 initial with
-                    Changed = changed
+                    Changed = changed && written.IsOk
                     Left = outcome.Left
-                    Problem = outcome.Problem |> Option.map (fun problem -> path + ": " + problem)
+                    Problem =
+                        match written with
+                        | Error problem -> Some problem
+                        | Ok() -> outcome.Problem |> Option.map (fun problem -> path + ": " + problem)
             }
         with
         | :? IOException
@@ -237,8 +240,21 @@ let private writeProblems (outcomes: FileOutcome list) =
         | Some problem -> eprintfn "%s" problem
         | None -> ()
 
+/// Replaces each file, says which could not be, and gives the exit code.
+let private replaceAll (files: (string * string) list) =
+    let problems =
+        files
+        |> List.choose (fun (path, text) ->
+            match Replacing.text path text with
+            | Ok() -> None
+            | Error problem -> Some problem)
+    for problem in problems do
+        eprintfn "%s" problem
+    if problems.IsEmpty then 0 else 1
+
+let private convertUsage = "dotelm convert (--to-comments | --from-comments) (--project DIR | FILE ... | --stdin)"
+
 let convert (arguments: string list) : int =
-    let usage = "dotelm convert (--to-comments | --from-comments) (--project DIR | FILE ... | --stdin)"
     let direction =
         match List.contains "--to-comments" arguments, List.contains "--from-comments" arguments with
         | true, false -> Some Conditions.toComments
@@ -271,30 +287,33 @@ let convert (arguments: string list) : int =
                 |> List.map (fun path ->
                     let original = File.ReadAllText path
                     path, original, conversion original)
-            let errors =
-                prepared
-                |> List.choose (fun (path, _, result) ->
+            let errors = [
+                for path, _, result in prepared do
                     match result with
-                    | Error errors -> Some(errorText (Some path) errors)
-                    | Ok _ -> None)
+                    | Error errors -> errorText (Some path) errors
+                    | Ok _ -> ()
+            ]
             if not errors.IsEmpty then
                 eprintfn "%s" (String.concat "\n" errors)
                 1
             else
-                let mutable changed = false
-                for path, original, result in prepared do
-                    match result with
-                    | Ok converted when original <> converted ->
-                        changed <- true
-                        if check then printfn "%s" path else File.WriteAllText(path, converted)
-                    | _ -> ()
-                if check && changed then 1 else 0
+                let changed = [
+                    for path, original, result in prepared do
+                        match result with
+                        | Ok converted when original <> converted -> path, converted
+                        | _ -> ()
+                ]
+                if check then
+                    changed |> List.iter (fst >> printfn "%s")
+                    if changed.IsEmpty then 0 else 1
+                else
+                    replaceAll changed
         with
         | :? IOException
         | :? UnauthorizedAccessException as error ->
             eprintfn "%s" error.Message
             1
-    | _ -> problem usage
+    | _ -> problem convertUsage
 
 let run (arguments: string list) : int =
     match request arguments with

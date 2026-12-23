@@ -50,15 +50,6 @@
           "FSharp.Core": "6.0.7"
         }
       },
-      "Axial.FileSystem": {
-        "type": "Transitive",
-        "resolved": "0.18.0",
-        "contentHash": "e+3QEIxvmSFsyi36CgQJUwZDvIf5QPzmcKkOJV8j9h+7APnaLB6JHGEdhVZbRpDMm7JpJxp48VTyiK0eWLsbAQ==",
-        "dependencies": {
-          "Axial": "0.18.0",
-          "FSharp.Core": "6.0.7"
-        }
-      },
       "Fable.Core": {
         "type": "Transitive",
         "resolved": "4.3.0",
@@ -131,6 +122,7 @@
       "dotelm": {
         "type": "Project",
         "dependencies": {
+          "Axial.FileSystem": "[0.18.0, )",
           "DotElm.Compiler": "[1.0.0, )",
           "DotElm.Control": "[1.0.0, )",
           "DotElm.Core": "[1.0.0, )",
@@ -212,6 +204,16 @@
         "dependencies": {
           "FSharp.Core": "6.0.7",
           "Fable.Core": "4.3.0"
+        }
+      },
+      "Axial.FileSystem": {
+        "type": "CentralTransitive",
+        "requested": "[0.18.0, )",
+        "resolved": "0.18.0",
+        "contentHash": "e+3QEIxvmSFsyi36CgQJUwZDvIf5QPzmcKkOJV8j9h+7APnaLB6JHGEdhVZbRpDMm7JpJxp48VTyiK0eWLsbAQ==",
+        "dependencies": {
+          "Axial": "0.18.0",
+          "FSharp.Core": "6.0.7"
         }
       },
       "Axial.Process": {

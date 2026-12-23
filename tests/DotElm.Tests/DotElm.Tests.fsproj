@@ -17,6 +17,7 @@
     <Compile Include="RunTests.fs" />
     <Compile Include="OwnThreadsTests.fs" />
     <Compile Include="FormatterTests.fs" />
+    <Compile Include="ReplacingTests.fs" />
     <Compile Include="ParserTests.fs" />
     <Compile Include="ParserErrorTests.fs" />
     <Compile Include="ParserRegressionTests.fs" />

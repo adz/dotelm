@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Collector.fs" />
+    <Compile Include="Replacing.fs" AxialCapability="filesystem" />
     <Compile Include="Project.fs" />
     <Compile Include="Held.fs" />
     <Compile Include="Libraries.fs" />
@@ -30,6 +31,7 @@
     <Compile Include="RunAgain.fs" />
     <EmbeddedResource Include="verification/Runner.elm" LogicalName="DotElm.TestBridge.elm" />
     <Compile Include="Program.fs" />
+    <PackageReference Include="Axial.FileSystem" />
     <ProjectReference Include="../DotElm.Programs/DotElm.Programs.fsproj" />
     <ProjectReference Include="../DotElm.Compiler/DotElm.Compiler.fsproj" />
     <ProjectReference Include="../DotElm.Core/DotElm.Core.csproj" />
