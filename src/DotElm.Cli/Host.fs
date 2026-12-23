@@ -4,12 +4,14 @@ module DotElm.Cli.Host
 
 open System.Threading
 open Axial
+open Axial.Console
 open Axial.FileSystem
 open Axial.Process
 
 type Host = {
     FileSystem: IFileSystem
     Process: IProcess
+    Console: IConsole
 } with
 
     interface IHasFileSystem with
@@ -18,7 +20,10 @@ type Host = {
     interface IHasProcess with
         member host.Process = host.Process
 
-let live = { FileSystem = FileSystem.live; Process = Process.live FileSystem.live Axial.Console.Console.live }
+    interface IHasConsole with
+        member host.Console = host.Console
+
+let live = { FileSystem = FileSystem.live; Process = Process.live FileSystem.live Console.live; Console = Console.live }
 
 /// Does the work in the real world. Only the code that answers a command calls this.
 let run (work: Flow<Host, 'problem, 'value>) : Result<'value, 'problem> =

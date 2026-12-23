@@ -476,11 +476,11 @@ let private checkEverything (options: Options) =
                 if code <> 0 || not answer.Says then
                     code
                 else
-                    if not Console.IsOutputRedirected then
+                    if not Host.live.Console.IsOutputRedirected then
                         printfn "Now changing the program in small ways, to find rules that are missing..."
                     match checker.Gaps(sources, Everything.changes, fun () -> true) with
                     | Ok gaps ->
-                        if gaps.IsEmpty && not Console.IsOutputRedirected then printfn "None found."
+                        if gaps.IsEmpty && not Host.live.Console.IsOutputRedirected then printfn "None found."
                         printf "%s" (Everything.gapsText gaps)
                         0
                     | Error reason -> problem reason
@@ -542,8 +542,8 @@ let private serve (options: Options) =
 
 let private serveEditor (options: Options) =
     let libraries = options |> Map.tryFind "--libraries" |> Option.defaultValue Project.libraries
-    use input = Console.OpenStandardInput()
-    use output = Console.OpenStandardOutput()
+    use input = Host.live.Console.OpenStandardInput()
+    use output = Host.live.Console.OpenStandardOutput()
     // Only the Elm of a library matters while typing, so its .NET code is not built.
     let forProject folder =
         Settings.read folder
@@ -557,8 +557,8 @@ let private serveAgent (options: Options) =
     match Inspect.start options["--project"] (assemblies options) (catalog options) with
     | Error problems -> problem (Diagnostics.text problems)
     | Ok state ->
-        use input = Console.OpenStandardInput()
-        use output = Console.OpenStandardOutput()
+        use input = Host.live.Console.OpenStandardInput()
+        use output = Host.live.Console.OpenStandardOutput()
         use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L)
         Mcp.run input output (Inspect.Session(state, runner))
 
@@ -568,9 +568,10 @@ let main arguments =
     | ("serve" | "language-server" | "mcp") :: _ -> Collector.ensure ()
     | _ -> ()
     match List.ofArray arguments with
-    | [ "--internal-check-replay"; image; home; methodName ] -> ChecksReplay.worker image home methodName
+    | [ "--internal-check-replay"; image; home; methodName ] ->
+        ChecksReplay.worker Host.live.Console image home methodName
     | [ "--internal-value-replay"; image; evaluation; memory; output; fuzz; shrink ] ->
-        TestWorker.serve image {
+        TestWorker.serve Host.live.Console image {
             EvaluationMilliseconds = Int32.Parse evaluation
             MemoryBytes = Int64.Parse memory
             OutputBytes = Int32.Parse output
@@ -599,7 +600,8 @@ let main arguments =
         | "serve", Some options when options.ContainsKey "--project" && options.ContainsKey "--pipe" -> serve options
         | "language-server", Some options -> serveEditor options
         | "mcp", Some options when options.ContainsKey "--project" -> serveAgent options
-        | "inspect-evaluate", Some _ -> Evaluate.serve (Console.OpenStandardInput()) (Console.OpenStandardOutput())
+        | "inspect-evaluate", Some _ ->
+            Evaluate.serve (Host.live.Console.OpenStandardInput()) (Host.live.Console.OpenStandardOutput())
         | "build", Some options when
             options.ContainsKey "--project" && options.ContainsKey "--pipe" && not (options.ContainsKey "--out")
             ->

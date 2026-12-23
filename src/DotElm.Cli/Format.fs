@@ -305,7 +305,7 @@ let convert (arguments: string list) : int =
         )
     with
     | Some conversion, Some Stdin ->
-        match conversion (Console.In.ReadToEnd()) with
+        match conversion (Host.live.Console.In.ReadToEnd()) with
         | Ok converted ->
             printf "%s" converted
             0
@@ -326,7 +326,7 @@ let run (arguments: string list) : int =
     match request arguments with
     | None -> problem usage
     | Some Stdin ->
-        let text = Console.In.ReadToEnd()
+        let text = Host.live.Console.In.ReadToEnd()
         let outcome = formatText text |> Host.get
         printf "%s" outcome.Text
         match outcome.Problem with

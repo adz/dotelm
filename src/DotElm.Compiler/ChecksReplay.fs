@@ -6,6 +6,7 @@ open System.Threading
 open System.IO
 open System.Runtime.Loader
 open System.Text.Json
+open Axial.Console
 open DotElm
 open DotElm.Programs
 
@@ -18,7 +19,7 @@ let private fault (error: ElmFault) =
     $"{error.Code}: {error.Found} at {error.Place}:{line}:{column}"
 
 /// An implementation detail of the check host. It has no project loader and accepts only a generated replay image.
-let worker image home methodName =
+let worker (console: IConsole) image home methodName =
     try
         let context = new AssemblyLoadContext("isolated-property", true)
         use unload =
@@ -37,8 +38,8 @@ let worker image home methodName =
                 None
             with :? ElmFault as error ->
                 Some(fault error)
-        Console.WriteLine "ready"
-        let mutable line = Console.ReadLine()
+        console.WriteLine "ready"
+        let mutable line = console.ReadLine()
         while not (isNull line) do
             let values = JsonSerializer.Deserialize<int64 array> line
             let failure =
@@ -57,11 +58,11 @@ let worker image home methodName =
                         else Some "returned False in compiled code"
                     with :? ElmFault as error ->
                         Some(fault error)
-            Console.WriteLine(JsonSerializer.Serialize(failure |> Option.defaultValue ""))
-            line <- Console.ReadLine()
+            console.WriteLine(JsonSerializer.Serialize(failure |> Option.defaultValue ""))
+            line <- console.ReadLine()
         0
     with error ->
-        Console.Error.WriteLine error.Message
+        console.WriteErrorLine error.Message
         2
 
 [<RequireQualifiedAccess>]
@@ -189,8 +190,8 @@ type internal Client(image: byte array, home: string, methodName: string, timeou
         member _.Dispose() = (worker :> IDisposable).Dispose()
 
 /// The entry is a generated value of this exact calling convention, not a method found by reflection.
-let valueWorker image evaluate =
-    let protocol = Console.Out
+let valueWorker (console: IConsole) image evaluate =
+    let protocol = console.Out
     let folder = Path.GetDirectoryName(Path.GetFullPath image)
     AssemblyLoadContext.Default.add_Resolving (fun context name ->
         let path = Path.Combine(folder, name.Name + ".dll")
@@ -198,7 +199,7 @@ let valueWorker image evaluate =
     use stream = File.OpenRead image
     let program = Host.Load stream
     protocol.WriteLine "ready"
-    let mutable line = Console.ReadLine()
+    let mutable line = console.ReadLine()
     while not (isNull line) do
         let values = JsonSerializer.Deserialize<int64 array> line |> inputs
         let response =
@@ -208,5 +209,5 @@ let valueWorker image evaluate =
                 run.Call values)
         protocol.WriteLine(JsonSerializer.Serialize(response: string))
         protocol.Flush()
-        line <- Console.ReadLine()
+        line <- console.ReadLine()
     0

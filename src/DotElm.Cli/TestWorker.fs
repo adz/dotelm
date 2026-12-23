@@ -142,7 +142,7 @@ let private evaluate limits (values: ElmList<int64>) run =
         DotElm.Core.Testing.Shrinking <- null
     |> fun node -> node.ToJsonString()
 
-let serve image limits = ChecksReplay.valueWorker image (evaluate limits)
+let serve console image limits = ChecksReplay.valueWorker console image (evaluate limits)
 
 /// Runs an image's tests in one worker process for as long as it stays healthy. A test that stops the process, or is
 /// stopped by a limit, takes that process with it. If others ran there before, it is tried once more in a new one,
