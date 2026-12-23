@@ -51,6 +51,14 @@ type Jobs =
     static member Together(works: ElmList<Task<'X, Unit>>) : Task<'X, Unit> =
         Flows.Together(List.ofSeq (works.ToArray()))
 
+    [<Elm("Jobs.Work.timeout"); Needs(typeof<DotElm.Core.IClock>)>]
+    static member Timeout<'A, 'X>(milliseconds: int64, error: 'X, work: Task<'X, 'A>) : Task<'X, 'A> =
+        let inTime =
+            function
+            | ValueSome value -> Flow.succeed value
+            | ValueNone -> Flow.fail error
+        Task<_, _>(Flows.Within(float milliseconds, 1000., work) |> Flow.bind inTime)
+
     [<Elm("Jobs.Work.queue")>]
     static member Queue<'A, 'X>(size: int64) : Task<'X, Queue<'A>> =
         let size = int (System.Math.Clamp(size, 1L, 1_000_000L))

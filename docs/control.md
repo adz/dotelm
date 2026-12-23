@@ -37,6 +37,50 @@ scan inputs state =
 The first rule says that the heater is only on when the level is at least 30. `dotelm check` proves it for every input and
 every remembered state, or gives values that break it.
 
+### It is Elm's `update`
+
+If you know Elm, you know this already:
+
+| Elm | Here |
+| --- | --- |
+| A message | The inputs of this scan |
+| `update` | `scan` |
+| A command | The outputs |
+| A command that brings a message back | `Control.ask`, and `Control.answer` in a later scan |
+| A subscription | `read`, in every scan |
+
+The outputs are plain data instead of a `Cmd`, so a rule can say what they may be. `Control.run` adds what equipment
+needs and Elm's runtime does not have: a time limit for every scan, and safe outputs however it ends.
+
+### Several state machines
+
+Keep each machine in a module of its own, which knows nothing of the others. A root gives them commands and reads how
+they are:
+
+```elm
+scan inputs state =
+    ensures not (Tuple.second result).runPump || inputs.valve.isOpen
+    let
+        ( valve, openValve ) =
+            state.valve |> Valve.scan (valveCommand inputs state) inputs.valve
+
+        ( pump, runPump ) =
+            state.pump |> Pump.scan (pumpCommand inputs valve)
+    in
+    ( { valve = valve, pump = pump }, { openValve = openValve, runPump = runPump } )
+
+pumpCommand inputs valve =
+    if inputs.fillWanted && Valve.status valve == Valve.Opened then Pump.Run else Pump.Stop
+```
+
+- **The values give the order.** The pump's command uses `valve`, which is what the valve decided in this scan. With
+  `state.valve` it would be the scan before. Two machines that each need the other's new value are an error (G002).
+- **A rule about one machine belongs in its module,** and a rule about several in the root.
+- **Each machine keeps its own times.** One scan runs them all, and each compares `now` with the time it waits for.
+
+Machines whose order matters belong in one scan. Those that are independent can have
+[a loop each](#several-loops-and-jobs).
+
 ## Running it
 
 ```elm
@@ -109,16 +153,8 @@ does not use, such as an address, does not belong in its inputs. The library tha
 
 ## Slow devices
 
-Reading in `read` is simplest, and right when every device answers well within a scan. For the others there are three
-ways, and one program can use them all:
-
-| The device | Use | Who decides when |
-| --- | --- | --- |
-| Is asked when the logic wants it | `Control.ask` and `Control.answer` | A state of the logic, by the time |
-| Is read every few seconds or minutes | `Jobs.repeat` and `Jobs.shared` | A job beside the loop |
-| Belongs to logic with another rate | A second `Control.run` | That loop |
-
-### Let the logic ask
+Start with one loop that reads everything in `read`. That is right when every device answers well within a scan. When
+one does not, let the logic ask it.
 
 `Control.now` gives the time as an input, in milliseconds. A state says when to ask next, or when to give up:
 
@@ -167,9 +203,9 @@ control meter =
 
 A recording has the time and the answers, so replay repeats this as well.
 
-### Read beside the loop
+## Several loops and jobs
 
-A job runs on .NET's thread pool, and leaves its value where a loop can see it:
+One loop is enough for most programs. Use more when parts need rates of their own, or when some work is in no hurry:
 
 ```elm
 main =
@@ -179,21 +215,32 @@ main =
                 Jobs.together
                     [ Control.run (fast energy)
                     , Control.run slow
-                    , Meter.read
-                        |> Task.andThen (\value -> Jobs.set energy (Just value))
-                        |> Task.onError (\_ -> Task.succeed ())
-                        |> Jobs.repeat 60000
+                    , readMeter energy |> Jobs.repeat 60000
                     ]
             )
+
+readMeter energy =
+    Meter.read
+        |> Jobs.timeout 5000 "the meter does not answer"
+        |> Task.andThen (\value -> Jobs.set energy (Just value))
+        |> Task.onError (\_ -> Task.succeed ())
 ```
 
-`fast` reads it with `Jobs.get energy`. Put the time with the value when its age matters.
+- **`Jobs.together`** runs loops and jobs at the same time, each loop with its own `every`, `limit` and recording. When
+  one fails the others are stopped, and every loop makes its outputs safe. To let the others go on, handle the failure
+  of the one, as `readMeter` does.
+- **`Jobs.repeat`** does work again and again, with a wait after each time. It runs on .NET's thread pool.
+- **`Jobs.timeout`** fails with your error when work takes too long. The work is told to stop, and has a second to close
+  what it has open. What it already did stays done.
+- **`Jobs.shared`** is the latest value, which `fast` reads with `Jobs.get energy`. Put the time with it when its age
+  matters.
 
-`Jobs.together` runs loops and jobs at the same time, each loop with its own `every`, `limit` and recording. When one
-fails the others are stopped, and every loop makes its outputs safe. To let the others go on, handle the failure of the
-one, as the job does here with `Task.onError`.
+Loops and jobs have no fixed order between them.
 
-## Sending readings away
+**Ask a device from the logic, not with a job and a shared value, when the loop writes to the same connection.** Only an
+open `Control.ask` is stopped before the safe outputs are written. A job that still reads can hold them up.
+
+### Sending readings away
 
 A scan must not wait for a message queue or a database either. Put the readings in a `Jobs.Queue`, and let a job send
 them:

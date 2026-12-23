@@ -1,5 +1,5 @@
 module Jobs exposing
-    ( together, repeat
+    ( together, repeat, timeout
     , Shared, shared, get, set
     , Queue, queue, put, take
     )
@@ -10,6 +10,11 @@ module Jobs exposing
 # At the same time
 
 @docs together, repeat
+
+
+# Not too long
+
+@docs timeout
 
 
 # The latest value
@@ -44,6 +49,19 @@ repeat milliseconds work =
     work
         |> Task.andThen (\_ -> Process.sleep (toFloat milliseconds))
         |> Task.andThen (\_ -> repeat milliseconds work)
+
+
+{-| Fails with the error you give when the work takes longer than so many milliseconds:
+
+    Meter.read |> Jobs.timeout 2000 "the meter does not answer"
+
+The work is told to stop, and has a second to close what it has open. What it already did stays done, so a write that
+was too late may still have reached the device.
+
+-}
+timeout : Int -> x -> Task x a -> Task x a
+timeout =
+    Jobs.Work.timeout
 
 
 {-| A value that every loop and job can see.

@@ -409,13 +409,17 @@ type Flows =
                 }))
         )
 
+    /// Work in a process of its own that still sees what its asker does, also what `World.With` added.
+    static member private Seeing(asker: World, work: Task<'X, 'A>) : Flow<World, 'X, 'A> =
+        work.Flow |> Flow.localEnv (fun (own: World) -> World(asker.Services, own.Process))
+
     /// Does work for at most so long. After that the answer is nothing: the work is told to stop, gets `patience`
     /// milliseconds for that, and is left behind.
     static member Within(milliseconds: float, patience: float, work: Task<'X, 'A>) : Flow<World, 'X, 'A voption> =
         Flow.env
         |> Flow.bind (fun (world: World) ->
             Flow.fromTask (fun stop ->
-                world.Process.Run.Within(milliseconds, patience, work.Flow, world.Process, stop)))
+                world.Process.Run.Within(milliseconds, patience, Flows.Seeing(world, work), world.Process, stop)))
         |> Flow.bind (function
             | ValueSome(Exit.Success value) -> Flow.succeed (ValueSome value)
             | ValueSome(Exit.Failure cause) -> Flow.ofExit (Exit.Failure cause)
@@ -440,7 +444,8 @@ type Flows =
         Task<_, _>(
             Flow.env
             |> Flow.bind (fun (world: World) ->
-                Flow.fromTask (fun stop -> world.Process.Run.Together(works |> List.map _.Flow, world.Process, stop)))
+                let works = works |> List.map (fun work -> Flows.Seeing(world, work))
+                Flow.fromTask (fun stop -> world.Process.Run.Together(works, world.Process, stop)))
             |> Flow.bind (function
                 | ValueSome exit -> Flow.ofExit exit
                 | ValueNone -> Flow.succeed (Unit()))

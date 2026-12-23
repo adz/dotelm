@@ -16,4 +16,7 @@ This is Elm, compiled by dotelm to .NET. There is no browser and no `Html`.
 
 - `src/Tank.elm` is the logic: from the inputs and the remembered state to the outputs, once every scan.
 - Do not change `Tank.safe`, `every` or `limit` in `src/Main.elm`, or a rule about safety, unless a person asked for it.
+- Give each state machine a module of its own that knows nothing of the others. A root module gives them commands and
+  reads how they are, in one scan. A rule about several machines belongs in the root.
+- Start with one loop. Ask a slow device from the logic with `Control.ask`. `Jobs` is for more loops and work beside them.
 - `plant/` is the .NET code that talks to the equipment. It has no decisions in it.

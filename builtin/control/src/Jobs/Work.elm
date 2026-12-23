@@ -1,4 +1,4 @@
-foreign module Jobs.Work exposing (Queue, Shared, get, put, queue, set, shared, take, together)
+foreign module Jobs.Work exposing (Queue, Shared, get, put, queue, set, shared, take, timeout, together)
 
 import Task exposing (Task)
 
@@ -10,6 +10,7 @@ type Queue value
 
 
 together : List (Task x ()) -> Task x ()
+timeout : Int -> x -> Task x a -> Task x a
 
 
 shared : value -> Task x (Shared value)

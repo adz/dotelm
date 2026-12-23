@@ -121,3 +121,69 @@ publish readings =
     Assert.Equal(60, plant.Reads)
     // Ten readings a second, of which five fit.
     Assert.Equal(5, fits.Value)
+
+[<Fact>]
+let ``a time limit ends work that takes too long, and frees the connection it used`` () =
+    let image =
+        program
+            """main : Task String ()
+main =
+    ask |> Task.onError (\error -> Plant.setHeater (error == "too slow")) |> Task.andThen (\_ -> ask)
+
+
+ask : Task String ()
+ask =
+    Plant.temperature |> Jobs.timeout 500 "too slow" |> Task.andThen (\value -> Plant.setHeater (value /= 20))
+"""
+    let plant =
+        Pretend(
+            asked = (fun count -> slow (if count = 1 then 60_000 else 400)),
+            temperatureAt = (fun _ -> 20L),
+            oneLine = true
+        )
+    Assert.Equal(Some 0, run image simulated plant never)
+    Assert.Equal<string list>([ "heater True"; "heater False" ], List.ofSeq plant.Log)
+
+[<Fact>]
+let ``work that fails in time keeps its own error`` () =
+    let image =
+        program
+            """main : Task String ()
+main =
+    Plant.temperature
+        |> Jobs.timeout 500 "too slow"
+        |> Task.map (\_ -> ())
+        |> Task.onError (\error -> Plant.setHeater (error == "off"))
+"""
+    let plant = Pretend(asked = (fun _ -> Flow.fail "off"))
+    Assert.Equal(Some 0, run image simulated plant never)
+    Assert.Equal<string list>([ "heater True" ], List.ofSeq plant.Log)
+
+[<Fact>]
+let ``a loop can ask and read answers inside a time limit and beside other work`` () =
+    let image =
+        program
+            """main : Task String ()
+main =
+    Control.question |> Task.andThen control
+
+
+control : Control.Question Int -> Task String ()
+control meter =
+    loop 100
+        (Task.map2 Tuple.pair Plant.level (Control.answer meter) |> Jobs.timeout 40 "too slow")
+        (\( level, answer ) ->
+            Jobs.together
+                [ Plant.setHeater (answer == Just (Ok 20))
+                , if level == 1 then Control.ask meter Plant.temperature else Task.succeed ()
+                ]
+        )
+"""
+    let plant =
+        Pretend(
+            read = (fun count -> if count = 10 then Flow.fail "the end" else Flow.succeed ()),
+            temperatureAt = (fun _ -> 20L),
+            filled = -1L
+        )
+    Assert.Equal(Some 1, run image simulated plant never)
+    Assert.Contains("heater True", plant.Log)
