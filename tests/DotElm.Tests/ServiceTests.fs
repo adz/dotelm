@@ -141,7 +141,8 @@ let ``clients that ask at once each get the answer to their own sources`` () =
     let catalog = build (files ())
     let pipe = $"dotelm-tests-{Guid.NewGuid():N}"
     use stop = new CancellationTokenSource()
-    let serving = Service.serve pipe (start ()) ignore stop.Token
+    let serving =
+        Tasks.Task.Run(fun () -> (Service.serve pipe (start ()) ignore).RunSynchronously((), stop.Token) |> ignore)
     // Each has one module of its own and its own idea of the one they share.
     let sources index round = [
         file "Shared" $"module Shared exposing (..)\nvalue = ( {index}, {round}, () )\n"
@@ -188,8 +189,10 @@ let ``clients that ask at once each get the answer to their own sources`` () =
      leaver.Connect 5000
      leaver.Write("{\"protocol\":1,"B))
     work 1 ()
+    // A client that is still there does not keep it from stopping.
+    use _idle = new Service.Client(pipe)
     stop.Cancel()
-    serving.Wait()
+    Assert.True(serving.Wait(TimeSpan.FromSeconds 20.))
 
 let private command arguments =
     let start = ProcessStartInfo("dotnet", RedirectStandardOutput = true, RedirectStandardError = true)

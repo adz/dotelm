@@ -79,9 +79,8 @@ let serve (input: Stream) (output: Stream) : int =
 let private seen = [ "PATH"; "HOME"; "DOTNET_ROOT"; "DOTNET_ROOT_X64" ]
 
 /// A warm child process that runs one bundle at a time. A run that faults, errs or times out replaces the process, so nothing
-/// of it remains for the next run.
+/// of it remains for the next run. It is asked by one thread at a time.
 type Runner(seconds: int, memoryBytes: int64) =
-    let gate = obj ()
     let mutable child: Conversation option = None
     let stop () =
         child |> Option.iter (fun running -> (running :> IDisposable).Dispose())
@@ -115,24 +114,23 @@ type Runner(seconds: int, memoryBytes: int64) =
         made
 
     interface IDisposable with
-        member _.Dispose() = lock gate stop
+        member _.Dispose() = stop ()
 
     /// Runs one bundle and gives the child's reply. The process is replaced after anything but a clean value.
     member _.Run(folder: string, entry: string, limit: int) : JsonNode =
-        lock gate (fun () ->
-            let request = JsonObject()
-            request["dir"] <- folder
-            request["entry"] <- entry
-            request["limit"] <- limit
-            let running = child |> Option.defaultWith start
-            match running.Ask(request.ToJsonString encoding, seconds * 1000) with
-            | Ok reply ->
-                let parsed = JsonNode.Parse reply
-                // A fault or an error leaves the evaluator in a state we do not want to trust for the next run.
-                if isNull parsed["value"] then stop ()
-                parsed
-            | Error reason ->
-                stop ()
-                match reason with
-                | Ended.NoReplyInTime -> JsonNode.Parse """{"error":"The evaluation ran out of time."}"""
-                | _ -> JsonNode.Parse """{"error":"The evaluator stopped."}""")
+        let request = JsonObject()
+        request["dir"] <- folder
+        request["entry"] <- entry
+        request["limit"] <- limit
+        let running = child |> Option.defaultWith start
+        match running.Ask(request.ToJsonString encoding, seconds * 1000) with
+        | Ok reply ->
+            let parsed = JsonNode.Parse reply
+            // A fault or an error leaves the evaluator in a state we do not want to trust for the next run.
+            if isNull parsed["value"] then stop ()
+            parsed
+        | Error reason ->
+            stop ()
+            match reason with
+            | Ended.NoReplyInTime -> JsonNode.Parse """{"error":"The evaluation ran out of time."}"""
+            | _ -> JsonNode.Parse """{"error":"The evaluator stopped."}"""

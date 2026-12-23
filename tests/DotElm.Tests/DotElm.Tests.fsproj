@@ -80,6 +80,7 @@
     <Compile Include="PackageTests.fs" />
     <Compile Include="../DotElm.Speed/Editor.fs" />
     <Compile Include="EditorTests.fs" />
+    <Compile Include="EditorEndingTests.fs" />
     <Compile Include="AotClientTests.fs" />
     <Compile Include="InspectTests.fs" />
     <ProjectReference Include="../DotElm.DebugHost/DotElm.DebugHost.csproj" />

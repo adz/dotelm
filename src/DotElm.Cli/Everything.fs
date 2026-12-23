@@ -3,6 +3,7 @@ module DotElm.Cli.Everything
 
 open System
 open System.Threading
+open Axial
 open DotElm.Compiler
 open DotElm.Compiler.Checking
 
@@ -173,18 +174,22 @@ let exitCode answer = if answer.Says then Verification.exitCode answer.Report el
 let changes = 20
 
 /// Answers again whenever a file is saved, until it is stopped.
-let watch (checker: Checker) (read: unit -> SourceFile list option) (say: string -> unit) (stop: CancellationToken) =
-    let mutable seen = []
-    while not stop.IsCancellationRequested do
-        match read () with
-        | Some sources when sources <> seen ->
-            seen <- sources
-            let answer = checker.Check sources
-            say (text answer)
-            if answer.Says && exitCode answer = 0 then
-                let same () = not stop.IsCancellationRequested && read () |> Option.forall ((=) sources)
-                match checker.Gaps(sources, changes, same) with
-                | Ok gaps when same () -> say (gapsText gaps)
-                | Ok _ -> ()
-                | Error reason -> say (reason + "\n")
-        | _ -> stop.WaitHandle.WaitOne 200 |> ignore
+let watch (checker: Checker) (read: unit -> SourceFile list option) (say: string -> unit) : Flow<unit, Never, unit> =
+    let answer sources (stop: CancellationToken) =
+        let answer = checker.Check sources
+        say (text answer)
+        if answer.Says && exitCode answer = 0 then
+            let same () = not stop.IsCancellationRequested && read () |> Option.forall ((=) sources)
+            match checker.Gaps(sources, changes, same) with
+            | Ok gaps when same () -> say (gapsText gaps)
+            | Ok _ -> ()
+            | Error reason -> say (reason + "\n")
+    flow {
+        let seen = ref []
+        while true do
+            match read () with
+            | Some sources when sources <> seen.Value ->
+                seen.Value <- sources
+                do! Flow.fromBlocking (answer sources)
+            | _ -> do! Flow.sleep (TimeSpan.FromMilliseconds 200.)
+    }

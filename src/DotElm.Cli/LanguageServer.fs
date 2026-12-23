@@ -9,7 +9,7 @@ open System.IO
 open System.Text
 open System.Text.Json
 open System.Text.Json.Nodes
-open System.Threading
+open Axial
 open DotElm.Compiler
 open DotElm.Compiler.Checking
 
@@ -455,63 +455,102 @@ type private Server
     member _.Fail(id: JsonNode, code: int, message: string) =
         send (object' [ "id", id.DeepClone(); "error", object' [ "code", number code; "message", text message ] ])
 
+/// Nothing for an answer to something this server asked, or a message without sense.
+let private methodOf (message: JsonNode) =
+    match message["method"] with
+    | :? JsonValue as name when name.GetValueKind() = JsonValueKind.String -> name.GetValue<string>()
+    | _ -> ""
+
+/// What a message of the editor asks for is done. Gives the exit code when it was the last one.
+let private handle (server: Server) (withdrawn: string -> bool) (stopping: bool ref) (message: JsonNode) =
+    let id, name = message["id"], methodOf message
+    match name with
+    | "" -> None
+    | "exit" -> Some(if stopping.Value then 0 else 1)
+    | _ when isNull id ->
+        try
+            server.Hear(name, message["params"])
+        with problem ->
+            eprintfn "%s: %O" name problem
+        None
+    | _ when withdrawn (id.ToJsonString()) ->
+        server.Fail(id, -32800, "Cancelled.")
+        None
+    | _ ->
+        try
+            server.Settle()
+            let result = server.Answer(name, message["params"])
+            if name = "shutdown" then stopping.Value <- true
+            server.Reply(id, result)
+        with
+        | Refused(code, problem) -> server.Fail(id, code, problem)
+        | problem ->
+            eprintfn "%s: %O" name problem
+            server.Fail(id, -32603, problem.Message)
+        None
+
+/// Hears what the editor sends, also while something is being answered, so that it can withdraw a question. It ends by
+/// itself after the last message, because nothing can interrupt it while it waits for input.
+let private listen input withdraw (waiting: Queue<JsonNode option>) =
+    let mutable more = true
+    while more do
+        let found =
+            try
+                Ok(read input)
+            with problem ->
+                // Where the next message begins is not known any more.
+                Error problem.Message
+        match found with
+        | Error problem ->
+            eprintfn "The editor's message could not be read: %s" problem
+            Queue.tryOffer None waiting |> ignore
+            more <- false
+        | Ok(Some(:? JsonObject as message)) ->
+            if methodOf message = "$/cancelRequest" then
+                match message["params"] with
+                | :? JsonObject as withdrawn when not (isNull withdrawn["id"]) ->
+                    withdraw (withdrawn["id"].ToJsonString())
+                | _ -> ()
+            else
+                Queue.tryOffer (Some(message :> JsonNode)) waiting |> ignore
+                more <- methodOf message <> "exit"
+        | Ok(Some _) -> ()
+        | Ok None ->
+            Queue.tryOffer None waiting |> ignore
+            more <- false
+
 /// Serves one editor until it says to stop, and gives the exit code.
 let run (input: Stream) (output: Stream) (project: string option) (libraries: string) catalog : int =
     let server = Server(output, project, libraries, catalog)
-    let waiting = new BlockingCollection<JsonNode option>()
-    let cancelled = ConcurrentDictionary<string, bool>()
-    let listen () =
-        let mutable more = true
-        while more do
-            let found =
-                try
-                    read input
-                with
-                | :? IOException
-                | :? JsonException
-                | :? KeyNotFoundException -> None
-            match found with
-            | Some message when
-                not (isNull message["method"]) && message["method"].GetValue<string>() = "$/cancelRequest"
-                ->
-                cancelled[message["params"].["id"].ToJsonString()] <- true
-            | _ -> waiting.Add found
-            more <- found.IsSome
-    Thread(listen, IsBackground = true).Start()
-    let mutable exit = None
-    let mutable stopping = false
-    while exit.IsNone do
-        // Nothing is checked while more is waiting, so fast typing costs one check and not one for each letter.
-        let next =
-            match waiting.TryTake() with
-            | true, found -> found
-            | _ ->
-                server.Settle()
-                waiting.Take()
-        match next with
-        | None -> exit <- Some 1
-        | Some message ->
-            let id, method = message["id"], message["method"]
-            if isNull method then
-                () // An answer to something this server asked.
-            elif method.GetValue<string>() = "exit" then
-                exit <- Some(if stopping then 0 else 1)
-            elif isNull id then
-                try
-                    server.Hear(method.GetValue<string>(), message["params"])
-                with problem ->
-                    eprintfn "%s: %O" (method.GetValue<string>()) problem
-            elif cancelled.TryRemove(id.ToJsonString()) |> fst then
-                server.Fail(id, -32800, "Cancelled.")
-            else
-                try
-                    server.Settle()
-                    let result = server.Answer(method.GetValue<string>(), message["params"])
-                    if method.GetValue<string>() = "shutdown" then stopping <- true
-                    server.Reply(id, result)
-                with
-                | Refused(code, problem) -> server.Fail(id, code, problem)
-                | problem ->
-                    eprintfn "%s: %O" (method.GetValue<string>()) problem
-                    server.Fail(id, -32603, problem.Message)
-    exit.Value
+    let withdrawn = ConcurrentDictionary<string, bool>()
+    let settle () =
+        try
+            server.Settle()
+        with problem ->
+            eprintfn "%O" problem
+    flow {
+        let! waiting = Queue.unbounded ()
+        let! _ =
+            Flow.sync (fun () -> listen input (fun id -> withdrawn[id] <- true) waiting)
+            |> Flow.runOn RunOn.DedicatedThread
+            |> Flow.fork
+        let stopping, exit = ref false, ref None
+        while exit.Value.IsNone do
+            // Nothing is checked while more is waiting, so fast typing costs one check and not one for each letter.
+            let! ready = Dequeue.poll waiting
+            if ready.IsNone then settle ()
+            let! next =
+                match ready with
+                | Some found -> Flow.succeed found
+                | None -> Dequeue.take waiting
+            exit.Value <-
+                match next with
+                | None -> Some 1
+                | Some message -> handle server (withdrawn.TryRemove >> fst) stopping message
+        return exit.Value.Value
+    }
+    |> Flow.scoped
+    |> _.RunSynchronously(())
+    |> function
+        | Exit.Success code -> code
+        | Exit.Failure cause -> failwith (Cause.prettyPrint Never.absurd cause)

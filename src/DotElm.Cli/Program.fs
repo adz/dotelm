@@ -457,7 +457,9 @@ let private checkEverything (options: Options) =
             let checker = Everything.Checker(project, catalog, assemblies options)
             if options.ContainsKey "--watch" then
                 use stop = new DotElm.StopSignals()
-                Everything.watch checker (Project.checksReader project).TryRead (printf "%s") stop.Token
+                Everything.watch checker (Project.checksReader project).TryRead (printf "%s")
+                |> _.RunSynchronously((), stop.Token)
+                |> ignore
                 0
             else
                 let answer = checker.Check sources
@@ -525,7 +527,9 @@ let private serve (options: Options) =
     | Error problems -> problem (Diagnostics.text problems)
     | Ok state ->
         use stop = new DotElm.StopSignals()
-        (Service.serve options["--pipe"] state (fun () -> printfn "ready") stop.Token).Wait()
+        Service.serve options["--pipe"] state (fun () -> printfn "ready")
+        |> _.RunSynchronously((), stop.Token)
+        |> ignore
         0
 
 let private serveEditor (options: Options) =

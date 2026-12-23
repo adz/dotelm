@@ -7,44 +7,45 @@ open System.IO.Pipes
 open System.Text
 open System.Text.Json
 open System.Text.Json.Nodes
-open System.Threading
-open System.Threading.Tasks
+open Axial
 open DotElm.Compiler.Checking
 
 let private reader (stream: Stream) = new StreamReader(stream, UTF8Encoding false, false, 65536, leaveOpen = true)
 let private writer (stream: Stream) =
     new StreamWriter(stream, UTF8Encoding false, 65536, leaveOpen = true, NewLine = "\n")
 
-/// Serves every client that connects until cancelled. Requests are answered one at a time, whoever sends them.
-let serve (pipe: string) (start: Protocol.State) (ready: unit -> unit) (stop: CancellationToken) : Task = task {
-    let mutable state = start
-    let gate = obj ()
-    let converse (connection: NamedPipeServerStream) : Task = task {
-        use connection = connection
-        use input = reader connection
-        use output = writer connection
-        try
-            let mutable more = true
-            while more do
-                match! input.ReadLineAsync stop with
-                | null -> more <- false
-                | line ->
-                    let reply =
-                        lock gate (fun () ->
-                            let next, reply = Protocol.handle state line
-                            match state.Loaded, next.Loaded with
-                            | Some previous, Some current when not (obj.ReferenceEquals(previous, current)) ->
-                                (previous :> IDisposable).Dispose()
-                            | _ -> ()
-                            state <- next
-                            reply)
-                    do! output.WriteLineAsync(reply.AsMemory(), stop)
-                    do! output.FlushAsync stop
-        // A client may leave at any time. What it asked for has either been done completely or not at all.
-        with
-        | :? IOException
-        | :? OperationCanceledException -> ()
+/// One client's requests, each answered before the next is read. A client may leave at any time: what it asked for has
+/// either been done completely or not at all.
+let private converse (handle: string -> string) turn (connection: NamedPipeServerStream) : Flow<unit, Never, unit> =
+    let input, output = reader connection, writer connection
+    flow {
+        let more = ref true
+        while more.Value do
+            match! Flow.attemptTask (fun stop -> input.ReadLineAsync(stop).AsTask()) with
+            | null -> more.Value <- false
+            | line ->
+                let! reply = Semaphore.withPermit turn (Flow.fromBlocking (fun _ -> handle line))
+                do!
+                    Flow.attemptTask (fun stop -> task {
+                        do! output.WriteLineAsync(reply.AsMemory(), stop)
+                        do! output.FlushAsync stop
+                    })
     }
+    |> Flow.recover (fun _ -> Flow.succeed ())
+
+/// Serves every client that connects, until it is stopped. Requests are answered one at a time, whoever sends them.
+let serve (pipe: string) (start: Protocol.State) (ready: unit -> unit) : Flow<unit, Never, unit> =
+    let state = ref start
+    let dispose (it: IDisposable) = Flow.sync it.Dispose
+    let handle line =
+        let before = state.Value.Loaded
+        let next, reply = Protocol.handle state.Value line
+        state.Value <- next
+        match before, next.Loaded with
+        | Some previous, Some current when not (obj.ReferenceEquals(previous, current)) ->
+            (previous :> IDisposable).Dispose()
+        | _ -> ()
+        reply
     let create () =
         new NamedPipeServerStream(
             pipe,
@@ -55,19 +56,28 @@ let serve (pipe: string) (start: Protocol.State) (ready: unit -> unit) (stop: Ca
             65536,
             65536
         )
-    let mutable waiting = create ()
-    ready ()
-    try
-        while not stop.IsCancellationRequested do
+    let connect (waiting: NamedPipeServerStream) =
+        Flow.attemptTask (fun stop -> task {
             do! waiting.WaitForConnectionAsync stop
-            let connected = waiting
-            waiting <- create ()
-            converse connected |> ignore
-    with :? OperationCanceledException ->
-        ()
-    waiting.Dispose()
-    lock gate (fun () -> state.Loaded |> Option.iter (fun loaded -> (loaded :> IDisposable).Dispose()))
-}
+            return true
+        })
+        |> Flow.recover (fun _ -> Flow.succeed false)
+        |> Flow.onInterrupt (dispose waiting)
+    flow {
+        let! turn = Semaphore.make 1
+        let waiting = ref (create ())
+        ready ()
+        while true do
+            let! connected = connect waiting.Value
+            let client = waiting.Value
+            // The next pipe is there before this client is answered, so that another client always finds one.
+            waiting.Value <- create ()
+            let answers = if connected then converse handle turn client else Flow.succeed ()
+            let! _ = answers |> Flow.ensuring (dispose client) |> Flow.fork
+            ()
+    }
+    |> Flow.scoped
+    |> Flow.ensuring (Flow.sync (fun () -> state.Value.Loaded |> Option.iter (fun it -> (it :> IDisposable).Dispose())))
 
 /// A connection to a running compiler.
 type Client(pipe: string) =

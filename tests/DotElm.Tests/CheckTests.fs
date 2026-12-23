@@ -100,7 +100,9 @@ let ``saving a file gives a new answer`` () =
         use said = new BlockingCollection<string>()
         let watching =
             Tasks.Task.Run(fun () ->
-                Everything.watch checker (Project.checksReader folder).TryRead said.Add stop.Token)
+                Everything.watch checker (Project.checksReader folder).TryRead said.Add
+                |> _.RunSynchronously((), stop.Token)
+                |> ignore)
         let rec next (start: string) =
             let text = said.Take stop.Token
             if text.Contains start then () else next start
