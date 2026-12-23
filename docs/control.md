@@ -153,7 +153,7 @@ now: { heater = True, inlet = True }
 
 It watches every `requires` and `ensures` on every function it runs, and every `invariant` on values that functions take
 or return, including records and tuples, in the program and its libraries; values inside lists or custom type cases are
-not watched. A broken one stops at its scan with the condition's source text and place, the scan, its time, the state
+not watched, and of a function that calls itself only the outermost call. A broken one stops at its scan with the condition's source text and place, the scan, its time, the state
 before and the inputs, and with the result when it is an `ensures`. A scan whose logic now faults says which scan, its
 state and inputs, and the fault's text and place. A scan recorded without outputs that now decides something says
 `the recorded program failed here; now it decides` with the outputs.
