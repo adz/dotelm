@@ -33,7 +33,7 @@ let private inputs (plan: ChecksInput.Plan) numbers seed = seq {
     let edges =
         Array.append [| 0L; 1L; -1L; Int64.MinValue; Int64.MaxValue; 2L; -2L; 10L; -10L; 11L; -11L |] numbers
         |> Array.distinct
-    let random = Random seed
+    let random = Axial.Random.seeded seed
     for round in 0..255 do
         yield ChecksInput.sample plan round random
     if plan.Sizes.Length > 0 then

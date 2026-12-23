@@ -421,7 +421,13 @@ let functionResults (plan: Plan) =
         | _ -> []
     List.collect collect plan.Arguments
 
-let sample (plan: Plan) round (random: Random) =
+/// Any whole number of 64 bits.
+let private whole (random: Axial.IRandom) =
+    let bytes = Array.zeroCreate 8
+    random.NextBytes bytes
+    BitConverter.ToInt64 bytes
+
+let sample (plan: Plan) round (random: Axial.IRandom) =
     let edge = [| 0L; 1L; -1L; Int64.MinValue; Int64.MaxValue; 2L; -2L |]
     if plan.Sizes.Length = 0 then
         let texts = texts plan
@@ -433,7 +439,7 @@ let sample (plan: Plan) round (random: Random) =
             elif round < edge.Length then edge[(round + b) % edge.Length]
             elif round = 7 then int64 (b % 2)
             elif round = 8 then int64 (1 - b % 2)
-            else random.NextInt64(Int64.MinValue, Int64.MaxValue))
+            else whole random)
     else
         let variant = round % plan.Sizes.Length
         let mode = round / plan.Sizes.Length

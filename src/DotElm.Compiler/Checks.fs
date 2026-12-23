@@ -51,7 +51,7 @@ type private Slot = {
     Attempt: int64 array -> Trial
     /// How long the process has worked that runs its attempts, if it has one of its own.
     Worked: unit -> TimeSpan
-    mutable Random: Random
+    mutable Random: Axial.IRandom
 }
 
 let private withNotices (modules: Map<ModuleId, Module>) (report: Report) =
@@ -1002,7 +1002,7 @@ let private replaySlots (pending: PendingProperty array) (attempts: ResizeArray<
         NeedsZ3 = false
         Attempt = attempts[index].Run
         Worked = fun () -> attempts[index].Worked
-        Random = Random 0
+        Random = Axial.Random.seeded 0
     })
 
 let private runReplay request batch (image: byte array) save =
