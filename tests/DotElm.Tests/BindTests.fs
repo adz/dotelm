@@ -317,8 +317,7 @@ let private offering text =
             "src/Offer.elm", text
         ]
     let catalog =
-        Bootstrap.extend "files" files Libraries.catalog.Value
-        |> Result.defaultWith (Diagnostics.text >> failwith)
+        Bootstrap.extend "files" files Libraries.catalog.Value |> Result.defaultWith (Diagnostics.text >> failwith)
     let app = "module Main exposing (main)\n\nimport Offer\n\n\nmain : Int\nmain =\n    1\n"
     let source = { Id = { Package = "app"; Name = [ "Main" ] }; Path = "src/Main.elm"; Text = app }
     (Session.check [ source ] catalog).Diagnostics

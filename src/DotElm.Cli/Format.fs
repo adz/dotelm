@@ -283,7 +283,11 @@ let private convertFiles conversion check project files : Flow<Host, string, str
             changed
             |> Flow.traverse (fun (path, text) ->
                 Replacing.text path text |> Flow.map Ok |> Flow.recover (Error >> Flow.succeed))
-        let problems = written |> List.choose (function Error problem -> Some problem | Ok() -> None)
+        let problems =
+            written
+            |> List.choose (function
+                | Error problem -> Some problem
+                | Ok() -> None)
         if not problems.IsEmpty then return! Error(String.concat "\n" problems)
     return List.map fst changed
 }

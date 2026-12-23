@@ -140,7 +140,7 @@ type private Server
     let location (place: Editing.Place) =
         object' [ "uri", text (uriOf place.Source); "range", (linesOf place.Source).Range place.Range ]
 
-    let scan () = 
+    let scan () =
         match files |> Option.map (fun files -> files.Read() |> Host.run) with
         | Some(Ok sources) -> saved <- sources
         | Some(Error problem) -> say (string problem)

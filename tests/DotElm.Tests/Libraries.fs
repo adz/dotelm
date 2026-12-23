@@ -15,8 +15,7 @@ let files () =
     |> Result.defaultWith (string >> failwith)
 
 /// The library in a folder, beside the pinned ones.
-let withLibrary folder =
-    DotElm.Cli.Catalogs.loadWith root [ folder ] |> DotElm.Cli.Host.run
+let withLibrary folder = DotElm.Cli.Catalogs.loadWith root [ folder ] |> DotElm.Cli.Host.run
 
 let build files =
     match Bootstrap.create files with

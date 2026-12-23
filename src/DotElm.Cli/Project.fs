@@ -60,8 +60,7 @@ type Reader(root: string, parts: string list) =
                 files
                 |> Seq.filter (fun file -> file.Kind = FileSystemEntryKind.File)
                 |> Seq.sortWith (fun first second -> String.CompareOrdinal(first.FullPath, second.FullPath))
-                |> Flow.traverse (fun file ->
-                    read part folder file |> Flow.map (fun found -> file.FullPath, found))
+                |> Flow.traverse (fun file -> read part folder file |> Flow.map (fun found -> file.FullPath, found))
                 |> Flow.map (fun found ->
                     known <- (known, found) ||> List.fold (fun known (path, file) -> known.Add(path, file))
                     List.map snd found)

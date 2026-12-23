@@ -17,25 +17,24 @@ let FileName = "release-exceptions.json"
 let private qualified (name: Checking.GlobalName) = String.concat "." (name.Module.Name @ [ name.Name ])
 
 let private approved (text: string) : Result<Map<string, string>, string> =
-        try
-            use document = JsonDocument.Parse text
-            [
-                for item in document.RootElement.EnumerateArray() do
-                    let text (field: string) =
-                        match item.TryGetProperty field with
-                        | true, value when value.ValueKind = JsonValueKind.String -> value.GetString()
-                        | _ -> ""
-                    yield text "property", text "reason"
-            ]
-            |> fun entries ->
-                match entries |> List.tryFind (fun (property, reason) -> property = "" || reason.Trim() = "") with
-                | Some(property, _) ->
-                    Error $"{FileName}: every entry needs a property and a reason (entry '{property}')."
-                | None -> Ok(Map.ofList entries)
-        with
-        | :? JsonException
-        | :? System.InvalidOperationException ->
-            Error $"{FileName} must be a JSON array of {{ \"property\": ..., \"reason\": ... }} objects."
+    try
+        use document = JsonDocument.Parse text
+        [
+            for item in document.RootElement.EnumerateArray() do
+                let text (field: string) =
+                    match item.TryGetProperty field with
+                    | true, value when value.ValueKind = JsonValueKind.String -> value.GetString()
+                    | _ -> ""
+                yield text "property", text "reason"
+        ]
+        |> fun entries ->
+            match entries |> List.tryFind (fun (property, reason) -> property = "" || reason.Trim() = "") with
+            | Some(property, _) -> Error $"{FileName}: every entry needs a property and a reason (entry '{property}')."
+            | None -> Ok(Map.ofList entries)
+    with
+    | :? JsonException
+    | :? System.InvalidOperationException ->
+        Error $"{FileName} must be a JSON array of {{ \"property\": ..., \"reason\": ... }} objects."
 
 /// The approved exceptions by property, or why the file cannot be read.
 let read (project: string) : Flow<Host, string, Map<string, string>> = flow {

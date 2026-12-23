@@ -708,11 +708,7 @@ let private boundModules files (manifest: Manifest) report =
 
 /// Adds a library from its files, named by where they are in its folder: `elm.json`, and modules under `src`. What they
 /// depend on must be there already.
-let extend
-    (folder: string)
-    (files: Map<string, string>)
-    (catalog: Catalog)
-    : Result<Catalog, Diagnostic list> =
+let extend (folder: string) (files: Map<string, string>) (catalog: Catalog) : Result<Catalog, Diagnostic list> =
     let path = folder + "/elm.json"
     let none = nowhere
     let collector = Diagnostics.Collector(path, [])
