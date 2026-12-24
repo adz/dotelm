@@ -4,6 +4,7 @@ module DotElm.Tests.NewTests
 open System
 open System.Diagnostics
 open System.IO
+open System.Text.RegularExpressions
 open System.Threading
 open Xunit
 
@@ -46,6 +47,69 @@ let ``a new program runs, checks, and may be released`` () =
         dotelm shop [ "build"; "--project"; "."; "--main"; "Main.main"; "--release"; "--out"; "out/Shop.dll" ]
         |> expect 0 "3 proved, 0 tested not proved"
         dotelm folder [ "new"; "shop" ] |> expect 2 "already there")
+
+let private kept project = Path.Combine(project, "obj", "dotelm", "Main.main.program")
+
+[<Fact>]
+let ``an unchanged program starts without being made again, and any change makes it again`` () =
+    inFolder (fun folder ->
+        dotelm folder [ "new"; "shop" ] |> expect 0 "Made shop"
+        let shop = Path.Combine(folder, "shop")
+        let run () = dotelm shop [ "run"; "--project"; "."; "--"; "4200" ]
+        let main = Path.Combine(shop, "src", "Main.elm")
+        let first = File.ReadAllText main
+        let second = first.Replace("With delivery", "With transport")
+        Assert.NotEqual<string>(first, second)
+        run () |> expect 0 "With delivery: 4700 cents"
+        let ofFirst = File.ReadAllBytes(kept shop)
+        File.WriteAllText(main, second)
+        run () |> expect 0 "With transport: 4700 cents"
+        let ofSecond = File.ReadAllBytes(kept shop)
+        // Under the second one's key, the first one's program: only one that is not made again says what it says.
+        File.WriteAllBytes(kept shop, Array.append ofSecond[..31] ofFirst[32..])
+        run () |> expect 0 "With delivery: 4700 cents"
+        // Its settings are a part of it as well.
+        File.WriteAllText(Path.Combine(shop, "dotelm.json"), "{ \"repeatedImports\": \"warn\" }")
+        run () |> expect 0 "With transport: 4700 cents")
+
+[<Fact>]
+let ``a kept program that is damaged is made again`` () =
+    inFolder (fun folder ->
+        dotelm folder [ "new"; "shop" ] |> expect 0 "Made shop"
+        let shop = Path.Combine(folder, "shop")
+        let run () = dotelm shop [ "run"; "--project"; "."; "--"; "4200" ] |> expect 0 "With delivery: 4700 cents"
+        run ()
+        let whole = File.ReadAllBytes(kept shop)
+        // As after a power failure while the disk was writing.
+        let endless = Array.append whole[.. whole.Length - 65] (Array.zeroCreate 64)
+        for damaged in [ [||]; whole[..40]; whole[.. whole.Length / 2]; endless ] do
+            File.WriteAllBytes(kept shop, damaged)
+            run ()
+            Assert.Equal(whole.Length, File.ReadAllBytes(kept shop).Length))
+
+[<Fact>]
+let ``a change in a library makes the program again`` () =
+    inFolder (fun folder ->
+        dotelm folder [ "new"; "tank"; "--control" ] |> expect 0 "Made tank"
+        let tank = Path.Combine(folder, "tank")
+        let main = Path.Combine(tank, "src", "Main.elm")
+        // One that ends by itself.
+        File.WriteAllText(
+            main,
+            "module Main exposing (main)\n\nimport Names\nimport Task exposing (Task)\nimport Terminal\n\n\n"
+            + "main : Task String ()\nmain =\n    Terminal.write Names.name\n"
+        )
+        let manifest = Path.Combine(tank, "plant", "elm.json")
+        File.WriteAllText(manifest, Regex.Replace(File.ReadAllText manifest, "\"Plant\"", "\"Plant\", \"Names\""))
+        let named (name: string) =
+            File.WriteAllText(
+                Path.Combine(tank, "plant", "src", "Names.elm"),
+                $"module Names exposing (name)\n\n\nname : String\nname =\n    \"{name}\"\n"
+            )
+        named "north"
+        dotelm tank [ "run"; "--project"; "." ] |> expect 0 "north"
+        named "south"
+        dotelm tank [ "run"; "--project"; "." ] |> expect 0 "south")
 
 /// Ctrl+C, what `kill` and a service manager send, and what a program gets when its terminal is closed.
 [<Theory; InlineData("INT", 130); InlineData("TERM", 143); InlineData("HUP", 129)>]

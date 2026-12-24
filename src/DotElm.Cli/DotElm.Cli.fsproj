@@ -15,6 +15,7 @@
     <Compile Include="Project.fs" />
     <Compile Include="Held.fs" />
     <Compile Include="Libraries.fs" />
+    <Compile Include="KeptProgram.fs" />
     <Compile Include="NewProject.fs" />
     <Compile Include="Format.fs" />
     <Compile Include="Bind.fs" />

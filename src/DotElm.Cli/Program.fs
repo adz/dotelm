@@ -26,8 +26,9 @@ dotelm new DIR [--control]
     Starts a project in the new folder DIR: a small program that checks and runs, with a rule, a test and instructions
     for coding agents. With --control it is a control program with a pretend plant.
 dotelm run --project DIR [--main Main.main] [--watch] [-- ARGUMENT...]
-    Builds the program in memory and runs it until it ends or is stopped, as by Ctrl+C. With --watch it starts again
-    from the beginning when its code changes; a version with errors is told, and the one before runs on.
+    Builds the program and runs it until it ends or is stopped, as by Ctrl+C. An unchanged program is not built again:
+    it is kept in DIR/obj. With --watch it starts again from the beginning when its code changes; a version with errors
+    is told, and the one before runs on.
 dotelm build --project DIR --out FILE [--release] [--main Main.main] [--name NAME] [--format text|msbuild]
     [--library DIR]... [--assembly FILE]... [--libraries DIR] [--short-paths]
     Makes a .NET assembly: a program that runs the value after --main, or without it one that .NET code calls. A library is a folder
@@ -539,41 +540,84 @@ let private servicesOf (assemblies: Reflection.Assembly list) =
             else
                 services))
 
+/// Runs a program until it ends or is stopped, and gives its exit code.
+let private runImage (image: byte array) assemblies =
+    let services = servicesOf assemblies
+    use stop = new DotElm.StopSignals()
+    let program =
+        Flow.fromTask (fun token -> DotElm.Host.Run(DotElm.Host.Load(new MemoryStream(image)), services, token))
+    match program.RunSynchronously((), stop.Token) with
+    | Exit.Success code -> code
+    | Exit.Failure Cause.Interrupt when stop.Token.IsCancellationRequested -> stop.Code
+    | Exit.Failure(Cause.Die error) ->
+        ExceptionDispatchInfo.Throw error
+        1
+    | Exit.Failure cause -> failwith (Cause.prettyPrint Never.absurd cause)
+
+let private runMain (options: Options) = options |> Map.tryFind "--main" |> Option.defaultValue "Main.main"
+
+let private buildToRun (options: Options) catalog assemblies sources =
+    Build.programAt
+        (place options["--project"])
+        "Program"
+        catalog
+        assemblies
+        sources
+        (Build.Purpose.Run(runMain options))
+
+/// The project's program: the kept one when nothing has changed, and otherwise a new one, which is kept.
+let private programToRun (options: Options) assemblies : Result<KeptProgram.Program, int> =
+    let origin: KeptProgram.Origin = {
+        Project = options["--project"]
+        Main = runMain options
+        Root = options |> Map.tryFind "--libraries" |> Option.defaultValue Project.libraries
+        Libraries = several "--library" options
+        Assemblies = several "--assembly" options
+    }
+    let sources = read (Project.sources options["--project"])
+    // Without one, because a file cannot be read, making the program says which.
+    let key () = KeptProgram.key origin sources |> Host.run |> Result.toOption
+    let before = key ()
+    match before |> Option.bind (fun key -> KeptProgram.find origin key |> Host.get) with
+    | Some program -> Ok program
+    | None ->
+        match catalog options () with
+        | Error problems -> Error(problem (Diagnostics.text problems))
+        | Ok catalog ->
+            let notices = Bootstrap.notices catalog sources |> List.ofSeq
+            match buildToRun options catalog assemblies sources with
+            | Error problems ->
+                List.iter Say.asideLine notices
+                Say.text problems
+                Error 1
+            | Ok image ->
+                let program: KeptProgram.Program = { Notices = notices; Image = image }
+                // A library may have changed while the compiler was reading.
+                match before with
+                | Some made when key () = before -> KeptProgram.keep origin made program |> Host.get
+                | _ -> ()
+                Ok program
+
 /// `run`: the program, once or again whenever its code changes.
 let private run (options: Options) =
-    let project = options["--project"]
-    let main = options |> Map.tryFind "--main" |> Option.defaultValue "Main.main"
-    match catalog options () with
-    | Error problems -> problem (Diagnostics.text problems)
-    | Ok catalog ->
-        let assemblies = assemblies options
-        let build sources =
-            Build.programAt (place project) "Program" catalog assemblies sources (Build.Purpose.Run main)
-        if options.ContainsKey "--watch" then
+    let assemblies = assemblies options
+    if options.ContainsKey "--watch" then
+        match catalog options () with
+        | Error problems -> problem (Diagnostics.text problems)
+        | Ok catalog ->
             use stop = new DotElm.StopSignals()
-            let files = Project.sourcesReader project
+            let files = Project.sourcesReader options["--project"]
+            let build = buildToRun options catalog assemblies
             RunAgain.watch (fun () -> servicesOf assemblies) (files.Poll Say.aside) build Say.aside
             |> _.RunSynchronously(Host.live, stop.Token)
             |> ignore
             stop.Code
-        else
-            match build (read (Project.sources project) |> noticed catalog) with
-            | Error problems ->
-                Say.text problems
-                1
-            | Ok image ->
-                let services = servicesOf assemblies
-                use stop = new DotElm.StopSignals()
-                let program =
-                    Flow.fromTask (fun token ->
-                        DotElm.Host.Run(DotElm.Host.Load(new MemoryStream(image)), services, token))
-                match program.RunSynchronously((), stop.Token) with
-                | Exit.Success code -> code
-                | Exit.Failure Cause.Interrupt when stop.Token.IsCancellationRequested -> stop.Code
-                | Exit.Failure(Cause.Die error) ->
-                    ExceptionDispatchInfo.Throw error
-                    1
-                | Exit.Failure cause -> failwith (Cause.prettyPrint Never.absurd cause)
+    else
+        match programToRun options assemblies with
+        | Error code -> code
+        | Ok program ->
+            List.iter Say.asideLine program.Notices
+            runImage program.Image assemblies
 
 /// `serve`: keeps the compiler for one project until Ctrl+C.
 let private serve (options: Options) =

@@ -352,6 +352,16 @@ never accepts a broken rule or a fault.
 
 Equipment that speaks Modbus TCP needs no such library: see [modbus.md](modbus.md).
 
+## Starting again quickly
+
+After a power failure the equipment may keep its last outputs until the program is back, so the time to start counts.
+`dotelm run` keeps the program it built in the project's `obj/dotelm` and starts that when nothing has changed: not the
+sources, the settings, the libraries, their .NET code or dotelm itself. The control program that `dotelm new --control`
+makes then writes its first outputs after 0.2 seconds, where building it again took 0.66 seconds.
+
+The first start after a change builds the program, and the .NET code of a library too. So start a new version once before
+you rely on it. A kept program that is damaged, as when the power fails while the disk is writing, is built again.
+
 ## Trying it without equipment
 
 `Control.simulate` runs the same logic against a pretend machine, in an ordinary Elm test. You say what the machine does
