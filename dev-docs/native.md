@@ -1,0 +1,81 @@
+# Native programs: where we are on 24 December 2026
+
+The tag `before-native` marks this point. Everything up to it makes .NET programs. This page says what the first trial of
+native programs showed, what was decided, and what comes next.
+
+## What works at the tag
+
+One application of about 100,000 lines, 5,300 rules and 5,200 tests, on a laptop with 4 cores:
+
+| | Time |
+| --- | --- |
+| Everything proved and tested, from nothing | 71 to 75 s |
+| One function changed, one command | 11 s |
+| One function changed, `dotelm check --watch` | 2.5 to 2.9 s |
+| Nothing changed | 8 s |
+
+All 1,071 tests ran on commit `a62a345`. Two failed because a rule that had been undecided was now decided, and rightly.
+Their expected answers were changed in `7af29b6`, where the 336 nearest tests pass. The full set was not run again there.
+
+## The trial
+
+The tag `trial-native-lexer` holds the trial, in `trials/native`. It is an experiment, not written to this repository's
+rules, so it is not on `main`. It turns the compiler's flat form (`Flat.fs`) into C, and was tried on a lexer for Elm, written in Elm:
+
+| The 100,000 lines | F# on .NET | Elm on .NET | Elm native |
+| --- | --- | --- | --- |
+| Time | 46 to 49 ms | 54 to 58 ms | 16 ms |
+| The same, keeping every result | | | 23 ms |
+| Memory of the process | 64 MB | 66 MB | 11 MB |
+
+The native lexer gives the same bytes as the F# one on 1,232,275 texts: Elm files, every Unicode character, and texts
+broken on purpose. Valgrind found no mistakes on 3,291 of them; it can't see every mistake inside a block of memory.
+
+- **Memory** is taken in a row. After a step, what the program keeps is copied and the rest is given back at once. The
+  longest copy took 0.33 ms. This is sound because an Elm value never changes and never refers to a newer one.
+- **The C compiler is the slow part**: 2.0 s for this program with `-O2`, 0.24 s with `-O0`.
+- **Not tried**: effects, threads, a long calculation that fills the memory before its step ends, deep recursion that is
+  no loop, and most of the library. About 30 basic operations are written.
+
+To run it, check out that tag, build the command line tool and then, in `trials/native`:
+
+```bash
+dotnet build -c Release && dotnet bin/Release/net10.0/DotElm.Tests.dll lexing.h
+gcc -O2 -w -o race race.c -lm
+```
+
+`race race FILE ROUNDS` times it and `race show FILE` writes its answers. `FILE` holds texts, each as its length in 8
+bytes and then its UTF-16 units.
+
+## Decided
+
+- Native is a second output, through C. .NET stays, and answers `dotelm check`.
+- The layer under a native program is C too, and small. Proving it with F* is for later.
+- Code that has effects is always marked. Elm code is never impure.
+- Three parts, each with its own certainty:
+
+| Part | Written in | Certainty |
+| --- | --- | --- |
+| Decisions: retry, time limits, order, stopping, cleaning up | Elm | proved |
+| Open, read, write, close, wait | a little C | tested with faults made on purpose |
+| Encryption, HTTP, databases, queues | Axial on .NET, compiled to a library | tested |
+
+The second and third parts only carry out requests and report what happened. A control loop uses the first two alone.
+
+## Next
+
+1. A control loop that runs natively every 10 ms, and how late its scans are, beside the same loop on .NET.
+2. One HTTP request through Axial as a compiled library.
+3. Axial's decisions in Elm, first time limits and retries.
+
+## To find out by trying
+
+Small trials, of which only what measurably helps is kept. They are judged by the time to an answer, by how much is
+proved, and by how well AIs do with them in the evals.
+
+- Machine code made for each function by dotelm itself and kept by fingerprint, against going through C.
+- One shape for every program: its state, inputs, rules and outputs, and nothing else.
+- Rules first: the tool searches for the code of a small function.
+- Proofs that carry a short reason which is quick to check again.
+- Pure steps in place of effects: events in, a new state and requests out, and one fixed loop that carries them out.
+- No code generators: the compiler works out in advance what is already known, such as a message format.
