@@ -185,6 +185,7 @@ let private asserted (owner: Module) (law: Definition) : Checks.Answer = {
     Bound = None
     Reason = None
     Lemmas = []
+    StandsAlone = false
 }
 
 /// For each exposed function that a change can reach, runs original and changed side by side on generated inputs.

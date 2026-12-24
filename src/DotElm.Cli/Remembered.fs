@@ -79,6 +79,7 @@ let private proof (out: BinaryWriter) (property: GlobalName, kept: Checks.KeptPr
     fingerprint out kept.Basis
     out.Write kept.Quick
     out.Write kept.Proof.Samples
+    out.Write kept.Proof.StandsAlone
     out.Write kept.Proof.Counterexample.IsSome
     text out (Option.defaultValue "" kept.Proof.Counterexample)
     diagnostic out kept.Proof.Diagnostic
@@ -87,6 +88,7 @@ let private readProof (from: BinaryReader) : GlobalName * Checks.KeptProof =
     let basis = readFingerprint from
     let quick = from.ReadBoolean()
     let samples = from.ReadInt32()
+    let standsAlone = from.ReadBoolean()
     let isExample = from.ReadBoolean()
     let example = readText from
     property,
@@ -102,6 +104,7 @@ let private readProof (from: BinaryReader) : GlobalName * Checks.KeptProof =
             Bound = None
             Reason = None
             Lemmas = []
+            StandsAlone = standsAlone
         }
     }
 

@@ -23,7 +23,7 @@ let private rulesIn (modules: Map<ModuleId, Module>) = [
 
 let private describe =
     function
-    | ChecksOpened.Proved steps -> $"proved after {steps} steps"
+    | ChecksOpened.Proved(steps, isInductive) -> $"proved after {steps} steps, by induction: {isInductive}"
     | ChecksOpened.Undecided -> "not proved"
     | ChecksOpened.Outside reason -> "outside: " + reason
 
@@ -41,8 +41,10 @@ let run catalog folder =
         | None -> other
     let effort, steps = setting "effort" 2000000, setting "steps" 2
     let clock = Stopwatch.StartNew()
-    let library = ChecksOpened.library ChecksPrimitives.views Set.empty types modules
-    let answers = ChecksOpened.prove z3 effort steps library modules (rulesIn modules)
+    let rules = rulesIn modules
+    let roots = Seq.append (rules |> List.map _.Name) (modules.Values |> Seq.collect _.Conditions |> Seq.map _.Function)
+    let library = ChecksOpened.library ChecksPrimitives.views Set.empty types modules roots
+    let answers = ChecksOpened.prove z3 effort steps library modules rules
     let time = clock.Elapsed.TotalSeconds
     for item, answer in answers.Promises do
         printfn "  %s ensures%d: %s" item.Function.Name item.Number (describe answer)

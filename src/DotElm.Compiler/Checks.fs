@@ -40,6 +40,8 @@ type Answer = {
     Reason: Reason option
     /// Proved checks the proof used as lemmas: it stands only while each of them is proved.
     Lemmas: GlobalName list
+    /// Whether the proof made sure itself of each promise that it uses, so that no other answer can take it back.
+    StandsAlone: bool
 }
 
 type Report = { Answers: Answer list; Replayed: int; Reused: int; Notice: string option }
@@ -206,7 +208,13 @@ let private answer owner (definition: Definition) verdict counterexample reason 
     Bound = None
     Reason = None
     Lemmas = []
+    StandsAlone = false
     Diagnostic = diagnostic owner definition.Body.Site definition.Name.Name verdict reason
+}
+
+let private standingAlone owner definition basis = {
+    answer owner definition Verdict.Proved None basis with
+        StandsAlone = true
 }
 
 let private incompleteAnswer owner definition reason = {
@@ -1239,6 +1247,14 @@ type private AnswerBatch
         pending.Add { Owner = owner; Definition = definition; Plan = prepared.Plan; Reached = prepared.Reached }
         workCosts[definition.Name] <- prepared.Work.Compilation
     member _.Pending = pending.ToArray()
+    /// Takes in what is proved already, with what each proof rests on. No cases have to run for those.
+    member _.Accept(proofs: Map<GlobalName, string>) =
+        for item in pending.ToArray() do
+            match Map.tryFind item.Definition.Name proofs with
+            | Some basis ->
+                saveReached item.Reached (standingAlone item.Owner item.Definition basis)
+                pending.Remove item |> ignore
+            | None -> ()
     member _.WorkCosts = workCosts
     member _.Reused = reused
     member _.SaveReached reached result = saveReached reached result
@@ -2289,6 +2305,96 @@ module private Vacuity =
                 | None -> answer
         { report with Answers = report.Answers |> List.map classify }
 
+/// Something to prove: whether cases can only cover a part of its inputs, and which functions it gets to.
+type private Wanted = { Name: GlobalName; IsBounded: bool; Reached: Set<GlobalName> }
+
+/// Rules and promises proved by opening calls a step at a time (ChecksOpened), before any case runs.
+module private OpenedProofs =
+    let private effort, private steps = 2000000, 2
+
+    let private basis steps isInductive =
+        let opened: string = if steps = 1 then "1 step" else $"{string<int> steps} steps"
+        "all signed 64-bit inputs, and lists and other data of any size; "
+        + (if isInductive then "by induction, with calls opened " else "calls opened ")
+        + opened
+
+    /// What is proved of the wanted ones, each with what the proof rests on. The modules are those the user wrote.
+    /// Without `isLast`, rules without recursion are left to the others, which need no solver for most of them.
+    let find environment solverPath (modules: Map<ModuleId, Module>) isLast (wanted: Wanted list) =
+        let inputs = proofInputs environment modules Map.empty
+        let owner (name: GlobalName) = { name with Name = name.Name.Split('/')[0] }
+        let isPromise (name: GlobalName) = name.Name.Contains "/ensures"
+        let isKnown item = isPromise item.Name || inputs.Definitions.ContainsKey item.Name
+        let wanted = wanted |> List.filter isKnown
+        let roots = wanted |> List.map (fun item -> owner item.Name)
+        let library = ChecksOpened.library environment.Trusted environment.ForeignTypes inputs.Types modules roots
+        let isOurs item = isLast || item.IsBounded || not (Set.isEmpty (Set.intersect library.Recursive item.Reached))
+        match List.filter isOurs wanted with
+        | [] -> Map.empty
+        | ours ->
+            let rules = ours |> List.choose (fun item -> Map.tryFind item.Name inputs.Definitions)
+            let answers = ChecksOpened.prove solverPath effort steps library modules rules
+            let proofs = [
+                for item, answer in answers.Promises do
+                    let name: string = item.Function.Name
+                    { item.Function with Name = $"{name}/ensures{string<int> item.Number}" }, answer
+                for rule, answer in answers.Rules do
+                    rule.Name, answer
+            ]
+            proofs
+            |> List.choose (fun (name, answer) ->
+                match answer with
+                | ChecksOpened.Proved(steps, isInductive) -> Some(name, basis steps isInductive)
+                | ChecksOpened.Undecided
+                | ChecksOpened.Outside _ -> None)
+            |> Map.ofList
+
+    let wantedOf (pending: PendingProperty array) = [
+        for item in pending -> { Name = item.Definition.Name; IsBounded = item.Plan.Bounded; Reached = item.Reached }
+    ]
+
+    /// For a rule that the older prover left open.
+    let attempt (preparation: PropertyPreparation) opened (result: Answer) =
+        if preparation.Quick || result.Verdict <> Verdict.Unknown || result.Samples = 0 then
+            result
+        else
+            let inputs = preparation.Inputs
+            let wanted = { Name = result.Property; IsBounded = false; Reached = Set.empty }
+            match Map.tryFind result.Property (opened true [ wanted ]) with
+            | Some basis ->
+                standingAlone inputs.Modules[result.Property.Module] inputs.Definitions[result.Property] basis
+            | None -> result
+
+    /// A rule proved this way rests only on promises proved the same way. So a promise that is still open can't hold it
+    /// back. Where the older prover's proof was held back, this one is asked. A function's own `requires` still counts.
+    let restore opened (modules: Map<ModuleId, Module>) (before: Answer list) (report: Report) =
+        let proofs =
+            before
+            |> List.filter (fun result -> result.Verdict = Verdict.Proved && not (result.Property.Name.Contains '/'))
+            |> List.map (fun result -> result.Property, result)
+            |> Map.ofList
+        let isHeldBack result = result.Verdict = Verdict.Unknown && proofs.ContainsKey result.Property
+        let again =
+            [
+                for result in report.Answers do
+                    if isHeldBack result && not proofs[result.Property].StandsAlone then
+                        { Name = result.Property; IsBounded = false; Reached = Set.empty }
+            ]
+            |> opened
+        let restored result =
+            if not (isHeldBack result) then
+                result
+            elif proofs[result.Property].StandsAlone then
+                proofs[result.Property]
+            else
+                match Map.tryFind result.Property again, Map.tryFind result.Property.Module modules with
+                | Some basis, Some owner ->
+                    Definitions.tryFind owner result.Property
+                    |> Option.map (fun definition -> finish (standingAlone owner definition basis))
+                    |> Option.defaultValue result
+                | _ -> result
+        { report with Answers = report.Answers |> List.map restored }
+
 let private solverFor path quick : ChecksZ3.Z3 = {
     Path = path
     Timeout = if quick then Limits.quickSolverMilliseconds else Limits.fullSolverMilliseconds
@@ -2343,6 +2449,7 @@ type Checker
             assumptions: Map<GlobalName, Expr>,
             inputRules: Map<Type, Expr list>,
             witnesses: Set<GlobalName>,
+            opened: bool -> Wanted list -> Map<GlobalName, string>,
             ?quick: bool
         ) : Report =
         let quick = defaultArg quick false
@@ -2362,6 +2469,8 @@ type Checker
         }
         let answers = AnswerBatch(preparation, cache, kept)
         answers.Prepare forced
+        if not quick && answers.Pending.Length > 0 then
+            answers.Pending |> OpenedProofs.wantedOf |> opened false |> answers.Accept
         let replayed = ref 0
         let pending = answers.Pending
         if pending.Length > 0 then
@@ -2383,7 +2492,10 @@ type Checker
                 Ready = fun () -> ChecksZ3.ready warmup
             }
             executeReplay request batch answers.SaveReached
-        let complete = completeCoverage inputs >> tryInduction preparation solver Map.empty
+        let complete =
+            completeCoverage inputs
+            >> OpenedProofs.attempt preparation opened
+            >> tryInduction preparation solver Map.empty
         {
             Answers = answers.SettleAll complete |> withLemmas preparation solver |> List.map finish
             Replayed = replayed.Value
@@ -2397,6 +2509,7 @@ type Checker
             forced: Set<GlobalName>,
             preconditions: Map<GlobalName, Expr>,
             examples: Set<GlobalName>,
+            opened: bool -> Wanted list -> Map<GlobalName, string>,
             ?quick: bool
         ) : Report =
         let prepared = ChecksRules.prepareWith forced preconditions modules
@@ -2410,6 +2523,7 @@ type Checker
                 prepared.Assumptions,
                 inputRules,
                 prepared.Consistency |> Map.keys |> Set.ofSeq |> Set.union examples,
+                opened,
                 ?quick = quick
             )
         RuleAnswers.finish modules prepared report
@@ -2418,15 +2532,23 @@ type Checker
         this.RunAll(modules, ?quick = quick) |> Vacuity.check modules
 
     member private this.RunAll(modules: Map<ModuleId, Module>, ?quick: bool) : Report =
+        let opened = OpenedProofs.find environment solverPath modules
         match modules with
         | _ when ChecksContracts.hasContracts modules ->
             let prepared = ChecksContracts.prepare modules
             let examples = prepared.Consistency |> Map.keys |> Set.ofSeq
-            let report = this.RunRules(prepared.Modules, prepared.Forced, prepared.Premises, examples, ?quick = quick)
+            let report =
+                this.RunRules(prepared.Modules, prepared.Forced, prepared.Premises, examples, opened, ?quick = quick)
             ContractAnswers.finish environment solverPath modules prepared (defaultArg quick false) report
+            |> OpenedProofs.restore
+                (if quick = Some true then (fun _ -> Map.empty) else opened true)
+                modules
+                report.Answers
         | _ when ChecksRules.hasRules modules ->
-            this.RunRules(modules, Set.empty, Map.empty, Set.empty, ?quick = quick) |> withNotices modules
-        | _ -> this.RunCore(modules, Set.empty, Map.empty, Map.empty, Set.empty, ?quick = quick) |> withNotices modules
+            this.RunRules(modules, Set.empty, Map.empty, Set.empty, opened, ?quick = quick) |> withNotices modules
+        | _ ->
+            this.RunCore(modules, Set.empty, Map.empty, Map.empty, Set.empty, opened, ?quick = quick)
+            |> withNotices modules
 
 /// The rules of a program by the names that their answers have, each with the functions of the program it gets to. That
 /// a rule gets to a function does not say that it notices a mistake there; mutation testing does.

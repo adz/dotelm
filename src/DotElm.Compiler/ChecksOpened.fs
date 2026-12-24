@@ -210,6 +210,10 @@ type private Question(library: Library, proved: Promise list, goal: Goal) =
         count <- count + 1
         $"{prefix}{string<int> count}"
     let add line = lines.Add line
+    /// Values share their parts, so writing out or comparing a small one can take very many steps.
+    let countWork () =
+        work <- work + 1
+        if work > maximumWork then notModelled "the rule takes too many steps to write out"
     let share (sort: string) (text: string) : string =
         if text.Length < 48 then
             text
@@ -322,6 +326,7 @@ type private Question(library: Library, proved: Promise list, goal: Goal) =
         add $"(declare-const {name} {sorts.Of kind})"
         term kind name
     let rec text (value: Value) : string =
+        countWork ()
         let make index items =
             let maker = sorts.Maker(value.Type, index)
             match items with
@@ -372,6 +377,7 @@ type private Question(library: Library, proved: Promise list, goal: Goal) =
             | None, None -> notModelled "a match on a type of which the cases are not known"
         | _ -> notModelled "a match on a value without cases"
     let rec equal (left: Value) (right: Value) =
+        countWork ()
         let all = List.fold2 (fun found left right -> both found (equal left right)) "true"
         match left.Shape, right.Shape with
         | Shape.Case(one, first), Shape.Case(other, second) ->
@@ -416,6 +422,7 @@ type private Question(library: Library, proved: Promise list, goal: Goal) =
             | Closure.Lambda _ -> notModelled "a function written in place, given to a function that calls itself"
         | _ -> "_", [ value ]
     let rec merge condition (yes: Value) (no: Value) : Value =
+        countWork ()
         let all = List.map2 (merge condition)
         match settled condition, yes.Shape, no.Shape with
         | "true", _, _ -> yes
@@ -586,8 +593,7 @@ type private Question(library: Library, proved: Promise list, goal: Goal) =
         Arrows.make (List.skip (min (List.length items) arguments.Length) arguments) result
 
     let rec evaluate (scope: Scope) (item: Expr) : Value * string =
-        work <- work + 1
-        if work > maximumWork then notModelled "the rule takes too many steps to write out"
+        countWork ()
         let kind = concrete scope.Given item.Type
         let ok shape = { Type = kind; Shape = shape }, "true"
         match item.Form with
@@ -949,11 +955,29 @@ type private Question(library: Library, proved: Promise list, goal: Goal) =
 
 // ---- many questions at once
 
-/// What the program has, prepared once for every question about it.
-let library trusted opaque (types: Map<GlobalName, TypeDefinition>) (modules: Map<ModuleId, Module>) : Library =
-    let definitions =
+/// What some rules and promises reach of a program, prepared once for every question about them.
+let library trusted opaque (types: Map<GlobalName, TypeDefinition>) (modules: Map<ModuleId, Module>) roots : Library =
+    let all =
         modules |> Map.values |> Seq.collect Definitions.ofModule |> Seq.map (fun item -> item.Name, item) |> Map.ofSeq
-    let uses = definitions |> Map.map (fun _ item -> ChecksContracts.references item.Body)
+    let conditions =
+        modules.Values
+        |> Seq.collect _.Conditions
+        |> Seq.groupBy _.Function
+        |> Seq.map (fun (name, found) -> name, List.ofSeq found)
+        |> Map.ofSeq
+    let uses = Dictionary<GlobalName, Set<GlobalName>>()
+    let waiting = Stack<GlobalName>(roots: GlobalName seq)
+    while waiting.Count > 0 do
+        let name = waiting.Pop()
+        match Map.tryFind name all with
+        | Some definition when not (uses.ContainsKey name) ->
+            uses[name] <- ChecksContracts.references definition.Body
+            Seq.iter waiting.Push uses[name]
+            for condition in Map.tryFind name conditions |> Option.defaultValue [] do
+                Seq.iter waiting.Push (ChecksContracts.references condition.Predicate)
+        | _ -> ()
+    let uses = uses |> Seq.map (fun entry -> entry.Key, entry.Value) |> Map.ofSeq
+    let definitions = uses |> Map.map (fun name _ -> all[name])
     let reaches start =
         let seen = HashSet<GlobalName>()
         let waiting = Stack<GlobalName>(uses[start] |> Set.remove start)
@@ -988,7 +1012,7 @@ let library trusted opaque (types: Map<GlobalName, TypeDefinition>) (modules: Ma
 let promises (library: Library) (modules: Map<ModuleId, Module>) : Promise list = [
     for owner in modules.Values do
         for item in owner.Conditions do
-            if item.Kind = ConditionKind.Ensures then
+            if item.Kind = ConditionKind.Ensures && library.Definitions.ContainsKey item.Function then
                 {
                     Function = item.Function
                     Number = item.Number
@@ -998,8 +1022,7 @@ let promises (library: Library) (modules: Map<ModuleId, Module>) : Promise list 
 ]
 
 type Outcome =
-    /// After how many steps.
-    | Proved of int
+    | Proved of steps: int * isInductive: bool
     | Undecided
     | Outside of string
 
@@ -1026,7 +1049,7 @@ let private askTogether z3 (effort: int) (questions: string list) : Outcome list
             else
                 let found = answers |> Array.filter (fun line -> line = "unsat" || line = "sat" || line = "unknown")
                 match Array.tryFindIndex ((=) "unsat") found with
-                | Some at -> Proved at
+                | Some at -> Proved(at, false)
                 | None -> Undecided)
     | Some(Error _) -> questions |> List.map (fun _ -> Outside "the solver could not run")
     | None -> questions |> List.map (fun _ -> Outside "the solver took too long")
@@ -1076,6 +1099,9 @@ let prove z3 effort steps (library: Library) (modules: Map<ModuleId, Module>) (r
     let still = first |> List.filter (fun (_, answer) -> answer = Undecided) |> List.map fst
     let second =
         ask z3 effort steps library known (still |> List.map Goal.Inductive)
+        |> List.map (function
+            | Proved(steps, _) -> Proved(steps, true)
+            | other -> other)
         |> List.zip (still |> List.map _.Name)
         |> Map.ofList
     {

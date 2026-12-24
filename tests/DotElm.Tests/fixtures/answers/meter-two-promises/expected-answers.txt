@@ -4,4 +4,4 @@ Q001 fromJson/Meter.invariant1
 Q001 litres/requires1 of Meter.wholeLitres
 Q001 new/Meter.invariant1
 Q004 add/ensures2
-Q004 readingNeverLowersLitres
+Q001 readingNeverLowersLitres

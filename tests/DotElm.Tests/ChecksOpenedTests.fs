@@ -175,8 +175,8 @@ falseIsInTail n items =
             isIn n items == isIn n rest
 
 
-falseDown : Int -> Bool
-falseDown n =
+trueDown : Int -> Bool
+trueDown n =
     down n == 0
 
 
@@ -229,7 +229,8 @@ let private proved () =
     Assert.True(reply.Diagnostics.IsEmpty, Diagnostics.text reply.Diagnostics)
     let modules = Session.modules snapshot |> Map.map (fun _ -> Lower.run (Bootstrap.meanings catalog) reply.Interfaces)
     let types = modules.Values |> Seq.collect _.Types |> Seq.map (fun item -> item.Name, item) |> Map.ofSeq
-    let library = ChecksOpened.library ChecksPrimitives.views Set.empty types modules
+    let roots = modules.Values |> Seq.collect Definitions.ofModule |> Seq.map _.Name
+    let library = ChecksOpened.library ChecksPrimitives.views Set.empty types modules roots
     let all =
         modules.Values
         |> Seq.filter (fun owner -> owner.Id.Name = [ "BadChecks" ])
@@ -428,7 +429,8 @@ let private lowered (rules: (string * string) list) =
 let private provedOf rules =
     let modules = lowered rules
     let types = modules.Values |> Seq.collect _.Types |> Seq.map (fun item -> item.Name, item) |> Map.ofSeq
-    let library = ChecksOpened.library ChecksPrimitives.views Set.empty types modules
+    let roots = modules.Values |> Seq.collect Definitions.ofModule |> Seq.map _.Name
+    let library = ChecksOpened.library ChecksPrimitives.views Set.empty types modules roots
     let names = rules |> List.map fst |> Set.ofList
     let definitions = library.Definitions.Values |> Seq.filter (fun item -> names.Contains item.Name.Name) |> List.ofSeq
     let answers = ChecksOpened.prove (ChecksZ3.findZ3 None) 2000000 2 library modules definitions
@@ -457,3 +459,21 @@ let ``nothing is proved that the compiled program shows to be wrong`` seed =
     Assert.True(proved.Length > 10, $"only {proved.Length} proved")
     let broken = brokenOf proved |> List.map (fun (name, body) -> name + ": " + body)
     Assert.True(broken.IsEmpty, $"{broken.Length} of {proved.Length}:\n" + String.concat "\n" broken)
+
+/// The same rules through the whole check: a rule that is proved stays proved when a promise it could use is open.
+[<Fact>]
+let ``a full check asks this prover first and keeps what it proves`` () =
+    let modules =
+        GenerateTests.lower [ source "Bad" code; { source "BadChecks" rules with Path = "checks/BadChecks.elm" } ]
+    let checker =
+        Checks.Checker(Generated.library, Bootstrap.contents GenerateTests.catalog.Value, TestSurroundings.current ())
+    let provedBy (report: Checks.Report) =
+        report.Answers
+        |> List.filter (fun answer -> answer.Verdict = Checks.Verdict.Proved)
+        |> List.map _.Property.Name
+        |> List.filter (fun name -> name.StartsWith "true" || name.StartsWith "false")
+        |> List.sort
+    let expected = [ "trueAppendNothing"; "trueAppendThrice"; "trueDown"; "trueIsInAppend" ]
+    Assert.Equal<string list>(expected, provedBy (checker.Run modules))
+    // The second time the proofs come from the first.
+    Assert.Equal<string list>(expected, provedBy (checker.Run modules))

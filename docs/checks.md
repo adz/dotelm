@@ -152,6 +152,40 @@ never induction: an unknown names cases run and size reached. Inputs rejected be
 size zero. Shrinking retries every smaller generated shape after payload changes, to a fixed point or its attempt limit.
 Every accepted shrink and the final example must fail in compiled code.
 
+### Opening calls a step at a time
+
+A full check first tries a way to prove that needs no cases to run. A call of a function that calls itself is taken as a
+name for its result. What is known of that result is added in steps: first the function's definition, opened once for
+that call, then once more for the calls inside it. Lists and other data can have any size.
+
+This proves rules such as these, by induction where needed:
+
+```elm
+appendInAnyOrder : List Int -> List Int -> List Int -> Bool
+appendInAnyOrder a b c =
+    append (append a b) c == append a (append b c)
+```
+
+Write a promise on each small function that a rule goes through. Without one, a rule has to find out for itself what
+the function gives for a list of any length:
+
+```elm
+stopRequests : List Int -> List Request
+stopRequests ids =
+    ensures not (hasRequest isReport result)
+    case ids of
+        [] ->
+            []
+
+        id :: rest ->
+            StopChild id :: stopRequests rest
+```
+
+A proof uses only promises that are proved the same way. A promise that is still open holds no such rule back. What this
+way doesn't prove is tried as described below, and tested.
+
+A sum over a list, or a count of its items, stays unproved: it can pass the largest Int.
+
 ### Induction
 
 Full checks can prove directly self-recursive Bool laws by structural induction on one list/custom-type argument, or

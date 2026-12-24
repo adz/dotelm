@@ -69,6 +69,32 @@ core-check boundary. User-visible work limits are listed in [checks.md](../docs/
 A bounded symbolic tree proof is not yet attempted: the shared shape-tag encoding is for compiled generation only;
 admitting it as an unbounded symbolic input would be unsound.
 
+### Opening calls
+
+`ChecksOpened.fs` is asked first in a full check, before a case runs. It has its own translation, and shares only the
+table of primitives and `ChecksInduction.walks` with the older one.
+
+- Z3 gets the program's types as datatypes, and whole numbers with a limit instead of 64 bits.
+- A call of a function that calls itself becomes an uninterpreted function of its arguments. A function given as an
+  argument becomes a part of the name, with the values it holds as further arguments. Such a function is opened only when
+  it calls itself on a part of one argument (`walks`), because an equation such as `f x = 1 + f x` proves anything. Others
+  are written out in place, which gives an answer only when it ends on every path.
+- For each such function a second one, `_ends`, says whether the call ends without a fault. Every number that a term can
+  have fits an Int, also where working it out is a fault: there it is 0. Two false proofs came from saying that a number
+  fits while its sum did not.
+- All questions of a round go to Z3 in a few scripts, with a check after each step. Promises come first, in rounds, and
+  a promise is used only after an earlier round has proved it. Then come the rules, and by induction those still open.
+- It only proves. Cases, the older prover and compiled replay find what is wrong.
+
+`ChecksOpenedTests` holds rules that are false on purpose, and random rules that the compiled program judges as well. Run
+that test with other seeds and more rules after a change to the translation.
+
+The method is that of Liquid Haskell (opening where the case is known) and Inox (a check after each step), without what
+they need for values that change or functions as unknowns.
+
+On 24 December 2026, a program with 37 rules about lists and 11 promises went from 4 of 50 conditions proved in 12.5 s to
+42 in 5.0 s.
+
 ## Measurements
 
 On an Intel i5-10310U, 8 logical CPUs, Linux x86_64, .NET 10.0.13, 31-sample medians for 1,000 fresh Int identity laws
