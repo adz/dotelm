@@ -37,6 +37,29 @@ scan inputs state =
 The first rule says that the heater is only on when the level is at least 30. `dotelm check` proves it for every input and
 every remembered state, or gives values that break it.
 
+### If nobody changes the outputs any more
+
+A proved rule holds at the moment of the scan. When the power of the computer fails, or after `kill -9`, the equipment
+may keep the last outputs, and the process goes on without the program. So ask of every combination of outputs: **is it
+still safe if nobody changes it any more?** If not, add a rule that forbids the combination.
+
+For example, a tank that can also be drained was given this rule, which `dotelm check` proved:
+
+```elm
+ensures not (Tuple.second result).heater || inputs.level >= 25
+```
+
+The program drained the tank and heated it at the same time. Every scan kept the rule, because the level was above 25. Then
+the power failed, the tank ran on, and the heater was on in a tank that was nearly empty. The missing rule names the
+combination:
+
+```elm
+ensures not ((Tuple.second result).heater && (Tuple.second result).drain)
+```
+
+Such a rule does not make every output safe: a pump that stays on fills the tank until something else stops it. For that
+the equipment needs a watchdog ([What it cannot do](#what-it-cannot-do)).
+
 ### It is Elm's `update`
 
 If you know Elm, you know this already:

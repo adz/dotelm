@@ -19,4 +19,7 @@ This is Elm, compiled by dotelm to .NET. There is no browser and no `Html`.
 - Give each state machine a module of its own that knows nothing of the others. A root module gives them commands and
   reads how they are, in one scan. A rule about several machines belongs in the root.
 - Start with one loop. Ask a slow device from the logic with `Control.ask`. `Jobs` is for more loops and work beside them.
+- The computer can lose its power after any scan, and the equipment may keep the last outputs. Ask of every combination of
+  outputs: is it still safe if nobody changes it any more? If not, forbid it with an `ensures`, for example that a tank
+  is never heated and drained together.
 - `plant/` is the .NET code that talks to the equipment. It has no decisions in it.
