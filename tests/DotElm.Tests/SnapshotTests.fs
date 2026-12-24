@@ -56,18 +56,19 @@ let ``only approve writes snapshots, and a change fails until it is approved`` (
         Assert.Equal(0, code)
         Assert.Equal("a\nB\nc", (files folder)["Spec.suite/s/t/page.txt"]))
 
-[<Theory>]
-[<InlineData("a", "a\n")>]
-[<InlineData("a\n", "a\r\n")>]
-[<InlineData("a ", "a")>]
-[<InlineData("\u00e9", "e\u0301")>]
-let ``content is compared exactly`` before after =
-    project (suite (one "x" before)) (fun folder ->
+[<Fact>]
+let ``content is compared exactly`` () =
+    let cases = [ "a", "a\n"; "a\n", "a\r\n"; "a ", "a"; "\u00e9", "e\u0301" ]
+    let tests choose =
+        cases
+        |> List.mapi (fun number case -> (one "x" (choose case)).Replace("test \"t\"", $"test \"t{number}\""))
+        |> String.concat ", "
+    project (suite (tests fst)) (fun folder ->
         let code, _, errors = invoke [ "approve"; "--project"; folder ]
         Assert.True((code = 0), errors)
-        write folder (one "x" after)
+        write folder (tests snd)
         let code, codes, _ = run folder
-        Assert.Equal((1, [ "V008" ]), (code, codes)))
+        Assert.Equal((1, List.replicate cases.Length "V008"), (code, codes)))
 
 [<Fact>]
 let ``no name of a test or snapshot leaves the snapshot folder`` () =

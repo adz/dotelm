@@ -63,26 +63,45 @@ let private source expression =
 let private results (text: string) =
     JsonNode.Parse(text).["results"].AsArray() |> Seq.map (fun item -> item["id"].GetValue<string>(), item) |> Map.ofSeq
 
-[<Theory>]
-[<InlineData("Expect.true \"False\" False", "V002", "False")>]
-[<InlineData("Debug.todo \"fault\"", "V003", "F006")>]
-[<InlineData("Expect.true \"crash\" (Verification.crash ())", "V003", "thrown in isolated worker")>]
-[<InlineData("Expect.true \"died\" (Verification.die ())", "V003", "stopped unexpectedly")>]
-[<InlineData("Expect.equal 0 (recursive 0)", "V003", "F007")>]
-[<InlineData("endless 0", "V004", "time limit")>]
-[<InlineData("Expect.true \"hang\" (Verification.hang ())", "V004", "time limit")>]
-[<InlineData("Expect.true \"flood\" (Verification.flood ())", "V004", "output limit")>]
-[<InlineData("Expect.true \"memory\" (Verification.memory ())", "V004", "memory limit")>]
-let ``an unsafe leaf fails with its own code without hiding its sibling`` expression expected detail =
-    project (source expression) (fun folder ->
-        let budget = if detail = "time limit" then 1000 else Verification.defaults.Limits.EvaluationMilliseconds
+/// Every case is a test of one suite, each followed by a test that must still pass.
+let private unsafe budget (cases: (string * string * string) list) =
+    let tests =
+        cases
+        |> List.mapi (fun number (expression, _, _) ->
+            $"test \"broken{number}\" (\\_ -> {expression})\n    , test \"after{number}\" (\\_ -> Expect.pass)")
+        |> String.concat "\n    , "
+    let text = (source "Expect.pass").Replace("test \"broken\" (\\_ -> Expect.pass)", tests)
+    project text (fun folder ->
         let code, output, errors = run budget folder
         Assert.True((code = 1), output + errors)
         let found = results output
-        Assert.True(found.ContainsKey "Spec.suite/safety/broken", output)
-        Assert.Equal(expected, found["Spec.suite/safety/broken"].["code"].GetValue<string>())
-        Assert.Contains(detail, found["Spec.suite/safety/broken"].["found"].GetValue<string>())
-        Assert.Equal("V001", found["Spec.suite/safety/after"].["code"].GetValue<string>()))
+        for number, (expression, expected, detail) in List.indexed cases do
+            let broken = found[$"Spec.suite/safety/broken{number}"]
+            let told = broken["found"].GetValue<string>()
+            Assert.True(
+                (broken["code"].GetValue<string>() = expected && told.Contains detail),
+                expression + ": " + told
+            )
+            Assert.Equal("V001", found[$"Spec.suite/safety/after{number}"].["code"].GetValue<string>()))
+
+[<Fact>]
+let ``an unsafe leaf fails with its own code without hiding its sibling`` () =
+    unsafe Verification.defaults.Limits.EvaluationMilliseconds [
+        "Expect.true \"False\" False", "V002", "False"
+        "Debug.todo \"fault\"", "V003", "F006"
+        "Expect.true \"crash\" (Verification.crash ())", "V003", "thrown in isolated worker"
+        "Expect.true \"died\" (Verification.die ())", "V003", "stopped unexpectedly"
+        "Expect.equal 0 (recursive 0)", "V003", "F007"
+        "Expect.true \"flood\" (Verification.flood ())", "V004", "output limit"
+        "Expect.true \"memory\" (Verification.memory ())", "V004", "memory limit"
+    ]
+
+[<Fact>]
+let ``a leaf that never ends fails at the time limit without hiding its sibling`` () =
+    unsafe 1000 [
+        "endless 0", "V004", "time limit"
+        "Expect.true \"hang\" (Verification.hang ())", "V004", "time limit"
+    ]
 
 [<Fact>]
 let ``a timeout kills and reaps the worker descendants`` () =

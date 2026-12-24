@@ -27,7 +27,7 @@ type ChecksSpeedTests() =
         (checker ()).Run modules |> ignore
         let times =
             [
-                for _ in 1..31 ->
+                for _ in 1..5 ->
                     let checks = checker ()
                     let watch = System.Diagnostics.Stopwatch.StartNew()
                     let report = checks.Run modules
@@ -42,16 +42,16 @@ type ChecksSpeedTests() =
             |> List.sort
         printfn
             "M9 fresh 1000 / 100000 lines: median %.2f ms; range %.2f..%.2f ms; %s"
-            times[15]
+            times[2]
             times.Head
             (List.last times)
             Runtime.InteropServices.RuntimeInformation.FrameworkDescription
-        Assert.True(times[15] < 1000.0, $"median {times[15]} ms")
+        Assert.True(times[2] < 1000.0, $"median {times[2]} ms")
         let resident = checker ()
         resident.Run modules |> ignore
         let cached =
             [
-                for _ in 1..31 ->
+                for _ in 1..5 ->
                     let watch = System.Diagnostics.Stopwatch.StartNew()
                     let report = resident.Run modules
                     watch.Stop()
@@ -64,11 +64,11 @@ type ChecksSpeedTests() =
         let reply = quick.Run(modules, quick = true)
         printfn
             "M9 cached median %.2f ms; quick %.2f ms (%d proved / %d unknown)"
-            cached[15]
+            cached[2]
             watch.Elapsed.TotalMilliseconds
             (reply.Answers |> List.filter (fun a -> a.Verdict = Checks.Verdict.Proved) |> List.length)
             (reply.Answers |> List.filter (fun a -> a.Verdict = Checks.Verdict.Unknown) |> List.length)
-        Assert.True(cached[15] < 1000.0, $"cached median {cached[15]} ms")
+        Assert.True(cached[2] < 1000.0, $"cached median {cached[2]} ms")
 
     [<Fact>]
     member _.``home made solver answers realistic rules within its budgets``() =

@@ -73,17 +73,15 @@ let ``sample streams depend on seed and leaf identity not discovery order or fil
             (sampleResult changed).["basis"].GetValue<string>()
         ))
 
-[<Theory>]
-[<InlineData("Fuzz.custom (Random.map (\\_ -> loop 0) (Random.constant ())) Shrink.noShrink")>]
-[<InlineData("Fuzz.custom (Random.constant 5) loop")>]
-let ``hanging fuzz generation and shrinking fail while the next leaf still runs`` fuzzer =
+[<Fact>]
+let ``hanging fuzz generation and shrinking fail while the next leaf still runs`` () =
     let body =
         "module Spec exposing (suite)\nimport Expect\nimport Fuzz\nimport Random\nimport Shrink\n"
-        + "import Test exposing (describe, test, fuzz)\nloop value = loop value\n"
-        + "suite = describe \"bounded\" [ fuzz ("
-        + fuzzer
-        + ") \"hang\" (\\_ -> Expect.fail \"fail\"), "
-        + "test \"after\" (\\_ -> Expect.pass) ]\n"
+        + "import Test exposing (describe, test, fuzz)\nloop value = loop value\nsuite = describe \"bounded\"\n"
+        + "    [ fuzz (Fuzz.custom (Random.map (\\_ -> loop 0) (Random.constant ())) Shrink.noShrink) \"generating\""
+        + " (\\_ -> Expect.fail \"fail\")\n    , test \"between\" (\\_ -> Expect.pass)\n"
+        + "    , fuzz (Fuzz.custom (Random.constant 5) loop) \"shrinking\" (\\_ -> Expect.fail \"fail\")\n"
+        + "    , test \"after\" (\\_ -> Expect.pass)\n    ]\n"
     project body (fun folder ->
         let code, output, errors = run 1 1000 100 folder
         Assert.True((code = 1), output + errors)
@@ -91,9 +89,8 @@ let ``hanging fuzz generation and shrinking fail while the next leaf still runs`
             JsonNode.Parse(output).["results"].AsArray()
             |> Seq.map (fun result -> result["id"].GetValue<string>(), result["code"].GetValue<string>())
             |> Map.ofSeq
-        Assert.True(found.ContainsKey "Spec.suite/bounded/hang", output)
-        Assert.Equal("V004", found["Spec.suite/bounded/hang"])
-        Assert.Equal("V001", found["Spec.suite/bounded/after"]))
+        for name, expected in [ "generating", "V004"; "between", "V001"; "shrinking", "V004"; "after", "V001" ] do
+            Assert.Equal(Some expected, found |> Map.tryFind $"Spec.suite/bounded/{name}"))
 
 [<Theory>]
 [<InlineData("Fuzz.int", "Expect.atMost 100 value", "101", "shrinking completed", 2000)>]

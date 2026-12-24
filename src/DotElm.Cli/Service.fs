@@ -54,10 +54,9 @@ let serve
     |> Flow.scoped
     |> Flow.ensuring (Flow.sync (fun () -> state.Value.Loaded |> Option.iter (fun it -> (it :> IDisposable).Dispose())))
 
-/// Connects to a running compiler for as long as the work takes. One that is still starting gets a few seconds.
+/// Connects to a running compiler for as long as the work takes. Axial waits a second for one that is not there.
 let connected (pipe: string) (work: Connection -> Flow<'env, NetworkError, 'value>) =
-    let again = Schedule.spaced (TimeSpan.FromMilliseconds 100.) |> Schedule.intersect (Schedule.recurs 4)
-    Network.connect (Network.local pipe) |> Flow.retry again |> Flow.bind work |> Flow.scoped
+    Network.connect (Network.local pipe) |> Flow.bind work |> Flow.scoped
 
 /// Sends one line and waits for the line that answers it.
 let ask (line: string) (connection: Connection) : Flow<'env, NetworkError, string> = flow {

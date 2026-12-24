@@ -110,6 +110,11 @@ On 24 December 2026. A line leaves this list when it is built and described in `
   message or guide is changed only after comparing agents with the old and the new text.
 - *Readings kept on disk* until they are sent. A `Jobs.Queue` is only in memory.
 - *Changing the interval or the connection* of a control loop while it runs.
+- *Scans that are never late.* .NET's memory clean-up and the operating system can delay a scan, and nobody has measured by
+  how much. In order, each only if the one before is not enough: record how late the scans of a real control program are
+  for a day on a busy computer; real-time Linux with a processor core for the loop; a separate small watchdog that makes
+  the outputs safe when the loop goes quiet; native code for the scan alone, with one block of memory per scan and no
+  clean-up, which a pure function allows. None of it replaces a safety PLC or an interlock where people can be hurt.
 - *Stopping a long calculation* (17).
 - *Finished control programs on Windows 10 IoT Enterprise and on Yocto Linux.* Native code (AOT) first, as
   [examples/terminal](../examples/terminal/README.md) is built; one folder with .NET in it where that fails. Started as a

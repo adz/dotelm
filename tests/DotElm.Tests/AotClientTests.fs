@@ -140,22 +140,13 @@ let private agree (folder: string) (command: string list -> string list) =
         Assert.Equal(cliCode, clientCode)
 
 [<Fact>]
-let ``the AOT client answers exactly like the CLI`` () =
-    let folder = project ()
-    use cleanup = removeWhenFinished folder
-    write folder "A.elm" "module A exposing (value)\nvalue : Int\nvalue = 1\n"
-    try
-        agree folder (fun extra -> "check" :: extra)
-    finally
-        Directory.Delete(folder, true)
-
-[<Fact>]
-let ``related places and odd characters are identical`` () =
+let ``related places, odd characters and file names outside ASCII are identical`` () =
     let folder = project ()
     use cleanup = removeWhenFinished folder
     write folder "A.elm" "module A exposing (x)\nimport B\nx = B.y\n"
     write folder "B.elm" "module B exposing (y)\nimport A\ny = A.x\n"
     write folder "Odd.elm" "module Odd exposing (s)\nimport A\ns = \"tab\there 😀\" + 1\n"
+    write folder "M\u00f3dulo.elm" "module M\u00f3dulo exposing (x)\nx = 1 + \"one\"\n"
     try
         agree folder (fun extra -> "check" :: extra)
     finally
@@ -188,16 +179,6 @@ let ``a removed file is removed in both`` () =
         Assert.Equal<string>(cliOutput, clientOutput)
         Assert.Equal<string>(cliError, clientError)
         Assert.Equal(cliCode, clientCode)
-
-[<Fact>]
-let ``a file outside ASCII is named the same way`` () =
-    let folder = project ()
-    use cleanup = removeWhenFinished folder
-    write folder "M\u00f3dulo.elm" "module M\u00f3dulo exposing (x)\nx = 1\n"
-    try
-        agree folder (fun extra -> "check" :: extra)
-    finally
-        Directory.Delete(folder, true)
 
 [<Fact>]
 let ``an unreadable module says which path in both`` () =

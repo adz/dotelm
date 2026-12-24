@@ -85,7 +85,7 @@ string reply;
 try
 {
     using var conn = new NamedPipeClientStream(".", pipe, PipeDirection.InOut, PipeOptions.CurrentUserOnly);
-    conn.Connect(5000);
+    conn.Connect(500);
     var reader = new StreamReader(conn, new UTF8Encoding(false), false, 65536, true);
     var writer = new StreamWriter(conn, new UTF8Encoding(false), 65536, true) { NewLine = "\n" };
     writer.WriteLine(request);
