@@ -136,14 +136,22 @@ let ``libraries that no longer load are refused, and the old ones stay`` () =
     sources <- files ()
     Assert.Empty(errorsOf (snd (Protocol.handle state reload)))
 
+/// Serves in the background, and comes back once it listens. A client waits one second for a server, and on a busy
+/// machine it can take longer to start.
+let private served pipe stop =
+    let listening = new ManualResetEventSlim()
+    let serving =
+        Tasks.Task.Run(fun () ->
+            (Service.serve pipe (start ()) listening.Set).RunSynchronously(Host.live, stop) |> ignore)
+    Assert.True(listening.Wait 30000, "the service did not start")
+    serving
+
 [<Fact>]
 let ``clients that ask at once each get the answer to their own sources`` () =
     let catalog = build (files ())
     let pipe = $"dotelm-tests-{Guid.NewGuid():N}"
     use stop = new CancellationTokenSource()
-    let serving =
-        Tasks.Task.Run(fun () ->
-            (Service.serve pipe (start ()) ignore).RunSynchronously(Host.live, stop.Token) |> ignore)
+    let serving = served pipe stop.Token
     // Each has one module of its own and its own idea of the one they share.
     let sources index round = [
         file "Shared" $"module Shared exposing (..)\nvalue = ( {index}, {round}, () )\n"
