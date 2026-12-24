@@ -20,6 +20,8 @@ let private program =
                  entry "Resolve" "resolve"
                  entry "Checking" "check"
                  entry "Interfaces" "canonical"
+                 entry "Lowered" "lowered"
+                 entry "Lowered" "damaged"
                  entry "Catalog" "read"
                  entry "Project" "check"
                  entry "Graph" "shortestCycle"

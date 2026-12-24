@@ -139,6 +139,13 @@ let private checking = lazy (InElm.typesOf "Checking" "check")
 /// What Checking.elm gives.
 type Checked = { Resolved: Resolution; Typed: Typing; Dependency: Dependency; Errors: Diagnostic list }
 
+let private lowering = lazy (InElm.typesOf "Lowered" "lowered")
+let private meanings = lazy (ElmValues.toElm (fst lowering.Value).Head (Bootstrap.meanings Libraries.catalog.Value))
+let private libraryOffers = lazy (snd (Libraries.coreOf []))
+let private libraryOffersInElm = lazy (ElmValues.toElm (List.item 1 (fst lowering.Value)) libraryOffers.Value)
+
+let private core found = Core.Lower.run (Bootstrap.meanings Libraries.catalog.Value) libraryOffers.Value found
+
 let private same (context: ModuleContext) (report: ParseReport) =
     let text = context.Source.Text
     match report.Tree with
@@ -171,6 +178,8 @@ let private same (context: ModuleContext) (report: ParseReport) =
                 Text.Encoding.UTF8.GetString(Interfaces.canonical found.Interface),
                 InElm.call "Interfaces" "canonical" [ contract ] :?> string
             )
+            InElm.call "Lowered" "lowered" [ meanings.Value; libraryOffersInElm.Value; surrounding; text; theirs ]
+            |> demand (snd lowering.Value) (Some(Result<Core.Module, string list>.Ok(core found)))
 
 /// The surroundings of a text in a project that has the libraries.
 let private contextOf source =
@@ -578,6 +587,91 @@ let private typed = [
     ]
 ]
 
+/// Without errors, so that it is also turned into core.
+let private sound =
+    String.concat "\n" [
+        "module M exposing (Even, T(..), Point, divided, further)"
+        "type T = A | B Int | C T { a : Int }"
+        "type Box a = Box a (List a)"
+        "type Even = Even Int"
+        "invariant (Even number) -> modBy 2 number == 0"
+        "type alias Point = { x : Int, y : Int }"
+        "type alias Pair a = ( a, a )"
+        "restOfRecord = List.length [ \\r -> { r | x = 1 } ]"
+        "appended = List.length [ \\x -> x ++ x ]"
+        "appendedAndCompared = List.length [ \\x -> x ++ x < x ]"
+        "compared = List.length [ \\x y -> x < y ]"
+        "counted = List.length [ \\x -> x + 1 ]"
+        "anything = List.length []"
+        "further = let none = [] in let first x = x :: none in ( first 1, first \"a\" )"
+        "furtherTwice = let none = [] in let first x = ( x :: none, none ) in let second y = y :: none in"
+        "    ( first 1, second \"a\", 'c' :: none )"
+        "unused = let none = [] in 1"
+        "copies = let none = [] in ( 1 :: none, \"a\" :: none, 'c' :: none )"
+        "sameCopy = let none = [] in ( 1 :: none, 2 :: none, \"a\" :: none )"
+        "apart = let ( p, q ) = ( [], Nothing ) in ( 1 :: p, \"a\" :: p, ( q, q == Just 'c' ) )"
+        "apartFurther = let ( ( p, _ ) as whole, { x } ) = ( ( [], [] ), { x = 1 } ) in let first z = z :: p in"
+        "    ( first 1, first \"a\", x )"
+        "both = let ( p, q ) = let r = [] in ( r, r ) in ( 1 :: p, \"a\" :: q )"
+        "zeros = [ -0.0, -1.5, 1.5e3, -0e5, 0.0 ]"
+        "wholes = [ -0, -5, -0x10, 0xFF ]"
+        "opposite x = -x + -(x * 2)"
+        "logic a b c = a && b || c && not a"
+        "prefix = List.map2 (&&) [ True ] [ False ]"
+        "left f x = f <| x + 1"
+        "right x = x |> (+) 1 |> max 2 |> Box |> (\\box -> box [])"
+        "point = Point 1 2"
+        "half = Point 1"
+        "made = List.map2 Point [ 1 ] [ 2 ]"
+        "extra = (\\f -> f 1 2) (\\a b -> a - b) + (identity identity) 3"
+        "moved p = { p | y = p.x, x = p.y }"
+        "readIt = List.map .x [ point, moved point ]"
+        "taken ( a, ( b, c ) as inner ) { x, y } (Box d _) = ( a + b + c + x + y, inner, d )"
+        "nested value = case value of"
+        "    C (C (B 1) _) { a } -> a"
+        "    C (B n) _ -> n"
+        "    B 1 -> 1"
+        "    C A { a } -> a + 1"
+        "    B n -> n"
+        "    _ -> 0"
+        "lists items = case items of"
+        "    [] -> 0"
+        "    [ 1 ] -> 1"
+        "    [ a, 2 ] -> a"
+        "    a :: (b :: _) as rest -> a + b + List.length rest"
+        "    a :: _ -> a"
+        "texts word letter = case ( word, letter ) of"
+        "    ( \"a\", 'b' ) -> 1"
+        "    ( \"a\", _ ) -> 2"
+        "    ( _, 'b' ) -> 3"
+        "    ( \"c\", 'd' ) -> 4"
+        "    _ -> 5"
+        "flags a b = case ( a, b ) of"
+        "    ( True, False ) -> 1"
+        "    ( False, _ ) -> 2"
+        "    ( True, True ) -> 3"
+        "sizes n = case n of"
+        "    16 -> 1"
+        "    0x11 -> 2"
+        "    _ -> 3"
+        "mutual ="
+        "    let"
+        "        even n = if n == 0 then True else odd (n - 1)"
+        "        odd n = if n == 0 then False else even (n - 1)"
+        "        twice f = \\x -> f (f x)"
+        "        value = \\x -> x"
+        "    in"
+        "    ( even 4, twice (\\x -> x + 1) 1, ( value 1, value \"a\" ) )"
+        "divided : Int -> Int -> Int"
+        "divided a b ="
+        "    requires b > 0"
+        "    ensures result <= a"
+        "    requires a >= 0"
+        "    ensures result >= 0"
+        "    a // b"
+        ""
+    ]
+
 let private word = Regex(@"[A-Za-z_][A-Za-z_0-9.]*|[-+*/<>=|:&^]+|[0-9]+", RegexOptions.CultureInvariant)
 
 /// Puts words of the text, or a few that mean something, in the places of others.
@@ -628,15 +722,43 @@ let private otherwise (random: Random) (context: ModuleContext) =
     }
 
 [<Fact>]
+let ``rare expressions without errors become the same core`` () =
+    let source = { Id = { Package = "app"; Name = [ "M" ] }; Path = "src/M.elm"; Text = sound }
+    let context, report = (contextOf source).Value
+    let _, result = Checker.examine context report.Tree.Value
+    Assert.Empty result.Diagnostics
+    same context report
+
+[<Theory>]
+[<InlineData("a = missing", "a name is broken", "a name is broken")>]
+[<InlineData("a x = case x of\n    Missing -> 1", "a pattern is broken", "a pattern is broken")>]
+[<InlineData("a (Just x) = x",
+             "a parameter's pattern does not always fit; a name is used where it means nothing",
+             "a parameter's pattern does not always fit; a name is used where it means nothing")>]
+[<InlineData("type T = A | B\na x = case x of\n    A -> 1\n    B -> 2", "nothing", "no branch applies")>]
+[<InlineData("type T = A | B\na x = case x of\n    A -> 1", "no branch applies", "no branch applies")>]
+let ``a module that should not have been lowered says why instead of becoming a program`` text whole withoutTypes =
+    let text = $"module M exposing (..)\n{text}\n"
+    let source = { Id = { Package = "app"; Name = [ "M" ] }; Path = "src/M.elm"; Text = text }
+    let context, _ = (contextOf source).Value
+    let surrounding = ElmValues.toElm (fst resolving.Value).Head (surroundings context)
+    let names = InElm.call "Resolve" "resolve" [ surrounding; InElm.call "Parsing" "parse" [ text ] ]
+    let result = InElm.call "Checking" "check" [ surrounding; names.GetType().GetField("Item0").GetValue names ]
+    let said =
+        InElm.call "Lowered" "damaged" [ meanings.Value; libraryOffersInElm.Value; surrounding; text; result ]
+        :?> DotElm.ElmList<string>
+    Assert.Equal<string list>([ whole; withoutTypes ], List.ofArray (said.ToArray()))
+
+[<Fact>]
 let ``broken texts check the same, and so do their mistakes`` () =
     let small =
         sources.Value
         |> List.filter (fun source -> source.Id.Package = "app" && source.Text.Length < 6000)
         |> List.map _.Text
-    let texts = Array.ofList (List.concat [ for _ in 1..15 -> rare @ typed @ typed ] @ small)
+    let texts = Array.ofList (List.concat [ for _ in 1..15 -> sound :: rare @ typed @ typed ] @ small)
     for seed in 1..1500 do
         let random = Random seed
-        let own = rare @ typed
+        let own = sound :: rare @ typed
         let text = if seed <= own.Length then own[seed - 1] else changed random texts[random.Next texts.Length]
         let source = { Id = { Package = "app"; Name = [ "M" ] }; Path = "src/M.elm"; Text = text }
         contextOf source |> Option.iter (fun (context, report) -> same (otherwise random context) report)

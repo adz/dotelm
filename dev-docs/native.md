@@ -75,7 +75,8 @@ part equal to the F# one, so a change to one needs the same change to the other.
 | Imports, names, operators, what is exposed | `Imports`, `Scope`, `Lookup`, `Definitions`, `Exports`, `Resolve` | `ElmCheckingTests`: every Elm file here, and texts with random mistakes, permissions and failed imports |
 | Types, missing cases, what importers see | `Solve`, `Infer`, `Coverage`, `Interfaces`, `Checking` | the same tests, which compare all that is found out about a module |
 | Libraries, which modules to check, in what order and surroundings | `Json`, `Catalog`, `Project` | `ElmProjectTests`: the libraries, and random projects with circles, wrong names and missing modules |
-| From checked modules to C | not yet | |
+| From checked modules to a plain core without syntax | `Core`, `Lower`, `Meanings` | `ElmCheckingTests`: the same core, down to the numbering |
+| From core to C | not yet | |
 
 Reading 100,000 lines into trees, on the same laptop:
 
@@ -102,6 +103,22 @@ Modules that do not import one another can be checked at once, which neither num
 
 The tool changes over when the parts in Elm give the same answers and are about as fast. On .NET they are slower, so they
 change over as a native program. The last compiler that works builds the next one.
+
+### When the compiler finds that it is wrong
+
+A step may rely on what an earlier one has shown, such as that some branch of a `case` applies. Where that turns out to be
+false, the step leaves a mark that says what is wrong, and gives those marks instead of a program. It never continues with
+a made-up value.
+
+### To clean up after the change
+
+The parts in Elm follow the F# ones step by step, down to how things are numbered, because that is how they are compared.
+Once the compiler builds itself they can have a shape of their own:
+
+- State that is handed from step to step by name in `Lower`.
+- Functions with six or seven parameters.
+- `Parsing`, `Infer` and `Definitions`, which have more than 1,700 lines each.
+- The trial that writes C by joining pieces of text.
 
 ## Next
 

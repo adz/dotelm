@@ -6,6 +6,7 @@ module Infer exposing (Typed, infer)
 import Checked exposing (..)
 import Context exposing (Context, Language)
 import Dict exposing (Dict)
+import Numbers exposing (isWhole)
 import Reports exposing (Diagnostic, Related, Reports)
 import Resolve exposing (ResolvedModule)
 import Resolved exposing (Binder, Binding(..), Expr(..), Group(..), Head, Pattern(..), PatternForm, Reference)
@@ -569,12 +570,6 @@ literal scope value state =
 
         Resolved.Character _ ->
             ( plain (language state).char, state )
-
-
-isWhole : String -> Bool
-isWhole digits =
-    String.startsWith "0x" digits
-        || not (String.any (\letter -> letter == '.' || letter == 'e' || letter == 'E') digits)
 
 
 

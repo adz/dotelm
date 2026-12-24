@@ -7,6 +7,7 @@ import Checked exposing (..)
 import Context exposing (Context)
 import Dict
 import Infer exposing (Typed)
+import Numbers exposing (decimal, isWhole)
 import Reports exposing (Diagnostic, Reports)
 import Resolve exposing (ResolvedModule)
 import Resolved exposing (Binding(..), Expr(..), Group(..), Head(..), Pattern(..))
@@ -408,11 +409,6 @@ isTooLarge sign digits =
         && (String.length number > 19 || (String.length number == 19 && number > largest))
 
 
-isWhole : String -> Bool
-isWhole digits =
-    String.startsWith "0x" digits || String.all Char.isDigit digits
-
-
 isInt : Env -> Type -> Bool
 isInt { context, typed } kind =
     case kind of
@@ -424,66 +420,6 @@ isInt { context, typed } kind =
 
         _ ->
             False
-
-
-{-| A whole number in decimal, whatever its size.
--}
-decimal : String -> String
-decimal digits =
-    if String.startsWith "0x" digits then
-        digits
-            |> String.dropLeft 2
-            |> String.toList
-            |> List.foldl (\digit number -> timesSixteen (valueOf digit) number) []
-            |> List.reverse
-            |> List.map String.fromInt
-            |> String.concat
-            |> orZero
-
-    else
-        digits
-
-
-orZero : String -> String
-orZero text =
-    if text == "" then
-        "0"
-
-    else
-        text
-
-
-valueOf : Char -> Int
-valueOf digit =
-    let
-        code =
-            Char.toCode (Char.toLower digit)
-    in
-    if code >= 97 then
-        code - 87
-
-    else
-        code - 48
-
-
-{-| A number is its decimal digits here, the last first.
--}
-timesSixteen : Int -> List Int -> List Int
-timesSixteen carried number =
-    case number of
-        [] ->
-            if carried == 0 then
-                []
-
-            else
-                modBy 10 carried :: timesSixteen (carried // 10) []
-
-        digit :: rest ->
-            let
-                sum =
-                    digit * 16 + carried
-            in
-            modBy 10 sum :: timesSixteen (sum // 10) rest
 
 
 

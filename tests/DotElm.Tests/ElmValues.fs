@@ -19,6 +19,9 @@ let private remembered (find: 'key -> 'found) =
 /// What a record's field in Elm is called in F#, where that is not the same word.
 let private fieldNames = [
     "home", "Module"
+    "home", "Id"
+    "owner", "Type"
+    "kind", "Type"
     "payload", "PayloadVariable"
     "message", "MessageVariable"
     "names", "AnnotationNames"
@@ -31,6 +34,7 @@ let private fieldNames = [
 let private caseNames =
     Map.ofList [
         "Any", "Unconstrained"
+        "Error", "Err"
         "Left", "LeftFirst"
         "Right", "RightFirst"
         "Non", "NoneFirst"
@@ -131,7 +135,8 @@ let private isUnion = remembered (fun (kind: Type) -> FSharpType.IsUnion kind)
 let private caseOf (target: Type) (cases: Made array) (value: obj) =
     if not (value :? SourceRange) && isUnion (value.GetType()) then
         let name, values = unionCase value
-        let candidates = [ name; name + "Pattern"; name + "Key" ] @ Option.toList (Map.tryFind name caseNames)
+        let endings = [ ""; "Pattern"; "Key"; "Test"; "Place" ]
+        let candidates = List.map ((+) name) endings @ Option.toList (Map.tryFind name caseNames)
         match candidates |> List.tryPick (fun name -> cases |> Array.tryFind (fun case -> case.Name = name)) with
         | Some case -> case, values
         | None -> failwith $"{target} has no {name}"
@@ -208,6 +213,15 @@ let rec private pairs (dictionary: obj) (rest: (obj * obj) list) =
         |> fun after -> (read dictionary "Item1", read dictionary "Item2") :: after
         |> pairs (read dictionary "Item3")
 
+/// A number after its sign.
+let private numberOf (digits: string) =
+    if digits.StartsWith '-' then
+        match Lexer.number (digits.Substring 1) with
+        | Integer whole -> Integer -whole
+        | FloatingPoint(significand, exponent) -> FloatingPoint(-significand, exponent)
+    else
+        Lexer.number digits
+
 /// The first place where a value of the Elm version is not what the F# one is, with both values.
 let rec difference (target: Type) (path: string) (ours: obj) (theirs: obj) : string option =
     let several item ours theirs =
@@ -244,7 +258,7 @@ let rec difference (target: Type) (path: string) (ours: obj) (theirs: obj) : str
             fields $"{path}.{case.Name}" case values theirs
     | Plain ->
         match ours, theirs with
-        | (:? NumericLiteral as number), (:? string as digits) when Lexer.number digits = number -> None
+        | (:? NumericLiteral as number), (:? string as digits) when numberOf digits = number -> None
         | (:? int as whole), (:? int64 as other) when int64 whole = other -> None
         | (:? Rune as character), (:? string as text) when string character = text -> None
         | null, _ -> None
