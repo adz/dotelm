@@ -35,7 +35,10 @@ copies the list, allocates 160 MB. The same is done wherever a program says `Lis
 To read a text one place at a time, write `List.head (String.toList (String.dropLeft place text))`, on one line or with
 `|>`. Compiled code looks at that place and copies nothing: a scan of 20,000 characters takes 19 ms, where copying the rest
 of the text at every place took 3 seconds. Places count as in `String.length`, so step over a character beyond `0xFFFF`
-by two. Keep the three calls together: with a `let` between them the text is copied.
+by two. Keep the three calls together: with a `let` between them the text is copied. `List.length (String.toList text)`,
+the number of characters, makes no list either.
+
+Comparing with a constructor that holds nothing, as in `state == Closed`, and with an empty list creates nothing.
 
 The trial's tree took 66 ms: it had one class with nulls for empty trees, where a real custom type has a case for each and a
 tag (120 MB allocated against 105 MB).

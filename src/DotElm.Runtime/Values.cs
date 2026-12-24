@@ -21,6 +21,10 @@ public abstract class ElmValue
     public abstract bool Same(ElmValue other, Equality work);
     public abstract void Show(Display to);
 
+    /// <summary>Whether another value of the same type surely differs, without a look at its parts. False says nothing.
+    /// </summary>
+    public virtual bool DiffersAtOnce(ElmValue other) => false;
+
     /// <summary>The order of two lists or tuples of the same type.</summary>
     public virtual int Order(ElmValue other) => throw new InvalidOperationException("This type has no order.");
 }
@@ -32,6 +36,8 @@ public abstract class ElmUnion(int tag) : ElmValue, IWordy
 
     /// <summary>Whether it is written with arguments after its name.</summary>
     public virtual bool IsWordy => true;
+
+    public override bool DiffersAtOnce(ElmValue other) => other is ElmUnion that && Tag != that.Tag;
 }
 
 /// <summary>What <c>(++)</c> joins, besides strings.</summary>
@@ -116,6 +122,8 @@ public sealed class ElmList<A> : ElmValue, IAppendable
             made.Add(at.Head);
         return made.Finish(other);
     }
+
+    public override bool DiffersAtOnce(ElmValue other) => other is ElmList<A> that && IsEmpty != that.IsEmpty;
 
     public override bool Same(ElmValue other, Equality work)
     {

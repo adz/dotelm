@@ -99,6 +99,23 @@ public static class Strings
         return unit < 128 ? Plain[unit] : new Maybe<Rune>.Just(At(text, (int)index, out _));
     }
 
+    /// <summary><c>List.length (String.toList text)</c> without the list.</summary>
+    [Elm("Elm.Kernel.String.characters")]
+    public static long Characters(string text)
+    {
+        // Only a character of two places makes this other than the length, and hardly any text has one.
+        var first = text.AsSpan().IndexOfAnyInRange('\uD800', '\uDFFF');
+        if (first < 0)
+            return text.Length;
+        long count = first;
+        for (var index = first; index < text.Length; count++)
+        {
+            At(text, index, out var length);
+            index += length;
+        }
+        return count;
+    }
+
     [Elm("Elm.Kernel.String.map")]
     public static string Map(Fn<Rune, Rune> function, string text)
     {

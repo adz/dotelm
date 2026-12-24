@@ -442,6 +442,59 @@ let ``looking at every place in a text copies nothing`` () =
     // The rest of the text at every place would be 400,000,000 bytes.
     Assert.InRange(bytes, 0L, 2_000_000L)
 
+[<Fact>]
+let ``counting the characters of a text makes no list`` () =
+    // Beside the same through a let, which is worked out as it is written.
+    let slow = "slow text = let all = String.toList text in List.length all\n"
+    for text in [ ""; "a"; "word"; "a\\u{1F648}b"; "\\u{1F648}\\u{1F649}"; "\\u{00E9}\\u{4E2D}"; "\\u{FFFD}" ] do
+        shows "True" $"{slow}it = List.length (String.toList \"{text}\") == slow \"{text}\""
+    // Half a character is one of its own.
+    shows
+        "(1,2)"
+        ("half = String.slice 0 1 \"\\u{1F648}\"\n"
+         + "it = ( half |> String.toList |> List.length, half ++ half |> String.toList |> List.length )")
+    let body = "module M exposing (..)\nit : Int\nit = String.repeat 100000 \"a\" |> String.toList |> List.length"
+    let running = Generated.Running(compile [ source "M" body ])
+    let before = GC.GetAllocatedBytesForCurrentThread()
+    running.Start()
+    let bytes = GC.GetAllocatedBytesForCurrentThread() - before
+    Assert.Equal("100000", running.Show("M", "it"))
+    // Making the text takes 800,000 bytes, and its list would be 3,200,000 more.
+    Assert.InRange(bytes, 200_000L, 1_500_000L)
+
+[<Fact>]
+let ``values that differ at once are compared without making anything`` () =
+    let body =
+        "module M exposing (..)\ntype Kind = Name | Number | Wrong String\n"
+        + "kind n = if n == 1 then Name else if n == 2 then Number else Wrong \"no\"\n"
+        + "count n found = if n == 0 then found else count (n - 1) (if step n then found + 1 else found)\n"
+        + "wrong = kind 3\nitems = [ 1 ]\n"
+        + "step n = kind (modBy 2 n + 1) /= Name && wrong /= Number && items /= [] && [] /= items\n"
+        + "it : Int\nit = count 100000 0"
+    let running = Generated.Running(compile [ source "M" body ])
+    let before = GC.GetAllocatedBytesForCurrentThread()
+    running.Start()
+    let bytes = GC.GetAllocatedBytesForCurrentThread() - before
+    Assert.Equal("50000", running.Show("M", "it"))
+    Assert.InRange(bytes, 0L, 100_000L)
+
+[<Fact>]
+let ``values of different and of the same constructors are compared as Elm does`` () =
+    let types = "type Kind = Name | Number | Wrong (List Int)\n"
+    shows
+        "[True,False,False,False,True,False]"
+        (types
+         + "it = [ Name == Name, Name == Number, Name == Wrong [], Wrong [] == Number"
+         + ", Wrong [ 1 ] == Wrong [ 1 ], Wrong [ 1 ] == Wrong [] ]")
+    shows
+        "[True,False,False,True]"
+        "it = [ [] == [ 1 ] |> not, [ 1 ] == [], [ 1 ] == [ 2 ], List.filter (\\n -> n > 1) [ 1 ] == [] ]"
+    shows
+        "[False,True,True,False]"
+        ("import Dict\nempty = Dict.fromList [ ( 1, 2 ) ] |> Dict.remove 1\n"
+         + "it = [ Dict.fromList [ ( 1, 2 ) ] == Dict.empty, empty == Dict.empty, Dict.empty == empty"
+         + ", Just 1 == Nothing ]")
+
 /// Literals around everything that could make a check with a known operand go wrong.
 let private literals = [
     Int64.MinValue

@@ -19,6 +19,9 @@ let private foldReversed = "Elm.Kernel.List.foldReversed"
 /// The character at a place in a text, without a copy of the rest of the text.
 let private characterAt = "Elm.Kernel.String.at"
 
+/// How many characters a text has, without a list of them.
+let private characters = "Elm.Kernel.String.characters"
+
 /// A call of one of elm/core's functions.
 let private (|CoreCall|_|) home name (item: Expr) =
     match item.Form with
@@ -26,10 +29,15 @@ let private (|CoreCall|_|) home name (item: Expr) =
         Some given
     | _ -> None
 
-let private isListHead (item: Expr) =
+let private isOfList name (item: Expr) =
     match item.Form with
-    | Form.Global(called, _) -> isList called.Module && called.Name = "head"
+    | Form.Global(called, _) -> isList called.Module && called.Name = name
     | _ -> false
+
+/// The same expression as a call of a view, which has no type variables.
+let private viewed view (item: Expr) (called: Expr) (given: Expr list) =
+    let kind = (given, item.Type) ||> List.foldBack (fun argument result -> Type.Function(argument.Type, result))
+    { item with Form = Form.Apply({ called with Type = kind; Form = Form.External(view, []) }, given) }
 
 /// `List.foldl f start (List.reverse items)`. elm/core's `foldr` is this beyond about 2,000 items, and its `map` and
 /// `filter` are made of `foldr`.
@@ -43,11 +51,11 @@ let rec private rewrite (item: Expr) =
         let head = { head with Form = Form.External(foldReversed, types) }
         { item with Form = Form.Apply(head, [ step; start; items ]) }
     | Form.Apply(called, [ CoreCall "String" "toList" [ CoreCall "String" "dropLeft" [ place; text ] ] ]) when
-        isListHead called
+        isOfList "head" called
         ->
-        let kind = Type.Function(place.Type, Type.Function(text.Type, item.Type))
-        let called = { called with Type = kind; Form = Form.External(characterAt, []) }
-        { item with Form = Form.Apply(called, [ place; text ]) }
+        viewed characterAt item called [ place; text ]
+    | Form.Apply(called, [ CoreCall "String" "toList" [ text ] ]) when isOfList "length" called ->
+        viewed characters item called [ text ]
     | _ -> { item with Form = form }
 
 /// Functions of elm/core's `List` that have a loop of their own, by name, with what runs instead of their bodies.
@@ -106,7 +114,8 @@ let private apply (scheme: Scheme) (item: Module) =
     let added =
         List.choose id [
             used foldReversed |> Option.map (fun _ -> foldReversed, scheme)
-            used characterAt |> Option.map (fun call -> characterAt, { Variables = []; Body = call.Type })
+            for view in [ characterAt; characters ] do
+                used view |> Option.map (fun call -> view, { Variables = []; Body = call.Type })
         ]
     if added.IsEmpty then
         item
@@ -121,6 +130,8 @@ let run (library: Generate.Library.Library) (modules: Map<ModuleId, Module>) : M
         |> Map.tryFindKey (fun id _ -> isList id)
         |> Option.bind (fun home -> Definitions.tryFindIn modules { Module = home; Name = "foldl" })
     match foldl with
-    | Some(_, definition) when Seq.append [ characterAt ] loops.Values |> Seq.forall library.Functions.ContainsKey ->
+    | Some(_, definition) when
+        Seq.append [ characterAt; characters ] loops.Values |> Seq.forall library.Functions.ContainsKey
+        ->
         modules |> Map.map (fun _ item -> made.GetValue(item, fun item -> apply (signature definition) item))
     | _ -> modules

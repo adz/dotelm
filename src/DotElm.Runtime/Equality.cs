@@ -43,6 +43,8 @@ public sealed class Equality
             return true;
         if (left is string text)
             return text.Equals(right as string);
+        if (left is ElmValue value && right is ElmValue other && value.DiffersAtOnce(other))
+            return false;
         var work = new Equality(place, range);
         if (!work.Parts(left, right))
             return false;
