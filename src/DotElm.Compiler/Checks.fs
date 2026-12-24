@@ -2313,7 +2313,11 @@ module private OpenedProofs =
     let private effort, private steps = 2000000, 2
 
     let private basis steps isInductive =
-        let opened: string = if steps = 1 then "1 step" else $"{string<int> steps} steps"
+        let opened: string =
+            match steps with
+            | 0 -> "in place"
+            | 1 -> "1 step"
+            | _ -> $"{string<int> steps} steps"
         "all signed 64-bit inputs, and lists and other data of any size; "
         + (if isInductive then "by induction, with calls opened " else "calls opened ")
         + opened

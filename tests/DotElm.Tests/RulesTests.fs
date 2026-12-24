@@ -356,7 +356,8 @@ let ``contract callers name the current transitive prerequisite instead of trust
             "False", Checks.Verdict.Unknown
             "result == number", Checks.Verdict.Proved
         ] do
-        let report = resident.Run(lower (sources condition))
+        // A full check goes by the code of `keep` alone, which makes the law true whatever `keep` promises.
+        let report = resident.Run(lower (sources condition), quick = true)
         let law = report.Answers |> List.find (fun answer -> answer.Property.Name = "identity")
         Assert.True(law.Verdict = expected, Checks.text report)
         if expected = Checks.Verdict.Unknown then
