@@ -242,6 +242,57 @@ let ``a watched control program makes its outputs safe before the next version s
             finally
                 if not running.HasExited then running.Kill true)
 
+[<Fact>]
+let ``a program whose main takes a record gets its settings from a file and from the environment`` () =
+    inFolder (fun folder ->
+        dotelm folder [ "new"; "shop" ] |> expect 0 "Made shop"
+        let shop = Path.Combine(folder, "shop")
+        let main =
+            """module Main exposing (Settings, main)
+
+import Task exposing (Task)
+
+
+type alias Settings =
+    { port_ : Int
+    , ratio : Float
+    , isQuiet : Bool
+    , unitName : String
+    , limit : Maybe Int
+    }
+
+
+main : Settings -> Task String ()
+main settings =
+    Task.fail (Debug.toString settings)
+"""
+        let main = main.Replace("port_", "stopPort")
+        let write name (text: string) = File.WriteAllText(Path.Combine(shop, name), text)
+        let run () = dotelm shop [ "run"; "--project"; "." ]
+        write "src/Main.elm" main
+        let code, _, errors = run ()
+        Assert.Equal(2, code)
+        for part in [ "isQuiet is missing"; "ratio is missing"; "SETTING_STOP_PORT"; "unitName is missing" ] do
+            Assert.Contains(part, errors)
+        Assert.DoesNotContain("limit is", errors)
+        write "settings.json" """{ "stopPort": 502, "ratio": 1, "isQuiet": true, "unitName": "tank" }"""
+        let expected = "{ isQuiet = True, limit = Nothing, ratio = 1, stopPort = 502, unitName = \"tank\" }"
+        run () |> expect 1 (expected.Replace("\"", "\\\""))
+        // The file is read at every start, also of a program that is not made again.
+        write
+            "settings.json"
+            """{ "stopPort": "secret", "ratio": 1, "isQuiet": true, "unitName": "tank", "stopProt": 1 }"""
+        let code, _, errors = run ()
+        Assert.Equal(2, code)
+        Assert.Contains("stopPort in ./settings.json must be a whole number.", errors)
+        Assert.Contains("has stopProt, which is not a setting", errors)
+        Assert.DoesNotContain("secret", errors)
+        write "src/Main.elm" (main.Replace("limit : Maybe Int", "limit : List Int"))
+        run () |> expect 1 "Give limit such a type"
+        let number = "main : Settings -> Int\nmain settings =\n    settings.stopPort\n"
+        write "src/Main.elm" (main.Substring(0, main.IndexOf "main : Settings") + number)
+        run () |> expect 1 "Main.main is not something that runs.")
+
 /// Many programs save by emptying the file and then writing it.
 [<Fact>]
 let ``someone who watches does not see a file that is being saved, but does see one that stays empty`` () =

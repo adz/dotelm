@@ -1,4 +1,4 @@
-module Main exposing (main)
+module Main exposing (Settings, main)
 
 import Control
 import Modbus
@@ -6,23 +6,28 @@ import Tank
 import Task exposing (Task)
 
 
-{-| Input registers 0 and 1 are the level and the temperature, input 0 is the stop button, and coils 0 and 1 are the
-heater and the inlet valve.
+{-| Where the PLC is. The values are in settings.json.
 -}
-plc : Modbus.Device
-plc =
-    Modbus.device "127.0.0.1" 1502 1
+type alias Settings =
+    { address : String
+    , tcpPort : Int
+    , unit : Int
+    }
 
 
-main : Task String ()
-main =
+main : Settings -> Task String ()
+main settings =
+    let
+        plc =
+            Modbus.device settings.address settings.tcpPort settings.unit
+    in
     Control.run
         { every = 100
         , limit = 50
         , keep = 10 * 60 * 1000
-        , read = read
+        , read = read plc
         , scan = Tank.scan
-        , write = write
+        , write = write plc
         , safe = Tank.safe
         , down = \_ -> []
         , retry = 1000
@@ -30,8 +35,10 @@ main =
         }
 
 
-read : Task String Tank.Inputs
-read =
+{-| Input registers 0 and 1 are the level and the temperature, and input 0 is the stop button.
+-}
+read : Modbus.Device -> Task String Tank.Inputs
+read plc =
     Task.map2 Tuple.pair (Modbus.readInputRegisters plc 0 2) (Modbus.readInputs plc 0 1)
         |> Task.andThen
             (\values ->
@@ -45,6 +52,8 @@ read =
             )
 
 
-write : Tank.Outputs -> Task String ()
-write outputs =
+{-| Coils 0 and 1 are the heater and the inlet valve.
+-}
+write : Modbus.Device -> Tank.Outputs -> Task String ()
+write plc outputs =
     Modbus.writeCoils plc 0 [ outputs.heater, outputs.inlet ]

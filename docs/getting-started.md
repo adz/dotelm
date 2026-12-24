@@ -82,6 +82,38 @@ neverTakesMoreThanWanted wanted onShelf =
     wanted < 0 || onShelf < 0 || Tuple.first (Stock.take wanted onShelf) <= wanted
 ```
 
+## Settings
+
+A program that needs settings, such as an address, says which. Its `main` takes a record of them:
+
+```elm
+type alias Settings =
+    { address : String
+    , tcpPort : Int
+    , note : Maybe String
+    }
+
+
+main : Settings -> Task String ()
+main settings =
+    ...
+```
+
+`dotelm run` reads them once, before anything of the program runs, from `settings.json` beside `elm.json`:
+
+```json
+{ "address": "192.168.1.10", "tcpPort": 502 }
+```
+
+- **An environment variable wins over the file.** Its name is that of the setting in capitals, after `SETTING_`:
+  `SETTING_TCP_PORT=1502`. Use one for a password, and keep that out of the file.
+- **A setting is an `Int`, `Float`, `Bool` or `String`,** or a `Maybe` of one when it may be left out.
+- **Wrong settings stop the program at once,** with exit code 2 and a message for each that is missing, misspelled or of
+  another kind. No message shows a value.
+- **A change counts from the next start,** also with `--watch`.
+
+Another .NET host gives them as the service `DotElm.Start.ISettings`.
+
 ## Check it
 
 ```bash

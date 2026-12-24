@@ -30,7 +30,8 @@ plc =
     Modbus.device "192.168.1.10" 502 1
 ```
 
-That is its address, its port (nearly always 502) and its unit. Then read and write in the two functions that
+That is its address, its port (nearly always 502) and its unit. The example takes them from its `settings.json`, so that
+another device needs no other program. Then read and write in the two functions that
 `Control.run` takes ([control.md](control.md)):
 
 ```elm

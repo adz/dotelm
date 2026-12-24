@@ -23,7 +23,7 @@ let private root =
 
 let private build (sources: (string * string) list) =
     let catalog =
-        [ "control"; "modbus" ]
+        [ "control"; "modbus"; "settings" ]
         |> List.map (fun name -> Path.Combine(root, "builtin", name))
         |> DotElm.Cli.Catalogs.loadWith root
         |> DotElm.Cli.Host.run
@@ -35,7 +35,12 @@ let private build (sources: (string * string) list) =
     Build.program
         "Modbus"
         catalog
-        [ typeof<Order>.Assembly; typeof<DotElm.Control.Loop>.Assembly; typeof<ModbusTcp>.Assembly ]
+        [
+            typeof<Order>.Assembly
+            typeof<DotElm.Control.Loop>.Assembly
+            typeof<ModbusTcp>.Assembly
+            typeof<DotElm.Start.ISettings>.Assembly
+        ]
         sources
         (Build.Purpose.Run "Main.main")
     |> Result.defaultWith failwith
@@ -192,11 +197,20 @@ let private folder = Path.Combine(root, "examples", "modbus", "src")
 let ``the tank is controlled, made safe at the end, and controlled again after a broken connection`` () =
     use tank = device ()
     let source name = name, File.ReadAllText(Path.Combine(folder, name + ".elm"))
-    let main = (snd (source "Main")).Replace("1502", string tank.Port).Replace("limit = 50", "limit = 1000")
+    let main = (snd (source "Main")).Replace("limit = 50", "limit = 1000")
     let image = build [ "Main", main.Replace("every = 100", "every = 5"); source "Tank" ]
     let modbus, services = services 5000.
     use _ = modbus
     use stop = new CancellationTokenSource()
+    let given =
+        { new DotElm.Start.ISettings with
+            member _.Given() = {
+                File = "settings.json"
+                Text = Some(File.ReadAllText(Path.Combine(root, "examples", "modbus", "settings.json")))
+                Variables = [ "TCP_PORT", string tank.Port ]
+            }
+        }
+    let services = services.With<DotElm.Start.ISettings> given
     let running = Host.Run(image, services, stop.Token)
     until "the inlet opens" (fun () -> tank.Inlet && not tank.Heater)
     tank.Register 0 <- 40

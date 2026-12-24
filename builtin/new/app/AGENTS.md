@@ -6,6 +6,8 @@ This is Elm, compiled by dotelm to .NET. There is no browser and no `Html`.
   `.mcp.json` has the same check as a tool, and is faster.
 - Before using a library, see what it has: `dotelm inspect --project . look '{"module":"Terminal"}'`, or the `look` tool.
   Without a module it lists them all. Names from newer or older Elm packages may not exist here.
+- For settings, let `main` take a record: `main : Settings -> Task String ()`. `dotelm run` fills it from
+  `settings.json`, or from environment variables such as `SETTING_TCP_PORT` for `tcpPort`.
 - Put decisions in modules that only calculate. Keep `Task` in `Main`, or a rule about them cannot be proved.
 - State what must hold: `requires` for what callers must pass, `ensures` for every result, and a function that returns
   `Bool` in `checks/` for anything else. Tests are in `tests/`.

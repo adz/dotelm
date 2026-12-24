@@ -52,6 +52,12 @@ type internal Links = {
 
 let internal unlinked = { Methods = Map.empty; Classes = Map.empty; Shapes = None; Part = false }
 
+/// Whether a value of this type can be a program's `main`.
+let runs (library: Library.Library) (name: GlobalName) =
+    match Map.tryFind name library.Types with
+    | Some found -> typeof<IElmProgram>.IsAssignableFrom found
+    | None -> false
+
 type private Writer
     (
         name: string,
@@ -782,10 +788,7 @@ type private Writer
         | Some item ->
             let runs =
                 match item.Result with
-                | Type.Named(name, _) when item.IsValue ->
-                    match Map.tryFind name library.Types with
-                    | Some found -> typeof<IElmProgram>.IsAssignableFrom found
-                    | None -> false
+                | Type.Named(name, _) when item.IsValue -> runs library name
                 | _ -> false
             if runs then
                 []

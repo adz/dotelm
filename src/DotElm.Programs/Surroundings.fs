@@ -10,6 +10,8 @@ type Surroundings = {
     ChecksHost: string option
     /// The variables a child process may inherit, with their values: only those that running a program needs.
     ForChildren: (string * string) list
+    /// The settings of the user's program: the variables that begin with SETTING_, without that beginning.
+    ForSettings: (string * string) list
     /// The name of every variable of this process. A child starts with none of them, and gets those it may have.
     Names: string list
 }
@@ -17,6 +19,8 @@ type Surroundings = {
 module Surroundings =
     /// The only environment variable names that a child process may inherit.
     let private childNames = set [ "PATH"; "HOME"; "DOTNET_ROOT"; "DOTNET_ROOT_X64"; "SystemRoot"; "TEMP"; "TMP" ]
+
+    let private settings = "SETTING_"
 
     /// Makes the record from raw environment variable pairs. An empty value counts as absent.
     let ofPairs (pairs: (string * string) list) : Surroundings =
@@ -29,5 +33,9 @@ module Surroundings =
             Formatter = find "DOTELM_FORMATTER"
             ChecksHost = find "DOTELM_CHECKS_HOST"
             ForChildren = pairs |> List.filter (fun (name, _) -> Set.contains name childNames)
+            ForSettings =
+                pairs
+                |> List.filter (fun (name, _) -> name.StartsWith(settings, System.StringComparison.Ordinal))
+                |> List.map (fun (name, value) -> name.Substring settings.Length, value)
             Names = pairs |> List.map fst
         }

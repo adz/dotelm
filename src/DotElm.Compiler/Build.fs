@@ -110,7 +110,13 @@ type Purpose =
 
 /// Checks an application and gives its core with the roots and the main value of what is made of it. Otherwise, every
 /// problem as text.
-let private entry (place: string -> string) catalog (sources: SourceFile list) (purpose: Purpose) =
+let private entry
+    (library: Library.Library)
+    (place: string -> string)
+    catalog
+    (sources: SourceFile list)
+    (purpose: Purpose)
+    =
     let snapshot, reply = Session.empty catalog |> Session.update 1L (List.map Session.Replace sources)
     let from roots main =
         let _, modules, _ = prepare catalog snapshot reply.Interfaces empty
@@ -131,7 +137,19 @@ let private entry (place: string -> string) catalog (sources: SourceFile list) (
             let home, value = List.take (parts.Length - 1) parts, List.last parts
             match sources |> List.tryFind (fun source -> source.Id.Name = home) with
             | Some source when reply.Interfaces[source.Id].Values.ContainsKey value ->
-                from [] (Some { Module = source.Id; Name = value })
+                match
+                    Starting.source (Emit.runs library) home value reply.Interfaces[source.Id].Values[value].Scheme.Body
+                with
+                | Error problem -> Error problem
+                | Ok None -> from [] (Some { Module = source.Id; Name = value })
+                | Ok(Some start) ->
+                    let snapshot, reply = snapshot |> Session.update 2L [ Session.Replace start ]
+                    if reply.Diagnostics.IsEmpty then
+                        let _, modules, _ = prepare catalog snapshot reply.Interfaces empty
+                        let modules = modules |> Map.map (fun _ item -> { item with Document = place item.Path })
+                        Ok(modules, [], Some Starting.main)
+                    else
+                        Error(Diagnostics.text reply.Diagnostics)
             | _ -> Error $"There is no exposed value {main}.\n"
 
 /// Checks an application and makes an assembly of it. Otherwise, every problem as text. `place` gives a debugger the file of
@@ -144,16 +162,17 @@ let programAt
     (sources: SourceFile list)
     (purpose: Purpose)
     : Result<byte array, string> =
-    entry place catalog sources purpose
+    let library = Library.load assemblies
+    entry library place catalog sources purpose
     |> Result.bind (fun (modules, roots, main) ->
-        Emit.run name (Library.load assemblies) (Bootstrap.contents catalog) modules roots main
+        Emit.run name library (Bootstrap.contents catalog) modules roots main
         |> Result.mapError (fun problems -> String.Join("\n", problems) + "\n"))
 
 /// What an application can do to the world around it. Otherwise, every problem as text.
 let effects catalog (assemblies: Reflection.Assembly list) sources purpose : Result<Emit.Effect list, string> =
-    entry id catalog sources purpose
-    |> Result.map (fun (modules, roots, main) ->
-        Emit.effects (Library.load assemblies) (Bootstrap.contents catalog) modules roots main)
+    let library = Library.load assemblies
+    entry library id catalog sources purpose
+    |> Result.map (fun (modules, roots, main) -> Emit.effects library (Bootstrap.contents catalog) modules roots main)
 
 /// The same for one function of modules that `prepare` gave.
 let effectsOf catalog library modules (name: GlobalName) : Emit.Effect list =

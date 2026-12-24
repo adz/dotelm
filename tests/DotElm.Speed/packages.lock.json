@@ -24,6 +24,7 @@
           "DotElm.Modbus": "[1.0.0, )",
           "DotElm.Programs": "[1.0.0, )",
           "DotElm.Runtime": "[1.0.0, )",
+          "DotElm.Start": "[1.0.0, )",
           "DotElm.Terminal": "[1.0.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
@@ -70,6 +71,14 @@
       },
       "dotelm.runtime": {
         "type": "Project"
+      },
+      "dotelm.start": {
+        "type": "Project",
+        "dependencies": {
+          "Axial.Console": "[0.19.1, )",
+          "DotElm.Core": "[1.0.0, )",
+          "FSharp.Core": "[10.1.204, )"
+        }
       },
       "dotelm.tasks": {
         "type": "Project",

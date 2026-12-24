@@ -605,9 +605,26 @@ let private servicesOf (assemblies: Reflection.Assembly list) =
             else
                 services))
 
+/// Where a program finds its settings: in settings.json in the folder of the project, and in the environment.
+let private settingsOf (options: Options) (surroundings: Surroundings) =
+    { new DotElm.Start.ISettings with
+        member _.Given() =
+            let file = Path.Combine(options["--project"], "settings.json")
+            let text =
+                flow {
+                    let! isThere = FileSystem.fileExists file
+                    if isThere then return! FileSystem.readAllText file |> Flow.map Some else return None
+                }
+                |> Host.run
+            {
+                File = file
+                Text = text |> Result.defaultWith (string >> failwith)
+                Variables = surroundings.ForSettings
+            }
+    }
+
 /// Runs a program until it ends or is stopped, and gives its exit code.
-let private runImage (image: byte array) assemblies =
-    let services = servicesOf assemblies
+let private runImage (image: byte array) (services: DotElm.Services) =
     use stop = new DotElm.StopSignals()
     let program =
         Flow.fromTask (fun token -> DotElm.Host.Run(DotElm.Host.Load(new MemoryStream(image)), services, token))
@@ -658,8 +675,9 @@ let private programToRun (options: Options) assemblies : Result<KeptProgram.Prog
                 Ok program
 
 /// `run`: the program, once or again whenever its code changes.
-let private run (options: Options) =
+let private run (options: Options) (surroundings: Surroundings) =
     let assemblies = assemblies options
+    let services () = (servicesOf assemblies).With<DotElm.Start.ISettings>(settingsOf options surroundings)
     if options.ContainsKey "--watch" then
         match catalog options () with
         | Error problems -> problem (Diagnostics.text problems)
@@ -667,7 +685,7 @@ let private run (options: Options) =
             use stop = new DotElm.StopSignals()
             let files = Project.sourcesReader options["--project"]
             let build = buildToRun options catalog assemblies
-            RunAgain.watch (fun () -> servicesOf assemblies) (files.Poll Say.aside) build Say.aside
+            RunAgain.watch services (files.Poll Say.aside) build Say.aside
             |> _.RunSynchronously(Host.live, stop.Token)
             |> ignore
             stop.Code
@@ -676,7 +694,7 @@ let private run (options: Options) =
         | Error code -> code
         | Ok program ->
             List.iter Say.asideLine program.Notices
-            runImage program.Image assemblies
+            runImage program.Image (services ())
 
 /// `serve`: keeps the compiler for one project until Ctrl+C.
 let private serve (options: Options) =
@@ -756,7 +774,7 @@ let main arguments =
             | Some(Error reason) -> exit (problem reason)
             | None -> None
         match command, options with
-        | "run", Some options when options.ContainsKey "--project" -> run options
+        | "run", Some options when options.ContainsKey "--project" -> run options surroundings
         | "serve", Some options when options.ContainsKey "--project" && options.ContainsKey "--pipe" -> serve options
         | "language-server", Some options -> serveEditor options surroundings
         | "mcp", Some options when options.ContainsKey "--project" -> serveAgent options surroundings

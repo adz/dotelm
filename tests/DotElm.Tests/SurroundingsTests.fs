@@ -21,7 +21,9 @@ let ``the surroundings record keeps only allowed child variables and treats empt
             "TEMP", "/tmp"
             "DOTELM_VERIFY_SENTINEL", "private application value"
             "SECRET", "hidden"
+            "SETTING_STOP_PORT", "502"
         ]
+    Assert.Equal<(string * string) list>([ "STOP_PORT", "502" ], surroundings.ForSettings)
     Assert.Equal(None, surroundings.Z3)
     Assert.Equal(Some "/bin/elm-format", surroundings.Formatter)
     Assert.Equal(None, surroundings.ChecksHost)
