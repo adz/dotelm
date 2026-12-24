@@ -2027,6 +2027,8 @@ module private ContractAnswers =
         Types: Map<GlobalName, TypeDefinition>
         Opaque: Set<GlobalName>
         Summaries: Map<GlobalName, (Expr * Expr) list>
+        /// What each property assumes of its arguments.
+        Assumptions: Map<GlobalName, Expr>
         Quick: bool
     }
 
@@ -2048,42 +2050,48 @@ module private ContractAnswers =
         |> Set.ofSeq
         |> Set.union foreignTypes
 
-    let private proveUsingSummaries proofs known result =
-        match Map.tryFind result.Property proofs.Definitions.Value with
-        | Some definition ->
+    /// How a rule is proved from what the functions it calls promise, for every argument or by induction.
+    let private basisUsing proofs known (property: GlobalName) (definition: Definition) =
+        let context = {
+            ChecksTranslate.context proofs.Definitions.Value with
+                Types = proofs.Types
+                Trusted = proofs.Environment.Trusted
+                Reviewed = proofs.Environment.Reviewed
+                Opaque = proofs.Opaque
+                Contracts = known
+        }
+        let solver: ChecksZ3.Z3 = { Path = proofs.SolverPath; Timeout = Limits.fullSolverMilliseconds }
+        let isProvedForAll () =
             match ChecksInput.make proofs.Types (fst (arrows definition.Body.Type)) with
-            | Ok plan when not plan.Bounded ->
-                let context = {
-                    ChecksTranslate.context proofs.Definitions.Value with
-                        Types = proofs.Types
-                        Trusted = proofs.Environment.Trusted
-                        Reviewed = proofs.Environment.Reviewed
-                        Opaque = proofs.Opaque
-                        Contracts = known
-                }
-                match
-                    ChecksZ3.solve
-                        context
-                        { Path = proofs.SolverPath; Timeout = Limits.fullSolverMilliseconds }
-                        definition
-                        plan
-                with
-                | ChecksOutcome.Valid -> {
-                    result with
-                        Verdict = Verdict.Proved
-                        Counterexample = None
-                        Reason = None
-                        Diagnostic = {
-                            result.Diagnostic with
-                                Code = "Q001"
-                                Found =
-                                    "proved: signed 64-bit inputs and checked overflow; caller uses proved contracts without expanding their bodies"
-                        }
-                  }
-                // Abstract outputs need not be reachable; only compiled replay can add a failure.
-                | _ -> result
-            | _ -> result
+            | Ok plan when not plan.Bounded -> ChecksZ3.solve context solver definition plan = ChecksOutcome.Valid
+            | _ -> false
+        let premise = Map.tryFind property proofs.Assumptions
+        if isProvedForAll () then
+            Some "signed 64-bit inputs and checked overflow"
+        else
+            match ChecksInduction.proveRecursive context solver premise definition with
+            | Some(ChecksInduction.Induction.Proved basis) -> Some basis
+            | _ -> ChecksInduction.prove context solver premise definition
+
+    /// Abstract outputs need not be reachable, so this never finds a failure; only compiled replay can.
+    let private proveUsingSummaries proofs known result =
+        match
+            Map.tryFind result.Property proofs.Definitions.Value
+            |> Option.bind (basisUsing proofs known result.Property)
+        with
         | None -> result
+        | Some basis -> {
+            result with
+                Verdict = Verdict.Proved
+                Bound = None
+                Counterexample = None
+                Reason = None
+                Diagnostic = {
+                    result.Diagnostic with
+                        Code = "Q001"
+                        Found = $"proved: {basis}; caller uses proved contracts without expanding their bodies"
+                }
+          }
 
     /// A proof that used a lemma stands only while that lemma is proved in the final answers.
     let private withdrawLemmaProofs (answers: Answer list) =
@@ -2145,21 +2153,35 @@ module private ContractAnswers =
                     Diagnostic = { result.Diagnostic with Found = result.Diagnostic.Found + "; condition " + quoted }
             }
 
+    /// A promise that is proved from others can be what another rule waits for, so all are looked at again after each
+    /// new proof. A proof only uses promises of an earlier round, and so never itself.
+    let rec private settle prepared proofs answers =
+        let propagation = Propagation(prepared, answers)
+        let settled =
+            propagation.Answers |> List.map (propagate { proofs with Summaries = propagation.Summaries } propagation)
+        let before = answers |> List.map (fun result -> result.Property, result.Verdict) |> Map.ofList
+        let isNew result =
+            result.Verdict = Verdict.Proved && Map.tryFind result.Property before |> Option.exists ((<>) Verdict.Proved)
+        match settled |> List.filter isNew |> List.map (fun result -> result.Property, result) |> Map.ofList with
+        | found when found.IsEmpty -> settled
+        | found ->
+            answers
+            |> List.map (fun result -> Map.tryFind result.Property found |> Option.defaultValue result)
+            |> settle prepared proofs
+
     let finish environment solverPath modules (prepared: ChecksContracts.Prepared) quick report =
-        let propagation = Propagation(prepared, report.Answers)
+        let rules = lazy (ChecksRules.prepareWith prepared.Forced prepared.Premises prepared.Modules)
         let proofs = {
             Environment = environment
             SolverPath = solverPath
-            Definitions =
-                lazy
-                    (ChecksRules.prepareWith prepared.Forced prepared.Premises prepared.Modules
-                     |> fun rules -> definitionsIn rules.Modules)
+            Definitions = lazy (definitionsIn rules.Value.Modules)
             Types = inputTypes environment.ForeignTypes prepared.Modules
             Opaque = opaqueTypes environment.ForeignTypes prepared.Modules
-            Summaries = propagation.Summaries
+            Summaries = Map.empty
+            Assumptions = if quick then Map.empty else rules.Value.Assumptions
             Quick = quick
         }
-        let answers = propagation.Answers |> List.map (propagate proofs propagation) |> withdrawLemmaProofs
+        let answers = settle prepared proofs report.Answers |> withdrawLemmaProofs
         let errors = problemAnswers modules prepared.Problems
         {
             report with

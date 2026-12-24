@@ -421,7 +421,8 @@ let private solveCases
             Definitions = definitions
             Types = types
             InputRules = Map.empty
-            Contracts = contracts
+            // What other functions are already proved to promise, and what is assumed of the smaller calls.
+            Contracts = Map.fold (fun all name conditions -> Map.add name conditions all) context.Contracts contracts
             Facts = facts definitions
     }
     // Each question has a budget of work, so that a busy computer does not change the answer. The time that has passed
