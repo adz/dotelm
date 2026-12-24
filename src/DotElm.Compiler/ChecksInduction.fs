@@ -547,6 +547,7 @@ let private solveCases
             Contracts = Map.fold (fun all name conditions -> Map.add name conditions all) context.Contracts contracts
             Facts = facts definitions
             Walks = walks definitions
+            IsStep = true
     }
     // Each question has a budget of work, so that a busy computer does not change the answer. The time that has passed
     // only ends a long row of them.

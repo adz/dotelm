@@ -63,6 +63,38 @@ again items =
             again items
 
 
+type Phase
+    = Busy
+    | Ending
+    | Ended
+
+
+type alias Work =
+    { phase : Phase, queue : List Int }
+
+
+next : Work -> Work
+next work =
+    case work.phase of
+        Ended ->
+            work
+
+        Busy ->
+            case work.queue of
+                [] ->
+                    next { work | phase = Ending }
+
+                _ :: rest ->
+                    if rest == [] then
+                        next { work | queue = rest, phase = Ending }
+
+                    else
+                        { work | queue = rest }
+
+        Ending ->
+            { work | phase = Ended }
+
+
 start : Job -> Job
 start job =
     { job | waiting = [], running = append job.waiting job.running }
@@ -71,7 +103,7 @@ start job =
 let private rules =
     """module Rules exposing (..)
 
-import Walk exposing (Job)
+import Walk exposing (Job, Phase(..), Work)
 
 
 emptyOnlyFromEmpty : List Int -> List Int -> Bool
@@ -92,6 +124,36 @@ startedHasSome job =
 firstIsFound : Int -> List Int -> Bool
 firstIsFound x items =
     Walk.without x (x :: items) /= Nothing
+
+
+endsWithNothingLeft : Work -> Bool
+endsWithNothingLeft work =
+    (work.phase /= Busy) || ((Walk.next work).phase == Busy) == ((Walk.next work).queue /= [])
+
+
+secondIsKept : List Int -> Bool
+secondIsKept items =
+    case items of
+        first :: second :: rest ->
+            Walk.append items [] /= [ first ]
+
+        _ ->
+            True
+
+
+wrongEnding : Work -> Bool
+wrongEnding work =
+    (work.phase /= Busy) || ((Walk.next work).phase == Busy)
+
+
+wrongSecond : List Int -> Bool
+wrongSecond items =
+    case items of
+        _ :: _ :: _ :: rest ->
+            rest == []
+
+        _ ->
+            True
 
 
 wrongEmpty : List Int -> List Int -> Bool
@@ -133,8 +195,16 @@ let private answers (rules: string) =
 let ``rules about a walk are proved for lists of any length`` () =
     let found = answers rules
     let isProved name = fst found[name] = "Q001"
-    for name in [ "emptyOnlyFromEmpty"; "startsWithTheFirst"; "startedHasSome"; "firstIsFound" ] do
+    let right = [
+        "emptyOnlyFromEmpty"
+        "startsWithTheFirst"
+        "startedHasSome"
+        "firstIsFound"
+        "endsWithNothingLeft"
+        "secondIsKept"
+    ]
+    for name in right do
         Assert.True(isProved name, name + ": " + snd found[name])
     // Adding up can pass the largest number, and a function that calls itself with the same list never answers.
-    for name in [ "wrongEmpty"; "canBeTooLarge"; "neverEnds" ] do
+    for name in [ "wrongEmpty"; "wrongEnding"; "wrongSecond"; "canBeTooLarge"; "neverEnds" ] do
         Assert.False(isProved name, name + ": " + snd found[name])

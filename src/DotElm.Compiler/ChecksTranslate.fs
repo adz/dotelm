@@ -69,6 +69,8 @@ type Context = {
     Facts: Set<GlobalName>
     /// Functions that walk down one argument, such as a list, to its end (ChecksInduction.walks).
     Walks: Map<GlobalName, Walk>
+    /// This is a step of a proof by induction or by cases. What breaks a step is never shown as an example.
+    IsStep: bool
     /// Proved lemmas by the function whose result they speak about.
     Lemmas: Map<GlobalName, Lemma list>
     /// Only ends a proof that takes very long.
@@ -85,6 +87,7 @@ let context definitions : Context = {
     InputRules = Map.empty
     Facts = Set.empty
     Walks = Map.empty
+    IsStep = false
     Lemmas = Map.empty
     Clock = Elapsed.live
 }
@@ -127,6 +130,8 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
     let mutable contractsBeingOpened = Set.empty
     /// The paths on which a value was taken for impossible. The question asks whether one of them can be followed.
     let mutable takenAsImpossible = alwaysFalse
+    /// The unknown lists by the type of their items, and what those are that a proof has looked at.
+    let listsOf, openedLists = Dictionary<int, Type>(), Dictionary<int, Value<'boolean, 'integer>>()
     let globalValues = Dictionary<GlobalName * Type list, Value<'boolean, 'integer> * 'boolean>()
     /// The call of a contract that each opaque result came from, for lemmas about it.
     let produced = Dictionary<int, GlobalName * Value<'boolean, 'integer> list>()
@@ -217,6 +222,59 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
         | LiteralValue.Float _, _
         | _, LiteralValue.Float _ -> unknown "equality of different Float literals is not modelled"
         | _ -> alwaysFalse
+    let freshOpaque () =
+        nextOpaque <- nextOpaque + 1
+        Opaque nextOpaque
+    /// A list of which nothing is known. It is opened when a question about it comes up.
+    let unknownList item =
+        nextOpaque <- nextOpaque + 1
+        listsOf[nextOpaque] <- item
+        Opaque nextOpaque
+    let rec arbitraryValue active kind =
+        match kind with
+        | kind when kind = ChecksInput.intType -> Number(solver.FreshInteger())
+        | kind when kind = ChecksInput.boolType -> Boolean(solver.FreshBoolean())
+        | Type.Unit -> Unit
+        | Type.Tuple items -> Product(List.map (arbitraryValue active) items)
+        | Type.Record(fields, None) -> Record(Map.map (fun _ -> arbitraryValue active) fields)
+        | Type.Named(name, [ item ]) when Language.primitive name = Some Primitive.List -> unknownList item
+        | Type.Named(name, _) when Language.primitive name = Some Primitive.String -> freshOpaque ()
+        | Type.Named(name, instantiation) when not (Set.contains kind active) ->
+            match Map.tryFind name context.Types with
+            | Some definition when not definition.Cases.IsEmpty ->
+                let choices =
+                    definition.Cases
+                    |> List.map (fun (constructor, fields) ->
+                        Case(
+                            constructor,
+                            List.map
+                                (Types.instantiate definition.Parameters instantiation
+                                 >> arbitraryValue (Set.add kind active))
+                                fields
+                        ))
+                let rec select =
+                    function
+                    | [ value ] -> value
+                    | head :: tail -> chooseValue (solver.FreshBoolean()) head (select tail)
+                    | [] -> unknown "abstract result has no finite constructors"
+                select choices
+            | _ when not context.Facts.IsEmpty -> freshOpaque ()
+            | _ -> unknown "abstract result has no established symbolic model"
+        | _ -> unknown "recursive or function-valued abstract results have no established symbolic model"
+    /// What an unknown list is when a proof looks at it: empty, or a first item and another unknown list. It stays that
+    /// for the whole question.
+    let opened value =
+        match value with
+        | Opaque id when listsOf.ContainsKey id ->
+            match openedLists.TryGetValue id with
+            | true, known -> known
+            | _ ->
+                let item = listsOf[id]
+                let filled = Cons(arbitraryValue Set.empty item, unknownList item)
+                let known = chooseValue (solver.FreshBoolean()) (List []) filled
+                openedLists[id] <- known
+                known
+        | value -> value
     let rec equalValues left right =
         countWork ()
         let left, right = restrictValue pathCondition left, restrictValue pathCondition right
@@ -266,6 +324,8 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
                         alwaysTrue
                         leftFields
                         rightFields
+            | Opaque id, (List _ | Cons _) when listsOf.ContainsKey id -> equalValues (opened left) right
+            | (List _ | Cons _), Opaque id when listsOf.ContainsKey id -> equalValues left (opened right)
             | Opaque _, Opaque _ ->
                 unknown "equality of different opaque evaluations is unknown; compare observable data instead"
             | Literal left, Literal right -> equalDistinctLiterals left right
@@ -345,56 +405,25 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
             let result, restNeverFaults = applyFunction value (List.skip arity arguments)
             result, solver.And neverFaults restNeverFaults
         | _ -> unknown "application is not modelled"
-    let freshOpaque () =
-        nextOpaque <- nextOpaque + 1
-        Opaque nextOpaque
-    let rec arbitraryValue active kind =
-        match kind with
-        | kind when kind = ChecksInput.intType -> Number(solver.FreshInteger())
-        | kind when kind = ChecksInput.boolType -> Boolean(solver.FreshBoolean())
-        | Type.Unit -> Unit
-        | Type.Tuple items -> Product(List.map (arbitraryValue active) items)
-        | Type.Record(fields, None) -> Record(Map.map (fun _ -> arbitraryValue active) fields)
-        | Type.Named(name, _) when
-            Language.primitive name |> Option.exists (fun p -> p = Primitive.String || p = Primitive.List)
-            ->
-            freshOpaque ()
-        | Type.Named(name, instantiation) when not (Set.contains kind active) ->
-            match Map.tryFind name context.Types with
-            | Some definition when not definition.Cases.IsEmpty ->
-                let choices =
-                    definition.Cases
-                    |> List.map (fun (constructor, fields) ->
-                        Case(
-                            constructor,
-                            List.map
-                                (Types.instantiate definition.Parameters instantiation
-                                 >> arbitraryValue (Set.add kind active))
-                                fields
-                        ))
-                let rec select =
-                    function
-                    | [ value ] -> value
-                    | head :: tail -> chooseValue (solver.FreshBoolean()) head (select tail)
-                    | [] -> unknown "abstract result has no finite constructors"
-                select choices
-            | _ when not context.Facts.IsEmpty -> freshOpaque ()
-            | _ -> unknown "abstract result has no established symbolic model"
-        | _ -> unknown "recursive or function-valued abstract results have no established symbolic model"
     /// Any value, where a list is empty or has a first item and a rest of which nothing is known.
     let anyOpened kind =
         match kind with
-        | Type.Named(name, [ item ]) when Language.primitive name = Some Primitive.List ->
-            chooseValue (solver.FreshBoolean()) (List []) (Cons(arbitraryValue Set.empty item, freshOpaque ()))
+        | Type.Named(name, [ item ]) when Language.primitive name = Some Primitive.List -> unknownList item |> opened
         | kind -> arbitraryValue Set.empty kind
+    /// Whether this path can be followed becomes part of the question.
+    let notePathAsImpossible () = takenAsImpossible <- solver.Or takenAsImpossible pathCondition
     /// The part of a value that has no such part, which a path can only ask for when it cannot be followed. A list is
     /// empty, so that a walk over it ends. That is right only if the path is impossible, so the question asks that too.
     let impossiblePart target =
         match target with
         | Type.Named(name, _) when Language.primitive name = Some Primitive.List ->
-            takenAsImpossible <- solver.Or takenAsImpossible pathCondition
+            notePathAsImpossible ()
             List []
-        | _ -> arbitraryValue Set.empty target
+        | _ ->
+            try
+                arbitraryValue Set.empty target
+            with Unknown _ ->
+                freshOpaque ()
     let project target value step =
         let rec projectChoice isInsideChoice value =
             match restrictValue pathCondition value with
@@ -418,6 +447,8 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
                 | Cons(head, _), Step.Head -> head
                 | List(_ :: tail), Step.Tail -> List tail
                 | Cons(_, tail), Step.Tail -> tail
+                | Opaque id, (Step.Head | Step.Tail) when listsOf.ContainsKey id ->
+                    projectChoice isInsideChoice (opened value)
                 | _ when isInsideChoice -> impossiblePart target
                 | _ -> unknown "projection is not established on this path"
         projectChoice false value
@@ -500,6 +531,7 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
             match test with
             | Test.Cons -> alwaysTrue
             | _ -> alwaysFalse
+        | Opaque id as value when listsOf.ContainsKey id -> patternMatches test (opened value)
         | value ->
             match test with
             | Test.Constant constant -> equalValues (fromConstant constant) value
@@ -576,7 +608,7 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
         | Form.Part(target, step) ->
             let value, neverFaults = inner target in project expression.Type value step, neverFaults
         | Form.Let(group, body) -> evaluateBindings name environment group body
-        | Form.Match(subject, tree, branches) -> evaluateMatch name environment subject tree branches
+        | Form.Match(subject, tree, branches) -> evaluateMatch name environment expression.Type subject tree branches
 
     /// A function that is not Elm: what it gives, when a proof knows it.
     and evaluateExternal (name: GlobalName) view kind =
@@ -653,6 +685,9 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
             let yes, yesNeverFaults = side condition whenTrue
             let no, noNeverFaults = side (solver.Not condition) whenFalse
             chooseValue condition yes no, solver.BooleanChoice condition yesNeverFaults noNeverFaults
+        // What a proof has already looked at is known here too.
+        | Opaque id when openedLists.ContainsKey id ->
+            evaluateWalk walk callee head kind (List.updateAt walk.Argument openedLists[id] values)
         | Opaque _ ->
             let value = evaluateCall callee values (fun () -> anyOpened kind)
             let neverFaults =
@@ -792,7 +827,7 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
         let value, bodyNeverFaults = evaluate name scope body
         value, solver.And bindingsNeverFault bodyNeverFaults
 
-    and evaluateMatch name environment subject tree (branches: Branch list) =
+    and evaluateMatch name environment kind subject tree (branches: Branch list) =
         let subject, subjectNeverFaults = evaluate name environment subject
         let rec decide condition =
             function
@@ -812,7 +847,13 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
                     | [] ->
                         match otherwise with
                         | Some tree -> decide condition tree
-                        | None -> unknown "an exhaustive match had no reachable case"
+                        | None when not context.IsStep -> unknown "an exhaustive match had no reachable case"
+                        | None ->
+                            // Every value has a case, so nothing gets here.
+                            under condition (fun () ->
+                                notePathAsImpossible ()
+                                impossiblePart kind),
+                            alwaysTrue
                     | (test, tree) :: remaining ->
                         let conditionHolds =
                             under condition (fun () ->
@@ -866,7 +907,12 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
         match shape.Form with
         | ChecksInput.Whole slot -> Number(solver.InputInteger slot)
         | ChecksInput.Bit slot -> Boolean(solver.InputBoolean slot)
-        | ChecksInput.Text slot -> Opaque(-slot - 1)
+        | ChecksInput.Text slot ->
+            match shape.Type with
+            | Type.Named(name, [ item ]) when Language.primitive name = Some Primitive.List ->
+                listsOf[-slot - 1] <- item
+            | _ -> ()
+            Opaque(-slot - 1)
         | ChecksInput.Unit -> Unit
         | ChecksInput.Tuple items -> Product(List.map fromInput items)
         | ChecksInput.Record fields ->
