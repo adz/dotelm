@@ -42,7 +42,7 @@ module internal Lexer =
             if c = '\n' then
                 line <- line + 1
                 column <- 1
-            elif not (Char.IsLowSurrogate c) then
+            elif not (Char.IsLowSurrogate c && offset > 1 && Char.IsHighSurrogate source[offset - 2]) then
                 column <- column + 1
         let consume n =
             for _ in 1..n do

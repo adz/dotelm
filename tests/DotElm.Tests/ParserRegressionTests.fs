@@ -271,3 +271,13 @@ let ``space before a dot can introduce an accessor argument`` () =
 [<InlineData("", "2:1: expected declaration; found end of input. Add a type or a value. A module cannot be empty.")>]
 let ``what only looks like Elm is refused`` (body: string, expected: string) =
     Assert.Equal(expected, string (errors ("module M exposing (..)\n" + body)).Head)
+
+[<Fact>]
+let ``each half of a character on its own takes a column, and both together take one`` () =
+    // From numbers, because F# doesn't keep half a character in a literal.
+    let column codes =
+        let tokens, _ = codes |> List.map (char >> string) |> String.concat "" |> Lexer.scan
+        (Seq.last tokens).Range.End.Column
+    Assert.Equal(2, column [ 0xD83D ])
+    Assert.Equal(2, column [ 0xDE00 ])
+    Assert.Equal(3, column [ 0xD83D; 0xD83D; 0xDE00 ])

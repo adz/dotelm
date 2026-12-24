@@ -3,4 +3,4 @@ Q001 litres/requires1 of Meter.wholeLitres
 Q001 new/Meter.invariant1
 Q002 add/Meter.invariant1
 Q002 add/ensures1
-Q004 readingNeverLowersLitres
+Q002 readingNeverLowersLitres
