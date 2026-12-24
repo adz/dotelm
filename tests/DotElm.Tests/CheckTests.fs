@@ -158,6 +158,44 @@ let ``what was proved is still known when the tool starts again, for the same co
         Assert.Equal((0, 0), check 1uy))
 
 [<Fact>]
+let ``the last good answer is given again while nothing changed, and only then`` () =
+    inProject [ "src/Stock.elm", stock strong; "tests/Spec.elm", spec "3" ] (fun folder ->
+        let write (path: string) (text: string) =
+            let path = Path.Combine(folder, path)
+            Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
+            File.WriteAllText(path, text)
+        // Checking writes what it found out, and giving an answer again doesn't.
+        let found = Path.Combine(folder, "obj", "dotelm", "checked")
+        let check more =
+            Directory.CreateDirectory(Path.GetDirectoryName found) |> ignore
+            File.Delete found
+            let code, output, _ = VerificationTests.invoke ([ "check"; "--project"; folder ] @ more)
+            code, output, File.Exists found
+        let first = check []
+        let code, output, _ = first
+        Assert.Equal((0, true), (code, output.Contains "OK: 3 rules proved, 1 test passed."))
+        Assert.Equal((code, output, false), check [])
+        let isNew = check >> fun (_, _, worked) -> worked
+        Assert.True(isNew [ "--all" ], "asked for everywhere")
+        write "src/Stock.elm" (stock strong + "\n")
+        Assert.True(isNew [], "another text")
+        Assert.False(isNew [], "the same text")
+        write
+            "elm.json"
+            ("""{ "type": "application", "source-directories": [ "src" ], "elm-version": "0.19.1", """
+             + """"dependencies": { "direct": { "elm/core": "1.0.5" }, "indirect": {} }, """
+             + """"test-dependencies": { "direct": {}, "indirect": {} } }""")
+        Assert.True(isNew [], "other settings")
+        write "tests/Spec.elm" (spec "4")
+        for _ in 1..2 do
+            let code, output, worked = check []
+            Assert.True((code = 1 && worked && output.Contains "test failed"), output)
+        write "tests/Spec.elm" (spec "3")
+        Assert.False(isNew [], "the code of the last good answer again")
+        write "tests/recordings/Main/empty/none.txt" ""
+        Assert.True(isNew [], "recordings are always tried"))
+
+[<Fact>]
 let ``changes are tried only where something is new or was missing, unless everywhere is asked for`` () =
     let same = "module Same exposing (same)\n\n\nsame : Int -> Int\nsame n =\n    n + 0\n"
     let law = "module Laws exposing (keeps)\n\nimport Same\n\n\nkeeps : Int -> Bool\nkeeps n =\n    Same.same n == n\n"

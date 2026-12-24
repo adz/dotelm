@@ -509,6 +509,50 @@ let private memoryOf (options: Options) : Remembered.Place option =
     |> Result.toOption
     |> Option.map (fun key -> { Path = KeptProgram.fileOf origin "checked"; Key = key })
 
+/// The last good answer of `check` in words, which is given again while nothing that it depends on changed.
+type private LastAnswer(options: Options, sources: SourceFile list) =
+    // Beside the programs that `run` keeps, which have the names of modules.
+    let origin = originOf options "check"
+    let key () =
+        // Recordings can hold more than the sources say, and what they need is read when they are tried.
+        let recordings = Path.Combine(options["--project"], "tests", "recordings")
+        if FileSystem.directoryExists recordings |> Host.run <> Ok false then
+            None
+        else
+            KeptProgram.key origin sources |> Host.run |> Result.toOption
+    let before = key ()
+
+    member _.Find() =
+        before
+        |> Option.bind (fun key -> KeptProgram.find origin key |> Host.get)
+        |> Option.map (fun kept -> kept.Notices, Text.Encoding.UTF8.GetString kept.Image)
+
+    /// Keeps it, unless something changed while it was found.
+    member _.Keep(notices: string list, words: string) =
+        match before with
+        | Some made when key () = before ->
+            KeptProgram.keep origin made { Notices = notices; Image = Text.Encoding.UTF8.GetBytes words } |> Host.get
+        | _ -> ()
+
+/// Checks the program once, and then looks for rules that are missing.
+let private checkOnce (checker: Everything.Checker) (sources: SourceFile list) everywhere (keep: string -> unit) =
+    let answer = checker.Check sources
+    let words = Everything.text answer
+    Say.text words
+    let code = Everything.exitCode answer
+    if code <> 0 || not answer.Says then
+        code
+    else
+        if not Host.live.Console.IsOutputRedirected then
+            Say.line "Now changing it in small ways, to find rules that are missing..."
+        match checker.Gaps(sources, Everything.changes, everywhere, (fun () -> true)) with
+        | Ok gaps ->
+            if gaps.IsEmpty && not Host.live.Console.IsOutputRedirected then Say.line "None found."
+            Say.text (Everything.gapsText gaps)
+            keep (words + Everything.gapsText gaps)
+            0
+        | Error reason -> problem reason
+
 let private checkEverything (options: Options) (surroundings: Surroundings) =
     let project = options["--project"]
     let sources = read (Project.checks project)
@@ -517,43 +561,38 @@ let private checkEverything (options: Options) (surroundings: Surroundings) =
     elif sources |> List.countBy _.Id |> List.exists (fun (_, count) -> count > 1) then
         problem "Module names must be unique across src/, checks/ and tests/. Rename a duplicate module."
     else
-        match verificationCatalog options () with
-        | Error problems -> problem (Diagnostics.text problems)
-        | Ok catalog ->
-            noticed catalog sources |> ignore
-            let assemblies = assemblies options
-            let recordings = Kept.Checker(project, catalog, assemblies, surroundings)
-            let checker =
-                Everything.Checker(
-                    project,
-                    catalog,
-                    assemblies,
-                    surroundings,
-                    recordings = recordings.Check,
-                    ?memory = memoryOf options
-                )
-            let everywhere = options.ContainsKey "--all"
-            if options.ContainsKey "--watch" then
-                use stop = new DotElm.StopSignals()
-                Everything.watch checker everywhere ((Project.checksReader project).Poll Say.aside) Say.text
-                |> _.RunSynchronously(Host.live, stop.Token)
-                |> ignore
-                0
-            else
-                let answer = checker.Check sources
-                Say.text (Everything.text answer)
-                let code = Everything.exitCode answer
-                if code <> 0 || not answer.Says then
-                    code
+        let everywhere, watches = options.ContainsKey "--all", options.ContainsKey "--watch"
+        let last = LastAnswer(options, sources)
+        match (if everywhere || watches then None else last.Find()) with
+        | Some(notices, words) ->
+            List.iter Say.asideLine notices
+            Say.text words
+            0
+        | None ->
+            match verificationCatalog options () with
+            | Error problems -> problem (Diagnostics.text problems)
+            | Ok catalog ->
+                noticed catalog sources |> ignore
+                let assemblies = assemblies options
+                let recordings = Kept.Checker(project, catalog, assemblies, surroundings)
+                let checker =
+                    Everything.Checker(
+                        project,
+                        catalog,
+                        assemblies,
+                        surroundings,
+                        recordings = recordings.Check,
+                        ?memory = memoryOf options
+                    )
+                if watches then
+                    use stop = new DotElm.StopSignals()
+                    Everything.watch checker everywhere ((Project.checksReader project).Poll Say.aside) Say.text
+                    |> _.RunSynchronously(Host.live, stop.Token)
+                    |> ignore
+                    0
                 else
-                    if not Host.live.Console.IsOutputRedirected then
-                        Say.line "Now changing it in small ways, to find rules that are missing..."
-                    match checker.Gaps(sources, Everything.changes, everywhere, fun () -> true) with
-                    | Ok gaps ->
-                        if gaps.IsEmpty && not Host.live.Console.IsOutputRedirected then Say.line "None found."
-                        Say.text (Everything.gapsText gaps)
-                        0
-                    | Error reason -> problem reason
+                    let notices = Bootstrap.notices catalog sources |> List.ofSeq
+                    checkOnce checker sources everywhere (fun words -> last.Keep(notices, words))
 
 /// The services of this machine and those that libraries add.
 let private servicesOf (assemblies: Reflection.Assembly list) =

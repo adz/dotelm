@@ -111,7 +111,7 @@ Take a missing rule from what the program is for, not from the code. A rule that
 code does, and so says nothing.
 
 The check remembers in `obj/` what it proved and tested, and does only what a change can touch, also when you start it
-again. Changes are tried where the code is new or where something was missing. To try them in the whole program, for
+again. When nothing changed since the last good answer, it gives that answer again at once. Changes are tried where the code is new or where something was missing. To try them in the whole program, for
 example after removing a rule, use `dotelm check --project . --all`. To begin from nothing, delete `obj/`.
 
 A mistake such as `( wanted, onShelf - wanted + 1 )` is told with values that show it in compiled code:
