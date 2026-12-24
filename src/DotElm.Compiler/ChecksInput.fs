@@ -456,7 +456,11 @@ let sample (plan: Plan) round (random: Axial.IRandom) =
                     | 4 -> int64 (1 - index % 3)
                     | 5 -> 2L
                     | 6 -> -2L
-                    | _ -> int64 (((mode - 7) >>> ((index - 1) % 6)) &&& 1)
+                    // Large ones, and large ones among small ones, for sums that go wrong.
+                    | 7 -> Int64.MaxValue
+                    | 8 -> Int64.MinValue
+                    | 9 -> edge[index % edge.Length]
+                    | _ -> int64 (((mode - 10) >>> ((index - 1) % 6)) &&& 1)
             | Bit index -> result[index] <- int64 (mode % 2)
             | Text index -> result[index] <- wordFor mode index
             | Pick(index, items) ->

@@ -51,6 +51,20 @@ let ``texts that a proof cannot look into do not count as large inputs`` onEqual
     let answer = report.Answers |> List.find (fun answer -> answer.Property.Name = "same")
     Assert.True((answer.Verdict.ToString() = expected), answer.Diagnostic.Found)
 
+[<Fact>]
+let ``samples of a type that contains itself hold numbers that are large enough for a sum to go wrong`` () =
+    let modules = lower [ property "type Chain = End | Link Int Chain\n" ]
+    let chain = modules.Values |> Seq.collect _.Types |> Seq.find (fun item -> item.Name.Name = "Chain")
+    let plan =
+        ChecksInput.makeSampled (Map.ofList [ chain.Name, chain ]) [ Type.Named(chain.Name, []) ] 5
+        |> Result.defaultWith failwith
+    Assert.NotEmpty plan.Sizes
+    let sums = [
+        for round in 0 .. 9 * plan.Sizes.Length - 1 ->
+            ChecksInput.sample plan round (Axial.Random.seeded 0) |> Seq.sumBy bigint
+    ]
+    Assert.True(List.max sums > 2I * bigint Int64.MaxValue - 9I, string (List.max sums))
+
 /// A list inside another type is every list, not those of up to three items: what looks past its first item is unknown.
 [<Theory>]
 [<InlineData("isDone (step job) || not (isDone job)", "Proved")>]

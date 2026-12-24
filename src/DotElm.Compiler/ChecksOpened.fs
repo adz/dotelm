@@ -308,9 +308,6 @@ type private Question(library: Library, proved: Promise list, goal: Goal) =
             known <- fst before
             cases <- snd before
     let claim text = if text <> "true" then add $"(assert {text})"
-    /// A result is what its definition gives, but only where that is no fault: a result always fits an Int, and a sum
-    /// that is too large does not.
-    let claimWhere fine text = claim (either (negate fine) text)
 
     // ---- values
 
@@ -460,6 +457,11 @@ type private Question(library: Library, proved: Promise list, goal: Goal) =
     // ---- numbers
 
     let within (text: string) = share "Bool" $"(and (<= {lowest} {text}) (<= {text} {highest}))"
+    /// Every number fits an Int, also where working it out is a fault: there it is 0. So all that is said of numbers
+    /// can hold at once. Whether there was a fault is always said apart.
+    let fitted (value: string) =
+        let fits = within value
+        whole (choose "Int" fits value "0"), fits
     let literal (text: string) =
         match Int64.TryParse text with
         | true, value -> Some(bigint value)
@@ -473,10 +475,8 @@ type private Question(library: Library, proved: Promise list, goal: Goal) =
         | Some one, Some other ->
             let value = exact one other
             let fits = value >= bigint Int64.MinValue && value <= bigint Int64.MaxValue
-            whole (integer value), (if fits then "true" else "false")
-        | _ ->
-            let value = share "Int" $"({operation} {left} {right})"
-            whole value, within value
+            if fits then whole (integer value), "true" else whole "0", "false"
+        | _ -> fitted (share "Int" $"({operation} {left} {right})")
     let compare (operation: string) (exact: bigint -> bigint -> bool) (left: string) (right: string) =
         match literal left, literal right with
         | Some one, Some other -> if exact one other then "true" else "false"
@@ -487,15 +487,15 @@ type private Question(library: Library, proved: Promise list, goal: Goal) =
         let size = share "Int" $"(ite (< {right} 0) (- {right}) {right})"
         let amount = share "Int" $"(ite (< {left} 0) (- {left}) {left})"
         let positive = share "Int" $"(div {amount} {size})"
-        let value = share "Int" $"(ite (= {right} 0) 0 (ite (= (< {left} 0) (< {right} 0)) {positive} (- {positive})))"
-        whole value, within value
+        fitted (share "Int" $"(ite (= {right} 0) 0 (ite (= (< {left} 0) (< {right} 0)) {positive} (- {positive})))")
     let leftover isModulo (divisor: string) (number: string) =
         let value =
             if isModulo then
                 $"(ite (< {divisor} 0) (- (mod (- {number}) {divisor})) (mod {number} {divisor}))"
             else
                 $"(ite (< {number} 0) (- (mod (- {number}) {divisor})) (mod {number} {divisor}))"
-        whole (share "Int" value), negate (share "Bool" $"(= {divisor} 0)")
+        let isZero = share "Bool" $"(= {divisor} 0)"
+        whole (choose "Int" isZero "0" (share "Int" value)), negate isZero
     let anyResult (view: string) (arguments: Value list) kind =
         let result = snd (Arrows.split kind)
         let inputs = arguments |> List.map (fun item -> sorts.Of item.Type) |> String.concat " "
@@ -866,7 +866,7 @@ type private Question(library: Library, proved: Promise list, goal: Goal) =
             try
                 nowhere (fun () ->
                     let value, fine = openCall pending.Function pending.Given pending.Arguments
-                    claimWhere fine (equal pending.Result value)
+                    claim (equal pending.Result value)
                     if pending.Ends <> "true" then claim (share "Bool" $"(= {pending.Ends} {fine})"))
             with NotModelled _ ->
                 ()
@@ -928,7 +928,7 @@ type private Question(library: Library, proved: Promise list, goal: Goal) =
                 smallerCallsOf <- Some item.Function
                 let opened, fine = openCall item.Function types items
                 smallerCallsOf <- None
-                claimWhere fine (equal value opened)
+                claim (equal value opened)
                 if ends <> "true" then claim (share "Bool" $"(= {ends} {fine})")
                 value, fine
             else
