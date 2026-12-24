@@ -4,7 +4,8 @@ module Checked exposing (..)
 -}
 
 import Dict exposing (Dict)
-import Syntax exposing (Range)
+import Set exposing (Set)
+import Syntax exposing (Associativity, Range)
 
 
 type alias ModuleId =
@@ -93,6 +94,33 @@ type alias ValueInfo =
     { name : GlobalName, scheme : Scheme, kind : ValueKind }
 
 
+type alias OperatorInfo =
+    { name : GlobalName, function : ValueInfo, precedence : Int, associativity : Associativity }
+
+
+{-| What a module without errors offers.
+-}
+type alias Interface =
+    { home : ModuleId
+    , values : Dict String ValueInfo
+    , types : Dict String TypeInfo
+    , operators : Dict String OperatorInfo
+    }
+
+
+{-| The names a module offers, found without resolving any of them. A type has its number of parameters.
+-}
+type alias Surface =
+    { home : ModuleId, values : Set String, types : Dict String Int, operators : Set String }
+
+
+{-| A module that another one imports. One with errors has their IDs, and its names when they could be read.
+-}
+type Dependency
+    = Ready Interface
+    | Blocked ModuleId (Maybe Surface) (List String)
+
+
 {-| Joins arguments and a result into a function type.
 -}
 arrows : List Type -> Type -> Type
@@ -135,3 +163,23 @@ distinct items =
             )
             []
         |> List.reverse
+
+
+aliasKind : Type -> String
+aliasKind body =
+    case body of
+        Record _ _ ->
+            "record alias"
+
+        _ ->
+            "type alias"
+
+
+isRecordConstructor : ValueInfo -> Bool
+isRecordConstructor value =
+    case value.kind of
+        RecordConstructor _ ->
+            True
+
+        _ ->
+            False

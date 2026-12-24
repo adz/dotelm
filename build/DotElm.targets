@@ -20,7 +20,7 @@
       <ElmInput Include="%(ElmProject.FullPath)/elm.json;%(ElmProject.FullPath)/src/**/*.elm" />
       <ElmInput Include="%(ElmLibrary.FullPath)/elm.json;%(ElmLibrary.FullPath)/src/**/*.elm" Condition="'@(ElmLibrary)' != ''" />
       <ElmAssembly Include="@(_ResolvedProjectReferencePaths)" />
-      <ElmOutput Include="@(ElmProject->'$(IntermediateOutputPath)elm/$(ElmMain)/%(Filename).dll')" Project="%(ElmProject.FullPath)" AssemblyName="%(ElmProject.Filename)" />
+      <ElmOutput Include="@(ElmProject->'$(IntermediateOutputPath)elm/$(ElmMain)/%(Filename)%(Extension).dll')" Project="%(ElmProject.FullPath)" AssemblyName="%(ElmProject.Filename)%(ElmProject.Extension)" />
     </ItemGroup>
   </Target>
   <Target Name="CompileElm" AfterTargets="FindElm" BeforeTargets="ResolveAssemblyReferences" Condition="'@(ElmProject)' != ''"

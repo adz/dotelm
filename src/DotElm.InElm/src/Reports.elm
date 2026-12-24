@@ -1,11 +1,26 @@
-module Reports exposing (Diagnostic, Related, Reports, declares, duplicate, empty, firstBinding, mention, report)
+module Reports exposing
+    ( Diagnostic
+    , Related
+    , Reports
+    , advise
+    , arranged
+    , declares
+    , duplicate
+    , empty
+    , firstBinding
+    , from
+    , homeMention
+    , mention
+    , report
+    )
 
 {-| Gathers what is wrong in one file and what its names mean.
 -}
 
-import Checked exposing (GlobalName, Meaning(..), Mention, OriginKey(..))
+import Checked exposing (GlobalName, Meaning(..), Mention, ModuleId, OriginKey(..))
 import Codes
 import Dict exposing (Dict)
+import Set
 import Syntax exposing (Located(..), Name, QualifiedName, Range(..))
 
 
@@ -29,6 +44,42 @@ type alias Diagnostic =
 -}
 type alias Reports =
     { path : String, errors : List Diagnostic, counts : Dict ( String, Int ) Int, mentions : List Mention }
+
+
+{-| Goes on from the errors that an earlier stage found, which are given in order.
+-}
+from : String -> List Diagnostic -> Reports
+from path inherited =
+    let
+        next error counts =
+            if error.path == path then
+                Dict.update ( error.code, offsetOf error.range ) (Maybe.withDefault 0 >> (+) 1 >> Just) counts
+
+            else
+                counts
+    in
+    { path = path
+    , errors = List.reverse inherited
+    , counts = List.foldl next Dict.empty inherited
+    , mentions = []
+    }
+
+
+offsetOf : Range -> Int
+offsetOf (Range offset _ _ _ _ _) =
+    offset
+
+
+{-| Gives the last error another hint.
+-}
+advise : String -> Reports -> Reports
+advise hint reports =
+    case reports.errors of
+        last :: earlier ->
+            { reports | errors = { last | hint = hint } :: earlier }
+
+        [] ->
+            reports
 
 
 empty : String -> Reports
@@ -82,6 +133,13 @@ declares (At range _) meaning reports =
     { reports | mentions = { range = range, meaning = meaning, declares = True, isField = False } :: reports.mentions }
 
 
+homeMention : Range -> ModuleId -> Reports -> Reports
+homeMention range home reports =
+    { reports
+        | mentions = { range = range, meaning = Home home, declares = False, isField = False } :: reports.mentions
+    }
+
+
 {-| Records what a name stands for, and the module written before it.
 -}
 mention : QualifiedName -> OriginKey -> Reports -> Reports
@@ -119,3 +177,23 @@ nameOf key =
 
         OperatorKey name ->
             name
+
+
+{-| The errors by path, place and code. Those at one place with one code stay in the order they were found.
+-}
+arranged : Reports -> List Diagnostic
+arranged reports =
+    let
+        step error ( seen, made ) =
+            if Set.member error.id seen then
+                ( seen, made )
+
+            else
+                ( Set.insert error.id seen, error :: made )
+    in
+    reports.errors
+        |> List.reverse
+        |> List.foldl step ( Set.empty, [] )
+        |> Tuple.second
+        |> List.reverse
+        |> List.sortBy (\error -> ( error.path, offsetOf error.range, error.code ))

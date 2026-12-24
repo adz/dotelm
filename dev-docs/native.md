@@ -72,7 +72,8 @@ part equal to the F# one, so a change to one needs the same change to the other.
 | Lexer and parser | `Lexing`, `Reading`, `Parsing` | `ElmParserTests`: every Elm file here, and broken texts |
 | Order of dependencies | `Graph` | `ElmGraphTests`: random graphs and long chains |
 | Written types and type declarations | `ResolveTypes`, `TypeText`, `Reports` | `ElmTypesTests`: every Elm file here, and declarations made at random |
-| Imports, names | not yet | |
+| Imports, names, operators, what is exposed | `Imports`, `Scope`, `Lookup`, `Definitions`, `Exports`, `Resolve` | `ElmNamesTests`: every Elm file here, and texts with random mistakes, permissions and failed imports |
+| Types of definitions | not yet | |
 
 Reading 100,000 lines into trees, on the same laptop:
 
@@ -82,6 +83,9 @@ Reading 100,000 lines into trees, on the same laptop:
 | Elm parser on .NET | 153 ms |
 | Elm parser on .NET, its trees turned into the F# ones | 188 ms |
 | Elm parser through C, `-O2` | 62 ms |
+
+Giving every name in those lines its meaning takes 251 ms in F# and 471 ms in Elm on .NET, which makes 2.5 times as much
+memory. That has to come down first.
 
 The tool changes over when a part in Elm gives the same answers and is about as fast. Turning trees into the F# ones
 costs too much, so name lookup is written in Elm first and the three change over together. The last compiler that works

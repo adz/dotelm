@@ -17,6 +17,7 @@ let private program =
              [
                  entry "Parsing" "parse"
                  entry "Graph" "components"
+                 entry "Resolve" "resolve"
                  entry "Graph" "shortestCycle"
                  entry "ShownTypes" "declared"
                  entry "ShownTypes" "hint"
@@ -29,3 +30,8 @@ let private program =
 let call home name (arguments: obj list) =
     let method = program.Value.Assembly.GetType(home: string).GetMethod(name: string)
     method.Invoke(null, BindingFlags.DoNotWrapExceptions, null, List.toArray arguments, null)
+
+/// The types of what a function takes, and of what it gives.
+let typesOf home name =
+    let method = program.Value.Assembly.GetType(home: string).GetMethod(name: string)
+    [ for item in method.GetParameters() -> item.ParameterType ], method.ReturnType

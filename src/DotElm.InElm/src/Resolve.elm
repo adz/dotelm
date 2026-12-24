@@ -1,0 +1,467 @@
+module Resolve exposing (ResolvedModule, resolve)
+
+{-| Gives every name in a module one meaning, groups operators, and orders definitions by what they depend on.
+-}
+
+import Checked exposing (..)
+import Context exposing (Context)
+import Definitions
+import Dict exposing (Dict)
+import Exports exposing (Exports)
+import Imports
+import Lookup
+import Parsing
+import Reports exposing (Diagnostic, Related, Reports, declares, report)
+import ResolveTypes exposing (Declared)
+import Resolved exposing (Group, Operator)
+import Set exposing (Set)
+import Syntax
+    exposing
+        ( Condition
+        , Declaration(..)
+        , Exposed(..)
+        , Exposing(..)
+        , Header(..)
+        , Located(..)
+        , ModuleKind(..)
+        , Name
+        , Pattern
+        , Range(..)
+        , TypeSyntax(..)
+        )
+
+
+{-| `statics` has the constructors of the module's types, what the library catalog adds, ports and foreign values.
+`origins` says where the module declares something, each with its key. Errors are in the order of the source.
+-}
+type alias ResolvedModule =
+    { surface : Surface
+    , exports : Exports
+    , types : Dict String TypeInfo
+    , operators : Dict String Operator
+    , statics : Dict String ValueInfo
+    , origins : List ( OriginKey, Related )
+    , groups : List (Group ())
+    , mentions : List Mention
+    , errors : List Diagnostic
+    }
+
+
+{-| Resolves what was parsed. A text without a header that can be read has nothing to resolve.
+-}
+resolve : Context -> Parsing.Report -> Maybe ResolvedModule
+resolve context tree =
+    tree.header |> Maybe.map (resolveModule context tree)
+
+
+resolveModule : Context -> Parsing.Report -> Located Header -> ResolvedModule
+resolveModule context tree header =
+    let
+        declarations =
+            withInvariants tree.declarations
+
+        imported =
+            Reports.from context.path context.problems
+                |> invariantsOfOpenTypes header tree.declarations
+                |> Imports.read context tree.imports
+
+        ( declared, afterTypes ) =
+            imported.reports
+                |> ResolveTypes.declare context.home declarations (Lookup.importedType context imported)
+
+        ( statics, afterHeader ) =
+            ( declared.constructors
+                |> Dict.map (\_ ( info, _ ) -> info)
+                |> (\constructors -> Dict.union constructors context.added)
+            , afterTypes |> declaredNames context header declarations
+            )
+                |> Exports.headerAndPorts context declared header declarations
+
+        env =
+            { context = context
+            , imported = imported
+            , declared = declared
+            , statics = statics
+            , conditions = conditionsOf tree.declarations
+            , declarations = declarations
+            , isForeign = isForeign header
+            }
+
+        ( ( groups, scope ), state ) =
+            Definitions.start afterHeader |> Definitions.resolve env declarations
+
+        ( exports, last ) =
+            state.reports
+                |> Exports.select context
+                    declared
+                    statics
+                    (Set.fromList (Dict.keys scope))
+                    (Set.fromList (Dict.keys state.operators))
+                    header
+    in
+    { surface = surfaceOf context.home header declarations
+    , exports = exports
+    , types = declared.types
+    , operators = state.operators
+    , statics = statics
+    , origins = originsOf context declared declarations
+    , groups = groups
+    , mentions = List.reverse last.mentions
+    , errors = Reports.arranged last
+    }
+
+
+isForeign : Located Header -> Bool
+isForeign (At _ (Header kind _ _)) =
+    kind == Foreign
+
+
+
+-- CONDITIONS AND INVARIANTS
+
+
+{-| The conditions of definitions by where their bodies start.
+-}
+conditionsOf : List (Located Declaration) -> Dict Int (List (Located Condition))
+conditionsOf declarations =
+    let
+        one (At _ declaration) =
+            case declaration of
+                ConditionedValue _ conditions (At (Range offset _ _ _ _ _) _) ->
+                    Just ( offset, conditions )
+
+                _ ->
+                    Nothing
+    in
+    declarations |> List.filterMap one |> Dict.fromList
+
+
+{-| An invariant becomes a function from its type to a Bool, with a name that no source can write.
+-}
+withInvariants : List (Located Declaration) -> List (Located Declaration)
+withInvariants declarations =
+    let
+        step ((At range declaration) as whole) ( numbers, made ) =
+            case declaration of
+                ConditionedValue head _ body ->
+                    ( numbers, At range (ValueDeclaration head body) :: made )
+
+                InvariantDeclaration ((At _ text) as target) argument body ->
+                    let
+                        number =
+                            1 + (numbers |> Dict.get text |> Maybe.withDefault 0)
+
+                        name =
+                            At range (String.concat [ "$invariant/", text, ".invariant", String.fromInt number ])
+
+                        kind =
+                            invariantType range target (parametersOf text declarations)
+                    in
+                    ( Dict.insert text number numbers
+                    , At range (ValueDeclaration (Syntax.Named name [ argument ]) body)
+                        :: At range (TypeAnnotation name kind)
+                        :: made
+                    )
+
+                _ ->
+                    ( numbers, whole :: made )
+    in
+    declarations |> List.foldl step ( Dict.empty, [] ) |> Tuple.second |> List.reverse
+
+
+invariantType : Range -> Name -> List Name -> Located TypeSyntax
+invariantType range (At place text) parameters =
+    let
+        plain =
+            At range (TypeName (At place [ text ]))
+
+        target =
+            if List.isEmpty parameters then
+                plain
+
+            else
+                At range (TypeApplication plain (parameters |> List.map (\name -> At range (TypeVariable name))))
+    in
+    At range (FunctionType target (At range (TypeName (At place [ "Basics", "Bool" ]))))
+
+
+parametersOf : String -> List (Located Declaration) -> List Name
+parametersOf text declarations =
+    let
+        one (At _ declaration) =
+            case declaration of
+                CustomType (At _ name) parameters _ ->
+                    if name == text then
+                        Just parameters
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+    in
+    declarations |> List.filterMap one |> List.head |> Maybe.withDefault []
+
+
+{-| Reports invariants on types whose constructors others can use.
+-}
+invariantsOfOpenTypes : Located Header -> List (Located Declaration) -> Reports -> Reports
+invariantsOfOpenTypes ((At _ (Header _ _ (At _ exposing_))) as header) declarations reports =
+    let
+        isExposed text =
+            case exposing_ of
+                ExposeAll ->
+                    True
+
+                Explicit items ->
+                    items |> List.any (\(At _ item) -> opens text item)
+
+        step (At range declaration) now =
+            case declaration of
+                InvariantDeclaration (At _ text) _ _ ->
+                    if isExposed text || isForeign header then
+                        now
+                            |> report "R018"
+                                range
+                                "invariant on an opaque custom type declared in this module"
+                                "exported constructors or foreign type"
+                                []
+                            |> Tuple.second
+
+                    else
+                        now
+
+                _ ->
+                    now
+    in
+    declarations |> List.foldl step reports
+
+
+opens : String -> Exposed -> Bool
+opens text item =
+    case item of
+        ExposedType (At _ name) constructors ->
+            constructors && name == text
+
+        _ ->
+            False
+
+
+
+-- NAMES THAT DEFINITIONS DO NOT COVER
+
+
+declaredNames : Context -> Located Header -> List (Located Declaration) -> Reports -> Reports
+declaredNames context ((At _ (Header _ (At range _) _)) as header) declarations reports =
+    let
+        global ((At _ text) as name) key =
+            declares name (Global (key { home = context.home, name = text }))
+
+        step (At _ declaration) now =
+            case declaration of
+                TypeAlias name _ _ ->
+                    now |> global name TypeKey
+
+                CustomType name _ cases ->
+                    cases
+                        |> List.foldl (\(At _ (Syntax.Constructor one _)) -> global one ValueKey)
+                            (now |> global name TypeKey)
+
+                PortDeclaration name _ ->
+                    now |> global name ValueKey
+
+                TypeAnnotation name _ ->
+                    if isForeign header then
+                        now |> global name ValueKey
+
+                    else
+                        now
+
+                InfixDeclaration _ _ name _ ->
+                    now |> global name OperatorKey
+
+                _ ->
+                    now
+    in
+    declarations |> List.foldl step (reports |> declares (At range "") (Home context.home))
+
+
+originsOf : Context -> Declared -> List (Located Declaration) -> List ( OriginKey, Related )
+originsOf context declared declarations =
+    let
+        place (At range text) message key =
+            let
+                origin =
+                    key { home = context.home, name = text }
+            in
+            ( origin, { path = context.path, range = range, message = message, origin = Just origin } )
+
+        value name =
+            place name "Value declared here." ValueKey
+
+        one (At _ declaration) =
+            case declaration of
+                ValueDeclaration (Syntax.Named name _) _ ->
+                    [ value name ]
+
+                PortDeclaration name _ ->
+                    [ value name ]
+
+                TypeAnnotation name _ ->
+                    [ value name ]
+
+                TypeAlias name _ _ ->
+                    [ place name "Type declared here." TypeKey ]
+
+                CustomType name _ cases ->
+                    place name "Type declared here." TypeKey
+                        :: List.map (\(At _ (Syntax.Constructor constructor _)) -> value constructor) cases
+
+                InfixDeclaration _ _ name _ ->
+                    [ place name "Operator declared here." OperatorKey ]
+
+                _ ->
+                    []
+
+        records ( info, name ) =
+            case info.kind of
+                RecordConstructor _ ->
+                    Just (value name)
+
+                _ ->
+                    Nothing
+
+        found =
+            List.concatMap one (List.reverse declarations)
+                ++ List.filterMap records (Dict.values declared.constructors)
+
+        -- The last of several with one key counts.
+        keep ( key, related ) =
+            Dict.insert (originText key) ( key, related )
+    in
+    found |> List.foldl keep Dict.empty |> Dict.values
+
+
+originText : OriginKey -> ( Int, String )
+originText key =
+    case key of
+        ValueKey name ->
+            ( 0, name.name )
+
+        TypeKey name ->
+            ( 1, name.name )
+
+        OperatorKey name ->
+            ( 2, name.name )
+
+
+
+-- WHAT IMPORTERS MAY SEE
+
+
+{-| The names a module offers, found without resolving any of them, so that its importers can tell a name that is
+missing from one that is only unusable because this module has errors.
+-}
+surfaceOf : ModuleId -> Located Header -> List (Located Declaration) -> Surface
+surfaceOf home ((At _ (Header _ _ (At _ exposing_))) as header) declarations =
+    let
+        shown matches =
+            case exposing_ of
+                ExposeAll ->
+                    True
+
+                Explicit items ->
+                    items |> List.any (\(At _ item) -> matches item)
+
+        only (At _ text) item =
+            if shown item then
+                [ text ]
+
+            else
+                []
+
+        values (At _ declaration) =
+            case declaration of
+                ValueDeclaration (Syntax.Named name _) _ ->
+                    only name (isValue name)
+
+                ConditionedValue (Syntax.Named name _) _ _ ->
+                    only name (isValue name)
+
+                PortDeclaration name _ ->
+                    only name (isValue name)
+
+                TypeAnnotation name _ ->
+                    if isForeign header then
+                        only name (isValue name)
+
+                    else
+                        []
+
+                TypeAlias name _ (At _ (RecordType Nothing _)) ->
+                    only name (isType name)
+
+                CustomType (At _ text) _ cases ->
+                    if shown (opens text) then
+                        cases |> List.map (\(At _ (Syntax.Constructor (At _ constructor) _)) -> constructor)
+
+                    else
+                        []
+
+                _ ->
+                    []
+
+        types (At _ declaration) =
+            case declaration of
+                TypeAlias name parameters _ ->
+                    only name (isType name) |> List.map (\text -> ( text, List.length parameters ))
+
+                CustomType name parameters _ ->
+                    only name (isType name) |> List.map (\text -> ( text, List.length parameters ))
+
+                _ ->
+                    []
+
+        operators (At _ declaration) =
+            case declaration of
+                InfixDeclaration _ _ name _ ->
+                    only name (isOperator name)
+
+                _ ->
+                    []
+    in
+    { home = home
+    , values = declarations |> List.concatMap values |> Set.fromList
+    , types = declarations |> List.concatMap types |> Dict.fromList
+    , operators = declarations |> List.concatMap operators |> Set.fromList
+    }
+
+
+isValue : Name -> Exposed -> Bool
+isValue (At _ text) item =
+    case item of
+        ExposedValue (At _ name) ->
+            name == text
+
+        _ ->
+            False
+
+
+isType : Name -> Exposed -> Bool
+isType (At _ text) item =
+    case item of
+        ExposedType (At _ name) _ ->
+            name == text
+
+        _ ->
+            False
+
+
+isOperator : Name -> Exposed -> Bool
+isOperator (At _ text) item =
+    case item of
+        ExposedOperator (At _ name) ->
+            name == text
+
+        _ ->
+            False
