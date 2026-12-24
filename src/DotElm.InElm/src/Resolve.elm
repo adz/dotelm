@@ -91,18 +91,18 @@ resolveModule context tree header =
             Definitions.start afterHeader |> Definitions.resolve env declarations
 
         ( exports, last ) =
-            state.reports
+            Definitions.gathered state
                 |> Exports.select context
                     declared
                     statics
-                    (Set.fromList (Dict.keys scope))
-                    (Set.fromList (Dict.keys state.operators))
+                    scope
+                    state.place.operators
                     header
     in
     { surface = surfaceOf context.home header declarations
     , exports = exports
     , types = declared.types
-    , operators = state.operators
+    , operators = state.place.operators
     , statics = statics
     , origins = originsOf context declared declarations
     , groups = groups
@@ -334,25 +334,32 @@ originsOf context declared declarations =
         found =
             List.concatMap one (List.reverse declarations)
                 ++ List.filterMap records (Dict.values declared.constructors)
-
-        -- The last of several with one key counts.
-        keep ( key, related ) =
-            Dict.insert (originText key) ( key, related )
     in
-    found |> List.foldl keep Dict.empty |> Dict.values
+    found
+        |> List.foldl keepOrigin { values = Dict.empty, types = Dict.empty, operators = Dict.empty }
+        |> (\all -> Dict.values all.values ++ Dict.values all.types ++ Dict.values all.operators)
 
 
-originText : OriginKey -> ( Int, String )
-originText key =
+type alias Origins =
+    { values : Dict String ( OriginKey, Related )
+    , types : Dict String ( OriginKey, Related )
+    , operators : Dict String ( OriginKey, Related )
+    }
+
+
+{-| The last of several with one name counts.
+-}
+keepOrigin : ( OriginKey, Related ) -> Origins -> Origins
+keepOrigin (( key, _ ) as origin) all =
     case key of
         ValueKey name ->
-            ( 0, name.name )
+            { all | values = Dict.insert name.name origin all.values }
 
         TypeKey name ->
-            ( 1, name.name )
+            { all | types = Dict.insert name.name origin all.types }
 
         OperatorKey name ->
-            ( 2, name.name )
+            { all | operators = Dict.insert name.name origin all.operators }
 
 
 

@@ -5,20 +5,25 @@ module Graph exposing (components, shortestCycle)
 
 import Array exposing (Array)
 import Dict exposing (Dict)
-import Set exposing (Set)
 
 
-{-| `work` holds the nodes that were entered, each with what is left of its dependencies. `path` holds the nodes that
-are in no group yet, the last entered first. A node's `low` is the earliest node on the path that it is known to reach.
+{-| A node that was entered and is in no group yet. `low` is the earliest node on the path that it is known to reach,
+and `left` is what is left of its dependencies. Nodes count in the order in which they were entered.
+-}
+type alias Entered =
+    { node : Int, order : Int, low : Int, left : List Int }
+
+
+{-| `orders` says when a node was entered, or `grouped` once it is in a group. `path` holds the nodes that were entered
+and are in no group yet, the last first.
 -}
 type alias Search =
-    { index : Dict Int Int
-    , low : Dict Int Int
-    , path : List Int
-    , onPath : Set Int
-    , work : List ( Int, List Int )
-    , found : List (List Int)
-    }
+    { orders : Dict Int Int, next : Int, path : List Int, found : List (List Int) }
+
+
+grouped : Int
+grouped =
+    -1
 
 
 {-| Groups of nodes that depend on one another, each after every group it depends on. Nodes in a group are in number
@@ -31,10 +36,10 @@ components dependencies =
             Array.fromList dependencies
 
         nothing =
-            { index = Dict.empty, low = Dict.empty, path = [], onPath = Set.empty, work = [], found = [] }
+            { orders = Dict.empty, next = 0, path = [], found = [] }
     in
     List.range 0 (Array.length graph - 1)
-        |> List.foldl (\root search -> search |> enter graph root |> walk graph) nothing
+        |> List.foldl (start graph) nothing
         |> .found
         |> List.reverse
 
@@ -44,76 +49,81 @@ dependenciesOf graph node =
     graph |> Array.get node |> Maybe.withDefault []
 
 
-{-| Starts on a node, unless that was done before.
--}
-enter : Array (List Int) -> Int -> Search -> Search
-enter graph node search =
-    if Dict.member node search.index then
+start : Array (List Int) -> Int -> Search -> Search
+start graph node search =
+    if Dict.member node search.orders then
         search
 
     else
-        let
-            order =
-                Dict.size search.index
-        in
+        enter graph node [] search
+
+
+{-| Starts on a node that was not entered before. Most have nothing left to wait for and are a group of their own.
+-}
+enter : Array (List Int) -> Int -> List Entered -> Search -> Search
+enter graph node waiting search =
+    let
+        dependencies =
+            dependenciesOf graph node
+    in
+    if dependencies |> List.all (\target -> Dict.get target search.orders == Just grouped) then
+        { search | orders = Dict.insert node grouped search.orders, found = [ node ] :: search.found }
+            |> walk graph waiting
+
+    else
         { search
-            | index = Dict.insert node order search.index
-            , low = Dict.insert node order search.low
+            | orders = Dict.insert node search.next search.orders
+            , next = search.next + 1
             , path = node :: search.path
-            , onPath = Set.insert node search.onPath
-            , work = ( node, dependenciesOf graph node ) :: search.work
         }
+            |> walk graph ({ node = node, order = search.next, low = search.next, left = dependencies } :: waiting)
 
 
-walk : Array (List Int) -> Search -> Search
-walk graph search =
-    case search.work of
+walk : Array (List Int) -> List Entered -> Search -> Search
+walk graph waiting search =
+    case waiting of
         [] ->
             search
 
-        ( node, target :: rest ) :: outer ->
-            let
-                next =
-                    { search | work = ( node, rest ) :: outer }
-            in
-            if Set.member target search.onPath then
-                next |> reaches node (orderOf target search.index) |> walk graph
+        current :: outer ->
+            case current.left of
+                target :: rest ->
+                    case Dict.get target search.orders of
+                        Nothing ->
+                            enter graph target ({ current | left = rest } :: outer) search
 
-            else
-                next |> enter graph target |> walk graph
+                        Just order ->
+                            if order /= grouped && order < current.low then
+                                walk graph ({ current | low = order, left = rest } :: outer) search
 
-        ( node, [] ) :: outer ->
-            let
-                low =
-                    orderOf node search.low
-
-                next =
-                    if low == orderOf node search.index then
-                        close node [] { search | work = outer }
-
-                    else
-                        { search | work = outer }
-            in
-            case outer of
-                ( parent, _ ) :: _ ->
-                    next |> reaches parent low |> walk graph
+                            else
+                                walk graph ({ current | left = rest } :: outer) search
 
                 [] ->
-                    next
+                    walk graph
+                        (outer |> reaches current.low)
+                        (if current.low == current.order then
+                            close current.node [] search
+
+                         else
+                            search
+                        )
 
 
-orderOf : Int -> Dict Int Int -> Int
-orderOf node orders =
-    orders |> Dict.get node |> Maybe.withDefault 0
+{-| What a node reaches, the one that waits for it reaches as well.
+-}
+reaches : Int -> List Entered -> List Entered
+reaches low waiting =
+    case waiting of
+        parent :: outer ->
+            if low < parent.low then
+                { parent | low = low } :: outer
 
+            else
+                waiting
 
-reaches : Int -> Int -> Search -> Search
-reaches node order search =
-    if order < orderOf node search.low then
-        { search | low = Dict.insert node order search.low }
-
-    else
-        search
+        [] ->
+            []
 
 
 {-| Takes the path back to a node as one group.
@@ -127,7 +137,7 @@ close node group search =
         last :: rest ->
             let
                 next =
-                    { search | path = rest, onPath = Set.remove last search.onPath }
+                    { search | path = rest, orders = Dict.insert last grouped search.orders }
             in
             if last == node then
                 { next | found = List.sort (last :: group) :: search.found }
@@ -139,36 +149,36 @@ close node group search =
 {-| The shortest way from a node back to itself, with the node at both ends.
 -}
 shortestCycle : Int -> List (List Int) -> Maybe (List Int)
-shortestCycle start dependencies =
-    widen (Array.fromList dependencies) start [ start ] [] Dict.empty
+shortestCycle from dependencies =
+    widen (Array.fromList dependencies) from [ from ] [] Dict.empty
 
 
 {-| Looks at the nodes in `queue`, and then at those in `later`, the last found first. `previous` says from where a node
 was found.
 -}
 widen : Array (List Int) -> Int -> List Int -> List Int -> Dict Int Int -> Maybe (List Int)
-widen graph start queue later previous =
+widen graph from queue later previous =
     case ( queue, later ) of
         ( [], [] ) ->
             Nothing
 
         ( [], _ ) ->
-            widen graph start (List.reverse later) [] previous
+            widen graph from (List.reverse later) [] previous
 
         ( node :: rest, _ ) ->
             let
                 targets =
                     dependenciesOf graph node
             in
-            if List.member start targets then
-                Just (back start previous node [ start ])
+            if List.member from targets then
+                Just (back from previous node [ from ])
 
             else
                 let
                     ( nextLater, nextPrevious ) =
                         List.foldl (discover node) ( later, previous ) targets
                 in
-                widen graph start rest nextLater nextPrevious
+                widen graph from rest nextLater nextPrevious
 
 
 discover : Int -> Int -> ( List Int, Dict Int Int ) -> ( List Int, Dict Int Int )
@@ -181,14 +191,14 @@ discover node target ( later, previous ) =
 
 
 back : Int -> Dict Int Int -> Int -> List Int -> List Int
-back start previous node taken =
-    if node == start then
-        start :: taken
+back from previous node taken =
+    if node == from then
+        from :: taken
 
     else
         case Dict.get node previous of
             Just before ->
-                back start previous before (node :: taken)
+                back from previous before (node :: taken)
 
             Nothing ->
-                start :: taken
+                from :: taken

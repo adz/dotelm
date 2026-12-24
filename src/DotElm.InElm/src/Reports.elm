@@ -46,6 +46,12 @@ type alias Reports =
     { path : String, errors : List Diagnostic, counts : Dict ( String, Int ) Int, mentions : List Mention }
 
 
+{-| What a step hands on that gathers mentions.
+-}
+type alias Mentioning found =
+    { found | mentions : List Mention }
+
+
 {-| Goes on from the errors that an earlier stage found, which are given in order.
 -}
 from : String -> List Diagnostic -> Reports
@@ -128,12 +134,12 @@ duplicate expected (At range name) first reports =
     reports |> report "R004" range expected ("duplicate '" ++ name ++ "'") [ firstBinding reports.path first ]
 
 
-declares : Name -> Meaning -> Reports -> Reports
+declares : Name -> Meaning -> Mentioning found -> Mentioning found
 declares (At range _) meaning reports =
     { reports | mentions = { range = range, meaning = meaning, declares = True, isField = False } :: reports.mentions }
 
 
-homeMention : Range -> ModuleId -> Reports -> Reports
+homeMention : Range -> ModuleId -> Mentioning found -> Mentioning found
 homeMention range home reports =
     { reports
         | mentions = { range = range, meaning = Home home, declares = False, isField = False } :: reports.mentions
@@ -142,7 +148,7 @@ homeMention range home reports =
 
 {-| Records what a name stands for, and the module written before it.
 -}
-mention : QualifiedName -> OriginKey -> Reports -> Reports
+mention : QualifiedName -> OriginKey -> Mentioning found -> Mentioning found
 mention (At ((Range offset line column stop lastLine lastColumn) as range) parts) key reports =
     let
         add place meaning now =

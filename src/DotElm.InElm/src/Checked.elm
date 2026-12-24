@@ -132,20 +132,21 @@ arrows arguments result =
 -}
 each : (item -> state -> ( made, state )) -> List item -> state -> ( List made, state )
 each step items state =
-    let
-        ( made, last ) =
-            items
-                |> List.foldl
-                    (\item ( before, now ) ->
-                        let
-                            ( one, next ) =
-                                step item now
-                        in
-                        ( one :: before, next )
-                    )
-                    ( [], state )
-    in
-    ( List.reverse made, last )
+    eachAfter [] step items state
+
+
+eachAfter : List made -> (item -> state -> ( made, state )) -> List item -> state -> ( List made, state )
+eachAfter before step items state =
+    case items of
+        [] ->
+            ( List.reverse before, state )
+
+        item :: rest ->
+            let
+                ( one, next ) =
+                    step item state
+            in
+            eachAfter (one :: before) step rest next
 
 
 {-| The items without repeats, each where it was first.

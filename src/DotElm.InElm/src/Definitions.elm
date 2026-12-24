@@ -1,9 +1,10 @@
-module Definitions exposing (Env, State, inReports, resolve, start)
+module Definitions exposing (Env, State, gathered, resolve, start)
 
 {-| Gives every name inside definitions its meaning, groups operators, and orders definitions by what they depend on.
 -}
 
-import Checked exposing (Meaning, OriginKey(..), Type, ValueInfo, ValueKind(..), distinct, each)
+import Array exposing (Array)
+import Checked exposing (Meaning, Mention, OriginKey(..), Type, ValueInfo, ValueKind(..), distinct, each)
 import Context exposing (Context, damaged)
 import Dict exposing (Dict)
 import Graph
@@ -51,16 +52,19 @@ type alias Use =
     { target : Int, delayed : Bool }
 
 
-{-| `node` and `binding` are the next numbers. `depth` counts the functions around a place. `body` is where the body of
-the top-level definition starts. `mistake` is a condition keyword found inside a body: the operator chain around it
-becomes this one error, instead of also reporting the type mistakes that follow from the parse.
+{-| `node` and `binding` are the next numbers. The mentions are kept here and not in the reports, because nearly every
+name adds one.
 -}
 type alias State =
-    { reports : Reports
-    , node : Int
-    , binding : Int
-    , uses : List Use
-    , depth : Int
+    { node : Int, binding : Int, uses : List Use, mentions : List Mention, reports : Reports, place : Place }
+
+
+{-| `depth` counts the functions around a place. `body` is where the body of the top-level definition starts. `mistake`
+is a condition keyword found inside a body: the operator chain around it becomes this one error, instead of also
+reporting the type mistakes that follow from the parse.
+-}
+type alias Place =
+    { depth : Int
     , top : String
     , body : Int
     , inRequires : Bool
@@ -75,17 +79,24 @@ type alias Local =
 
 start : Reports -> State
 start reports =
-    { reports = reports
-    , node = 0
+    { node = 0
     , binding = 0
     , uses = []
-    , depth = 0
-    , top = ""
-    , body = -1
-    , inRequires = False
-    , mistake = Nothing
-    , operators = Dict.empty
+    , mentions = reports.mentions
+    , reports = reports
+    , place = { depth = 0, top = "", body = -1, inRequires = False, mistake = Nothing, operators = Dict.empty }
     }
+
+
+{-| Everything that was found, once all is read.
+-}
+gathered : State -> Reports
+gathered state =
+    let
+        reports =
+            state.reports
+    in
+    { reports | mentions = state.mentions }
 
 
 {-| The definitions of a module in the order of their dependencies, and the names they make.
@@ -95,13 +106,27 @@ resolve env declarations state =
     definitions env True Dict.empty declarations state
 
 
-inReports : (Reports -> ( a, Reports )) -> { s | reports : Reports } -> ( a, { s | reports : Reports } )
+inReports : (Reports -> ( a, Reports )) -> State -> ( a, State )
 inReports step state =
     let
         ( answer, reports ) =
-            step state.reports
+            step (gathered state)
     in
-    ( answer, { state | reports = reports } )
+    ( answer, { state | reports = reports, mentions = reports.mentions } )
+
+
+inPlace : (Place -> Place) -> State -> State
+inPlace change state =
+    { state | place = change state.place }
+
+
+noMistake : State -> State
+noMistake state =
+    if state.place.mistake == Nothing then
+        state
+
+    else
+        state |> inPlace (\place -> { place | mistake = Nothing })
 
 
 tell : String -> Range -> String -> String -> State -> State
@@ -112,11 +137,6 @@ tell code range expected found state =
 broken : String -> Range -> String -> String -> State -> ( List String, State )
 broken code range expected found state =
     state |> inReports (report code range expected found []) |> Tuple.mapFirst List.singleton
-
-
-mentioned : (Reports -> Reports) -> State -> State
-mentioned change state =
-    { state | reports = change state.reports }
 
 
 newNode : State -> ( Int, State )
@@ -155,15 +175,10 @@ meaningOf binder =
 
 addMention : Range -> Binder -> Bool -> Bool -> State -> State
 addMention range binder declares isField state =
-    state
-        |> mentioned
-            (\reports ->
-                { reports
-                    | mentions =
-                        { range = range, meaning = meaningOf binder, declares = declares, isField = isField }
-                            :: reports.mentions
-                }
-            )
+    { state
+        | mentions =
+            { range = range, meaning = meaningOf binder, declares = declares, isField = isField } :: state.mentions
+    }
 
 
 binderOf : Env -> Bool -> Bool -> Name -> State -> ( Binder, State )
@@ -217,7 +232,7 @@ bindAll scope binders state =
 
 use : Int -> State -> State
 use target state =
-    { state | uses = { target = target, delayed = state.depth > 0 } :: state.uses }
+    { state | uses = { target = target, delayed = state.place.depth > 0 } :: state.uses }
 
 
 {-| Does work whose result is only needed once a function is called.
@@ -226,9 +241,9 @@ delayed : (State -> ( a, State )) -> State -> ( a, State )
 delayed work state =
     let
         ( result, next ) =
-            work { state | depth = state.depth + 1 }
+            work (state |> inPlace (\place -> { place | depth = place.depth + 1 }))
     in
-    ( result, { next | depth = next.depth - 1 } )
+    ( result, next |> inPlace (\place -> { place | depth = place.depth - 1 }) )
 
 
 damagedValue : Env -> String -> List String
@@ -287,7 +302,7 @@ plainValue env text name state =
 
                 ids ->
                     Broken (distinct ids)
-            , state |> mentioned (Reports.mention name (ValueKey { home = env.context.home, name = text }))
+            , state |> Reports.mention name (ValueKey { home = env.context.home, name = text })
             )
 
         ( [], Nothing ) ->
@@ -298,7 +313,7 @@ kernelValue : Env -> QualifiedName -> State -> ( Reference, State )
 kernelValue env (At range parts) state =
     let
         view =
-            env.context.kernelViews |> Dict.get state.top |> Maybe.andThen (Dict.get parts)
+            env.context.kernelViews |> Dict.get state.place.top |> Maybe.andThen (Dict.get parts)
     in
     if not env.context.allowKernel then
         state |> broken "R010" range "public Elm value" "kernel value" |> Tuple.mapFirst Broken
@@ -336,7 +351,7 @@ missingValue ((Range offset _ _ _ _ _) as range) text state =
             "unknown value '" ++ text ++ "'"
     in
     if text == "requires" || text == "ensures" then
-        if offset == state.body then
+        if offset == state.place.body then
             state |> broken "R017" range "body after the conditions, or an ordinary function in scope" unknown
 
         else
@@ -348,9 +363,9 @@ missingValue ((Range offset _ _ _ _ _) as range) text state =
                             "requires and ensures before the body"
                             ("'" ++ text ++ "' inside the body")
             in
-            ( ids, { next | mistake = List.head ids } )
+            ( ids, next |> inPlace (\place -> { place | mistake = List.head ids }) )
 
-    else if state.inRequires && text == "result" then
+    else if state.place.inRequires && text == "result" then
         state |> broken "R019" range "result only in ensures" "result in a requires condition"
 
     else if text == "invariant" then
@@ -364,9 +379,9 @@ operatorOf : Env -> Name -> State -> ( Result (List String) Resolved.Operator, S
 operatorOf env ((At range text) as written) state =
     let
         mention key =
-            mentioned (Reports.mention (At range [ text ]) (OperatorKey key))
+            Reports.mention (At range [ text ]) (OperatorKey key)
     in
-    case Dict.get text state.operators of
+    case Dict.get text state.place.operators of
         Just own ->
             ( Ok own
             , case own.function of
@@ -818,9 +833,68 @@ type Visited
 
 chain : Env -> Local -> Range -> Located Expression -> List Operation -> State -> ( Expr (), State )
 chain env scope range first rest state =
+    case rest of
+        [ Operation name second ] ->
+            pair env scope range first name second (noMistake state)
+
+        _ ->
+            longChain env scope range first rest state
+
+
+{-| One operator, as in most chains, needs no grouping.
+-}
+pair :
+    Env
+    -> Local
+    -> Range
+    -> Located Expression
+    -> Name
+    -> Located Expression
+    -> State
+    -> ( Expr (), State )
+pair env scope range left name right state =
+    let
+        ( resolved, next ) =
+            operatorOf env name state
+
+        ( id, numbered ) =
+            newNode next
+
+        ( before, afterLeft ) =
+            expression env scope left numbered
+
+        ( after, last ) =
+            expression env scope right afterLeft
+    in
+    case resolved of
+        Ok operator ->
+            last |> unlessMistaken range (Expr id range () (Resolved.Infix operator before after))
+
+        Err ids ->
+            ( Expr id range () (Resolved.Value (Broken ids)), noMistake last )
+
+
+{-| A condition keyword inside a chain takes the place of the whole chain.
+-}
+unlessMistaken : Range -> Expr () -> State -> ( Expr (), State )
+unlessMistaken range made state =
+    case state.place.mistake of
+        Just mistake ->
+            let
+                ( id, numbered ) =
+                    newNode (noMistake state)
+            in
+            ( Expr id range () (Resolved.Value (Broken [ mistake ])), numbered )
+
+        Nothing ->
+            ( made, state )
+
+
+longChain : Env -> Local -> Range -> Located Expression -> List Operation -> State -> ( Expr (), State )
+longChain env scope range first rest state =
     let
         ( grouped, next ) =
-            group env first rest { state | mistake = Nothing }
+            group env first rest (noMistake state)
     in
     case grouped of
         Err ids ->
@@ -832,29 +906,20 @@ chain env scope range first rest state =
                 ( _, last ) =
                     numbered |> each (expression env scope) (first :: List.map (\(Operation _ operand) -> operand) rest)
             in
-            ( Expr id range () (Resolved.Value (Broken ids)), { last | mistake = Nothing } )
+            ( Expr id range () (Resolved.Value (Broken ids)), noMistake last )
 
         Ok root ->
             let
                 ( visited, last ) =
                     visit env scope [ root ] [] next
             in
-            case last.mistake of
-                Just mistake ->
-                    let
-                        ( id, numbered ) =
-                            newNode { last | mistake = Nothing }
-                    in
-                    ( Expr id range () (Resolved.Value (Broken [ mistake ])), numbered )
+            case build visited of
+                Just (Expr id _ _ value) ->
+                    -- Parentheses at either end belong to the chain even though no operand shows them.
+                    last |> unlessMistaken range (Expr id range () value)
 
                 Nothing ->
-                    -- Parentheses at either end belong to the chain even though no operand shows them.
-                    case build visited of
-                        Just (Expr id _ _ value) ->
-                            ( Expr id range () value, last )
-
-                        Nothing ->
-                            newNode last |> Tuple.mapFirst (\id -> Expr id range () Resolved.Unit)
+                    newNode last |> Tuple.mapFirst (\id -> Expr id range () Resolved.Unit)
 
 
 {-| Visits a tree from the top, the left side first, without recursion on its depth. What was visited has the last
@@ -1147,23 +1212,42 @@ definitions env isGlobal scope declarations state =
         ( read, after ) =
             before |> each (definition env isGlobal opening.scope) opened
 
+        -- All the names here got their numbers one after the other.
+        first =
+            state.binding
+
         owners =
-            opened
-                |> List.indexedMap (\index item -> List.map (\binder -> ( binder.id, index )) item.binders)
-                |> List.concat
-                |> Dict.fromList
+            opened |> List.indexedMap ownNumbers |> List.concat |> Array.fromList
+
+        isOuter item =
+            item.target < first || item.target >= first + Array.length owners
+
+        isDelayed =
+            before.place.depth > 0
+
+        keep item uses =
+            if not (isOuter item) then
+                uses
+
+            else if isDelayed && not item.delayed then
+                { item | delayed = True } :: uses
+
+            else
+                item :: uses
 
         outer =
-            read
-                |> List.concatMap Tuple.second
-                |> List.filter (\item -> not (Dict.member item.target owners))
-                |> List.map (\item -> { item | delayed = item.delayed || before.depth > 0 })
+            if isGlobal then
+                []
+
+            else
+                read |> List.foldl (\( _, uses ) all -> List.foldl keep all uses) before.uses
 
         settled =
-            { after | uses = outer ++ before.uses, depth = before.depth }
+            { after | uses = outer }
+                |> inPlace (\place -> { place | depth = before.place.depth })
     in
     settled
-        |> ordered isGlobal opened (List.map Tuple.first read) (List.map (Tuple.second >> edges owners) read)
+        |> ordered isGlobal opened (List.map Tuple.first read) (List.map (Tuple.second >> edges first owners) read)
         |> Tuple.mapFirst (\groups -> ( groups, opening.scope ))
 
 
@@ -1173,13 +1257,28 @@ type alias Needs =
     { all : List Int, eager : List Int }
 
 
-edges : Dict Int Int -> List Use -> Needs
-edges owners uses =
+edges : Int -> Array Int -> List Use -> Needs
+edges first owners uses =
     let
         targets items =
-            items |> List.filterMap (\item -> Dict.get item.target owners) |> List.sort |> withoutRepeats
+            items
+                |> List.filterMap (\item -> Array.get (item.target - first) owners)
+                |> List.sort
+                |> withoutRepeats
     in
     { all = targets uses, eager = targets (List.filter (\item -> not item.delayed) uses) }
+
+
+{-| A definition's index, once for each number that was given out for it.
+-}
+ownNumbers : Int -> Opened -> List Int
+ownNumbers index item =
+    case item.head of
+        FunctionHead _ _ ->
+            [ index ]
+
+        PatternHead _ ->
+            index :: List.map (\_ -> index) item.binders
 
 
 withoutRepeats : List Int -> List Int
@@ -1205,56 +1304,67 @@ ordered isGlobal opened bindings needs state =
             List.map .eager needs
 
         items =
-            List.map2 Tuple.pair opened bindings
-                |> List.indexedMap Tuple.pair
-                |> Dict.fromList
+            List.map2 Tuple.pair opened bindings |> Array.fromList
+
+        allNeeds =
+            Array.fromList all
+
+        eagerNeeds =
+            Array.fromList eager
 
         groups =
             Graph.components all
 
         -- At the top a value may use itself from inside a function. Elm does not allow that for a local one.
         ( dependencies, cycles ) =
-            if isGlobal then
+            if not isGlobal then
+                ( all, groups |> List.filter (List.all (isFunction items) >> not) )
+
+            else if groups |> List.any (needsItself eagerNeeds) then
                 ( eager, Graph.components eager )
 
             else
-                ( all, groups |> List.filter (List.all (isFunction items) >> not) )
+                ( eager, [] )
 
         checked =
             cycles
-                |> List.filter (isRecursive (indexed dependencies))
+                |> List.filter (isRecursive (Array.fromList dependencies))
                 |> List.foldl (reportCycle isGlobal items dependencies) state
-
-        allNeeds =
-            indexed all
 
         made members =
             Group
                 { recursive = isRecursive allNeeds members
-                , bindings = members |> List.filterMap (\index -> Dict.get index items |> Maybe.map Tuple.second)
+                , bindings = members |> List.filterMap (\index -> Array.get index items |> Maybe.map Tuple.second)
                 }
     in
     ( List.map made groups, checked )
 
 
-indexed : List a -> Dict Int a
-indexed items =
-    items |> List.indexedMap Tuple.pair |> Dict.fromList
+{-| Whether one of these definitions needs one of them, so that there can be a cycle.
+-}
+needsItself : Array (List Int) -> List Int -> Bool
+needsItself needs members =
+    members |> List.any (\index -> needsOf index needs |> List.any (\target -> List.member target members))
 
 
-isRecursive : Dict Int (List Int) -> List Int -> Bool
+needsOf : Int -> Array (List Int) -> List Int
+needsOf index needs =
+    needs |> Array.get index |> Maybe.withDefault []
+
+
+isRecursive : Array (List Int) -> List Int -> Bool
 isRecursive needs members =
     case members of
         [ only ] ->
-            needs |> Dict.get only |> Maybe.withDefault [] |> List.member only
+            needs |> needsOf only |> List.member only
 
         _ ->
             True
 
 
-isFunction : Dict Int ( Opened, Binding () ) -> Int -> Bool
+isFunction : Array ( Opened, Binding () ) -> Int -> Bool
 isFunction items index =
-    case Dict.get index items |> Maybe.map (Tuple.first >> .head) of
+    case Array.get index items |> Maybe.map (Tuple.first >> .head) of
         Just (FunctionHead _ (_ :: _)) ->
             True
 
@@ -1262,7 +1372,7 @@ isFunction items index =
             False
 
 
-reportCycle : Bool -> Dict Int ( Opened, Binding () ) -> List (List Int) -> List Int -> State -> State
+reportCycle : Bool -> Array ( Opened, Binding () ) -> List (List Int) -> List Int -> State -> State
 reportCycle isGlobal items dependencies cycle state =
     let
         candidates =
@@ -1273,7 +1383,7 @@ reportCycle isGlobal items dependencies cycle state =
                 cycle |> List.filter (isFunction items >> not)
 
         nameOf index =
-            case Dict.get index items |> Maybe.map Tuple.first of
+            case Array.get index items |> Maybe.map Tuple.first of
                 Just item ->
                     case item.binders of
                         first :: _ ->
@@ -1428,7 +1538,7 @@ declareAnnotation : Binder -> Maybe ( Name, Located TypeSyntax ) -> State -> Sta
 declareAnnotation created annotation state =
     case annotation of
         Just ( name, _ ) ->
-            state |> mentioned (Reports.declares name (meaningOf created))
+            state |> Reports.declares name (meaningOf created)
 
         Nothing ->
             state
@@ -1449,7 +1559,7 @@ definition : Env -> Bool -> Local -> Opened -> State -> ( ( Binding (), List Use
 definition env isGlobal scope opened before =
     let
         ( usable, state ) =
-            usableAnnotation env opened.annotation { before | uses = [], depth = 0 }
+            usableAnnotation env opened.annotation ({ before | uses = [] } |> inPlace (\place -> { place | depth = 0 }))
 
         (At (Range offset _ _ _ _ _) _) =
             opened.body
@@ -1459,7 +1569,7 @@ definition env isGlobal scope opened before =
                 ( made, next ) =
                     expression env inner opened.body (now |> atTop isGlobal (\at -> { at | body = offset }))
             in
-            ( made, { next | body = now.body } )
+            ( made, next |> inPlace (\place -> { place | body = now.place.body }) )
 
         binding head body conditions =
             Binding
@@ -1501,10 +1611,10 @@ definition env isGlobal scope opened before =
             ( ( binding (Resolved.Destructure made) body [], last.uses ), last )
 
 
-atTop : Bool -> (State -> State) -> State -> State
+atTop : Bool -> (Place -> Place) -> State -> State
 atTop isGlobal change state =
     if isGlobal then
-        change state
+        inPlace change state
 
     else
         state
@@ -1523,9 +1633,9 @@ conditionOf env scope (At range (Condition kind written)) state =
         read now =
             let
                 ( made, after ) =
-                    expression env inner written { now | inRequires = kind == Requires }
+                    expression env inner written (now |> inPlace (\place -> { place | inRequires = kind == Requires }))
             in
-            ( made, { after | inRequires = False } )
+            ( made, after |> inPlace (\place -> { place | inRequires = False }) )
     in
     next
         |> delayed read
@@ -1605,13 +1715,18 @@ operatorDeclarations env scope state =
                                     }
                             in
                             ( Dict.insert text name seen
-                            , { next | operators = Dict.insert text operator next.operators }
+                            , next |> inPlace (addOperator text operator)
                             )
 
                 _ ->
                     ( seen, now )
     in
     env.declarations |> List.foldl step ( Dict.empty, state ) |> Tuple.second
+
+
+addOperator : String -> Resolved.Operator -> Place -> Place
+addOperator text operator place =
+    { place | operators = Dict.insert text operator place.operators }
 
 
 operatorTarget : Env -> Local -> Name -> State -> ( Reference, State )

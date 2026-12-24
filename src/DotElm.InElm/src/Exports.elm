@@ -333,8 +333,8 @@ type alias Choosing =
     { context : Context
     , declared : Declared
     , statics : Dict String ValueInfo
-    , values : Set String
-    , operators : Set String
+    , hasValue : String -> Bool
+    , hasOperator : String -> Bool
     , chosen : Exports
     , seen : Dict String Name
     , reports : Reports
@@ -347,21 +347,20 @@ select :
     Context
     -> Declared
     -> Dict String ValueInfo
-    -> Set String
-    -> Set String
+    -> Dict String defined
+    -> Dict String operator
     -> Located Header
     -> Reports
     -> ( Exports, Reports )
 select context declared statics defined operators (At _ (Header _ _ (At _ exposing_))) reports =
-    let
-        values =
-            Set.union defined (Set.fromList (Dict.keys statics))
-    in
     case exposing_ of
         ExposeAll ->
-            ( { values = values |> Set.filter (\name -> not (Dict.member name context.added))
+            ( { values =
+                    (Dict.keys defined ++ Dict.keys statics)
+                        |> List.filter (\name -> not (Dict.member name context.added))
+                        |> Set.fromList
               , types = declared.types |> Dict.map (\_ info -> isOpen info.shape)
-              , operators = operators
+              , operators = Set.fromList (Dict.keys operators)
               }
             , reports
             )
@@ -374,8 +373,8 @@ select context declared statics defined operators (At _ (Header _ _ (At _ exposi
                             { context = context
                             , declared = declared
                             , statics = statics
-                            , values = values
-                            , operators = operators
+                            , hasValue = \name -> Dict.member name defined || Dict.member name statics
+                            , hasOperator = \name -> Dict.member name operators
                             , chosen = { values = Set.empty, types = Dict.empty, operators = Set.empty }
                             , seen = Dict.empty
                             , reports = reports
@@ -402,7 +401,7 @@ choose (At range item) choosing =
                 next =
                     choosing |> once name ValueKey
             in
-            if Set.member text next.values then
+            if next.hasValue text then
                 next |> chooseValue text
 
             else
@@ -416,7 +415,7 @@ choose (At range item) choosing =
                 chosen =
                     next.chosen
             in
-            if Set.member text next.operators then
+            if next.hasOperator text then
                 { next | chosen = { chosen | operators = Set.insert text chosen.operators } }
 
             else

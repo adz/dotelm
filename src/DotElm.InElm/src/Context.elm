@@ -55,7 +55,12 @@ type alias PayloadPolicy =
 -}
 damaged : (Damage -> Bool) -> Context -> List String
 damaged matters context =
-    context.damage
-        |> List.filter (\( damage, _ ) -> matters damage)
-        |> List.concatMap Tuple.second
-        |> distinct
+    case context.damage of
+        [] ->
+            []
+
+        parts ->
+            parts
+                |> List.filter (\( damage, _ ) -> matters damage)
+                |> List.concatMap Tuple.second
+                |> distinct

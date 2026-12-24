@@ -84,12 +84,16 @@ Reading 100,000 lines into trees, on the same laptop:
 | Elm parser on .NET, its trees turned into the F# ones | 188 ms |
 | Elm parser through C, `-O2` | 62 ms |
 
-Giving every name in those lines its meaning takes 251 ms in F# and 471 ms in Elm on .NET, which makes 2.5 times as much
-memory. That has to come down first.
+From the same text to names that each have one meaning:
 
-The tool changes over when a part in Elm gives the same answers and is about as fast. Turning trees into the F# ones
-costs too much, so name lookup is written in Elm first and the three change over together. The last compiler that works
-builds the next one.
+| | Time | Memory made |
+| --- | --- | --- |
+| F# | 378 ms | 513 MB |
+| Elm on .NET | 468 ms | 889 MB |
+
+The tool changes over when the parts in Elm give the same answers and are about as fast. Turning what one part gives into
+the values of the F# compiler costs too much, so the lexer, parser, name lookup and types change over together. The last
+compiler that works builds the next one.
 
 ## Next
 

@@ -73,25 +73,39 @@ outside :
     -> Reports
     -> ( Answer info, Reports )
 outside context imported kind key scope ((At range parts) as name) reports =
-    let
-        written =
-            dotted parts
-    in
-    case List.reverse parts of
+    case parts of
         [ text ] ->
             let
                 candidates =
                     Scope.unqualified text scope
             in
-            case reports |> mentionOnly key name candidates |> choose kind range written candidates of
+            case reports |> mentionOnly key name candidates |> choose kind range text candidates of
                 ( Missing, next ) ->
                     ( unqualifiedDoubts context imported, next )
 
                 answer ->
                     answer
 
+        _ ->
+            outsideQualified context imported kind key scope name reports
+
+
+outsideQualified :
+    Context
+    -> Imported
+    -> String
+    -> (GlobalName -> OriginKey)
+    -> Scope info
+    -> QualifiedName
+    -> Reports
+    -> ( Answer info, Reports )
+outsideQualified context imported kind key scope ((At range parts) as name) reports =
+    case List.reverse parts of
         text :: before ->
             let
+                written =
+                    dotted parts
+
                 qualifier =
                     dotted (List.reverse before)
 
