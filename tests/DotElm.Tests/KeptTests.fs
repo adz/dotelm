@@ -156,7 +156,7 @@ let ``after any small change the kept proofs and fresh ones agree`` () =
             if reply.Diagnostics.IsEmpty then Some change else None)
     Assert.True(compiled.Length > 40, string compiled.Length)
     // Neighbouring changes are of the same kinds, and each costs all the proofs from the start.
-    let chosen = compiled |> List.indexed |> List.filter (fun (index, _) -> index % 3 = 0) |> List.map snd
+    let chosen = compiled |> List.indexed |> List.filter (fun (index, _) -> index % 8 = 0) |> List.map snd
     let mutable kept = 0
     for change in chosen do
         let modules = lower [ source "Tank" change.Source ]

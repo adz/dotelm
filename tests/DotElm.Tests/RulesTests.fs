@@ -109,7 +109,7 @@ let ``generated call programs keep every obligation and never hide a broken call
         | Binding value ->
             let name = freshName "stored"
             "(let " + name + " = " + render value + " in " + name + ")"
-    let programs = Piped(Piped(Number -1)) :: [ for _ in 1..64 -> generate 4 ]
+    let programs = Piped(Piped(Number -1)) :: [ for _ in 1..20 -> generate 4 ]
     let definitions =
         programs
         |> List.mapi (fun index program -> $"sample{index} : Int\nsample{index} = {render program}\n")

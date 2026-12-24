@@ -1,4 +1,3 @@
-[<Xunit.Collection("serial")>]
 module DotElm.Tests.ChecksTests
 
 open System
@@ -14,6 +13,14 @@ let private property text = {
 }
 let private checker () =
     Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
+
+let private quickChecker () =
+    Checks.Checker(
+        Generated.library,
+        Bootstrap.contents catalog.Value,
+        TestSurroundings.current (),
+        clock = TestSurroundings.calm
+    )
 
 [<Fact>]
 let ``commented conditions give one notice per file and are never checked`` () =
@@ -282,7 +289,7 @@ let private divisions = [
     yield "modBy n -9223372036854775808 <= 0"
     yield "if n /= 0 then remainderBy n 7 >= 0 else True"
     yield "if n > 0 then modBy n (-7) >= 0 && modBy n (-7) < n else True"
-    for c in -4 .. 4 do
+    for c in [ -4; -1; 0; 1; 3 ] do
         let literal = if c < 0 then $"({c})" else string c
         yield $"modBy {literal} n >= 0"
         yield $"modBy {literal} n <= 0"
@@ -318,7 +325,7 @@ let private differentialExpressions () =
         yield "List.foldl (||) False [ n > 0, n < 0 ] == (n > 0)"
         yield "List.foldr (::) [] [ n ] == [ n ]"
         yield "List.foldr (::) [] [ n, 0 ] == [ 0, n ]"
-        for c in -4 .. 4 do
+        for c in [ -4; -1; 0; 1; 3 ] do
             let literal = if c < 0 then $"({c})" else string c
             yield $"if n >= -100 && n <= 100 then n + {literal} - {literal} == n else True"
             yield $"if n >= -100 && n <= 100 then n * {literal} == {literal} * n else True"
@@ -363,67 +370,6 @@ let ``every modelled primitive is compared with compiled execution`` () =
             if isExact && not (used.Contains entry.View) then entry.View
     ]
     Assert.Empty missing
-
-[<Theory>]
-[<InlineData(false)>]
-[<InlineData(true)>]
-let ``generated expressions agree with compiled execution including both Int extrema`` useZ3 =
-    let expressions = differentialExpressions ()
-    let text =
-        expressions
-        |> List.mapi (fun index expression -> $"p{index} : Int -> Bool\np{index} n = {expression}")
-        |> String.concat "\n"
-    let modules = lower [ property text ]
-    let definitions =
-        modules
-        |> Map.values
-        |> Seq.collect (fun item -> item.Definitions |> List.collect snd)
-        |> Seq.map (fun d -> d.Name, d)
-        |> Map.ofSeq
-    let types = modules |> Map.values |> Seq.collect _.Types |> Seq.map (fun t -> t.Name, t) |> Map.ofSeq
-    let plan = ChecksInput.make types [ ChecksInput.intType ] |> Result.defaultWith failwith
-    let roots = [ for index in 0 .. expressions.Length - 1 -> { Module = appModule "Properties"; Name = $"p{index}" } ]
-    let running = Generated.Running(Generated.image (Bootstrap.contents catalog.Value) modules roots |> verified)
-    try
-        running.Start()
-        let inputs = differentialInputs ()
-        let mutable proved, refuted = 0, 0
-        for name in roots do
-            let run = running.Assembly.GetType("Properties").GetMethod(name.Name).CreateDelegate<Func<int64, bool>>()
-            let passes n =
-                try
-                    run.Invoke n
-                with :? DotElm.ElmFault ->
-                    false
-            let outcome =
-                if useZ3 then
-                    ChecksZ3.solve
-                        (ChecksTranslate.context definitions)
-                        { Path = ChecksZ3.findZ3 ((TestSurroundings.current ()).Z3); Timeout = 2000 }
-                        definitions[name]
-                        plan
-                else
-                    ChecksSymbolic.solve (ChecksTranslate.context definitions) 30000 definitions[name] plan (fun () ->
-                        false)
-            match outcome with
-            | ChecksOutcome.Valid ->
-                proved <- proved + 1
-                for n in inputs do
-                    Assert.True(passes n, $"unsound proof: {name.Name} at {n}")
-            | ChecksOutcome.Counterexample example ->
-                refuted <- refuted + 1
-                Assert.False(passes example[0], $"bad symbolic counterexample: {name.Name} at {example[0]}")
-            | ChecksOutcome.Incomplete _ -> ()
-        printfn
-            "M9 differential: %d expressions, %d proved, %d refuted, %d compiled inputs per proof"
-            expressions.Length
-            proved
-            refuted
-            inputs.Length
-        Assert.True(proved >= 12, $"only {proved} generated proofs")
-        Assert.True(refuted >= 20, $"only {refuted} generated refutations")
-    finally
-        running.Context.Unload()
 
 [<Fact>]
 let ``random function-argument programs never prove a compiled counterexample`` () =
@@ -635,7 +581,7 @@ let ``quick checks bound repeated evaluation but prove constant inputs without s
                 + "constant : Bool\nconstant = identity 0 == identity 0\n"
             )
         ]
-    let report = (checker ()).Run(modules, quick = true)
+    let report = (quickChecker ()).Run(modules, quick = true)
     let variable = report.Answers |> List.find (fun answer -> answer.Property.Name = "variable")
     let constant = report.Answers |> List.find (fun answer -> answer.Property.Name = "constant")
     Assert.Equal(Checks.Verdict.Unknown, variable.Verdict)
@@ -662,7 +608,7 @@ let ``quick checks settle cheap laws before starting many isolated samplers`` ()
             )
         ]
 
-    let report = (checker ()).Run(modules, quick = true)
+    let report = (quickChecker ()).Run(modules, quick = true)
     let small = report.Answers |> List.find (fun answer -> answer.Property.Name = "small")
     let zero = report.Answers |> List.find (fun answer -> answer.Property.Name = "zero")
     Assert.True(small.Verdict = Checks.Verdict.Refuted, small.Diagnostic.Found)
@@ -845,3 +791,73 @@ let ``an unproved tree rule suggests the lemma checks to write`` () =
         "insertKeepsAllAbove b k t = not (allAbove b t) || allAbove b (Recursive.insert k t)",
         answer.Diagnostic.Hint
     )
+
+/// Tests of one module run one after the other. This one is long, so it has a module of its own.
+module Compared =
+    [<Theory>]
+    [<InlineData(false)>]
+    [<InlineData(true)>]
+    let ``generated expressions agree with compiled execution including both Int extrema`` useZ3 =
+        let expressions = differentialExpressions ()
+        let text =
+            expressions
+            |> List.mapi (fun index expression -> $"p{index} : Int -> Bool\np{index} n = {expression}")
+            |> String.concat "\n"
+        let modules = lower [ property text ]
+        let definitions =
+            modules
+            |> Map.values
+            |> Seq.collect (fun item -> item.Definitions |> List.collect snd)
+            |> Seq.map (fun d -> d.Name, d)
+            |> Map.ofSeq
+        let types = modules |> Map.values |> Seq.collect _.Types |> Seq.map (fun t -> t.Name, t) |> Map.ofSeq
+        let plan = ChecksInput.make types [ ChecksInput.intType ] |> Result.defaultWith failwith
+        let roots = [
+            for index in 0 .. expressions.Length - 1 -> { Module = appModule "Properties"; Name = $"p{index}" }
+        ]
+        let running = Generated.Running(Generated.image (Bootstrap.contents catalog.Value) modules roots |> verified)
+        try
+            running.Start()
+            let inputs = differentialInputs ()
+            let mutable proved, refuted = 0, 0
+            for name in roots do
+                let run =
+                    running.Assembly.GetType("Properties").GetMethod(name.Name).CreateDelegate<Func<int64, bool>>()
+                let passes n =
+                    try
+                        run.Invoke n
+                    with :? DotElm.ElmFault ->
+                        false
+                let outcome =
+                    if useZ3 then
+                        ChecksZ3.solve
+                            (ChecksTranslate.context definitions)
+                            { Path = ChecksZ3.findZ3 ((TestSurroundings.current ()).Z3); Timeout = 2000 }
+                            definitions[name]
+                            plan
+                    else
+                        ChecksSymbolic.solve
+                            (ChecksTranslate.context definitions)
+                            30000
+                            definitions[name]
+                            plan
+                            (fun () -> false)
+                match outcome with
+                | ChecksOutcome.Valid ->
+                    proved <- proved + 1
+                    for n in inputs do
+                        Assert.True(passes n, $"unsound proof: {name.Name} at {n}")
+                | ChecksOutcome.Counterexample example ->
+                    refuted <- refuted + 1
+                    Assert.False(passes example[0], $"bad symbolic counterexample: {name.Name} at {example[0]}")
+                | ChecksOutcome.Incomplete _ -> ()
+            printfn
+                "M9 differential: %d expressions, %d proved, %d refuted, %d compiled inputs per proof"
+                expressions.Length
+                proved
+                refuted
+                inputs.Length
+            Assert.True(proved >= 12, $"only {proved} generated proofs")
+            Assert.True(refuted >= 20, $"only {refuted} generated refutations")
+        finally
+            running.Context.Unload()

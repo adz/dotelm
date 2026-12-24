@@ -1,5 +1,4 @@
 /// Defects found with rule projects the checker had not seen. The fixtures use different names so the fixes stay general.
-[<Xunit.Collection("serial")>]
 module DotElm.Tests.ChecksUnseenTests
 
 open DotElm.Compiler
@@ -85,7 +84,13 @@ let ``a warm quick tier settles the diagram answers instead of exhausting its bu
                 Path = "checks/Laws.elm"
         }
     ]
-    let checker = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
+    let checker =
+        Checks.Checker(
+            Generated.library,
+            Bootstrap.contents catalog.Value,
+            TestSurroundings.current (),
+            clock = TestSurroundings.calm
+        )
     checker.Run(lower sources) |> ignore
     let edited =
         lower (
@@ -96,10 +101,7 @@ let ``a warm quick tier settles the diagram answers instead of exhausting its bu
                 else
                     s)
         )
-    let watch = System.Diagnostics.Stopwatch.StartNew()
     let report = checker.Run(edited, quick = true)
-    watch.Stop()
-    printfn "warm quick tier: %d ms, %d answers" watch.ElapsedMilliseconds report.Answers.Length
     Assert.DoesNotContain(report.Answers, fun a -> a.Diagnostic.Found.Contains "budget exhausted")
     Assert.Equal(Checks.Verdict.Proved, (report.Answers |> List.find (fun a -> a.Property.Name = "neverLoses")).Verdict)
     Assert.Equal(Checks.Verdict.Proved, (report.Answers |> List.find (fun a -> a.Property.Name = "fromRule")).Verdict)
@@ -170,7 +172,12 @@ let ``recursive inputs run compiled cases without pretending induction`` quick =
     }
     let report =
         Checks
-            .Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
+            .Checker(
+                Generated.library,
+                Bootstrap.contents catalog.Value,
+                TestSurroundings.current (),
+                clock = (if quick then TestSurroundings.calm else Elapsed.live)
+            )
             .Run(lower [ laws ], quick = quick)
     let bad = report.Answers |> List.find (fun a -> a.Property.Name = "bad")
     Assert.Equal(Checks.Verdict.Refuted, bad.Verdict)
@@ -231,7 +238,12 @@ let ``recursive inputs rejected by quick compilation limits still report zero co
     }
     let answer =
         Checks
-            .Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
+            .Checker(
+                Generated.library,
+                Bootstrap.contents catalog.Value,
+                TestSurroundings.current (),
+                clock = TestSurroundings.calm
+            )
             .Run(lower [ laws ], quick = true)
             .Answers
         |> Assert.Single
@@ -397,7 +409,12 @@ let ``quick forwarding proofs compose current proved contracts without expanding
     ]
     let report =
         Checks
-            .Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
+            .Checker(
+                Generated.library,
+                Bootstrap.contents catalog.Value,
+                TestSurroundings.current (),
+                clock = TestSurroundings.calm
+            )
             .Run(lower sources, quick = true)
     Assert.DoesNotContain(report.Answers, fun a -> a.Verdict <> Checks.Verdict.Proved)
 
@@ -491,7 +508,13 @@ let ``cheap properties placed after an expensive one are still answered in the q
             "module Laws exposing (..)\nexpensive : Int -> Int -> Bool\nexpensive a b = not (a > 0 && b > 0 && a < 1000 && b < 1000) || a * b == b * a\ncheapProved : Int -> Bool\ncheapProved n = n == n\ncheapRefuted : Int -> Bool\ncheapRefuted n = n /= 1\ncheapAlsoProved : Int -> Bool\ncheapAlsoProved n = not (n > 100) || n > 0\n" with
             Path = "checks/Laws.elm"
     }
-    let checker = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
+    let checker =
+        Checks.Checker(
+            Generated.library,
+            Bootstrap.contents catalog.Value,
+            TestSurroundings.current (),
+            clock = TestSurroundings.calm
+        )
     let report = checker.Run(lower [ laws ], quick = true)
     let verdict name = (report.Answers |> List.find (fun a -> a.Property.Name = name)).Verdict
     Assert.Equal(Checks.Verdict.Proved, verdict "cheapProved")

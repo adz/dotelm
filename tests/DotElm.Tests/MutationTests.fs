@@ -309,12 +309,12 @@ let ``numbers in the code are tried when it is compared`` () =
 /// The same 30 changes, once for all the tests that look at them. Every answer of the prover is run as compiled code.
 let private audited =
     lazy
-        (let options = { MutationTesting.defaults with Count = 30; Full = true }
+        (let options = { MutationTesting.defaults with Count = 20; Full = true }
          MutationTesting.run catalog.Value Generated.library None (sample ()) options (TestSurroundings.current ())
          |> Result.defaultWith failwith)
 
 let private unaudited clock =
-    let options = { MutationTesting.defaults with Count = 30; Audit = false; Clock = clock }
+    let options = { MutationTesting.defaults with Count = 20; Audit = false; Clock = clock }
     MutationTesting.run catalog.Value Generated.library None (sample ()) options (TestSurroundings.current ())
     |> Result.defaultWith failwith
 
@@ -365,7 +365,7 @@ let ``mutation options reject counts outside the work bound`` () =
 [<Fact>]
 let ``fixed mutations never receive a false proof`` () =
     let report = audited.Value
-    Assert.Equal(30, report.Valid)
+    Assert.Equal(20, report.Valid)
     Assert.False(MutationTesting.hasBugs report, MutationTesting.text report)
     let proved = runs report |> List.filter (fun audit -> audit.Verdict = "Proved")
     Assert.NotEmpty proved

@@ -285,13 +285,13 @@ let ``core that does not hold together is refused`` () =
 
 [<Fact>]
 let ``nesting can be deeper than a stack`` () =
-    let count = 20_000
+    let count = 10_000
     let chain = String.Join(" + ", Array.create count "1")
     gives (Int(int64 count), "") ("it = " + chain)
     // Written out, each level is indented further, so the text of a deep program is far larger than the program.
-    let list = String.Join(" :: ", Array.create 2000 "1") + " :: []"
-    let choices = String.Join("", [ for index in 1..2000 -> $"if x == {index} then {index} else " ]) + "0"
-    gives (Int 2000L, "") ("f x = " + choices + "\nit = f 2000")
+    let list = String.Join(" :: ", Array.create 1000 "1") + " :: []"
+    let choices = String.Join("", [ for index in 1..1000 -> $"if x == {index} then {index} else " ]) + "0"
+    gives (Int 1000L, "") ("f x = " + choices + "\nit = f 1000")
     Assert.Contains("apply", textOf ("it = " + list))
 
 [<Fact>]

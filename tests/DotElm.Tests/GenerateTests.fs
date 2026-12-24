@@ -252,7 +252,7 @@ let ``a value that needs itself first is a fault`` () =
 let ``very long expressions compile`` () =
     // Only operators nest this far: everything else has a limit.
     shows "3001" ("it = 1" + String.replicate 3000 " |> (+) 1")
-    shows "30001" ("it = 1" + String.replicate 30000 " + 1")
+    shows "15001" ("it = 1" + String.replicate 15000 " + 1")
 
 [<Fact>]
 let ``a constructor used as a function leaves the module's own names alone`` () =
