@@ -64,9 +64,14 @@ The second and third parts only carry out requests and report what happened. A c
 
 ## The compiler in Elm
 
-`src/DotElm.InElm` holds the parts of the compiler that are written in Elm: the lexer and the parser. The tool does not
-use them yet. `ElmParserTests` keeps them equal to the F# parser on every Elm file here and on broken texts, so a change to one
-needs the same change to the other.
+`src/DotElm.InElm` holds the parts of the compiler that are written in Elm. The tool does not use them yet. Tests keep each
+part equal to the F# one, so a change to one needs the same change to the other.
+
+| Part | In Elm | Kept equal by |
+| --- | --- | --- |
+| Lexer and parser | `Lexing`, `Reading`, `Parsing` | `ElmParserTests`: every Elm file here, and broken texts |
+| Order of dependencies | `Graph` | `ElmGraphTests`: random graphs and long chains |
+| Written types, imports, names | not yet | |
 
 Reading 100,000 lines into trees, on the same laptop:
 

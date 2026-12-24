@@ -13,19 +13,7 @@ open DotElm.Tests.Libraries
 open FSharp.Reflection
 open Xunit
 
-let private parse =
-    lazy
-        (let folder = Path.Combine(root, "src/DotElm.InElm/src")
-         let modules, _ =
-             coreOf [
-                 for name in [ "Letters"; "Lexing"; "Syntax"; "Reading"; "Parsing" ] ->
-                     moduleOf (File.ReadAllText(Path.Combine(folder, name + ".elm")))
-             ]
-         let entry = { Module = { Package = "app"; Name = [ "Parsing" ] }; Name = "parse" }
-         let program = Generated.Running(Generated.image (Bootstrap.contents catalog.Value) modules [ entry ])
-         program.Start()
-         let method = program.Assembly.GetType("Parsing").GetMethod "parse"
-         fun (text: string) -> method.Invoke(null, BindingFlags.DoNotWrapExceptions, null, [| text |], null))
+let private parse (text: string) = InElm.call "Parsing" "parse" [ text ]
 
 let private place (range: SourceRange) =
     let one (position: Position) = $"{position.Offset},{position.Line},{position.Column}"
@@ -180,7 +168,7 @@ let private ours text = [
 ]
 
 let private theirs text = [
-    let report = parse.Value text
+    let report = parse text
     let range value = shown writeTheirs (field value "range")
     match arguments (field report "header") with
     | [ header ] ->
