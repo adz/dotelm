@@ -79,9 +79,12 @@ let private shapeOf =
             |> Cases
         | _ -> Plain)
 
-let private isRecord = remembered (fun (kind: Type) -> FSharpType.IsRecord kind)
-let private recordReader = remembered FSharpValue.PreComputeRecordReader
-let private properties = remembered (fun (kind: Type) -> kind.GetProperties())
+/// Some of the compiler's types are its own.
+let private anyAccess = BindingFlags.Public ||| BindingFlags.NonPublic ||| BindingFlags.Instance
+
+let private isRecord = remembered (fun (kind: Type) -> FSharpType.IsRecord(kind, anyAccess))
+let private recordReader = remembered (fun kind -> FSharpValue.PreComputeRecordReader(kind, anyAccess))
+let private properties = remembered (fun (kind: Type) -> kind.GetProperties anyAccess)
 
 /// The parts of an F# value in order, whatever it is.
 let private parts (value: obj) : obj array =
@@ -108,7 +111,7 @@ let private fieldOf =
     let find =
         remembered (fun (struct (kind: Type, name: string)) ->
             let named (text: string) =
-                kind.GetProperties()
+                kind.GetProperties anyAccess
                 |> Array.tryFind (fun item -> String.Equals(item.Name, text, StringComparison.OrdinalIgnoreCase))
             fieldNames
             |> List.filter (fun (elm, _) -> elm = name)
@@ -121,15 +124,16 @@ let private fieldOf =
         | None -> failwith $"{value.GetType()} has no {name}"
 
 let private unionCase =
-    let tag = remembered FSharpValue.PreComputeUnionTagReader
+    let tag = remembered (fun kind -> FSharpValue.PreComputeUnionTagReader(kind, anyAccess))
     let cases =
         remembered (fun kind ->
-            FSharpType.GetUnionCases kind |> Array.map (fun case -> case.Name, FSharpValue.PreComputeUnionReader case))
+            FSharpType.GetUnionCases(kind, anyAccess)
+            |> Array.map (fun case -> case.Name, FSharpValue.PreComputeUnionReader(case, anyAccess)))
     fun (value: obj) ->
         let name, read = (cases (value.GetType())).[tag (value.GetType()) value]
         name, read value
 
-let private isUnion = remembered (fun (kind: Type) -> FSharpType.IsUnion kind)
+let private isUnion = remembered (fun (kind: Type) -> FSharpType.IsUnion(kind, anyAccess))
 
 /// The case that a value has in Elm, with the values for its fields.
 let private caseOf (target: Type) (cases: Made array) (value: obj) =
@@ -195,6 +199,10 @@ and private converted target value =
         match value with
         | :? int as whole -> box (int64 whole)
         | :? Rune as character -> string character
+        | :? NumericLiteral as number ->
+            match number with
+            | Integer whole -> string whole
+            | FloatingPoint(significand, exponent) -> $"{significand}e{exponent}"
         | _ -> value
 
 and private create shape values =
@@ -260,6 +268,7 @@ let rec difference (target: Type) (path: string) (ours: obj) (theirs: obj) : str
         match ours, theirs with
         | (:? NumericLiteral as number), (:? string as digits) when numberOf digits = number -> None
         | (:? int as whole), (:? int64 as other) when int64 whole = other -> None
+        | (:? Generate.Flat.Method as called), (:? int64 as id) when int64 called.Id = id -> None
         | (:? Rune as character), (:? string as text) when string character = text -> None
         | null, _ -> None
         | _ when ours.Equals theirs -> None

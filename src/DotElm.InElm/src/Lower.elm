@@ -30,6 +30,7 @@ import Numbers
 import Resolved exposing (Binder, Reference)
 import Set exposing (Set)
 import Syntax exposing (ConditionKind(..), Name, Range(..))
+import Types exposing (mentioned, split, substitute, unknown)
 
 
 {-| A module without errors. `interfaces` has what other modules offer, and `types` the module's own.
@@ -140,110 +141,8 @@ typeOf (Core.Expr kind _ _) =
     kind
 
 
-{-| For a type that has to be known and is not.
--}
-unknown : String -> Type
-unknown fault =
-    Poison [ fault ]
-
-
 
 -- TYPES
-
-
-{-| Replaces variables. One that stands for the rest of a record is replaced by that record's fields.
--}
-substitute : (Int -> Type) -> Type -> Type
-substitute replace kind =
-    case kind of
-        Variable id ->
-            replace id
-
-        Named _ [] ->
-            kind
-
-        Named name items ->
-            Named name (items |> List.map (substitute replace))
-
-        Function argument result ->
-            Function (substitute replace argument) (substitute replace result)
-
-        Unit ->
-            kind
-
-        Tuple items ->
-            Tuple (items |> List.map (substitute replace))
-
-        Record fields rest ->
-            record (fields |> Dict.map (\_ item -> substitute replace item)) (rest |> Maybe.map replace)
-
-        Poison _ ->
-            kind
-
-
-record : Dict String Type -> Maybe Type -> Type
-record fields rest =
-    case rest of
-        Just (Variable id) ->
-            if Dict.isEmpty fields then
-                Variable id
-
-            else
-                Record fields (Just id)
-
-        Just (Record more last) ->
-            Record (Dict.union fields more) last
-
-        Just _ ->
-            unknown "the rest of a record is no record"
-
-        Nothing ->
-            Record fields Nothing
-
-
-mentioned : Type -> Set Int -> Set Int
-mentioned kind found =
-    case kind of
-        Variable id ->
-            Set.insert id found
-
-        Named _ items ->
-            items |> List.foldl mentioned found
-
-        Function argument result ->
-            found |> mentioned argument |> mentioned result
-
-        Unit ->
-            found
-
-        Tuple items ->
-            items |> List.foldl mentioned found
-
-        Record fields rest ->
-            rest
-                |> Maybe.map (\id -> Set.insert id found)
-                |> Maybe.withDefault found
-                |> (\before -> fields |> Dict.foldl (\_ item all -> mentioned item all) before)
-
-        Poison _ ->
-            found
-
-
-{-| A function type's arguments and its result.
--}
-split : Type -> ( List Type, Type )
-split kind =
-    splitAfter [] kind
-
-
-splitAfter : List Type -> Type -> ( List Type, Type )
-splitAfter before kind =
-    case kind of
-        Function argument result ->
-            splitAfter (argument :: before) result
-
-        _ ->
-            ( List.reverse before, kind )
 
 
 {-| Nothing depends on a variable that no definition quantifies, so any type that satisfies it will do.

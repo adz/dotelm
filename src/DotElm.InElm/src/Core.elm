@@ -147,6 +147,114 @@ type alias Module =
 
 
 
+-- PARTS
+
+
+{-| The expressions a form is directly made of, in the order they are worked out where there is one.
+-}
+children : Form -> List Expr
+children form =
+    case form of
+        Tuple items ->
+            items
+
+        ListOf items ->
+            items
+
+        Record fields ->
+            fields |> List.map Tuple.second
+
+        Update target fields ->
+            target :: List.map Tuple.second fields
+
+        Part target _ ->
+            [ target ]
+
+        Lambda _ body ->
+            [ body ]
+
+        Apply head items ->
+            head :: items
+
+        Negate item ->
+            [ item ]
+
+        If condition yes no ->
+            [ condition, yes, no ]
+
+        Let (Group _ bindings) body ->
+            (bindings |> List.map (\(Binding _ _ _ value) -> value)) ++ [ body ]
+
+        Match subject _ branches ->
+            subject :: List.map (\(Branch _ body) -> body) branches
+
+        _ ->
+            []
+
+
+{-| The same form with other expressions, in the order that `children` lists them.
+-}
+withChildren : Form -> List Expr -> Form
+withChildren form items =
+    case ( form, items ) of
+        ( Tuple _, _ ) ->
+            Tuple items
+
+        ( ListOf _, _ ) ->
+            ListOf items
+
+        ( Record fields, _ ) ->
+            Record (List.map2 (\( name, _ ) item -> ( name, item )) fields items)
+
+        ( Update _ fields, target :: rest ) ->
+            Update target (List.map2 (\( name, _ ) item -> ( name, item )) fields rest)
+
+        ( Part _ step, [ target ] ) ->
+            Part target step
+
+        ( Lambda parameters _, [ body ] ) ->
+            Lambda parameters body
+
+        ( Apply _ _, head :: rest ) ->
+            Apply head rest
+
+        ( Negate _, [ item ] ) ->
+            Negate item
+
+        ( If _ _ _, [ condition, yes, no ] ) ->
+            If condition yes no
+
+        ( Let (Group isRecursive bindings) _, _ ) ->
+            case List.reverse items of
+                body :: _ ->
+                    Let
+                        (Group isRecursive
+                            (List.map2 (\(Binding local name quantified _) -> Binding local name quantified)
+                                bindings
+                                items
+                            )
+                        )
+                        body
+
+                [] ->
+                    Impossible "a let has lost its body"
+
+        ( Match _ tree branches, subject :: rest ) ->
+            Match subject tree (List.map2 (\(Branch parameters _) -> Branch parameters) branches rest)
+
+        ( _, [] ) ->
+            form
+
+        _ ->
+            Impossible "an expression has other parts than it had"
+
+
+mapChildren : (Expr -> Expr) -> Form -> Form
+mapChildren change form =
+    children form |> List.map change |> withChildren form
+
+
+
 -- MISTAKES OF THE COMPILER
 
 
