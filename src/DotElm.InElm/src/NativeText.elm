@@ -32,11 +32,7 @@ contains part text =
 
 endsWith : String -> String -> Bool
 endsWith part text =
-    let
-        from =
-            String.length text - String.length part
-    in
-    from >= 0 && String.slice from (String.length text) text == part
+    String.slice (String.length text - String.length part) (String.length text) text == part
 
 
 {-| Where a text comes next, or -1.

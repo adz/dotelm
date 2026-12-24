@@ -52,6 +52,7 @@ let private services (patience: float) =
     Services.None
         .With<IClock>(SystemClock())
         .With<IModbus>(modbus)
+        .With<DotElm.Control.IFaults>(DotElm.Control.FaultsOnConsole())
         .With<DotElm.Control.IRecordings>(
             DotElm.Control.FolderOfRecordings(Path.Combine(Path.GetTempPath(), "dotelm-modbus-tests"))
         )

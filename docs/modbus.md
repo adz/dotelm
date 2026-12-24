@@ -5,7 +5,7 @@ program for such equipment needs no .NET code.
 
 ## Try it
 
-[examples/modbus](../examples/modbus) controls a tank. Start the pretend tank in one terminal, from this repository:
+`examples/modbus` in dotelm's repository controls a tank. Start the pretend tank in one terminal, from there:
 
 ```bash
 dotnet run --project examples/modbus/device
@@ -59,14 +59,15 @@ write outputs =
 
 A call fails with a text that names the device and the reason, such as "it has no such address (exception 2)" or "no
 answer within 5 seconds". The connection is then closed, and the next call makes a new one. In a control program the limit
-of the scan is usually shorter than those 5 seconds, and ends the scan first.
+of the scan is usually shorter than those 5 seconds, and ends the scan first. The loop then makes the outputs safe and
+tries again ([control.md](control.md#trying-again)).
 
 A write that fails may still have been done: the answer can be lost after the device did what it was told.
 
 ## A pattern for other connectors
 
-The library in [builtin/modbus](../builtin/modbus) has three parts, and one for another protocol can be made the same
-way ([dotnet.md](dotnet.md)):
+The library in `builtin/modbus` of dotelm's repository has three parts, and one for another protocol can be made the
+same way (`docs/dotnet.md` there):
 
 - `Modbus.elm` is what programs use: ordinary tasks that can fail.
 - `IModbus` is the .NET interface behind it, with one operation: send a request to a device and give its answer. A test

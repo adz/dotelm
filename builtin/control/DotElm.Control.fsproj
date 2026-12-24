@@ -10,6 +10,7 @@
     <Compile Include="Questions.fs" />
     <Compile Include="Jobs.fs" />
     <Compile Include="Control.fs" />
+    <PackageReference Include="Axial.Console" />
     <PackageReference Include="Axial.FileSystem" />
     <ProjectReference Include="../../src/DotElm.Core/DotElm.Core.csproj" />
   </ItemGroup>

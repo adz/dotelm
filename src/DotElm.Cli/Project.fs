@@ -82,8 +82,10 @@ type Reader(root: string, parts: string list) =
     member this.Poll(say: string -> unit) : Flow<Host, Never, SourceFile list option> =
         this.Read()
         |> Flow.map (fun sources ->
-            failed <- 0
-            Some sources)
+            // Saving often empties a file first and writes it then.
+            let isBeingSaved = sources |> List.exists (fun source -> source.Text = "")
+            failed <- if isBeingSaved then failed + 1 else 0
+            if isBeingSaved && failed < Patience then None else Some sources)
         |> Flow.recover (fun problem ->
             failed <- failed + 1
             if failed = Patience then say (string problem + "\n")

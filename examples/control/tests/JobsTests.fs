@@ -31,6 +31,8 @@ loop every read write =
         , scan = \level _ -> ( (), level )
         , write = Maybe.map write >> Maybe.withDefault (Task.succeed ())
         , safe = Nothing
+        , down = \_ -> []
+        , retry = 0
         , start = ()
         }
 

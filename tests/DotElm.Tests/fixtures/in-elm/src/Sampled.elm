@@ -108,6 +108,11 @@ texts n =
     , number (Char.toCode '𝄞')
     , firstOf ""
     , firstOf "𝄞x"
+    , "😀" ++ String.fromChar '😀'
+    , String.join "|" (String.split "aa" "aaaba")
+    , number (List.length (String.indexes "aa" "aaaa"))
+    , bool (String.endsWith "abcd" "cd")
+    , String.join "|" (String.words "a  b")
     ]
 
 
@@ -227,9 +232,34 @@ functions n =
         nowOf (Later _ now) =
             now
     in
-    [ add 1 2, twice (add 1) 3, loop 3 1 2, List.foldl (<|) 1 [ add 2, add 3 ], nowOf (next (next (counted n))) ]
+    [ late (n > 3) n, late (n < 3) n, swapped n 1 5, add 1 2, twice (add 1) 3, loop 3 1 2 ]
+        ++ [ List.foldl (<|) 1 [ add 2, add 3 ], nowOf (next (next (counted n))) ]
         ++ List.map ((|>) 5) [ (+) 1, add 2, always 7, choose (n > 3) ]
         |> List.map number
+
+
+{-| Only one side needs something done before its value is there.
+-}
+late : Bool -> Int -> Int
+late isNow item =
+    1
+        + (if isNow then
+            item
+
+           else
+            List.sum (List.map (choose (item > 1)) [ item ])
+          )
+
+
+{-| The new arguments use the old ones.
+-}
+swapped : Int -> Int -> Int -> Int
+swapped left one other =
+    if left == 0 then
+        one * 10 + other
+
+    else
+        swapped (left - 1) other one
 
 
 choose : Bool -> Int -> Int
@@ -372,8 +402,36 @@ equals n =
     , Set.fromList [ 1, 2, 3 ] == Set.fromList [ 3, 2, 2 ]
     , tree [ 2, 1 ] == tree [ 2, 1 ]
     , [] == List.drop 1 [ n ]
+    , [ 1, n ] == [ 1 ]
+    , Circle n == Named "" Dot
+    , sameParts n == Err n
+    , List.map wholeOf [ n, 0 ] == [ Just ( n, "x" ), Nothing ]
+    , List.head (String.toList (String.dropLeft n "ab")) == Nothing
+    , Dict.fromList (pairsOf (List.range 1 9)) == Dict.fromList (pairsOf (List.reverse (List.range 1 9)))
     ]
         |> List.map bool
+
+
+sameParts : Int -> Result Int Int
+sameParts =
+    Ok
+
+
+{-| Gives what it has just made, and not only parts of it.
+-}
+wholeOf : Int -> Maybe ( Int, String )
+wholeOf n =
+    case ( n, "x" ) of
+        ( 0, _ ) ->
+            Nothing
+
+        whole ->
+            Just whole
+
+
+pairsOf : List Int -> List ( Int, Int )
+pairsOf =
+    List.map (\item -> ( item, item ))
 
 
 tree : List comparable -> Tree comparable

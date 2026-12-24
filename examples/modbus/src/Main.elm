@@ -2,7 +2,6 @@ module Main exposing (main)
 
 import Control
 import Modbus
-import Process
 import Tank
 import Task exposing (Task)
 
@@ -25,9 +24,10 @@ main =
         , scan = Tank.scan
         , write = write
         , safe = Tank.safe
+        , down = \_ -> []
+        , retry = 1000
         , start = Tank.start
         }
-        |> Task.onError (\_ -> Process.sleep 1000 |> Task.andThen (\_ -> main))
 
 
 read : Task String Tank.Inputs

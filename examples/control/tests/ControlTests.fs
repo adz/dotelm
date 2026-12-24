@@ -48,8 +48,10 @@ let internal buildSources (main: string) (tank: string) =
         (Build.Purpose.Run "Main.main")
     |> Result.defaultWith failwith
 
+/// The example, but ending at a fault unless a test says otherwise.
 let private build (change: string -> string) =
-    let source name = change (File.ReadAllText(Path.Combine(folder "new/control", "src", name + ".elm")))
+    let ending (text: string) = text.Replace("retry = 1000", "retry = 0")
+    let source name = change (ending (File.ReadAllText(Path.Combine(folder "new/control", "src", name + ".elm"))))
     buildSources (source "Main") (source "Tank")
 
 let internal load (bytes: byte array) = Host.Load(new MemoryStream(bytes))
@@ -155,14 +157,28 @@ type internal Recordings(?fail: string) =
                 this.Saved.Enqueue text
                 return name
         }
-let private noRecordings = Services.None.With<IRecordings>(Recordings())
+/// What loops that go on say about faults.
+type internal Faults() =
+    member val Told = ConcurrentQueue<string>()
+    interface IFaults with
+        member this.Tell message = Flow.sync (fun () -> this.Told.Enqueue message)
+
+let private silent = Services.None.With<IFaults>(Faults())
+let private noRecordings = silent.With<IRecordings>(Recordings())
 let internal simulated = noRecordings.With<DotElm.Core.IClock>(SimulatedClock())
 
 let internal run (image: ElmImage) (services: Services) (plant: Pretend) stopAfter =
     use stop = new CancellationTokenSource()
     let services = services.With<IPlant>(plant).With<ISettingsPlant>(plant)
-    use watcher =
-        new Timer((fun _ -> if stopAfter plant then stop.Cancel()), null, TimeSpan.Zero, TimeSpan.FromMilliseconds 1.)
+    let stopped = obj ()
+    let isOver = ref false
+    // A call of the timer can still come after the timer is disposed of.
+    let look _ = lock stopped (fun () -> if not isOver.Value && stopAfter plant then stop.Cancel())
+    use _ = new Timer(look, null, TimeSpan.Zero, TimeSpan.FromMilliseconds 1.)
+    use _ =
+        { new IDisposable with
+            member _.Dispose() = lock stopped (fun () -> isOver.Value <- true)
+        }
     use errors = new StringWriter()
     try
         let work = Host.Run(image, services, stop.Token)
@@ -249,6 +265,118 @@ let ``stopping the program makes the outputs safe`` () =
     Assert.Equal(None, run tank.Value clock plant (fun plant -> plant.Reads > 5))
     Assert.True plant.Safe
 
+let private goingOn (change: string -> string) = build (_.Replace("retry = 0", "retry = 1000") >> change)
+
+[<Fact>]
+let ``after a lost connection it goes on from the state it had, and says so once`` () =
+    // The tank is between the marks by then, so only the state says that it was being filled.
+    let isGone count = count >= 35 && count < 45
+    let plant = Pretend(filled = 40L, read = (fun count -> if isGone count then Flow.fail "gone" else Flow.succeed ()))
+    let faults = Faults()
+    let recordings = Recordings()
+    let services = simulated.With<IRecordings>(recordings).With<IFaults> faults
+    Assert.Equal(None, run (load (goingOn id)) services plant (fun plant -> plant.Level >= 80L || plant.Reads > 5000))
+    Assert.True(plant.Level >= 80L, $"the level stayed at {plant.Level}")
+    Assert.Equal(1, recordings.Saved.Count)
+    let told = List.ofSeq faults.Told
+    Assert.Equal(2, told.Length)
+    Assert.StartsWith("Reading the inputs failed: gone. The outputs are safe.", told[0])
+    Assert.EndsWith("Trying again every 1000 milliseconds.", told[0])
+    Assert.Equal("Reading and writing work again. The loop goes on.", told[1])
+    Assert.True plant.Safe
+
+[<Fact>]
+let ``one slow answer does not end a loop that goes on`` () =
+    let plant = Pretend(read = fun count -> if count = 20 then slow 60 else slow 1)
+    Assert.Equal(None, run (load (goingOn id)) simulated plant (fun plant -> plant.Reads >= 60))
+    Assert.True plant.Safe
+
+[<Fact>]
+let ``logic with a fault ends the loop also when it goes on after others`` () =
+    let fault (text: string) =
+        text.Replace("    if inputs.stopPressed then", "    if 9223372036854775807 + inputs.level - 50 < 0 then")
+    let plant = Pretend()
+    Assert.Equal(Some 1, run (load (goingOn fault)) simulated plant never)
+    Assert.True plant.Safe
+
+[<Fact>]
+let ``it goes down in steps from the last outputs to the safe ones`` () =
+    let steps (text: string) = text.Replace("down = \\_ -> []", "down = \\last -> [ { last | heater = False } ]")
+    let log = ConcurrentQueue<string>()
+    let read count = if count = 10 then Flow.fail "gone" else Flow.succeed ()
+    let plant = Pretend(filled = 40L, read = read, inletSet = (fun on -> log.Enqueue $"inlet {on}"))
+    Assert.Equal(Some 1, run (load (build steps)) simulated plant never)
+    // The inlet stays as it was while the heater goes off, and closes after that.
+    Assert.Equal<string>([ "heater True"; "heater False"; "heater False" ], plant.Log |> Seq.skip (plant.Log.Count - 3))
+    Assert.Equal<string>([ "inlet True"; "inlet True"; "inlet False" ], log |> Seq.skip (log.Count - 3))
+    Assert.True plant.Safe
+
+[<Fact>]
+let ``a try that fails before it wrote anything does not take the steps down again`` () =
+    let steps (text: string) = text.Replace("down = \\_ -> []", "down = \\last -> [ { last | heater = False } ]")
+    let log = ConcurrentQueue<bool>()
+    let read count = if count >= 10 then Flow.fail "gone" else Flow.succeed ()
+    let plant = Pretend(filled = 40L, read = read, inletSet = log.Enqueue)
+    Assert.Equal(None, run (load (goingOn steps)) simulated plant (fun plant -> plant.Reads >= 13))
+    // The inlet was open, stays open for the one step, and never opens again while reading fails.
+    let sinceFault = log |> Seq.skip 9 |> List.ofSeq
+    Assert.True(sinceFault.Length > 3, $"{sinceFault}")
+    Assert.True(sinceFault.Head)
+    Assert.DoesNotContain(true, sinceFault.Tail)
+
+[<Fact>]
+let ``logic that never ends ends the loop also when it goes on after others`` () =
+    let endless (text: string) =
+        text
+            .Replace("    if inputs.stopPressed then", "    if spin inputs.level then")
+            .Replace(
+                "start : State\n",
+                "spin : Int -> Bool\nspin level =\n    if level == 5 then spin level else False\n\nstart : State\n"
+            )
+    let plant = Pretend()
+    let clock = noRecordings.With<DotElm.Core.IClock>(SystemClock())
+    Assert.Equal(Some 1, run (load (goingOn endless)) clock plant never)
+    Assert.True plant.Safe
+
+[<Fact>]
+let ``steps down that fail or never end do not keep the outputs from becoming safe`` () =
+    let endless (text: string) =
+        text
+            .Replace("down = \\_ -> []", "down = spin")
+            .Replace(
+                "inputs : Int",
+                "spin : Tank.Outputs -> List Tank.Outputs\n"
+                + "spin last =\n    if last.heater then spin last else spin last\n\n\n"
+                + "inputs : Int"
+            )
+    let read count = if count = 10 then Flow.fail "gone" else Flow.succeed ()
+    let plant = Pretend(filled = 40L, read = read)
+    let clock = noRecordings.With<DotElm.Core.IClock>(SystemClock())
+    Assert.Equal(Some 1, run (load (build endless)) clock plant never)
+    Assert.True plant.Safe
+
+[<Fact>]
+let ``stopping while it waits to try again writes the safe outputs once more`` () =
+    // The tenth write is that of the safe outputs, after the tenth reading failed.
+    let lost at count = if count = at then Flow.fail "gone" else Flow.succeed ()
+    let plant = Pretend(filled = 40L, read = lost 10, write = lost 10)
+    let faults = Faults()
+    let services = noRecordings.With<IFaults>(faults).With<DotElm.Core.IClock>(SystemClock())
+    let image = load (goingOn _.Replace("limit = 50", "limit = 5000"))
+    Assert.Equal(None, run image services plant (fun _ -> not faults.Told.IsEmpty))
+    Assert.Contains("THE OUTPUTS MAY NOT BE SAFE", Seq.head faults.Told)
+    Assert.True plant.Safe
+
+[<Fact>]
+let ``the first write may take longer than the limit, and only that one`` () =
+    // A write that is on its way gets the limit twice, so this is longer than both.
+    let late at = Pretend(write = fun count -> if count = at then slow 160 else Flow.succeed ())
+    // The first writes the safe outputs.
+    let first = late 2
+    Assert.Equal(None, run tank.Value simulated first (fun plant -> plant.Reads >= 20))
+    let second = late 3
+    Assert.Equal(Some 1, run tank.Value simulated second never)
+
 /// This computer's clock, which somebody sets to another time while the program runs.
 type private Adjusted() =
     let real = SystemClock() :> DotElm.Core.IClock
@@ -272,27 +400,29 @@ let ``scans go on in time when somebody sets the computer's clock`` change =
     Assert.True(plant.Reads >= 15, $"{plant.Reads} scans in {began.Elapsed}")
     Assert.True plant.Safe
 
-/// The second write turns the heater on, and takes this long to arrive.
-let private onItsWay milliseconds = Pretend(filled = 40L, wire = (fun count -> if count = 2 then milliseconds else 0))
+/// The heater goes on with the second write, and the write with this number takes so long to arrive.
+let private onItsWay at milliseconds =
+    Pretend(filled = 40L, wire = (fun count -> if count = at then milliseconds else 0))
 
-let private safeAfterArrival (plant: Pretend) =
+let private safeAfterArrival on (plant: Pretend) =
     plant.Arrival.Wait(TimeSpan.FromSeconds 5.) |> ignore
-    Assert.Equal<string>([ "heater False"; "heater True"; "heater False" ], plant.Log)
+    let on = List.replicate on "heater True"
+    Assert.Equal<string>([ "heater False"; yield! on; "heater False" ], plant.Log)
     Assert.True plant.Safe
 
 [<Fact>]
 let ``a write that was on its way when the program was stopped does not undo the safe outputs`` () =
-    let plant = onItsWay 40
+    let plant = onItsWay 2 40
     let clock = noRecordings.With<DotElm.Core.IClock>(SystemClock())
     Assert.Equal(None, run patientTank.Value clock plant (fun plant -> plant.Writes = 2))
-    safeAfterArrival plant
+    safeAfterArrival 1 plant
 
 [<Fact>]
 let ``a write that arrives after the limit does not either`` () =
-    let plant = onItsWay 75
+    let plant = onItsWay 3 75
     let clock = noRecordings.With<DotElm.Core.IClock>(SystemClock())
     Assert.Equal(Some 1, run tank.Value clock plant never)
-    safeAfterArrival plant
+    safeAfterArrival 2 plant
 
 [<Fact>]
 let ``stopping while the inputs are read makes the outputs safe, also when a write takes time`` () =
@@ -303,7 +433,7 @@ let ``stopping while the inputs are read makes the outputs safe, also when a wri
     Assert.Equal<string>([ "heater False"; "heater True"; "heater False" ], plant.Log)
     Assert.True plant.Safe
 
-let internal fromZero () = Services.None.With<DotElm.Core.IClock>(SimulatedClock())
+let internal fromZero () = silent.With<DotElm.Core.IClock>(SimulatedClock())
 let internal lines (text: string) = text.TrimEnd('\n').Split '\n' |> List.ofArray
 
 [<Fact>]
@@ -322,7 +452,7 @@ let ``after a fault the last scans are saved, once the outputs are safe`` () =
     match lines (Assert.Single recordings.Saved) with
     | first :: scans ->
         Assert.Contains("Reading the inputs failed: no answer", first)
-        Assert.Contains("\"start\":\"{ filling = False, heating = False }\"", first)
+        Assert.True(first.Contains "\"start\":\"{ filling = False, heating = False }\"", first)
         // The first reading only readies everything, and the last one failed.
         Assert.Equal(48, scans.Length)
         Assert.StartsWith("{\"time\":\"1970-01-01T00:00:00Z\",\"inputs\":\"{ level = ", scans.Head)
@@ -363,6 +493,16 @@ let ``with keep = 0, or when it is stopped, a program saves nothing`` () =
 
 /// One loop runs twice, side by side. The second begins half a scan later, and is also the second to fail, because the
 /// program ends with it.
+[<Fact>]
+let ``a loop that is run again begins with its own start, not with what the run before it remembered`` () =
+    let image = load (build id)
+    for _ in 1..2 do
+        let plant = Pretend(read = fun count -> if count = 50 then Flow.fail "no answer" else Flow.succeed ())
+        let recordings = Recordings()
+        Assert.Equal(Some 1, run image (fromZero().With<IRecordings> recordings) plant never)
+        let first = List.head (lines (Assert.Single recordings.Saved))
+        Assert.True(first.Contains "\"start\":\"{ filling = False, heating = False }\"", first)
+
 [<Fact>]
 let ``each run of a loop has a recording of its own`` () =
     let twice (text: string) =
@@ -540,6 +680,8 @@ main =
         , scan = Tank.scan
         , write = write
         , safe = Tank.safe
+        , down = \_ -> []
+        , retry = 0
         , start = Tank.start
         }
 

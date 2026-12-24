@@ -17,6 +17,8 @@ This is Elm, compiled by dotelm to .NET. There is no browser and no `Html`.
 ## This is a control program
 
 - `src/Tank.elm` is the logic: from the inputs and the remembered state to the outputs, once every scan.
+- `docs/control.md` is the guide: read it before the first change to `src/Main.elm`. `docs/modbus.md` is about devices.
+- For equipment of your own, choose `limit` from its slowest normal answer. The 50 ms of the example suit a pretend tank.
 - Do not change `Tank.safe`, `every` or `limit` in `src/Main.elm`, or a rule about safety, unless a person asked for it.
 - Give each state machine a module of its own that knows nothing of the others. A root module gives them commands and
   reads how they are, in one scan. A rule about several machines belongs in the root.

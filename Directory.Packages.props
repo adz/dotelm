@@ -4,6 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Axial" Version="0.19.1" />
+    <PackageVersion Include="Axial.Console" Version="0.19.1" />
     <PackageVersion Include="Axial.FileSystem" Version="0.19.1" />
     <PackageVersion Include="Axial.Guardrails" Version="0.19.1" />
     <PackageVersion Include="Axial.Network" Version="0.19.1" />

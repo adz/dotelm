@@ -26,6 +26,10 @@ import Task exposing (Task)
     `recordings`, which holds the last ten. With 0 nothing is remembered or saved.
   - `scan` is the logic. It only calculates: nothing but `run` writes outputs.
   - `safe` are the outputs that can do no harm.
+  - `down` gives the steps before the safe outputs, from the last ones that were written: `[ { last | pump = False } ]`
+    when the pump must stop before the valve closes. With `\_ -> []` there are none.
+  - `retry` is how many milliseconds to wait after reading or writing failed or took too long. Then it goes on from the
+    state it had. With 0 the loop ends instead.
 
 -}
 type alias Loop inputs state outputs =
@@ -36,14 +40,17 @@ type alias Loop inputs state outputs =
     , scan : inputs -> state -> ( state, outputs )
     , write : outputs -> Task String ()
     , safe : outputs
+    , down : outputs -> List outputs
+    , retry : Int
     , start : state
     }
 
 
-{-| Writes the safe outputs, then scans for ever. When reading, the logic or writing fails or takes longer than the
-limit, it writes the safe outputs and fails with what went wrong. When it is stopped it writes them too.
+{-| Writes the safe outputs, then scans for ever. When reading or writing fails or takes longer than the limit, it goes
+`down` to the safe outputs, says what went wrong, and tries again after `retry`.
 
-To start again after a fault, wait a moment and run it again, with `Task.onError` and `Process.sleep`.
+When the logic itself fails or takes too long, or `retry` is 0, it makes the outputs safe and ends with what went wrong.
+When it is stopped it makes them safe too.
 
 -}
 run : Loop inputs state outputs -> Task String ()

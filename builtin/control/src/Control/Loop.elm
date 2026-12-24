@@ -11,6 +11,8 @@ run :
     , scan : inputs -> state -> ( state, outputs )
     , write : outputs -> Task String ()
     , safe : outputs
+    , down : outputs -> List outputs
+    , retry : Int
     , start : state
     }
     -> Task String ()

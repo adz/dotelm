@@ -5,6 +5,7 @@ open System.IO
 open System.Text
 open System.Text.Json
 open Axial
+open Axial.Console
 open Axial.FileSystem
 open DotElm
 
@@ -65,6 +66,15 @@ type Recording<'I, 'S, 'O>(milliseconds: float) =
 type IRecordings =
     /// Gives the place where it can be found.
     abstract Save: name: string * text: string -> Flow<unit, string, string>
+
+/// Where a loop that goes on after a fault says so.
+type IFaults =
+    abstract Tell: message: string -> Flow<unit, string, unit>
+
+/// Among the errors of the program, as a loop that ends does.
+type FaultsOnConsole() =
+    interface IFaults with
+        member _.Tell message = Flow.sync (fun () -> Console.live.WriteErrorLine message)
 
 type private Disk = {
     FileSystem: IFileSystem

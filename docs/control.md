@@ -1,8 +1,7 @@
 # Control programs
 
 A control program reads its inputs, works out its outputs and writes them, at a fixed interval, as a PLC does. You write
-the logic. `Control`, in [builtin/control](../builtin/control), does the rest and makes the outputs safe when anything
-goes wrong.
+the logic. `Control` does the rest and makes the outputs safe when anything goes wrong.
 
 ```bash
 dotelm new tank --control
@@ -117,38 +116,58 @@ main =
         , scan = Tank.scan
         , write = write
         , safe = Tank.safe
+        , down = \_ -> []
+        , retry = 1000
         , start = Tank.start
         }
 ```
 
 - `every` is the time from one scan to the next, in milliseconds. `limit` is the longest that one scan may take.
+  Choose it from the equipment: longer than its slowest normal answer, and no longer than the outputs may safely stay as
+  they are.
 - `keep` is for how many milliseconds the last scans are remembered, here ten minutes. See
   [What happened before a fault](#what-happened-before-a-fault).
 - `read` and `write` talk to the equipment. Nothing else does: the logic only calculates.
 - `safe` are the outputs that can do no harm. Add a check that they are what you mean by that.
+- `down` gives the steps before the safe outputs, when their order matters.
+- `retry` is how many milliseconds to wait before it tries again after a fault of the equipment.
 
-`Control.run` writes the safe outputs first. Then it reads and calculates once without writing the result, so that
-everything is ready before time counts. After that it scans until something ends it:
+`Control.run` writes the safe outputs first. Then it reads and calculates once without writing the result, and does not
+count the time of the first write, so that everything is ready before `limit` applies. After that it scans:
 
 | What happens | What it does |
 | --- | --- |
-| Reading or writing fails | Writes the safe outputs, then fails with the reason |
-| The logic has a fault, such as an overflow | The same |
-| A scan takes longer than `limit`, even if it never ends | The same |
-| The program is stopped: Ctrl+C, `kill`, a service manager, a closed terminal | Writes the safe outputs, then ends |
+| Reading or writing fails, or takes longer than `limit` | Makes the outputs safe, and tries again after `retry` |
+| The logic has a fault, such as an overflow, or takes longer than `limit` | Makes the outputs safe, then fails with the reason |
+| The program is stopped: Ctrl+C, `kill`, a service manager, a closed terminal | Makes the outputs safe, then ends |
 
 The message says whether the safe outputs were written. A write that has begun is waited for first, so that it cannot
 arrive after them.
 
-Setting the computer's clock changes nothing: scans and limits go by the time that has passed.
+### Trying again
 
-To start again after a fault, run it again. Wait a moment first, or it tries without pause while a device is away:
+After a fault of the equipment the logic goes on from the state it had, so a batch is not begun anew because a cable was
+loose. Every try writes the safe outputs first. The program says once that something is wrong and once that it works
+again, however many tries that takes.
+
+If the logic must not simply go on after a long gap, let it compare the time: with `Control.now` in its inputs and the
+time of the last scan in its state it can see the gap.
+
+With `retry = 0` the loop fails instead, and whatever started the program decides what comes next.
+
+### The order of switching off
+
+`safe` is written in one go. When the pump must stop before the valve closes, `down` gives the steps in between. It gets
+the outputs that were written last:
 
 ```elm
-main =
-    Control.run loop
-        |> Task.onError (\_ -> Process.sleep 1000 |> Task.andThen (\_ -> main))
+down = \last -> [ { last | pump = False } ]
 ```
+
+The steps are written in order, and `safe` always after them. All steps together get `limit`, or a second when `limit` is
+shorter. One that fails or takes too long ends the steps, and `safe` is written at once.
+
+Setting the computer's clock changes nothing: scans and limits go by the time that has passed.
 
 ## Changing a setpoint while it runs
 
@@ -250,7 +269,7 @@ readMeter energy =
 ```
 
 - **`Jobs.together`** runs loops and jobs at the same time, each loop with its own `every`, `limit` and recording. When
-  one fails the others are stopped, and every loop makes its outputs safe. To let the others go on, handle the failure
+  one ends with a fault the others are stopped, and every loop makes its outputs safe. To let the others go on, handle the failure
   of the one, as `readMeter` does.
 - **`Jobs.repeat`** does work again and again, with a wait after each time. It runs on .NET's thread pool.
 - **`Jobs.timeout`** fails with your error when work takes too long. The work is told to stop, and has a second to close
@@ -285,7 +304,8 @@ send readings =
 
 ## What happened before a fault
 
-After a fault the program first makes the outputs safe. Then it saves its last scans and says where:
+After a fault the program first makes the outputs safe. Then it saves its last scans and says where. When it tries again
+it saves only the first of the faults in a row:
 
 ```text
 Reading the inputs failed: the level sensor does not answer. The outputs are safe. The last 38 scans are in
@@ -365,7 +385,7 @@ you rely on it. A kept program that is damaged, as when the power fails while th
 ## Trying it without equipment
 
 `Control.simulate` runs the same logic against a pretend machine, in an ordinary Elm test. You say what the machine does
-with the outputs and what its sensors read. [The example's tests](../builtin/new/control/tests/Spec.elm) fill and heat an
+with the outputs and what its sensors read. The example's tests, in `tests/Spec.elm`, fill and heat an
 empty tank this way.
 
 ## What it cannot do

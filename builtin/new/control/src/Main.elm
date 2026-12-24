@@ -16,6 +16,8 @@ main =
         , scan = Tank.scan
         , write = write
         , safe = Tank.safe
+        , down = \_ -> []
+        , retry = 1000
         , start = Tank.start
         }
 

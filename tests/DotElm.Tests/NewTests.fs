@@ -133,6 +133,21 @@ let ``a new control program builds its .NET code, and makes the outputs safe how
             finally
                 if not running.HasExited then running.Kill true)
 
+/// A guide that is read in a new project cannot link to files that only this repository has.
+[<Fact>]
+let ``a new control program has the guides that its instructions name, and their links lead somewhere`` () =
+    inFolder (fun folder ->
+        dotelm folder [ "new"; "tank"; "--control" ] |> expect 0 "Made tank"
+        let docs = Path.Combine(folder, "tank", "docs")
+        let instructions = File.ReadAllText(Path.Combine(folder, "tank", "AGENTS.md"))
+        let guides = Directory.GetFiles docs
+        Assert.Equal<string>([ "control.md"; "modbus.md" ], guides |> Array.map Path.GetFileName |> Array.sort)
+        for guide in guides do
+            Assert.Contains($"docs/{Path.GetFileName guide}", instructions)
+            for link in Text.RegularExpressions.Regex.Matches(File.ReadAllText guide, @"\]\(([^)#]+)") do
+                let target = Path.Combine(docs, link.Groups[1].Value)
+                Assert.True(File.Exists target, $"{Path.GetFileName guide} links to {link.Groups[1].Value}"))
+
 [<Fact>]
 let ``a new control program is right as it is made`` () =
     inFolder (fun folder ->
@@ -226,6 +241,25 @@ let ``a watched control program makes its outputs safe before the next version s
                 Assert.Equal(130, running.ExitCode)
             finally
                 if not running.HasExited then running.Kill true)
+
+/// Many programs save by emptying the file and then writing it.
+[<Fact>]
+let ``someone who watches does not see a file that is being saved, but does see one that stays empty`` () =
+    inFolder (fun folder ->
+        Directory.CreateDirectory(Path.Combine(folder, "src")) |> ignore
+        let main = Path.Combine(folder, "src", "Main.elm")
+        let files = DotElm.Cli.Project.sourcesReader folder
+        let look () = files.Poll ignore |> DotElm.Cli.Host.get |> Option.map (List.map _.Text)
+        File.WriteAllText(main, "one")
+        Assert.Equal(Some [ "one" ], look ())
+        File.WriteAllText(main, "")
+        Assert.Equal(None, look ())
+        File.WriteAllText(main, "two")
+        Assert.Equal(Some [ "two" ], look ())
+        File.WriteAllText(main, "")
+        let looks = List.init 20 (fun _ -> look ())
+        Assert.Equal(None, looks.Head)
+        Assert.Equal(Some [ "" ], List.last looks))
 
 [<Fact>]
 let ``a file that cannot be read or written is a message`` () =

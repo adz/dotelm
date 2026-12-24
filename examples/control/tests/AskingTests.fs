@@ -132,6 +132,8 @@ control temperature =
         , scan = Tank.scan
         , write = write temperature
         , safe = Tank.safe
+        , down = \_ -> []
+        , retry = 0
         , start = Tank.start
         }
 
