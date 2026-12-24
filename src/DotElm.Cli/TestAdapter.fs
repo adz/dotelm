@@ -260,6 +260,8 @@ type Adapter(catalog: Bootstrap.Catalog, assemblies: Reflection.Assembly list, ?
     let library = lazy (Library.load assemblies)
     let mutable known: (Held.Held * Build.Cache) option = None
     let passed = ConcurrentDictionary<Fingerprints.Fingerprint, Passed>()
+    /// The bases of the roots as they were prepared last.
+    let mutable current: Fingerprints.Fingerprint list = []
     let begun = defaultArg start (fun () -> Held.empty wider.Value)
     let make sources =
         let held, cache = known |> Option.defaultWith (fun () -> begun (), Build.empty)
@@ -290,7 +292,19 @@ type Adapter(catalog: Bootstrap.Catalog, assemblies: Reflection.Assembly list, ?
     member _.Prepare(sources: SourceFile list) : Result<Prepared, Diagnostic list> =
         let next, answer = make sources
         known <- Some next
+        current <- answer |> Result.map (fun it -> List.map it.Basis it.Roots) |> Result.defaultValue current
         answer
+    /// The roots of the prepared project that passed. What was only tried is not among them.
+    member _.Passed: (Fingerprints.Fingerprint * Passed) list =
+        current
+        |> List.choose (fun basis ->
+            match passed.TryGetValue basis with
+            | true, found -> Some(basis, found)
+            | _ -> None)
+    /// What passed in an earlier run of the tool.
+    member _.Remember(before: (Fingerprints.Fingerprint * Passed) list) =
+        for basis, found in before do
+            passed[basis] <- found
     /// For sources that are only tried. Several can be tried at once, as long as nothing is prepared meanwhile.
     member _.Try(sources: SourceFile list) : Result<Prepared, Diagnostic list> = snd (make sources)
 

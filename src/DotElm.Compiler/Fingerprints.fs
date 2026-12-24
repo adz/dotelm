@@ -241,6 +241,8 @@ let make (write: Writer -> unit) : Fingerprint =
     write writer
     writer.Finish()
 
+let ofExpression (item: Expr) = make (fun writer -> writer.Expression item)
+
 let ofDefinition (definition: Definition) =
     make (fun writer ->
         writer.Name definition.Name

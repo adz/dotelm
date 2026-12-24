@@ -94,7 +94,8 @@ This answers now and again whenever you save: the types, the rules and the tests
 OK: 3 rules proved.
 src/Stock.elm:8:8: no rule or test notices if `(wanted >= onShelf)` becomes `((wanted >= onShelf) && False)`.
 src/Stock.elm:8:8: no rule or test notices if `(wanted >= onShelf)` becomes `(wanted == onShelf)`.
-The program is not wrong for that, but a rule or test about it is missing.
+The program is not wrong for that, but nothing says what must be true there. If it matters, write
+that down as a rule or test: what must hold, and not what the code does now.
 ```
 
 A rule that is proved holds for every 64-bit `Int`, overflow included. The last lines come from changing the program in
@@ -105,6 +106,13 @@ happen. Add the promise:
     ensures Tuple.first result + Tuple.second result == onShelf
     ensures Tuple.second result >= 0
 ```
+
+Take a missing rule from what the program is for, not from the code. A rule that repeats the code is true whatever the
+code does, and so says nothing.
+
+The check remembers in `obj/` what it proved and tested, and does only what a change can touch, also when you start it
+again. Changes are tried where the code is new or where something was missing. To try them in the whole program, for
+example after removing a rule, use `dotelm check --project . --all`. To begin from nothing, delete `obj/`.
 
 A mistake such as `( wanted, onShelf - wanted + 1 )` is told with values that show it in compiled code:
 

@@ -18,10 +18,11 @@ let private usage =
     """Every command also uses the libraries that DIR/dotelm.json names, as in { "libraries": [ "../plant" ] }, and
 builds the .NET code of each when it has changed. So --library and --assembly are only for others.
 
-dotelm check --project DIR [--watch] [--library DIR]... [--assembly FILE]... [--libraries DIR]
+dotelm check --project DIR [--watch] [--all] [--library DIR]... [--assembly FILE]... [--libraries DIR]
     Says whether the program is right: its types, its rules and its tests in one answer, and then which changes to it no
     rule or test would notice. With --watch it answers again whenever a file is saved. Exits with 1 when something is
-    wrong. A rule that is tested but not proved is told, and stops only a release.
+    wrong. A rule that is tested but not proved is told, and stops only a release. What was proved and tested before is
+    remembered in DIR/obj, and changes are tried only in what is new; with --all they are tried in the whole program.
 dotelm new DIR [--control]
     Starts a project in the new folder DIR: a small program that checks and runs, with a rule, a test and instructions
     for coding agents. With --control it is a control program with a pretend plant.
@@ -90,8 +91,8 @@ let private options (arguments: string list) : Options option =
     let rec read (found: Options) arguments =
         match arguments with
         | [] -> Some found
-        | ("--fresh" | "--full" | "--background" | "--short-paths" | "--release" | "--watch" as name) :: rest ->
-            read (found.Add(name, "")) rest
+        | ("--fresh" | "--full" | "--background" | "--short-paths" as name) :: rest
+        | ("--release" | "--watch" | "--all" as name) :: rest -> read (found.Add(name, "")) rest
         | ("--library" | "--assembly" as name) :: value :: rest -> read (add name value found) rest
         | ("--project" | "--out" | "--main" | "--name" | "--pipe" | "--libraries" | "--format" as name) :: value :: rest
         | ("--count" | "--seed" | "--test" | "--review" | "--since" as name) :: value :: rest ->
@@ -492,6 +493,22 @@ let private effects (options: Options) =
                     Say.line $"{kind}{effect.Name}: {effect.Function}, used by {effect.Owner} at {place}"
                 0
 
+let private originOf (options: Options) main : KeptProgram.Origin = {
+    Project = options["--project"]
+    Main = main
+    Root = options |> Map.tryFind "--libraries" |> Option.defaultValue Project.libraries
+    Libraries = several "--library" options
+    Assemblies = several "--assembly" options
+}
+
+/// Where this project's checks are remembered, unless something that they depend on cannot be read.
+let private memoryOf (options: Options) : Remembered.Place option =
+    let origin = originOf options ""
+    KeptProgram.key origin []
+    |> Host.run
+    |> Result.toOption
+    |> Option.map (fun key -> { Path = KeptProgram.fileOf origin "checked"; Key = key })
+
 let private checkEverything (options: Options) (surroundings: Surroundings) =
     let project = options["--project"]
     let sources = read (Project.checks project)
@@ -506,10 +523,19 @@ let private checkEverything (options: Options) (surroundings: Surroundings) =
             noticed catalog sources |> ignore
             let assemblies = assemblies options
             let recordings = Kept.Checker(project, catalog, assemblies, surroundings)
-            let checker = Everything.Checker(project, catalog, assemblies, surroundings, recordings = recordings.Check)
+            let checker =
+                Everything.Checker(
+                    project,
+                    catalog,
+                    assemblies,
+                    surroundings,
+                    recordings = recordings.Check,
+                    ?memory = memoryOf options
+                )
+            let everywhere = options.ContainsKey "--all"
             if options.ContainsKey "--watch" then
                 use stop = new DotElm.StopSignals()
-                Everything.watch checker ((Project.checksReader project).Poll Say.aside) Say.text
+                Everything.watch checker everywhere ((Project.checksReader project).Poll Say.aside) Say.text
                 |> _.RunSynchronously(Host.live, stop.Token)
                 |> ignore
                 0
@@ -521,8 +547,8 @@ let private checkEverything (options: Options) (surroundings: Surroundings) =
                     code
                 else
                     if not Host.live.Console.IsOutputRedirected then
-                        Say.line "Now changing the program in small ways, to find rules that are missing..."
-                    match checker.Gaps(sources, Everything.changes, fun () -> true) with
+                        Say.line "Now changing it in small ways, to find rules that are missing..."
+                    match checker.Gaps(sources, Everything.changes, everywhere, fun () -> true) with
                     | Ok gaps ->
                         if gaps.IsEmpty && not Host.live.Console.IsOutputRedirected then Say.line "None found."
                         Say.text (Everything.gapsText gaps)
@@ -567,13 +593,7 @@ let private buildToRun (options: Options) catalog assemblies sources =
 
 /// The project's program: the kept one when nothing has changed, and otherwise a new one, which is kept.
 let private programToRun (options: Options) assemblies : Result<KeptProgram.Program, int> =
-    let origin: KeptProgram.Origin = {
-        Project = options["--project"]
-        Main = runMain options
-        Root = options |> Map.tryFind "--libraries" |> Option.defaultValue Project.libraries
-        Libraries = several "--library" options
-        Assemblies = several "--assembly" options
-    }
+    let origin = originOf options (runMain options)
     let sources = read (Project.sources options["--project"])
     // Without one, because a file cannot be read, making the program says which.
     let key () = KeptProgram.key origin sources |> Host.run |> Result.toOption

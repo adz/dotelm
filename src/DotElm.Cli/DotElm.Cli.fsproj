@@ -30,6 +30,7 @@
     <Compile Include="TestWorker.fs" />
     <Compile Include="Snapshots.fs" />
     <Compile Include="TestSuite.fs" />
+    <Compile Include="Remembered.fs" />
     <Compile Include="Everything.fs" />
     <Compile Include="Uses.fs" />
     <Compile Include="Inspect.fs" />

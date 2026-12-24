@@ -68,8 +68,8 @@ let ``a proof survives what it does not rest on and its place moves along`` () =
     Assert.Equal(Checks.Verdict.Unknown, (verdict ((checker ()).Run(modules, quick = true)) "twice/ensures1").Verdict)
     let second = checks.Run(modules, quick = true)
     Assert.True((second.Reused >= first.Answers.Length), $"{second.Reused} of {first.Answers.Length}")
-    // That two conditions and an invariant can be met at all is no proof, so it is tried again.
-    Assert.Equal(3, second.Replayed)
+    // The examples that show that two conditions and an invariant can be met are kept like the proofs.
+    Assert.Equal(0, second.Replayed)
     let fresh = (checker ()).Run modules
     for answer in fresh.Answers do
         let kept = verdict second answer.Property.Name

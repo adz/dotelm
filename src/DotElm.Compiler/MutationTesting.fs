@@ -15,8 +15,10 @@ type Options = {
     Audit: bool
     /// For the time that a proof may take, and that a change took.
     Clock: Elapsed.Elapsed
+    /// Parts of the program that get no changes, because they were searched before.
+    Searched: Set<string>
 }
-let defaults = { Count = 50; Seed = 217; Full = false; Audit = true; Clock = Elapsed.live }
+let defaults = { Count = 50; Seed = 217; Full = false; Audit = true; Clock = Elapsed.live; Searched = Set.empty }
 type Mutant = {
     Index: int
     File: string
@@ -41,7 +43,16 @@ type Tests = {
     /// The first test that fails on the changed sources and did not before.
     Failing: SourceFile list -> string option
 }
-type Report = { Seed: int; Requested: int; Valid: int; BaselineFailures: string list; Mutants: Mutant list }
+type Report = {
+    Seed: int
+    Requested: int
+    Valid: int
+    BaselineFailures: string list
+    Mutants: Mutant list
+    /// The parts of the program where every change that was tried was noticed, or that had none to try. There are none
+    /// when the search was stopped.
+    Searched: Set<string>
+}
 
 let private qualified (name: GlobalName) = String.concat "." (name.Module.Name @ [ name.Name ])
 let private hasClaims (source: SourceFile) =
@@ -58,13 +69,24 @@ let private hasClaims (source: SourceFile) =
                | _ -> false)
     | Error _ -> false
 
+/// A program that is checked already, and what its rules gave.
+type Checked = {
+    Snapshot: Session.Snapshot
+    Modules: Map<ModuleId, Module>
+    /// It must not be at work while the changes are tried.
+    Checker: Checks.Checker
+    Answers: Checks.Answer list
+}
+
 type private Context = {
     Library: Generate.Library.Library
     Contents: Map<GlobalName, GlobalName>
     Lower: Session.Snapshot -> Map<ModuleId, Interface> -> Map<ModuleId, Module>
     Snapshot: Session.Snapshot
-    Original: Map<ModuleId, Module>
+    Original: Slices.Whole
     Own: Set<ModuleId>
+    /// Whether the program has any rule. That none is about a changed function is what the search is for.
+    IsRuled: bool
     /// Conditions that already fail before any change.
     Baseline: Set<string>
     /// Conditions that are not proved before any change, so that they say nothing when they are not after one.
@@ -93,8 +115,14 @@ let private refused (tests: Tests option) (sources: SourceFile list) (options: O
 let private hurried (answers: Checks.Answer list) =
     answers |> List.exists (fun answer -> answer.Reason |> Option.exists ChecksOutcome.Reason.isDeferred)
 
+let private having verdict (answers: Checks.Answer list) =
+    answers
+    |> List.filter (fun answer -> answer.Verdict = verdict)
+    |> List.map (fun answer -> qualified answer.Property)
+    |> Set.ofList
+
 /// What fails and what is not decided before any change.
-let private baseline (context: Context) original =
+let private baseline (context: Context) =
     let checker =
         Checks.Checker(
             context.Library,
@@ -104,17 +132,14 @@ let private baseline (context: Context) original =
             ?after = context.Proved
         )
     let answers, slow =
+        let original = context.Original.Modules
         let answers = checker.Run(original, quick = not context.Options.Full).Answers
         if hurried answers then checker.Run(original, quick = false).Answers, true else answers, false
-    let having verdict =
-        answers
-        |> List.filter (fun answer -> answer.Verdict = verdict)
-        |> List.map (fun answer -> qualified answer.Property)
-        |> Set.ofList
     {
         context with
-            Baseline = having Checks.Verdict.Refuted
-            Undecided = having Checks.Verdict.Unknown
+            IsRuled = not answers.IsEmpty
+            Baseline = having Checks.Verdict.Refuted answers
+            Undecided = having Checks.Verdict.Unknown answers
             // An audit is there to doubt the prover, so it takes nothing from before.
             Proved = if context.Options.Audit then None else Some checker
             // What a quick proof leaves open here it leaves open after a change too, so it is not tried again.
@@ -137,7 +162,7 @@ let private judge (context: Context) (audits: Mutations.Observation list) detail
         Some "KILLED"
     | _ when any refuted -> Some "BASELINE-FAILS"
     | _ when not unknowns.IsEmpty -> Some "SURVIVED-UNKNOWN"
-    | _ when audits.IsEmpty && context.Tests.IsNone && context.Undecided.IsEmpty -> Some "NO-OBLIGATIONS"
+    | _ when not context.IsRuled && context.Tests.IsNone -> Some "NO-OBLIGATIONS"
     | _ -> None
 
 /// Proves a changed program that compiles, and replays every answer in compiled code when the options ask for it.
@@ -186,6 +211,7 @@ let private examineProofs (context: Context) seed modules =
     judge context audits detail unknowns, detail, audits, unknowns, hurried complete.Answers
 
 let private examine (context: Context) seed changed modules =
+    let original, modules = Slices.around context.Original modules
     let outcome, detail, audits, unknowns, hurried = examineProofs context seed modules
     let undecided = outcome |> Option.forall (fun name -> List.contains name [ "SURVIVED-UNKNOWN"; "BASELINE-FAILS" ])
     let failing = if undecided then context.Tests |> Option.bind (fun tests -> tests.Failing changed) else None
@@ -200,7 +226,7 @@ let private examine (context: Context) seed changed modules =
                 context.Library
                 context.Contents
                 context.Own
-                context.Original
+                original
                 modules
                 seed
                 context.Surroundings
@@ -239,11 +265,15 @@ let private attempt (context: Context) sources index (source: SourceFile) (chang
 
 /// Tries changes in seeded order until `Count` of them compile, for as long as it may.
 let private campaign (go: unit -> bool) (context: Context) (sources: SourceFile list) =
-    let candidates: (SourceFile * Mutations.Possible) list = [
+    let modules = [
         let fixedFile file = context.Tests |> Option.exists (fun tests -> tests.Holds file)
         for source in sources |> List.filter (fixedFile >> not) |> List.sortBy (fun (file: SourceFile) -> file.Path) do
-            for change in Mutations.possible source.Text do
-                yield source, change
+            if go () then source, Mutations.find source.Path context.Options.Searched source.Text
+    ]
+    let candidates: (SourceFile * Mutations.Possible) list = [
+        for source, found in modules do
+            for change in found.Possible do
+                source, change
     ]
     let selected = Mutations.spread (fun (file: SourceFile) -> file.Path) context.Options.Seed 2000 candidates
     let written = HashSet<struct (string * string)>()
@@ -252,7 +282,7 @@ let private campaign (go: unit -> bool) (context: Context) (sources: SourceFile 
         (seq {
             for source, possible in selected do
                 match possible.Make() with
-                | Some change when written.Add(struct (source.Path, change.Source)) -> source, change
+                | Some change when written.Add(struct (source.Path, change.Source)) -> source, change, possible.Part
                 | _ -> ()
         })
             .GetEnumerator()
@@ -270,7 +300,7 @@ let private campaign (go: unit -> bool) (context: Context) (sources: SourceFile 
         let tried =
             List.indexed wanted
             |> Array.ofList
-            |> OwnThreads.map several (fun (offset, (source, change)) ->
+            |> OwnThreads.map several (fun (offset, (source, change, _)) ->
                 if go () then Some(attempt context sources (index + offset) source change) else None)
             |> List.ofArray
         // They take time from each other, so one that ran out of it is tried again alone, and gets more.
@@ -278,20 +308,43 @@ let private campaign (go: unit -> bool) (context: Context) (sources: SourceFile 
         let mutants =
             List.zip wanted tried
             |> List.choose (function
-                | (source, change), Some(mutant, true) when go () ->
-                    Some(attempt patient sources mutant.Index source change |> fst)
-                | _, found -> Option.map fst found)
-        let valid = valid + (mutants |> List.filter (fun mutant -> mutant.Outcome <> "INVALID") |> List.length)
+                | (source, change, part), Some(mutant, true) when go () ->
+                    Some(attempt patient sources mutant.Index source change |> fst, part)
+                | (_, _, part), found -> found |> Option.map (fun (mutant, _) -> mutant, part))
+        let valid = valid + (mutants |> List.filter (fun (mutant, _) -> mutant.Outcome <> "INVALID") |> List.length)
         let found = found @ mutants
         if wanted.IsEmpty || mutants.Length < wanted.Length then
             valid, found
         else
             next valid (index + wanted.Length) found
-    next 0 0 []
+    let valid, found = next 0 0 []
+    let weak = found |> List.filter (fun (mutant, _) -> mutant.Outcome = "MISSED") |> List.map snd |> Set.ofList
+    let searched = if go () then modules |> List.map (fun (_, found) -> found.Parts) |> Set.unionMany else Set.empty
+    valid, List.map fst found, searched - weak
 
+let private compiled catalog lowerOne sources =
+    let snapshot, reply = Session.empty catalog |> Session.update 1L (List.map Session.Replace sources)
+    if reply.Diagnostics.IsEmpty then
+        Ok(snapshot, Session.modules snapshot |> Map.map (fun _ owner -> lowerOne reply.Interfaces owner))
+    else
+        Error(Diagnostics.text reply.Diagnostics)
+
+/// What is known of the program before any change: from its last check, or worked out here.
+let private prepared (known: Checked option) (context: Context) =
+    match known with
+    | Some known -> {
+        context with
+            IsRuled = not known.Answers.IsEmpty
+            Baseline = having Checks.Verdict.Refuted known.Answers
+            Undecided = having Checks.Verdict.Unknown known.Answers
+            Proved = Some known.Checker
+      }
+    | None -> baseline context
+
+/// `known` is the program with these sources, when it is checked already.
 let runWhile
     go
-    (proved: Checks.Checker option)
+    (known: Checked option)
     catalog
     library
     (tests: Tests option)
@@ -302,33 +355,39 @@ let runWhile
     match refused tests sources options with
     | Some reason -> Error reason
     | None ->
-        let snapshot, reply = Session.empty catalog |> Session.update 1L (List.map Session.Replace sources)
-        if not reply.Diagnostics.IsEmpty then
-            Error(Diagnostics.text reply.Diagnostics)
-        else
-            let lowerOne interfaces owner = Lower.run (Bootstrap.meanings catalog) interfaces owner
-            let original = Session.modules snapshot |> Map.map (fun _ owner -> lowerOne reply.Interfaces owner)
+        let known = if options.Audit then None else known
+        let lowerOne interfaces owner = Lower.run (Bootstrap.meanings catalog) interfaces owner
+        let start =
+            match known with
+            | Some known -> Ok(known.Snapshot, known.Modules)
+            | None -> compiled catalog lowerOne sources
+        match start with
+        | Error reason -> Error reason
+        | Ok(snapshot, original) ->
             let own = sources |> List.map _.Id |> Set.ofList
-            // No change is made in a library, so the core of its modules stays the same.
+            let before = Session.modules snapshot
+            // Checking gives a module that a change can't touch back as it was.
             let lower snapshot interfaces =
                 Session.modules snapshot
-                |> Map.map (fun id owner -> if own.Contains id then lowerOne interfaces owner else original[id])
+                |> Map.map (fun id owner ->
+                    if obj.ReferenceEquals(owner, before[id]) then original[id] else lowerOne interfaces owner)
             let context = {
                 Library = library
                 Contents = Bootstrap.contents catalog
                 Lower = lower
                 Snapshot = snapshot
-                Original = original
+                Original = Slices.whole own original
                 Own = own
+                IsRuled = false
                 Baseline = Set.empty
                 Undecided = Set.empty
                 Options = options
                 Tests = tests
-                Proved = if options.Audit then None else proved
+                Proved = None
                 Surroundings = surroundings
             }
-            let context = baseline context original
-            let valid, mutants = campaign go context sources
+            let context = prepared known context
+            let valid, mutants, searched = campaign go context sources
             Ok {
                 Seed = options.Seed
                 Requested = options.Count
@@ -336,6 +395,7 @@ let runWhile
                 BaselineFailures =
                     Set.toList context.Baseline @ (tests |> Option.map _.Baseline |> Option.defaultValue [])
                 Mutants = mutants
+                Searched = searched
             }
 
 let run catalog library tests sources options surroundings =

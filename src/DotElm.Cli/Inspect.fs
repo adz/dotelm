@@ -385,7 +385,7 @@ let private check (state: State) : State * Outcome =
         let passed = Everything.exitCode answer = 0
         let missing =
             if passed && answer.Says then
-                match checker.Gaps(sources, Everything.changes, (fun () -> true)) with
+                match checker.Gaps(sources, Everything.changes, false, (fun () -> true)) with
                 | Ok gaps -> Everything.gapsText gaps
                 | Error reason -> reason
             else

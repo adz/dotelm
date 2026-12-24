@@ -2,6 +2,8 @@
 module DotElm.Compiler.Mutations
 
 open System
+open System.Security.Cryptography
+open System.Text
 open DotElm.Compiler
 
 type Change = { Kind: string; Line: int; Column: int; Before: string; After: string; Source: string }
@@ -203,7 +205,20 @@ let private changesOf (expression: Located<Expression>) =
 
 /// A change that has not been written out. Doing that prints and reads the whole module, so only the ones that are
 /// tried are made. Nothing comes of it when the changed module cannot be read.
-type Possible = { Kind: string; Range: SourceRange; Make: unit -> Change option }
+type Possible = {
+    Kind: string
+    Range: SourceRange
+    /// The part of the module that it is in, as in `Candidates.Parts`.
+    Part: string
+    Make: unit -> Change option
+}
+
+type Candidates = {
+    /// One for each function, rule and type, which is another one as soon as its text is.
+    Parts: Set<string>
+    /// Every change that the module could get, apart from those in parts to pass over. Two may write the same source.
+    Possible: Possible list
+}
 
 let private make (tree: Module) (expression: Located<Expression>) kind replacement () =
     let replace (candidate: Located<Expression>) =
@@ -222,18 +237,32 @@ let private make (tree: Module) (expression: Located<Expression>) kind replaceme
     else
         None
 
-/// Every change that a module could get. Two may write the same source.
-let possible (source: string) : Possible list =
+let private partOf (path: string) (source: string) (declaration: Located<Declaration>) =
+    let from, until = declaration.Range.Start.Offset, declaration.Range.End.Offset
+    let text = path + "\n" + source.Substring(from, until - from)
+    Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes text), 0, 16)
+
+/// What can be changed in the module at this path, apart from the parts to pass over.
+let find (path: string) (passOver: Set<string>) (source: string) : Candidates =
     match Parser.parseModule source with
-    | Error _ -> []
+    | Error _ -> { Parts = Set.empty; Possible = [] }
     | Ok tree ->
         let found = ResizeArray<Possible>()
-        let visit (expression: Located<Expression>) =
-            for kind, replacement in changesOf expression do
-                found.Add { Kind = kind; Range = expression.Range; Make = make tree expression kind replacement }
-            expression
-        tree.Declarations |> List.iter (mapDeclaration visit >> ignore)
-        List.ofSeq found
+        let parts = tree.Declarations |> List.map (partOf path source)
+        for part, declaration in List.zip parts tree.Declarations do
+            let visit (expression: Located<Expression>) =
+                for kind, replacement in changesOf expression do
+                    found.Add {
+                        Kind = kind
+                        Range = expression.Range
+                        Part = part
+                        Make = make tree expression kind replacement
+                    }
+                expression
+            if not (passOver.Contains part) then mapDeclaration visit declaration |> ignore
+        { Parts = Set.ofList parts; Possible = List.ofSeq found }
+
+let possible (source: string) : Possible list = (find "" Set.empty source).Possible
 
 let generate (source: string) : Change list = possible source |> List.choose _.Make() |> List.distinctBy _.Source
 

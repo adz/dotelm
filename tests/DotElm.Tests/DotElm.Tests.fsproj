@@ -76,6 +76,7 @@
     <Compile Include="RulesReviewTests.fs" />
     <Compile Include="FunctionsTests.fs" />
     <Compile Include="KeptTests.fs" />
+    <Compile Include="SlicesTests.fs" />
     <Compile Include="ChecksSpeedTests.fs" />
     <Compile Include="PrimitiveTests.fs" />
     <Compile Include="RecursionTests.fs" />

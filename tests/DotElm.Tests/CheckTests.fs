@@ -103,7 +103,7 @@ let ``saving a file gives a new answer`` () =
         use said = new BlockingCollection<string>()
         let watching =
             Tasks.Task.Run(fun () ->
-                Everything.watch checker ((Project.checksReader folder).Poll said.Add) said.Add
+                Everything.watch checker false ((Project.checksReader folder).Poll said.Add) said.Add
                 |> _.RunSynchronously(Host.live, stop.Token)
                 |> ignore)
         let rec next (start: string) =
@@ -117,6 +117,63 @@ let ``saving a file gives a new answer`` () =
         next "OK: 2 rules proved."
         stop.Cancel()
         watching.Wait(TimeSpan.FromSeconds 20.) |> Assert.True)
+
+/// A checker of its own each time, as when the tool starts again, with a memory in the project's folder.
+let private startAgain (folder: string) (key: byte) =
+    let catalog =
+        Catalogs.load Project.libraries
+        |> Host.run
+        |> Result.bind Project.withTests
+        |> Result.defaultWith (fun _ -> failwith "catalog")
+    let place: Remembered.Place = { Path = Path.Combine(folder, "obj", "checked"); Key = Array.create 32 key }
+    let assemblies = [ typeof<DotElm.Core.Order>.Assembly ]
+    let checker = Everything.Checker(folder, catalog, assemblies, TestSurroundings.current (), memory = place)
+    let sources = (Project.checksReader folder).Read() |> Host.run |> Result.defaultWith (string >> failwith)
+    let answer = checker.Check sources
+    let gaps everywhere =
+        checker.Gaps(sources, Everything.changes, everywhere, (fun () -> true)) |> Result.defaultWith failwith
+    answer, gaps
+
+[<Fact>]
+let ``what was proved is still known when the tool starts again, for the same code and the same tool`` () =
+    inProject [ "src/Stock.elm", stock strong ] (fun folder ->
+        let write (text: string) = File.WriteAllText(Path.Combine(folder, "src", "Stock.elm"), text)
+        let check key =
+            let answer, _ = startAgain folder key
+            answer.Kept, Everything.exitCode answer
+        Assert.Equal((0, 0), check 1uy)
+        let kept, code = check 1uy
+        Assert.True((kept >= 2 && code = 0), $"{kept} kept, exit code {code}")
+        // Another compiler begins from nothing, and leaves nothing for this one.
+        Assert.Equal((0, 0), check 2uy)
+        Assert.Equal((0, 0), check 1uy)
+        // A mistake is found however much is known.
+        write ((stock strong).Replace("onShelf - wanted )", "onShelf - wanted + 1 )"))
+        Assert.Equal(1, snd (check 1uy))
+        write (stock strong)
+        // Half a file, as after a power failure, is no memory.
+        let path = Path.Combine(folder, "obj", "checked")
+        let bytes = File.ReadAllBytes path
+        File.WriteAllBytes(path, bytes[.. bytes.Length / 2])
+        Assert.Equal((0, 0), check 1uy))
+
+[<Fact>]
+let ``changes are tried only where something is new or was missing, unless everywhere is asked for`` () =
+    let same = "module Same exposing (same)\n\n\nsame : Int -> Int\nsame n =\n    n + 0\n"
+    let law = "module Laws exposing (keeps)\n\nimport Same\n\n\nkeeps : Int -> Bool\nkeeps n =\n    Same.same n == n\n"
+    inProject [ "src/Stock.elm", stock ""; "src/Same.elm", same; "checks/Laws.elm", law ] (fun folder ->
+        let search everywhere =
+            let _, gaps = startAgain folder 1uy
+            gaps everywhere |> List.map (fun (gap: Everything.Gap) -> gap.Path) |> List.distinct |> List.sort
+        Assert.Equal<string list>([ "src/Stock.elm" ], search false)
+        // Still missing there, so it is said again.
+        Assert.Equal<string list>([ "src/Stock.elm" ], search false)
+        // Without the law nothing says what `same` gives, but its own text is not new.
+        File.WriteAllText(Path.Combine(folder, "checks", "Laws.elm"), law.Replace("Same.same n == n", "n == n"))
+        Assert.DoesNotContain("src/Same.elm", search false)
+        Assert.Contains("src/Same.elm", search true)
+        File.WriteAllText(Path.Combine(folder, "src", "Same.elm"), same.Replace("n + 0", "n + 0 + 0"))
+        Assert.Contains("src/Same.elm", search false))
 
 [<Fact>]
 let ``a file is read again when it changed, or could have without its time or size showing it`` () =

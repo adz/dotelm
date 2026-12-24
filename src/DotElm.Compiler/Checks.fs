@@ -1159,7 +1159,8 @@ type private CachedAnswer = {
     Settled: bool
 }
 
-/// A proof, and what it holds for. `Quick` says with which inputs it was made.
+/// A proof, or an example that shows that a `requires` can be met, and what it holds for. `Quick` says with which
+/// inputs it was made.
 type internal KeptProof = { Basis: Fingerprints.Fingerprint; Quick: bool; Proof: Answer }
 
 type private AnswerBatch
@@ -1214,7 +1215,7 @@ type private AnswerBatch
         | true, before ->
             match basis before.Quick definition with
             | Some(now, roots) when now = before.Basis ->
-                let place = diagnostic owner definition.Body.Site definition.Name.Name Verdict.Proved ""
+                let place = diagnostic owner definition.Body.Site definition.Name.Name before.Proof.Verdict ""
                 Some(
                     functions.Reached roots,
                     { before.Proof with Diagnostic = { place with Found = before.Proof.Diagnostic.Found } }
@@ -1249,7 +1250,9 @@ type private AnswerBatch
                     Answer = result
                     Settled = not preparation.Quick || result.Verdict <> Verdict.Unknown
             }
-            if result.Verdict = Verdict.Proved then
+            // An example that shows that `requires` can be met is as good as a proof: it stays one for the same code.
+            let isExample = result.Verdict = Verdict.Refuted && preparation.Witnesses.Contains result.Property
+            if result.Verdict = Verdict.Proved || isExample then
                 match basis preparation.Quick preparation.Inputs.Definitions[result.Property] with
                 | Some(basis, _) ->
                     kept[result.Property] <- { Basis = basis; Quick = preparation.Quick; Proof = result }
@@ -2302,6 +2305,10 @@ type Checker
         | None -> Dictionary()
     let environment = { Library = library; Trusted = trusted; Reviewed = reviewed; ForeignTypes = foreignTypes }
     member internal _.Kept: Dictionary<GlobalName, KeptProof> = kept
+    /// Proofs from an earlier run of the tool. They hold as long as what they rest on is the same.
+    member internal _.Remember(before: (GlobalName * KeptProof) list) =
+        for name, proof in before do
+            kept[name] <- proof
     member internal _.Clock: Elapsed.Elapsed = clock
     member private _.RunCore
         (
@@ -2359,8 +2366,13 @@ type Checker
         }
 
     member private this.RunRules
-        (modules: Map<ModuleId, Module>, forced: Set<GlobalName>, preconditions: Map<GlobalName, Expr>, ?quick: bool)
-        : Report =
+        (
+            modules: Map<ModuleId, Module>,
+            forced: Set<GlobalName>,
+            preconditions: Map<GlobalName, Expr>,
+            examples: Set<GlobalName>,
+            ?quick: bool
+        ) : Report =
         let prepared = ChecksRules.prepareWith forced preconditions modules
         // Replay the real implementation even for contract callers: a failing provider is most useful
         // at the caller's own inputs. Conditional contract answers are resolved afresh below.
@@ -2371,7 +2383,7 @@ type Checker
                 prepared.Forced + forced,
                 prepared.Assumptions,
                 inputRules,
-                prepared.Consistency |> Map.keys |> Set.ofSeq,
+                prepared.Consistency |> Map.keys |> Set.ofSeq |> Set.union examples,
                 ?quick = quick
             )
         RuleAnswers.finish modules prepared report
@@ -2383,10 +2395,11 @@ type Checker
         match modules with
         | _ when ChecksContracts.hasContracts modules ->
             let prepared = ChecksContracts.prepare modules
-            let report = this.RunRules(prepared.Modules, prepared.Forced, prepared.Premises, ?quick = quick)
+            let examples = prepared.Consistency |> Map.keys |> Set.ofSeq
+            let report = this.RunRules(prepared.Modules, prepared.Forced, prepared.Premises, examples, ?quick = quick)
             ContractAnswers.finish environment solverPath modules prepared (defaultArg quick false) report
         | _ when ChecksRules.hasRules modules ->
-            this.RunRules(modules, Set.empty, Map.empty, ?quick = quick) |> withNotices modules
+            this.RunRules(modules, Set.empty, Map.empty, Set.empty, ?quick = quick) |> withNotices modules
         | _ -> this.RunCore(modules, Set.empty, Map.empty, Map.empty, Set.empty, ?quick = quick) |> withNotices modules
 
 /// The rules of a program by the names that their answers have, each with the functions of the program it gets to. That

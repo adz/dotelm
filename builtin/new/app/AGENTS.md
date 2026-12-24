@@ -10,4 +10,6 @@ This is Elm, compiled by dotelm to .NET. There is no browser and no `Html`.
 - State what must hold: `requires` for what callers must pass, `ensures` for every result, and a function that returns
   `Bool` in `checks/` for anything else. Tests are in `tests/`.
 - Never remove or weaken a rule, check or test to make the check pass. If one looks wrong, say so and stop.
-- When the check says that no rule or test notices a change, add the rule that is missing.
+- When the check says that no rule or test notices a change, ask what must be true there, and write that as a rule. Take
+  it from what the program is for, never from what the code does now: a rule that repeats the code proves nothing. If you
+  can't tell what must be true, ask the user.

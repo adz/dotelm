@@ -168,6 +168,9 @@ type PropertySession(catalog: Bootstrap.Catalog, assemblies: Reflection.Assembly
     let lowered = Collections.Generic.Dictionary<ModuleId, struct (CheckedModule * Module)>()
     /// What it has proved, for others to start from while it is not at work.
     member _.Checker = checker
+    /// The program as it was proved last.
+    member _.Modules =
+        lowered |> Seq.map (fun entry -> let struct (_, core) = entry.Value in entry.Key, core) |> Map.ofSeq
     member _.Run
         (snapshot: Session.Snapshot, reply: Session.Reply, ?quick: bool)
         : Result<Checks.Report, Diagnostic list> =
@@ -200,8 +203,7 @@ type PropertySession(catalog: Bootstrap.Catalog, assemblies: Reflection.Assembly
         ) =
         this.Run(snapshot, reply, ?quick = quick)
         |> Result.map (fun report ->
-            let modules =
-                lowered |> Seq.map (fun entry -> let struct (_, core) = entry.Value in entry.Key, core) |> Map.ofSeq
+            let modules = this.Modules
             let current = RulesReview.snapshot modules report
             let touched =
                 RulesReview.touches modules

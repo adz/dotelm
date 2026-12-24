@@ -106,8 +106,10 @@ let key (origin: Origin) (sources: SourceFile list) : Flow<Host, FileSystemError
     return parts |> Seq.collect (fun part -> string part.Length :: part) |> digest
 }
 
-let private place (origin: Origin) =
-    Path.Combine(Path.GetFullPath origin.Project, "obj", "dotelm", origin.Main + ".program")
+/// A file that this keeps for the project.
+let fileOf (origin: Origin) (name: string) = Path.Combine(Path.GetFullPath origin.Project, "obj", "dotelm", name)
+
+let private place (origin: Origin) = fileOf origin (origin.Main + ".program")
 
 let private pack (program: Program) =
     let notices = Encoding.UTF8.GetBytes(String.Join('\n', program.Notices))

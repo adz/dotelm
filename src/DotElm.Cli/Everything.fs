@@ -16,6 +16,8 @@ type Answer = {
     Report: Verification.Report
     /// Whether there is any rule or test at all.
     Says: bool
+    /// How many rules rest on the same code as when they were proved before.
+    Kept: int
 }
 
 let private proof (answer: Checks.Answer) : Verification.Finding = {
@@ -58,12 +60,27 @@ type Checker
         assemblies: Reflection.Assembly list,
         surroundings: Surroundings,
         ?start: Held.Held,
-        ?recordings: RecordingCheck
+        ?recordings: RecordingCheck,
+        ?memory: Remembered.Place
     ) =
     let proofs = Build.PropertySession(catalog, assemblies, surroundings)
+    let mutable searched: Set<string> = Set.empty
+    let mutable answers: Checks.Answer list = []
     let mutable held = start |> Option.defaultWith (fun () -> Held.empty catalog)
     let tests = TestAdapter.Adapter(catalog, assemblies, (fun () -> held))
     let mutable lowered = Build.empty
+    do
+        match memory with
+        | Some place ->
+            let before = Remembered.load place |> Host.get
+            proofs.Checker.Remember before.Proofs
+            tests.Remember before.Passed
+            searched <- before.Searched
+        | None -> ()
+    let remember () =
+        let proofs = proofs.Checker.Kept |> Seq.map (fun entry -> entry.Key, entry.Value) |> List.ofSeq
+        let found: Remembered.Memory = { Proofs = proofs; Passed = tests.Passed; Searched = searched }
+        memory |> Option.iter (fun place -> Remembered.save place found |> Host.get)
 
     let loweredModules (reply: DotElm.Compiler.Checking.Session.Reply) () =
         let cache, modules, _ = Build.prepare catalog held.Snapshot reply.Interfaces lowered
@@ -80,14 +97,16 @@ type Checker
         match proofs.Run(held.Snapshot, reply, quick = true) with
         | Ok quick when quick.Answers |> List.exists (fun answer -> answer.Verdict = Checks.Verdict.Unknown) ->
             proofs.Run(held.Snapshot, reply, quick = false)
+            |> Result.map (fun thorough -> { thorough with Reused = quick.Reused })
         | answer -> answer
 
     member _.Check(sources: SourceFile list) : Answer =
         let nothing = TestSuite.nothing Verification.defaults
         let reply = update sources
         match (if reply.Diagnostics.IsEmpty then prove reply else Error reply.Diagnostics) with
-        | Error problems -> { Report = { nothing with Results = List.map mistake problems }; Says = true }
+        | Error problems -> { Report = { nothing with Results = List.map mistake problems }; Says = true; Kept = 0 }
         | Ok rules ->
+            answers <- rules.Answers
             let report =
                 if List.exists TestAdapter.isSuite sources then
                     TestSuite.runWith tests project surroundings None Verification.defaults
@@ -100,15 +119,28 @@ type Checker
                     let found = check held reply (loweredModules reply)
                     if found.IsEmpty then report else { report with Results = report.Results @ found }
                 | None -> report
-            { Report = report; Says = not report.Results.IsEmpty }
+            remember ()
+            { Report = report; Says = not report.Results.IsEmpty; Kept = rules.Reused }
 
-    /// Changes the program in small ways for as long as it may, and gives the changes that nothing noticed.
-    member _.Gaps(sources: SourceFile list, count: int, go: unit -> bool) : Result<Gap list, string> =
+    /// Changes the program that was checked last in small ways for as long as it may, and gives the changes that
+    /// nothing noticed. That is done where its text is new since the last time, or where something was missing then,
+    /// or `everywhere`.
+    member _.Gaps(sources: SourceFile list, count: int, everywhere: bool, go: unit -> bool) : Result<Gap list, string> =
         let library = Generate.Library.load assemblies
         let tests = TestSuite.forMutation project tests sources surroundings
         let settings = { MutationTesting.defaults with Count = count; Audit = false }
-        MutationTesting.runWhile go (Some proofs.Checker) catalog library tests sources settings surroundings
+        let settings = { settings with Searched = if everywhere then Set.empty else searched }
+        let known: MutationTesting.Checked = {
+            Snapshot = held.Snapshot
+            Modules = proofs.Modules
+            Checker = proofs.Checker
+            Answers = answers
+        }
+        MutationTesting.runWhile go (Some known) catalog library tests sources settings surroundings
         |> Result.bind (fun report ->
+            if not report.Searched.IsEmpty then
+                searched <- report.Searched
+                remember ()
             if MutationTesting.hasBugs report then
                 Error("The prover contradicted itself. Please report this:\n" + MutationTesting.text report)
             else
@@ -192,7 +224,8 @@ let gapsText (gaps: Gap list) =
             for gap in gaps do
                 $"{gap.Path}:{gap.Line}:{gap.Column}: no rule or test notices if "
                 + $"`{short gap.Before}` becomes `{short gap.After}`."
-            "The program is not wrong for that, but a rule or test about it is missing."
+            "The program is not wrong for that, but nothing says what must be true there. If it matters, write"
+            "that down as a rule or test: what must hold, and not what the code does now."
             ""
         ]
         String.Join("\n", lines)
@@ -206,6 +239,7 @@ let changes = 20
 /// Answers again whenever a file is saved, until it is stopped.
 let watch
     (checker: Checker)
+    (everywhere: bool)
     (read: Flow<Host.Host, Never, SourceFile list option>)
     (say: string -> unit)
     : Flow<Host.Host, Never, unit> =
@@ -214,7 +248,7 @@ let watch
         say (text answer)
         if answer.Says && exitCode answer = 0 then
             let same () = not stop.IsCancellationRequested && Host.get read |> Option.forall ((=) sources)
-            match checker.Gaps(sources, changes, same) with
+            match checker.Gaps(sources, changes, everywhere, same) with
             | Ok gaps when same () -> say (gapsText gaps)
             | Ok _ -> ()
             | Error reason -> say (reason + "\n")
