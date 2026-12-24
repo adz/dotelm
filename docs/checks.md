@@ -43,6 +43,9 @@ assuming all preconditions and argument invariants. Precondition safety and join
 contradictory or unsupported premises cannot produce vacuous proofs.
 See [language.md](language.md) for layout and scope.
 
+A rule under `checks/` can have `requires` too. It is then proved and tried only for the arguments that meet it, and a
+rule that calls it has to meet it as well.
+
 Every syntactic use in project definitions, including private definitions and contract predicates, has a precondition
 obligation. Branches, matches and lets retain their context. Functions used as values or partially applied are checked
 for all remaining arguments; unproved obligations are never dropped. Failing conditions are replayed in compiled code

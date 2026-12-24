@@ -27,6 +27,13 @@ let private selected (item: Module) =
 
 let hasRules (modules: Map<ModuleId, Module>) = modules |> Map.exists (fun _ owner -> not owner.Invariants.IsEmpty)
 
+/// What a definition requires of its arguments itself.
+let private required (preconditions: Map<GlobalName, Expr>) (definition: Definition) values = [
+    match Map.tryFind definition.Name preconditions with
+    | Some condition -> { Type = boolType; Site = definition.Body.Site; Form = Form.Apply(condition, values) }
+    | None -> ()
+]
+
 let prepareWith
     (forcedProperties: Set<GlobalName>)
     (preconditions: Map<GlobalName, Expr>)
@@ -329,10 +336,7 @@ let prepareWith
                                     let chosen = if involves then parameters else dataParameters
                                     let chosenValues =
                                         chosen |> List.map (fun p -> expr site p.Type (Form.Local(p.Local, [])))
-                                    let entry =
-                                        match Map.tryFind definition.Name preconditions with
-                                        | Some condition -> [ expr site boolType (Form.Apply(condition, chosenValues)) ]
-                                        | None -> []
+                                    let entry = required preconditions definition chosenValues
                                     let chosenAssumptions =
                                         ((chosenValues |> List.map (validate site None Set.empty 3)) @ entry)
                                         |> conjunction site
@@ -378,8 +382,8 @@ let prepareWith
                                     if not cross.IsEmpty then
                                         crossCalls <- crossCalls.Add name
                                         delegates <- delegates.Add(name, cross)
-    // Ordinary laws under checks/ or tests/ assume every rule of each argument, so an invalid value can never refute them,
-    // and generated cases are valid by construction.
+    // Ordinary laws under checks/ or tests/ assume every rule of each argument and what they require themselves, so an
+    // invalid value can never refute them, and generated cases are valid by construction.
     for KeyValue(_, owner) in modules do
         if selected owner || forcedProperties |> Set.exists (fun name -> name.Module = owner.Id) then
             for _, members in owner.Definitions do
@@ -394,7 +398,9 @@ let prepareWith
                         | Form.Lambda(parameters, body) ->
                             let site = definition.Body.Site
                             let values = parameters |> List.map (fun p -> expr site p.Type (Form.Local(p.Local, [])))
-                            let premise = values |> List.map (validate site None Set.empty 3) |> conjunction site
+                            let own = required preconditions definition values
+                            let premise =
+                                (values |> List.map (validate site None Set.empty 3)) @ own |> conjunction site
                             assumptions <-
                                 assumptions.Add(
                                     definition.Name,
