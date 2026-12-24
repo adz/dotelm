@@ -256,7 +256,8 @@ compose currently proved contracts without expanding providers. Arguments must b
 safe data wrappers or other proved forwarding calls, not arbitrary scalar computations or freshly constructed guarded
 values. Rule consistency and coverage are still checked.
 
-A caller cannot be proved while any transitive provider contract it relies on is refuted or unknown. A failing caller
+A caller cannot be proved while any transitive provider contract it relies on is refuted or unknown. A full check can
+still prove it from the provider's code alone, without that contract, which is then reported by itself. A failing caller
 gets its own compiled counterexample when possible; otherwise the diagnostic leads with the failing provider and rule
 or names the unknown prerequisite. Provider-answer changes invalidate dependent answers.
 

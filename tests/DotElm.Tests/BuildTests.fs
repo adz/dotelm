@@ -60,12 +60,12 @@ let ``condition edits rebuild no program code but callers see their new promises
     let _, _, work = build second reply cache
     Assert.Empty work.Compiled
     let resident = Checks.Checker(Generated.library, Bootstrap.contents catalog, TestSurroundings.current ())
-    let before = resident.Run(lower [ provider "result == number"; caller ])
+    let before = resident.Run(lower [ provider "result == number"; caller ], quick = true)
     Assert.Contains(
         before.Answers,
         fun answer -> answer.Property.Name = "identity" && answer.Verdict = Checks.Verdict.Proved
     )
-    let after = resident.Run(lower [ provider "False"; caller ])
+    let after = resident.Run(lower [ provider "False"; caller ], quick = true)
     Assert.Contains(
         after.Answers,
         fun answer ->
@@ -73,6 +73,11 @@ let ``condition edits rebuild no program code but callers see their new promises
             && answer.Verdict = Checks.Verdict.Unknown
             && answer.Diagnostic.Found.Contains "Provider.keep"
     )
+    // The rule holds whatever `keep` promises. A full check finds the proof that goes by its code alone.
+    let full = resident.Run(lower [ provider "False"; caller ])
+    let verdict name = (full.Answers |> List.find (fun answer -> answer.Property.Name = name)).Verdict
+    Assert.Equal(Checks.Verdict.Proved, verdict "identity")
+    Assert.Equal(Checks.Verdict.Refuted, verdict "keep/ensures1")
 
 [<Fact>]
 let ``an implementation edit lowers only its module, leaving the old cache usable`` () =
