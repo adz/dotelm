@@ -13,7 +13,7 @@ fi
 program="$PWD/src/DotElm.Cli/bin/Debug/net10.0/dotelm"
 now=$(mktemp)
 trap 'rm -f "$now"' EXIT
-(cd "$corpus" && python3 score.py --jobs 2 --timeout 60 --program "$program" cases/*) |
+(cd "$corpus" && python3 score.py --jobs 2 --full-jobs 7 --timeout 60 --program "$program" cases/*) |
 	grep -E '^\S+ \((quick|full)\)' |
 	sed -E 's/ median=.*//' >"$now"
 awk '
