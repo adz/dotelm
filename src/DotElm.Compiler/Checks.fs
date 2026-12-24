@@ -611,6 +611,7 @@ let private translationContext clock (inputs: ProofInputs) : ChecksTranslate.Con
     Contracts = Map.empty
     InputRules = inputs.Rules
     Facts = Set.empty
+    Walks = Map.empty
     Lemmas = Map.empty
     Clock = clock
 }

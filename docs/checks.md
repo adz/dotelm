@@ -171,6 +171,10 @@ A check that looks no further than the first item of a list is proved for lists 
 inside another type, such as the statements left in `Working String (List String)`. Each list is taken as empty, or as
 a first item and a rest that is unknown.
 
+A function that goes along a list to its end, such as one that appends, is followed for one step where the first item is
+known. Of the rest, the proof knows only that it gives the same result for the same arguments. That is enough for a rule
+such as "appending gives nothing only when both were empty".
+
 Mutual recursion, increasing counters and general laws about `List.map`, `filter` and `fold` remain unknown. No
 unbounded-memory or unbounded-Int assumption is added: a count that could pass the largest Int stays unproved, and the
 answer suggests adding a bound.

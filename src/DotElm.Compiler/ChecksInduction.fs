@@ -399,6 +399,106 @@ let facts (definitions: Map<GlobalName, Definition>) =
         Set.empty
     |> Set.filter recursive.Contains
 
+/// Whether a branch only ever binds this local to a part of what is matched, and not to the whole of it.
+let private isPartIn tree index (branch: Branch) (parameter: Parameter) =
+    let at = branch.Parameters |> List.findIndex (fun p -> p.Local = parameter.Local)
+    let rec holds =
+        function
+        | Tree.Leaf(found, places: Place list) -> found <> index || places[at] <> Place.Subject
+        | Tree.Switch(_, cases, otherwise) -> List.forall (snd >> holds) cases && Option.forall holds otherwise
+    holds tree
+
+/// For each place where a function calls itself, the arguments that are there a part of the same argument.
+let private selfCalls (name: GlobalName) (parameters: Parameter list) body =
+    let found = ResizeArray<Set<int>>()
+    // Which argument a local is, or is a part of. The second says that it is a part.
+    let rec origin known (item: Expr) =
+        match item.Form with
+        | Form.Local(local, _) -> Map.tryFind local known
+        | Form.Part(target, _) -> origin known target |> Option.map (fun (index, _) -> index, true)
+        | _ -> None
+    let rec walk known (item: Expr) =
+        match item.Form with
+        | Form.Apply({ Form = Form.Global(other, _) }, args) when other = name && args.Length = parameters.Length ->
+            args
+            |> List.indexed
+            |> List.filter (fun (index, arg) -> origin known arg = Some(index, true))
+            |> List.map fst
+            |> Set.ofList
+            |> found.Add
+            List.iter (walk known) args
+        // Used as a value, it can be called with anything.
+        | Form.Global(other, _) when other = name -> found.Add Set.empty
+        | Form.Match(subject, tree, branches) ->
+            walk known subject
+            for index, branch in List.indexed branches do
+                let known =
+                    match origin known subject with
+                    | Some(argument, isPart) ->
+                        (known, branch.Parameters)
+                        ||> List.fold (fun known p ->
+                            known.Add(p.Local, (argument, isPart || isPartIn tree index branch p)))
+                    | None -> known
+                walk known branch.Body
+        | form -> List.iter (walk known) (Exprs.children form)
+    walk (parameters |> List.mapi (fun index p -> p.Local, (index, false)) |> Map.ofList) body
+    List.ofSeq found
+
+/// Whether an expression always gives a value: it takes values apart and puts them together, and compares numbers. It
+/// calls only functions of which `isTotal` says the same.
+let rec private givesValue isTotal (item: Expr) =
+    let below = List.forall (givesValue isTotal)
+    let isScalar (arg: Expr) = arg.Type = ChecksInput.intType || arg.Type = ChecksInput.boolType
+    match item.Form with
+    | Form.Constant _
+    | Form.Local _
+    | Form.Constructor _ -> true
+    | Form.Apply({ Form = Form.Constructor _ }, args) -> below args
+    | Form.Apply({ Form = Form.Global({ Module = { Name = [ "List" ] }; Name = "cons" }, _) }, args) -> below args
+    | Form.Apply({ Form = Form.Global(other, _) }, args) when isComparison other ->
+        List.forall isScalar args && below args
+    | Form.Apply({ Form = Form.Global(other, _) }, args) -> isTotal other args.Length && below args
+    | Form.Tuple _
+    | Form.List _
+    | Form.Record _
+    | Form.Update _
+    | Form.Part _
+    | Form.If _
+    | Form.Match _ -> below (Exprs.children item.Form)
+    | Form.Let({ Recursive = false }, _) -> below (Exprs.children item.Form)
+    | _ -> false
+
+/// The functions that call themselves only on a part of one argument, always the same one, such as one that goes along
+/// a list. A call where that argument is not known can then stand for any result, the same one for the same arguments.
+let walks (definitions: Map<GlobalName, Definition>) : Map<GlobalName, ChecksTranslate.Walk> =
+    let argumentOf name parameters body =
+        match selfCalls name parameters body with
+        | [] -> None
+        | calls -> calls |> Set.intersectMany |> Seq.tryHead
+    let rec isTotal visiting name count =
+        match Map.tryFind name definitions with
+        | _ when Set.contains name visiting -> false
+        | Some { Body = { Form = Form.Lambda(parameters, body) } } when parameters.Length = count ->
+            let isSmallerCall = (argumentOf name parameters body).IsSome
+            let isDirect = selfCalls name parameters body |> List.isEmpty
+            (isSmallerCall || isDirect)
+            && givesValue (fun other n -> other = name || isTotal (Set.add name visiting) other n) body
+        | _ -> false
+    definitions
+    |> Map.toSeq
+    |> Seq.choose (fun (name, definition) ->
+        match definition.Body.Form with
+        | Form.Lambda(parameters, body) ->
+            argumentOf name parameters body
+            |> Option.map (fun argument ->
+                let walk: ChecksTranslate.Walk = {
+                    Argument = argument
+                    IsTotal = isTotal Set.empty name parameters.Length
+                }
+                name, walk)
+        | _ -> None)
+    |> Map.ofSeq
+
 /// The types that no value of them contains again, so that a value has a known shape: one of a few cases.
 let private flatTypes (types: Map<GlobalName, TypeDefinition>) =
     let rec names kind =
@@ -446,6 +546,7 @@ let private solveCases
             // What other functions are already proved to promise, and what is assumed of the smaller calls.
             Contracts = Map.fold (fun all name conditions -> Map.add name conditions all) context.Contracts contracts
             Facts = facts definitions
+            Walks = walks definitions
     }
     // Each question has a budget of work, so that a busy computer does not change the answer. The time that has passed
     // only ends a long row of them.

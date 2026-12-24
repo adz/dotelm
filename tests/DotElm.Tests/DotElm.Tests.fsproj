@@ -67,6 +67,7 @@
     <Compile Include="AnyResultTests.fs" />
     <Compile Include="RuleRequirementTests.fs" />
     <Compile Include="InductionPromiseTests.fs" />
+    <Compile Include="WalkTests.fs" />
     <Compile Include="FuzzTests.fs" />
     <Compile Include="SnapshotTests.fs" />
     <Compile Include="TestWorkerTests.fs" />

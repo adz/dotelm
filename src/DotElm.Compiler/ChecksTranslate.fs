@@ -53,6 +53,9 @@ type Lemma = {
     Body: Expr
 }
 
+/// How a function that calls itself goes down one argument: which one, and whether it can never fault.
+type Walk = { Argument: int; IsTotal: bool }
+
 type Context = {
     Definitions: Map<GlobalName, Definition>
     Types: Map<GlobalName, TypeDefinition>
@@ -64,6 +67,8 @@ type Context = {
     /// Predicates that are total and never fault (ChecksInduction.facts). Applied to an opaque value, one is an
     /// unknown but consistent Bool, and a value of a type with no model is opaque.
     Facts: Set<GlobalName>
+    /// Functions that walk down one argument, such as a list, to its end (ChecksInduction.walks).
+    Walks: Map<GlobalName, Walk>
     /// Proved lemmas by the function whose result they speak about.
     Lemmas: Map<GlobalName, Lemma list>
     /// Only ends a proof that takes very long.
@@ -79,6 +84,7 @@ let context definitions : Context = {
     Contracts = Map.empty
     InputRules = Map.empty
     Facts = Set.empty
+    Walks = Map.empty
     Lemmas = Map.empty
     Clock = Elapsed.live
 }
@@ -375,6 +381,12 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
             | _ when not context.Facts.IsEmpty -> freshOpaque ()
             | _ -> unknown "abstract result has no established symbolic model"
         | _ -> unknown "recursive or function-valued abstract results have no established symbolic model"
+    /// Any value, where a list is empty or has a first item and a rest of which nothing is known.
+    let anyOpened kind =
+        match kind with
+        | Type.Named(name, [ item ]) when Language.primitive name = Some Primitive.List ->
+            chooseValue (solver.FreshBoolean()) (List []) (Cons(arbitraryValue Set.empty item, freshOpaque ()))
+        | kind -> arbitraryValue Set.empty kind
     /// The part of a value that has no such part, which a path can only ask for when it cannot be followed. A list is
     /// empty, so that a walk over it ends. That is right only if the path is impossible, so the question asks that too.
     let impossiblePart target =
@@ -541,6 +553,10 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
             let values, argumentsNeverFault = evaluateAll arguments
             let value, applicationNeverFaults = evaluateFact fact values
             value, solver.And argumentsNeverFault applicationNeverFaults
+        | Form.Apply({ Form = Form.Global(callee, _) } as head, arguments) when isWalk callee arguments ->
+            let values, argumentsNeverFault = evaluateAll arguments
+            let value, applicationNeverFaults = evaluateWalk context.Walks[callee] callee head expression.Type values
+            value, solver.And argumentsNeverFault applicationNeverFaults
         | Form.Apply(head, arguments) ->
             let head, headNeverFaults = inner head
             let arguments, argumentsNeverFault = evaluateAll arguments
@@ -618,6 +634,38 @@ type private Translation<'boolean, 'integer>(solver: Algebra<'boolean, 'integer>
                     let value, applicationNeverFaults = applyFunction head values
                     value, solver.And headNeverFaults applicationNeverFaults
         applyFact values
+
+    and isWalk callee (arguments: Expr list) =
+        context.Walks.ContainsKey callee
+        && not (context.Contracts.ContainsKey callee)
+        && (match context.Definitions[callee].Body.Form with
+            | Form.Lambda(parameters, _) -> parameters.Length = arguments.Length
+            | _ -> false)
+
+    /// A walk takes one step wherever it is known what comes first. Where nothing is known of what is left, it gives
+    /// any value of its type, and the same one for the same arguments.
+    and evaluateWalk walk callee head kind (values: Value<'boolean, 'integer> list) =
+        match restrictValue pathCondition values[walk.Argument] with
+        | Choice(condition, whenTrue, whenFalse) ->
+            let side condition item =
+                under (solver.And pathCondition condition) (fun () ->
+                    evaluateWalk walk callee head kind (List.updateAt walk.Argument item values))
+            let yes, yesNeverFaults = side condition whenTrue
+            let no, noNeverFaults = side (solver.Not condition) whenFalse
+            chooseValue condition yes no, solver.BooleanChoice condition yesNeverFaults noNeverFaults
+        | Opaque _ ->
+            let value = evaluateCall callee values (fun () -> anyOpened kind)
+            let neverFaults =
+                if walk.IsTotal then
+                    alwaysTrue
+                else
+                    let ends = { callee with Name = callee.Name + "$ends" }
+                    evaluateCall ends values (fun () -> Boolean(solver.FreshBoolean())) |> expectBoolean
+            value, neverFaults
+        | _ ->
+            let head, headNeverFaults = evaluate callee Map.empty head
+            let value, applicationNeverFaults = applyFunction head values
+            value, solver.And headNeverFaults applicationNeverFaults
 
     /// Assumes each proved lemma about the call that produced an opaque argument of this fact, with its fixed
     /// values read from the fact's arguments. A lemma that cannot be evaluated is left out.
