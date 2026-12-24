@@ -2071,7 +2071,9 @@ module private ContractAnswers =
         else
             match ChecksInduction.proveRecursive context solver premise definition with
             | Some(ChecksInduction.Induction.Proved basis) -> Some basis
-            | _ -> ChecksInduction.prove context solver premise definition
+            | _ ->
+                ChecksInduction.prove context solver premise definition
+                |> Option.orElseWith (fun () -> ChecksInduction.proveByCases context solver definition)
 
     /// Abstract outputs need not be reachable, so this never finds a failure; only compiled replay can.
     let private proveUsingSummaries proofs known result =

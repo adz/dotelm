@@ -399,6 +399,28 @@ let facts (definitions: Map<GlobalName, Definition>) =
         Set.empty
     |> Set.filter recursive.Contains
 
+/// The types that no value of them contains again, so that a value has a known shape: one of a few cases.
+let private flatTypes (types: Map<GlobalName, TypeDefinition>) =
+    let rec names kind =
+        match kind with
+        | Type.Named(name, given) -> name :: List.collect names given
+        | Type.Function(argument, result) -> names argument @ names result
+        | Type.Tuple items -> List.collect names items
+        | Type.Record(fields, _) -> fields |> Map.toList |> List.collect (snd >> names)
+        | Type.Variable _
+        | Type.Unit
+        | Type.Poison _ -> []
+    let inside name =
+        match Map.tryFind name types with
+        | Some definition -> definition.Cases |> List.collect (snd >> List.collect names)
+        | None -> []
+    let rec reached seen pending =
+        match pending with
+        | [] -> seen
+        | name :: rest when Set.contains name seen -> reached seen rest
+        | name :: rest -> reached (Set.add name seen) (inside name @ rest)
+    types |> Map.filter (fun name _ -> not ((reached Set.empty (inside name)).Contains name))
+
 /// How the cases of an induction came out: all hold, one breaks (z3 found a case, maybe unreachable, where the step
 /// fails), or neither was settled.
 [<RequireQualifiedAccess>]
@@ -830,6 +852,13 @@ type Induction =
     /// The step fails in some case, though that case may be unreachable: the reason it stays unproved.
     | Breaks of note: string
 
+/// Solves the cases of a step. A result of a smaller call is first taken as a whole. Only a proof that needs to look
+/// into its cases pays for them.
+let private solveStep (context: ChecksTranslate.Context) z3 definitions contracts obligation plans =
+    match solveCases context z3 Map.empty definitions contracts obligation plans with
+    | Step.Holds -> Step.Holds
+    | _ -> solveCases context z3 (flatTypes context.Types) definitions contracts obligation plans
+
 /// The `ensures` obligation of a recursive function f: f is unfolded once, and each of its recursive calls on a
 /// strictly smaller argument becomes a fresh value that keeps the same promise, provided that call meets f's
 /// requires and the obligation's assumptions (otherwise it faults, and nothing is proved). The promise is never
@@ -859,15 +888,8 @@ let proveRecursive (context: ChecksTranslate.Context) z3 (eligibility: Expr opti
             | Some(numeric, index) ->
                 let contract = hypothesis site parts original eligibility requires numeric index
                 let program = definitions.Add(rewritten.Name, rewritten)
-                let step =
-                    solveCases
-                        context
-                        z3
-                        Map.empty
-                        program
-                        (Map.ofList [ smaller, [ contract ] ])
-                        (rebuilt obligation parts requires)
-                        plans
+                let contracts = Map.ofList [ smaller, [ contract ] ]
+                let step = solveStep context z3 program contracts (rebuilt obligation parts requires) plans
                 if step = Step.Breaks then breaks <- true
                 step = Step.Holds
         let name = String.concat "." (target.Module.Name @ [ target.Name ])

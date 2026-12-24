@@ -115,3 +115,77 @@ let ``a promise that does not hold is not proved from others`` () =
     Assert.False(isProved found "grown/ensures1")
     Assert.False(isProved found "wait/ensures1")
     Assert.False(isProved found "neverNegative")
+
+let private decisions =
+    """module Plan exposing (Decision(..), Plan(..), decide, wait)
+
+
+type Plan
+    = Growing Int
+    | Both Plan Plan
+
+
+type Decision
+    = Stop
+    | After Int (List Int)
+
+
+isFine : Decision -> Bool
+isFine decision =
+    case decision of
+        Stop ->
+            True
+
+        After delay _ ->
+            delay >= 0
+
+
+longer : Decision -> Decision -> Decision
+longer one other =
+    case ( one, other ) of
+        ( After first notes, After second _ ) ->
+            After (max first second) notes
+
+        _ ->
+            Stop
+
+
+decide : Plan -> Int -> Decision
+decide plan times =
+    ensures isFine result
+    case plan of
+        Growing start ->
+            if times > 3 then
+                Stop
+
+            else
+                After (max 0 start) []
+
+        Both one other ->
+            longer (decide one times) (decide other times)
+
+
+wait : Plan -> Int -> Int
+wait plan times =
+    case decide plan times of
+        Stop ->
+            0
+
+        After delay _ ->
+            delay
+"""
+
+[<Fact>]
+let ``induction looks into a result that is one of a few cases`` () =
+    let found = answers decisions
+    Assert.True(isProved found "decide/ensures1", snd found["decide/ensures1"])
+    Assert.True(isProved found "neverNegative", snd found["neverNegative"])
+    Assert.False(isProved found "tooMuch")
+
+[<Theory>]
+[<InlineData("After (max 0 start) []", "After start []")>]
+[<InlineData("After (max first second) notes", "After (max first second - 1) notes")>]
+let ``one wrong case of a result is not proved`` (right: string) (wrong: string) =
+    let found = answers (decisions.Replace(right, wrong))
+    Assert.False(isProved found "decide/ensures1")
+    Assert.False(isProved found "neverNegative")
