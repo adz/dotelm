@@ -1,6 +1,7 @@
 /// Mutation testing is advisory about conditions, but a reproduced wrong proof is a checker bug.
 module DotElm.Compiler.MutationTesting
 
+open System.Collections.Generic
 open System.Text.Json
 open DotElm.Compiler.Checking
 open DotElm.Compiler.Core
@@ -238,18 +239,34 @@ let private attempt (context: Context) sources index (source: SourceFile) (chang
 
 /// Tries changes in seeded order until `Count` of them compile, for as long as it may.
 let private campaign (go: unit -> bool) (context: Context) (sources: SourceFile list) =
-    let candidates: (SourceFile * Mutations.Change) list = [
+    let candidates: (SourceFile * Mutations.Possible) list = [
         let fixedFile file = context.Tests |> Option.exists (fun tests -> tests.Holds file)
         for source in sources |> List.filter (fixedFile >> not) |> List.sortBy (fun (file: SourceFile) -> file.Path) do
-            for change in Mutations.generate source.Text do
+            for change in Mutations.possible source.Text do
                 yield source, change
     ]
     let selected = Mutations.spread (fun (file: SourceFile) -> file.Path) context.Options.Seed 2000 candidates
+    let written = HashSet<struct (string * string)>()
+    // A change is written out when it is its turn, because most never get one.
+    let waiting =
+        (seq {
+            for source, possible in selected do
+                match possible.Make() with
+                | Some change when written.Add(struct (source.Path, change.Source)) -> source, change
+                | _ -> ()
+        })
+            .GetEnumerator()
+    let take count = [
+        let mutable left = count
+        while left > 0 && go () && waiting.MoveNext() do
+            left <- left - 1
+            waiting.Current
+    ]
     // Several at a time, but never more than are still wanted, so that the answer is the one that they give in turn.
     // A proof uses more than one thread itself, and has a time limit.
     let several = OwnThreads.perProcessor (fun processors -> processors / 2)
-    let rec next valid index remaining found =
-        let wanted = List.truncate (context.Options.Count - valid) remaining
+    let rec next valid index found =
+        let wanted = take (context.Options.Count - valid)
         let tried =
             List.indexed wanted
             |> Array.ofList
@@ -269,8 +286,8 @@ let private campaign (go: unit -> bool) (context: Context) (sources: SourceFile 
         if wanted.IsEmpty || mutants.Length < wanted.Length then
             valid, found
         else
-            next valid (index + wanted.Length) (List.skip wanted.Length remaining) found
-    next 0 0 selected []
+            next valid (index + wanted.Length) found
+    next 0 0 []
 
 let runWhile
     go

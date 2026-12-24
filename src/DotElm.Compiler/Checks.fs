@@ -7,6 +7,7 @@ open System.Collections.Generic
 open System.IO
 open System.Reflection
 open System.Runtime.Loader
+open System.Threading
 open DotElm
 open DotElm.Compiler.Checking
 open DotElm.Compiler.Core
@@ -60,6 +61,8 @@ type private Slot = {
     Attempt: int64 array -> Trial
     /// How long the process has worked that runs its attempts, if it has one of its own.
     Worked: unit -> TimeSpan
+    /// Ends that process. Another attempt starts a new one.
+    Stop: unit -> unit
     mutable Random: Axial.IRandom
 }
 
@@ -84,7 +87,7 @@ module private Limits =
     let shrinkTrials = 1024
     let quickMilliseconds = 850L
     let quickSolverMilliseconds = 150
-    let fullSolverMilliseconds = 2000
+    let fullSolverMilliseconds = ChecksZ3.fullMilliseconds
     let quickPropertyWork = 200
     let quickInputWords = 8
     let quickCompilationWork = 15000
@@ -225,59 +228,63 @@ let private bounded owner definition =
             Diagnostic = { result.Diagnostic with Code = "Q004"; Id = result.Diagnostic.Id.Replace(":Q003:", ":Q004:") }
     }
 
-let private quoteCondition (modules: Map<ModuleId, Module>) (answer: Answer) =
-    let condition =
-        modules
-        |> Map.values
-        |> Seq.tryPick (fun owner ->
-            let postcondition =
-                owner.Conditions
-                |> List.tryPick (fun condition ->
-                    let name = condition.Function.Name + "/ensures" + string condition.Number
-                    if
-                        condition.Kind = Ensures
-                        && condition.Function.Module = answer.Property.Module
-                        && name = answer.Property.Name
-                    then
-                        Some(condition.Range, condition.Text)
-                    else
-                        None)
-            let invariant =
-                owner.Invariants
-                |> List.tryPick (fun invariant ->
-                    let qualified =
-                        String.concat "." (invariant.Definition.Name.Module.Name @ [ invariant.Definition.Name.Name ])
-                    let labels = [
-                        invariant.Definition.Name.Name
-                        qualified
-                        invariant.Definition.Name.Module.Package + "::" + qualified
-                    ]
-                    if
-                        labels
-                        |> List.exists (fun label ->
-                            answer.Property.Name.EndsWith("/" + label, StringComparison.Ordinal))
-                    then
-                        Some(owner.Sites[invariant.Definition.Body.Site], invariant.Text)
-                    else
-                        None)
-            postcondition |> Option.orElse invariant |> Option.map (fun (range, text) -> owner.Path, range, text))
-    match condition with
-    | Some(path, range, text) ->
-        let quote = "; condition: `" + text + "`"
-        {
-            answer with
-                Diagnostic = {
-                    answer.Diagnostic with
-                        Path = path
-                        Range = range
-                        Found =
-                            if answer.Diagnostic.Found.EndsWith(quote, StringComparison.Ordinal) then
-                                answer.Diagnostic.Found
-                            else
-                                answer.Diagnostic.Found + quote
-                }
-        }
-    | None -> answer
+/// Where the condition is written that a rule is about, and its words. Every condition is looked at once, when the
+/// modules are given, because there can be thousands of rules.
+let private conditions (modules: Map<ModuleId, Module>) : GlobalName -> (string * SourceRange * string) option =
+    let postconditions, invariants = Dictionary<GlobalName, _>(), Dictionary<string, _>()
+    for index, owner in modules.Values |> Seq.indexed do
+        for condition in owner.Conditions do
+            if condition.Kind = Ensures && condition.Function.Module = owner.Id then
+                let name = condition.Function.Name + "/ensures" + string condition.Number
+                postconditions.TryAdd(
+                    { condition.Function with Name = name },
+                    (owner.Path, condition.Range, condition.Text)
+                )
+                |> ignore
+        for place, invariant in List.indexed owner.Invariants do
+            let name = invariant.Definition.Name
+            let qualified = String.concat "." (name.Module.Name @ [ name.Name ])
+            let found = owner.Path, owner.Sites[invariant.Definition.Body.Site], invariant.Text
+            for label in [ name.Name; qualified; name.Module.Package + "::" + qualified ] do
+                invariants.TryAdd(label, ((index, place), found)) |> ignore
+    // An invariant is named after any of the slashes, since the name of a package has one too.
+    let invariant (name: string) =
+        [
+            for place in 0 .. name.Length - 1 do
+                if name[place] = '/' then name.Substring(place + 1)
+        ]
+        |> List.choose (fun label ->
+            match invariants.TryGetValue label with
+            | true, found -> Some found
+            | _ -> None)
+        |> function
+            | [] -> None
+            | found -> found |> List.minBy fst |> snd |> Some
+    fun property ->
+        match postconditions.TryGetValue property with
+        | true, found -> Some found
+        | _ -> invariant property.Name
+
+let private quoteCondition (modules: Map<ModuleId, Module>) : Answer -> Answer =
+    let conditionOf = conditions modules
+    fun answer ->
+        match conditionOf answer.Property with
+        | Some(path, range, text) ->
+            let quote = "; condition: `" + text + "`"
+            {
+                answer with
+                    Diagnostic = {
+                        answer.Diagnostic with
+                            Path = path
+                            Range = range
+                            Found =
+                                if answer.Diagnostic.Found.EndsWith(quote, StringComparison.Ordinal) then
+                                    answer.Diagnostic.Found
+                                else
+                                    answer.Diagnostic.Found + quote
+                    }
+            }
+        | None -> answer
 
 /// The words an answer can carry. Q001 and Q002 keep their meaning; each other
 /// outcome has its own code so a caller never reads a reason to tell them apart.
@@ -784,6 +791,8 @@ let private samplingTime request (slot: Slot) =
         let passed = float (request.Clock() - started)
         passed >= budget && (worked () - before >= budget || passed >= budget * Used.patience)
 
+let private outOfTime = "per-property sampling time budget exhausted (2000 ms)"
+
 let private sampleFull request (slot: Slot) =
     let limit =
         if slot.Plan.Sizes.Length = 0 then
@@ -803,12 +812,12 @@ let private sampleFull request (slot: Slot) =
         | Passed -> slot.Accepted <- slot.Accepted + 1
         | Discarded -> ()
         slot.Samples <- slot.Samples + 1
-    if slot.Samples < limit && found.IsNone && unavailable.IsNone then
-        unavailable <- Some "per-property sampling time budget exhausted (2000 ms)"
+    if slot.Samples < limit && found.IsNone && unavailable.IsNone then unavailable <- Some outOfTime
     found, unavailable, expired
 
-let private runFull request (slots: Slot array) save =
-    for slot in slots do
+/// The answer about one property, and whether its time ran out before all its cases had run.
+let private proveFull request (slot: Slot) =
+    try
         let found, unavailable, samplingExpired = sampleFull request slot
         let result =
             match found, unavailable with
@@ -824,7 +833,19 @@ let private runFull request (slots: Slot array) save =
                     | NeedsSolver -> solveZ3 request request.Solver slot
                     | outcome -> outcome
                 interpretProof request (confirmFullSample samplingExpired) slot outcome
-        save slot (withCoverage slot result)
+        withCoverage slot result, (unavailable = Some outOfTime || (found.IsSome && samplingExpired ()))
+    finally
+        slot.Stop()
+
+/// Properties don't depend on each other, so several are proved at a time. They then take time from each other. One
+/// that ran out of it starts again alone, so that the answers are those of proving them in turn.
+let private runFull request (slots: Slot array) save =
+    let prove (slot: Slot) =
+        let again = { slot with Slot.Random = Axial.Random.seeded 0 }
+        let result, hurried = proveFull request slot
+        again, result, hurried
+    for again, result, hurried in slots |> OwnThreads.map (OwnThreads.perProcessor id) prove do
+        save again (if hurried && slots.Length > 1 then proveFull request again |> fst else result)
 
 type private PendingProperty = { Owner: Module; Definition: Definition; Plan: Plan; Reached: Set<GlobalName> }
 
@@ -955,14 +976,13 @@ type private ReplayBatch = {
     Surroundings: Surroundings
 }
 
-type private ReplayAttempt(batch: ReplayBatch, assembly: Assembly, initializationFailed, index, run) =
+type private ReplayAttempt(batch: ReplayBatch, safe, assembly: Assembly, initializationFailed, index, run) =
     let program = batch.Program
     let methodName = program.Wrappers[index].Name.Name
     let guard = assembly.GetType(program.Bridge.Name.Head).GetMethod($"check{index}_eligible")
     let guard = if isNull guard then None else Some(guard.CreateDelegate<Func<ElmList<int64>, bool>>())
     let reached = batch.Pending[index].Reached
-    let needsWorker =
-        not (ChecksBound.safeToSample batch.Preparation.Inputs.Types batch.Preparation.Inputs.Definitions reached)
+    let needsWorker = not (safe reached)
     let isolated = lazy (isolateReplay program index reached |> batch.Compile "PropertyReplay")
     let mutable worker: ChecksReplay.Client option = None
     let isolatedTrial attempt =
@@ -990,8 +1010,11 @@ type private ReplayAttempt(batch: ReplayBatch, assembly: Assembly, initializatio
             isolatedTrial (fun image -> replayImage image program.Bridge.Name.Head methodName values |> replayTrial)
         | false, false -> invokeReplay run guard values
     member _.Worked = worker |> Option.map _.Worked |> Option.defaultValue TimeSpan.Zero
+    member _.Stop() =
+        worker |> Option.iter (fun client -> (client :> IDisposable).Dispose())
+        worker <- None
     interface IDisposable with
-        member _.Dispose() = worker |> Option.iter (fun client -> (client :> IDisposable).Dispose())
+        member this.Dispose() = this.Stop()
 
 let private startReplay (assembly: Assembly) =
     try
@@ -1014,6 +1037,7 @@ let private replaySlots (pending: PendingProperty array) (attempts: ResizeArray<
         NeedsZ3 = false
         Attempt = attempts[index].Run
         Worked = fun () -> attempts[index].Worked
+        Stop = fun () -> attempts[index].Stop()
         Random = Axial.Random.seeded 0
     })
 
@@ -1040,8 +1064,9 @@ let private runReplay request batch (image: byte array) save =
                     (attempt :> IDisposable).Dispose()
         }
     // Worker startup is expensive; the scheduler finishes cheap properties before sharing solver time.
+    let safe = ChecksBound.safeToSample batch.Preparation.Inputs.Types batch.Preparation.Inputs.Definitions
     for index in 0 .. batch.Pending.Length - 1 do
-        attempts.Add(new ReplayAttempt(batch, assembly, initializationFailed, index, runs[index]))
+        attempts.Add(new ReplayAttempt(batch, safe, assembly, initializationFailed, index, runs[index]))
     let slots = replaySlots batch.Pending attempts
     if batch.Preparation.Quick then runQuick request batch.WorkCosts slots save else runFull request slots save
 
@@ -1214,12 +1239,11 @@ type private AnswerBatch
     member _.WorkCosts = workCosts
     member _.Reused = reused
     member _.SaveReached reached result = saveReached reached result
-    /// The last word on a rule in this run, which is kept if it is a proof. `complete` finds it if it isn't known yet.
-    member _.Settled (complete: Answer -> Answer) (result: Answer) =
-        if cache[result.Property].Settled then
-            result
-        else
-            let result = complete result
+    /// The last word on every rule in this run, which is kept if it is a proof. Where it isn't known yet, `complete`
+    /// finds it, for several rules at a time.
+    member this.SettleAll(complete: Answer -> Answer) =
+        let isSettled (result: Answer) = cache[result.Property].Settled
+        let settle (result: Answer) =
             cache[result.Property] <- {
                 cache[result.Property] with
                     Answer = result
@@ -1230,7 +1254,13 @@ type private AnswerBatch
                 | Some(basis, _) ->
                     kept[result.Property] <- { Basis = basis; Quick = preparation.Quick; Proof = result }
                 | None -> ()
-            result
+        let results =
+            Seq.toArray this.RetainAnswers
+            |> OwnThreads.map (OwnThreads.perProcessor id) (fun result ->
+                if isSettled result then result else complete result)
+        for result in results do
+            if not (isSettled result) then settle result
+        List.ofArray results
     member _.Prepare forced =
         for owner, definition, arguments in selectedProperties modules forced do
             match cache.TryGetValue definition.Name with
@@ -1259,7 +1289,7 @@ type private AnswerBatch
                             Diagnostic = diagnostic at site definition.Name.Name Verdict.Unknown (Reason.text reason)
                     }
                     save (modules |> Map.values |> List.ofSeq) result
-    member _.RetainAnswers() =
+    member private _.RetainAnswers =
         for key in cache.Keys |> Array.ofSeq do
             if not (answers.ContainsKey key) then cache.Remove key |> ignore
         answers.Values
@@ -1882,11 +1912,21 @@ module private ContractAnswers =
             prepared.Contracts
             |> List.map (fun contract -> contract.Declaration.Name, contract.Function.Name)
             |> Map.ofList
-        let callChecks (name: GlobalName) =
-            answers
-            |> List.filter (fun result ->
-                result.Property.Module = name.Module
-                && result.Property.Name.StartsWith(name.Name + "/requires", StringComparison.Ordinal))
+        let postconditionsOf =
+            postconditions
+            |> Map.toList
+            |> List.groupBy snd
+            |> Map.ofList
+            |> Map.map (fun _ found -> List.map fst found)
+        // What is said about a function, in the order of the answers. Its properties have its name before the "/".
+        let owner (name: GlobalName) = { name with Name = name.Name.Split('/')[0] }
+        let answersOf = answers |> List.groupBy (fun result -> owner result.Property) |> Map.ofList
+        let about (name: GlobalName) (kind: string) =
+            answersOf
+            |> Map.tryFind (owner name)
+            |> Option.defaultValue []
+            |> List.filter (fun result -> result.Property.Name.StartsWith(name.Name + kind, StringComparison.Ordinal))
+        let callChecks name = about name "/requires"
         let state = Dictionary<GlobalName, Blocker option>()
         let ownContractFailure target posts =
             posts
@@ -1907,12 +1947,9 @@ module private ContractAnswers =
                 let dependency = $"depends on {qualified target} meeting {result.Property.Name}"
                 fromAnswer $"{dependency}, which is not proved: {result.Diagnostic.Found}" result)
         let ruleFailure (target: GlobalName) =
-            answers
+            about target "/"
             |> List.tryFind (fun result ->
-                result.Property.Module = target.Module
-                && result.Property.Name.StartsWith(target.Name + "/", StringComparison.Ordinal)
-                && not (result.Property.Name.Contains "/requires")
-                && result.Verdict <> Verdict.Proved)
+                not (result.Property.Name.Contains "/requires") && result.Verdict <> Verdict.Proved)
             |> Option.map (fun result ->
                 let dependency = $"depends on {qualified target} keeping {result.Property.Name}"
                 fromAnswer $"{dependency}, which is not proved: {result.Diagnostic.Found}" result)
@@ -1923,7 +1960,7 @@ module private ContractAnswers =
                 Some(blocker $"cyclic contracts for {qualified target} have no established proof")
             | _ ->
                 let active = Set.add target active
-                let posts = postconditions |> Map.toList |> List.filter (snd >> (=) target) |> List.map fst
+                let posts = postconditionsOf |> Map.tryFind target |> Option.defaultValue []
                 let dependencies = (target :: posts) |> List.map reached |> Set.unionMany
                 let own = ownContractFailure target posts
                 let result =
@@ -2292,7 +2329,7 @@ type Checker
         }
         let answers = AnswerBatch(preparation, cache, kept)
         answers.Prepare forced
-        let mutable replayed = 0
+        let replayed = ref 0
         let pending = answers.Pending
         if pending.Length > 0 then
             let batch = {
@@ -2309,19 +2346,14 @@ type Checker
                 Clock = clock
                 Started = started
                 Expired = expired
-                Replayed = fun () -> replayed <- replayed + 1
+                Replayed = fun () -> Interlocked.Increment &replayed.contents |> ignore
                 Ready = fun () -> ChecksZ3.ready warmup
             }
             executeReplay request batch answers.SaveReached
         let complete = completeCoverage inputs >> tryInduction preparation solver Map.empty
         {
-            Answers =
-                answers.RetainAnswers()
-                |> List.ofSeq
-                |> List.map (answers.Settled complete)
-                |> withLemmas preparation solver
-                |> List.map finish
-            Replayed = replayed
+            Answers = answers.SettleAll complete |> withLemmas preparation solver |> List.map finish
+            Replayed = replayed.Value
             Reused = answers.Reused
             Notice = ChecksZ3.missingNotice solverPath
         }

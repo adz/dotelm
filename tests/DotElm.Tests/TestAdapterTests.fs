@@ -101,6 +101,42 @@ let ``an adapter that knows the project from before makes the same programs as a
     same known.Prepare (counted "step = 1\nup n = n + step")
     same known.Prepare first
 
+/// Two modules, each with tests of its own.
+let private two first second = [
+    let file path text = { Libraries.moduleOf text with Path = path }
+    let suite name use' = $"module {name} exposing (suite)\nimport Expect\nimport Test exposing (Test, test)\n{use'}\n"
+    file "src/First.elm" $"module First exposing (up)\nup : Int -> Int\n{first}\n"
+    file "src/Second.elm" $"module Second exposing (down)\ndown : Int -> Int\n{second}\n"
+    let first = suite "FirstSpec" "import First\nsuite : Test\nsuite = test \"up\" (\\_ -> Expect.equal 2 (First.up 1))"
+    let second =
+        suite "SecondSpec" "import Second\nsuite : Test\nsuite = test \"down\" (\\_ -> Expect.equal 0 (Second.down 1))"
+    file "tests/FirstSpec.elm" first
+    file "tests/SecondSpec.elm" second
+]
+
+[<Fact>]
+let ``a test runs again only when something that it uses has changed, and when it did not pass`` () =
+    let folder = IO.Directory.CreateTempSubdirectory "dotelm-reused-"
+    let adapter = TestAdapter.Adapter(realCatalog (), assemblies)
+    let run sources =
+        for item: SourceFile in sources do
+            let path = IO.Path.Combine(folder.FullName, item.Path)
+            IO.Directory.CreateDirectory(IO.Path.GetDirectoryName path) |> ignore
+            IO.File.WriteAllText(path, item.Text)
+        let report = TestSuite.runWith adapter folder.FullName (TestSurroundings.current ()) None Verification.defaults
+        report.Work.Reused, [ for item in report.Results -> item.Diagnostic.Id, item.Diagnostic.Code ]
+    let passed = [ "FirstSpec.suite/up", "V001"; "SecondSpec.suite/down", "V001" ]
+    let wrong = [ "FirstSpec.suite/up", "V001"; "SecondSpec.suite/down", "V002" ]
+    try
+        Assert.Equal((Some 0, passed), run (two "up n = n + 1" "down n = n - 1"))
+        Assert.Equal((Some 2, passed), run (two "up n = n + 1" "down n = n - 1"))
+        Assert.Equal((Some 1, wrong), run (two "up n = n + 1" "down n = n - 2"))
+        // One that did not pass is never taken from before.
+        Assert.Equal((Some 1, wrong), run (two "up n = n + 1" "down n = n - 2"))
+        Assert.Equal((Some 1, passed), run (two "up n = 1 + n" "down n = n - 1"))
+    finally
+        folder.Delete true
+
 [<Fact>]
 let ``a change that makes an endless loop is caught without waiting for the whole time limit`` () =
     let adapter = TestAdapter.Adapter(realCatalog (), assemblies)

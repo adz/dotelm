@@ -2,6 +2,7 @@
 module DotElm.Cli.TestAdapter
 
 open System
+open System.Collections.Concurrent
 open System.IO
 open DotElm.Compiler
 open DotElm.Compiler.Checking
@@ -12,6 +13,8 @@ open DotElm.Compiler.Generate
 let Package = "elm-explorations/test@1.2.1"
 
 type Root = { Name: GlobalName; Id: string; Path: string; Range: SourceRange }
+/// What is known of a root whose tests all passed.
+type Passed = { Results: Verification.Finding list; Slowest: int64 }
 type Prepared = {
     Modules: Map<ModuleId, Core.Module>
     Roots: Root list
@@ -22,6 +25,10 @@ type Prepared = {
     Library: Library.Library
     Catalog: Bootstrap.Catalog
     References: string list
+    /// Of everything that a root's tests can get to, so that they say the same as long as it stays the same.
+    Basis: Root -> Fingerprints.Fingerprint
+    /// The roots that passed, by their basis.
+    Passed: ConcurrentDictionary<Fingerprints.Fingerprint, Passed>
 }
 
 let private named parts name = { Module = { Package = Package; Name = parts }; Name = name }
@@ -214,6 +221,28 @@ let private instrumentation (modules: Map<ModuleId, Core.Module>) =
         ||> Map.fold (fun found view signature -> found.Add(view, signature))
     modules.Add(identifier, { owner with Definitions = definitions; Externals = views })
 
+let private basis (modules: Map<ModuleId, Core.Module>) =
+    let definitions =
+        modules.Values
+        |> Seq.collect Definitions.ofModule
+        |> Seq.map (fun definition -> definition.Name, definition)
+        |> Map.ofSeq
+    let functions = Functions.Graph definitions
+    // A value shows its type's names, and a match counts its cases. Few changes are to a type, so all count for all.
+    let types =
+        lazy
+            (Fingerprints.make (fun writer ->
+                modules.Values |> Seq.collect _.Types |> List.ofSeq |> writer.Many writer.TypeDefinition))
+    fun (root: Root) ->
+        Fingerprints.make (fun writer ->
+            writer.Text root.Id
+            writer.Text root.Path
+            // Its findings say where it is.
+            [ root.Range.Start; root.Range.End ]
+            |> writer.Many(fun place -> writer.Many writer.Number [ place.Offset; place.Line; place.Column ])
+            writer.Fingerprint types.Value
+            writer.Fingerprint(functions.Fingerprint [ root.Name; { Module = bridge; Name = "entry" } ]))
+
 /// A file that uses the test package, by its imports.
 let isSuite (source: SourceFile) =
     source.Path.Replace('\\', '/').StartsWith("tests/", StringComparison.Ordinal)
@@ -230,6 +259,7 @@ type Adapter(catalog: Bootstrap.Catalog, assemblies: Reflection.Assembly list, ?
         lazy (Bootstrap.generated [ bridgeSource () ] catalog |> Result.defaultWith (Diagnostics.text >> invalidOp))
     let library = lazy (Library.load assemblies)
     let mutable known: (Held.Held * Build.Cache) option = None
+    let passed = ConcurrentDictionary<Fingerprints.Fingerprint, Passed>()
     let begun = defaultArg start (fun () -> Held.empty wider.Value)
     let make sources =
         let held, cache = known |> Option.defaultWith (fun () -> begun (), Build.empty)
@@ -240,9 +270,12 @@ type Adapter(catalog: Bootstrap.Catalog, assemblies: Reflection.Assembly list, ?
             let cache, modules, _ = Build.prepare wider.Value held.Snapshot reply.Interfaces cache
             validate modules
             let found = roots modules
+            let ready = instrumentation modules
             (held, cache),
             Ok {
-                Modules = instrumentation modules
+                Modules = ready
+                Basis = basis ready
+                Passed = passed
                 Roots = found
                 Unused = unused modules found
                 Entry = { Module = bridge; Name = "entry" }

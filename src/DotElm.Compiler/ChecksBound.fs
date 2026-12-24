@@ -6,7 +6,8 @@ open DotElm.Compiler.Core
 
 /// A property can be sampled in-process only when its reached definitions build no function-valued data and make no
 /// indirect calls. Custom data types made of Int/Bool/unit are safe; anything function-valued runs in a killable child.
-let safeToSample (types: Map<GlobalName, TypeDefinition>) (definitions: Map<GlobalName, Definition>) reached =
+/// What is found about a function serves every property that is asked about after it.
+let safeToSample (types: Map<GlobalName, TypeDefinition>) (definitions: Map<GlobalName, Definition>) =
     let rec data active =
         function
         | Type.Unit
@@ -61,4 +62,4 @@ let safeToSample (types: Map<GlobalName, TypeDefinition>) (definitions: Map<Glob
                && all (Exprs.children expr.Form)
            | Form.Let(group, _) -> not group.Recursive && all (Exprs.children expr.Form)
            | _ -> all (Exprs.children expr.Form)
-    reached |> Set.forall top
+    fun reached -> reached |> Set.forall top

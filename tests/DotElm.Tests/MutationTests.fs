@@ -50,9 +50,10 @@ let ``syntax mutations include claims and every required mutation kind`` () =
     Assert.Contains(changes, fun change -> change.Source.Contains("ensures (result > 0)"))
     Assert.Contains(changes, fun change -> change.Source.Contains("requires (count > 0)"))
     Assert.Contains(changes, fun change -> change.Source.Contains("invariant (Counter count) -> (count > 0)"))
-    let inputs = changes |> List.mapi (fun index change -> index, change)
+    let inputs = sample () |> List.collect (fun file -> Mutations.possible file.Text) |> List.indexed
     let select () =
-        Mutations.spread (fun _ -> "sample") 42 50 inputs |> List.map (fun (index, change) -> index, change.Source)
+        Mutations.spread (fun _ -> "sample") 42 50 inputs
+        |> List.choose (fun (index, change) -> change.Make() |> Option.map (fun change -> index, change.Source))
     Assert.Equal<(int * string) list>(select (), select ())
 
 [<Fact>]

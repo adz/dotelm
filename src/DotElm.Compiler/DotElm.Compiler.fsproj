@@ -67,6 +67,7 @@
     <ProjectReference Include="../DotElm.Programs/DotElm.Programs.fsproj" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="dotelm" />
     <InternalsVisibleTo Include="DotElm.Tests" />
     <InternalsVisibleTo Include="DotElm.Speed" />
   </ItemGroup>

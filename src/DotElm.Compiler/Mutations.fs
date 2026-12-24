@@ -201,36 +201,47 @@ let private changesOf (expression: Located<Expression>) =
     @ ([ literalBounds; branchChanges; argumentSwaps; caseChanges; fieldChanges ]
        |> List.collect (fun kind -> kind expression.Value))
 
-let generate (source: string) =
+/// A change that has not been written out. Doing that prints and reads the whole module, so only the ones that are
+/// tried are made. Nothing comes of it when the changed module cannot be read.
+type Possible = { Kind: string; Range: SourceRange; Make: unit -> Change option }
+
+let private make (tree: Module) (expression: Located<Expression>) kind replacement () =
+    let replace (candidate: Located<Expression>) =
+        if candidate.Range = expression.Range then { candidate with Value = replacement } else candidate
+    let changed =
+        { tree with Declarations = List.map (mapDeclaration replace) tree.Declarations } |> Printer.printModule
+    if Result.isOk (Parser.parseModule changed) then
+        Some {
+            Change.Kind = kind
+            Line = expression.Range.Start.Line
+            Column = expression.Range.Start.Column
+            Before = Printer.printExpression expression
+            After = Printer.printExpression { expression with Value = replacement }
+            Source = changed
+        }
+    else
+        None
+
+/// Every change that a module could get. Two may write the same source.
+let possible (source: string) : Possible list =
     match Parser.parseModule source with
     | Error _ -> []
     | Ok tree ->
-        let changes = ResizeArray<Change>()
+        let found = ResizeArray<Possible>()
         let visit (expression: Located<Expression>) =
             for kind, replacement in changesOf expression do
-                let replace (candidate: Located<Expression>) =
-                    if candidate.Range = expression.Range then { candidate with Value = replacement } else candidate
-                let changed =
-                    { tree with Declarations = List.map (mapDeclaration replace) tree.Declarations }
-                    |> Printer.printModule
-                if Result.isOk (Parser.parseModule changed) then
-                    changes.Add {
-                        Kind = kind
-                        Line = expression.Range.Start.Line
-                        Column = expression.Range.Start.Column
-                        Before = Printer.printExpression expression
-                        After = Printer.printExpression { expression with Value = replacement }
-                        Source = changed
-                    }
+                found.Add { Kind = kind; Range = expression.Range; Make = make tree expression kind replacement }
             expression
         tree.Declarations |> List.iter (mapDeclaration visit >> ignore)
-        changes |> Seq.distinctBy _.Source |> List.ofSeq
+        List.ofSeq found
 
-let spread projectName seed maximum (items: ('project * Change) list) =
+let generate (source: string) : Change list = possible source |> List.choose _.Make() |> List.distinctBy _.Source
+
+let spread projectName seed maximum (items: ('project * Possible) list) =
     let random = Axial.Random.seeded seed
     let groups =
         items
-        |> List.groupBy (fun (_, change) -> change.Kind)
+        |> List.groupBy (fun (_, change: Possible) -> change.Kind)
         |> List.sortBy fst
         |> List.map (fun (_, changes) ->
             let projects =

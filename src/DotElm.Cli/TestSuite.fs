@@ -1,4 +1,4 @@
-/// Discovery never executes user values in the host. Each root and each leaf gets a fresh bounded worker.
+/// The tests of a project. User code never runs in this process: each root has a bounded worker of its own.
 module DotElm.Cli.TestSuite
 
 open System
@@ -67,13 +67,7 @@ let nothing settings = empty settings None
 let invalid settings selection message = { empty settings selection with RequestError = Some message; Complete = false }
 
 type private Leaf = { Id: string; Index: int; Fuzz: bool; Skipped: bool; Selected: bool }
-type private Discovery = {
-    Root: TestAdapter.Root
-    Image: byte array
-    Session: TestWorker.Session
-    Mode: string
-    Leaves: Leaf list
-}
+type private Discovery = { Root: TestAdapter.Root; Session: TestWorker.Session; Mode: string; Leaves: Leaf list }
 type private Executed = {
     Finding: Finding
     Generated: int option
@@ -116,6 +110,7 @@ let private resultFailure (response: JsonNode) =
         | _ -> Some(ChecksReplay.WorkerFailure.Infrastructure message)
 
 let private discover
+    (kept: TestWorker.Session -> TestWorker.Session)
     (prepared: TestAdapter.Prepared)
     (settings: Options)
     (surroundings: Surroundings)
@@ -125,6 +120,7 @@ let private discover
     | Error problems -> Error(rootFinding root "V012" (String.concat "\n" problems))
     | Ok image ->
         let session = new TestWorker.Session(image, prepared.References, settings.Limits, surroundings)
+        let session = kept session
         match session.Run [ 0L ] with
         | Error failure -> Error(workerFailure root None failure)
         | Ok response ->
@@ -154,13 +150,7 @@ let private discover
                         rootFinding root "V011" "Duplicate label paths within this root; rename the duplicate labels."
                     )
                 else
-                    Ok {
-                        Root = root
-                        Image = image
-                        Session = session
-                        Mode = value["mode"].GetValue<string>()
-                        Leaves = leaves
-                    }
+                    Ok { Root = root; Session = session; Mode = value["mode"].GetValue<string>(); Leaves = leaves }
 
 let private decode (discovery: Discovery) (leaf: Leaf) seed (response: JsonNode) =
     let value = response["value"]
@@ -294,34 +284,111 @@ let private execute project (settings: Options) (discovery: Discovery) (leaf: Le
                 Snapshots = snapshots
             }
 
-/// Each result is worked out when it is asked for.
-let private runLeaves project settings (selection: string option) (discoveries: Discovery list) =
-    let focused = discoveries |> List.exists (fun suite -> suite.Mode = "only")
-    seq {
-        for discovery in discoveries do
-            for leaf in discovery.Leaves do
-                if selection.IsNone || selection = Some discovery.Root.Id || selection = Some leaf.Id then
-                    if leaf.Skipped || not leaf.Selected || (focused && discovery.Mode <> "only") then
-                        let reason =
-                            if leaf.Skipped then "Explicitly skipped by Test.skip." else "Focused out by Test.only."
-                        yield {
-                            Finding =
-                                finding
-                                    (if leaf.Fuzz then Kind.Fuzz else Kind.Unit)
-                                    leaf.Id
-                                    discovery.Root.Path
-                                    discovery.Root.Range
-                                    "V006"
-                                    reason
-                                    "upstream runner selection"
-                            Generated = Some 0
-                            Admitted = Some 0
-                            Replayed = 0
-                            Snapshots = []
-                        }
-                    else
-                        yield execute project settings discovery leaf
-    }
+/// What came of one root. Its worker is gone by then, so a project with many roots does not keep many processes.
+type private Suite = { Mode: string; Slowest: int64; Reused: bool; Executed: Executed list }
+
+let private notRun (root: TestAdapter.Root) (leaf: Leaf) reason = {
+    Finding =
+        finding
+            (if leaf.Fuzz then Kind.Fuzz else Kind.Unit)
+            leaf.Id
+            root.Path
+            root.Range
+            "V006"
+            reason
+            "upstream runner selection"
+    Generated = Some 0
+    Admitted = Some 0
+    Replayed = 0
+    Snapshots = []
+}
+
+let private focusedOut = "Focused out by Test.only."
+
+/// Runs the tests of a root in turn, and stops after one for which `last` holds.
+let private runRoot last project prepared (settings: Options) surroundings (selection: string option) root =
+    let mutable session: TestWorker.Session option = None
+    let kept opened =
+        session <- Some opened
+        opened
+    try
+        discover kept prepared settings surroundings root
+        |> Result.map (fun discovery ->
+            let mutable slowest = 0L
+            let mutable stopped = false
+            let executed = [
+                for leaf in discovery.Leaves do
+                    if not stopped && (selection.IsNone || selection = Some root.Id || selection = Some leaf.Id) then
+                        if leaf.Skipped || not leaf.Selected then
+                            notRun root leaf (if leaf.Skipped then "Explicitly skipped by Test.skip." else focusedOut)
+                        else
+                            let started = Elapsed.live ()
+                            let result = execute project settings discovery leaf
+                            slowest <- max slowest (Elapsed.live () - started)
+                            stopped <- last result.Finding
+                            result
+            ]
+            { Mode = discovery.Mode; Slowest = slowest; Reused = false; Executed = executed })
+    finally
+        session |> Option.iter (fun session -> (session :> IDisposable).Dispose())
+
+let private passed (executed: Executed) =
+    List.contains executed.Finding.Diagnostic.Code [ "V001"; "Q004" ] && executed.Snapshots.IsEmpty
+
+/// The same without running a root that passed with exactly this code. One that compares files, or that is narrowed
+/// to a part, always runs.
+let private runOrReuse last project (prepared: TestAdapter.Prepared) (settings: Options) surroundings selection root =
+    let isUsual = settings.Seed = defaults.Seed && settings.Count = defaults.Count && selection = None
+    let basis = if isUsual then Some(prepared.Basis root) else None
+    match basis |> Option.map prepared.Passed.TryGetValue with
+    | Some(true, known) ->
+        let reused finding = { Finding = finding; Generated = Some 0; Admitted = Some 0; Replayed = 0; Snapshots = [] }
+        Ok { Mode = "all"; Slowest = known.Slowest; Reused = true; Executed = List.map reused known.Results }
+    | _ ->
+        let suite = runRoot last project prepared settings surroundings selection root
+        match suite, basis with
+        | Ok suite, Some basis when suite.Mode <> "only" && List.forall passed suite.Executed ->
+            prepared.Passed[basis] <- { Results = suite.Executed |> List.map _.Finding; Slowest = suite.Slowest }
+        | _ -> ()
+        suite
+
+/// All roots, several at a time, in their order. When one has a `Test.only`, only those with one count.
+let private runRoots project prepared (settings: Options) surroundings selection (roots: TestAdapter.Root list) =
+    let atOnce = OwnThreads.perProcessor (fun processors -> processors / 2)
+    let never _ = false
+    let suites =
+        Array.ofList roots
+        |> OwnThreads.map atOnce (runOrReuse never project prepared settings surroundings selection)
+        |> List.ofArray
+    let isFocused = suites |> List.exists (fun suite -> suite |> Result.exists (fun suite -> suite.Mode = "only"))
+    let outside (executed: Executed) =
+        let found = executed.Finding.Diagnostic
+        if found.Code = "V006" then
+            executed
+        else
+            {
+                Finding = {
+                    executed.Finding with
+                        Diagnostic = { found with Code = "V006"; Found = focusedOut }
+                        Basis = "upstream runner selection"
+                        Seed = None
+                        Arguments = None
+                        Shrink = None
+                        Diff = None
+                }
+                Generated = Some 0
+                Admitted = Some 0
+                Replayed = 0
+                Snapshots = []
+            }
+    suites
+    |> List.map (
+        Result.map (fun suite ->
+            if isFocused && suite.Mode <> "only" then
+                { suite with Executed = List.map outside suite.Executed }
+            else
+                suite)
+    )
 
 let private combined counts =
     if counts |> List.exists Option.isNone then None else counts |> List.sumBy Option.get |> Some
@@ -333,17 +400,6 @@ let private unused (prepared: TestAdapter.Prepared) (selection: string option) =
             + "Expose it as a Test, add it to a suite, or remove it."
             |> rootFinding root "V011"
 ]
-
-/// Both in reverse order.
-let private discoverAll prepared settings surroundings roots =
-    roots
-    |> List.map (discover prepared settings surroundings)
-    |> List.fold
-        (fun (good, bad) outcome ->
-            match outcome with
-            | Ok suite -> suite :: good, bad
-            | Error finding -> good, finding :: bad)
-        ([], [])
 
 /// Whether the selection names this root or something inside it.
 let private isChosen selection (root: TestAdapter.Root) =
@@ -359,23 +415,24 @@ let private campaign
     selection
     (sources: SourceFile list)
     =
-    let discoveries, failures =
-        prepared.Roots |> List.filter (isChosen selection) |> discoverAll prepared settings surroundings
-    let executed =
-        try
-            runLeaves project settings selection (List.rev discoveries) |> List.ofSeq
-        finally
-            for discovery in discoveries do
-                (discovery.Session :> IDisposable).Dispose()
-    let results = List.rev failures @ unused prepared selection @ (executed |> List.map _.Finding)
+    let roots = prepared.Roots |> List.filter (isChosen selection)
+    let suites = runRoots project prepared settings surroundings selection roots
+    let failures =
+        suites
+        |> List.choose (function
+            | Error finding -> Some finding
+            | Ok _ -> None)
+    let suites = suites |> List.choose Result.toOption
+    let executed = suites |> List.collect _.Executed
+    let reused = suites |> List.sumBy (fun suite -> if suite.Reused then suite.Executed.Length else 0)
+    let results = failures @ unused prepared selection @ (executed |> List.map _.Finding)
     let sourceHash =
         sources
         |> List.sortBy (fun source -> source.Path)
         |> List.map (fun source -> source.Path + "\000" + source.Text)
         |> String.concat "\000"
         |> hashText
-    let configuration =
-        discoveries |> List.sortBy (fun suite -> suite.Root.Id) |> List.map (fun suite -> hash suite.Image)
+    let configuration = roots |> List.sortBy _.Id |> List.map (fun root -> (prepared.Basis root).ToString "x32")
     let snapshots = executed |> List.collect _.Snapshots
     // Only a whole run in which every test got as far as its snapshots knows which files nothing uses.
     let complete =
@@ -403,7 +460,7 @@ let private campaign
                 Generated = if failures.IsEmpty then combined (executed |> List.map _.Generated) else None
                 Admitted = if failures.IsEmpty then combined (executed |> List.map _.Admitted) else None
                 Rejected = None
-                Reused = Some 0
+                Reused = Some reused
             }
     }
     if results.IsEmpty then
@@ -470,35 +527,23 @@ let forMutation
     (surroundings: Surroundings)
     : MutationTesting.Tests option =
     let fails (item: Finding) = List.contains item.Diagnostic.Code [ "V002"; "V003"; "V004"; "V008" ]
+    let found suite =
+        match suite with
+        | Ok suite -> suite.Executed |> List.map _.Finding
+        | Error finding -> [ finding ]
     let ready (prepared: Result<TestAdapter.Prepared, Diagnostic list>) =
         match prepared with
         | Error _ -> None
         | Ok prepared when prepared.Roots.IsEmpty -> None
         | Ok prepared -> Some prepared
-    let results settings (prepared: TestAdapter.Prepared) (use': Finding seq -> 'a) : 'a =
-        let discoveries, failures = discoverAll prepared settings surroundings prepared.Roots
-        try
-            Seq.append failures (runLeaves project settings None (List.rev discoveries) |> Seq.map _.Finding) |> use'
-        finally
-            for discovery in discoveries do
-                (discovery.Session :> IDisposable).Dispose()
-    let failed (findings: Finding seq) = findings |> Seq.filter fails |> Seq.map _.Diagnostic.Id
     ready (adapter.Prepare sources)
     |> Option.map (fun prepared ->
-        let slowest = ref 0L
-        let baseline =
-            results defaults prepared (fun findings ->
-                use findings = findings.GetEnumerator()
-                let timed = [
-                    let mutable started = Elapsed.live ()
-                    while findings.MoveNext() do
-                        slowest.Value <- max slowest.Value (Elapsed.live () - started)
-                        yield findings.Current
-                        started <- Elapsed.live ()
-                ]
-                Set.ofSeq (failed timed))
+        let suites = runRoots project prepared defaults surroundings None prepared.Roots
+        let findings = suites |> List.collect found
+        let baseline = findings |> List.filter fails |> List.map _.Diagnostic.Id |> Set.ofList
+        let slowest = suites |> List.map (Result.map _.Slowest >> Result.defaultValue 0L) |> List.fold max 0L
         // A change can make an endless loop. Nobody needs to wait for one as long as for a test of their own.
-        let limit = min (int64 defaults.Limits.EvaluationMilliseconds) (max 1000L (10L * slowest.Value)) |> int
+        let limit = min (int64 defaults.Limits.EvaluationMilliseconds) (max 1000L (10L * slowest)) |> int
         let settings = { defaults with Limits = { defaults.Limits with EvaluationMilliseconds = limit } }
         {
             Holds = TestAdapter.isSuite
@@ -507,5 +552,10 @@ let forMutation
                 adapter.Try
                 >> ready
                 >> Option.bind (fun prepared ->
-                    results settings prepared (failed >> Seq.tryFind (baseline.Contains >> not)))
+                    let isNew (item: Finding) = fails item && not (baseline.Contains item.Diagnostic.Id)
+                    // Only the roots that the change can touch run, and none after the first failure.
+                    prepared.Roots
+                    |> Seq.collect (runOrReuse isNew project prepared settings surroundings None >> found)
+                    |> Seq.tryFind isNew
+                    |> Option.map _.Diagnostic.Id)
         })

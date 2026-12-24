@@ -29,6 +29,9 @@ let missingNotice (path: string) =
 /// same question gets the same answer however busy the machine is; time only stops a z3 that hangs.
 type Z3 = { Path: string; Timeout: int }
 
+/// The budget of a question that must be settled if it can be. A smaller one is for an answer that has to be quick.
+let fullMilliseconds = 2000
+
 /// About what z3 does in a millisecond here (`:rlimit-count`): 3.7 million in a second was measured.
 let private workPerMillisecond = 4000L
 
@@ -338,9 +341,25 @@ let private modelInputs (plan: ChecksInput.Plan) reply =
         | true, _ -> 0L
         | false, _ -> int64 (Convert.ToUInt64(value.Substring 2, 16)))
 
+/// On our questions z3's general solver takes less than half the time of what `(check-sat)` chooses for bit vectors.
+let private quickly = "(check-sat-using smt)"
+
+/// Asks the fast way first. What that can't decide is asked the usual way, unless the answer has to be quick.
+let private ask (configuration: Z3) script =
+    let undecided =
+        function
+        | Error Reason.SolverTimeout -> true
+        | Error _ -> false
+        | Ok reply -> status reply = Undecided
+    let first = runZ3 configuration (script quickly)
+    if undecided first && configuration.Timeout >= fullMilliseconds then
+        runZ3 configuration (script "(check-sat)")
+    else
+        first
+
 let private query configuration prefix (root: Definition) (plan: ChecksInput.Plan) hasFunctionInputs =
     let incomplete reason = Incomplete(root.Name, root.Body.Site, reason)
-    match runZ3 configuration (prefix + "\n(check-sat)\n") with
+    match ask configuration (fun check -> prefix + "\n" + check + "\n") with
     | Error reason -> incomplete reason
     | Ok reply ->
         match status reply with
@@ -350,7 +369,7 @@ let private query configuration prefix (root: Definition) (plan: ChecksInput.Pla
         | Satisfiable when plan.Bits.Length = 0 -> Counterexample [||]
         | Satisfiable ->
             let requested = [ for slot in 0 .. plan.Bits.Length - 1 -> $"v{slot}" ] |> String.concat " "
-            match runZ3 configuration (prefix + $"\n(check-sat)\n(get-value ({requested}))\n") with
+            match ask configuration (fun check -> prefix + $"\n{check}\n(get-value ({requested}))\n") with
             | Error reason -> incomplete reason
             | Ok reply -> Counterexample(modelInputs plan reply)
 
