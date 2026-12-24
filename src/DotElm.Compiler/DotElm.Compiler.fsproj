@@ -45,6 +45,7 @@
     <Compile Include="ChecksOutcome.fs" />
     <Compile Include="ChecksTranslate.fs" />
     <Compile Include="ChecksSymbolic.fs" />
+    <Compile Include="ChecksFacts.fs" />
     <Compile Include="ChecksZ3.fs" />
     <Compile Include="ChecksBound.fs" />
     <Compile Include="ChecksInduction.fs" />

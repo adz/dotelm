@@ -94,8 +94,12 @@ fails if a primitive is added here without being compared.
 
 Inputs include Int, Bool, String, unit, tuples, closed records, nonrecursive custom types, Maybe and Result.
 The model handles constants, direct function calls, strict applications, lets, records, constructors, pattern decisions,
-conditionals, comparisons, structural equality and checked add/subtract/multiply/negate. Integer division has a symbolic
-model; remainder, modulus and power can be refuted by compiled sampling but have no symbolic models.
+conditionals, comparisons, structural equality and checked add/subtract/multiply/negate. Integer division,
+`modBy` and `remainderBy` are modelled too. When a rule multiplies or divides two unknown numbers, it is first tried with
+only what is always true of the result: a remainder is less than its divisor, more divided by the same is never less, and
+such. That proves most rules of this kind. One that needs more may stay undecided, such
+as that `n - modBy k n` never gets less when `n` gets more.
+Power can be refuted by compiled sampling but has no symbolic model.
 
 String inputs have a small compiled vocabulary and an unrestricted opaque symbolic value. A rule may ignore or forward
 text, but sampling cannot prove an arbitrary text comparison. String, Char and Float literals are values a rule does not

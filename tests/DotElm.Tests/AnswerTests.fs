@@ -89,8 +89,8 @@ let ``undecided answers may change but decided ones may not`` () =
     Assert.NotEmpty(mismatches [ "Q002 a" ] [ "Q004 a" ])
     Assert.NotEmpty(mismatches [ "Q001 a" ] [ "Q001 a"; "Q001 c" ])
 
-/// The meter with a second promise on add, about litres, which divides: that promise stays unknown, but add's invariant
-/// does not depend on it, and the messages use the program's names.
+/// The meter with a second promise on add, about whole litres, which takes a remainder: that promise stays unknown, but
+/// add's invariant does not depend on it, and the messages use the program's names.
 [<Fact>]
 let ``a sibling promise does not hold back an invariant and messages use the program's names`` () =
     let answers = report "meter-two-promises"

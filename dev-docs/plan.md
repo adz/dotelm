@@ -30,9 +30,8 @@ is worth doing if it helps one of them or takes a part away. Agreed on 23 Decemb
 A rule may now depend on typed-in numbers: proofs take `String.toInt` and some other text functions as giving any value of
 their type, and generated cases try texts that are numbers.
 
-A trial application written with only what `dotelm new` gives (shared costs, 23 December 2026) left these open: a proof that
-divides by an unknown number (`n // people <= n`) runs out of time, `compare` is not known to proofs, and the 20 changed
-programs of a check take 1.5 s each, a third of it for starting the tests in a process of their own.
+A trial application written with only what `dotelm new` gives (shared costs, 23 December 2026) left this open: `compare`
+is not known to proofs.
 
 Our own tools move to Elm (14) as a part of making the check fast (18): a pure function whose code and arguments did not
 change needs no new test, and a proof can replace the tests of a rule, because it covers every input and is kept until the

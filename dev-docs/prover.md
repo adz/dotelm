@@ -45,7 +45,10 @@ speed as the first tier, letting 1,000 fresh laws fit the 1 s gate. When its dia
 falls back on z3 with 64-bit bit-vectors including overflow. That fallback answers milestone 9b's account rules. z3 is a
 separate process per query with a wall-clock timeout covering input transmission; on expiry the whole process tree is
 killed and reaped. SMT terms are shared with `define-fun`, bounded to 1 MiB of term text and 20,000 terms, and z3 has a
-256 MiB allocation limit. Function inputs are sampled with typed lambdas; the z3 tier models arbitrary total extensional
+256 MiB allocation limit. A query with a product, quotient or remainder of unknown numbers is first asked in linear
+arithmetic over whole numbers, with sums that go round at 64 bits, and with any number that keeps the facts in
+`ChecksFacts.fs` in place of each such result. No answer there but "unsatisfiable" counts: it means the rule holds for all
+those numbers, the right one among them. A test tries every fact on every number of five bits. Function inputs are sampled with typed lambdas; the z3 tier models arbitrary total extensional
 results, constrained by type rules. Counterexamples must still replay in compiled code; an abstract-function candidate
 alone is not a failure. Reached recursive, indirect or function-valued-data computations run in a killable worker,
 including mutually recursive calls. Direct nonrecursive functions passed to higher-order helpers remain supported.

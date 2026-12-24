@@ -73,7 +73,7 @@ add count meter =
     ensures
         case result of
             Ok after ->
-                litres after >= litres meter
+                inWholeLitres after >= inWholeLitres meter
 
             Err _ ->
                 True
@@ -92,6 +92,13 @@ add count meter =
 litres : Meter -> Int
 litres (Meter m) =
     wholeLitres m.settings.kFactor m.pulses
+
+
+{-| The pulses without those of a litre that is not full yet.
+-}
+inWholeLitres : Meter -> Int
+inWholeLitres (Meter m) =
+    m.pulses - modBy m.settings.kFactor m.pulses
 
 
 wholeLitres : Int -> Int -> Int
