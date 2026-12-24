@@ -18,6 +18,8 @@ let private program =
                  entry "Parsing" "parse"
                  entry "Graph" "components"
                  entry "Resolve" "resolve"
+                 entry "Checking" "check"
+                 entry "Interfaces" "canonical"
                  entry "Graph" "shortestCycle"
                  entry "ShownTypes" "declared"
                  entry "ShownTypes" "hint"

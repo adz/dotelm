@@ -24,6 +24,7 @@ let private fieldNames = [
     "names", "AnnotationNames"
     "problems", "AnnotationProblems"
     "written", "SourceAnnotation"
+    "referenced", "ReferencedTypes"
 ]
 
 /// What a case in F# is called in Elm, where a word like Pattern or Key is not all that differs.

@@ -3,6 +3,7 @@ module Reports exposing
     , Related
     , Reports
     , advise
+    , arrange
     , arranged
     , declares
     , duplicate
@@ -11,6 +12,8 @@ module Reports exposing
     , from
     , homeMention
     , mention
+    , nowhere
+    , relate
     , report
     )
 
@@ -71,6 +74,13 @@ from path inherited =
     }
 
 
+{-| The start of a file, for what has no place of its own.
+-}
+nowhere : Range
+nowhere =
+    Range 0 1 1 0 1 1
+
+
 offsetOf : Range -> Int
 offsetOf (Range offset _ _ _ _ _) =
     offset
@@ -120,6 +130,23 @@ report code ((Range offset _ _ _ _ _) as range) expected found related reports =
                 :: reports.errors
       }
     )
+
+
+{-| Adds related places to those of the last `count` errors that cover exactly this range.
+-}
+relate : Int -> Range -> List Related -> Reports -> Reports
+relate count range related reports =
+    let
+        change error =
+            if error.range == range then
+                { error | related = error.related ++ related }
+
+            else
+                error
+    in
+    { reports
+        | errors = List.map change (List.take count reports.errors) ++ List.drop count reports.errors
+    }
 
 
 firstBinding : String -> Name -> Related
@@ -189,6 +216,13 @@ nameOf key =
 -}
 arranged : Reports -> List Diagnostic
 arranged reports =
+    reports.errors |> List.reverse |> arrange
+
+
+{-| Every error once, in the order of the source.
+-}
+arrange : List Diagnostic -> List Diagnostic
+arrange errors =
     let
         step error ( seen, made ) =
             if Set.member error.id seen then
@@ -197,8 +231,7 @@ arranged reports =
             else
                 ( Set.insert error.id seen, error :: made )
     in
-    reports.errors
-        |> List.reverse
+    errors
         |> List.foldl step ( Set.empty, [] )
         |> Tuple.second
         |> List.reverse

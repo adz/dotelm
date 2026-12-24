@@ -1,4 +1,4 @@
-module Context exposing (Context, Damage, PayloadPolicy, PortRule, damaged)
+module Context exposing (Context, Damage, Language, PayloadPolicy, PortRule, damaged)
 
 {-| Everything about a module's surroundings that decides what its names mean.
 -}
@@ -6,7 +6,8 @@ module Context exposing (Context, Damage, PayloadPolicy, PortRule, damaged)
 import Checked exposing (..)
 import Dict exposing (Dict)
 import Parsing
-import Reports exposing (Diagnostic)
+import Reports exposing (Diagnostic, Related)
+import Set exposing (Set)
 import Syntax exposing (Import)
 
 
@@ -14,7 +15,8 @@ import Syntax exposing (Import)
 names, and `defaults` what every module imports. `primitives` has the language's own types. `added` has values that the
 library catalog gives this module. `kernelViews` has what a definition may use from the kernel: first the definition,
 then the kernel name. With `lastCounts`, naming a type or an operator in an import replaces what the name meant, as in
-the official compiler.
+the official compiler. `origins` says where other modules declare their values. `headers` has types
+that no source declares, and `hidden` the modules whose types may not be in what this one exposes.
 -}
 type alias Context =
     { home : ModuleId
@@ -23,7 +25,11 @@ type alias Context =
     , damage : List ( Damage, List String )
     , visible : Dict (List String) ModuleId
     , dependencies : Dict ( String, List String ) Dependency
+    , origins : Dict ( String, List String ) (Dict String Related)
     , defaults : List Import
+    , language : Language
+    , headers : Dict TypeName TypeInfo
+    , hidden : Set ( String, List String )
     , primitives : Dict String TypeInfo
     , added : Dict String ValueInfo
     , kernelViews : Dict String (Dict (List String) ValueInfo)
@@ -34,6 +40,18 @@ type alias Context =
     , lastCounts : Bool
     , portRules : List PortRule
     , portPayload : PayloadPolicy
+    }
+
+
+{-| What the language's own types are called in full.
+-}
+type alias Language =
+    { int : GlobalName
+    , float : GlobalName
+    , bool : GlobalName
+    , char : GlobalName
+    , string : GlobalName
+    , list : GlobalName
     }
 
 

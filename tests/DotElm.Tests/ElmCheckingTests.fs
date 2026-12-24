@@ -1,5 +1,6 @@
-/// Every name means the same to the Elm version: definitions, their order, what is exposed, and every error.
-module DotElm.Tests.ElmNamesTests
+/// The Elm version finds the same in every module: what names mean, every type, missing cases, what importers see,
+/// and every error.
+module DotElm.Tests.ElmCheckingTests
 
 open System
 open System.IO
@@ -9,6 +10,15 @@ open DotElm.Compiler.Checking
 open DotElm.Tests.Libraries
 open Xunit
 
+type LanguageTypes = {
+    Int: GlobalName
+    Float: GlobalName
+    Bool: GlobalName
+    Char: GlobalName
+    String: GlobalName
+    List: GlobalName
+}
+
 /// What Context.elm calls the surroundings of a module.
 type Surroundings = {
     Home: ModuleId
@@ -17,7 +27,11 @@ type Surroundings = {
     Damage: (ParseDamage * DiagnosticId list) list
     Visible: Map<string list, ModuleId>
     Dependencies: Map<ModuleId, Dependency>
+    Origins: Map<ModuleId, Map<string, Related>>
     Defaults: Import list
+    Language: LanguageTypes
+    Headers: Map<GlobalName, TypeInfo>
+    Hidden: Set<ModuleId>
     Primitives: Map<string, TypeInfo>
     Added: Map<string, ValueInfo>
     KernelViews: Map<string, Map<string list, ValueInfo>>
@@ -37,7 +51,26 @@ let private surroundings (context: ModuleContext) = {
     Damage = context.Damage
     Visible = context.VisibleModules
     Dependencies = context.Dependencies
+    Origins =
+        context.Origins
+        |> Map.map (fun _ all ->
+            Map.ofList [
+                for KeyValue(key, related) in all do
+                    match key with
+                    | OriginKey.Value name -> name.Name, related
+                    | _ -> ()
+            ])
     Defaults = context.Defaults
+    Language = {
+        Int = context.Primitives[Primitive.Int]
+        Float = context.Primitives[Primitive.Float]
+        Bool = context.Primitives[Primitive.Bool]
+        Char = context.Primitives[Primitive.Char]
+        String = context.Primitives[Primitive.String]
+        List = context.Primitives[Primitive.List]
+    }
+    Headers = context.TypeHeaders
+    Hidden = context.Hidden
     Primitives = context.PrimitiveScope |> Map.map (fun _ name -> context.TypeHeaders[name])
     Added = context.AddedValues
     KernelViews = context.KernelViews
@@ -63,8 +96,7 @@ type Resolution = {
     Errors: Diagnostic list
 }
 
-let private ours context tree =
-    let result = Resolve.run context tree
+let private resolution (result: StageResult<ResolvedModule>) =
     let resolved = result.Value
     {
         Surface = resolved.Surface
@@ -78,23 +110,67 @@ let private ours context tree =
         Errors = result.Diagnostics
     }
 
-let private types = lazy (InElm.typesOf "Resolve" "resolve")
+/// What Infer.elm calls a module with its types.
+type Typing = {
+    Groups: BindingGroup<Type> list
+    Variables: TypeVariable list
+    Schemes: Map<int, Scheme>
+    Quantifiers: Map<int, int list>
+    Instantiations: Map<int, Type list>
+    Unknowns: Set<DiagnosticId>
+    Errors: Diagnostic list
+}
+
+let private typing (found: Candidate) errors =
+    let sorted items = Map.ofSeq (items |> Seq.map (fun (KeyValue(id: int, item)) -> id, item))
+    {
+        Groups = found.Groups
+        Variables = found.Variables.Values |> Seq.sortBy _.Id |> List.ofSeq
+        Schemes = sorted found.Schemes
+        Quantifiers = sorted found.Quantifiers
+        Instantiations = sorted found.Instantiations
+        Unknowns = found.Unknowns
+        Errors = errors
+    }
+
+let private resolving = lazy (InElm.typesOf "Resolve" "resolve")
+let private checking = lazy (InElm.typesOf "Checking" "check")
+
+/// What Checking.elm gives.
+type Checked = { Resolved: Resolution; Typed: Typing; Dependency: Dependency; Errors: Diagnostic list }
 
 let private same (context: ModuleContext) (report: ParseReport) =
     let text = context.Source.Text
     match report.Tree with
     | None -> ()
     | Some tree ->
-        let expected = ours context tree
-        let given, result = types.Value
-        let actual =
-            InElm.call "Resolve" "resolve" [
-                ElmValues.toElm given[0] (surroundings context)
-                InElm.call "Parsing" "parse" [ text ]
-            ]
-        match ElmValues.difference result "" (Some expected) actual with
-        | Some difference -> failwith $"{difference}\nin {context.Source.Path}\n{text}"
+        let demand target expected actual =
+            match ElmValues.difference target "" expected actual with
+            | Some difference -> failwith $"{difference}\nin {context.Source.Path}\n{text}"
+            | None -> ()
+        let given, _ = resolving.Value
+        let surrounding = ElmValues.toElm given[0] (surroundings context)
+        let names = InElm.call "Resolve" "resolve" [ surrounding; InElm.call "Parsing" "parse" [ text ] ]
+        let theirs = InElm.call "Checking" "check" [ surrounding; names.GetType().GetField("Item0").GetValue names ]
+        let resolved = Resolve.run context tree
+        let inferred = Infer.run resolved.Value
+        let candidate, result = Checker.examine context tree
+        theirs
+        |> demand (snd checking.Value) {
+            Resolved = resolution resolved
+            Typed = typing candidate inferred.Diagnostics
+            Dependency = result.Dependency
+            Errors = result.Diagnostics
+        }
+        match result.Checked with
         | None -> ()
+        | Some found ->
+            let offered = theirs.GetType().GetField("dependency").GetValue theirs
+            let contract = offered.GetType().GetField("Item0").GetValue offered
+            Assert.Equal(
+                Text.Encoding.UTF8.GetString(Interfaces.canonical found.Interface),
+                InElm.call "Interfaces" "canonical" [ contract ] :?> string
+            )
 
 /// The surroundings of a text in a project that has the libraries.
 let private contextOf source =
@@ -114,7 +190,7 @@ let private sources =
         ]
 
 [<Fact>]
-let ``the names of every Elm file here mean the same`` () =
+let ``every Elm file here checks the same`` () =
     for source in sources.Value do
         contextOf source |> Option.iter (fun (context, report) -> same context report)
 
@@ -301,6 +377,207 @@ let private rare = [
     ]
 ]
 
+/// Texts in which every name means something, so that what goes wrong is in the types.
+let private typed = [
+    String.concat "\n" [
+        "module M exposing (..)"
+        "import Dict exposing (Dict)"
+        "type alias Point = { x : Int, y : Float }"
+        "type alias Named a = { a | name : String }"
+        "type Tree a = Leaf | Node (Tree a) a (Tree a)"
+        "point = { x = 1, y = 2 }"
+        "moved p = { p | x = p.x + 1, y = p.y * 2 }"
+        "name : Named { b | x : Int } -> String"
+        "name { name, x } = name ++ String.fromInt x"
+        "both p = p.x + p.name.y"
+        "other p = if p.x > 1 then { p | z = p.y } else p"
+        "wrong = point.z"
+        "wrong2 = { point | z = 1 }"
+        "wrong3 = moved { x = 1 }"
+        "wrong4 = [ point, { x = 1 }, { x = 1, y = 2, z = 3 } ]"
+        "all : List (Named a) -> List String"
+        "all = List.map .name"
+        "twice f x = f (f x)"
+        "swap ( a, b ) = ( b, a )"
+        "depth tree ="
+        "    case tree of"
+        "        Leaf -> 0"
+        "        Node left _ right -> 1 + max (depth left) (depth right)"
+        "insert : comparable -> Tree comparable -> Tree comparable"
+        "insert value tree ="
+        "    case tree of"
+        "        Leaf -> Node Leaf value Leaf"
+        "        Node left here right ->"
+        "            if value < here then Node (insert value left) here right"
+        "            else Node left here (insert value right)"
+        ""
+    ]
+    String.concat "\n" [
+        "module M exposing (..)"
+        "f : a -> List a -> ( a, number )"
+        "f item items ="
+        "    let"
+        "        g : a -> List a"
+        "        g one = one :: item :: items"
+        "        h : b -> a"
+        "        h _ = item"
+        "        ( first, rest ) = ( List.head (g item), List.tail items )"
+        "        id x = x"
+        "        pair = ( id 1, id \"a\" )"
+        "        { left, right } = { left = 1.5, right = 'c' }"
+        "        same = g (h \"text\")"
+        "    in"
+        "    case ( first, pair ) of"
+        "        ( Just ((_) as x), ( 1, \"a\" ) ) -> ( x, 2 )"
+        "        ( Nothing, ( n, _ ) ) -> ( item, n )"
+        "        _ -> ( h left, 3 )"
+        "rigid : a -> b -> a"
+        "rigid a b = b"
+        "rigid2 : number -> number"
+        "rigid2 a = a ++ a"
+        "apply f = f 1 \"a\""
+        "loop x = x x"
+        "bad = f 1"
+        "bad2 = f 1 [ \"a\" ] 2 3"
+        "join a b = a ++ b"
+        "order a b = ( a < b, a == b )"
+        "joined a b = if a < b then a ++ b else b"
+        "numbers = [ 1, 2.5, 3 ]"
+        "use = ( joined \"a\" \"b\", joined [ 1 ] [ 2 ], joined 1 2 )"
+        "negative = -\"a\""
+        "negative2 a = -a + a / 2 + a // 2"
+        "curried = \\a b -> \\{ c } -> a + b + c"
+        "used = curried 1 2 { c = 3, d = 4 }"
+        "used2 = List.map (\\x y -> x) [ 1 ] |> List.map ((|>) \"a\")"
+        "result a ="
+        "    ensures result a > a"
+        "    a"
+        "chars : List Char -> String"
+        "chars = List.foldl (\\c all -> all ++ String.fromChar c) \"\""
+        ""
+    ]
+    String.concat "\n" [
+        "module M exposing (..)"
+        "infix left 6 (+++) = plus"
+        "infix left 6 (***) = one"
+        "infix left 6 (---) = generic"
+        "plus a b = a + b"
+        "one a = [ a ]"
+        "generic a = a"
+        "even n = n == 0 || odd (n - 1)"
+        "odd n = n /= 0 && even (n - 1)"
+        "first : { r | a : { s | b : t } } -> t"
+        "first r = r.a.b"
+        "second = first { a = { b = 1, c = 2 }, d = 3 }"
+        "third = first { a = { c = 2 } }"
+        "fourth r = [ r.a, r.b, first r ]"
+        "fifth r = ( { r | a = 1 }, r.a \"x\" )"
+        "sixth r s = if True then { r | a = 1 } else { s | b = 2 }"
+        "seventh r s = [ r, s, { a = 1, b = 2 } ] == [ { r | c = 3 } ]"
+        "eighth r = if True then r else { r | a = r }"
+        "ninth = ( \\r -> r.x, .x, { x = .y } )"
+        "tenth = List.map .x [ { x = 1 }, { y = 2 } ]"
+        ""
+    ]
+    String.concat "\n" [
+        "module M exposing (..)"
+        "rest : { r | x : Int } -> r"
+        "rest r = rest r"
+        "grow : r -> { r | x : Int }"
+        "grow r = grow r"
+        "stuck : () -> a"
+        "stuck unit = stuck unit"
+        "plain : a -> a"
+        "plain a = if True then rest (stuck ()) else a"
+        "text = rest (stuck ()) ++ \"a\""
+        "number = rest (stuck ()) + 1"
+        "direct = if True then rest (stuck ()) else \"a\""
+        "inside = ( rest (stuck ()), 1 ) < ( rest (stuck ()), 2 )"
+        "hidden = (grow { x = \"a\" }).x ++ \"b\""
+        "hidden2 = (grow { x = \"a\" }).x + 1"
+        "scopes r ="
+        "    let"
+        "        h s = ( s.b, [ s, r ], r.a )"
+        "        k s = ( s.b, [ r, s ], r.a )"
+        "    in"
+        "    ( h, k )"
+        "deep : a -> ( a, List a )"
+        "deep a ="
+        "    let"
+        "        middle : b -> ( a, b )"
+        "        middle b ="
+        "            let"
+        "                inner : b -> List b"
+        "                inner c = [ b, c ]"
+        "                other : c -> ( a, b, c )"
+        "                other c = ( a, b, c )"
+        "                same : b -> a"
+        "                same c = c"
+        "            in"
+        "            ( a, List.head (inner b) |> Maybe.withDefault b )"
+        "    in"
+        "    ( Tuple.first (middle 1), [ a ] )"
+        ""
+    ]
+    String.concat "\n" [
+        "module M exposing (T(..), U, Pair, f, g, h, i, j, k, l, m, n, o, w)"
+        "type T = A | B Int | C T T"
+        "type U a = U (List a) { b | c : a }"
+        "type alias Pair a = ( a, T )"
+        "f x = case x of"
+        "    A -> 9223372036854775807"
+        "    B 1 -> 9223372036854775808"
+        "    C (B _) A -> -9223372036854775808"
+        "    C _ (C A _) -> -9223372036854775809"
+        "g x = case x of"
+        "    ( [], \"a\" ) -> 0x7FFFFFFFFFFFFFFF"
+        "    ( _ :: [], _ ) -> 0x8000000000000000"
+        "    ( [ a, b ], \"c\" ) -> 0xFFFFFFFFFFFFFFFFFFFF"
+        "    ( _ :: _ :: _ :: _, \"a\" ) -> 1"
+        "h x = case x of"
+        "    16 -> 1"
+        "    0x10 -> 2"
+        "    99999999999999999999 -> 3"
+        "    0xFFFFFFFFFFFFFFFFF -> 4"
+        "i x = case x of"
+        "    'a' -> 1"
+        "    'b' -> 2"
+        "    'a' -> 3"
+        "    _ -> 4"
+        "    'c' -> 5"
+        "j (B x) [ y ] = x + y"
+        "k = \\ ( a, B b ) -> let (C c d) = a in 1"
+        "l x y = case ( x, y ) of"
+        "    ( Just True, Nothing ) -> 1"
+        "    ( Nothing, Just (Ok 1) ) -> 2"
+        "    ( Just False, Just (Err ()) ) -> 3"
+        "m x = case x of"
+        "    A -> 1"
+        "    B _ -> 2"
+        "    C ((C _ _) as c) _ -> 3"
+        "    C { a } _ -> 4"
+        "    C _ _ -> 5"
+        "    B 2 -> 6"
+        "n x = 99999999999999999999 + x"
+        "o x = 99999999999999999999 + x + 1.5"
+        "w : T -> Pair Int"
+        "w x = ( 1, x )"
+        ""
+    ]
+    String.concat "\n" [
+        "module M exposing (Swapped(..), Shown, page, table, swap)"
+        "import Html"
+        "import Dict"
+        "type Swapped a b = Swapped b a | Other a"
+        "type alias Shown = List (Dict.Dict Int String)"
+        "page = Html.text \"a\""
+        "table = [ Dict.empty, Dict.singleton 1 page ]"
+        "swap (Swapped b a) ="
+        "    Swapped a b"
+        ""
+    ]
+]
+
 let private word = Regex(@"[A-Za-z_][A-Za-z_0-9.]*|[-+*/<>=|:&^]+|[0-9]+", RegexOptions.CultureInvariant)
 
 /// Puts words of the text, or a few that mean something, in the places of others.
@@ -341,6 +618,7 @@ let private otherwise (random: Random) (context: ModuleContext) =
             AllowPorts = sometimes ()
             AllowForeign = sometimes ()
             RepeatedImports = if sometimes () then RepeatedImports.LastCounts else RepeatedImports.Refused
+            Hidden = context.Dependencies |> Map.keys |> Seq.filter (fun _ -> random.Next 6 = 0) |> Set.ofSeq
             Dependencies =
                 context.Dependencies
                 |> Map.map (fun id dependency ->
@@ -350,14 +628,15 @@ let private otherwise (random: Random) (context: ModuleContext) =
     }
 
 [<Fact>]
-let ``names in broken texts mean the same, and so do their mistakes`` () =
+let ``broken texts check the same, and so do their mistakes`` () =
     let small =
         sources.Value
         |> List.filter (fun source -> source.Id.Package = "app" && source.Text.Length < 6000)
         |> List.map _.Text
-    let texts = Array.ofList (List.concat [ for _ in 1..15 -> rare ] @ small)
+    let texts = Array.ofList (List.concat [ for _ in 1..15 -> rare @ typed @ typed ] @ small)
     for seed in 1..1500 do
         let random = Random seed
-        let text = if seed <= rare.Length then rare[seed - 1] else changed random texts[random.Next texts.Length]
+        let own = rare @ typed
+        let text = if seed <= own.Length then own[seed - 1] else changed random texts[random.Next texts.Length]
         let source = { Id = { Package = "app"; Name = [ "M" ] }; Path = "src/M.elm"; Text = text }
         contextOf source |> Option.iter (fun (context, report) -> same (otherwise random context) report)

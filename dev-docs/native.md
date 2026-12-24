@@ -72,8 +72,10 @@ part equal to the F# one, so a change to one needs the same change to the other.
 | Lexer and parser | `Lexing`, `Reading`, `Parsing` | `ElmParserTests`: every Elm file here, and broken texts |
 | Order of dependencies | `Graph` | `ElmGraphTests`: random graphs and long chains |
 | Written types and type declarations | `ResolveTypes`, `TypeText`, `Reports` | `ElmTypesTests`: every Elm file here, and declarations made at random |
-| Imports, names, operators, what is exposed | `Imports`, `Scope`, `Lookup`, `Definitions`, `Exports`, `Resolve` | `ElmNamesTests`: every Elm file here, and texts with random mistakes, permissions and failed imports |
-| Types of definitions | not yet | |
+| Imports, names, operators, what is exposed | `Imports`, `Scope`, `Lookup`, `Definitions`, `Exports`, `Resolve` | `ElmCheckingTests`: every Elm file here, and texts with random mistakes, permissions and failed imports |
+| Types, missing cases, what importers see | `Solve`, `Infer`, `Coverage`, `Interfaces`, `Checking` | the same tests, which compare all that is found out about a module |
+| Which modules to check, in what surroundings | not yet | |
+| From checked modules to C | not yet | |
 
 Reading 100,000 lines into trees, on the same laptop:
 
@@ -84,12 +86,15 @@ Reading 100,000 lines into trees, on the same laptop:
 | Elm parser on .NET, its trees turned into the F# ones | 188 ms |
 | Elm parser through C, `-O2` | 62 ms |
 
-From the same text to names that each have one meaning:
+From the same text to everything that a check finds, without the proofs:
 
 | | Time | Memory made |
 | --- | --- | --- |
-| F# | 378 ms | 513 MB |
-| Elm on .NET | 468 ms | 889 MB |
+| F# | 765 ms | 978 MB |
+| Elm on .NET | 1,068 ms | 1,776 MB |
+
+No single part of the Elm version stands out: it makes more small values, and .NET charges for each. Through C the
+parser took less than half the time it takes on .NET, so the next measurement is the whole check through C.
 
 The tool changes over when the parts in Elm give the same answers and are about as fast. Turning what one part gives into
 the values of the F# compiler costs too much, so the lexer, parser, name lookup and types change over together. The last

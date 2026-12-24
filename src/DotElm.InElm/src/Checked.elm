@@ -98,13 +98,25 @@ type alias OperatorInfo =
     { name : GlobalName, function : ValueInfo, precedence : Int, associativity : Associativity }
 
 
-{-| What a module without errors offers.
+{-| A type's full name in a form that sets and dictionaries can hold.
+-}
+type alias TypeName =
+    ( ( String, List String ), String )
+
+
+typeName : GlobalName -> TypeName
+typeName { home, name } =
+    ( ( home.package, home.name ), name )
+
+
+{-| What a module without errors offers. `referenced` has the types of others that it mentions.
 -}
 type alias Interface =
     { home : ModuleId
     , values : Dict String ValueInfo
     , types : Dict String TypeInfo
     , operators : Dict String OperatorInfo
+    , referenced : Dict TypeName TypeInfo
     }
 
 

@@ -1,4 +1,4 @@
-module TypeText exposing (mono)
+module TypeText exposing (mono, monoAll, primitive)
 
 {-| Writes types as a reader would, with names that never depend on the order the solver made its variables.
 -}
@@ -21,20 +21,34 @@ type Place
 
 mono : List VariableInfo -> Type -> String
 mono variables kind =
+    monoAll variables [ kind ] |> String.concat
+
+
+{-| Several types in one message, in which one name means one variable.
+-}
+monoAll : List VariableInfo -> List Type -> List String
+monoAll variables kinds =
     let
         known =
             variables |> List.map (\variable -> ( variable.id, variable )) |> Dict.fromList
     in
-    write known Anywhere kind { given = Dict.empty, counts = Dict.empty } |> Tuple.first
+    { given = Dict.empty, counts = Dict.empty } |> each (write known Anywhere) kinds |> Tuple.first
+
+
+{-| Whether a name is one of the language's own types.
+-}
+primitive : GlobalName -> Bool
+primitive { home, name } =
+    String.startsWith "elm/core@" home.package && List.member ( home.name, name ) primitives
 
 
 typeName : GlobalName -> String
-typeName { home, name } =
-    if String.startsWith "elm/core@" home.package && List.member ( home.name, name ) primitives then
-        name
+typeName name =
+    if primitive name then
+        name.name
 
     else
-        String.join "." home.name ++ "." ++ name
+        String.join "." name.home.name ++ "." ++ name.name
 
 
 primitives : List ( List String, String )
