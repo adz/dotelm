@@ -790,11 +790,10 @@ let private runQuick request (workCosts: Dictionary<GlobalName, int>) (slots: Sl
                 }
         save slot (withCoverage slot result)
 
-/// Whether a property has had its time. What counts is the time worked for it, here or in a process of its own, so
-/// that a busy computer does not change the answer. Work of other threads here counts as well, but never more than
-/// the time that has passed.
+/// Whether a property has had its time. What counts is the time worked for it, by this thread or in a process of its
+/// own, so that neither a busy computer nor other work in this process changes the answer.
 let private samplingTime request (slot: Slot) =
-    let worked () = (Environment.CpuUsage.TotalTime + slot.Worked()).TotalMilliseconds
+    let worked () = (Elapsed.worked () + slot.Worked()).TotalMilliseconds
     let started, before = request.Clock(), worked ()
     let budget = float Limits.fullSamplingMilliseconds
     fun () ->

@@ -500,12 +500,10 @@ let ``cheap properties placed after an expensive one are still answered in the q
         fun a -> a.Property.Name.StartsWith "cheap" && a.Diagnostic.Found.Contains "budget exhausted"
     )
 
-/// The time worked is that of the whole process, so nothing may work beside this.
+/// Where the time of a thread cannot be asked, that of the whole process counts, so nothing may work beside this.
 [<Xunit.Collection("serial")>]
 module Alone =
-    /// Every look at the clock costs 100 ms here, as on a busy computer, and hardly any work is done in that time.
-    [<Fact>]
-    let ``time spent waiting for a busy computer does not turn a proof into a doubt`` () =
+    let private verdict clock =
         let laws = {
             source
                 "Laws"
@@ -513,18 +511,16 @@ module Alone =
                  + "same f c =\n    c /= Red || f c == f Red\n") with
                 Path = "checks/Laws.elm"
         }
-        let verdict clock =
-            Checks
-                .Checker(
-                    Generated.library,
-                    Bootstrap.contents catalog.Value,
-                    TestSurroundings.current (),
-                    clock = clock
-                )
-                .Run(lower [ laws ])
-                .Answers
-            |> Assert.Single
-            |> fun answer -> answer.Verdict, answer.Diagnostic.Found
+        Checks
+            .Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current (), clock = clock)
+            .Run(lower [ laws ])
+            .Answers
+        |> Assert.Single
+        |> fun answer -> answer.Verdict, answer.Diagnostic.Found
+
+    /// Every look at the clock costs 100 ms here, as on a busy computer, and hardly any work is done in that time.
+    [<Fact>]
+    let ``time spent waiting for a busy computer does not turn a proof into a doubt`` () =
         let mutable ticks = 0L
         let calm = verdict (fun () -> 0L)
         let busy =
@@ -533,3 +529,24 @@ module Alone =
                 ticks)
         Assert.Equal(Checks.Verdict.Proved, fst calm)
         Assert.Equal(calm, busy)
+
+    /// The same, while other threads of this process work much harder than the check does.
+    [<Fact>]
+    let ``work that other threads do meanwhile does not turn a proof into a doubt`` () =
+        use stop = new System.Threading.CancellationTokenSource()
+        let work () =
+            while not stop.IsCancellationRequested do
+                System.Threading.Thread.SpinWait 1000
+        let threads = [ for _ in 1..4 -> System.Threading.Thread(work, IsBackground = true) ]
+        for thread in threads do
+            thread.Start()
+        let mutable ticks = 0L
+        let busy =
+            verdict (fun () ->
+                System.Threading.Thread.Sleep 40
+                ticks <- ticks + 100L
+                ticks)
+        stop.Cancel()
+        for thread in threads do
+            thread.Join()
+        Assert.Equal(verdict (fun () -> 0L), busy)
