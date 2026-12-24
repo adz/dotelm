@@ -11,6 +11,8 @@ The implemented milestones' proof requirements and speed limits are in [acceptan
 
 ## Open
 
+Native programs, without .NET, are the newest direction: [native.md](native.md) says where that is and what comes next.
+
 The aim is the simplest way to write and run two kinds of application: those an AI writes, and those that control equipment. Work
 is worth doing if it helps one of them or takes a part away. Agreed on 23 December 2026, in this order:
 
