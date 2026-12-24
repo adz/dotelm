@@ -78,7 +78,7 @@ part equal to the F# one, so a change to one needs the same change to the other.
 | From checked modules to a plain core without syntax | `Core`, `Lower`, `Meanings` | `ElmCheckingTests`: the same core, down to the numbering |
 | Shorter expressions, small functions written out | `Shortcuts`, `Inlining` | `ElmFlatTests`: a program with rare uses, and this compiler itself |
 | Plain methods for what a program reaches | `Flat`, `Linking`, `Flattening` | `ElmFlatTests`: the same methods, also for all libraries |
-| From plain methods to C | a trial in F# | |
+| From plain methods to C, and all steps together | `Native`, `NativeCode`, `NativeLibrary`, `NativeText`, `Compiler` | `ElmNativeTests`: a program with many small uses says the same on .NET, and this compiler makes the same compiler |
 
 Reading 100,000 lines into trees, on the same laptop:
 
@@ -106,6 +106,24 @@ Modules that do not import one another can be checked at once, which neither num
 The tool changes over when the parts in Elm give the same answers and are about as fast. On .NET they are slower, so they
 change over as a native program. The last compiler that works builds the next one.
 
+### The compiler builds itself
+
+`Compiler.compiled` goes from the texts of the libraries and of a project to one program in C. What every such program
+needs and Elm can't say is in `native/runtime.h`: memory, whole numbers, texts, function values and lists. `compiler.c` reads
+the files and writes the answer.
+
+`ElmNativeTests` makes the compiler in C on .NET, builds that with `gcc`, and has it compile the same files. Both write the
+same C, byte for byte. On the same laptop, for the libraries and the 24,000 lines of the compiler:
+
+| | Time | Memory of the process |
+| --- | --- | --- |
+| The native compiler, `-O2`, one core | 1.25 s | 1,640 MB |
+| The same, with work areas for reading and checking a module | 1.04 s | 920 MB |
+| `gcc -O2` for the 126,000 lines of C it writes | 17 s | 400 MB |
+| `gcc -O0` for the same | 5 s | 340 MB |
+
+It has no effects, no proofs, and not all of elm/core: a program that needs more gets a message that names it.
+
 ### When the compiler finds that it is wrong
 
 A step may rely on what an earlier one has shown, such as that some branch of a `case` applies. Where that turns out to be
@@ -120,7 +138,6 @@ Once the compiler builds itself they can have a shape of their own:
 - State that is handed from step to step by name in `Lower`.
 - Functions with six or seven parameters.
 - `Parsing`, `Infer` and `Definitions`, which have more than 1,700 lines each.
-- The trial that writes C by joining pieces of text.
 
 ## Next
 

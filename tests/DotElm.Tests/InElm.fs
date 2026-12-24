@@ -10,7 +10,7 @@ open DotElm.Tests.Libraries
 let private program =
     lazy
         (let files folder = Directory.GetFiles(Path.Combine(root, folder), "*.elm") |> Array.sort
-         let files = Array.append (files "src/DotElm.InElm/src") (files "tests/DotElm.Tests/fixtures/in-elm")
+         let files = Array.append (files "src/DotElm.InElm/src") (files "tests/DotElm.Tests/fixtures/in-elm/src")
          let entry home name = { Module = { Package = "app"; Name = [ home ] }; Name = name }
          let modules, _ = coreOf [ for path in files -> moduleOf (File.ReadAllText path) ]
          let program =
@@ -25,6 +25,8 @@ let private program =
                  entry "Shortcuts" "shorten"
                  entry "Inlining" "inline"
                  entry "Flattening" "flatten"
+                 entry "Compiler" "compiled"
+                 entry "Sampled" "said"
                  entry "Catalog" "read"
                  entry "Project" "check"
                  entry "Graph" "shortestCycle"

@@ -212,6 +212,14 @@ let private listItems (list: obj) = list.GetType().GetMethod("ToArray").Invoke(l
 
 let private read (value: obj) name = value.GetType().GetField(name: string).GetValue value
 
+/// A text, or the faults that came instead of it.
+let text (result: obj) =
+    let held = (made "" (result.GetType())).Fields[0].GetValue result
+    match held with
+    | :? string as text when word (result.GetType()) = "Ok" -> text
+    | :? string as fault -> failwith fault
+    | faults -> listItems faults |> List.map string |> String.concat "\n" |> failwith
+
 /// The keys and values of a dictionary in Elm, in order.
 let rec private pairs (dictionary: obj) (rest: (obj * obj) list) =
     if (word (dictionary.GetType())).StartsWith("RBEmpty", StringComparison.Ordinal) then

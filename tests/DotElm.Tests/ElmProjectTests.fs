@@ -61,6 +61,23 @@ let ``the libraries are read and checked the same`` () =
     Assert.Empty reply.Diagnostics
     Assert.NotEmpty reply.Interfaces
 
+/// What the catalog says about making programs.
+[<Fact>]
+let ``what the libraries mean for programs is read the same`` () =
+    let theirs = catalogInElm.Value
+    let same (name: string) expected =
+        let field = theirs.GetType().GetField name
+        match ElmValues.difference field.FieldType "" expected (field.GetValue theirs) with
+        | Some difference -> failwith $"{name}: {difference}"
+        | None -> ()
+    let catalog = fst checkedLibraries.Value
+    let meanings = Bootstrap.meanings catalog
+    Assert.NotEmpty meanings.Operators
+    Assert.Contains(meanings.Gifts.Values, _.Named)
+    Assert.Contains(meanings.Gifts.Values, fun gift -> not gift.Named && gift.Functions.IsEmpty)
+    same "meanings" (box meanings)
+    same "contents" (box (Bootstrap.contents catalog))
+
 let private project (texts: string list) = [
     for index, text in List.indexed texts ->
         {

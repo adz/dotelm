@@ -1,4 +1,4 @@
-module Project exposing (Outcome, Settings, Written, check)
+module Project exposing (Outcome, Settings, Written, check, cores)
 
 {-| Checks a whole project: finds out what depends on what, and checks each module after everything it imports.
 -}
@@ -9,8 +9,10 @@ import Checked exposing (..)
 import Checking
 import Codes
 import Context exposing (Context)
+import Core
 import Dict exposing (Dict)
 import Graph
+import Lower
 import Parsing
 import Reports exposing (Diagnostic, Related)
 import Resolve exposing (ResolvedModule)
@@ -24,14 +26,15 @@ type alias Written =
     { name : List String, path : String, text : String }
 
 
-{-| Only a library may have foreign modules. With `lastCounts`, naming a type again in a second import replaces what the
-name meant.
+{-| Only a library may have foreign modules. With `lastCounts`, naming a type again in a second import replaces what
+the name meant.
 -}
 type alias Settings =
     { isLibrary : Bool, lastCounts : Bool }
 
 
-{-| Every error in the order of the files, and what each module without errors offers, those of the libraries included.
+{-| Every error in the order of the files, and what each module without errors offers, those of the libraries
+included.
 -}
 type alias Outcome =
     { errors : List Diagnostic, interfaces : List Interface }
@@ -53,17 +56,66 @@ dotted =
     String.join "."
 
 
-{-| `origins` says where the module declares its values.
+{-| `origins` says where the module declares its values. `core` is there when it is asked for and the module has no
+errors.
 -}
 type alias Done =
-    { dependency : Dependency, origins : Dict String Related, errors : List Diagnostic }
+    { dependency : Dependency
+    , origins : Dict String Related
+    , errors : List Diagnostic
+    , core : Maybe (Result (List String) Core.Module)
+    }
 
 
 check : Settings -> Catalog -> List Written -> Outcome
 check settings catalog written =
     let
+        done =
+            run False settings catalog written
+    in
+    { errors = errorsOf done, interfaces = done |> List.filterMap offered }
+
+
+errorsOf : List Done -> List Diagnostic
+errorsOf done =
+    done |> List.concatMap .errors |> Reports.arrange
+
+
+{-| Every module as core, those of the libraries included, or the errors. The other list has what the compiler finds
+wrong with itself.
+-}
+cores : Settings -> Catalog -> List Written -> Result ( List Diagnostic, List String ) (List Core.Module)
+cores settings catalog written =
+    let
+        done =
+            run True settings catalog written
+
+        add result ( made, faults ) =
+            case result of
+                Ok core ->
+                    ( core :: made, faults )
+
+                Err found ->
+                    ( made, found ++ faults )
+
+        ( modules, problems ) =
+            done |> List.filterMap .core |> List.foldr add ( [], [] )
+
+        errors =
+            errorsOf done
+    in
+    if List.isEmpty errors && List.isEmpty problems then
+        Ok modules
+
+    else
+        Err ( errors, problems )
+
+
+run : Bool -> Settings -> Catalog -> List Written -> List Done
+run needsCore settings catalog written =
+    let
         own { name, path, text } =
-            { home = { package = "app", name = name }, path = path, tree = Parsing.parse text }
+            { home = { package = "app", name = name }, path = path, text = text, tree = Parsing.parse text }
 
         sources =
             (Dict.values catalog.packages |> List.concatMap (.sources >> Dict.values))
@@ -85,14 +137,9 @@ check settings catalog written =
             { source = source, visible = seen, edges = edgesOf catalog seen source }
 
         plan =
-            { settings = settings, catalog = catalog, modules = Dict.map moduleOf sources }
-
-        done =
-            groupsOf plan |> List.foldl (group plan) Dict.empty |> Dict.values
+            { settings = settings, catalog = catalog, modules = Dict.map moduleOf sources, needsCore = needsCore }
     in
-    { errors = done |> List.concatMap .errors |> Reports.arrange
-    , interfaces = done |> List.filterMap offered
-    }
+    groupsOf plan |> List.foldl (group plan) Dict.empty |> Dict.values
 
 
 {-| Modules that import one another go together, after everything that they import.
@@ -261,7 +308,7 @@ target catalog seen (At range parts) =
 
 
 type alias Plan =
-    { settings : Settings, catalog : Catalog, modules : Dict Key Module }
+    { settings : Settings, catalog : Catalog, modules : Dict Key Module, needsCore : Bool }
 
 
 {-| Checks modules that import one another, or a single one. What else they import is done.
@@ -275,7 +322,7 @@ group plan members before =
         imported key =
             case ( cycle, List.member key members ) of
                 ( Just error, True ) ->
-                    Just ( key, { dependency = blocked key Nothing [ error.id ], origins = Dict.empty, errors = [] } )
+                    Just ( key, stopped (blocked key Nothing [ error.id ]) [] )
 
                 _ ->
                     Dict.get key before |> Maybe.map (Tuple.pair key)
@@ -284,7 +331,12 @@ group plan members before =
             case Dict.get key plan.modules of
                 Just item ->
                     Dict.insert key
-                        (checkOne plan (item.edges.targets |> List.filterMap imported |> Dict.fromList) cycle item)
+                        (checkOne plan
+                            before
+                            (item.edges.targets |> List.filterMap imported |> Dict.fromList)
+                            cycle
+                            item
+                        )
                         found
 
                 Nothing ->
@@ -293,13 +345,20 @@ group plan members before =
     members |> List.foldl one before
 
 
+stopped : Dependency -> List Diagnostic -> Done
+stopped dependency errors =
+    { dependency = dependency, origins = Dict.empty, errors = errors, core = Nothing }
+
+
 blocked : Key -> Maybe Surface -> List String -> Dependency
 blocked ( package, name ) =
     Blocked { package = package, name = name }
 
 
-checkOne : Plan -> Dict Key Done -> Maybe Diagnostic -> Module -> Done
-checkOne plan imported cycle item =
+{-| `before` has every module that is done, and `imported` those that this one imports.
+-}
+checkOne : Plan -> Dict Key Done -> Dict Key Done -> Maybe Diagnostic -> Module -> Done
+checkOne plan before imported cycle item =
     let
         { home, path, tree } =
             item.source
@@ -328,7 +387,7 @@ checkOne plan imported cycle item =
     in
     case Resolve.resolve context tree of
         Nothing ->
-            { dependency = blocked (keyOf home) Nothing (List.map .id syntax), origins = Dict.empty, errors = syntax }
+            stopped (blocked (keyOf home) Nothing (List.map .id syntax)) syntax
 
         Just resolved ->
             let
@@ -338,7 +397,34 @@ checkOne plan imported cycle item =
             { dependency = found.dependency
             , origins = valuesOf resolved
             , errors = found.errors
+            , core =
+                if plan.needsCore then
+                    coreOf plan before item.source context found
+
+                else
+                    Nothing
             }
+
+
+coreOf : Plan -> Dict Key Done -> Source -> Context -> Checking.Result -> Maybe (Result (List String) Core.Module)
+coreOf plan before source context found =
+    let
+        lowered contract =
+            Lower.lower
+                { home = source.home
+                , text = source.text
+                , language = context.language
+                , meanings = plan.catalog.meanings
+                , interfaces = before |> Dict.toList |> List.filterMap interfaceOf |> Dict.fromList
+                , types = found.resolved.types
+                , typed = found.typed
+                , contract = contract
+                }
+
+        interfaceOf ( key, done ) =
+            offered done |> Maybe.map (Tuple.pair key)
+    in
+    offered { dependency = found.dependency, origins = Dict.empty, errors = [], core = Nothing } |> Maybe.map lowered
 
 
 create : String -> String -> Range -> String -> String -> List Related -> Diagnostic

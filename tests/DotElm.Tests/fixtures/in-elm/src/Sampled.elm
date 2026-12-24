@@ -1,0 +1,416 @@
+module Sampled exposing (said)
+
+{-| Says what many small uses of the language give. It is run on .NET and as C, and both must say the same.
+-}
+
+import Bitwise
+import Dict exposing (Dict)
+import Set
+
+
+type Shape
+    = Dot
+    | Circle Int
+    | Box Int Int
+    | Named String Shape
+
+
+type Wrapped a
+    = Wrapped a
+
+
+type Colour
+    = Red
+    | Green
+
+
+type Tree a
+    = Leaf
+    | Node (Tree a) a (Tree a)
+
+
+type alias Point =
+    { x : Int, y : Int, name : String }
+
+
+type Later
+    = Later (Int -> Later) Int
+
+
+said : Int -> String
+said n =
+    [ numbers n, floats n, texts n, lists n, shapes n, records n, functions n, matches n, orders n, equals n, dicts n ]
+        |> List.concat
+        |> String.join "\n"
+
+
+number : Int -> String
+number =
+    String.fromInt
+
+
+bool : Bool -> String
+bool isTrue =
+    if isTrue then
+        "yes"
+
+    else
+        "no"
+
+
+numbers : Int -> List String
+numbers n =
+    [ n + 1, n - 9, n * n, n // 3, -n // 3, modBy 5 n, modBy 5 -n, modBy -5 n, negate n, abs -n, n // 0 ]
+        ++ [ -9223372036854775808 ]
+        ++ [ Bitwise.and n 12, Bitwise.shiftLeftBy 3 n, Bitwise.shiftRightBy 1 -n, Bitwise.shiftRightZfBy 28 -n ]
+        |> List.map number
+
+
+floats : Int -> List String
+floats n =
+    let
+        half =
+            toFloat n / 2
+    in
+    [ floor half, ceiling half, floor (half * 1.5e2), floor -half, floor (3 + half), round (sum [ half, 0.25 ]) ]
+        ++ [ round -2.5, round half, truncate -half, truncate (sqrt 17) ]
+        ++ [ Bitwise.or n 8, Bitwise.xor n 2, Bitwise.complement n ]
+        |> List.map number
+
+
+sum : List number -> number
+sum items =
+    List.foldl (+) 0 items
+
+
+texts : Int -> List String
+texts n =
+    [ "é€𝄞" ++ number n
+    , String.slice 1 -1 "abcdef"
+    , String.slice -2 9 "abcdef"
+    , String.fromList (List.reverse (String.toList "ab𝄞c"))
+    , String.join ", " (String.split "-" "a-b--c")
+    , String.join "|" (String.words "  two  words ")
+    , number (List.length (String.words "") + List.length (String.words "  ") + List.length (String.words " a"))
+    , number (List.length (String.lines "") + List.length (String.split "," ""))
+    , String.trim "  \n x y \t"
+    , String.join "|" (String.lines "a\nb\n")
+    , number (String.length "𝄞")
+    , bool (String.any Char.isDigit "ab3")
+    , bool (String.all Char.isDigit "3a")
+    , bool (String.contains "cd" "abcd")
+    , bool (String.startsWith "ab" "abcd")
+    , bool (String.endsWith "cd" "abcd")
+    , String.map Char.toLower "ABZ[a"
+    , String.join "," (List.map number (String.indexes "a" "banana"))
+    , String.filter Char.isAlpha "a1b2" ++ String.trimLeft "  x " ++ String.trimRight " y  "
+    , String.replace "a" "oo" "banana"
+    , number (Char.toCode '𝄞')
+    , firstOf ""
+    , firstOf "𝄞x"
+    ]
+
+
+firstOf : String -> String
+firstOf text =
+    case String.uncons text of
+        Just ( first, rest ) ->
+            rest ++ String.fromChar first
+
+        Nothing ->
+            "none"
+
+
+lists : Int -> List String
+lists n =
+    let
+        items =
+            List.range 1 6
+
+        shown =
+            List.map number >> String.join " "
+    in
+    [ shown (List.map (\item -> item * n) items)
+    , shown (List.filter (\item -> modBy 2 item == 0) items)
+    , shown (List.foldr (::) [ n ] items)
+    , shown (List.sortBy (\item -> modBy 3 item) items)
+    , shown (List.sort [ 3, n, 1, 2, 1 ])
+    , String.join " " (List.sortBy String.length [ "ccc", "a", "bb", "b", "" ])
+    , shown (List.map2 (+) items [ 10, 20 ])
+    , shown (List.concatMap (\item -> [ item, item ]) [ 1, 2 ])
+    , shown (1 :: 2 :: items ++ [ 7 ])
+    , number (List.length items)
+    , shown (List.drop 4 items ++ List.take 2 items)
+    , shown (counting 100000 [])
+    ]
+
+
+counting : Int -> List Int -> List Int
+counting left found =
+    if left == 0 then
+        List.take 3 found
+
+    else
+        counting (left - 1) (left + List.length (List.take 1 found) :: found)
+
+
+shape : Shape -> String
+shape item =
+    case item of
+        Dot ->
+            "dot"
+
+        Circle 0 ->
+            "point"
+
+        Circle size ->
+            "circle " ++ number size
+
+        Box wide high ->
+            if wide == high then
+                "square " ++ number wide
+
+            else
+                "box " ++ number (wide * high)
+
+        Named "it" _ ->
+            "it"
+
+        Named name ((Named _ _) as other) ->
+            name ++ " > " ++ shape other
+
+        Named name other ->
+            name ++ " = " ++ shape other
+
+
+shapes : Int -> List String
+shapes n =
+    [ Dot, Circle 0, Circle n, Box n n, Box n 2, Named "it" Dot, Named "a" (Named "b" (Circle 3)) ]
+        |> List.map shape
+
+
+records : Int -> List String
+records n =
+    let
+        point =
+            { y = n, x = 1, name = "p" }
+
+        moved =
+            { point | x = point.x + 1, name = point.name ++ "!" }
+    in
+    [ point, moved, { moved | y = 0 } ]
+        |> List.map (\{ x, y, name } -> name ++ number x ++ "," ++ number (y + .x point))
+
+
+functions : Int -> List String
+functions n =
+    let
+        add a b =
+            a + b * n
+
+        twice change =
+            change >> change
+
+        loop left =
+            if left <= 0 then
+                add
+
+            else
+                \a -> loop (left - 1) (a + 1)
+
+        next (Later step now) =
+            step (now + 1)
+
+        counted now =
+            Later counted now
+
+        nowOf (Later _ now) =
+            now
+    in
+    [ add 1 2, twice (add 1) 3, loop 3 1 2, List.foldl (<|) 1 [ add 2, add 3 ], nowOf (next (next (counted n))) ]
+        ++ List.map ((|>) 5) [ (+) 1, add 2, always 7, choose (n > 3) ]
+        |> List.map number
+
+
+choose : Bool -> Int -> Int
+choose isLarge =
+    if isLarge then
+        \n -> n + 100
+
+    else
+        negate
+
+
+matches : Int -> List String
+matches n =
+    [ pair ( n, [ 1, 2 ] ), pair ( 7, [] ), pair ( 1, [ n ] ), pair ( 2, [ 2, 3, 4 ] ) ]
+        ++ [ letter 'a', letter 'b', letter 'z', word "one", word "two", word "", unwrap (Wrapped "w") ]
+        ++ [ both (Just 1) (Err "e"), both (Just 1) (Ok 2), both Nothing (Ok 3), both Nothing (Err "") ]
+        ++ [ large 5.5, large 1, colour Red, colour Green ]
+
+
+pair : ( Int, List Int ) -> String
+pair both_ =
+    case both_ of
+        ( 1, [ one ] ) ->
+            "one " ++ number one
+
+        ( _, [] ) ->
+            "none"
+
+        ( 2, first :: _ :: rest ) ->
+            number (first + List.length rest)
+
+        ( _, _ ) ->
+            "other " ++ number (Tuple.first both_)
+
+
+letter : Char -> String
+letter item =
+    case item of
+        'a' ->
+            "first"
+
+        'z' ->
+            "last"
+
+        _ ->
+            "between"
+
+
+word : String -> String
+word item =
+    case item of
+        "one" ->
+            "1"
+
+        "two" ->
+            "2"
+
+        _ ->
+            "?"
+
+
+unwrap : Wrapped a -> a
+unwrap (Wrapped item) =
+    item
+
+
+both : Maybe Int -> Result String Int -> String
+both one other =
+    case ( one, other ) of
+        ( Just a, Ok b ) ->
+            number (a + b)
+
+        ( Just _, Err problem ) ->
+            problem
+
+        ( Nothing, Ok b ) ->
+            number b
+
+        _ ->
+            "neither"
+
+
+large : Float -> String
+large size =
+    bool (size > 1.5 && size /= 1 || size < 0)
+
+
+colour : Colour -> String
+colour item =
+    case item of
+        Red ->
+            "red"
+
+        Green ->
+            "green"
+
+
+orders : Int -> List String
+orders n =
+    [ order (compare n 5)
+    , order (compare "b" "ab")
+    , order (compare [ 1, 2 ] [ 1 ])
+    , order (compare [ 1, 2 ] [ 1, 3 ])
+    , order (compare ( 1, "a" ) ( 1, "a" ))
+    , order (compare ( 1, 'b' ) ( 1, 'a' ))
+    , order (compare 1.5 2)
+    , bool (n < 5 || "a" >= "b")
+    , bool ([ 1 ] < [ 2 ] && ( 2, 1 ) > ( 1, 2 ))
+    , bool (max "a" "b" == "b" && min 1.5 n_ <= 1.5)
+    ]
+
+
+n_ : Float
+n_ =
+    2
+
+
+order : Order -> String
+order item =
+    case item of
+        LT ->
+            "less"
+
+        EQ ->
+            "equal"
+
+        GT ->
+            "greater"
+
+
+equals : Int -> List String
+equals n =
+    [ [ Dot, Circle n ] == [ Dot, Circle 5 ]
+    , Box 1 n == Box 1 (n + 1)
+    , Named "a" Dot /= Named "a" Dot
+    , { x = 1, y = "a" } == { x = 1, y = String.fromList [ 'a' ] }
+    , ( 1.5, () ) == ( 1.5, () )
+    , ( Red, Just Green ) == ( Red, Nothing )
+    , Dict.fromList [ ( 1, "a" ), ( 2, "b" ), ( 3, "c" ) ] == Dict.fromList [ ( 3, "c" ), ( 2, "b" ), ( 1, "a" ) ]
+    , Set.fromList [ 1, 2, 3 ] == Set.fromList [ 3, 2, 2 ]
+    , tree [ 2, 1 ] == tree [ 2, 1 ]
+    , [] == List.drop 1 [ n ]
+    ]
+        |> List.map bool
+
+
+tree : List comparable -> Tree comparable
+tree items =
+    items |> List.foldl insert Leaf
+
+
+insert : comparable -> Tree comparable -> Tree comparable
+insert item into =
+    case into of
+        Leaf ->
+            Node Leaf item Leaf
+
+        Node left here right ->
+            if item < here then
+                Node (insert item left) here right
+
+            else
+                Node left here (insert item right)
+
+
+dicts : Int -> List String
+dicts n =
+    let
+        counts =
+            List.range 1 200 |> List.foldl (\item -> Dict.update (modBy 17 (item * n)) (count item)) Dict.empty
+
+        count item before =
+            Just (item + Maybe.withDefault 0 before)
+    in
+    [ counts |> Dict.toList |> List.map (\( key, item ) -> number key ++ ":" ++ number item) |> String.join " "
+    , counts |> Dict.remove 3 |> Dict.filter (\key _ -> key < 6) |> Dict.keys |> List.map number |> String.join " "
+    , named |> Dict.get "two" |> Maybe.map number |> Maybe.withDefault "none"
+    , Set.toList (Set.union (Set.fromList [ "b", "a" ]) (Set.fromList [ "c", "a" ])) |> String.concat
+    ]
+
+
+named : Dict String Int
+named =
+    Dict.fromList [ ( "one", 1 ), ( "two", 2 ) ]

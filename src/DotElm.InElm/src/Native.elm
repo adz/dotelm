@@ -1,0 +1,1595 @@
+module Native exposing (Request, write)
+
+{-| Writes a program of plain methods as C. A method becomes one C function for each set of types it is used at, so
+that C never has to find out what a value is. Every value takes one word: a number, or the address of its parts.
+
+What is written by hand for all programs is in `runtime.h`: memory, texts, lists and whole numbers.
+
+-}
+
+import Checked exposing (GlobalName, Type(..), TypeName, each, typeName)
+import Core exposing (Parameter, Place(..), Step(..), Test(..), Tree(..))
+import Dict exposing (Dict)
+import Flat exposing (Code(..), Given, Method, Op(..))
+import Flattening exposing (Layout)
+import NativeCode exposing (Function, Statement(..))
+import NativeLibrary exposing (Answer(..), Operand(..))
+
+
+{-| `roots` are what the part written by hand calls, with the name each has there. `library` has the functions from
+outside Elm that are written in Elm after all, for C. The functions named in `areas` work in memory of their own,
+of which only the result is kept.
+-}
+type alias Request =
+    { roots : List ( GlobalName, String )
+    , library : Dict String GlobalName
+    , areas : List GlobalName
+    }
+
+
+{-| What stays the same while one method is written. `given` has the types it is written for.
+-}
+type alias Env =
+    { methods : Dict Int Method
+    , types : Dict TypeName Layout
+    , contents : Dict TypeName Int
+    , library : Dict String Method
+    , areas : List Int
+    , given : Given
+    , parameters : List Parameter
+    }
+
+
+{-| A function that something has asked for, by its name in C.
+-}
+type Task
+    = Instance Int Given String
+    | Equality Type String
+    | Order Type String
+    | Copying Type String
+    | Entry String Int String
+
+
+{-| `names` has the C name for each thing that is made once. `statements` are those of the block that is being
+written, the last one first, as everything else here is.
+-}
+type alias State =
+    { names : Dict String String
+    , next : Int
+    , waiting : List Task
+    , statements : List Statement
+    , functions : List Function
+    , texts : List String
+    , problems : List String
+    }
+
+
+add : Statement -> State -> State
+add statement state =
+    { state | statements = statement :: state.statements }
+
+
+line : String -> State -> State
+line text state =
+    add (Line text) state
+
+
+problem : String -> State -> ( String, State )
+problem fault state =
+    ( "0", { state | problems = fault :: state.problems } )
+
+
+fresh : String -> State -> ( String, State )
+fresh prefix state =
+    ( prefix ++ String.fromInt state.next, { state | next = state.next + 1 } )
+
+
+{-| Works something out once, for use in more than one place.
+-}
+declare : String -> String -> State -> ( String, State )
+declare prefix value state =
+    let
+        ( name, next ) =
+            fresh prefix state
+    in
+    ( name, next |> line ("V " ++ name ++ " = " ++ value) )
+
+
+{-| A short expression is as good as a name.
+-}
+kept : ( String, State ) -> ( String, State )
+kept ( value, state ) =
+    if String.length value < 24 then
+        ( value, state )
+
+    else
+        declare "v" value state
+
+
+{-| What is written by a step, as a block of its own.
+-}
+within : (State -> ( made, State )) -> State -> ( ( made, List Statement ), State )
+within step state =
+    let
+        ( made, next ) =
+            step { state | statements = [] }
+    in
+    ( ( made, List.reverse next.statements ), { next | statements = state.statements } )
+
+
+{-| The C name of something that is made once, by what it is.
+-}
+once : String -> String -> (String -> Task) -> State -> ( String, State )
+once key prefix task state =
+    case Dict.get key state.names of
+        Just name ->
+            ( name, state )
+
+        Nothing ->
+            let
+                ( name, next ) =
+                    fresh prefix state
+            in
+            ( name, { next | names = Dict.insert key name next.names, waiting = task name :: next.waiting } )
+
+
+commas : List String -> String
+commas =
+    String.join ", "
+
+
+partAt : String -> Int -> String
+partAt value index =
+    "P(" ++ value ++ ")[" ++ String.fromInt index ++ "]"
+
+
+
+-- TYPES
+
+
+{-| The name of one of elm/core's own types that C has something for, or nothing.
+-}
+primitive : Type -> String
+primitive kind =
+    case kind of
+        Named name [] ->
+            if String.startsWith "elm/core@" name.home.package then
+                name.name
+
+            else
+                ""
+
+        _ ->
+            ""
+
+
+keyOf : Type -> String
+keyOf kind =
+    let
+        all items =
+            items |> List.map keyOf |> String.join " "
+    in
+    case kind of
+        Variable id ->
+            String.fromInt id
+
+        Named name items ->
+            "(" ++ name.home.package ++ ":" ++ dotted name ++ " " ++ all items ++ ")"
+
+        Checked.Function argument result ->
+            "(> " ++ all [ argument, result ] ++ ")"
+
+        Unit ->
+            "()"
+
+        Checked.Tuple items ->
+            "(, " ++ all items ++ ")"
+
+        Checked.Record fields rest ->
+            "{"
+                ++ (fields |> Dict.toList |> List.map (\( name, item ) -> name ++ ":" ++ keyOf item) |> String.join " ")
+                ++ (rest |> Maybe.map (\id -> "|" ++ String.fromInt id) |> Maybe.withDefault "")
+                ++ "}"
+
+        Poison _ ->
+            "?"
+
+
+{-| How the values of a type are laid out. `Cells` is a list. A case without arguments is its number, and the others
+are the address of their number and arguments.
+-}
+type Shape
+    = Row (List Type)
+    | Cells Type
+    | Cases (List ( Core.Case, List Type ))
+    | Word
+    | Unknown
+
+
+shapeOf : Env -> Type -> Shape
+shapeOf env kind =
+    case kind of
+        Unit ->
+            Word
+
+        Checked.Tuple items ->
+            Row items
+
+        Checked.Record fields _ ->
+            Row (Dict.values fields)
+
+        Named name items ->
+            if isList name then
+                items |> List.head |> Maybe.map Cells |> Maybe.withDefault Unknown
+
+            else if isRowOfItems name then
+                Unknown
+
+            else
+                case Dict.get (typeName name) env.types of
+                    Just { info } ->
+                        let
+                            given =
+                                List.map2 (\parameter item -> ( parameter.id, item )) info.parameters items
+                                    |> Dict.fromList
+                        in
+                        if List.isEmpty info.cases then
+                            Unknown
+
+                        else
+                            Cases (info.cases |> List.map (Tuple.mapSecond (List.map (Flat.substitute given))))
+
+                    Nothing ->
+                        Unknown
+
+        _ ->
+            Unknown
+
+
+{-| Said by a program that gets to a value of a type that nothing decides. There are no such values.
+-}
+undecided : String
+undecided =
+    "(fault(\"a value of an undecided type\"), 0)"
+
+
+isVariable : Type -> Bool
+isVariable kind =
+    case kind of
+        Variable _ ->
+            True
+
+        _ ->
+            False
+
+
+isList : GlobalName -> Bool
+isList name =
+    name.name == "List" && String.startsWith "elm/core@" name.home.package
+
+
+{-| An array's own rows are laid out by the part written by hand.
+-}
+isRowOfItems : GlobalName -> Bool
+isRowOfItems name =
+    name.name == "JsArray" && String.startsWith "elm/core@" name.home.package
+
+
+{-| A condition for a value to be of a case. It looks at as little of the value as the type's other cases allow.
+-}
+isCase : Env -> Core.Case -> String -> String
+isCase env item value =
+    let
+        cases =
+            Dict.get (typeName item.owner) env.types |> Maybe.map (.info >> .cases) |> Maybe.withDefault []
+
+        withParts =
+            cases |> List.filter (\( other, _ ) -> other.arity > 0) |> List.length
+
+        hasNumber =
+            partAt value 0 ++ " == " ++ String.fromInt item.index
+    in
+    if item.arity == 0 then
+        value ++ " == " ++ String.fromInt item.index
+
+    else if List.length cases == 1 then
+        "1"
+
+    else if withParts == List.length cases then
+        hasNumber
+
+    else if withParts == 1 then
+        "BOX(" ++ value ++ ")"
+
+    else
+        "(BOX(" ++ value ++ ") && " ++ hasNumber ++ ")"
+
+
+
+-- WHAT EVERY TYPE CAN DO
+
+
+equal : Env -> Type -> String -> String -> State -> ( String, State )
+equal env kind one other state =
+    let
+        both separator =
+            "(" ++ one ++ separator ++ other ++ ")"
+    in
+    if List.member (primitive kind) [ "Int", "Char", "Bool", "Order" ] || kind == Unit then
+        ( both " == ", state )
+
+    else if primitive kind == "Float" then
+        ( "(fl(" ++ one ++ ") == fl(" ++ other ++ "))", state )
+
+    else if primitive kind == "String" then
+        ( "text_eq(" ++ commas [ one, other ] ++ ")", state )
+
+    else if isVariable kind then
+        ( undecided, state )
+
+    else
+        once ("equal " ++ keyOf kind) "equal" (Equality kind) state
+            |> Tuple.mapFirst (\name -> name ++ "(" ++ commas [ one, other ] ++ ")")
+
+
+{-| Less, equal or greater, as the numbers of `Order`'s cases.
+-}
+compared : Type -> String -> String -> State -> ( String, State )
+compared kind one other state =
+    let
+        numbers left right =
+            "((" ++ left ++ " > " ++ right ++ ") - (" ++ left ++ " < " ++ right ++ ") + 1)"
+    in
+    case primitive kind of
+        "Int" ->
+            ( numbers one other, state )
+
+        "Char" ->
+            ( numbers one other, state )
+
+        "Float" ->
+            ( numbers ("fl(" ++ one ++ ")") ("fl(" ++ other ++ ")"), state )
+
+        "String" ->
+            ( "text_compare(" ++ commas [ one, other ] ++ ")", state )
+
+        _ ->
+            if isVariable kind then
+                ( undecided, state )
+
+            else
+                orderOf kind state |> Tuple.mapFirst (\name -> name ++ "(" ++ commas [ one, other ] ++ ")")
+
+
+orderOf : Type -> State -> ( String, State )
+orderOf kind =
+    once ("order " ++ keyOf kind) "order" (Order kind)
+
+
+{-| A copy of a value outside the memory that is given back.
+-}
+copy : Type -> String -> State -> ( String, State )
+copy kind value state =
+    if List.member (primitive kind) [ "Int", "Char", "Bool", "Order", "Float" ] || kind == Unit then
+        ( value, state )
+
+    else if isVariable kind then
+        ( undecided, state )
+
+    else
+        once ("copy " ++ keyOf kind) "copy" (Copying kind) state
+            |> Tuple.mapFirst (\name -> name ++ "(" ++ value ++ ")")
+
+
+{-| Leaves with a result as soon as two parts differ.
+-}
+equalParts : Env -> Int -> List Type -> State -> ( (), State )
+equalParts env from kinds state =
+    let
+        one ( index, kind ) before =
+            equal env kind (partAt "a" index) (partAt "b" index) before
+                |> (\( same, next ) -> ( (), next |> add (Choice ("!" ++ same) [ Line "return 0" ] []) ))
+    in
+    state
+        |> each one (kinds |> List.indexedMap (\index kind -> ( index + from, kind )))
+        |> Tuple.mapFirst (\_ -> ())
+
+
+equalityBody : Env -> Type -> State -> State
+equalityBody env kind state =
+    case ( contentsOf env kind, shapeOf env kind ) of
+        ( Just ( method, given, listed ), _ ) ->
+            let
+                ( name, next ) =
+                    instance method given state
+
+                ( same, last ) =
+                    next |> equal env listed (name ++ "(a)") (name ++ "(b)")
+            in
+            last |> line ("return " ++ same)
+
+        ( Nothing, Row items ) ->
+            state |> equalParts env 0 items |> Tuple.second |> line "return 1"
+
+        ( Nothing, Cells item ) ->
+            let
+                ( ( _, inside ), next ) =
+                    state |> within (equalParts env 0 [ item ])
+            in
+            next
+                |> add
+                    (Forever
+                        (Choice "!a || !b" [ Line "return a == b" ] []
+                            :: inside
+                            ++ [ Line ("a = " ++ partAt "a" 1), Line ("b = " ++ partAt "b" 1) ]
+                        )
+                    )
+
+        ( Nothing, Cases cases ) ->
+            state
+                |> add (Choice "!BOX(a) || !BOX(b)" [ Line "return a == b" ] [])
+                |> add (Choice "P(a)[0] != P(b)[0]" [ Line "return 0" ] [])
+                |> eachCase (\kinds -> equalParts env 1 kinds >> Tuple.second >> line "return 1") cases
+                |> line "return 1"
+
+        ( Nothing, Word ) ->
+            state |> line "return a == b"
+
+        ( Nothing, Unknown ) ->
+            state |> problem ("no equality for " ++ keyOf kind) |> Tuple.second
+
+
+{-| What to do for each case that has parts, for a value `a` that is known to have some.
+-}
+eachCase : (List Type -> State -> State) -> List ( Core.Case, List Type ) -> State -> State
+eachCase parts cases state =
+    let
+        one ( item, kinds ) before =
+            if List.isEmpty kinds then
+                before
+
+            else
+                let
+                    ( ( _, inside ), next ) =
+                        before |> within (parts kinds >> Tuple.pair ())
+                in
+                next |> add (Choice ("P(a)[0] == " ++ String.fromInt item.index) inside [])
+    in
+    cases |> List.foldl one state
+
+
+{-| The method that lists a type's contents, for types that are equal by those, with its types and what it gives.
+-}
+contentsOf : Env -> Type -> Maybe ( Method, Given, Type )
+contentsOf env kind =
+    case kind of
+        Named name items ->
+            Dict.get (typeName name) env.contents
+                |> Maybe.andThen (\id -> Dict.get id env.methods)
+                |> Maybe.andThen
+                    (\method ->
+                        case method.parameters |> List.map .kind of
+                            [ Named _ own ] ->
+                                let
+                                    given =
+                                        List.map2 Tuple.pair own items |> List.filterMap variableOf |> Dict.fromList
+                                in
+                                Just ( method, given, Flat.substitute given method.result )
+
+                            _ ->
+                                Nothing
+                    )
+
+        _ ->
+            Nothing
+
+
+variableOf : ( Type, Type ) -> Maybe ( Int, Type )
+variableOf ( own, item ) =
+    case own of
+        Variable id ->
+            Just ( id, item )
+
+        _ ->
+            Nothing
+
+
+orderBody : Env -> Type -> State -> State
+orderBody env kind state =
+    let
+        part ( index, item ) before =
+            let
+                ( order, next ) =
+                    compared item (partAt "a" index) (partAt "b" index) before
+            in
+            next |> line ("r = " ++ order) |> add (Choice "r != 1" [ Line "return r" ] [])
+    in
+    if primitive kind /= "" then
+        compared kind "a" "b" state |> (\( order, next ) -> next |> line ("return " ++ order))
+
+    else
+        case shapeOf env kind of
+            Row items ->
+                items |> List.indexedMap Tuple.pair |> List.foldl part (state |> line "V r") |> line "return 1"
+
+            Cells item ->
+                let
+                    ( ( _, inside ), next ) =
+                        state |> within (line "V r" >> part ( 0, item ) >> Tuple.pair ())
+                in
+                next
+                    |> add
+                        (Forever
+                            (Choice "!a || !b" [ Line "return a ? 2 : b ? 0 : 1" ] []
+                                :: inside
+                                ++ [ Line ("a = " ++ partAt "a" 1), Line ("b = " ++ partAt "b" 1) ]
+                            )
+                        )
+
+            _ ->
+                state |> problem ("no order for " ++ keyOf kind) |> Tuple.second
+
+
+copyParts : Int -> List Type -> State -> State
+copyParts from kinds state =
+    let
+        one ( index, kind ) before =
+            copy kind (partAt "a" index) before
+                |> (\( value, next ) -> next |> line ("p[" ++ String.fromInt index ++ "] = " ++ value))
+    in
+    kinds
+        |> List.indexedMap (\index kind -> ( index + from, kind ))
+        |> List.foldl one (state |> line ("V* p = al(" ++ String.fromInt (List.length kinds + from) ++ ")"))
+
+
+copyingBody : Env -> Type -> State -> State
+copyingBody env kind state =
+    let
+        started =
+            state |> add (Choice "!INWORK(a)" [ Line "return a" ] [])
+    in
+    if primitive kind == "String" then
+        started |> line "return copy_text(a)"
+
+    else
+        case shapeOf env kind of
+            Row items ->
+                started |> copyParts 0 items |> line "return (V)p"
+
+            Cells item ->
+                let
+                    ( value, next ) =
+                        state |> line "V first = 0" |> line "V* last = &first" |> within (copy item "P(a)[0]" >> kept)
+                in
+                next
+                    |> add
+                        (Forever
+                            (Choice "!INWORK(a)" [ Line "*last = a", Line "return first" ] []
+                                :: Tuple.second value
+                                ++ [ Line ("V h = " ++ Tuple.first value)
+                                   , Line "V* p = al(2)"
+                                   , Line "p[0] = h"
+                                   , Line "p[1] = 0"
+                                   , Line "*last = (V)p"
+                                   , Line "last = p + 1"
+                                   , Line "a = P(a)[1]"
+                                   ]
+                            )
+                        )
+
+            Cases cases ->
+                started
+                    |> eachCase (\kinds -> copyParts 1 kinds >> line "p[0] = P(a)[0]" >> line "return (V)p") cases
+                    |> line "return a"
+
+            Word ->
+                state |> line "return a"
+
+            Unknown ->
+                state |> problem ("no copy of " ++ keyOf kind) |> Tuple.second
+
+
+
+-- CODE
+
+
+localName : Int -> String
+localName local =
+    if local < 0 then
+        "m" ++ String.fromInt -local
+
+    else
+        "l" ++ String.fromInt local
+
+
+kindOf : Env -> Code -> Type
+kindOf env (Code kind _ _) =
+    Flat.substitute env.given kind
+
+
+{-| The C function for a method with these types.
+-}
+instance : Method -> Given -> State -> ( String, State )
+instance method given =
+    let
+        key =
+            String.fromInt method.id :: List.map (Flat.substitute given >> keyOf) method.keys |> String.join " "
+
+        clean letter =
+            if Char.isAlphaNum letter then
+                letter
+
+            else
+                '_'
+    in
+    once ("method " ++ key) (String.map clean method.name ++ "_") (Instance method.id given)
+
+
+{-| The types of what is called, by the types of the method that calls it.
+-}
+givenBy : Env -> Given -> Given
+givenBy env given =
+    Dict.union (given |> Dict.map (\_ kind -> Flat.substitute env.given kind)) env.given
+
+
+withMethod : Env -> Int -> (Method -> State -> ( String, State )) -> State -> ( String, State )
+withMethod env id use state =
+    case Dict.get id env.methods of
+        Just method ->
+            use method state
+
+        Nothing ->
+            state |> problem ("there is no method " ++ String.fromInt id)
+
+
+call : Env -> Given -> List String -> Method -> State -> ( String, State )
+call env given items method state =
+    let
+        ( name, next ) =
+            instance method (givenBy env given) state
+
+        captured =
+            method.captures |> List.map (.local >> localName)
+    in
+    next |> declare "c" (name ++ "(" ++ commas (captured ++ items) ++ ")")
+
+
+{-| A function value has its code, how many arguments it still takes, how many it holds, and those.
+-}
+closure : Env -> Given -> Method -> State -> ( String, State )
+closure env given method state =
+    let
+        held =
+            List.length method.captures
+
+        takes =
+            List.length method.parameters
+
+        ( name, afterName ) =
+            instance method (givenBy env given) state
+
+        ( entry, next ) =
+            afterName |> once ("entry " ++ name) "entry" (Entry name (held + takes))
+    in
+    next
+        |> box False
+            (("(V)" ++ entry)
+                :: String.fromInt takes
+                :: String.fromInt held
+                :: List.map (.local >> localName) method.captures
+            )
+
+
+{-| A row of words. It can be on the stack when nothing keeps its address.
+-}
+box : Bool -> List String -> State -> ( String, State )
+box onStack items state =
+    let
+        ( name, next ) =
+            fresh "b" state
+
+        size =
+            String.fromInt (List.length items)
+
+        row =
+            if onStack then
+                "V " ++ name ++ "[" ++ size ++ "]"
+
+            else
+                "V* " ++ name ++ " = al(" ++ size ++ ")"
+
+        set ( index, item ) =
+            line (name ++ "[" ++ String.fromInt index ++ "] = " ++ item)
+    in
+    ( "(V)" ++ name, items |> List.indexedMap Tuple.pair |> List.foldl set (next |> line row) )
+
+
+constant : Type -> Core.Constant -> State -> ( String, State )
+constant kind item state =
+    case item of
+        Core.Bool isTrue ->
+            ( if isTrue then
+                "1"
+
+              else
+                "0"
+            , state
+            )
+
+        Core.Char letter ->
+            ( letter |> String.foldl (\code _ -> Char.toCode code) 0 |> String.fromInt, state )
+
+        Core.Text letters ->
+            textIn letters state
+
+        Core.Unit ->
+            ( "0", state )
+
+        Core.Number digits ->
+            ( number (primitive kind == "Float") digits, state )
+
+
+number : Bool -> String -> String
+number isFloat digits =
+    if isFloat then
+        if String.any (\letter -> letter == '.' || letter == 'e' || letter == 'E') digits then
+            "vf(" ++ digits ++ ")"
+
+        else
+            "vf(" ++ digits ++ ".0)"
+
+    else if digits == "-9223372036854775808" then
+        "INT64_MIN"
+
+    else
+        "INT64_C(" ++ digits ++ ")"
+
+
+{-| A text is written once for the whole program, as its length and its UTF-16 units.
+-}
+textIn : String -> State -> ( String, State )
+textIn letters state =
+    let
+        key =
+            "text " ++ letters
+
+        units letter before =
+            let
+                code =
+                    Char.toCode letter
+            in
+            if code > 0xFFFF then
+                (0xDC00 + modBy 0x0400 (code - 0x00010000)) :: (0xD800 + (code - 0x00010000) // 0x0400) :: before
+
+            else
+                code :: before
+
+        all =
+            letters |> String.foldl units [] |> List.reverse
+    in
+    case Dict.get key state.names of
+        Just name ->
+            ( name, state )
+
+        Nothing ->
+            let
+                ( name, next ) =
+                    fresh "t" state
+
+                written =
+                    "static const S "
+                        ++ name
+                        ++ " = { "
+                        ++ String.fromInt (List.length all)
+                        ++ ", { "
+                        ++ commas (all |> List.map String.fromInt)
+                        ++ " } };\n"
+            in
+            ( "(V)&" ++ name
+            , { next | names = Dict.insert key ("(V)&" ++ name) next.names, texts = written :: next.texts }
+            )
+
+
+keptValue : Env -> Code -> State -> ( String, State )
+keptValue env code =
+    valueOf env code >> kept
+
+
+{-| Writes what must happen first, and gives the value as an expression that changes nothing.
+-}
+valueOf : Env -> Code -> State -> ( String, State )
+valueOf env ((Code _ _ op) as code) state =
+    let
+        all items next =
+            state |> each (keptValue env) items |> (\( made, after ) -> next made after)
+    in
+    case op of
+        Constant item ->
+            state |> constant (kindOf env code) item
+
+        Local local ->
+            ( localName local, state )
+
+        Value id given ->
+            state
+                |> withMethod env
+                    id
+                    (\method ->
+                        if method.isTop && List.isEmpty method.keys then
+                            Tuple.pair (global id)
+
+                        else
+                            call env given [] method
+                    )
+
+        Call id given items ->
+            all items (\made -> withMethod env id (call env given made))
+
+        Closure id given ->
+            state |> withMethod env id (closure env given)
+
+        Again _ ->
+            state |> problem "a loop starts over in the middle of an expression"
+
+        External view kinds items ->
+            all items (external env view (kinds |> List.map (Flat.substitute env.given)))
+
+        Case item [] ->
+            ( String.fromInt item.index, state )
+
+        Case item items ->
+            all items (\made -> box False (String.fromInt item.index :: made))
+
+        Flat.Tuple items ->
+            all items (box False)
+
+        ListOf items ->
+            all items
+                (\made after ->
+                    made |> List.foldr (\item ( rest, next ) -> next |> declare "n" (cons item rest)) ( "0", after )
+                )
+
+        Flat.Record fields ->
+            all (fields |> List.map Tuple.second)
+                (\made ->
+                    List.map2 (\( name, _ ) item -> ( name, item )) fields made
+                        |> Dict.fromList
+                        |> Dict.values
+                        |> box False
+                )
+
+        Update target fields ->
+            all (target :: List.map Tuple.second fields) (updated (kindOf env target) (fields |> List.map Tuple.first))
+
+        Part target step ->
+            let
+                ( whole, next ) =
+                    state |> keptValue env target
+            in
+            next |> stepInto (kindOf env target) step whole
+
+        Apply head items ->
+            all (head :: items)
+                (\made ->
+                    case made of
+                        function :: given ->
+                            declare "c"
+                                ("ap("
+                                    ++ commas
+                                        [ function
+                                        , String.fromInt (List.length given)
+                                        , "(V[]){ " ++ commas given ++ " }"
+                                        ]
+                                    ++ ")"
+                                )
+
+                        [] ->
+                            problem "a call of nothing"
+                )
+
+        Negate item ->
+            state
+                |> valueOf env item
+                |> Tuple.mapFirst
+                    (\made ->
+                        if primitive (kindOf env code) == "Float" then
+                            "vf(-fl(" ++ made ++ "))"
+
+                        else
+                            "sub(0, " ++ made ++ ")"
+                    )
+
+        If condition yes no ->
+            state |> chosen env condition yes no
+
+        Let parameter item body ->
+            state |> bound env parameter item |> valueOf env body
+
+        Match subject tree branches ->
+            let
+                ( name, next ) =
+                    fresh "r" state
+
+                finish body before =
+                    let
+                        ( made, after ) =
+                            valueOf env body before
+                    in
+                    after |> line (name ++ " = " ++ made)
+            in
+            ( name, next |> line ("V " ++ name) |> match env subject tree branches finish )
+
+        Impossible fault ->
+            state |> problem fault
+
+
+global : Int -> String
+global id =
+    "g" ++ String.fromInt id
+
+
+cons : String -> String -> String
+cons item rest =
+    "cons(" ++ commas [ item, rest ] ++ ")"
+
+
+bound : Env -> Parameter -> Code -> State -> State
+bound env parameter item state =
+    let
+        ( made, next ) =
+            valueOf env item state
+    in
+    next |> line ("V " ++ localName parameter.local ++ " = " ++ made)
+
+
+{-| As one expression if neither side needs anything done first, as with `a && b`.
+-}
+chosen : Env -> Code -> Code -> Code -> State -> ( String, State )
+chosen env condition yes no state =
+    let
+        ( test, afterTest ) =
+            valueOf env condition state
+
+        ( ( ifTrue, yesLines ), afterYes ) =
+            afterTest |> within (valueOf env yes)
+
+        ( ( ifFalse, noLines ), afterNo ) =
+            afterYes |> within (valueOf env no)
+    in
+    if List.isEmpty yesLines && List.isEmpty noLines then
+        ( "(" ++ test ++ " ? " ++ ifTrue ++ " : " ++ ifFalse ++ ")", afterNo )
+
+    else
+        let
+            ( name, next ) =
+                fresh "r" afterNo
+
+            result made =
+                [ Line (name ++ " = " ++ made) ]
+        in
+        ( name
+        , next |> line ("V " ++ name) |> add (Choice test (yesLines ++ result ifTrue) (noLines ++ result ifFalse))
+        )
+
+
+updated : Type -> List String -> List String -> State -> ( String, State )
+updated kind names made state =
+    case ( kind, made ) of
+        ( Checked.Record fields _, target :: items ) ->
+            let
+                changed =
+                    List.map2 Tuple.pair names items |> Dict.fromList
+            in
+            state
+                |> box False
+                    (Dict.keys fields
+                        |> List.indexedMap
+                            (\index name -> Dict.get name changed |> Maybe.withDefault (partAt target index))
+                    )
+
+        _ ->
+            state |> problem "an update of something that is not a record"
+
+
+stepInto : Type -> Step -> String -> State -> ( String, State )
+stepInto kind step whole state =
+    case ( step, kind ) of
+        ( Item index, _ ) ->
+            ( partAt whole index, state )
+
+        ( Head, _ ) ->
+            ( partAt whole 0, state )
+
+        ( Tail, _ ) ->
+            ( partAt whole 1, state )
+
+        ( Argument _ index, _ ) ->
+            ( partAt whole (index + 1), state )
+
+        ( Label name, Checked.Record fields _ ) ->
+            if Dict.member name fields then
+                ( partAt whole (Dict.keys fields |> List.filter (\other -> other < name) |> List.length), state )
+
+            else
+                state |> problem ("a record without " ++ name)
+
+        ( Label name, _ ) ->
+            state |> problem ("something that is not a record has no " ++ name)
+
+
+operandOf : Type -> Operand
+operandOf kind =
+    case primitive kind of
+        "Int" ->
+            Whole
+
+        "Char" ->
+            Whole
+
+        "Float" ->
+            Floating
+
+        "String" ->
+            Text
+
+        _ ->
+            Other
+
+
+external : Env -> String -> List Type -> List String -> State -> ( String, State )
+external env view kinds items state =
+    let
+        operand =
+            kinds |> List.head |> Maybe.map operandOf |> Maybe.withDefault Other
+    in
+    case ( NativeLibrary.call view operand items, kinds, items ) of
+        ( Expression made, _, _ ) ->
+            ( made, state )
+
+        ( NeedsEquality isSame, kind :: _, [ one, other ] ) ->
+            equal env kind one other state
+                |> Tuple.mapFirst
+                    (\same ->
+                        if isSame then
+                            same
+
+                        else
+                            "!" ++ same
+                    )
+
+        ( NeedsOrder test, kind :: _, [ one, other ] ) ->
+            compared kind one other state |> Tuple.mapFirst (\order -> "(" ++ order ++ test ++ ")")
+
+        ( NeedsOrderFunction name, _ :: kind :: _, _ ) ->
+            orderOf kind state |> Tuple.mapFirst (\order -> name ++ "(" ++ commas (items ++ [ order ]) ++ ")")
+
+        _ ->
+            case ( view, items, Dict.get view env.library ) of
+                ( "Elm.Kernel.String.at", [ place, letters ], _ ) ->
+                    state |> letterAt False place letters
+
+                ( _, _, Just method ) ->
+                    let
+                        given =
+                            List.map2 Tuple.pair method.keys kinds |> List.filterMap variableOf |> Dict.fromList
+                    in
+                    state |> call { env | given = Dict.empty } given items method
+
+                _ ->
+                    state |> problem ("C has nothing for " ++ view)
+
+
+{-| `Just` the letter at a place and where the next one is, or `Nothing`.
+-}
+letterAt : Bool -> String -> String -> State -> ( String, State )
+letterAt onStack place letters state =
+    let
+        ( index, afterIndex ) =
+            state |> declare "i" ("(" ++ place ++ " < 0 ? 0 : " ++ place ++ ")")
+
+        ( length, afterLength ) =
+            fresh "n" afterIndex
+
+        ( name, next ) =
+            fresh "r" afterLength
+
+        ( ( made, found ), last ) =
+            next |> within (box onStack [ "0", "char_at(TX(" ++ letters ++ "), " ++ index ++ ", &" ++ length ++ ")" ])
+
+        ( row, steps ) =
+            if onStack then
+                ( found |> List.take 1, found |> List.drop 1 )
+
+            else
+                ( [], found )
+    in
+    ( name
+    , row
+        |> List.foldl add (last |> line ("V " ++ length ++ ", " ++ name))
+        |> add
+            (Choice (index ++ " < TX(" ++ letters ++ ")->n")
+                (steps ++ [ Line (name ++ " = " ++ made) ])
+                [ Line (name ++ " = 1") ]
+            )
+    )
+
+
+
+-- MATCHES
+
+
+{-| `subject` is its name in C. `shared` has the label of each branch that several leaves lead to. `finish` does what
+is to be done with the value of a branch.
+-}
+type alias Deciding =
+    { subject : String
+    , kind : Type
+    , branches : Dict Int ( List Parameter, Code )
+    , shared : Dict Int String
+    , finish : Code -> State -> State
+    }
+
+
+match : Env -> Code -> Tree -> List ( List Parameter, Code ) -> (Code -> State -> State) -> State -> State
+match env subject tree branches finish state =
+    let
+        ( name, afterSubject ) =
+            state |> subjectOf env (not (keepsWhole tree)) subject
+
+        uses =
+            leaves tree []
+
+        ( shared, afterLabels ) =
+            branches
+                |> List.indexedMap (\index _ -> index)
+                |> List.filter (\index -> (uses |> List.filter ((==) index) |> List.length) > 1)
+                |> (\several -> each (\index -> fresh "B" >> Tuple.mapFirst (Tuple.pair index)) several afterSubject)
+
+        deciding =
+            { subject = name
+            , kind = kindOf env subject
+            , branches = branches |> List.indexedMap Tuple.pair |> Dict.fromList
+            , shared = Dict.fromList shared
+            , finish = finish
+            }
+
+        decided =
+            branches
+                |> List.concatMap Tuple.first
+                |> List.foldl (\parameter -> line ("V " ++ localName parameter.local)) afterLabels
+                |> decide env deciding tree
+    in
+    if List.isEmpty shared then
+        decided
+
+    else
+        let
+            ( end, next ) =
+                fresh "E" decided
+
+            branch ( index, label ) before =
+                case Dict.get index deciding.branches of
+                    Just ( _, body ) ->
+                        let
+                            ( ( _, made ), after ) =
+                                before |> within (finish body >> line ("goto " ++ end) >> Tuple.pair ())
+                        in
+                        after |> add (Labelled label made)
+
+                    Nothing ->
+                        before
+        in
+        shared |> List.foldl branch (next |> line ("goto " ++ end)) |> add (Labelled end [])
+
+
+{-| Whether a branch gets the subject itself, and not only parts of it.
+-}
+keepsWhole : Tree -> Bool
+keepsWhole tree =
+    case tree of
+        Leaf _ places ->
+            List.member SubjectPlace places
+
+        Switch _ cases otherwise ->
+            List.any (Tuple.second >> keepsWhole) cases
+                || (otherwise |> Maybe.map keepsWhole |> Maybe.withDefault False)
+
+        Stuck _ ->
+            False
+
+
+{-| The branch of each leaf.
+-}
+leaves : Tree -> List Int -> List Int
+leaves tree found =
+    case tree of
+        Leaf branch _ ->
+            branch :: found
+
+        Switch _ cases otherwise ->
+            cases
+                |> List.map Tuple.second
+                |> List.foldl leaves (otherwise |> Maybe.map (\rest -> leaves rest found) |> Maybe.withDefault found)
+
+        Stuck _ ->
+            found
+
+
+subjectOf : Env -> Bool -> Code -> State -> ( String, State )
+subjectOf env onStack ((Code _ _ op) as code) state =
+    let
+        named ( made, next ) =
+            next |> declare "s" made
+
+        row before items =
+            let
+                ( made, next ) =
+                    state |> each (keptValue env) items
+            in
+            next |> box onStack (before ++ made) |> named
+    in
+    case op of
+        Local local ->
+            ( localName local, state )
+
+        Flat.Tuple items ->
+            row [] items
+
+        Case item ((_ :: _) as items) ->
+            row [ String.fromInt item.index ] items
+
+        External "Elm.Kernel.String.at" _ [ place, letters ] ->
+            let
+                ( index, afterIndex ) =
+                    state |> keptValue env place
+
+                ( whole, next ) =
+                    afterIndex |> keptValue env letters
+            in
+            next |> letterAt onStack index whole
+
+        _ ->
+            state |> valueOf env code |> named
+
+
+placeOf : Env -> Deciding -> Place -> State -> ( ( String, Type ), State )
+placeOf env deciding at state =
+    case at of
+        SubjectPlace ->
+            ( ( deciding.subject, deciding.kind ), state )
+
+        PartPlace whole step kind ->
+            let
+                ( ( name, wholeKind ), next ) =
+                    placeOf env deciding whole state
+            in
+            next |> stepInto wholeKind step name |> Tuple.mapFirst (\made -> ( made, Flat.substitute env.given kind ))
+
+
+decide : Env -> Deciding -> Tree -> State -> State
+decide env deciding tree state =
+    case tree of
+        Leaf index places ->
+            case Dict.get index deciding.branches of
+                Just ( parameters, body ) ->
+                    let
+                        set ( parameter, at ) before =
+                            let
+                                ( ( made, _ ), next ) =
+                                    placeOf env deciding at before
+                            in
+                            next |> line (localName parameter.local ++ " = " ++ made)
+
+                        ready =
+                            List.map2 Tuple.pair parameters places |> List.foldl set state
+                    in
+                    case Dict.get index deciding.shared of
+                        Just label ->
+                            ready |> line ("goto " ++ label)
+
+                        Nothing ->
+                            ready |> deciding.finish body
+
+                Nothing ->
+                    state |> problem ("a match has no branch " ++ String.fromInt index) |> Tuple.second
+
+        Switch at cases otherwise ->
+            let
+                ( subject, next ) =
+                    placeOf env deciding at state
+            in
+            next |> tested env deciding subject cases otherwise
+
+        Stuck fault ->
+            state |> problem fault |> Tuple.second
+
+
+{-| The last case needs no test when there is nothing else, as the checker has shown.
+-}
+tested : Env -> Deciding -> ( String, Type ) -> List ( Test, Tree ) -> Maybe Tree -> State -> State
+tested env deciding subject cases otherwise state =
+    case ( cases, otherwise ) of
+        ( [], Just rest ) ->
+            state |> decide env deciding rest
+
+        ( [], Nothing ) ->
+            state |> problem "a switch without cases" |> Tuple.second
+
+        ( [ ( _, last ) ], Nothing ) ->
+            state |> decide env deciding last
+
+        ( ( test, yes ) :: rest, _ ) ->
+            let
+                ( condition, afterTest ) =
+                    state |> conditionOf env subject test
+
+                ( ( _, yesLines ), afterYes ) =
+                    afterTest |> within (decide env deciding yes >> Tuple.pair ())
+
+                ( ( _, noLines ), afterNo ) =
+                    afterYes |> within (tested env deciding subject rest otherwise >> Tuple.pair ())
+            in
+            afterNo |> add (Choice condition yesLines noLines)
+
+
+conditionOf : Env -> ( String, Type ) -> Test -> State -> ( String, State )
+conditionOf env ( subject, kind ) test state =
+    case test of
+        NilTest ->
+            ( "!" ++ subject, state )
+
+        ConsTest ->
+            ( subject, state )
+
+        CaseTest item ->
+            ( isCase env item subject, state )
+
+        ConstantTest item ->
+            let
+                ( made, next ) =
+                    state |> constant kind item
+            in
+            next |> equal env kind subject made
+
+
+
+-- FUNCTIONS
+
+
+{-| Code whose value is the method's result.
+-}
+tail : Env -> Code -> State -> State
+tail env ((Code _ _ op) as code) state =
+    case op of
+        If condition yes no ->
+            let
+                ( test, afterTest ) =
+                    valueOf env condition state
+
+                ( ( _, yesLines ), afterYes ) =
+                    afterTest |> within (tail env yes >> Tuple.pair ())
+
+                ( ( _, noLines ), afterNo ) =
+                    afterYes |> within (tail env no >> Tuple.pair ())
+            in
+            afterNo |> add (Choice test yesLines noLines)
+
+        Let parameter item body ->
+            state |> bound env parameter item |> tail env body
+
+        Match subject tree branches ->
+            state |> match env subject tree branches (tail env)
+
+        Again items ->
+            state |> again env items
+
+        _ ->
+            let
+                ( made, next ) =
+                    valueOf env code state
+            in
+            next |> line ("return " ++ made)
+
+
+{-| All new arguments are worked out before any of them is set.
+-}
+again : Env -> List Code -> State -> State
+again env items state =
+    let
+        isChanged ( parameter, Code _ _ op ) =
+            op /= Local parameter.local
+
+        one ( parameter, item ) before =
+            valueOf env item before
+                |> (\( made, next ) -> next |> declare "x" made)
+                |> Tuple.mapFirst (Tuple.pair parameter)
+
+        ( changed, afterItems ) =
+            state |> each one (List.map2 Tuple.pair env.parameters items |> List.filter isChanged)
+    in
+    changed
+        |> List.foldl (\( parameter, made ) -> line (localName parameter.local ++ " = " ++ made)) afterItems
+        |> line "continue"
+
+
+{-| Writes what was asked for, and what that asks for in turn.
+-}
+finishAll : Env -> State -> State
+finishAll env state =
+    case state.waiting of
+        [] ->
+            state
+
+        task :: rest ->
+            finishAll env (perform env task { state | waiting = rest })
+
+
+{-| Adds a function whose statements a step writes.
+-}
+define : String -> List String -> (State -> State) -> State -> State
+define name parameters body state =
+    let
+        ( ( _, statements ), next ) =
+            state |> within (body >> Tuple.pair ())
+    in
+    { next | functions = { name = name, parameters = parameters, body = statements } :: next.functions }
+
+
+perform : Env -> Task -> State -> State
+perform env task state =
+    case task of
+        Equality kind name ->
+            state |> define name [ "a", "b" ] (equalityBody env kind)
+
+        Order kind name ->
+            state |> define name [ "a", "b" ] (orderBody env kind)
+
+        Copying kind name ->
+            state |> define name [ "a" ] (copyingBody env kind)
+
+        Entry function count name ->
+            let
+                items =
+                    List.range 0 (count - 1) |> List.map (\index -> "a[" ++ String.fromInt index ++ "]")
+            in
+            state |> define name [ "*a" ] (line ("return " ++ function ++ "(" ++ commas items ++ ")"))
+
+        Instance id given name ->
+            case Dict.get id env.methods of
+                Just method ->
+                    state |> writeMethod { env | given = given, parameters = method.parameters } method name
+
+                Nothing ->
+                    state |> problem ("there is no method " ++ String.fromInt id) |> Tuple.second
+
+
+writeMethod : Env -> Method -> String -> State -> State
+writeMethod env method name state =
+    let
+        parameters =
+            method.captures ++ method.parameters |> List.map (.local >> localName)
+
+        loop before =
+            let
+                ( ( _, statements ), next ) =
+                    before |> within (tail env method.body >> Tuple.pair ())
+            in
+            next |> add (Forever statements)
+
+        work =
+            name ++ "_work(" ++ commas parameters ++ ")"
+
+        area before =
+            before
+                |> add (Choice "working" [ Line ("return " ++ work) ] [])
+                |> line "enter()"
+                |> line ("V r = " ++ work)
+                |> line "leave()"
+                |> copy (Flat.substitute env.given method.result) "r"
+                |> (\( made, next ) -> next |> line ("return " ++ made))
+    in
+    if List.member method.id env.areas then
+        state |> define (name ++ "_work") parameters loop |> define name parameters area
+
+    else
+        state |> define name parameters loop
+
+
+
+-- PROGRAMS
+
+
+dotted : GlobalName -> String
+dotted name =
+    String.join "." (name.home.name ++ [ name.name ])
+
+
+{-| The method of a definition.
+-}
+find : List Method -> GlobalName -> Result String Method
+find methods name =
+    methods
+        |> List.filter (\method -> method.isTop && method.owner == name.name && method.home == name.home)
+        |> List.head
+        |> Result.fromMaybe ("the program has no " ++ dotted name)
+
+
+{-| The text of a program, or what is wrong with this compiler.
+-}
+write : Request -> Flattening.Program -> Result (List String) String
+write request program =
+    let
+        look ( key, name ) state =
+            case find program.methods name of
+                Ok method ->
+                    ( Just ( key, method ), state )
+
+                Err fault ->
+                    ( Nothing, { state | problems = fault :: state.problems } )
+
+        ( library, afterLibrary ) =
+            empty |> each look (Dict.toList request.library)
+
+        ( areas, afterAreas ) =
+            afterLibrary |> each look (request.areas |> List.map (Tuple.pair ()))
+
+        ( roots, afterRoots ) =
+            afterAreas |> each look (request.roots |> List.map (\( name, known ) -> ( known, name )))
+
+        env =
+            { methods = program.methods |> List.map (\method -> ( method.id, method )) |> Dict.fromList
+            , types = program.types
+            , contents = program.contents
+            , library = library |> List.filterMap identity |> Dict.fromList
+            , areas = areas |> List.filterMap (Maybe.map (\( _, method ) -> method.id))
+            , given = Dict.empty
+            , parameters = []
+            }
+
+        start id before =
+            let
+                ( made, next ) =
+                    before |> withMethod env id (call env Dict.empty [])
+            in
+            next |> line (global id ++ " = " ++ made)
+
+        ( names, asked ) =
+            afterRoots
+                |> define "start" [] (\before -> program.values |> List.foldl start before |> line "return 0")
+                |> each
+                    (\( known, method ) -> instance method Dict.empty >> Tuple.mapFirst (Tuple.pair known))
+                    (roots |> List.filterMap identity)
+
+        done =
+            finishAll env asked
+    in
+    if List.isEmpty done.problems then
+        Ok (textOf program.values names done)
+
+    else
+        Err (List.reverse done.problems)
+
+
+empty : State
+empty =
+    { names = Dict.empty
+    , next = 1
+    , waiting = []
+    , statements = []
+    , functions = []
+    , texts = []
+    , problems = []
+    }
+
+
+textOf : List Int -> List ( String, String ) -> State -> String
+textOf values names done =
+    [ [ "#include \"runtime.h\"\n" ]
+    , values |> List.map (\id -> "static V " ++ global id ++ ";\n")
+    , done.texts
+    , done.functions |> List.map NativeCode.prototype
+    , done.functions |> List.concatMap NativeCode.function
+    , names |> List.map (\( known, name ) -> "#define " ++ known ++ " " ++ name ++ "\n")
+    ]
+        |> List.concat
+        |> String.concat

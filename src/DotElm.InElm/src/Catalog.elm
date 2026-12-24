@@ -8,6 +8,7 @@ import Checked exposing (..)
 import Context exposing (Language, PayloadPolicy, PortRule)
 import Dict exposing (Dict)
 import Json
+import Meanings exposing (Gift, Meanings, Operator(..))
 import Parsing
 import Reports
 import ResolveTypes
@@ -16,11 +17,11 @@ import Syntax exposing (Declaration(..), Header(..), Import, Located(..), Manage
 
 
 type alias Catalog =
-    { packages : Dict String Package, profile : Profile }
+    { packages : Dict String Package, profile : Profile, meanings : Meanings, contents : Dict TypeName GlobalName }
 
 
-{-| `needs` has the packages it may import from. `views` has the signature of each kernel name for the definitions that
-use it: by module, definition and kernel name. `added` has what the headers of effect modules add to them. An
+{-| `needs` has the packages it may import from. `views` has the signature of each kernel name for the definitions
+that use it: by module, definition and kernel name. `added` has what the headers of effect modules add to them. An
 `unavailable` module needs packages that are not here.
 -}
 type alias Package =
@@ -45,18 +46,18 @@ type alias Profile =
 
 
 type alias Source =
-    { home : ModuleId, path : String, tree : Parsing.Report }
+    { home : ModuleId, path : String, text : String, tree : Parsing.Report }
 
 
 
 -- THE FILES THEMSELVES
 
 
-{-| A line that starts at the margin with the indented lines after it. `owners` are the names after `in`. What a line
-with `given` says is for making programs, and is left out.
+{-| A line that starts at the margin with the indented lines after it. `owners` are the names after `in`, and `given`
+is what a line with that word says about making programs.
 -}
 type alias Entry =
-    { text : String, owners : List String, isGiven : Bool }
+    { text : String, owners : List String, given : String }
 
 
 entries : String -> List Entry
@@ -80,10 +81,15 @@ addLine line found =
                     continued trimmed last :: earlier
 
                 else
-                    { text = trimmed, owners = [], isGiven = False } :: found
+                    entryOf trimmed :: found
 
             [] ->
-                [ { text = trimmed, owners = [], isGiven = False } ]
+                [ entryOf trimmed ]
+
+
+entryOf : String -> Entry
+entryOf text =
+    { text = text, owners = [], given = "" }
 
 
 continued : String -> Entry -> Entry
@@ -92,10 +98,11 @@ continued line entry =
         { entry | owners = entry.owners ++ String.words (String.dropLeft 3 line) }
 
     else if String.startsWith "given " line then
-        { entry | isGiven = True }
+        -- With the space, so that ` : ` is there also when nothing is before it.
+        { entry | given = String.dropLeft 5 line }
 
-    else if entry.isGiven && List.isEmpty entry.owners then
-        entry
+    else if entry.given /= "" && List.isEmpty entry.owners then
+        { entry | given = entry.given ++ " " ++ line }
 
     else
         { entry | text = entry.text ++ " " ++ line }
@@ -279,7 +286,7 @@ sourceIn files package folder name =
             folder ++ "/src/" ++ String.join "/" name ++ ".elm"
 
         source text =
-            { home = { package = package, name = name }, path = path, tree = Parsing.parse text }
+            { home = { package = package, name = name }, path = path, text = text, tree = Parsing.parse text }
     in
     Dict.get path files |> Result.fromMaybe path |> Result.map source
 
@@ -329,9 +336,14 @@ build drafts profileEntries =
                 known =
                     primitives |> List.foldl addPrimitive declared
             in
-            Result.map2 (\made packages -> { packages = Dict.fromList packages, profile = made })
+            Result.map4
+                (\made packages meanings contents ->
+                    { packages = Dict.fromList packages, profile = made, meanings = meanings, contents = contents }
+                )
                 (profile known primitives profileEntries)
                 (drafts |> allOk (packageOf drafts known (slotsOf profileEntries)))
+                (meaningsOf known ownerOf drafts profileEntries)
+                (profileEntries |> allOk (contentsIn ownerOf) |> Result.map (List.concat >> Dict.fromList))
     in
     profileEntries |> allOk primitive |> Result.andThen finish
 
@@ -488,6 +500,121 @@ slotsOf found =
                         Nothing
             )
         |> Dict.fromList
+
+
+
+-- MEANINGS
+
+
+{-| Finds the module of a library by its name.
+-}
+type alias OwnerOf =
+    List String -> Result String ModuleId
+
+
+pinned : OwnerOf -> String -> Result String GlobalName
+pinned ownerOf text =
+    let
+        ( path, last ) =
+            divided (names text)
+    in
+    ownerOf path |> Result.map (\home -> { home = home, name = last })
+
+
+contentsIn : OwnerOf -> Entry -> Result String (List ( TypeName, GlobalName ))
+contentsIn ownerOf entry =
+    case String.words entry.text of
+        [ "contents", kind, listed ] ->
+            Result.map2 (\name function -> [ ( typeName name, function ) ])
+                (pinned ownerOf kind)
+                (pinned ownerOf listed)
+
+        _ ->
+            Ok []
+
+
+meaningsOf : Known -> OwnerOf -> List Draft -> List Entry -> Result String Meanings
+meaningsOf known ownerOf drafts profileEntries =
+    Result.map3
+        (\operators managers gifts ->
+            { operators = operators |> List.concat |> Dict.fromList
+            , gifts = managers ++ gifts |> List.concat |> Dict.fromList
+            }
+        )
+        (profileEntries |> allOk (operatorIn ownerOf))
+        (profileEntries |> allOk (managerIn known))
+        (drafts |> List.concatMap .entries |> allOk (giftIn known ownerOf))
+
+
+operatorIn : OwnerOf -> Entry -> Result String (List ( TypeName, Operator ))
+operatorIn ownerOf entry =
+    let
+        named name operator =
+            pinned ownerOf name |> Result.map (\found -> [ ( typeName found, operator ) ])
+    in
+    case String.words entry.text of
+        [ "shortcut", name, "True" ] ->
+            named name (StopsAt True)
+
+        [ "shortcut", name, "False" ] ->
+            named name (StopsAt False)
+
+        [ "application", name, "left" ] ->
+            named name AppliesLeft
+
+        [ "application", name, "right" ] ->
+            named name AppliesRight
+
+        _ ->
+            Ok []
+
+
+managerIn : Known -> Entry -> Result String (List ( String, Gift ))
+managerIn known entry =
+    let
+        ( head, written ) =
+            parted entry.text
+
+        gift slot slots functions scheme =
+            [ ( "manager:" ++ slot ++ " of " ++ slots
+              , { scheme = scheme, functions = functions |> List.map (Tuple.pair Nothing), named = True }
+              )
+            ]
+    in
+    case String.words head of
+        "manager" :: slot :: "of" :: slots :: "=" :: functions ->
+            signature known written |> Result.map (gift slot slots functions)
+
+        _ ->
+            Ok []
+
+
+giftIn : Known -> OwnerOf -> Entry -> Result String (List ( String, Gift ))
+giftIn known ownerOf entry =
+    let
+        ( functions, written ) =
+            parted entry.given
+
+        function name =
+            case names name of
+                [ _ ] ->
+                    Ok ( Nothing, name )
+
+                _ ->
+                    pinned ownerOf name |> Result.map (\found -> ( Just found.home, found.name ))
+
+        gift scheme found =
+            [ ( Tuple.first (parted entry.text), { scheme = scheme, functions = found, named = False } ) ]
+    in
+    if entry.given == "" then
+        Ok []
+
+    else
+        functions
+            |> String.words
+            |> List.filter ((/=) "")
+            |> allOk function
+            |> Result.map2 gift (signature known written)
 
 
 
