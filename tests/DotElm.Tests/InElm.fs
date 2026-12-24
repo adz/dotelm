@@ -9,14 +9,18 @@ open DotElm.Tests.Libraries
 
 let private program =
     lazy
-        (let folder = Path.Combine(root, "src/DotElm.InElm/src")
+        (let files folder = Directory.GetFiles(Path.Combine(root, folder), "*.elm") |> Array.sort
+         let files = Array.append (files "src/DotElm.InElm/src") (files "tests/DotElm.Tests/fixtures/in-elm")
          let entry home name = { Module = { Package = "app"; Name = [ home ] }; Name = name }
-         let modules, _ =
-             coreOf [
-                 for path in Directory.GetFiles(folder, "*.elm") |> Array.sort -> moduleOf (File.ReadAllText path)
-             ]
+         let modules, _ = coreOf [ for path in files -> moduleOf (File.ReadAllText path) ]
          let program =
-             [ entry "Parsing" "parse"; entry "Graph" "components"; entry "Graph" "shortestCycle" ]
+             [
+                 entry "Parsing" "parse"
+                 entry "Graph" "components"
+                 entry "Graph" "shortestCycle"
+                 entry "ShownTypes" "declared"
+                 entry "ShownTypes" "hint"
+             ]
              |> Generated.image (Bootstrap.contents catalog.Value) modules
              |> Generated.Running
          program.Start()

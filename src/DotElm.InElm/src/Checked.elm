@@ -1,0 +1,137 @@
+module Checked exposing (..)
+
+{-| What the checker knows about types, values and names. Declarations are kept by name, in the order of the names.
+-}
+
+import Dict exposing (Dict)
+import Syntax exposing (Range)
+
+
+type alias ModuleId =
+    { package : String, name : List String }
+
+
+type alias GlobalName =
+    { home : ModuleId, name : String }
+
+
+type OriginKey
+    = ValueKey GlobalName
+    | TypeKey GlobalName
+    | OperatorKey GlobalName
+
+
+{-| What a name in the source stands for. A local one is known by the number of its binding.
+-}
+type Meaning
+    = Local Int
+    | Global OriginKey
+    | Home ModuleId
+
+
+{-| A place in the source with a name whose meaning is known. `range` is the name alone, without the module before it.
+`isField` is a pattern like `{ name }`, where one word is both a field and a new name.
+-}
+type alias Mention =
+    { range : Range, meaning : Meaning, declares : Bool, isField : Bool }
+
+
+type Constraint
+    = Unconstrained
+    | Number
+    | Comparable
+    | Appendable
+    | CompAppend
+
+
+type alias VariableInfo =
+    { id : Int, constraint : Constraint, recordOnly : Bool }
+
+
+{-| A record's number is the variable for the rest of its fields. `Poison` holds the IDs of the errors that leave a type
+unknown.
+-}
+type Type
+    = Variable Int
+    | Named GlobalName (List Type)
+    | Function Type Type
+    | Unit
+    | Tuple (List Type)
+    | Record (Dict String Type) (Maybe Int)
+    | Poison (List String)
+
+
+type alias Scheme =
+    { variables : List VariableInfo, body : Type }
+
+
+type alias ConstructorInfo =
+    { name : GlobalName, index : Int, arguments : List Type, scheme : Scheme }
+
+
+type TypeShape
+    = Union (List ConstructorInfo)
+    | Alias Type
+    | Opaque
+    | Intrinsic
+
+
+type alias TypeInfo =
+    { name : GlobalName, parameters : List VariableInfo, shape : TypeShape }
+
+
+{-| A record's constructor has its fields in the order of the source.
+-}
+type ValueKind
+    = Definition
+    | Constructor GlobalName Int
+    | RecordConstructor (List String)
+    | External String
+
+
+type alias ValueInfo =
+    { name : GlobalName, scheme : Scheme, kind : ValueKind }
+
+
+{-| Joins arguments and a result into a function type.
+-}
+arrows : List Type -> Type -> Type
+arrows arguments result =
+    arguments |> List.foldr Function result
+
+
+{-| Calls a function on each item in turn, handing on what it has gathered.
+-}
+each : (item -> state -> ( made, state )) -> List item -> state -> ( List made, state )
+each step items state =
+    let
+        ( made, last ) =
+            items
+                |> List.foldl
+                    (\item ( before, now ) ->
+                        let
+                            ( one, next ) =
+                                step item now
+                        in
+                        ( one :: before, next )
+                    )
+                    ( [], state )
+    in
+    ( List.reverse made, last )
+
+
+{-| The items without repeats, each where it was first.
+-}
+distinct : List comparable -> List comparable
+distinct items =
+    items
+        |> List.foldl
+            (\item found ->
+                if List.member item found then
+                    found
+
+                else
+                    item :: found
+            )
+            []
+        |> List.reverse

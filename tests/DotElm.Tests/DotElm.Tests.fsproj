@@ -52,6 +52,7 @@
     <Compile Include="InElm.fs" />
     <Compile Include="ElmParserTests.fs" />
     <Compile Include="ElmGraphTests.fs" />
+    <Compile Include="ElmTypesTests.fs" />
     <Compile Include="GenerateTests.fs" />
     <Compile Include="BuildTests.fs" />
     <Compile Include="DebuggingTests.fs" />
