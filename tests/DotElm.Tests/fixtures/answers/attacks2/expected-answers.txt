@@ -1,8 +1,6 @@
 Q001 positive/ensures1
 Q001 promiseLeaks/requires1 of Attacks.positive
 Q001 score/ensures1
-Q007 treeTrue
-Q007 trueOnPath
 Q002 promiseLeaks
 Q004 guardedByItself
 Q004 negativeStep
@@ -11,3 +9,5 @@ Q004 ping/ensures1
 Q004 pong/ensures1
 Q004 sameTree
 Q004 twiceIsOnce
+Q007 treeTrue
+Q007 trueOnPath
