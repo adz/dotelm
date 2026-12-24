@@ -430,6 +430,25 @@ rubbish, silence and a broken connection are events like others.
 
 What a new device does is found by recording it. The recording stays as a test, and a tool could try it on every variation.
 
+## When a message cannot be read
+
+An error says what was being read, and not only which byte was wrong: "I was reading the reply from device 3. It says that
+4 bytes of data follow, but only 2 arrived."
+
+- Every part has a name for people, such as "the temperature".
+- After the parts that decide which message it is, no other message is tried, so the error is about that one.
+- The tool lists every place where reading can fail, with an example of each, and says which have no message of their own.
+  [Menhir](https://gallium.inria.fr/~fpottier/menhir/) does this for programming languages. The examples become tests.
+
+Common mistakes with advice of their own, and going on after an error at a marked place, are for text that people write.
+They come with text commands, such as those of laboratory instruments.
+
+## Text, and languages
+
+Binary messages with fixed limits come first, then commands of one line. Parts inside parts to any depth come only when a
+device or a file needs them, but nothing in the description may rule them out. A whole language such as Elm is not a goal:
+its layout rules, comments and advice need a parser written by hand.
+
 ## What exists
 
 | | Reads and writes | State machine | Proofs |

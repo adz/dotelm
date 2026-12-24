@@ -32,8 +32,11 @@ A trial application written with only what `dotelm new` gives (shared costs, 23 
 divides by an unknown number (`n // people <= n`) runs out of time, `compare` is not known to proofs, and the 20 changed
 programs of a check take 1.5 s each, a third of it for starting the tests in a process of their own.
 
-Our own tools move to Elm (14) as a part of making the check fast (18): a pure function whose code and arguments did not change needs no
-new test. One measured piece comes first, the formatter.
+Our own tools move to Elm (14) as a part of making the check fast (18): a pure function whose code and arguments did not
+change needs no new test, and a proof can replace the tests of a rule, because it covers every input and is kept until the
+code changes. For each piece, its tests are written as rules, and the tests of every rule that is proved are deleted.
+Tests stay for what a proof takes for granted: the prover, the .NET code that the compiler writes, and effects. One
+measured piece comes first.
 
 **11: Serious applications, each in its own repository.** Which applications will exercise the compiler in real use?
 They must run in real use, and what they show up must be fixed here.

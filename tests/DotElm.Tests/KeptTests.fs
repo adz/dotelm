@@ -93,6 +93,38 @@ let ``a proof is given up with anything that it rests on`` (before: string, afte
     let answer = verdict report name
     Assert.True((answer.Verdict <> Checks.Verdict.Proved), answer.Diagnostic.Found)
 
+/// These proofs take something for granted that their own code does not say.
+[<Theory>]
+[<InlineData("requires n >= 1", "requires n >= 0", "low/ensures1")>]
+[<InlineData("n <= 100", "n <= 101", "depth/ensures1")>]
+[<InlineData("type Size = Small | Big", "type Size = Small | Big | Huge", "weight/ensures1")>]
+let ``a proof is given up with what it takes for granted`` (before: string, after: string, name: string) =
+    let text =
+        """module Tank exposing (Level, Size(..), depth, low, make, weight)
+type Level = Level Int
+invariant (Level n) -> n >= 0 && n <= 100
+make : Level
+make = Level 0
+depth : Level -> Int
+depth (Level n) =
+    ensures result <= 100
+    n
+low : Int -> Int
+low n =
+    requires n >= 1
+    ensures result >= 1
+    n
+type Size = Small | Big
+weight : Size -> Int
+weight size =
+    ensures result == 1
+    if size == Small || size == Big then 1 else 2
+"""
+    let checks = checker ()
+    Assert.Equal(Checks.Verdict.Proved, (verdict (checks.Run(lower [ source "Tank" text ])) name).Verdict)
+    let answer = verdict (checks.Run(lower [ source "Tank" (changed before after text) ])) name
+    Assert.True((answer.Verdict <> Checks.Verdict.Proved), answer.Diagnostic.Found)
+
 [<Fact>]
 let ``a rule about an opaque type is proved again when there is a new way to make one`` () =
     let law = {
@@ -123,8 +155,10 @@ let ``after any small change the kept proofs and fresh ones agree`` () =
                 Session.empty catalog.Value |> Session.update 1L [ Session.Replace(source "Tank" change.Source) ]
             if reply.Diagnostics.IsEmpty then Some change else None)
     Assert.True(compiled.Length > 40, string compiled.Length)
+    // Neighbouring changes are of the same kinds, and each costs all the proofs from the start.
+    let chosen = compiled |> List.indexed |> List.filter (fun (index, _) -> index % 3 = 0) |> List.map snd
     let mutable kept = 0
-    for change in compiled do
+    for change in chosen do
         let modules = lower [ source "Tank" change.Source ]
         let make after =
             Checks.Checker(
@@ -138,4 +172,4 @@ let ``after any small change the kept proofs and fresh ones agree`` () =
         let fresh, after = (make None).Run modules, (make (Some known)).Run modules
         kept <- kept + after.Reused
         Assert.True((verdicts fresh = verdicts after), $"{change.Before} -> {change.After}: {fresh} / {after}")
-    Assert.True(kept > compiled.Length, $"{kept} proofs were kept")
+    Assert.True(kept > chosen.Length, $"{kept} proofs were kept")

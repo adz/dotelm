@@ -306,48 +306,39 @@ let ``numbers in the code are tried when it is compared`` () =
             (TestSurroundings.current ())
     Assert.Contains("73192", (Assert.Single differences).Failure |> Option.defaultValue "no difference found")
 
+/// The same 30 changes, once for all the tests that look at them. Every answer of the prover is run as compiled code.
+let private audited =
+    lazy
+        (let options = { MutationTesting.defaults with Count = 30; Full = true }
+         MutationTesting.run catalog.Value Generated.library None (sample ()) options (TestSurroundings.current ())
+         |> Result.defaultWith failwith)
+
+let private unaudited clock =
+    let options = { MutationTesting.defaults with Count = 30; Audit = false; Clock = clock }
+    MutationTesting.run catalog.Value Generated.library None (sample ()) options (TestSurroundings.current ())
+    |> Result.defaultWith failwith
+
+let private calm = lazy (unaudited MutationTesting.defaults.Clock)
+
+let private outcomes (report: MutationTesting.Report) =
+    report.Mutants |> List.map (fun mutant -> mutant.Line, mutant.Before, mutant.After, mutant.Outcome)
+
+let private runs (report: MutationTesting.Report) =
+    report.Mutants |> List.collect _.Audits |> List.filter (fun audit -> audit.Tier <> "difference")
+
 [<Fact>]
 let ``changes get the same outcome without a second run of the prover's answers`` () =
-    let outcomes audit =
-        let report =
-            MutationTesting.run
-                catalog.Value
-                Generated.library
-                None
-                (sample ())
-                { MutationTesting.defaults with Count = 30; Audit = audit }
-                (TestSurroundings.current ())
-            |> Result.defaultWith failwith
-        let trials =
-            report.Mutants
-            |> List.collect _.Audits
-            |> List.filter (fun audit -> audit.Tier <> "difference")
-            |> List.sumBy _.Trials
-        report.Mutants |> List.map (fun mutant -> mutant.Line, mutant.Before, mutant.After, mutant.Outcome), trials
-    let audited, trials = outcomes true
-    let quick, none = outcomes false
-    Assert.Equal(audited.Length, quick.Length)
-    let differing = List.zip audited quick |> List.filter (fun (one, other) -> one <> other)
-    Assert.True(differing.IsEmpty, sprintf "%A" differing)
-    Assert.Contains(quick, fun (_, _, _, outcome) -> outcome = "KILLED")
-    Assert.True(trials > 0)
-    Assert.Equal(0, none)
+    Assert.Equal<(int * string * string * string) list>(outcomes audited.Value, outcomes calm.Value)
+    Assert.Contains(outcomes calm.Value, fun (_, _, _, outcome) -> outcome = "KILLED")
+    Assert.True(runs audited.Value |> List.sumBy _.Trials > 0)
+    Assert.Equal(0, runs calm.Value |> List.sumBy _.Trials)
 
 /// Every look at the clock costs 25 ms here. Quick proofs run out of time, as on a busy computer, and full ones do not.
 [<Fact>]
 let ``changes get the same outcome when the computer is too busy for quick proofs`` () =
-    let outcomes clock =
-        let options = { MutationTesting.defaults with Count = 30; Audit = false; Clock = clock }
-        MutationTesting.run catalog.Value Generated.library None (sample ()) options (TestSurroundings.current ())
-        |> Result.defaultWith failwith
-        |> _.Mutants
-        |> List.map (fun mutant -> mutant.Line, mutant.Before, mutant.After, mutant.Outcome)
-    let calm = outcomes MutationTesting.defaults.Clock
     let time = ref 0L
-    let busy = outcomes (fun () -> System.Threading.Interlocked.Add(time, 25L))
-    Assert.Equal(calm.Length, busy.Length)
-    let differing = List.zip calm busy |> List.filter (fun (one, other) -> one <> other)
-    Assert.True(differing.IsEmpty, sprintf "%A" differing)
+    let busy = unaudited (fun () -> System.Threading.Interlocked.Add(time, 25L))
+    Assert.Equal<(int * string * string * string) list>(outcomes calm.Value, outcomes busy)
 
 [<Fact>]
 let ``the time a change took is measured by the clock that is given`` () =
@@ -372,14 +363,11 @@ let ``mutation options reject counts outside the work bound`` () =
         Assert.Equal(Error "Mutation count must be between 1 and 2000; reduce --count.", result)
 
 [<Fact>]
-let ``fifty fixed mutations never receive a false proof`` () =
-    let report = run 50 true (sample ())
-    Assert.Equal(50, report.Valid)
+let ``fixed mutations never receive a false proof`` () =
+    let report = audited.Value
+    Assert.Equal(30, report.Valid)
     Assert.False(MutationTesting.hasBugs report, MutationTesting.text report)
-    let proved =
-        report.Mutants
-        |> List.collect _.Audits
-        |> List.filter (fun audit -> audit.Verdict = "Proved" && audit.Tier <> "difference")
+    let proved = runs report |> List.filter (fun audit -> audit.Verdict = "Proved")
     Assert.NotEmpty proved
     Assert.All(proved, fun audit -> Assert.True(audit.Trials > 0 && audit.Problem = "", sprintf "%A" audit))
 

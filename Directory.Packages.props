@@ -9,6 +9,7 @@
     <PackageVersion Include="Axial.Network" Version="0.19.0" />
     <PackageVersion Include="Axial.Process" Version="0.19.0" />
     <PackageVersion Include="FSharp.Core" Version="10.1.204" />
+    <PackageVersion Include="Mono.Cecil" Version="0.11.6" />
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.0" />
     <PackageVersion Include="Microsoft.ILVerification" Version="10.0.0" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />

@@ -3,6 +3,12 @@
 The open work is in [plan.md](plan.md). These are the acceptance requirements for implemented milestones.
 Each proof belongs to `mise run check`.
 
+While you work, use `mise run affected`. It builds, and runs only the tests that your changes can affect since the last
+pass. `tools/Affected` reads the built assemblies, finds all the code that each test can reach, and leaves a test out only
+when none of that code changed, and none of the files that it could read. A comment, or a line that moved, affects only
+the tests that read source files. Run `mise run check` before a release: only that covers the scores, the speed and
+installing.
+
 | Milestone | Proof |
 | --- | --- |
 | 1: Skeleton | Vendored checksums are verified by a test; a broken test fails the command |

@@ -26,6 +26,10 @@ dotnet tests/DotElm.Speed/bin/Release/net10.0/DotElm.Speed.dll
 scripts/test-install.sh
 """
 
+[tasks.affected]
+description = "Build, and run only the tests that the changes since the last pass can affect"
+run = "scripts/affected.sh"
+
 [tasks.install]
 description = "Install dotelm for this user, in ~/.local"
 run = "scripts/install.sh"

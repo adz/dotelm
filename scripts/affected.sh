@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Builds, and runs only the tests that the changes since the last pass can affect (tools/Affected).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[ "${1:-}" = --no-build ] || dotnet build DotElm.slnx -v q -m:1 -nr:false -p:UseSharedCompilation=false
+affected="dotnet tools/Affected/bin/Debug/net10.0/Affected.dll"
+$affected show
+filter=$($affected filter)
+case "$filter" in
+"") ;;
+all) dotnet test tests/DotElm.Tests --no-build -v q --logger "console;verbosity=minimal" ;;
+*) dotnet test tests/DotElm.Tests --no-build -v q --logger "console;verbosity=minimal" --filter "$filter" ;;
+esac
+# Only reached when every test passed.
+$affected passed

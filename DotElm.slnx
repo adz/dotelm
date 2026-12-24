@@ -5,6 +5,7 @@
   <Project Path="src/DotElm.Core/DotElm.Core.csproj" />
   <Project Path="src/DotElm.Programs/DotElm.Programs.fsproj" />
   <Project Path="src/DotElm.Cli/DotElm.Cli.fsproj" />
+  <Project Path="tools/Affected/Affected.fsproj" />
   <Project Path="tools/Readability/Readability.fsproj" />
   <Project Path="tests/DotElm.Speed/DotElm.Speed.fsproj" />
   <Project Path="tests/DotElm.Tests/DotElm.Tests.fsproj" />
