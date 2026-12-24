@@ -132,6 +132,8 @@ let private run (arguments: string array) =
     if arguments = [| "programs" |] then
         Programs.run catalog application
         0
+    elif arguments.Length >= 2 && arguments[0] = "opened" then
+        Opened.run catalog arguments[1]
     elif arguments.Length = 2 && arguments[0] = "folder" then
         let server, client = serve ()
         use server = server

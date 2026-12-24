@@ -9,6 +9,7 @@
     <Compile Include="Editor.fs" />
     <Compile Include="Programs.fs" />
     <Compile Include="Folder.fs" />
+    <Compile Include="Opened.fs" />
     <Compile Include="Program.fs" />
     <Content Include="Programs.elm" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../src/DotElm.Cli/DotElm.Cli.fsproj" />

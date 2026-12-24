@@ -51,6 +51,7 @@
     <Compile Include="ChecksInduction.fs" />
     <Compile Include="ChecksRules.fs" />
     <Compile Include="ChecksContracts.fs" />
+    <Compile Include="ChecksOpened.fs" />
     <Compile Include="ChecksReplay.fs" />
     <Compile Include="ChecksKept.fs" />
     <Compile Include="Checks.fs" />
