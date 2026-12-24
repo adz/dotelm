@@ -32,6 +32,11 @@ checked instructions because an overflow fault says where it happened and with w
 Items are put in an array to begin with the last, so mapping 1,000,000 numbers allocates 96 MB where the C# version, which
 copies the list, allocates 160 MB. The same is done wherever a program says `List.foldl f start (List.reverse items)`.
 
+To read a text one place at a time, write `List.head (String.toList (String.dropLeft place text))`, on one line or with
+`|>`. Compiled code looks at that place and copies nothing: a scan of 20,000 characters takes 19 ms, where copying the rest
+of the text at every place took 3 seconds. Places count as in `String.length`, so step over a character beyond `0xFFFF`
+by two. Keep the three calls together: with a `let` between them the text is copied.
+
 The trial's tree took 66 ms: it had one class with nulls for empty trees, where a real custom type has a case for each and a
 tag (120 MB allocated against 105 MB).
 

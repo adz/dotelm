@@ -411,6 +411,37 @@ let ``folding a reversed list keeps Elm's order, whatever the function's shape``
     let step = "\\x -> if x == 5000 then Debug.todo \"early\" else if x == 8000 then Debug.todo \"late\" else x"
     Assert.Contains("late", fault $"it = List.map ({step}) (List.range 1 9000)")
 
+let private at = "at i text = List.head (String.toList (String.dropLeft i text))\n"
+
+[<Fact>]
+let ``the character at a place in a text is what elm core gives`` () =
+    // Beside the same through a let, which is worked out as it is written.
+    let slow = "slow i text = let rest = String.toList (String.dropLeft i text) in List.head rest\n"
+    let texts = [ ""; "a"; "word"; "a\u{1F648}b"; "\u{1F648}\u{1F649}"; "\u{00E9}\u{4E2D}" ]
+    for text in texts do
+        let same = $"same i = at i \"{text}\" == slow i \"{text}\"\n"
+        let places = "List.range -3 7 ++ [ 9223372036854775807, -9223372036854775808 ]"
+        shows "True" $"{at}{slow}{same}it = List.all same ({places})"
+    shows "[Just 'w',Just 'o',Nothing]" $"{at}it = [ at 0 \"word\", at 1 \"word\", at 4 \"word\" ]"
+    shows "Just 'r'" "it = \"word\" |> String.dropLeft 2 |> String.toList |> List.head"
+
+[<Fact>]
+let ``looking at every place in a text copies nothing`` () =
+    let body =
+        "module M exposing (..)\n"
+        + at
+        + "count i text = case at i text of\n"
+        + "    Just c -> if c == 'a' then count (i + 1) text else -1\n"
+        + "    Nothing -> i\n"
+        + "it = count 0 (String.repeat 20000 \"a\")"
+    let running = Generated.Running(compile [ source "M" body ])
+    let before = GC.GetAllocatedBytesForCurrentThread()
+    running.Start()
+    let bytes = GC.GetAllocatedBytesForCurrentThread() - before
+    Assert.Equal("20000", running.Show("M", "it"))
+    // The rest of the text at every place would be 400,000,000 bytes.
+    Assert.InRange(bytes, 0L, 2_000_000L)
+
 /// Literals around everything that could make a check with a known operand go wrong.
 let private literals = [
     Int64.MinValue

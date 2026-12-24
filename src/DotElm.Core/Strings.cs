@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 
 namespace DotElm.Core;
@@ -80,6 +81,22 @@ public static class Strings
         for (; !runes.IsEmpty; runes = runes.Tail)
             made.Append(runes.Head.ToString());
         return made.ToString();
+    }
+
+    static readonly Maybe<Rune>.Just[] Plain =
+    [
+        .. Enumerable.Range(0, 128).Select(code => new Maybe<Rune>.Just(new Rune(code))),
+    ];
+
+    /// <summary><c>List.head (String.toList (String.dropLeft place text))</c> without the rest of the text.</summary>
+    [Elm("Elm.Kernel.String.at")]
+    public static Maybe<Rune> CharacterAt(long place, string text)
+    {
+        var index = Math.Max(place, 0);
+        if (index >= text.Length)
+            return Maybe<Rune>.Nothing.Value;
+        var unit = text[(int)index];
+        return unit < 128 ? Plain[unit] : new Maybe<Rune>.Just(At(text, (int)index, out _));
     }
 
     [Elm("Elm.Kernel.String.map")]

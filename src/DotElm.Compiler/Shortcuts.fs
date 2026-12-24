@@ -7,11 +7,29 @@ open System.Runtime.CompilerServices
 open DotElm.Compiler.Checking
 open DotElm.Compiler.Core
 
-/// elm/core's `List`, whichever version the program uses. A package's name here ends with its version.
-let private isList (id: ModuleId) = id.Name = [ "List" ] && id.Package.StartsWith("elm/core@", StringComparison.Ordinal)
+/// One of elm/core's modules, whichever version the program uses. A package's name here ends with its version.
+let private isCore name (id: ModuleId) =
+    id.Name = [ name ] && id.Package.StartsWith("elm/core@", StringComparison.Ordinal)
+
+let private isList = isCore "List"
 
 /// Folds from the last item, without a reversed copy. Its type is that of `foldl`.
 let private foldReversed = "Elm.Kernel.List.foldReversed"
+
+/// The character at a place in a text, without a copy of the rest of the text.
+let private characterAt = "Elm.Kernel.String.at"
+
+/// A call of one of elm/core's functions.
+let private (|CoreCall|_|) home name (item: Expr) =
+    match item.Form with
+    | Form.Apply({ Form = Form.Global(called, _) }, given) when isCore home called.Module && called.Name = name ->
+        Some given
+    | _ -> None
+
+let private isListHead (item: Expr) =
+    match item.Form with
+    | Form.Global(called, _) -> isList called.Module && called.Name = "head"
+    | _ -> false
 
 /// `List.foldl f start (List.reverse items)`. elm/core's `foldr` is this beyond about 2,000 items, and its `map` and
 /// `filter` are made of `foldr`.
@@ -24,6 +42,12 @@ let rec private rewrite (item: Expr) =
         ->
         let head = { head with Form = Form.External(foldReversed, types) }
         { item with Form = Form.Apply(head, [ step; start; items ]) }
+    | Form.Apply(called, [ CoreCall "String" "toList" [ CoreCall "String" "dropLeft" [ place; text ] ] ]) when
+        isListHead called
+        ->
+        let kind = Type.Function(place.Type, Type.Function(text.Type, item.Type))
+        let called = { called with Type = kind; Form = Form.External(characterAt, []) }
+        { item with Form = Form.Apply(called, [ place; text ]) }
     | _ -> { item with Form = form }
 
 /// Functions of elm/core's `List` that have a loop of their own, by name, with what runs instead of their bodies.
@@ -52,10 +76,11 @@ let private looped view (definition: Definition) =
         { definition with Body = { definition.Body with Form = Form.Lambda(parameters, call) } }
     | _ -> definition
 
-let rec private needs (item: Expr) =
+/// The first use of a view, which has its type.
+let rec private tryUse wanted (item: Expr) =
     match item.Form with
-    | Form.External(view, _) when view = foldReversed -> true
-    | form -> Exprs.children form |> List.exists needs
+    | Form.External(view, _) when view = wanted -> Some item
+    | form -> Exprs.children form |> List.tryPick (tryUse wanted)
 
 /// What was made of each module, so that an unchanged module stays the same object and its image is reused.
 let private made = ConditionalWeakTable<Module, Module>()
@@ -77,10 +102,17 @@ let private apply (scheme: Scheme) (item: Module) =
                 item.Externals
         else
             item.Externals
-    if definitions |> List.exists (snd >> List.exists (fun definition -> needs definition.Body)) then
-        { item with Definitions = definitions; Externals = externals.Add(foldReversed, scheme) }
-    else
+    let used view = definitions |> List.tryPick (snd >> List.tryPick (fun definition -> tryUse view definition.Body))
+    let added =
+        List.choose id [
+            used foldReversed |> Option.map (fun _ -> foldReversed, scheme)
+            used characterAt |> Option.map (fun call -> characterAt, { Variables = []; Body = call.Type })
+        ]
+    if added.IsEmpty then
         item
+    else
+        let externals = added |> List.fold (fun externals (view, scheme) -> Map.add view scheme externals) externals
+        { item with Definitions = definitions; Externals = externals }
 
 /// The modules to compile, when the libraries have what the shorter expressions call.
 let run (library: Generate.Library.Library) (modules: Map<ModuleId, Module>) : Map<ModuleId, Module> =
@@ -89,6 +121,6 @@ let run (library: Generate.Library.Library) (modules: Map<ModuleId, Module>) : M
         |> Map.tryFindKey (fun id _ -> isList id)
         |> Option.bind (fun home -> Definitions.tryFindIn modules { Module = home; Name = "foldl" })
     match foldl with
-    | Some(_, definition) when loops.Values |> Seq.forall library.Functions.ContainsKey ->
+    | Some(_, definition) when Seq.append [ characterAt ] loops.Values |> Seq.forall library.Functions.ContainsKey ->
         modules |> Map.map (fun _ item -> made.GetValue(item, fun item -> apply (signature definition) item))
     | _ -> modules
