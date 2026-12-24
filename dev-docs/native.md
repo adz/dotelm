@@ -74,7 +74,7 @@ part equal to the F# one, so a change to one needs the same change to the other.
 | Written types and type declarations | `ResolveTypes`, `TypeText`, `Reports` | `ElmTypesTests`: every Elm file here, and declarations made at random |
 | Imports, names, operators, what is exposed | `Imports`, `Scope`, `Lookup`, `Definitions`, `Exports`, `Resolve` | `ElmCheckingTests`: every Elm file here, and texts with random mistakes, permissions and failed imports |
 | Types, missing cases, what importers see | `Solve`, `Infer`, `Coverage`, `Interfaces`, `Checking` | the same tests, which compare all that is found out about a module |
-| Which modules to check, in what surroundings | not yet | |
+| Libraries, which modules to check, in what order and surroundings | `Json`, `Catalog`, `Project` | `ElmProjectTests`: the libraries, and random projects with circles, wrong names and missing modules |
 | From checked modules to C | not yet | |
 
 Reading 100,000 lines into trees, on the same laptop:
@@ -86,19 +86,22 @@ Reading 100,000 lines into trees, on the same laptop:
 | Elm parser on .NET, its trees turned into the F# ones | 188 ms |
 | Elm parser through C, `-O2` | 62 ms |
 
-From the same text to everything that a check finds, without the proofs:
+From the same text to everything that a check finds, without the proofs, on one core:
 
 | | Time | Memory made |
 | --- | --- | --- |
 | F# | 765 ms | 978 MB |
 | Elm on .NET | 1,068 ms | 1,776 MB |
+| Elm through C, `-O2`, a new process that reads and checks the libraries too | 544 ms | 92 MB kept |
 
-No single part of the Elm version stands out: it makes more small values, and .NET charges for each. Through C the
-parser took less than half the time it takes on .NET, so the next measurement is the whole check through C.
+The C program was tried outside this repository. Its interfaces are the same, byte for byte, as those of F#. Each module
+is parsed and checked in a work area of at most 11 MB. Only the result is copied out, and the next module uses the area
+again. Without that the same program takes 1,020 ms and 1,361 MB: most of the time went to memory that nothing needs.
 
-The tool changes over when the parts in Elm give the same answers and are about as fast. Turning what one part gives into
-the values of the F# compiler costs too much, so the lexer, parser, name lookup and types change over together. The last
-compiler that works builds the next one.
+Modules that do not import one another can be checked at once, which neither number uses.
+
+The tool changes over when the parts in Elm give the same answers and are about as fast. On .NET they are slower, so they
+change over as a native program. The last compiler that works builds the next one.
 
 ## Next
 

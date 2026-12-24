@@ -1,0 +1,521 @@
+module Project exposing (Outcome, Settings, Written, check)
+
+{-| Checks a whole project: finds out what depends on what, and checks each module after everything it imports.
+-}
+
+import Array
+import Catalog exposing (Catalog, Source)
+import Checked exposing (..)
+import Checking
+import Codes
+import Context exposing (Context)
+import Dict exposing (Dict)
+import Graph
+import Parsing
+import Reports exposing (Diagnostic, Related)
+import Resolve exposing (ResolvedModule)
+import Set exposing (Set)
+import Syntax exposing (Header(..), Import(..), Located(..), QualifiedName, Range)
+
+
+{-| A module as someone wrote it, with the name that its place in the project gives it.
+-}
+type alias Written =
+    { name : List String, path : String, text : String }
+
+
+{-| Only a library may have foreign modules. With `lastCounts`, naming a type again in a second import replaces what the
+name meant.
+-}
+type alias Settings =
+    { isLibrary : Bool, lastCounts : Bool }
+
+
+{-| Every error in the order of the files, and what each module without errors offers, those of the libraries included.
+-}
+type alias Outcome =
+    { errors : List Diagnostic, interfaces : List Interface }
+
+
+{-| A module's identity in a form that dictionaries can hold.
+-}
+type alias Key =
+    ( String, List String )
+
+
+keyOf : ModuleId -> Key
+keyOf { package, name } =
+    ( package, name )
+
+
+dotted : List String -> String
+dotted =
+    String.join "."
+
+
+{-| `origins` says where the module declares its values.
+-}
+type alias Done =
+    { dependency : Dependency, origins : Dict String Related, errors : List Diagnostic }
+
+
+check : Settings -> Catalog -> List Written -> Outcome
+check settings catalog written =
+    let
+        own { name, path, text } =
+            { home = { package = "app", name = name }, path = path, tree = Parsing.parse text }
+
+        sources =
+            (Dict.values catalog.packages |> List.concatMap (.sources >> Dict.values))
+                ++ List.map own written
+                |> List.map (\source -> ( keyOf source.home, source ))
+                |> Dict.fromList
+
+        views =
+            Set.fromList ("app" :: Dict.keys catalog.packages)
+                |> Set.toList
+                |> List.map (\package -> ( package, visibleTo catalog sources package ))
+                |> Dict.fromList
+
+        moduleOf _ source =
+            let
+                seen =
+                    Dict.get source.home.package views |> Maybe.withDefault Dict.empty
+            in
+            { source = source, visible = seen, edges = edgesOf catalog seen source }
+
+        plan =
+            { settings = settings, catalog = catalog, modules = Dict.map moduleOf sources }
+
+        done =
+            groupsOf plan |> List.foldl (group plan) Dict.empty |> Dict.values
+    in
+    { errors = done |> List.concatMap .errors |> Reports.arrange
+    , interfaces = done |> List.filterMap offered
+    }
+
+
+{-| Modules that import one another go together, after everything that they import.
+-}
+groupsOf : Plan -> List (List Key)
+groupsOf { modules } =
+    let
+        keys =
+            Dict.keys modules
+
+        numbers =
+            keys |> List.indexedMap (\index key -> ( key, index )) |> Dict.fromList
+
+        byNumber =
+            Array.fromList keys
+
+        numbersOf one =
+            one.edges.targets |> List.filterMap (\key -> Dict.get key numbers)
+    in
+    Dict.values modules
+        |> List.map numbersOf
+        |> Graph.components
+        |> List.map (List.filterMap (\index -> Array.get index byNumber))
+
+
+offered : Done -> Maybe Interface
+offered done =
+    case done.dependency of
+        Ready contract ->
+            Just contract
+
+        Blocked _ _ _ ->
+            Nothing
+
+
+
+-- WHAT DEPENDS ON WHAT
+
+
+{-| A module with the modules it may import, by name, and those it does import. Several can have one name.
+-}
+type alias Module =
+    { source : Source, visible : Dict (List String) (List ModuleId), edges : Edges }
+
+
+type alias Edges =
+    { targets : List Key, errors : List Diagnostic }
+
+
+visibleTo : Catalog -> Dict Key Source -> String -> Dict (List String) (List ModuleId)
+visibleTo catalog sources package =
+    let
+        exposedBy id =
+            Dict.get id catalog.packages
+                |> Maybe.map .exposed
+                |> Maybe.withDefault []
+                |> List.map (\name -> { package = id, name = name })
+
+        own =
+            sources |> Dict.values |> List.map .home |> List.filter (\home -> home.package == package)
+
+        others =
+            case Dict.get package catalog.packages of
+                Just found ->
+                    found.needs
+
+                Nothing ->
+                    Dict.keys catalog.packages
+
+        add home =
+            Dict.update home.name (Maybe.withDefault [] >> (::) home >> Just)
+    in
+    own ++ List.concatMap exposedBy others |> List.foldr add Dict.empty
+
+
+isCore : Catalog -> Source -> Bool
+isCore catalog source =
+    source.home.package == catalog.profile.language.int.home.package
+
+
+defaultsOf : Catalog -> Source -> List Import
+defaultsOf catalog source =
+    if isCore catalog source then
+        []
+
+    else
+        catalog.profile.defaults
+
+
+edgesOf : Catalog -> Dict (List String) (List ModuleId) -> Source -> Edges
+edgesOf catalog seen source =
+    let
+        nameOf (Import name _ _) =
+            name
+
+        imports =
+            (defaultsOf catalog source |> List.map nameOf)
+                ++ (source.tree.imports |> List.map (\(At _ item) -> nameOf item))
+
+        one ((At _ parts) as name) ( found, reports ) =
+            if List.take 2 parts == [ "Elm", "Kernel" ] then
+                ( found, reports )
+
+            else
+                case target catalog seen name of
+                    Ok home ->
+                        ( keyOf home :: found, reports )
+
+                    Err wrong ->
+                        ( found, reports |> wrong )
+
+        ( targets, problems ) =
+            if source.tree.header == Nothing then
+                ( [], Reports.empty source.path )
+
+            else
+                imports |> List.foldl one ( [], Reports.empty source.path )
+    in
+    { targets = List.reverse targets, errors = Reports.arranged problems }
+
+
+{-| The module that an import means, or the error to report.
+-}
+target :
+    Catalog
+    -> Dict (List String) (List ModuleId)
+    -> QualifiedName
+    -> Result (Reports.Reports -> Reports.Reports) ModuleId
+target catalog seen (At range parts) =
+    let
+        packages =
+            Dict.values catalog.packages
+
+        wrong code expected found =
+            Err (Reports.report code range expected found [] >> Tuple.second)
+    in
+    case ( packages |> List.filterMap (.unavailable >> Dict.get parts), Dict.get parts seen ) of
+        ( missing :: _, _ ) ->
+            wrong "R001"
+                "a module whose dependencies are bundled"
+                ("module '"
+                    ++ dotted parts
+                    ++ "' requires "
+                    ++ String.join " and " missing
+                    ++ ", which are not bundled"
+                )
+
+        ( [], Just [ home ] ) ->
+            Ok home
+
+        ( [], Just homes ) ->
+            wrong "R003"
+                "one module with this name"
+                ("'" ++ dotted parts ++ "' in " ++ (homes |> List.map .package |> List.sort |> String.join ", "))
+
+        ( [], Nothing ) ->
+            if packages |> List.any (.sources >> Dict.member parts) then
+                wrong "R001" "visible module" ("unexposed module '" ++ dotted parts ++ "'")
+
+            else
+                wrong "R001" "visible module" ("unknown module '" ++ dotted parts ++ "'")
+
+
+
+-- CHECKING
+
+
+type alias Plan =
+    { settings : Settings, catalog : Catalog, modules : Dict Key Module }
+
+
+{-| Checks modules that import one another, or a single one. What else they import is done.
+-}
+group : Plan -> List Key -> Dict Key Done -> Dict Key Done
+group plan members before =
+    let
+        cycle =
+            cycleOf plan members
+
+        imported key =
+            case ( cycle, List.member key members ) of
+                ( Just error, True ) ->
+                    Just ( key, { dependency = blocked key Nothing [ error.id ], origins = Dict.empty, errors = [] } )
+
+                _ ->
+                    Dict.get key before |> Maybe.map (Tuple.pair key)
+
+        one key found =
+            case Dict.get key plan.modules of
+                Just item ->
+                    Dict.insert key
+                        (checkOne plan (item.edges.targets |> List.filterMap imported |> Dict.fromList) cycle item)
+                        found
+
+                Nothing ->
+                    found
+    in
+    members |> List.foldl one before
+
+
+blocked : Key -> Maybe Surface -> List String -> Dependency
+blocked ( package, name ) =
+    Blocked { package = package, name = name }
+
+
+checkOne : Plan -> Dict Key Done -> Maybe Diagnostic -> Module -> Done
+checkOne plan imported cycle item =
+    let
+        { home, path, tree } =
+            item.source
+
+        syntax =
+            syntaxErrors item.source
+
+        misplaced =
+            case tree.header of
+                Just (At _ (Header _ (At range name) _)) ->
+                    if name == home.name then
+                        []
+
+                    else
+                        [ create "G003" path range ("module " ++ dotted home.name) ("module " ++ dotted name) [] ]
+
+                Nothing ->
+                    []
+
+        -- Every member has the error, so that none counts as checked. It is shown once.
+        here =
+            cycle |> Maybe.map List.singleton |> Maybe.withDefault []
+
+        context =
+            contextOf plan imported item (syntax ++ item.edges.errors ++ misplaced ++ here) syntax
+    in
+    case Resolve.resolve context tree of
+        Nothing ->
+            { dependency = blocked (keyOf home) Nothing (List.map .id syntax), origins = Dict.empty, errors = syntax }
+
+        Just resolved ->
+            let
+                found =
+                    Checking.check context resolved
+            in
+            { dependency = found.dependency
+            , origins = valuesOf resolved
+            , errors = found.errors
+            }
+
+
+create : String -> String -> Range -> String -> String -> List Related -> Diagnostic
+create code path range expected found related =
+    let
+        ( id, _ ) =
+            Reports.empty path |> Reports.report code range expected found related
+    in
+    { id = id
+    , code = code
+    , path = path
+    , range = range
+    , expected = expected
+    , found = found
+    , hint = Codes.hint code
+    , related = related
+    }
+
+
+{-| What the parser found, in its own words.
+-}
+syntaxErrors : Source -> List Diagnostic
+syntaxErrors { path, tree } =
+    let
+        one { problem, range } reports =
+            reports
+                |> Reports.report "P001" range problem.expected problem.found []
+                |> Tuple.second
+                |> Reports.advise problem.hint
+    in
+    tree.errors |> List.foldl one (Reports.empty path) |> .errors |> List.reverse
+
+
+valuesOf : ResolvedModule -> Dict String Related
+valuesOf resolved =
+    let
+        value ( key, place ) =
+            case key of
+                ValueKey { name } ->
+                    Just ( name, place )
+
+                _ ->
+                    Nothing
+    in
+    resolved.origins |> List.filterMap value |> Dict.fromList
+
+
+contextOf : Plan -> Dict Key Done -> Module -> List Diagnostic -> List Diagnostic -> Context
+contextOf { settings, catalog } imported { source, visible, edges } problems syntax =
+    let
+        library =
+            Dict.get source.home.package catalog.packages
+
+        isPinned =
+            library /= Nothing
+
+        ids =
+            syntax |> List.map .id |> Array.fromList
+
+        damage part =
+            ( part, Array.get part.errorIndex ids |> Maybe.map List.singleton |> Maybe.withDefault [] )
+
+        only ( name, homes ) =
+            case homes of
+                [ home ] ->
+                    Just ( name, home )
+
+                _ ->
+                    Nothing
+
+        { language, headers, defaults, portRules, portPayload } =
+            catalog.profile
+    in
+    { home = source.home
+    , path = source.path
+    , problems = problems
+    , damage = List.map damage source.tree.damage
+    , visible = visible |> Dict.toList |> List.filterMap only |> Dict.fromList
+    , dependencies = imported |> Dict.map (\_ done -> done.dependency)
+    , origins = imported |> Dict.map (\_ done -> done.origins)
+    , defaults = defaultsOf catalog source
+    , language = language
+    , headers = headers
+    , hidden = Set.empty
+    , primitives =
+        if isCore catalog source then
+            headers |> Dict.values |> List.map (\info -> ( info.name.name, info )) |> Dict.fromList
+
+        else
+            Dict.empty
+    , added = library |> Maybe.andThen (.added >> Dict.get source.home.name) |> Maybe.withDefault Dict.empty
+    , kernelViews = library |> Maybe.andThen (.views >> Dict.get source.home.name) |> Maybe.withDefault Dict.empty
+    , allowOperators = isPinned
+    , allowKernel = isPinned
+    , allowPorts = not isPinned
+    , allowForeign = not isPinned && settings.isLibrary
+    , lastCounts = isPinned || settings.lastCounts
+    , portRules = portRules
+    , portPayload = portPayload
+    }
+
+
+
+-- MODULES THAT IMPORT ONE ANOTHER
+
+
+{-| One error for each group of modules that import one another, at the first module's import.
+-}
+cycleOf : Plan -> List Key -> Maybe Diagnostic
+cycleOf plan members =
+    let
+        items =
+            members |> List.filterMap (\key -> Dict.get key plan.modules)
+
+        numbers =
+            members |> List.indexedMap (\index key -> ( key, index )) |> Dict.fromList
+
+        targets =
+            items |> List.map (\item -> item.edges.targets |> List.filterMap (\key -> Dict.get key numbers))
+
+        byNumber =
+            Array.fromList items
+
+        pairs numbered =
+            List.map2 Tuple.pair numbered (List.drop 1 numbered)
+                |> List.filterMap
+                    (\( from, to ) -> Maybe.map2 Tuple.pair (Array.get from byNumber) (Array.get to byNumber))
+    in
+    if List.length members == 1 && targets == [ [] ] then
+        Nothing
+
+    else
+        case Graph.shortestCycle 0 targets |> Maybe.map pairs of
+            Just ((( start, next ) :: rest) as all) ->
+                create "G001"
+                    start.source.path
+                    (siteOf start next)
+                    "acyclic module imports"
+                    (start
+                        :: List.map Tuple.second all
+                        |> List.map (.source >> .home >> .name >> dotted)
+                        |> String.join " -> "
+                    )
+                    (rest
+                        |> List.map
+                            (\( from, to ) ->
+                                { path = from.source.path
+                                , range = siteOf from to
+                                , message = "Cycle continues here."
+                                , origin = Nothing
+                                }
+                            )
+                    )
+                    |> Just
+
+            _ ->
+                Nothing
+
+
+{-| Where a module imports another one, or its name when it does so without saying.
+-}
+siteOf : Module -> Module -> Range
+siteOf from to =
+    let
+        site (At _ (Import (At range name) _ _)) =
+            if name == to.source.home.name then
+                Just range
+
+            else
+                Nothing
+    in
+    case ( from.source.tree.imports |> List.filterMap site, from.source.tree.header ) of
+        ( range :: _, _ ) ->
+            range
+
+        ( [], Just (At _ (Header _ (At range _) _)) ) ->
+            range
+
+        ( [], Nothing ) ->
+            Reports.nowhere
