@@ -34,6 +34,7 @@
     <Compile Include="Flat.fs" />
     <Compile Include="Library.fs" />
     <Compile Include="Shortcuts.fs" />
+    <Compile Include="Inlining.fs" />
     <Compile Include="EmitMethod.fs" />
     <Compile Include="Emit.fs" />
     <Compile Include="Incremental.fs" />

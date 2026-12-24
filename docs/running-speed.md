@@ -38,6 +38,11 @@ of the text at every place took 3 seconds. Places count as in `String.length`, s
 by two. Keep the three calls together: with a `let` between them the text is copied. `List.length (String.toList text)`,
 the number of characters, makes no list either.
 
+A small function that is given a function costs no call and makes no function value: `step |> andThen (\value -> ...)`,
+`Maybe.map` and `Result.andThen` run as the `case` you would write by hand. This holds for a function that doesn't call
+itself, has at most 40 parts, and calls the function it is given in one place. A parser written with its own `andThen`
+got 22% faster by it, on 25 December 2026.
+
 Comparing with a constructor that holds nothing, as in `state == Closed`, and with an empty list creates nothing.
 
 The trial's tree took 66 ms: it had one class with nulls for empty trees, where a real custom type has a case for each and a

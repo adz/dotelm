@@ -1,3 +1,5 @@
+// These replace the log of the whole process, so they take turns.
+[<Xunit.Collection("log")>]
 module DotElm.Tests.CoreTests
 
 open System
