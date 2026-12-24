@@ -62,6 +62,25 @@ bytes and then its UTF-16 units.
 
 The second and third parts only carry out requests and report what happened. A control loop uses the first two alone.
 
+## The compiler in Elm
+
+`src/DotElm.InElm` holds the parts of the compiler that are written in Elm: the lexer and the parser. The tool does not
+use them yet. `ElmParserTests` keeps them equal to the F# parser on every Elm file here and on broken texts, so a change to one
+needs the same change to the other.
+
+Reading 100,000 lines into trees, on the same laptop:
+
+| | Time |
+| --- | --- |
+| F# parser | 125 ms |
+| Elm parser on .NET | 153 ms |
+| Elm parser on .NET, its trees turned into the F# ones | 188 ms |
+| Elm parser through C, `-O2` | 62 ms |
+
+The tool changes over when a part in Elm gives the same answers and is about as fast. Turning trees into the F# ones
+costs too much, so name lookup is written in Elm first and the three change over together. The last compiler that works
+builds the next one.
+
 ## Next
 
 1. A control loop that runs natively every 10 ms, and how late its scans are, beside the same loop on .NET.

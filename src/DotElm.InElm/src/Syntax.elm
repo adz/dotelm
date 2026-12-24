@@ -1,0 +1,152 @@
+module Syntax exposing (..)
+
+{-| What the parser makes of a source text.
+-}
+
+
+{-| Offset, line and column of the start, then of the end.
+-}
+type Range
+    = Range Int Int Int Int Int Int
+
+
+type Located a
+    = At Range a
+
+
+type alias Name =
+    Located String
+
+
+type alias QualifiedName =
+    Located (List String)
+
+
+type TypeSyntax
+    = TypeVariable Name
+    | TypeName QualifiedName
+    | TypeApplication (Located TypeSyntax) (List (Located TypeSyntax))
+    | FunctionType (Located TypeSyntax) (Located TypeSyntax)
+    | UnitType
+    | TupleType (List (Located TypeSyntax))
+    | RecordType (Maybe Name) (List (Located TypeField))
+
+
+type TypeField
+    = TypeField Name (Located TypeSyntax)
+
+
+{-| A number is kept as it was written, because an Int can be too small for it.
+-}
+type Pattern
+    = VariablePattern Name
+    | WildcardPattern
+    | NumberPattern String
+    | StringPattern String
+    | CharacterPattern String
+    | ConstructorPattern QualifiedName (List (Located Pattern))
+    | UnitPattern
+    | TuplePattern (List (Located Pattern))
+    | ListPattern (List (Located Pattern))
+    | RecordPattern (List Name)
+    | ConsPattern (Located Pattern) (Located Pattern)
+    | AliasPattern (Located Pattern) Name
+
+
+type Expression
+    = Reference QualifiedName
+    | NumberLiteral String
+    | StringLiteral String
+    | CharacterLiteral String
+    | UnitExpression
+    | TupleExpression (List (Located Expression))
+    | ListExpression (List (Located Expression))
+    | RecordExpression (List (Located RecordField))
+    | RecordUpdate Name (List (Located RecordField))
+    | FieldAccess (Located Expression) Name
+    | Accessor Name
+    | OperatorFunction Name
+    | Application (Located Expression) (List (Located Expression))
+    | OperatorChain (Located Expression) (List Operation)
+    | Negation (Located Expression)
+    | IfExpression (Located Expression) (Located Expression) (Located Expression)
+    | Lambda (List (Located Pattern)) (Located Expression)
+    | LetExpression (List (Located Declaration)) (Located Expression)
+    | CaseExpression (Located Expression) (List (Located CaseBranch))
+
+
+type Operation
+    = Operation Name (Located Expression)
+
+
+type RecordField
+    = RecordField Name (Located Expression)
+
+
+type CaseBranch
+    = CaseBranch (Located Pattern) (Located Expression)
+
+
+type BindingHead
+    = Named Name (List (Located Pattern))
+    | Destructuring (Located Pattern)
+
+
+type Declaration
+    = ValueDeclaration BindingHead (Located Expression)
+    | ConditionedValue BindingHead (List (Located Condition)) (Located Expression)
+    | InvariantDeclaration Name (Located Pattern) (Located Expression)
+    | TypeAnnotation Name (Located TypeSyntax)
+    | TypeAlias Name (List Name) (Located TypeSyntax)
+    | CustomType Name (List Name) (List (Located Constructor))
+    | PortDeclaration Name (Located TypeSyntax)
+    | InfixDeclaration Associativity Int Name Name
+
+
+type ConditionKind
+    = Requires
+    | Ensures
+
+
+type Condition
+    = Condition ConditionKind (Located Expression)
+
+
+type Constructor
+    = Constructor Name (List (Located TypeSyntax))
+
+
+type Associativity
+    = LeftFirst
+    | RightFirst
+    | NoneFirst
+
+
+type Exposed
+    = ExposedValue Name
+    | ExposedType Name Bool
+    | ExposedOperator Name
+
+
+type Exposing
+    = ExposeAll
+    | Explicit (List (Located Exposed))
+
+
+type ModuleKind
+    = Ordinary
+    | Port
+    | Foreign
+    | Effect (List (Located ManagerEntry))
+
+
+type ManagerEntry
+    = ManagerEntry Name Name
+
+
+type Header
+    = Header ModuleKind QualifiedName (Located Exposing)
+
+
+type Import
+    = Import QualifiedName (Maybe Name) (Maybe (Located Exposing))
