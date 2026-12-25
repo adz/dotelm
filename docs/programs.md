@@ -226,7 +226,8 @@ before it answers, so that nothing that was answered is forgotten:
 | `Task` | one thing after another, and what to do when it fails |
 | `Time`, `Process` | the time, and waiting |
 | `Http` | requests to other computers |
-| `Json.Decode`, `Json.Encode` | reading and writing JSON |
+| `Schema` | one description of a type that reads and writes it as JSON, and gives a JSON Schema |
+| `Json.Decode`, `Json.Encode` | reading and writing JSON by hand |
 
 For settings, such as an address or a password, `main` can take a record: `main : Settings -> Task String ()`.
 `dotelm run` fills it from `settings.json` beside `elm.json`, and from environment variables such as `SETTING_TCP_PORT`

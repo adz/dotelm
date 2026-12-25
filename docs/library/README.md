@@ -33,6 +33,7 @@ the command line: `dotelm docs`, `dotelm docs Dict`, `dotelm docs Dict.get`, `do
 | [Process](Process.md) | Waits, and runs tasks beside each other. |
 | [Random](Random.md) | Random values of any kind. |
 | [Result](Result.md) | A value, or what went wrong. |
+| [Schema](Schema.md) | One description of a type, beside it, that reads the type from JSON and writes it as JSON. |
 | [Set](Set.md) | A set of unique values. |
 | [Settings.Start](Settings.Start.md) | What the compiler calls when `main` takes a record. |
 | [String](String.md) | Text: split, join, convert, trim and the like. |
