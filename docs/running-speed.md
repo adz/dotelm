@@ -79,6 +79,10 @@ into, and copies the whole array to save a version.
 | After every 100 changes | 81 ns | 1,014 ns |
 | After every 10 changes | 94 ns | 9,310 ns |
 
+It makes no difference whether a helper has a type annotation. A finished program has a version of such a helper for each
+record it is used with, so one in a `let` that takes "any record with `counts`" changes the array in place too.
+Counting a million times in the array of a record took 479 ms before that, and takes about 40 now.
+
 Tests, checks and `dotelm check` run the program that copies.
 
 A list or a constructor whose parts are all written in the code, as `Add 5` or `[ 1, 2, 3 ]`, is made the first time and

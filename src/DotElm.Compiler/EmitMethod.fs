@@ -340,6 +340,18 @@ type Writer(item: Method, instructions: ILGenerator, source, references: Referen
         let method = typeof<Marks>.GetMethod(name: string).MakeGenericMethod [| (kind: System.Type) |]
         instructions.Emit(OpCodes.Call, method)
 
+    /// Where any record may come, .NET has to be told that it is a value that can have a mark.
+    member private _.AsPart(kind: System.Type) =
+        if kind.IsGenericParameter then
+            instructions.Emit(OpCodes.Box, kind)
+            instructions.Emit(OpCodes.Call, unsafeAs.MakeGenericMethod [| typeof<ElmPart> |])
+
+    member private this.PushPart slot =
+        this.Push slot
+        match slot with
+        | Argument index -> this.AsPart(clr arguments[index].Type)
+        | Variable local -> this.AsPart local.LocalType
+
     member private _.IsShared() = instructions.Emit(OpCodes.Ldfld, typeof<ElmPart>.GetField "Shared")
 
     /// Writes into the old value when nobody else has it, and else does what `copy` writes. Leaves the value.
@@ -414,6 +426,7 @@ type Writer(item: Method, instructions: ILGenerator, source, references: Referen
         | _ ->
             let before = this.Keep target
             instructions.Emit(OpCodes.Ldloc, before)
+            this.AsPart(clr target.Type)
             instructions.Emit(OpCodes.Callvirt, typeof<ElmPart>.GetMethod "ShareParts")
             this.UpdateOpen(
                 clr target.Type,
@@ -639,7 +652,7 @@ type Writer(item: Method, instructions: ILGenerator, source, references: Referen
                 for whole in around place do
                     // A list has no mark, so what was in one always gets its own.
                     if Marks.isMarkable (placeType state.Subject whole) then
-                        this.Push(if whole = Place.Subject then state.Root else known[whole])
+                        this.PushPart(if whole = Place.Subject then state.Root else known[whole])
                         this.IsShared()
                         instructions.Emit(OpCodes.Brtrue, isShared)
                     else
@@ -838,7 +851,7 @@ type Writer(item: Method, instructions: ILGenerator, source, references: Referen
             this.CallMark("Shared", clr value.Type)
         | Op.SharedIf(local, value) ->
             this.Value value
-            this.Push locals[local]
+            this.PushPart locals[local]
             this.IsShared()
             this.CallMark("SharedIf", clr value.Type)
         | Op.Sharing(captures, value) ->

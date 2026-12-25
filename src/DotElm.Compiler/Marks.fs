@@ -603,7 +603,8 @@ type private Marker(owned: Dictionary<int, Set<Local>>, makers: Dictionary<int, 
                 let item = this.Look(needing bodies around, subject)
                 make item (this.Branches(around, under (Holding.Lent(rootOf subject))))
 
-    /// `{ model | items = change model.items }` reads the old items before it, so that they can be changed too.
+    /// `{ model | items = change model.items }` reads the old items before it, so that they can be changed too. All
+    /// that read them share that one name, and the last of them has it alone.
     member private this.Update(around: Around, code: Code, target: Code, fields: (string * Code) list) =
         let read =
             match target.Op with
@@ -622,12 +623,7 @@ type private Marker(owned: Dictionary<int, Set<Local>>, makers: Dictionary<int, 
                     match part.Op with
                     | Op.Part(_, step) -> Some step
                     | _ -> None
-                parts
-                |> Seq.groupBy step
-                |> Seq.map (snd >> List.ofSeq)
-                |> Seq.tryPick (function
-                    | [ one ] -> Some one
-                    | _ -> None)
+                parts |> Seq.distinctBy step |> Seq.tryHead
             | _ -> None
         match read with
         | Some part when

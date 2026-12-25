@@ -640,6 +640,39 @@ insideItsLike tree =
             Node changed (here + size changed) Array.empty Empty
 
 
+{-| One field is read several times for its own new value, and for that of another field.
+-}
+readTwice : Int -> Counted -> Counted
+readTwice key counted =
+    { counted
+        | numbers = Array.set key (Array.foldl (+) 0 counted.numbers) counted.numbers
+        , before = Array.push key counted.numbers
+        , trees =
+            if List.length counted.trees > 3 then
+                counted.trees
+
+            else
+                insert key (Maybe.withDefault Empty (List.head counted.trees)) :: counted.trees
+        , tree = Node counted.tree key counted.numbers (insert key counted.tree)
+    }
+
+
+type alias Counted =
+    { numbers : Array Int, before : Array Int, trees : List Tree, tree : Tree }
+
+
+readTwiceShown : Tree -> String
+readTwiceShown tree =
+    let
+        start_ =
+            { numbers = Array.initialize 40 identity, before = Array.empty, trees = [ tree ], tree = tree }
+
+        steps =
+            List.foldl (\key all -> readTwice key (Maybe.withDefault start_ (List.head all)) :: all) [] (List.range 0 4)
+    in
+    Debug.toString ( List.foldl readTwice start_ (List.range 0 4), steps, start_ )
+
+
 special : String
 special =
     let
@@ -667,5 +700,6 @@ special =
         , grownTwice (Array.fromList [ tree (), tree () ])
         , changedInLonger (Array.push (tree ()) (Array.push (tree ()) Array.empty))
         , Debug.toString (insideItsLike (tree ()))
+        , readTwiceShown (tree ())
         , slicedFirst (List.foldl Array.push Array.empty (List.range 1 1500))
         ]

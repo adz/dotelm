@@ -98,11 +98,11 @@ On 24 December 2026. A line leaves this list when it is built and described in `
 
 1. A serial port: first in Axial's network package, then in `Connection`, then `Modbus` over it. Tested with a pair of
    linked ports on one computer and with the serial chip of a small virtual machine.
-2. A trial of an effect for changing an array: copy once, change the copy freely, and hand back an ordinary `Array`. The type
-   says that it changes something, code outside sees a pure function, and the changeable array cannot leave. An array that
-   nobody shares takes 65 to 70 ns per change today and 1.6 ns in C#. As a chain of effects the trial of 25 December took 51
-   ns per change, and as a loop 6, so it is only worth having when the compiler makes a loop of it. Shown to the owner
-   before it is part of the language.
+2. An array in one block, for programs that change a lot between two shares. Tried on 26 December 2026 with the block
+   that `Array` is made of, as ordinary Elm without an effect: 6 to 8 ns per change, against 65 to 70 for `Array` and 1.6
+   in C#. A sieve to 2 million takes 41 ms, 510 with `Array` and 22 in C#. A shared block is copied whole, so with a
+   version kept after every 1,000 changes `Array` is faster. An effect would add one thing: an error when something else
+   still has the array, where this one copies without a word. The owner decides on the library and its name.
 3. Evaluation: how often is a program that an AI writes wrong, in dotelm, C#, F# and Blood? One control project that grows in ten
    steps against a pretend Modbus plant that fails in many ways, and an ordinary application with several users at once.
    What counts is unsafe moments, "done" while something is wrong, and old rules broken by a new change. The control project
