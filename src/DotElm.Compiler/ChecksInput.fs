@@ -552,8 +552,71 @@ let private typesGiven kind =
     | Type.Named(_, given) when (fromList kind).IsSome -> given
     | _ -> []
 
+let private expr kind form : Expr = { Type = kind; Site = 0; Form = form }
+
+/// Whether the first of the numbers is this one.
+let isWord (input: Expr) (number: int) : Expr =
+    let equal = Type.Function(intType, Type.Function(intType, boolType))
+    let first = expr intType (Core.Form.Part(input, Step.Head))
+    let wanted = expr intType (Core.Form.Constant(Constant.Number(Integer(bigint number))))
+    expr
+        boolType
+        (Core.Form.Apply(expr equal (Core.Form.External("Elm.Kernel.Utils.equal", [ intType ])), [ first; wanted ]))
+
+/// Makes the value of a shape from the values of its parts, in the order of `parts`.
+let assemble fresh (shape: Shape) (values: Expr list) =
+    let made (head: Core.Form) =
+        let head = expr (Arrows.make (values |> List.map _.Type) shape.Type) head
+        if values.IsEmpty then head.Form else Core.Form.Apply(head, values)
+    let form =
+        match shape.Form with
+        | Unit -> Core.Form.Constant Constant.Unit
+        | Tuple _ -> Core.Form.Tuple values
+        | Record fields -> Core.Form.Record(List.zip (List.map fst fields) values)
+        | Call(name, _) -> made (Core.Form.Global(name, typesGiven shape.Type))
+        | Case(constructor, types, _) -> made (Core.Form.Constructor(constructor, types))
+        | Nil -> Core.Form.List []
+        | Cons(head, _) -> made (Core.Form.External("Elm.Kernel.List.cons", [ head.Type ]))
+        | Function(keys, _, _) ->
+            let expected, results = List.splitAt keys.Length values
+            let parameters =
+                keys |> List.mapi (fun index key -> { Local = fresh (); Name = $"arg{index + 1}"; Type = key.Type })
+            let tuple (values: Expr list) =
+                match values with
+                | [ one ] -> one
+                | _ -> expr (Type.Tuple(values |> List.map _.Type)) (Core.Form.Tuple values)
+            let given = parameters |> List.map (fun item -> expr item.Type (Core.Form.Local(item.Local, [])))
+            let actual, expected = tuple given, tuple expected
+            let kind = Type.Function(actual.Type, Type.Function(actual.Type, boolType))
+            let equal = expr kind (Core.Form.External("Elm.Kernel.Utils.equal", [ actual.Type ]))
+            let condition = expr boolType (Core.Form.Apply(equal, [ actual; expected ]))
+            let yes, no = results[0], results[1]
+            Core.Form.Lambda(parameters, expr yes.Type (Core.Form.If(condition, yes, no)))
+        | Whole _
+        | Bit _
+        | Text _
+        | Select _
+        | Pick _ -> invalidOp "A slot and a choice have no parts."
+    expr shape.Type form
+
+/// The shapes that a value is directly made of.
+let parts shape =
+    match shape.Form with
+    | Tuple items
+    | Case(_, _, items)
+    | Call(_, items) -> items
+    | Record fields -> List.map snd fields
+    | Cons(head, tail) -> [ head; tail ]
+    | Function(keys, yes, no) -> keys @ [ yes; no ]
+    | Whole _
+    | Bit _
+    | Text _
+    | Unit
+    | Nil
+    | Select _
+    | Pick _ -> []
+
 let decode (input: Expr) (shape: Shape) =
-    let expr kind form : Expr = { Type = kind; Site = 0; Form = form }
     let rec word index = if index = 0 then expr intType (Core.Form.Part(input, Step.Head)) else wordFrom index input
     and wordFrom index target =
         if index = 0 then
@@ -569,6 +632,9 @@ let decode (input: Expr) (shape: Shape) =
             boolType
             (Core.Form.Apply(head, [ word index; expr intType (Core.Form.Constant(Constant.Number(Integer 1I))) ]))
     let mutable nextLocal = 4000000
+    let fresh () =
+        nextLocal <- nextLocal + 1
+        nextLocal
     let rec build shape =
         let form =
             match shape.Form with
@@ -600,46 +666,6 @@ let decode (input: Expr) (shape: Shape) =
                             ))
                 (choose 0).Form
             | Bit index -> (bit index).Form
-            | Unit -> Core.Form.Constant Constant.Unit
-            | Function(keys, yes, no) ->
-                let ps =
-                    keys
-                    |> List.mapi (fun i key ->
-                        nextLocal <- nextLocal + 1
-                        { Local = nextLocal; Name = $"arg{i + 1}"; Type = key.Type })
-                let values = ps |> List.map (fun p -> expr p.Type (Core.Form.Local(p.Local, [])))
-                let tuple (values: Expr list) =
-                    match values with
-                    | [ one ] -> one
-                    | _ -> expr (Type.Tuple(List.map (fun (value: Expr) -> value.Type) values)) (Core.Form.Tuple values)
-                let actual, expected = tuple values, tuple (List.map build keys)
-                let equal =
-                    expr
-                        (Type.Function(actual.Type, Type.Function(actual.Type, boolType)))
-                        (Core.Form.External("Elm.Kernel.Utils.equal", [ actual.Type ]))
-                let condition = expr boolType (Core.Form.Apply(equal, [ actual; expected ]))
-                Core.Form.Lambda(ps, expr yes.Type (Core.Form.If(condition, build yes, build no)))
-            | Tuple items -> Core.Form.Tuple(List.map build items)
-            | Record fields -> Core.Form.Record(fields |> List.map (fun (name, item) -> name, build item))
-            | Call(name, items) ->
-                let head =
-                    expr
-                        (Arrows.make (List.map (fun (item: Shape) -> item.Type) items) shape.Type)
-                        (Core.Form.Global(name, typesGiven shape.Type))
-                if items.IsEmpty then head.Form else Core.Form.Apply(head, List.map build items)
-            | Case(constructor, types, items) ->
-                let head =
-                    expr
-                        (Arrows.make (List.map (fun (item: Shape) -> item.Type) items) shape.Type)
-                        (Core.Form.Constructor(constructor, types))
-                if items.IsEmpty then head.Form else Core.Form.Apply(head, List.map build items)
-            | Nil -> Core.Form.List []
-            | Cons(head, tail) ->
-                let external' =
-                    expr
-                        (Type.Function(head.Type, Type.Function(tail.Type, tail.Type)))
-                        (Core.Form.External("Elm.Kernel.List.cons", [ head.Type ]))
-                Core.Form.Apply(external', [ build head; build tail ])
             | Select(index, yes, no) -> Core.Form.If(bit index, build no, build yes)
             | Pick(index, items) ->
                 let equal =
@@ -666,6 +692,7 @@ let decode (input: Expr) (shape: Shape) =
                                 pick (n + 1)
                             ))
                 (pick 0).Form
+            | _ -> (assemble fresh shape (List.map build (parts shape))).Form
         expr shape.Type form
     build shape
 

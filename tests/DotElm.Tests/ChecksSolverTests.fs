@@ -32,7 +32,7 @@ let ``both solvers are measured on thirty two realistic rules and replay their a
     let plans =
         roots |> List.map (fun d -> ChecksInput.make types (arguments d.Body.Type) |> Result.defaultWith failwith)
     let bridge = appModule "SolverReplay"
-    let wrappers = List.zip roots plans |> List.mapi (fun i (root, plan) -> Checks.wrapper bridge i owner root plan)
+    let wrappers = List.mapi2 (Checks.wrapper (ChecksReading.Readers(bridge, plans)) bridge) roots plans
     let adapter: Module = {
         Id = bridge
         Path = "checks/SolverReplay"

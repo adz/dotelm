@@ -43,6 +43,7 @@
     <Compile Include="Elapsed.fs" />
     <Compile Include="ChecksBits.fs" />
     <Compile Include="ChecksInput.fs" />
+    <Compile Include="ChecksReading.fs" />
     <Compile Include="ChecksPrimitives.fs" />
     <Compile Include="ChecksOutcome.fs" />
     <Compile Include="ChecksTranslate.fs" />

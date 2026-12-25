@@ -86,6 +86,7 @@
     <Compile Include="TestWorkerTests.fs" />
     <Compile Include="ChecksSafetyTests.fs" />
     <Compile Include="ChecksTranslationTests.fs" />
+    <Compile Include="ChecksReadingTests.fs" />
     <Compile Include="ChecksSolverTests.fs" />
     <Compile Include="ChecksFactsTests.fs" />
     <Compile Include="RulesTests.fs" />

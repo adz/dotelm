@@ -385,59 +385,42 @@ let private confirmTrial attempt owner definition plan values =
     | Passed
     | Discarded -> confirm (fun _ -> None) owner definition plan values
 
-let internal wrapper bridge index (owner: Module) (definition: Definition) (plan: Plan) =
+/// A function of the numbers of a case that runs one rule on it.
+let internal wrapper (readers: ChecksReading.Readers) bridge index (definition: Definition) (plan: Plan) =
     let expr kind form : Expr = { Type = kind; Site = index; Form = form }
     let parameter = { Local = 0; Name = "inputs"; Type = listType }
     let input = { Type = listType; Site = 0; Form = Core.Form.Local(0, []) }
     let body =
-        expr
-            boolType
-            (Core.Form.Apply(
-                expr definition.Body.Type (Core.Form.Global(definition.Name, [])),
-                List.map (decode input) plan.Arguments
-            ))
+        readers.Arguments plan input (fun arguments ->
+            let rule = expr definition.Body.Type (Core.Form.Global(definition.Name, []))
+            expr boolType (Core.Form.Apply(rule, arguments)))
     {
         Name = { Module = bridge; Name = $"check{index}" }
         Quantified = []
         Body = expr (Type.Function(listType, boolType)) (Core.Form.Lambda([ parameter ], body))
     }
 
-let internal eligibility index (adapter: Definition) plan premise rules =
-    let body =
-        match adapter.Body.Form with
-        | Core.Form.Lambda(parameters, body) ->
-            match body.Form with
-            | Core.Form.Apply(_, arguments) ->
-                let truth = { body with Form = Core.Form.Constant(Constant.Bool true) }
-                let input = { Type = listType; Site = index; Form = Core.Form.Local(parameters.Head.Local, []) }
-                let checks =
-                    (premise
-                     |> Option.map (fun premise -> { body with Form = Core.Form.Apply(premise, arguments) })
-                     |> Option.toList)
-                    @ (ChecksInput.functionRuleOutputs rules plan
-                       |> List.collect (fun (shape, rules) ->
-                           rules
-                           |> List.map (fun rule -> {
-                               body with
-                                   Form = Core.Form.Apply(rule, [ ChecksInput.decode input shape ])
-                           })))
-                let condition =
-                    List.foldBack
-                        (fun condition rest -> {
-                            body with
-                                Form =
-                                    Core.Form.If(
-                                        condition,
-                                        rest,
-                                        { body with Form = Core.Form.Constant(Constant.Bool false) }
-                                    )
-                        })
-                        checks
-                        truth
-                { adapter.Body with Form = Core.Form.Lambda(parameters, condition) }
-            | _ -> failwith "input adapter application"
-        | _ -> failwith "input adapter lambda"
-    { adapter with Name = { adapter.Name with Name = adapter.Name.Name + "_eligible" }; Body = body }
+/// Whether a case meets what its rule assumes.
+let internal eligibility (readers: ChecksReading.Readers) (adapter: Definition) plan premise rules =
+    let expr kind form : Expr = { adapter.Body with Type = kind; Form = form }
+    let parameter = { Local = 0; Name = "inputs"; Type = listType }
+    let input = expr listType (Core.Form.Local(parameter.Local, []))
+    let truth value = expr boolType (Core.Form.Constant(Constant.Bool value))
+    let condition =
+        readers.Arguments plan input (fun arguments ->
+            let assumed = premise |> Option.map (fun premise -> expr boolType (Core.Form.Apply(premise, arguments)))
+            let results = [
+                for shape, rules in ChecksInput.functionRuleOutputs rules plan do
+                    for rule in rules do
+                        expr boolType (Core.Form.Apply(rule, [ ChecksInput.decode input shape ]))
+            ]
+            let both condition rest = expr boolType (Core.Form.If(condition, rest, truth false))
+            List.foldBack both (Option.toList assumed @ results) (truth true))
+    {
+        adapter with
+            Name = { adapter.Name with Name = adapter.Name.Name + "_eligible" }
+            Body = { adapter.Body with Form = Core.Form.Lambda([ parameter ], condition) }
+    }
 
 let private inputs (values: int64 array) =
     let mutable items = ElmList<int64>.Empty
@@ -889,8 +872,8 @@ type private PendingProperty = { Owner: Module; Definition: Definition; Plan: Pl
 
 type private ReplayProgram = {
     Bridge: ModuleId
+    Readers: ChecksReading.Readers
     Wrappers: Definition array
-    Guards: Definition list
     Adapter: Module
     Modules: Map<ModuleId, Module>
 }
@@ -907,7 +890,7 @@ let private replayExternals =
         "Elm.Kernel.List.cons", scheme (Type.Function(variable, Type.Function(list, list)))
     ]
 
-let private replayAdapter bridge (pending: PendingProperty array) adapters : Module = {
+let private replayAdapter bridge (pending: PendingProperty array) (readers: Definition list) adapters : Module = {
     Id = bridge
     Path = "checks"
     SourceText = ""
@@ -918,7 +901,10 @@ let private replayAdapter bridge (pending: PendingProperty array) adapters : Mod
     SourceHash = [||]
     Sites = pending |> Array.map (fun property -> property.Owner.Sites[property.Definition.Body.Site])
     Types = []
-    Definitions = [ false, adapters ]
+    Definitions = [
+        if not readers.IsEmpty then true, readers
+        false, adapters
+    ]
     Exports = adapters |> List.map (fun definition -> definition.Name.Name) |> Set.ofList
     Externals = replayExternals
 }
@@ -942,9 +928,9 @@ let private prepareReplay (preparation: PropertyPreparation) (pending: PendingPr
         else
             bridge
     let bridge = unusedBridge { Package = "app"; Name = [ "DotElmChecks" ] }
+    let readers = ChecksReading.Readers(bridge, pending |> Seq.map _.Plan)
     let wrappers =
-        pending
-        |> Array.mapi (fun index property -> wrapper bridge index property.Owner property.Definition property.Plan)
+        pending |> Array.mapi (fun index property -> wrapper readers bridge index property.Definition property.Plan)
     let guards =
         pending
         |> Array.mapi (fun index property ->
@@ -952,37 +938,21 @@ let private prepareReplay (preparation: PropertyPreparation) (pending: PendingPr
             if premise.IsNone && (ChecksInput.functionRuleOutputs preparation.Inputs.Rules property.Plan).IsEmpty then
                 None
             else
-                Some(eligibility index wrappers[index] property.Plan premise preparation.Inputs.Rules))
+                Some(eligibility readers wrappers[index] property.Plan premise preparation.Inputs.Rules))
         |> Array.choose id
         |> List.ofArray
     let reached = pending |> Seq.map _.Reached |> Set.unionMany
     {
         Bridge = bridge
+        Readers = readers
         Wrappers = wrappers
-        Guards = guards
-        Adapter = replayAdapter bridge pending (List.ofArray wrappers @ guards)
+        Adapter = replayAdapter bridge pending readers.Definitions (List.ofArray wrappers @ guards)
         Modules = sliceModules reached preparation.Inputs.Modules
     }
 
-let private isolateReplay program index reached =
-    let wrapper = program.Wrappers[index]
-    let adapters =
-        wrapper :: (program.Guards |> List.filter (fun guard -> guard.Name.Name = wrapper.Name.Name + "_eligible"))
-    {
-        program with
-            Modules = sliceModules reached program.Modules
-            Adapter = { program.Adapter with Definitions = [ false, adapters ] }
-    }
-
 let private compileReplay library contents name (program: ReplayProgram) =
-    let adapters = program.Adapter.Definitions |> List.collect snd
-    Emit.run
-        name
-        library
-        contents
-        (program.Modules.Add(program.Bridge, program.Adapter))
-        (List.map (fun (definition: Definition) -> definition.Name) adapters)
-        None
+    let roots = [ for name in program.Adapter.Exports -> { Module = program.Bridge; Name = name } ]
+    Emit.run name library contents (program.Modules.Add(program.Bridge, program.Adapter)) roots None
 
 let private replayTrial =
     function
@@ -1024,11 +994,18 @@ type private ReplayAttempt
     (batch: ReplayBatch, workers: ChecksReplay.Workers, safe, assembly: Assembly, initializationFailed, index, run) =
     let program = batch.Program
     let methodName = program.Wrappers[index].Name.Name
+    let methodHere = if initializationFailed then "check0" else methodName
+    let plan = batch.Pending[index].Plan
     let guard = assembly.GetType(program.Bridge.Name.Head).GetMethod($"check{index}_eligible")
     let guard = if isNull guard then None else Some(guard.CreateDelegate<Func<ElmList<int64>, bool>>())
     let reached = batch.Pending[index].Reached
     let needsWorker = not (safe reached)
-    let isolated = lazy (isolateReplay program index reached |> batch.Compile "PropertyReplay")
+    /// A program that has only this rule, and no other values to start.
+    let alone = lazy (prepareReplay batch.Preparation [| batch.Pending[index] |])
+    let isolated = lazy (alone.Value |> batch.Compile "PropertyReplay")
+    let numbers values =
+        let read = if initializationFailed then alone.Value else program
+        read.Readers.Numbers plan values
     // Only where a value of the program itself fails does a rule need a process, and a program, of its own.
     let mutable own: ChecksReplay.Worker option = None
     let mutable failed: string option = None
@@ -1055,7 +1032,7 @@ type private ReplayAttempt
             taken ()
             |> Result.bind (fun worker ->
                 let before = worker.Worked
-                let answer = question (ChecksReplay.Client(worker, methodName, replayTime batch))
+                let answer = question (ChecksReplay.Client(worker, methodHere, replayTime batch))
                 worked <- worked + max TimeSpan.Zero (worker.Worked - before)
                 if own.IsNone then workers.Give worker
                 match answer with
@@ -1065,15 +1042,16 @@ type private ReplayAttempt
     member _.Run values =
         match needsWorker, initializationFailed with
         | true, _ ->
-            match asked _.Attempt(values) with
+            match asked _.Attempt(numbers values) with
             | Ok failure -> replayTrial failure
             | Error reason -> Unavailable reason
         | false, true ->
-            isolatedTrial (fun image -> replayImage image program.Bridge.Name.Head methodName values |> replayTrial)
-        | false, false -> invokeReplay run guard values
+            isolatedTrial (fun image ->
+                replayImage image program.Bridge.Name.Head methodHere (numbers values) |> replayTrial)
+        | false, false -> invokeReplay run guard (numbers values)
     member this.RunMany cases =
         if needsWorker then
-            asked _.AttemptMany(cases)
+            asked _.AttemptMany(Array.map numbers cases)
         else
             let mutable unavailable = None
             let attempt values =

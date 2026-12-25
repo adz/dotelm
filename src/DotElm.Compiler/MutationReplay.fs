@@ -179,13 +179,14 @@ let private compile
         if prepared.ContainsKey bridge then unused (name + "_") else bridge
     let bridge = unused "MutationReplay"
     let template = prepared[definition.Name.Module]
-    let wrapper = Checks.wrapper bridge 0 template definition plan
+    let readers = ChecksReading.Readers(bridge, [ plan ])
+    let wrapper = Checks.wrapper readers bridge 0 definition plan
     let premise = Map.tryFind definition.Name assumed.Premises
     let guards =
         if premise.IsNone && (ChecksInput.functionRuleOutputs assumed.Inputs plan).IsEmpty then
             []
         else
-            [ Checks.eligibility 0 wrapper plan premise assumed.Inputs ]
+            [ Checks.eligibility readers wrapper plan premise assumed.Inputs ]
     let adapter = {
         template with
             Id = bridge
@@ -193,19 +194,29 @@ let private compile
             Conditions = []
             Invariants = []
             Types = []
-            Definitions = [ false, wrapper :: guards ]
+            Definitions = [
+                if not readers.Definitions.IsEmpty then true, readers.Definitions
+                false, wrapper :: guards
+            ]
             Exports = Set.ofList (wrapper.Name.Name :: List.map (fun (guard: Definition) -> guard.Name.Name) guards)
     }
     try
         let roots = wrapper.Name :: List.map (fun (guard: Definition) -> guard.Name) guards
         Emit.run "MutationReplay" library contents (prepared.Add(bridge, adapter)) roots None
         |> Result.mapError (String.concat "; ")
-        |> Result.map (fun image -> image, bridge.Name.Head, wrapper.Name.Name)
+        |> Result.map (fun image -> image, bridge.Name.Head, wrapper.Name.Name, readers.Numbers plan)
     with error ->
         Error error.Message
 
 /// Runs the reported counterexample, then searches edge and random inputs for a failure.
-let private replay (client: ChecksReplay.Client) (answer: Checks.Answer) arguments plan numbers seed =
+let private replay
+    (attempt: int64 array -> Result<string option, string>)
+    (answer: Checks.Answer)
+    arguments
+    plan
+    numbers
+    seed
+    =
     let reproduced =
         if answer.Verdict <> Checks.Verdict.Refuted then
             Ok None
@@ -219,7 +230,7 @@ let private replay (client: ChecksReplay.Client) (answer: Checks.Answer) argumen
             | None -> Error "counterexample encoding unavailable"
             | Some words ->
                 let reproduces = Option.exists (fun reason -> reason <> ChecksReplay.discarded)
-                client.Attempt words |> Result.map (reproduces >> Some)
+                attempt words |> Result.map (reproduces >> Some)
     let start =
         match reproduced with
         | Ok result -> { nothing with Reproduced = result }
@@ -230,7 +241,7 @@ let private replay (client: ChecksReplay.Client) (answer: Checks.Answer) argumen
             finding
         else
             let finding = { finding with Trials = finding.Trials + 1 }
-            match client.Attempt iterator.Current with
+            match attempt iterator.Current with
             | Error reason -> { finding with Problem = reason }
             | Ok(Some reason) when reason = ChecksReplay.discarded -> search finding
             | Ok(Some reason) -> { finding with Failure = Some(ChecksInput.show plan iterator.Current + ": " + reason) }
@@ -247,10 +258,10 @@ let private examine library contents assumed prepared definitions types (answer:
         | Ok plan ->
             match compile library contents assumed prepared definition plan with
             | Error reason -> { nothing with Problem = reason }
-            | Ok(image, home, name) ->
+            | Ok(image, home, name, numbers) ->
                 use worker = ChecksReplay.startWorker image home 1000 surroundings
                 replay
-                    (ChecksReplay.Client(worker, name, 1000))
+                    (numbers >> ChecksReplay.Client(worker, name, 1000).Attempt)
                     answer
                     arguments
                     plan
