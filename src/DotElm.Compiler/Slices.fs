@@ -78,6 +78,12 @@ let private changedIn (before: Module) (after: Module) : GlobalName list option 
         |> List.ofSeq
         |> Some
 
+/// The functions with a condition that has another place than before.
+let private movedIn (before: Module) (after: Module) =
+    let places (owner: Module) =
+        owner.Conditions |> List.map (fun it -> it.Function, it.Kind, it.Number, it.Range) |> Set.ofList
+    Set.difference (places after) (places before) |> Seq.map (fun (name, _, _, _) -> name) |> Seq.distinct |> List.ofSeq
+
 /// The named types that values of these types are made of.
 let private typesIn (types: Map<GlobalName, TypeDefinition>) (kinds: Type seq) =
     let seen = HashSet<GlobalName>()
@@ -117,21 +123,37 @@ let private only (keep: HashSet<GlobalName>) (whole: Whole) (modules: Map<Module
                             | members -> Some(recursive, members))
             })
 
-/// The program before and after a change, both with only the functions whose rules the change can touch and all that
-/// those need. The whole program, when the change is of another kind.
-let around (whole: Whole) (after: Map<ModuleId, Module>) : Map<ModuleId, Module> * Map<ModuleId, Module> =
+/// Values of a type can be made by the exposed functions of its module that give one.
+let private makersIn (own: Set<ModuleId>) (modules: Map<ModuleId, Module>) = [
+    for id in own do
+        for definition in Definitions.ofModule modules[id] do
+            match snd (Arrows.split definition.Body.Type) with
+            | Type.Named(kind, _) when kind.Module = id ->
+                if modules[id].Exports.Contains definition.Name.Name then kind, definition.Name
+            | _ -> ()
+]
+
+/// The functions that a change needs to be judged, or none when that takes the whole program. With `isWordForWord`
+/// that goes for what an answer says too: it names lines of its own module, and of conditions in others.
+let private needed (whole: Whole) (after: Map<ModuleId, Module>) isWordForWord : HashSet<GlobalName> option =
     let touched =
         whole.Own |> List.ofSeq |> List.filter (fun id -> not (obj.ReferenceEquals(whole.Modules[id], after[id])))
     let changed = touched |> List.map (fun id -> changedIn whole.Modules[id] after[id])
     if List.exists Option.isNone changed then
-        whole.Modules, after
+        None
     else
         let changed = changed |> List.collect Option.get
+        let moved, others =
+            if isWordForWord then
+                touched |> List.collect (fun id -> movedIn whole.Modules[id] after[id]),
+                touched |> List.collect (fun id -> Definitions.ofModule after[id] |> List.map _.Name)
+            else
+                [], []
         let usedBy name : GlobalName seq =
             match whole.UsedBy.TryGetValue name with
             | true, names -> names
             | _ -> Seq.empty
-        let affected = closure usedBy changed
+        let affected = closure usedBy (changed @ moved)
         let rules = [
             for owner in after.Values do
                 yield! owner.Invariants |> List.map _.Definition
@@ -149,22 +171,14 @@ let around (whole: Whole) (after: Map<ModuleId, Module>) : Map<ModuleId, Module>
             | None -> Seq.empty
         let rulesUse = rules |> List.collect (fun rule -> fst (Functions.usedIn rule.Body))
         if (closure uses rulesUse).Overlaps changed then
-            whole.Modules, after
+            None
         else
             let types =
                 after.Values
                 |> Seq.collect _.Types
                 |> Seq.map (fun definition -> definition.Name, definition)
                 |> Map.ofSeq
-            /// Values of a type can be made by the exposed functions of its module that give one.
-            let makers = [
-                for id in whole.Own do
-                    for definition in Definitions.ofModule after[id] do
-                        match snd (Arrows.split definition.Body.Type) with
-                        | Type.Named(kind, _) when kind.Module = id ->
-                            if after[id].Exports.Contains definition.Name.Name then kind, definition.Name
-                        | _ -> ()
-            ]
+            let makers = makersIn whole.Own after
             let rec grow (kept: HashSet<GlobalName>) =
                 let kinds =
                     kept
@@ -173,5 +187,18 @@ let around (whole: Whole) (after: Map<ModuleId, Module>) : Map<ModuleId, Module>
                     |> typesIn types
                 let more = makers |> List.filter (fun (kind, maker) -> kinds.Contains kind && not (kept.Contains maker))
                 if more.IsEmpty then kept else grow (closure uses (Seq.append kept (List.map snd more)))
-            let keep = grow (closure uses (Seq.append affected rulesUse))
-            only keep whole whole.Modules, only keep whole after
+            affected |> Seq.append others |> Seq.append rulesUse |> closure uses |> grow |> Some
+
+/// The program before and after a change, both with only the functions whose rules the change can touch and all that
+/// those need. The whole program, when the change is of another kind.
+let around (whole: Whole) (after: Map<ModuleId, Module>) : Map<ModuleId, Module> * Map<ModuleId, Module> =
+    match needed whole after false with
+    | Some keep -> only keep whole whole.Modules, only keep whole after
+    | None -> whole.Modules, after
+
+/// What has to be judged again after an edit, so that every other answer still holds word for word, and the functions
+/// in it. That is all of a changed module, as places in it may have moved. None, when it takes the whole program, as
+/// when a file came or went.
+let again (whole: Whole) (after: Map<ModuleId, Module>) : (Map<ModuleId, Module> * HashSet<GlobalName>) option =
+    let isSameFiles = Seq.forall2 (=) whole.Modules.Keys after.Keys && whole.Modules.Count = after.Count
+    if isSameFiles then needed whole after true |> Option.map (fun keep -> only keep whole after, keep) else None

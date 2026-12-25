@@ -2457,6 +2457,35 @@ let private solverFor path quick : ChecksZ3.Z3 = {
     Timeout = if quick then Limits.quickSolverMilliseconds else Limits.fullSolverMilliseconds
 }
 
+/// After an edit, the answers that it cannot reach are those from before.
+module private Standing =
+    /// The modules of the packages in which something changed.
+    let ours (before: Map<ModuleId, Module>) (after: Map<ModuleId, Module>) =
+        let isChanged id owner =
+            match Map.tryFind id before with
+            | Some earlier -> not (obj.ReferenceEquals(earlier, owner))
+            | None -> true
+        let packages = after |> Map.filter isChanged |> Map.keys |> Seq.map _.Package |> Set.ofSeq
+        before.Keys |> Seq.filter (fun id -> packages.Contains id.Package) |> Set.ofSeq
+
+    /// A thorough proof can use a check as a lemma, which says something about a function that the proved rule does not
+    /// name. So thorough answers stand only when none is of that kind and none may still become one.
+    let canStand quick (report: Report) =
+        quick
+        || report.Answers |> List.forall (fun answer -> answer.Lemmas.IsEmpty && answer.Verdict <> Verdict.Unknown)
+
+    /// `found` has the answers about `functions` and the rules of all types. `before` has all from before the edit.
+    let join (functions: HashSet<GlobalName>) (before: Report) (found: Report) =
+        let renewed = found.Answers |> List.map _.Property |> HashSet
+        let isAsked (property: GlobalName) =
+            renewed.Contains property || functions.Contains { property with Name = property.Name.Split('/')[0] }
+        let standing = before.Answers |> List.filter (fun answer -> not (isAsked answer.Property))
+        {
+            found with
+                Answers = standing @ found.Answers |> List.sortBy _.Property
+                Reused = found.Reused + standing.Length
+        }
+
 /// Owns cached answers, not generated values or live images. Dependencies are tracked conservatively per core module.
 type Checker
     (
@@ -2496,6 +2525,9 @@ type Checker
         |> Set.ofSeq
         |> Set.union (contents |> Map.keys |> Set.ofSeq)
     let cache = Dictionary<GlobalName, CachedAnswer>()
+    /// The last quick answers and the last thorough ones, each with the program they are about.
+    let last = Dictionary<bool, struct (Map<ModuleId, Module> * Report)>()
+    let mutable judged = 0
     /// The last proof of each rule. With `after` they start as those of another checker, which must not be at work.
     let kept: Dictionary<GlobalName, KeptProof> =
         match after with
@@ -2524,10 +2556,10 @@ type Checker
             inputRules: Map<Type, Expr list>,
             witnesses: Set<GlobalName>,
             opened: bool -> Wanted list -> Map<GlobalName, string>,
+            cache: Dictionary<GlobalName, CachedAnswer>,
             ?quick: bool
         ) : Report =
-        let quick = defaultArg quick false
-        let started = clock ()
+        let quick, started = defaultArg quick false, clock ()
         let expired () = quick && clock () - started >= Limits.quickMilliseconds
         let solver = solverFor solverPath quick
         let inputs = proofInputs environment modules inputRules
@@ -2584,6 +2616,7 @@ type Checker
             preconditions: Map<GlobalName, Expr>,
             examples: Set<GlobalName>,
             opened: bool -> Wanted list -> Map<GlobalName, string>,
+            cache: Dictionary<GlobalName, CachedAnswer>,
             ?quick: bool
         ) : Report =
         let prepared = ChecksRules.prepareWith forced preconditions modules
@@ -2598,30 +2631,59 @@ type Checker
                 inputRules,
                 prepared.Consistency |> Map.keys |> Set.ofSeq |> Set.union examples,
                 opened,
+                cache,
                 ?quick = quick
             )
         RuleAnswers.finish modules prepared report
 
+    /// How many answers were found or looked up in the last run. The others stood, as no change could reach them.
+    member internal _.Judged: int = judged
     member this.Run(modules: Map<ModuleId, Module>, ?quick: bool) : Report =
-        this.RunAll(modules, ?quick = quick) |> Vacuity.check modules
+        let quick = defaultArg quick false
+        let whole () =
+            let report = this.RunAll(modules, cache, quick = quick) |> Vacuity.check modules
+            judged <- report.Answers.Length
+            report
+        let report =
+            match last.TryGetValue quick with
+            | true, struct (before, report) when Standing.canStand quick report ->
+                match Slices.again (Slices.whole (Standing.ours before modules) before) modules with
+                | Some(part, functions) ->
+                    // What the whole program's answers rest on stays in `cache`, for when all are judged again.
+                    let found = this.RunAll(part, Dictionary(), quick = quick) |> Vacuity.check part
+                    judged <- found.Answers.Length
+                    Standing.join functions report found
+                | None -> whole ()
+            | _ -> whole ()
+        last[quick] <- struct (modules, report)
+        report
 
-    member private this.RunAll(modules: Map<ModuleId, Module>, ?quick: bool) : Report =
+    member private this.RunAll(modules: Map<ModuleId, Module>, cache, ?quick: bool) : Report =
         let opened = OpenedProofs.find environment solverPath modules
         match modules with
         | _ when ChecksContracts.hasContracts modules ->
             let prepared = ChecksContracts.prepare modules
             let examples = prepared.Consistency |> Map.keys |> Set.ofSeq
             let report =
-                this.RunRules(prepared.Modules, prepared.Forced, prepared.Premises, examples, opened, ?quick = quick)
+                this.RunRules(
+                    prepared.Modules,
+                    prepared.Forced,
+                    prepared.Premises,
+                    examples,
+                    opened,
+                    cache,
+                    ?quick = quick
+                )
             ContractAnswers.finish environment solverPath modules prepared (defaultArg quick false) report
             |> OpenedProofs.restore
                 (if quick = Some true then (fun _ -> Map.empty) else opened true)
                 modules
                 report.Answers
         | _ when ChecksRules.hasRules modules ->
-            this.RunRules(modules, Set.empty, Map.empty, Set.empty, opened, ?quick = quick) |> withNotices modules
+            this.RunRules(modules, Set.empty, Map.empty, Set.empty, opened, cache, ?quick = quick)
+            |> withNotices modules
         | _ ->
-            this.RunCore(modules, Set.empty, Map.empty, Map.empty, Set.empty, opened, ?quick = quick)
+            this.RunCore(modules, Set.empty, Map.empty, Map.empty, Set.empty, opened, cache, ?quick = quick)
             |> withNotices modules
 
 /// The rules of a program by the names that their answers have, each with the functions of the program it gets to. That

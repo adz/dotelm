@@ -60,8 +60,8 @@
     <Compile Include="ChecksOpened.fs" />
     <Compile Include="ChecksReplay.fs" />
     <Compile Include="ChecksKept.fs" />
-    <Compile Include="Checks.fs" />
     <Compile Include="Slices.fs" />
+    <Compile Include="Checks.fs" />
     <Compile Include="MutationReplay.fs" />
     <Compile Include="MutationValues.fs" />
     <Compile Include="MutationTesting.fs" />

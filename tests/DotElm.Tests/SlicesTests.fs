@@ -123,3 +123,72 @@ let ``a function that only a condition names is reached through it`` () =
     Assert.DoesNotContain("raisingNeverLowers", functions)
     let refuted = verdicts part |> Map.filter (fun _ verdict -> verdict = Checks.Verdict.Refuted)
     Assert.Equal<string list>([ "fill/ensures1" ], [ for name in refuted.Keys -> name.Name ])
+
+/// All that a report says, in a fixed order. How something was proved is left out, as that depends on which prover was
+/// first.
+let private words (report: Checks.Report) =
+    let said (answer: Checks.Answer) =
+        let found = answer.Diagnostic.Found
+        if answer.Verdict = Checks.Verdict.Proved && found.StartsWith "proved: " then
+            match found.IndexOf "; condition" with
+            | -1 -> "proved"
+            | start -> "proved" + found.Substring start
+        else
+            found
+    report.Answers
+    |> List.map (fun answer -> $"{answer.Property.Module.Name} { { answer.Diagnostic with Found = said answer } }")
+    |> List.sort
+
+[<Fact>]
+let ``after each of many edits a checker that stays says word for word what a new one says`` () =
+    let made () = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
+    let staying = made ()
+    let texts = [ "Level", level; "Tank", tank; "Laws", laws ]
+    let edits = [
+        for name, text in texts do
+            for index, change in Mutations.generate text |> List.indexed do
+                if index % 9 = 0 then name, change.Source
+            // Everything below the first line moves, and nothing else changes.
+            name, text.Replace("\nimport", "\n\nimport").Replace(")\n", ")\n\n\n")
+            name, text
+    ]
+    // What is said about this one quotes a condition with its place in another module.
+    let careless =
+        source "Careless" "module Careless exposing (pour)\nimport Tank\npour : Int -> Int\npour n = Tank.fill n\n"
+    let mutable files = careless :: program None
+    let mutable modules = lower files
+    let run (checker: Checks.Checker) = checker.Run(modules, quick = true)
+    run staying |> ignore
+    let all = staying.Judged
+    let mutable tried, fewer = 0, 0
+    for name, text in edits do
+        let wanted = files |> List.map (fun file -> if file.Id.Name = [ name ] then { file with Text = text } else file)
+        let _, reply = Session.empty catalog.Value |> Session.update 1L (List.map Session.Replace wanted)
+        if reply.Diagnostics.IsEmpty then
+            files <- wanted
+            modules <- lower files |> sharing modules name
+            let found = run staying
+            tried <- tried + 1
+            if staying.Judged < all then fewer <- fewer + 1
+            let fresh, stayed = words (run (made ())), words found
+            let onlyIn first second = List.except second first |> String.concat "\n"
+            if fresh <> stayed then
+                failwith $"{text}\nA new one:\n{onlyIn fresh stayed}\nThe one that stays:\n{onlyIn stayed fresh}"
+    Assert.True(tried > 15, string tried)
+    Assert.True(fewer > tried / 2, $"{fewer} of {tried}")
+
+[<Fact>]
+let ``a checker that stays notices a file that comes and one that goes`` () =
+    let made () = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
+    let staying = made ()
+    let wrong =
+        source "Wrong" "module Wrong exposing (same)\nsame : Int -> Int\nsame n =\n    ensures result == n\n    n + 1\n"
+    let before = lower (program None)
+    let run (checker: Checks.Checker) modules = checker.Run(modules, quick = true) |> words
+    let first = run staying before
+    let more =
+        lower (wrong :: program None) |> Map.map (fun id owner -> Map.tryFind id before |> Option.defaultValue owner)
+    let found = run staying more
+    Assert.Equal<string list>(run (made ()) more, found)
+    Assert.NotEqual<string list>(first, found)
+    Assert.Equal<string list>(first, run staying before)
