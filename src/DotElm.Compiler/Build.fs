@@ -152,6 +152,23 @@ let private entry
                         Error(Diagnostics.text reply.Diagnostics)
             | _ -> Error $"There is no exposed value {main}.\n"
 
+/// Checks an application, and that `main` is a command for a terminal, which is what a native program can start.
+let checkCommand catalog (sources: SourceFile list) (main: string) : Result<unit, string> =
+    let _, reply = Session.empty catalog |> Session.update 1L (List.map Session.Replace sources)
+    let parts = main.Split '.' |> List.ofArray
+    let home, value = List.take (parts.Length - 1) parts, List.last parts
+    let found () =
+        sources
+        |> List.tryFind (fun source -> source.Id.Name = home)
+        |> Option.bind (fun source -> Map.tryFind value reply.Interfaces[source.Id].Values)
+    if not reply.Diagnostics.IsEmpty then
+        Error(Diagnostics.text reply.Diagnostics)
+    else
+        match found () |> Option.map _.Scheme.Body with
+        | None -> Error $"There is no exposed value {main}.\n"
+        | Some(Type.Named({ Module = { Name = [ "Terminal" ] }; Name = "Command" }, [])) -> Ok()
+        | Some _ -> Error $"A native program starts with a Terminal.Command, and {main} is something else.\n"
+
 /// Checks an application and makes an assembly of it. Otherwise, every problem as text. `place` gives a debugger the file of
 /// a source path: an editor sets a breakpoint by the whole path. Faults keep the short one.
 let programAt

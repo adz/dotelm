@@ -22,12 +22,15 @@ static V text_of_file(const char* path) {
   return text;
 }
 
+// Each is NAME=PATH: the name that the compiler knows the file by, and where it is. One without a name has its path.
 static V files(char** first, char** end) {
   V all = 0;
   while (end-- > first) {
+    char* path = strchr(*end, '=');
+    if (path) *path++ = 0;
     V* one = al(2);
     one[0] = text_of_c(*end);
-    one[1] = text_of_file(*end);
+    one[1] = text_of_file(path ? path : *end);
     all = cons((V)one, all);
   }
   return all;

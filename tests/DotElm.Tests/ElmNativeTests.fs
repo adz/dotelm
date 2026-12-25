@@ -4,6 +4,7 @@ module DotElm.Tests.ElmNativeTests
 open System
 open System.Diagnostics
 open System.IO
+open DotElm.Cli
 open DotElm.Tests.Libraries
 open Xunit
 
@@ -139,16 +140,13 @@ let ``what something still has is not changed`` () =
 /// What the compiler makes of itself does not depend on what ran it.
 [<Fact>]
 let ``the compiler in C makes the same compiler`` () =
-    // The last two work in memory of their own, so that copying what they give is tried too.
-    let wanted = "Compiler.compiled Project.checkOne Parsing.parse"
-    let text = compiled wanted own
-    inFolder (fun place ->
-        let program = built place text ("\n" + compiler.Value)
-        let again = run program (wanted :: List.map fst (Map.toList (Libraries.files ())) @ "--" :: own)
-        if text <> again then
-            let place = Seq.zip text again |> Seq.tryFindIndex (fun (a, b) -> a <> b) |> Option.defaultValue 0
-            let near (text: string) = text.Substring(max 0 (place - 60), min 160 (text.Length - max 0 (place - 60)))
-            failwith $"at {place} of {text.Length} and {again.Length}:\n{near text}\n---\n{near again}")
+    let text = compiled Native.wanted own
+    let program = Native.compiler |> Host.run |> Result.defaultWith failwith
+    let again = run program (Native.wanted :: List.map fst (Map.toList (Libraries.files ())) @ "--" :: own)
+    if text <> again then
+        let place = Seq.zip text again |> Seq.tryFindIndex (fun (a, b) -> a <> b) |> Option.defaultValue 0
+        let near (text: string) = text.Substring(max 0 (place - 60), min 160 (text.Length - max 0 (place - 60)))
+        failwith $"at {place} of {text.Length} and {again.Length}:\n{near text}\n---\n{near again}"
 
 [<Theory>]
 [<InlineData("main = 1 + \"a\"", "T001")>]
@@ -282,6 +280,62 @@ let ``a program in C does the work that it does on NET`` () =
             (1, "", Convert.ToHexString(utf8 "no folder ü\n"), []),
             left place (fun _ -> ProcessStartInfo program) (utf8 "")
         ))
+
+/// The tool with these arguments: its exit code and all that it says.
+let private dotelm folder (arguments: string list) =
+    let tool = Path.Combine(AppContext.BaseDirectory, "dotelm.dll")
+    let info = ProcessStartInfo(Environment.ProcessPath, tool :: arguments, WorkingDirectory = folder)
+    info.RedirectStandardOutput <- true
+    info.RedirectStandardError <- true
+    use started = Process.Start info
+    let problems = started.StandardError.ReadToEndAsync()
+    let output = started.StandardOutput.ReadToEnd()
+    started.WaitForExit()
+    started.ExitCode, output + problems.Result
+
+/// With a library of its own, and with what cannot be made.
+[<Fact>]
+let ``the build command makes a native program`` () =
+    inFolder (fun folder ->
+        let write path (text: string) =
+            let path = Path.Combine(folder, path)
+            Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
+            File.WriteAllText(path, text)
+        let main body = $"module Main exposing (main)\n\nimport Euro\nimport Task\nimport Terminal\n\n\n{body}\n"
+        let command task = main $"main =\n    Terminal.command ({task} |> Task.map (\\_ -> 0))"
+        let build out = dotelm folder [ "build"; "--project"; "shop"; "--target"; "native"; "--out"; out ]
+        let refused (expected: string) text =
+            write "shop/src/Main.elm" text
+            let code, said = build "out/refused"
+            Assert.Equal(1, code)
+            Assert.Contains(expected, said)
+            Assert.False(File.Exists(Path.Combine(folder, "out/refused")))
+        write
+            "euro/elm.json"
+            """{ "type": "package", "name": "shop/euro", "summary": "Money", "license": "MIT",
+            "version": "1.0.0", "exposed-modules": [ "Euro" ], "elm-version": "0.19.0 <= v < 0.20.0",
+            "dependencies": { "elm/core": "1.0.0 <= v < 2.0.0" }, "test-dependencies": {} }"""
+        write
+            "euro/src/Euro.elm"
+            "module Euro exposing (shown)\n\n\nshown cents =\n    String.fromInt cents ++ \" cents\"\n"
+        let code, said = dotelm folder [ "new"; "shop" ]
+        Assert.True((code = 0), said)
+        write "shop/dotelm.json" """{ "libraries": [ "../euro" ] }"""
+        write "shop/src/Main.elm" (command "Terminal.write (Euro.shown 42)")
+        let code, said = build "out/shop"
+        Assert.True((code = 0), said)
+        Assert.Equal("42 cents", run (Path.Combine(folder, "out/shop")) [])
+        Assert.Equal<string array>(
+            [| "shop" |],
+            Directory.GetFiles(Path.Combine(folder, "out")) |> Array.map Path.GetFileName
+        )
+        command "Terminal.write (String.reverse 1)" |> refused "T001"
+        main "main =\n    3" |> refused "Main.main is something else"
+        command "Task.succeed 1 |> Task.andThen (\\_ -> Terminal.write (String.toUpper \"a\"))"
+        |> refused "Native programs cannot use this yet: String.toUpper."
+        command "Terminal.write (Json.Encode.encode 0 Json.Encode.null)"
+        |> _.Replace("import Euro", "import Json.Encode")
+        |> refused "Native programs cannot use this yet: elm/json.")
 
 /// Every one of 300,000 steps makes something new, in 1 MB.
 [<Fact>]

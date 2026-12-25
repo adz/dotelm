@@ -16,6 +16,7 @@
     <Compile Include="Held.fs" />
     <Compile Include="Libraries.fs" />
     <Compile Include="KeptProgram.fs" />
+    <Compile Include="Native.fs" />
     <Compile Include="NewProject.fs" />
     <Compile Include="Format.fs" />
     <Compile Include="Bind.fs" />
@@ -67,6 +68,8 @@
     <Content Include="../../verification-support/**/*.*" Link="libraries/verification-support/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../verification-signatures/*.txt" Link="libraries/verification-signatures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../library-signatures/*.txt" Link="libraries/library-signatures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../DotElm.InElm/src/*.elm" Link="libraries/native/src/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../DotElm.InElm/native/*" Link="libraries/native/c/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../vendor/*/elm.json;../../vendor/*/LICENSE;../../vendor/*/src/**/*.elm" Link="libraries/vendor/$([MSBuild]::MakeRelative($(MSBuildThisFileDirectory)../../vendor/, %(FullPath)))" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>

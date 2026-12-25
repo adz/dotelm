@@ -28,9 +28,9 @@ times faster than compiled Elm in nine of the ten, most of all with arrays; Elm 
 ([running-speed.md](docs/running-speed.md)). There is no packaged release yet; on Linux,
 `scripts/install.sh` installs it from this repository.
 
-**Native programs** are the next step, through C and without .NET. The compiler is also written in Elm, and that version
-already compiles itself this way. There is no command for your own programs yet. The .NET output stays, for programs that
-live in a .NET host.
+**Native programs** need no .NET: `dotelm build --target native` makes them through C, on Linux so far. The compiler for
+them is written in Elm and made the same way. Part of the library is still missing there
+([targets.md](docs/targets.md)). The .NET output stays, for programs that live in a .NET host.
 
 Start with `dotelm new shop`. Its instructions ask an AI agent for a program and tests. Conditions are there for the
 parts where a mistake costs much. `dotelm new tank --control` makes a program that controls equipment, and does ask for
@@ -64,6 +64,7 @@ sign and no proof.
 | [Tools for agents](docs/inspect.md) | MCP tools to look inside, run, check, prove and mutate a project |
 | [Formatting](docs/format.md) | `dotelm format` with the pinned elm-format |
 | [Debugging](docs/debugging.md) | Breakpoints and faults at Elm source lines |
+| [What a project becomes](docs/targets.md) | A native program, or a part of a .NET one, and how to link libraries |
 | [Elm in .NET](docs/dotnet.md) | Calling Elm from C# or F#, and building with MSBuild |
 | [The .NET boundary](docs/boundary.md) | Writing a library with a .NET side |
 | [Elm's packages on .NET](docs/packages.md) | Where they differ from a browser |

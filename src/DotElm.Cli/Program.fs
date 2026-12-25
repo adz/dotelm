@@ -30,9 +30,9 @@ let private options (arguments: string list) : Options option =
         | ("--fresh" | "--full" | "--background" | "--short-paths" as name) :: rest
         | ("--release" | "--watch" | "--all" as name) :: rest -> read (found.Add(name, "")) rest
         | ("--library" | "--assembly" as name) :: value :: rest -> read (add name value found) rest
-        | ("--project" | "--out" | "--main" | "--name" | "--pipe" | "--libraries" | "--format" as name) :: value :: rest
-        | ("--count" | "--seed" | "--test" | "--review" | "--since" as name) :: value :: rest ->
-            read (found.Add(name, value)) rest
+        | ("--project" | "--out" | "--main" | "--name" | "--target" | "--pipe" as name) :: value :: rest
+        | ("--libraries" | "--format" | "--count" | "--seed" | "--test" as name) :: value :: rest
+        | ("--review" | "--since" as name) :: value :: rest -> read (found.Add(name, value)) rest
         | _ -> None
     read Map.empty arguments
 
@@ -459,6 +459,24 @@ let private purpose (options: Options) =
     | Some main -> Build.Purpose.Run main
     | None -> Build.Purpose.Call
 
+/// `build --target native`.
+let private buildNative (options: Options) catalog =
+    let main = options |> Map.tryFind "--main" |> Option.defaultValue "Main.main"
+    let sources = read (Project.sources options["--project"]) |> noticed catalog
+    match Build.checkCommand catalog sources main with
+    | Error problems ->
+        Say.text problems
+        1
+    | Ok() ->
+        if Native.isFirst () then
+            Say.asideLine "The first native program takes a minute or two: the compiler for it is made first."
+        let libraries = Libraries.builtIn @ several "--library" options
+        match Native.build options["--project"] libraries main options["--out"] |> Host.run with
+        | Ok() -> 0
+        | Error reason ->
+            Say.asideLine (reason.TrimEnd())
+            1
+
 /// `effects`: what the program can get to outside itself, whether or not a run goes that far.
 let private effects (options: Options) =
     let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
@@ -802,9 +820,14 @@ let main arguments =
         | "build", Some options when
             options.ContainsKey "--project" && options.ContainsKey "--out" && not (options.ContainsKey "--pipe")
             ->
+            let target = options |> Map.tryFind "--target" |> Option.defaultValue "dotnet"
             match catalog options () with
+            | _ when target <> "dotnet" && target <> "native" -> problem (Usage.about command)
+            | _ when target = "native" && not (OperatingSystem.IsLinux()) ->
+                problem "Native programs can only be made on Linux so far. Leave --target out for one that .NET runs."
             | Error problems -> problem (Diagnostics.text problems)
             | Ok catalog when options.ContainsKey "--release" && not (releaseGate options catalog surroundings) -> 1
+            | Ok catalog when target = "native" -> buildNative options catalog
             | Ok catalog ->
                 let place = if options.ContainsKey "--short-paths" then id else place options["--project"]
                 match

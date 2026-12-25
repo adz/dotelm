@@ -11,7 +11,7 @@ dotelm run --project .            builds and runs it; arguments for the program 
 dotelm format --project .         lays the code out
 dotelm docs                      what there is to use; dotelm docs Dict for one module, dotelm docs Dict.insert for all
                                  about one name, and dotelm docs --search TEXT to find one
-dotelm build --project . --out FILE    makes a .NET assembly
+dotelm build --project . --out FILE    makes a .NET assembly, or with --target native a program that needs no .NET
 
 Also: approve, bind, convert, effects, language-server, mcp, mutate, prove, replay, serve, test.
 dotelm COMMAND --help tells all of one.
@@ -37,6 +37,10 @@ dotelm build --project DIR --out FILE [--release] [--main Main.main] [--name NAM
     with --short-paths the same sources give the same bytes in any folder. With --release every condition and check must
     be proved first (the full check); one that is not may be released only when release-exceptions.json lists it with a
     reason.
+dotelm build --project DIR --target native --out FILE [--release] [--main Main.main] [--library DIR]...
+    Makes a program that runs without .NET, through C and gcc. Linux only so far. The value after --main is a
+    Terminal.Command. A part of the library that native programs do not have yet is an error that names it. The first
+    time takes a minute or two, as the compiler for it is made then.
 dotelm build --project DIR --pipe NAME [--main Main.main] [--name NAME] [--format text|json]
     Checks, builds and loads a development image in the running compiler. The last good version stays when a build
     fails.
