@@ -88,10 +88,10 @@ let ``a program in C says what it says on NET`` () =
         let program = built place text ("\n" + writing + main)
         Assert.Equal(InElm.call "Sampled" "said" [ box 7L ] :?> string, run program []))
 
-/// The samples that change records and then look at the old ones. These answers were written down before anything was
-/// changed in place, so a wrong change shows even if .NET and C make the same one.
+/// The samples that change records and trees and then look at the old ones. These answers were written down before
+/// anything was changed in place, so a wrong change shows even if .NET and C make the same one.
 [<Fact>]
-let ``a record that something still has is not changed`` () =
+let ``what something still has is not changed`` () =
     let expected = [
         "22,2,15,5"
         "13,7,13,4"
@@ -109,6 +109,29 @@ let ``a record that something still has is not changed`` () =
         "90,90031,0,0"
         "10,10014,3,2"
         "10090807,0,0,0"
+        // Trees and dictionaries.
+        "0,1,2,3,7,14,1004,5,6,7,8,9,10,11,12,13,14,15,16"
+        "1,4,5,1007,8,11,12,14,15"
+        "1,1004,5,7,14,1007,8,11,12,14,15"
+        "4,1001,4,5,7,11,14,1007,8,11,12,14,15"
+        "1,7,1004,7,8,14,1011,14,1,4,7,8,11,14"
+        "1,4,5,7,8,11,12,1,1004,5,1007,8,1011,12,1014,15"
+        "1,2,4,5,7,8,9,11,12,1014,1015,16,1,4,5,7,8,11,12,14,15"
+        "4,5,7,10,14,15,20,4,7,10,14,15,20,4,7,14,15,20,4,7,14,20,4,7,14"
+        "4,7,11,14,1001,2,4,5,7,8,9,11,12,14,15,16,2,8,14,22,28"
+        "1,2,4,5,1007,8,11,12,14,15,1,4,5,1007,8,11,12,14,15"
+        "1,7,14,1004,6,7,1014,15,1,4,5,7,8,11"
+        "1,4,5,7,8,11,12,14,15,14,15,5,7,8,11,12,1,4"
+        "13,14,1,4,5,7,8,11,12,14,15"
+        "4,7,11,14,1001,4,8,15,1005,12,1007,8,11,12,14,15,507"
+        "3,4,7,8,11,12,14"
+        "1,3,4,7,11,14,1008,12"
+        "1,4,5,1007,8,11,12,14,15"
+        "0,2,3,5,6,7,9,10,0,5,2,7,4,1,6,3"
+        "0,2,3,5,6,7,9,10,12,15,18,21,0,5,-1,7,-2,1,-3,3,-4,-5,-6,-7"
+        "2,5,7,9,10,12,15,18,21,5,7,1,-3,3,-4,-5,-6,-7"
+        "7,20,7,20,7,20,99,20,7,99,7,99"
+        "0,1,2,3,4,5,6,7,50"
     ]
     let lines = (InElm.call "Sampled" "said" [ box 7L ] :?> string).Split '\n' |> List.ofArray
     Assert.Equal<string list>(expected, lines |> List.skip (lines.Length - expected.Length))

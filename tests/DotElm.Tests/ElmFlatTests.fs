@@ -74,19 +74,6 @@ let private shortened (modules: Map<ModuleId, Module>) =
     Assert.NotEqual<Map<ModuleId, Module>>(short, written)
     written
 
-/// The same updates write into the old record. `methods` are those that Elm made, before that.
-let private sameInPlace (program: Flat.Program) (methods: obj) =
-    let known = program.Methods |> List.map _.Id |> Set.ofList
-    let given, result = InElm.typesOf "InPlace" "reuse"
-    let theirs = InElm.call "InPlace" "reuse" [ ElmValues.toElm given.Head (List.empty<int>); methods ]
-    // .NET needs a name of its own for each method, which ends with its number.
-    let named (item: Method) =
-        if known.Contains item.Id then item else { item with Name = item.Name.Substring(0, item.Name.LastIndexOf '.') }
-    let ours = (InPlace.run program).Methods |> List.map (methodOf >> named)
-    match ElmValues.difference result "" ours theirs with
-    | Some difference -> failwith $"InPlace: {difference}"
-    | None -> ours.Length - known.Count
-
 /// `inElm` has the modules as values of the Elm version.
 let private sameAs inElm modules roots =
     let contents = Bootstrap.contents catalog.Value
@@ -103,9 +90,7 @@ let private sameAs inElm modules roots =
     }
     match ElmValues.difference result "" expected theirs with
     | Some difference -> failwith difference
-    | None ->
-        let more = sameInPlace ours (theirs.GetType().GetField("methods").GetValue theirs)
-        ours, more
+    | None -> ours
 
 let private converted (modules: Map<ModuleId, Module>) =
     ElmValues.toElm (fst (InElm.typesOf "Inlining" "inline")).Head (List.ofSeq modules.Values)
@@ -234,7 +219,7 @@ let private other =
 [<Fact>]
 let ``rare uses of functions, values and records become the same methods`` () =
     let modules, _ = coreOf [ moduleOf other; moduleOf rare ]
-    let program, _ = same modules (everything modules (fun name -> name.Module.Package = "app"))
+    let program = same modules (everything modules (fun name -> name.Module.Package = "app"))
     Assert.Contains(program.Methods, fun item -> not item.Captures.IsEmpty)
     Assert.Contains(program.Methods, _.Delayed)
     Assert.Contains(program.Contents, fun entry -> entry.Key.Name = "Dict")
@@ -243,7 +228,7 @@ let ``rare uses of functions, values and records become the same methods`` () =
 [<Fact>]
 let ``all that the libraries define becomes the same methods`` () =
     let modules, _ = coreOf []
-    let program, _ = same modules (everything modules (fun _ -> true))
+    let program = same modules (everything modules (fun _ -> true))
     Assert.True(program.Methods.Length > 500, $"{program.Methods.Length} methods")
 
 [<Fact>]
@@ -254,8 +239,10 @@ let ``the compiler in Elm becomes the same methods`` () =
     let given = ElmValues.toElm (fst (InElm.typesOf "Shortcuts" "shorten")).Head views.Value
     let joined = InElm.call "Joining" "join" [ given; converted modules ]
     let inElm = InElm.call "Inlining" "inline" [ InElm.call "Shortcuts" "shorten" [ given; joined ] ]
-    let program, more =
+    let program =
         everything modules (fun name -> name.Module.Package = "app")
         |> sameAs inElm (Joining.run native.Value modules |> Shortcuts.run native.Value |> Inlining.run)
     Assert.True(program.Methods.Length > 1000)
+    let methods = program.Methods.Length
+    let more = (InPlace.run program).Methods.Length - methods
     Assert.True(more > 10, $"{more} methods that are given a new record")

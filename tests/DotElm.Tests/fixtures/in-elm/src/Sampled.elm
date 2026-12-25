@@ -42,7 +42,7 @@ said : Int -> String
 said n =
     [ numbers n, floats n, texts n, lists n, shapes n, records n, functions n ]
         ++ [ matches n, orders n, equals n, dicts n, arrays n, written n, sorts n ]
-        ++ [ givenFunctions n, joinedSteps n, changedRecords n ]
+        ++ [ givenFunctions n, joinedSteps n, changedRecords n, changedTrees n ]
         |> List.concat
         |> String.join "\n"
 
@@ -950,3 +950,234 @@ placesOf most walk found =
 
         Start ->
             found * 100 + walk.place
+
+
+type Plant
+    = Ground
+    | Fork Plant Int Plant
+
+
+planted : Int -> Plant -> Plant
+planted value plant =
+    case plant of
+        Ground ->
+            Fork Ground value Ground
+
+        Fork left here right ->
+            if value < here then
+                Fork (planted value left) here right
+
+            else if value > here then
+                Fork left here (planted value right)
+
+            else
+                Fork left (here + 1000) right
+
+
+grown : Int -> Plant -> Plant
+grown count plant =
+    if count == 0 then
+        plant
+
+    else
+        grown (count - 1) (planted (modBy 17 (count * 7)) plant)
+
+
+inOrder : Plant -> List Int
+inOrder plant =
+    case plant of
+        Ground ->
+            []
+
+        Fork left here right ->
+            inOrder left ++ here :: inOrder right
+
+
+{-| Trees and dictionaries that are changed while an older one, or a part of one, can still be seen.
+-}
+changedTrees : Int -> List String
+changedTrees n =
+    let
+        shared =
+            grown 9 (Fork Ground n Ground)
+
+        twice =
+            ( grown 3 shared, grown 5 shared )
+
+        filled =
+            List.foldl (\key -> Dict.insert (modBy 11 (key * 7)) key) Dict.empty (List.range 0 n)
+
+        more =
+            List.foldl (\key -> Dict.insert (key * 3) -key) filled (List.range 0 n)
+
+        fewer =
+            List.foldl Dict.remove more [ 3, 6, 0, 100 ]
+    in
+    [ inOrder (grown 20 Ground)
+    , inOrder shared
+    , inOrder (Tuple.first twice)
+    , inOrder (Tuple.second twice)
+    , twins (grown 6 Ground)
+    , wholeAndPart (grown 9 Ground)
+    , partThenWhole (grown 9 Ground)
+    , everyOne 4 (grown 3 Ground) []
+    , treeInFunction (grown 5 Ground)
+    , sometimesOldTree 5 shared (grown 2 Ground)
+    , namedTwice (grown 9 Ground)
+    , turned (grown 9 Ground)
+    , oneFromIts (grown 9 Ground)
+    , inOrder (grown 9 (Fork shared (n + 500) Ground))
+    , inOrder (grown 4 (writtenDown n))
+    , inOrder (grown 6 (writtenDown n))
+    , inOrder shared
+    , Dict.keys filled ++ Dict.values filled
+    , Dict.keys more ++ Dict.values more
+    , Dict.keys fewer ++ Dict.values fewer
+    , dictsInDict n
+    , List.range 0 n |> List.foldl Set.insert (Set.fromList [ 50, 3 ]) |> Set.toList
+    ]
+        |> List.map (List.map number >> String.join ",")
+
+
+{-| Both sides are the same plant.
+-}
+twins : Plant -> List Int
+twins plant =
+    case Fork plant 100 plant of
+        Fork left _ right ->
+            inOrder (grown 4 left) ++ inOrder right
+
+        Ground ->
+            []
+
+
+wholeAndPart : Plant -> List Int
+wholeAndPart plant =
+    case plant of
+        Fork left here _ ->
+            let
+                changed =
+                    grown 4 plant
+            in
+            inOrder left ++ here :: inOrder changed
+
+        Ground ->
+            []
+
+
+partThenWhole : Plant -> List Int
+partThenWhole plant =
+    case plant of
+        Fork _ _ right ->
+            let
+                changed =
+                    grown 12 right
+            in
+            inOrder changed ++ inOrder plant
+
+        Ground ->
+            []
+
+
+everyOne : Int -> Plant -> List Plant -> List Int
+everyOne count plant old =
+    if count == 0 then
+        List.concatMap inOrder (plant :: old)
+
+    else
+        everyOne (count - 1) (planted (count * 5) plant) (plant :: old)
+
+
+treeInFunction : Plant -> List Int
+treeInFunction plant =
+    let
+        old =
+            \by -> List.map ((*) by) (inOrder plant)
+
+        next =
+            grown 12 plant
+    in
+    inOrder next ++ old 2
+
+
+sometimesOldTree : Int -> Plant -> Plant -> List Int
+sometimesOldTree count other plant =
+    if count == 0 then
+        inOrder plant ++ inOrder other
+
+    else if count == 2 then
+        sometimesOldTree (count - 1) other other
+
+    else
+        sometimesOldTree (count - 1) other (planted (count * 2) plant)
+
+
+{-| The whole and its parts have names in one pattern.
+-}
+namedTwice : Plant -> List Int
+namedTwice plant =
+    case plant of
+        Fork ((Fork inner here _) as left) _ right ->
+            inOrder (Fork (grown 3 inner) (here + 1) (grown 2 right)) ++ inOrder left
+
+        _ ->
+            []
+
+
+{-| New nodes from the parts of old ones, in another order.
+-}
+turned : Plant -> List Int
+turned plant =
+    case plant of
+        Fork (Fork a first b) second c ->
+            inOrder (Fork a first (Fork b second c)) ++ inOrder (Fork c first (Fork b second a))
+
+        Fork a second (Fork b third c) ->
+            inOrder (Fork (Fork a second b) third c)
+
+        other ->
+            inOrder other
+
+
+{-| The values are dictionaries, which a change of the outer one doesn't make its own.
+-}
+dictsInDict : Int -> List Int
+dictsInDict n =
+    let
+        inner =
+            Dict.fromList [ ( 1, n ), ( 2, 20 ) ]
+
+        outer =
+            Dict.fromList [ ( 1, inner ), ( 2, inner ), ( 3, Dict.empty ) ]
+
+        changed =
+            outer |> Dict.map (\key -> Dict.insert key 99) |> Dict.update 2 (Maybe.map (Dict.insert 7 7))
+    in
+    List.concatMap Dict.values (inner :: Dict.values outer ++ Dict.values changed)
+
+
+{-| A new node with nothing from the old one but a number.
+-}
+oneFromIts : Plant -> List Int
+oneFromIts plant =
+    case plant of
+        Fork _ here _ ->
+            let
+                other =
+                    Fork Ground (here + 1) (Fork Ground (here + 2) Ground)
+            in
+            inOrder other ++ inOrder plant
+
+        Ground ->
+            []
+
+
+{-| A tree that is all written in the code, so it is made once.
+-}
+writtenDown : Int -> Plant
+writtenDown n =
+    if n > 1000 then
+        Ground
+
+    else
+        Fork (Fork Ground 3 Ground) 8 (Fork Ground 12 Ground)

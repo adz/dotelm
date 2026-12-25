@@ -1062,6 +1062,13 @@ valueOf env ((Code _ _ op) as code) state =
         Case item items ->
             all items (\made -> boxIn (List.all (isFixed env) items) (String.fromInt item.index :: made))
 
+        Reuse local item items ->
+            if local == 0 then
+                all items (\made -> box False (String.fromInt item.index :: made))
+
+            else
+                all items (reused (localName local))
+
         Flat.Tuple items ->
             all items (boxIn (List.all (isFixed env) items))
 
@@ -1309,6 +1316,20 @@ overwritten kind names made state =
 
         _ ->
             state |> problem "an update of something that is not a record"
+
+
+{-| The new items are all worked out before the first one is written. The node has the same constructor already.
+-}
+reused : String -> List String -> State -> ( String, State )
+reused name items state =
+    let
+        ( values, next ) =
+            state |> each (declare "w") items
+
+        set ( index, value ) =
+            line (partAt name (index + 1) ++ " = " ++ value)
+    in
+    ( name, values |> List.indexedMap Tuple.pair |> List.foldl set next )
 
 
 stepInto : Type -> Step -> String -> State -> ( String, State )
@@ -1893,7 +1914,7 @@ write request program =
 
         methods =
             program.methods
-                |> InPlace.reuse inAreas
+                |> InPlace.reuse (Dict.map (\_ -> .info) program.types) inAreas
                 |> List.map (\method -> ( method.id, method ))
                 |> Dict.fromList
 

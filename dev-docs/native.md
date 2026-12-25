@@ -134,10 +134,26 @@ record, a function value, or a call that is not known to let go of it. Reading a
 given a new value gets a second version, which may change it. No program can tell, except by its speed: 1,000,000
 updates of a record with 12 fields take 2.9 ms, where they took 13 ms.
 
-A record that something else still holds is copied, as before. Lists, `Dict` and `Array` are not changed in place yet.
+A record that something else still holds is copied, as before.
+
+The same holds for trees: custom types that have themselves in them, such as `Dict`, `Set` and your own. When a node is
+matched on and nothing needs it any more, the next node of the same constructor gets its place. A function that makes such
+a node gets a version that is given one. A tree is new only when all its nodes are; keys and values may be old, as they are
+never written to. A function that only reads a tree, such as `Dict.get`, leaves it new. Sampled.elm has trees that
+something still holds, and each safety rule was removed once to see that those samples notice.
+
+| Program | Before | Now |
+| --- | ---: | ---: |
+| `Dict` of 100,000 numbers | 65 ms, 131 MB | 40 ms, 45 MB |
+| `Set` of 50,000 | 50 ms, 225 MB | 43 ms, 69 MB |
+| AVL tree of 100,000 | 24 ms, 86 MB | 19 ms, 5 MB |
+
+It costs the compiler 4% of its time. Lists and `Array` are not changed in place yet, nor is what `Dict.foldl` hands on,
+which `Set.union` and `Dict.filter` are made of.
 Methods in work areas are never given a new value, because an older record must not point into an area.
 
-The .NET output does the same through `InPlace.fs`, and `ElmFlatTests` checks that both make the same choices.
+The .NET output does this for records only, through `InPlace.fs`. It may choose other records than C does. Both have to give
+the answers that `ElmNativeTests` has for the samples, which were written down before anything was changed in place.
 
 A list, a tuple or a constructor whose parts are all written in the code, as `Add 5`, is there when the program starts.
 It is a row of words in the C, so nothing is made while the program runs. Not when a `Float` is in it, or a record.
