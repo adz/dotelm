@@ -23,8 +23,8 @@ type Code
 
 
 {-| A method is known by its number. What it captures is passed by the captured names, so a call has only the
-arguments that are written. `Again` starts the method over with other arguments. `Impossible` is a mistake of this
-compiler.
+arguments that are written. `Again` starts the method over with other arguments. `Overwrite` is an
+`Update` that may write into the old record, which `InPlace` finds. `Impossible` is a mistake of this compiler.
 -}
 type Op
     = Constant Core.Constant
@@ -39,6 +39,7 @@ type Op
     | ListOf (List Code)
     | Record (List ( String, Code ))
     | Update Code (List ( String, Code ))
+    | Overwrite Code (List ( String, Code ))
     | Part Code Core.Step
     | Apply Code (List Code)
     | Negate Code
@@ -95,6 +96,9 @@ children (Code _ _ op) =
             fields |> List.map Tuple.second
 
         Update target fields ->
+            target :: List.map Tuple.second fields
+
+        Overwrite target fields ->
             target :: List.map Tuple.second fields
 
         Part target _ ->

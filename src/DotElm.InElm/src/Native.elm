@@ -12,6 +12,7 @@ import Core exposing (Parameter, Place(..), Step(..), Test(..), Tree(..))
 import Dict exposing (Dict)
 import Flat exposing (Code(..), Given, Method, Op(..))
 import Flattening exposing (Layout)
+import InPlace
 import KnownCalls
 import NativeCode exposing (Function, Statement(..))
 import NativeLibrary exposing (Answer(..), Operand(..))
@@ -1082,6 +1083,10 @@ valueOf env ((Code _ _ op) as code) state =
         Update target fields ->
             all (target :: List.map Tuple.second fields) (updated (kindOf env target) (fields |> List.map Tuple.first))
 
+        Overwrite target fields ->
+            all (target :: List.map Tuple.second fields)
+                (overwritten (kindOf env target) (fields |> List.map Tuple.first))
+
         Part target step ->
             let
                 ( whole, next ) =
@@ -1214,6 +1219,28 @@ updated kind names made state =
                         |> List.indexedMap
                             (\index name -> Dict.get name changed |> Maybe.withDefault (partAt target index))
                     )
+
+        _ ->
+            state |> problem "an update of something that is not a record"
+
+
+{-| Everything new is worked out before the first of it is written, as in `{ a | x = a.y, y = a.x }`.
+-}
+overwritten : Type -> List String -> List String -> State -> ( String, State )
+overwritten kind names made state =
+    case ( kind, made ) of
+        ( Checked.Record fields _, target :: items ) ->
+            let
+                places =
+                    Dict.keys fields |> List.indexedMap (\index name -> ( name, index )) |> Dict.fromList
+
+                ( values, next ) =
+                    state |> each (declare "w") items
+
+                set ( name, value ) =
+                    line (partAt target (Dict.get name places |> Maybe.withDefault 0) ++ " = " ++ value)
+            in
+            ( target, List.map2 Tuple.pair names values |> List.foldl set next )
 
         _ ->
             state |> problem "an update of something that is not a record"
@@ -1796,15 +1823,21 @@ write request program =
         ( roots, afterRoots ) =
             afterAreas |> each look (request.roots |> List.map (\( name, known ) -> ( known, name )))
 
+        inAreas =
+            areas |> List.filterMap (Maybe.map (\( _, method ) -> method.id))
+
         methods =
-            program.methods |> List.map (\method -> ( method.id, method )) |> Dict.fromList
+            program.methods
+                |> InPlace.reuse inAreas
+                |> List.map (\method -> ( method.id, method ))
+                |> Dict.fromList
 
         env =
             { methods = methods
             , types = program.types
             , contents = program.contents
             , library = library |> List.filterMap identity |> Dict.fromList
-            , areas = areas |> List.filterMap (Maybe.map (\( _, method ) -> method.id))
+            , areas = inAreas
             , given = Dict.empty
             , parameters = []
             , known = Dict.empty

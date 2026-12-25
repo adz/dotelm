@@ -79,6 +79,7 @@ part equal to the F# one, so a change to one needs the same change to the other.
 | List functions in a row as one loop | `Joining` | `ElmFlatTests`, as the next one |
 | Shorter expressions, small functions written out | `Shortcuts`, `Inlining` | `ElmFlatTests`: a program with rare uses, and this compiler itself |
 | Plain methods for what a program reaches | `Flat`, `Linking`, `Flattening` | `ElmFlatTests`: the same methods, also for all libraries |
+| Records that are changed in place, for C only | `InPlace` | `ElmNativeTests`: samples that read the old one after |
 | From plain methods to C, and all steps together | `Native`, `NativeCode`, `NativeLibrary`, `NativeText`, `Compiler` | `ElmNativeTests`: a program with many small uses says the same on .NET, and this compiler makes the same compiler |
 
 Reading 100,000 lines into trees, on the same laptop:
@@ -124,6 +125,17 @@ same C, byte for byte. On the same laptop, for the libraries and the 24,000 line
 | `gcc -O0` for the same | 5 s | 340 MB |
 
 It has no proofs, and not all of elm/core: a program that needs more gets a message that names it.
+
+### Records changed in place
+
+`{ model | count = 1 }` makes a new record. When nobody can see the old one again, the C writes into that one instead.
+`InPlace` finds out where. A value is new when it was just made, and stays so until something keeps it: a list, another
+record, a function value, or a call that is not known to let go of it. Reading a field keeps nothing. A function that is
+given a new value gets a second version, which may change it. No program can tell, except by its speed: 1,000,000
+updates of a record with 12 fields take 3.0 ms, where they took 13 ms.
+
+A record that something else still holds is copied, as before. Lists, `Dict` and `Array` are not changed in place yet.
+Methods in work areas are never given a new value, because an older record must not point into an area.
 
 ### Programs with effects
 

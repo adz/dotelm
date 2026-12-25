@@ -28,8 +28,9 @@ let private lower (application: SourceFile list) =
 let private inM body = moduleOf ("module M exposing (..)\n" + body)
 let private textOf body = CoreText.write (Map.find app (lower [ inM body ]))
 
-/// The value of `it` and what was logged on the way, in order, must be the same from the core itself and from generated code.
-let private gives (expected: Value, log: string) body =
+/// The value of `it` must be the same from the core itself and from generated code. Each has its own order for what is
+/// logged on the way.
+let private givesInOrders (expected: Value, log: string, compiledLog: string) body =
     let heard = ResizeArray<string>()
     let modules = lower [ inM body ]
     let it = { Module = app; Name = "it" }
@@ -40,7 +41,11 @@ let private gives (expected: Value, log: string) body =
     DotElm.Core.Debugging.Log <- fun line -> heard.Add(line.Substring(0, line.IndexOf ':'))
     let program = Generated.Running image
     program.Start()
-    Assert.Equal((show expected, log), (program.Show("M", "it"), String.Join("", heard)))
+    Assert.Equal((show expected, compiledLog), (program.Show("M", "it"), String.Join("", heard)))
+
+/// The order is the same too.
+let private gives (expected, log) body = givesInOrders (expected, log, log) body
+
 let private logged = "t name x = Debug.log name x\n"
 
 [<Fact>]
@@ -68,10 +73,10 @@ let ``the loops for lists call their function in the order of elm/core's own cod
         let up, down = list [ 1..size ], list (List.rev [ 1..size ])
         let sum = int64 (List.sum [ 1..size ])
         let body = logged + $"s x = t (named x) x\nxs = List.range 1 {size}\n"
-        gives (Int(sum + int64 size), down) (body + "it = List.map (\\x -> s x + 1) xs |> List.sum")
+        gives (Int(sum + int64 size), down) (body + "it = List.map (\\x -> s x + 1) xs |> List.reverse |> List.sum")
         gives
             (Int(sum - (if size > 1 then 2L else 0L)), down)
-            (body + "it = List.filter (\\x -> s x /= 2) xs |> List.sum")
+            (body + "it = List.filter (\\x -> s x /= 2) xs |> List.reverse |> List.sum")
         gives (Int sum, down) (body + "it = List.foldr (\\x y -> s x + y) 0 xs")
         gives (Int sum, up) (body + "it = List.foldl (\\x y -> s x + y) 0 xs")
         // A function that takes one argument and gives another function.
@@ -81,8 +86,15 @@ let ``the loops for lists call their function in the order of elm/core's own cod
         gives (Int sum, up) (body + "it = List.foldr (\\x y -> s x + y) 0 (List.reverse xs)")
     // Beyond 2,000 items elm/core goes another way.
     let long = logged + "xs = List.range 1 2500\ns x = if x == 1 || x == 2100 then t (named x) x else x\n"
-    gives (Int 3126250L, "21001") (long + "it = List.map s xs |> List.sum")
-    gives (Int 3126250L, "21001") (long + "it = List.filter (\\x -> s x > 0) xs |> List.sum")
+    gives (Int 3126250L, "21001") (long + "it = List.map s xs |> List.reverse |> List.sum")
+    gives (Int 3126250L, "21001") (long + "it = List.filter (\\x -> s x > 0) xs |> List.reverse |> List.sum")
+
+[<Fact>]
+let ``functions in one loop take each item through all of them`` () =
+    let body = logged + "named x = if x == 1 then \"1\" else if x == 2 then \"2\" else \"3\"\n"
+    let row =
+        "it = List.range 1 3 |> List.map (\\x -> t (named x) x) |> List.filter (\\x -> t \"f\" x /= 2) |> List.sum"
+    givesInOrders (Int 4L, "321fff", "1f2f3f") (body + row)
 
 [<Fact>]
 let ``what runs, runs once and in order`` () =

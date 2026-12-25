@@ -41,7 +41,8 @@ type Later
 said : Int -> String
 said n =
     [ numbers n, floats n, texts n, lists n, shapes n, records n, functions n ]
-        ++ [ matches n, orders n, equals n, dicts n, arrays n, written n, sorts n, givenFunctions n, joinedSteps n ]
+        ++ [ matches n, orders n, equals n, dicts n, arrays n, written n, sorts n ]
+        ++ [ givenFunctions n, joinedSteps n, changedRecords n ]
         |> List.concat
         |> String.join "\n"
 
@@ -723,3 +724,229 @@ shapeSize sized =
 
         _ ->
             0
+
+
+type alias Tally =
+    { one : Int, two : Int, seen : List Int }
+
+
+{-| Records that are changed where nobody sees the old one, and where somebody still does.
+-}
+changedRecords : Int -> List String
+changedRecords n =
+    let
+        fresh =
+            { one = n, two = 2, seen = [] }
+
+        shared =
+            { one = n, two = 7, seen = [ n ] }
+
+        twice =
+            ( tallied 3 shared, tallied 4 shared )
+    in
+    [ tallied 5 fresh
+    , Tuple.first twice
+    , Tuple.second twice
+    , shared
+    , exchanged 3 { one = 1, two = n, seen = [] }
+    , bothWays { one = 1, two = n, seen = [] }
+    , remembering 3 { one = n, two = 0, seen = [] } []
+    , inFunction { one = n, two = 1, seen = [] }
+    , sometimesOld 4 shared { one = 0, two = 0, seen = [] }
+    , aliased { one = n, two = 1, seen = [] }
+    , chosenOne (n > 3) { one = n, two = 1, seen = [] }
+    , inPair { one = n, two = 1, seen = [] }
+    , inList { one = n, two = 1, seen = [] }
+    , inStoredFunction { one = n, two = 1, seen = [] }
+    , passedOnLater { one = n, two = 1, seen = [] }
+    , { one = steps 3 { place = n, before = Start }, two = 0, seen = [] }
+    ]
+        |> List.map (\tally -> [ tally.one, tally.two, List.sum tally.seen, List.length tally.seen ])
+        |> List.map (List.map number >> String.join ",")
+
+
+tallied : Int -> Tally -> Tally
+tallied count tally =
+    if count == 0 then
+        tally
+
+    else
+        tallied (count - 1) { tally | one = tally.one + count, seen = count :: tally.seen }
+
+
+{-| Each new part needs the old value of the other one.
+-}
+exchanged : Int -> Tally -> Tally
+exchanged count tally =
+    if count == 0 then
+        tally
+
+    else
+        exchanged (count - 1) { tally | one = tally.two, two = tally.one }
+
+
+{-| Two changes of the same record in one expression.
+-}
+bothWays : Tally -> Tally
+bothWays tally =
+    added { tally | one = tally.one + 10 } { tally | two = tally.two + 10 }
+
+
+added : Tally -> Tally -> Tally
+added left right =
+    { left | one = left.one * 100 + right.one, two = left.two * 100 + right.two }
+
+
+{-| Every one is kept in a list before the next change.
+-}
+remembering : Int -> Tally -> List Tally -> Tally
+remembering count tally old =
+    if count == 0 then
+        { tally | two = old |> List.map .one |> List.foldl (\one before -> before * 10 + one) 0 }
+
+    else
+        remembering (count - 1) { tally | one = tally.one + 1 } (tally :: old)
+
+
+{-| A function has the old one.
+-}
+inFunction : Tally -> Tally
+inFunction tally =
+    let
+        old =
+            \by -> tally.one * by
+
+        next =
+            tallied 2 { tally | one = 50 }
+    in
+    { next | two = [ 1, 2 ] |> List.map old |> List.sum }
+
+
+{-| A loop that goes on with a record of somebody else in one of its rounds.
+-}
+sometimesOld : Int -> Tally -> Tally -> Tally
+sometimesOld count other tally =
+    if count == 0 then
+        { tally | two = tally.two + other.one }
+
+    else if count == 2 then
+        sometimesOld (count - 1) other other
+
+    else
+        sometimesOld (count - 1) other { tally | one = tally.one + count }
+
+
+aliased : Tally -> Tally
+aliased tally =
+    let
+        same =
+            tally
+
+        next =
+            { same | one = same.one + 1 }
+    in
+    { next | two = tally.one * 100 + next.one }
+
+
+chosenOne : Bool -> Tally -> Tally
+chosenOne isFirst tally =
+    let
+        other =
+            { tally | two = 9 }
+
+        chosen =
+            if isFirst then
+                tally
+
+            else
+                other
+
+        next =
+            { chosen | one = 77 }
+    in
+    { next | two = tally.one + other.two * 10 }
+
+
+inPair : Tally -> Tally
+inPair tally =
+    let
+        oldAndNew =
+            ( tally, { tally | one = tally.one + 5 } )
+    in
+    { tally | one = (Tuple.first oldAndNew).one * 1000 + (Tuple.second oldAndNew).one }
+
+
+{-| The old one is in a list by the time it is changed, and read after that.
+-}
+inList : Tally -> Tally
+inList tally =
+    let
+        old =
+            [ tally, tally ]
+
+        next =
+            { tally | one = 90 }
+    in
+    { next | two = next.one * 1000 + (old |> List.map .one |> List.sum) }
+
+
+{-| The same with a function that reads it.
+-}
+inStoredFunction : Tally -> Tally
+inStoredFunction tally =
+    let
+        old =
+            [ \by -> tally.one * by, \by -> tally.one + by ]
+
+        next =
+            { tally | one = 90 }
+    in
+    { next | two = next.one * 1000 + (old |> List.map (\function -> function 3) |> List.sum) }
+
+
+{-| The old one is in a list when another function gets it to change.
+-}
+passedOnLater : Tally -> Tally
+passedOnLater tally =
+    let
+        old =
+            [ tally, tally ]
+
+        next =
+            tallied 2 tally
+    in
+    { next | two = next.one * 1000 + (old |> List.map .one |> List.sum) }
+
+
+type alias Walk =
+    { place : Int, before : Before }
+
+
+type Before
+    = Start
+    | Before Walk
+
+
+{-| The new one has the old one in it.
+-}
+steps : Int -> Walk -> Int
+steps count walk =
+    if count == 0 then
+        placesOf 5 walk 0
+
+    else
+        steps (count - 1) { walk | place = walk.place + 1, before = Before walk }
+
+
+placesOf : Int -> Walk -> Int -> Int
+placesOf most walk found =
+    case walk.before of
+        Before old ->
+            if most == 0 then
+                -1
+
+            else
+                placesOf (most - 1) old (found * 100 + walk.place)
+
+        Start ->
+            found * 100 + walk.place
