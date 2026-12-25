@@ -37,7 +37,7 @@ type private Classification =
     | CommentInExposing
     | ProofConditions of Module
     | ParseFailed of Error list
-    | Ready
+    | Ready of Module
 
 /// elm-format drops a comment inside `exposing (..)` in the module header, so a file with one is
 /// left as it is rather than lose it.
@@ -63,7 +63,7 @@ let private classify (text: string) =
             | _ -> false)
         ->
         ProofConditions tree
-    | Ok _ -> Ready
+    | Ok tree -> Ready tree
     | Error errors -> ParseFailed errors
 
 let private errorText (path: string option) (errors: Error list) =
@@ -144,6 +144,13 @@ let private protectConditions (text: string) (tree: Module) =
             index <- index + 1
     String.concat "\n" protectedLines, restoreConditions blocks
 
+let private wouldChange = "elm-format would change what it means; original left unchanged"
+
+let private meansTheSame before tree after =
+    match Parser.parseModule after with
+    | Ok changed -> SyntaxMeaning.equivalent before tree after changed
+    | Error _ -> false
+
 /// Formats one text with elm-format --stdin. A text that cannot be formatted safely comes back
 /// unchanged with the reason in Left, or the compiler's error in Problem.
 let rec formatText (formatter: string option) (text: string) : Flow<Host, Never, TextOutcome> = flow {
@@ -158,12 +165,12 @@ let rec formatText (formatter: string option) (text: string) : Flow<Host, Never,
         | Some problem, _ -> return unchanged problem
         | None, Error reason -> return unchanged reason
         | None, Ok restored ->
-            match Parser.parseModule restored with
-            | Ok after when SyntaxMeaning.equivalent text tree restored after ->
+            if meansTheSame text tree restored then
                 return { Text = restored; Left = None; Problem = None }
-            | _ -> return unchanged "elm-format would change the parsed tree; original left unchanged"
+            else
+                return unchanged wouldChange
     | ParseFailed errors -> return { Text = text; Left = None; Problem = Some(errorText None errors) }
-    | Ready ->
+    | Ready tree ->
         // elm-format 0.8.8 needs a second pass on a few old doc comments, so run until it is a
         // fixed point. Almost every file settles in one pass.
         let settled = { Text = text; Left = None; Problem = None }
@@ -179,7 +186,12 @@ let rec formatText (formatter: string option) (text: string) : Flow<Host, Never,
                         else
                             settle (remaining - 1) output)
                     (fun problem -> Flow.succeed { settled with Text = current; Problem = Some problem })
-        return! settle 3 text
+        let! formatted = settle 3 text
+        // elm-format writes a number beyond an Int as another number.
+        if formatted.Text = text || meansTheSame text tree formatted.Text then
+            return formatted
+        else
+            return { settled with Left = Some wouldChange }
 }
 
 type FileOutcome = { Path: string; Changed: bool; Left: string option; Problem: string option }

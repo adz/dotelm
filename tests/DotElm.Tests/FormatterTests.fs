@@ -131,6 +131,14 @@ let ``formatText writes the standard layout`` () =
     Assert.Equal(None, outcome.Problem)
     Assert.Equal("module A exposing (x)\n\n\nx =\n    1\n", outcome.Text)
 
+/// elm-format has no place for such a number, and writes -5670419503621181312 for this one.
+[<Fact>]
+let ``formatting never changes a number`` () =
+    let text = elm [ "module A exposing (x)"; ""; "x=[ 123456789012345680000, 1.5 ]" ]
+    let outcome = Format.formatText ((TestSurroundings.current ()).Formatter) text |> Host.get
+    Assert.Equal(text, outcome.Text)
+    Assert.Equal(Some "elm-format would change what it means; original left unchanged", outcome.Left)
+
 [<Fact>]
 let ``formatText leaves a foreign module unchanged`` () =
     let text = elm [ "foreign module M exposing (f)"; ""; "type T"; ""; "f : T" ]
