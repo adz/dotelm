@@ -163,7 +163,7 @@ let ``help is short, tells all of one command, and a mistake tells only what it 
 /// What an agent reads in a new project cannot name or link to files that only this repository has.
 [<Theory>]
 [<InlineData("", "programs.md")>]
-[<InlineData("--control", "control.md modbus.md")>]
+[<InlineData("--control", "control.md messages.md modbus.md")>]
 let ``a new project has the documents that its instructions name, and their links lead somewhere`` kind (own: string) =
     inFolder (fun folder ->
         dotelm folder [

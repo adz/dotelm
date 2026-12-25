@@ -13,6 +13,7 @@ the command line: `dotelm docs`, `dotelm docs Dict`, `dotelm docs Dict.get`, `do
 | [Bytes.Encode](Bytes.Encode.md) | Writes values as bytes. |
 | [Char](Char.md) | Letters, digits and other characters. |
 | [Connection](Connection.md) | Sends and receives bytes over TCP, for protocols of your own. |
+| [Connection.Kept](Connection.Kept.md) | Asks a device or server one thing at a time, over a kept TCP connection. |
 | [Control](Control.md) | Runs control logic as a PLC does |
 | [Debug](Debug.md) | Shows values while you write a program, and `todo` for what is not written yet. |
 | [Dict](Dict.md) | A dictionary mapping unique keys to values. |

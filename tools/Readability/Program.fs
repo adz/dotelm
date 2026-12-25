@@ -149,13 +149,15 @@ let private measure root =
         for path in sourceFiles root do
             let file = Path.GetRelativePath(root, path).Replace('\\', '/')
             let text = File.ReadAllText path
+            // What is made from a grammar is not for people to edit.
+            let isMade = text.Contains "{-| Made by `dotelm messages` from "
             match Path.GetExtension path with
             | ".fs"
             | ".fsx" -> yield! fsharpFunctions file text
             | ".cs" -> yield! csharpFunctions file text
             | _ -> ()
             for index, line in text.Replace("\r\n", "\n").Split('\n') |> Array.indexed do
-                if line.Length > maximumLineWidth then
+                if line.Length > maximumLineWidth && not isMade then
                     yield { File = file; Name = line.Trim(); Size = line.Length; Line = index + 1; Kind = "line" }
     ]
     |> List.filter (fun item -> item.Kind = "line" || item.Size > maximumFunctionLines)

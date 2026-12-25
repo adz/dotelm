@@ -67,7 +67,12 @@ explain problem =
 -}
 whole : Reader value -> List Int -> Result Problem value
 whole (Reader reader) bytes =
-    case reader { at = 0, left = bytes } of
+    reader { at = 0, left = bytes } |> ended
+
+
+ended : Reading value -> Result Problem value
+ended reading =
+    case reading of
         Found value place ->
             if List.isEmpty place.left then
                 Ok value
@@ -93,8 +98,8 @@ arriving (Reader reader) bytes =
         Short _ ->
             Nothing
 
-        _ ->
-            whole (Reader reader) bytes |> Result.mapError explain |> Just
+        reading ->
+            reading |> ended |> Result.mapError explain |> Just
 
 
 {-| Which byte of a number comes first.

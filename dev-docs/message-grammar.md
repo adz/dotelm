@@ -1,10 +1,10 @@
 # A grammar for messages
 
-**Agreed on 24 December 2026, and built in part.** [docs/messages.md](../docs/messages.md) has what works today: messages of
-whole bytes, with `switch`, `values`, `input` and `reply`, and frames with a length. Checksums, silence, text, bits,
-`peek`, `skip` and the byte order of a message are not there yet. Modbus is the first protocol. What the grammar should
-give for one Modbus request is written by hand in [examples/protocol](../examples/protocol), with two state
-machines, and that is tested and proved.
+**Agreed on 24 December 2026, and built in part.** The library `Modbus` uses it.
+[docs/messages.md](../docs/messages.md) has what works today: messages of whole bytes, with `switch`, `values`, `input`
+and `reply`, and frames with a length. Checksums, silence, text, bits, `peek`, `skip` and the byte order of a message
+are not there yet. Modbus is the first protocol. What the grammar should give for one Modbus request is written by hand
+in [examples/protocol](../examples/protocol), with two state machines, and that is tested and proved.
 
 Programs that talk to devices and servers read and write messages, of bytes or of text. A grammar says what a message
 looks like, close enough to the protocol's own document to be compared with it line by line.

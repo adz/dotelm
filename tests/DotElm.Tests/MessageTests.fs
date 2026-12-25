@@ -215,6 +215,7 @@ message Item
         1    Pair
         2    Pair
         3    Single
+        4    Wide
         else Rest
 
 message Own
@@ -226,9 +227,22 @@ message Own
 message Twice input(count : u8)
     items : u8 repeat(count)
 
+message Told reply(Heard(count))
+    count : u8
+    bytes : u8 = count * 2
+    pairs : u16 repeat(count)
+    twice : u8 repeat(bytes)
+
+message Heard input(sent : u8)
+    count : u8 = sent
+
 message Pair
     left  : s16
     right : s16 range(-5..5)
+
+message Wide
+    big   : u32
+    small : s32
 
 message Single
     size  : u8
@@ -239,7 +253,7 @@ message Rest
 """
 
 let private usesOthers =
-    """module UseOthers exposing (item, own, wrong)
+    """module UseOthers exposing (item, own, told, wrong)
 
 import Message
 import Others exposing (..)
@@ -259,6 +273,21 @@ item bytes =
 
         Err problem ->
             Message.explain problem
+
+
+{-| The count is worked out from the pairs, and the reply has to repeat it.
+-}
+told : Int -> String
+told item_ =
+    let
+        asked =
+            { pairs = [ item_, item_ ], twice = [ 1, 2, 3, 4 ] }
+    in
+    Debug.toString
+        ( writeTold asked
+        , writeTold { asked | twice = [ 1 ] } |> Result.mapError .field
+        , List.map (Message.whole (readReplyToTold asked) >> Result.mapError .field) [ [ 2 ], [ 3 ] ]
+        )
 
 
 own : Int -> String
@@ -309,6 +338,8 @@ let private callOther (name: string) (given: obj) =
 [<InlineData("01 00 00 06 00", "At byte 3, in `right`: 6 can't be there.")>]
 [<InlineData("03 04 07 08", "ItemSingle { items = [7,8], size = 4 }")>]
 [<InlineData("03 01", "At byte 2, in `items`: -1 of them can't be there.")>]
+[<InlineData("04 02 01 00 80 FE FF FF FF", "ItemWide { big = 2147483906, small = -2 }")>]
+[<InlineData("04 02 01 00", "At byte 4, in `big`: the end can't be there.")>]
 [<InlineData("09 05 06", "ItemRest 9 { bytes = [5,6] }")>]
 [<InlineData("09 05 06 07 08", "At byte 4, in `bytes`: more than fits can't be there.")>]
 let ``branches may share a message, or take what no other does`` (given: string, expected: string) =
@@ -321,3 +352,15 @@ let ``no value is written that would read back as another`` () = Assert.Equal(8L
 [<InlineData(1L, "(Ok [1,7,8],Ok (OwnTwice 1 { items = [7,8] }))")>]
 let ``a branch may pass on the number that chose it`` (code: int64, expected: string) =
     Assert.Equal(expected, callOther "own" code :?> string)
+
+[<Theory>]
+[<InlineData(7L, "(Ok [2,4,7,0,7,0,1,2,3,4],Err \"twice\",[Ok {},Err \"count\"])")>]
+let ``a count is worked out from a list, and used in a reply`` (item: int64, expected: string) =
+    Assert.Equal(expected, callOther "told" item :?> string)
+
+/// The module that comes with dotelm is made from its grammar.
+[<Fact>]
+let ``the messages of Modbus are what their grammar makes`` () =
+    let folder = Path.Combine(root, "builtin/modbus")
+    let grammar = Path.Combine(folder, "modbus.messages")
+    Assert.Equal(0, MessageElm.run [ grammar; "--out"; Path.Combine(folder, "src"); "--check" ])

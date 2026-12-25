@@ -371,7 +371,9 @@ let private names (line: Line) (inside: Row list) : Names =
 let private grammar (text: string) =
     match rows text with
     | first :: rest when first.Line.Takes(Word "grammar") ->
-        let name = first.Line.Name "the name of the grammar"
+        let rec dotted name =
+            if first.Line.Takes(Sign ".") then dotted (name + "." + first.Line.Name "the rest of the name") else name
+        let name = dotted (first.Line.Name "the name of the grammar")
         let order = if first.Line.IsOver then None else orderOf (first.Line.Name "a byte order")
         first.Line.End()
         let rec declarations rows made =

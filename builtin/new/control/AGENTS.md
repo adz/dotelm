@@ -34,6 +34,7 @@ This is Elm, compiled by dotelm to .NET. There is no browser and no `Html`.
 All of it is in `docs/`, for reading and searching:
 
 - `docs/control.md`: the guide to control programs. `docs/modbus.md`: devices that speak Modbus.
+- `docs/messages.md`: a grammar for the messages of another protocol.
 - `docs/library/`: a page for each module that you can use, with every type, description and example, such as
   `docs/library/Dict.md`. `docs/library/README.md` lists them.
 - `docs/language.md`: what the language accepts and exactly what it means, such as how large an `Int` gets.

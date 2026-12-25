@@ -28,10 +28,18 @@ let private isNamed (grammar: Grammar) kind =
     | Other name -> grammar.Names |> List.exists (fun found -> found.Name = name)
     | _ -> false
 
-/// A count that the length of a list says already.
+let private isFixed (field: Field) = field.Limits |> List.exists _.IsIs
+
+/// A count that the length of a list says already. One that is worked out from others is not such a count.
 let private countOf (message: Message) name =
+    let isWorkedOut =
+        message.Parts
+        |> List.exists (function
+            | Field field -> field.Name = name && isFixed field
+            | Switch _ -> false)
     message.Parts
     |> List.tryPick (function
+        | _ when isWorkedOut -> None
         | Field({ Times = Repeat(Named count) } as list) when count = name -> Some list
         | _ -> None)
 
@@ -48,8 +56,6 @@ let private sizedPart (message: Message) =
     |> List.tryPick (function
         | Field({ Size = Some _ } as field) -> Some field
         | _ -> None)
-
-let private isFixed (field: Field) = field.Limits |> List.exists _.IsIs
 
 /// The fields that a program sees: not those that are worked out from others.
 let private shown (message: Message) = [
@@ -231,8 +237,8 @@ let private writeField (grammar: Grammar) (message: Message) value (field: Field
         let one = writeOne grammar value field "item"
         $"value.{field.Name} |> List.map (\\item -> {one}) |> Message.writeAll"
 
-/// What stands for a name in a writer: an input, what is worked out, or a field of the value.
-let private valueIn (message: Message) =
+/// What stands for a name in a writer: an input, what is worked out, or a field of the record `from`.
+let private valueFrom (from: string) (message: Message) =
     let rec value name =
         if List.contains name (inputs message) then
             name
@@ -250,12 +256,14 @@ let private valueIn (message: Message) =
                 countOf message name
             with
             | Some code, _ -> formula value code
-            | None, Some list -> $"(List.length value.{list.Name})"
+            | None, Some list -> $"(List.length {from}.{list.Name})"
             | None, None ->
                 match sizedBy message name with
                 | Some more -> $"(List.length inside + ({more}))"
-                | None -> $"value.{name}"
+                | None -> $"{from}.{name}"
     value
+
+let private valueIn = valueFrom "value"
 
 /// A list that is longer or shorter than something else says would not read back.
 let private lengths (message: Message) value = [
@@ -340,8 +348,7 @@ let private writer (grammar: Grammar) (message: Message) =
 let private reply (grammar: Grammar) (message: Message) =
     message.Reply
     |> Option.map (fun (name, given) ->
-        let given =
-            given |> List.map (fun code -> " " + formula (fun name -> "asked." + name) code) |> String.concat ""
+        let given = given |> List.map (fun code -> " " + formula (valueFrom "asked" message) code) |> String.concat ""
         $"{{-| Reads the reply to this message.\n-}}\nreadReplyTo{message.Name} : {message.Name} -> Reader {name}\n"
         + $"readReplyTo{message.Name} asked =\n    read{name}{given}")
 
@@ -447,7 +454,10 @@ let private make check (path: string) (folder: string) : Flow<Host, string, int>
         |> Result.bind (fun grammar ->
             write (Path.GetFileName path) grammar |> Result.map (fun made -> grammar.Name, made))
         |> Result.mapError (fun (problem: Problem) -> $"{path}:{problem.Line}: {problem.Text}")
-    let elm = Path.Combine(folder, name + ".elm")
+    // As `dotelm format` leaves it, so that a check of the project's format finds nothing.
+    let! formatted = Format.formatText None made |> Flow.mapError Never.absurd
+    let made = formatted.Text
+    let elm = Path.Combine(folder, name.Replace('.', '/') + ".elm")
     if check then
         let! there = FileSystem.fileExists elm |> Flow.mapError string
         let! found = if there then FileSystem.readAllText elm |> Flow.mapError string else Flow.ok ""
@@ -457,7 +467,7 @@ let private make check (path: string) (folder: string) : Flow<Host, string, int>
             Say.asideLine $"{elm} is not what {path} makes: run dotelm messages {path} --out {folder}"
             return 1
     else
-        do! FileSystem.createDirectory folder |> Flow.mapError string
+        do! FileSystem.createDirectory (Path.GetDirectoryName elm) |> Flow.mapError string
         do! Replacing.text elm made
         Say.line $"Wrote {elm}"
         return 0

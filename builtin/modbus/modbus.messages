@@ -1,0 +1,107 @@
+grammar Modbus.Messages bigEndian
+
+-- What Modbus TCP sends. The names and limits are those of the Modbus specification, chapter 6.
+
+frame Tcp(Body)
+    transaction : u16
+    protocol    : u16 = 0
+    length      : u16 range(2..254)
+    unit        : u8
+    body        : Body size(length - 1)
+
+message ReadCoils reply(ReadCoilsReply(count))
+    function : u8 = 0x01
+    address  : u16
+    count    : u16 range(1..2000)
+
+message ReadCoilsReply input(count : u16)
+    function : u8
+    switch(function)
+        0x01 Bits(count)
+        0x81 Refused
+
+message ReadInputs reply(ReadInputsReply(count))
+    function : u8 = 0x02
+    address  : u16
+    count    : u16 range(1..2000)
+
+message ReadInputsReply input(count : u16)
+    function : u8
+    switch(function)
+        0x02 Bits(count)
+        0x82 Refused
+
+message ReadRegisters reply(ReadRegistersReply(count))
+    function : u8 = 0x03
+    address  : u16
+    count    : u16 range(1..125)
+
+message ReadRegistersReply input(count : u16)
+    function : u8
+    switch(function)
+        0x03 Registers(count)
+        0x83 Refused
+
+message ReadInputRegisters reply(ReadInputRegistersReply(count))
+    function : u8 = 0x04
+    address  : u16
+    count    : u16 range(1..125)
+
+message ReadInputRegistersReply input(count : u16)
+    function : u8
+    switch(function)
+        0x04 Registers(count)
+        0x84 Refused
+
+message WriteCoils reply(WriteCoilsReply(address, count))
+    function : u8 = 0x0F
+    address  : u16
+    count    : u16 range(1..1968)
+    bytes    : u8 = (count + 7) / 8
+    packed   : u8  repeat(bytes)
+
+message WriteCoilsReply input(sentAddress : u16, sentCount : u16)
+    function : u8
+    switch(function)
+        0x0F Written(sentAddress, sentCount)
+        0x8F Refused
+
+message WriteRegisters reply(WriteRegistersReply(address, count))
+    function : u8 = 0x10
+    address  : u16
+    count    : u16 range(1..123)
+    bytes    : u8 = count * 2
+    values   : u16 repeat(count)
+
+message WriteRegistersReply input(sentAddress : u16, sentCount : u16)
+    function : u8
+    switch(function)
+        0x10 Written(sentAddress, sentCount)
+        0x90 Refused
+
+-- Eight in a byte, the lowest bit first.
+
+message Bits input(count : u16)
+    bytes  : u8 = (count + 7) / 8
+    packed : u8 repeat(bytes)
+
+message Registers input(count : u16)
+    bytes  : u8 = count * 2
+    values : u16 repeat(count)
+
+message Written input(sentAddress : u16, sentCount : u16)
+    address : u16 = sentAddress
+    count   : u16 = sentCount
+
+message Refused
+    reason : Reason
+
+values Reason : u8
+    1  NoSuchFunction
+    2  NoSuchAddress
+    3  NoSuchValue
+    4  Failed
+    6  Busy
+    10 NoWay
+    11 NoAnswer
+    else OtherReason

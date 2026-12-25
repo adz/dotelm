@@ -12,7 +12,7 @@ open DotElm
 open DotElm.Core
 open DotElm.Compiler
 open DotElm.Compiler.Checking
-open DotElm.Modbus
+open DotElm.Connection
 open Example.Modbus.Device
 open Xunit
 
@@ -23,7 +23,7 @@ let private root =
 
 let private build (sources: (string * string) list) =
     let catalog =
-        [ "control"; "modbus"; "settings" ]
+        [ "connection"; "control"; "messages"; "modbus"; "settings" ]
         |> List.map (fun name -> Path.Combine(root, "builtin", name))
         |> DotElm.Cli.Catalogs.loadWith root
         |> DotElm.Cli.Host.run
@@ -38,7 +38,7 @@ let private build (sources: (string * string) list) =
         [
             typeof<Order>.Assembly
             typeof<DotElm.Control.Loop>.Assembly
-            typeof<ModbusTcp>.Assembly
+            typeof<IKept>.Assembly
             typeof<DotElm.Start.ISettings>.Assembly
         ]
         sources
@@ -51,12 +51,12 @@ let private device () =
     tank.Start()
     tank
 
-let private services (patience: float) =
-    let modbus = new ModbusTcp(TimeSpan.FromMilliseconds patience)
-    modbus,
+let private services () =
+    let kept = new KeptConnections(Axial.Network.Network.live)
+    kept,
     Services.None
         .With<IClock>(SystemClock())
-        .With<IModbus>(modbus)
+        .With<IKept>(kept)
         .With<DotElm.Control.IFaults>(DotElm.Control.FaultsOnConsole())
         .With<DotElm.Control.IRecordings>(
             DotElm.Control.FolderOfRecordings(Path.Combine(Path.GetTempPath(), "dotelm-modbus-tests"))
@@ -71,7 +71,7 @@ let private runTask patience port (work: string) =
 import Modbus
 import Process
 import Task exposing (Task)
-plc = Modbus.device "127.0.0.1" {port} 1
+plc = Modbus.device "127.0.0.1" {port} 1 |> Modbus.waiting {patience}
 expect wanted found = if wanted == found then Task.succeed () else Task.fail (Debug.toString found)
 fails wanted task =
     Task.andThen (\_ -> Task.fail "it did not fail") task
@@ -81,8 +81,8 @@ main =
 {work}
 """
         ]
-    let modbus, services = services patience
-    use _ = modbus
+    let kept, services = services ()
+    use _ = kept
     use errors = new StringWriter()
     let before = Console.Error
     Console.SetError errors
@@ -102,7 +102,7 @@ let private until what (condition: unit -> bool) =
 let ``what is written can be read again`` () =
     use tank = device ()
     runTask
-        5000.
+        5000
         tank.Port
         """    Modbus.writeRegisters plc 10 [ 0, 1, 65535, -2 ]
         |> Task.andThen (\_ -> Modbus.readRegisters plc 9 6)
@@ -124,7 +124,7 @@ let ``what is written can be read again`` () =
 let ``what cannot be asked or is refused fails with the reason`` () =
     use tank = device ()
     runTask
-        5000.
+        5000
         tank.Port
         """    fails "it has no such address" (Modbus.readRegisters plc 999 2)
         |> Task.andThen (\_ -> fails "1 to 125 values" (Modbus.readRegisters plc 0 126))
@@ -143,7 +143,7 @@ let ``a device that is not there, is silent or answers nonsense is a failure, an
     nobody.Start()
     let free = (nobody.LocalEndpoint :?> IPEndPoint).Port
     nobody.Stop()
-    runTask 5000. free """    fails "refused" (Modbus.readRegisters plc 0 1)"""
+    runTask 5000 free """    fails "nothing accepts a connection there" (Modbus.readRegisters plc 0 1)"""
     use tank = device ()
     tank.Register 0 <- 7
     let mutable asked = 0
@@ -154,7 +154,7 @@ let ``a device that is not there, is silent or answers nonsense is a failure, an
         if asked = 1 then never.Task else Task.CompletedTask
     tank.Delay <- delay
     runTask
-        500.
+        500
         tank.Port
         """    fails "no answer within 0.5 seconds" (Modbus.readInputRegisters plc 0 1)
         |> Task.andThen (\_ -> Modbus.readInputRegisters plc 0 1)
@@ -168,10 +168,10 @@ let ``a device that is not there, is silent or answers nonsense is a failure, an
         | _ -> answer
     tank.Change <- change
     runTask
-        5000.
+        5000
         tank.Port
-        """    fails "it answered something else" (Modbus.readInputRegisters plc 0 1)
-        |> Task.andThen (\_ -> fails "wrong size" (Modbus.readInputRegisters plc 0 1))
+        """    fails "in `function`: 1 can't be there" (Modbus.readInputRegisters plc 0 1)
+        |> Task.andThen (\_ -> fails "in `bytes`: 0 can't be there" (Modbus.readInputRegisters plc 0 1))
         |> Task.andThen (\_ -> Modbus.readInputRegisters plc 0 1)
         |> Task.andThen (expect [ 7 ])"""
 
@@ -184,7 +184,7 @@ let ``a connection that the device closed while nothing was asked is made again`
         answer
     tank.Change <- dropSoon
     runTask
-        5000.
+        5000
         tank.Port
         """    Modbus.readRegisters plc 0 1
         |> Task.andThen (\_ -> Process.sleep 400)
@@ -199,8 +199,8 @@ let ``the tank is controlled, made safe at the end, and controlled again after a
     let source name = name, File.ReadAllText(Path.Combine(folder, name + ".elm"))
     let main = (snd (source "Main")).Replace("limit = 50", "limit = 1000")
     let image = build [ "Main", main.Replace("every = 100", "every = 5"); source "Tank" ]
-    let modbus, services = services 5000.
-    use _ = modbus
+    let kept, services = services ()
+    use _ = kept
     use stop = new CancellationTokenSource()
     let given =
         { new DotElm.Start.ISettings with

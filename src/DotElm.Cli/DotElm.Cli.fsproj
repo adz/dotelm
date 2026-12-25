@@ -59,14 +59,13 @@
     <ProjectReference Include="../../builtin/connection/DotElm.Connection.fsproj" />
     <ProjectReference Include="../../builtin/control/DotElm.Control.fsproj" />
     <ProjectReference Include="../../builtin/filesystem/DotElm.Files.fsproj" />
-    <ProjectReference Include="../../builtin/modbus/DotElm.Modbus.fsproj" />
     <ProjectReference Include="../../builtin/settings/DotElm.Start.fsproj" />
     <ProjectReference Include="../../builtin/terminal/DotElm.Terminal.csproj" />
     <!-- The program finds these beside itself, so it needs nothing from this repository to run. -->
     <Content Include="../../builtin/*/elm.json;../../builtin/*/src/**/*.elm" Link="libraries/builtin/$([MSBuild]::MakeRelative($(MSBuildThisFileDirectory)../../builtin/, %(FullPath)))" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../builtin/new/**/*" Exclude="../../builtin/new/**/bin/**;../../builtin/new/**/obj/**;../../builtin/new/**/packages.lock.json" Link="libraries/new/$([MSBuild]::MakeRelative($(MSBuildThisFileDirectory)../../builtin/new/, %(FullPath)))" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../docs/programs.md;../../docs/language.md;../../docs/grammar.md;../../docs/checks.md;../../docs/test.md;../../docs/codes.md;../../docs/mutate.md" Link="libraries/new/app/docs/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="../../docs/control.md;../../docs/modbus.md;../../docs/language.md;../../docs/grammar.md;../../docs/checks.md;../../docs/test.md;../../docs/codes.md;../../docs/mutate.md" Link="libraries/new/control/docs/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../docs/control.md;../../docs/modbus.md;../../docs/messages.md;../../docs/language.md;../../docs/grammar.md;../../docs/checks.md;../../docs/test.md;../../docs/codes.md;../../docs/mutate.md" Link="libraries/new/control/docs/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../docs/library/*.md" Link="libraries/new/app/docs/library/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../docs/library/*.md" Link="libraries/new/control/docs/library/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../verification-support/**/*.*" Link="libraries/verification-support/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

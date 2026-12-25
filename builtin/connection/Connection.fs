@@ -26,18 +26,7 @@ type Raw =
 
     static member private Within(limit: int64, work: Flow<World, string, 'A>) : Task<string, 'A> =
         let late = "nothing came of it in time"
-        Task<_, _>(
-            if limit <= 0L then
-                Flow.fail late
-            else
-                work |> Flow.timeout (TimeSpan.FromMilliseconds(float (min limit 1_000_000_000L))) late
-        )
-
-    /// The same words as in C, where the system's own words differ.
-    static member private Reason(error: NetworkError) =
-        match error with
-        | NetworkError.ConnectFailed _ -> "nothing accepts a connection there"
-        | _ -> "the connection was lost"
+        Task<_, _>(if limit <= 0L then Flow.fail late else work |> Flow.timeout (Limits.time limit) late)
 
     [<Elm("Connection.Raw.tcp"); Needs(typeof<INetwork>)>]
     static member Tcp(host: string, port: int64, limit: int64) : Task<string, Line> =
@@ -50,7 +39,7 @@ type Raw =
                 |> Flow.bind (fun network ->
                     network.Connect(Network.tcp host (int port))
                     |> Flow.localEnv ignore
-                    |> Flow.mapError Raw.Reason
+                    |> Flow.mapError Reasons.of'
                     |> Flow.map Line)
             )
 
@@ -59,22 +48,22 @@ type Raw =
         Raw.Within(
             limit,
             Network.receive line.Connection
-            |> Flow.mapError Raw.Reason
+            |> Flow.mapError Reasons.of'
             |> Flow.bind (function
-                | Some bytes -> Flow.succeed (ElmList<int64>.Of(Array.map int64 bytes))
+                | Some bytes -> Flow.succeed (Bytes.toElm bytes)
                 | None -> Flow.fail "the other side closed the connection")
         )
 
     [<Elm("Connection.Raw.send")>]
     static member Send(limit: int64, bytes: ElmList<int64>, line: Line) : Task<string, Unit> =
         let bytes = bytes.ToArray()
-        match bytes |> Array.tryFind (fun value -> value < 0L || value > 255L) with
-        | Some value -> Task<_, _>(Flow.fail $"a byte is 0 to 255, not {value}")
+        match Bytes.wrong bytes with
+        | Some reason -> Task<_, _>(Flow.fail reason)
         | None ->
             Raw.Within(
                 limit,
                 Network.send (Array.map byte bytes) line.Connection
-                |> Flow.mapError Raw.Reason
+                |> Flow.mapError Reasons.of'
                 |> Flow.map (fun () -> Unit())
             )
 

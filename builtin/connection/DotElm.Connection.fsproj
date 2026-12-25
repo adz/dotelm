@@ -6,7 +6,9 @@
     <PackageReference Include="Axial.Guardrails" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="Shared.fs" />
     <Compile Include="Connection.fs" />
+    <Compile Include="Kept.fs" />
     <PackageReference Include="Axial.Network" />
     <ProjectReference Include="../../src/DotElm.Core/DotElm.Core.csproj" />
   </ItemGroup>

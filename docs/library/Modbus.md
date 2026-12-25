@@ -22,6 +22,14 @@ device : String -> Int -> Int -> Device
 `device "192.168.1.10" 502 1` is unit 1 at that address. The port is nearly always 502. A device with an address of
 its own usually takes any unit; behind a gateway the unit says which one is meant.
 
+## waiting
+
+```elm
+waiting : Int -> Device -> Device
+```
+
+The device, with another time to wait for each answer, in milliseconds: `plc |> Modbus.waiting 500`.
+
 ## readCoils
 
 ```elm

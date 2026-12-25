@@ -21,7 +21,6 @@
   <Project Path="builtin/control/DotElm.Control.fsproj" />
   <Project Path="builtin/filesystem/DotElm.Files.fsproj" />
   <Project Path="builtin/settings/DotElm.Start.fsproj" />
-  <Project Path="builtin/modbus/DotElm.Modbus.fsproj" />
   <Project Path="examples/modbus/device/Example.Modbus.Device.fsproj" />
   <Project Path="examples/modbus/tests/Example.Modbus.Tests.fsproj" />
   <Project Path="examples/control/tests/Example.Control.Tests.fsproj" />

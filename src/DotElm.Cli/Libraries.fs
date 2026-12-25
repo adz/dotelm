@@ -19,7 +19,6 @@ let builtInCode = [
     typeof<DotElm.Connection.Raw>.Assembly
     typeof<DotElm.Control.Loop>.Assembly
     typeof<DotElm.Files.Disk>.Assembly
-    typeof<DotElm.Modbus.IModbus>.Assembly
     typeof<DotElm.Start.ISettings>.Assembly
     typeof<DotElm.Terminal.ITerminal>.Assembly
 ]
