@@ -95,6 +95,18 @@ frame Tcp(Body)
 
 The length is worked out. When reading, a message has to fill its size exactly.
 
+A checksum is worked out too, by an Elm function from the bytes to a number. This is the frame of Modbus on a serial line:
+
+```text
+frame Serial(Body)
+    unit : u8
+    body : Body
+    crc  : u16 littleEndian = Checksum.modbus(unit, body)
+```
+
+`Checksum.modbus` comes with `dotelm/messages`. A function of your own can stand there in the same way, such as `Sums.add(body)`
+for `add : List Int -> Int` in your module `Sums`. Without a size, the message inside has to show by itself where it ends.
+
 ## The language
 
 Each line in a message is `name : type`, and then what limits it.
@@ -105,6 +117,7 @@ Each line in a message is `name : type`, and then what limits it.
 | `s8`, `s16`, `s32` | A number that may be negative |
 | `Refused` | Another message, or named values |
 | `= x` | It is exactly this. `x` may count with what is already known: `count * 2` |
+| `= Checksum.modbus(unit, body)` | It is what this function gives for the bytes of the fields right before it |
 | `range(1..125)`, `oneOf(0, 0xFF00)` | It is one of these |
 | `repeat(count)` | So many of them |
 | `size(length - 1)` | This message fills exactly so many bytes. Only single numbers can come before it |

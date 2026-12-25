@@ -22,13 +22,13 @@ let private withMessages =
     lazy
         (let files =
             Map.ofList [
-                for path in [ "elm.json"; "src/Message.elm" ] do
+                for path in [ "elm.json"; "src/Checksum.elm"; "src/Message.elm" ] do
                     path, File.ReadAllText(Path.Combine(root, "builtin/messages", path))
             ]
          Bootstrap.extend "messages" files catalog.Value |> Result.defaultWith (Diagnostics.text >> failwith))
 
 let private user =
-    """module Use exposing (answer, framed, framedRequest, part, request)
+    """module Use exposing (answer, framed, framedRequest, part, request, serial, serialRequest)
 
 import Message
 import Modbus exposing (..)
@@ -67,6 +67,16 @@ framedRequest count =
     { transaction = 1, unit = 17, body = { asked | count = count } }
         |> writeTcp writeReadHoldingRegisters
         |> Debug.toString
+
+
+serial : List Int -> String
+serial bytes =
+    Message.arriving (readSerial (readReplyToReadHoldingRegisters asked)) bytes |> Debug.toString
+
+
+serialRequest : Int -> String
+serialRequest count =
+    { unit = 17, body = { asked | count = count } } |> writeSerial writeReadHoldingRegisters |> Debug.toString
 
 
 part : List Int -> String
@@ -144,6 +154,21 @@ let ``a frame is read around a message`` (given: string, expected: string) =
 let ``a frame works out the length of what is in it`` (count: int64, expected: string) =
     Assert.Equal(expected, call "framedRequest" count)
 
+/// The checksums are those that examples/protocol has, which was written by hand.
+[<Theory>]
+[<InlineData("11 83 02 C1 34", "Just (Ok { body = ReplyRefused { reason = IllegalAddress }, unit = 17 })")>]
+[<InlineData("11 83 03 C1 34", "Just (Err \"At byte 3, in `crc`: another checksum can't be there.\")")>]
+[<InlineData("11 83 02 C1", "Nothing")>]
+[<InlineData("11 83 02 C1 34 00", "Just (Err \"At byte 5, in `end`: 1 bytes too many can't be there.\")")>]
+let ``a checksum is over the bytes of the fields it names`` (given: string, expected: string) =
+    Assert.Equal(expected, call "serial" (bytes given))
+
+[<Theory>]
+[<InlineData(3L, "Ok [17,3,0,107,0,3,118,135]")>]
+[<InlineData(126L, "Err { at = 4, field = \"count\", found = \"126\" }")>]
+let ``a checksum is worked out when writing`` (count: int64, expected: string) =
+    Assert.Equal(expected, call "serialRequest" count)
+
 [<Theory>]
 [<InlineData(0L)>]
 [<InlineData(126L)>]
@@ -168,7 +193,8 @@ let ``what would not read back is not written`` (count: int64) =
 [<InlineData("grammar A\nmessage B\n    a : u8\n    c : u8\n    switch(c)\n        1 D\nmessage D\n    e : u8",
              2,
              "only the number")>]
-[<InlineData("grammar A\nframe F(In)\n    a : In", 3, "how long")>]
+[<InlineData("grammar A\nmessage M\n    a : u8\n    b : u8\n    c : u8 = Sum.of8(a)", 5, "right before it")>]
+[<InlineData("grammar A\nmessage M\n    a : u8\n    c : s8 = Sum.of8(a)", 4, "without a sign")>]
 [<InlineData("grammar A\nframe F(In)\n    a : u8", 2, "one field")>]
 [<InlineData("grammar A\nframe F(In)\n    a : u8\n    b : In size(a * 2)", 4, "a number more or less")>]
 [<InlineData("grammar A\nframe F(In)\n    a : u8\n    b : In size(c)", 4, "`c` is not known")>]

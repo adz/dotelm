@@ -28,7 +28,7 @@ let private isNamed (grammar: Grammar) kind =
     | Other name -> grammar.Names |> List.exists (fun found -> found.Name = name)
     | _ -> false
 
-let private isFixed (field: Field) = field.Limits |> List.exists _.IsIs
+let private isFixed (field: Field) = field.Limits |> List.exists (fun limit -> limit.IsIs || limit.IsChecksum)
 
 /// A count that the length of a list says already. One that is worked out from others is not such a count.
 let private countOf (message: Message) name =
@@ -126,6 +126,29 @@ let private quoted (name: string) = $"\"{name}\""
 let private hasRest (grammar: Grammar) name =
     grammar.Names |> List.exists (fun found -> found.Name = name && found.Rest.IsSome)
 
+/// The checksum that begins with this field.
+let private checksumFrom (message: Message) name =
+    message.Parts
+    |> List.tryPick (function
+        | Field field ->
+            field.Limits
+            |> List.tryPick (function
+                | Checksum(elm, (first :: _ as named)) when first = name -> Some(field, elm, named)
+                | _ -> None)
+        | Switch _ -> None)
+
+let private checksumOf (field: Field) =
+    field.Limits
+    |> List.tryPick (function
+        | Checksum(elm, named) -> Some(elm, named)
+        | _ -> None)
+
+let private bytesOf (field: Field) =
+    match field.Kind with
+    | Unsigned bits
+    | Signed bits -> bits / 8
+    | Other _ -> 0
+
 /// A reader for one field, once.
 let private readOne (grammar: Grammar) (field: Field) =
     let number (word: string) (bits: int) =
@@ -133,6 +156,7 @@ let private readOne (grammar: Grammar) (field: Field) =
         let limits =
             field.Limits
             |> List.map (function
+                | Checksum _ -> ""
                 | Is code -> $" |> Message.exactly {quoted field.Name} {formula id code}"
                 | Range(low, high) -> $" |> Message.range {quoted field.Name} ({low}) ({high})"
                 | OneOf values -> $""" |> Message.oneOf {quoted field.Name} [ {String.Join(", ", values)} ]""")
@@ -194,11 +218,22 @@ let rec private readParts (grammar: Grammar) (message: Message) parts =
         + (cases |> List.map (lines 16) |> String.concat "\n\n")
         + "\n        )"
     | Switch _ :: _ -> invalidOp "a switch stands behind its field"
-    | Field field :: rest ->
-        let argument = if isUsed field.Name then field.Name else "_"
-        $"{readField grammar field}\n    |> Message.andThen\n        (\\{argument} ->\n"
+    | Field field :: rest when (checksumOf field).IsSome ->
+        let elm, named = (checksumOf field).Value
+        $"Message.checksum {quoted field.Name} {bytesOf field} {orderOf grammar field} {elm} {named.Head}Start\n"
+        + "    |> Message.andThen\n        (\\_ ->\n"
         + lines 12 (readParts grammar message rest)
         + "\n        )"
+    | Field field :: rest ->
+        let argument = if isUsed field.Name then field.Name else "_"
+        let read =
+            $"{readField grammar field}\n    |> Message.andThen\n        (\\{argument} ->\n"
+            + lines 12 (readParts grammar message rest)
+            + "\n        )"
+        if (checksumFrom message field.Name).IsSome then
+            $"Message.position\n    |> Message.andThen\n        (\\{field.Name}Start ->\n{lines 12 read}\n        )"
+        else
+            read
 
 let private reader (grammar: Grammar) (message: Message) =
     let given = inputs message |> List.map (fun name -> " " + name) |> String.concat ""
@@ -211,6 +246,7 @@ let private writeOne (grammar: Grammar) value (field: Field) (item: string) =
     let limits =
         field.Limits
         |> List.choose (function
+            | Checksum _
             | Is _ -> None
             | Range(low, high) -> Some $"it >= {low} && it <= {high}"
             | OneOf values -> Some $"""List.member it [ {String.Join(", ", values)} ]""")
@@ -283,13 +319,24 @@ let private lengths (message: Message) value = [
 /// What writes a message without a switch: its fields one after another.
 let private writeFields (grammar: Grammar) (message: Message) =
     let value = valueIn message
-    let fields = [
-        for part in message.Parts do
-            match part with
-            | Field { Size = Some _ } -> "Ok inside"
-            | Field field -> writeField grammar message value field
-            | Switch _ -> ()
-    ]
+    let one part =
+        match part with
+        | Field { Size = Some _ } -> "Ok inside"
+        | Field field -> writeField grammar message value field
+        | Switch _ -> ""
+    let rec writers parts =
+        match parts with
+        | [] -> []
+        | Field first :: rest ->
+            match checksumFrom message first.Name with
+            | None -> one (Field first) :: writers rest
+            | Some(field, elm, named) ->
+                let covered = parts |> List.take named.Length |> List.map one
+                let start = $"Message.writeChecksum {quoted field.Name} {bytesOf field} {orderOf grammar field} {elm}"
+                let inner = String.Join("\n    , ", covered)
+                $"{start}\n    [ {inner}\n    ]" :: writers (List.skip (named.Length + 1) parts)
+        | Switch _ :: rest -> writers rest
+    let fields = writers message.Parts
     let all = String.Join("\n    , ", fields @ lengths message value)
     let all = $"Message.writeAll\n    [ {all}\n    ]"
     match sizedPart message with
@@ -426,11 +473,31 @@ let private refused (grammar: Grammar) =
         Text = $"`{name}` means something in the Elm module already: choose another name"
     })
 
+/// The modules that checksums come from.
+let private imports (grammar: Grammar) =
+    let modules = [
+        for message in grammar.Messages do
+            for part in message.Parts do
+                match part with
+                | Field field ->
+                    match checksumOf field with
+                    | Some(elm, _) -> elm.Substring(0, elm.LastIndexOf '.')
+                    | None -> ()
+                | Switch _ -> ()
+    ]
+    [
+        for name in List.distinct modules do
+            $"import {name}"
+        "import Message exposing (Order(..), Reader, Writer)"
+    ]
+    |> List.sort
+    |> String.concat "\n"
+
 let private text (source: string) (grammar: Grammar) : string =
     [
         $"module {grammar.Name} exposing (..)\n\n"
         + $"{{-| Made by `dotelm messages` from {source}. Change that file, and not this one.\n-}}\n\n"
-        + "import Message exposing (Order(..), Reader, Writer)"
+        + imports grammar
         for message in grammar.Messages do
             typeOf message
             reader grammar message

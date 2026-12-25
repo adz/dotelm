@@ -130,6 +130,22 @@ choose : String -> (Int -> Maybe (Reader value)) -> Reader Int -> Reader value
 
 Looks at a number, and goes on with the reader for it.
 
+## position
+
+```elm
+position : Reader Int
+```
+
+Which byte comes next, counted from 0.
+
+## checksum
+
+```elm
+checksum : String -> Int -> Order -> (List Int -> Int) -> Int -> Reader Int
+```
+
+A number that a function gives for all bytes from a position up to here.
+
 ## map
 
 ```elm
@@ -210,3 +226,11 @@ writeAround : Int -> (List Int -> Writer) -> Writer -> Writer
 ```
 
 Writes what is around a part that is written already. The part begins so many bytes further on.
+
+## writeChecksum
+
+```elm
+writeChecksum : String -> Int -> Order -> (List Int -> Int) -> List Writer -> Writer
+```
+
+Writes parts, and behind them the number that a function gives for their bytes.

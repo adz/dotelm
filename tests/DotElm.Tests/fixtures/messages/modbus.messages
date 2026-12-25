@@ -1,6 +1,6 @@
 grammar Modbus bigEndian
 
--- One request and what can answer it, inside the frame of Modbus TCP.
+-- One request and what can answer it, inside the frame of Modbus TCP or a serial one.
 -- The names and limits are those of the Modbus specification, section 6.3.
 
 frame Tcp(Body)
@@ -9,6 +9,13 @@ frame Tcp(Body)
     length      : u16 range(2..254)
     unit        : u8
     body        : Body size(length - 1)
+
+-- The same messages on a serial line.
+
+frame Serial(Body)
+    unit : u8
+    body : Body
+    crc  : u16 littleEndian = Checksum.modbus(unit, body)
 
 message ReadHoldingRegisters reply(Reply(count))
     function : u8 = 0x03

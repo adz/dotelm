@@ -1,8 +1,8 @@
 module Message exposing
     ( Reader, Problem, whole, arriving, explain
-    , unsigned, signed, Order(..), exactly, range, oneOf, repeat, untilEnd, sized, choose
+    , unsigned, signed, Order(..), exactly, range, oneOf, repeat, untilEnd, sized, choose, position, checksum
     , map, andThen, succeed, fail
-    , Writer, write, writeUnsigned, writeSigned, writeAll, writeAround
+    , Writer, write, writeUnsigned, writeSigned, writeAll, writeAround, writeChecksum
     )
 
 {-| Reads and writes messages of bytes. `dotelm messages` makes a module from a grammar, and that module uses this one.
@@ -15,7 +15,7 @@ module Message exposing
 
 # The parts of a message
 
-@docs unsigned, signed, Order, exactly, range, oneOf, repeat, untilEnd, sized, choose
+@docs unsigned, signed, Order, exactly, range, oneOf, repeat, untilEnd, sized, choose, position, checksum
 
 
 # Putting readers together
@@ -25,7 +25,7 @@ module Message exposing
 
 # Writing
 
-@docs Writer, write, writeUnsigned, writeSigned, writeAll, writeAround
+@docs Writer, write, writeUnsigned, writeSigned, writeAll, writeAround, writeChecksum
 
 -}
 
@@ -37,7 +37,7 @@ type Reader value
 
 
 type alias Place =
-    { at : Int, left : List Int }
+    { all : List Int, at : Int, left : List Int }
 
 
 type Reading value
@@ -67,7 +67,12 @@ explain problem =
 -}
 whole : Reader value -> List Int -> Result Problem value
 whole (Reader reader) bytes =
-    reader { at = 0, left = bytes } |> ended
+    reader (start bytes) |> ended
+
+
+start : List Int -> Place
+start bytes =
+    { all = bytes, at = 0, left = bytes }
 
 
 ended : Reading value -> Result Problem value
@@ -94,7 +99,7 @@ ended reading =
 -}
 arriving : Reader value -> List Int -> Maybe (Result String value)
 arriving (Reader reader) bytes =
-    case reader { at = 0, left = bytes } of
+    case reader (start bytes) of
         Short _ ->
             Nothing
 
@@ -131,7 +136,7 @@ unsigned field count order =
                 Short { field = field, at = place.at + List.length bytes, found = "the end" }
 
             else
-                Found number { at = place.at + count, left = List.drop count place.left }
+                Found number { place | at = place.at + count, left = List.drop count place.left }
         )
 
 
@@ -257,7 +262,7 @@ sized field count (Reader reader) =
                     List.take count place.left
 
                 next =
-                    { at = place.at + count, left = List.drop count place.left }
+                    { place | at = place.at + count, left = List.drop count place.left }
             in
             if count < 0 then
                 Wrong { field = field, at = place.at, found = String.fromInt count ++ " bytes" }
@@ -266,7 +271,7 @@ sized field count (Reader reader) =
                 Short { field = field, at = place.at + List.length inside, found = "the end" }
 
             else
-                case reader { at = place.at, left = inside } of
+                case reader { place | left = inside } of
                     Found value end ->
                         if List.isEmpty end.left then
                             Found value next
@@ -285,6 +290,34 @@ sized field count (Reader reader) =
 tooMany : List Int -> String
 tooMany bytes =
     String.fromInt (List.length bytes) ++ " bytes too many"
+
+
+{-| Which byte comes next, counted from 0.
+-}
+position : Reader Int
+position =
+    Reader (\place -> Found place.at place)
+
+
+{-| A number that a function gives for all bytes from a position up to here.
+-}
+checksum : String -> Int -> Order -> (List Int -> Int) -> Int -> Reader Int
+checksum field count order make from =
+    Reader
+        (\place ->
+            case unsigned field count order of
+                Reader reader ->
+                    case reader place of
+                        Found value next ->
+                            if value == (place.all |> List.drop from |> List.take (place.at - from) |> make) then
+                                Found value next
+
+                            else
+                                Wrong { field = field, at = place.at, found = "another checksum" }
+
+                        other ->
+                            other
+        )
 
 
 {-| Looks at a number, and goes on with the reader for it.
@@ -438,3 +471,15 @@ writeAround before around part =
 
         Err problem ->
             Err { problem | at = problem.at + before }
+
+
+{-| Writes parts, and behind them the number that a function gives for their bytes.
+-}
+writeChecksum : String -> Int -> Order -> (List Int -> Int) -> List Writer -> Writer
+writeChecksum field count order make parts =
+    case writeAll parts of
+        Ok bytes ->
+            writeAll [ Ok bytes, writeUnsigned field count order (always True) (make bytes) ]
+
+        problem ->
+            problem

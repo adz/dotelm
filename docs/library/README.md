@@ -12,6 +12,7 @@ the command line: `dotelm docs`, `dotelm docs Dict`, `dotelm docs Dict.get`, `do
 | [Bytes.Decode](Bytes.Decode.md) | Reads values out of bytes. |
 | [Bytes.Encode](Bytes.Encode.md) | Writes values as bytes. |
 | [Char](Char.md) | Letters, digits and other characters. |
+| [Checksum](Checksum.md) | Numbers that show whether bytes arrived as they were sent. |
 | [Connection](Connection.md) | Sends and receives bytes over TCP, for protocols of your own. |
 | [Connection.Kept](Connection.Kept.md) | Asks a device or server one thing at a time, over a kept TCP connection. |
 | [Control](Control.md) | Runs control logic as a PLC does |

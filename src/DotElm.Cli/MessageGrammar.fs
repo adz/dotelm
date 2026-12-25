@@ -25,6 +25,8 @@ type Limit =
     | Is of Formula
     | Range of int64 * int64
     | OneOf of int64 list
+    /// What an Elm function gives for the bytes of these fields, which stand right before it.
+    | Checksum of elm: string * fields: string list
 
 /// How many there are of a field.
 type Times =
@@ -228,6 +230,18 @@ let private orderOf word =
     | "littleEndian" -> Some LittleEndian
     | _ -> None
 
+/// What stands behind `=`: a formula, or a call of an Elm function such as `Checksum.modbus(unit, body)`.
+let private exact (line: Line) =
+    let whole = formula line
+    match whole with
+    | Named name when line.Takes(Sign ".") ->
+        let rec path before =
+            let word = line.Name "the name of a function"
+            if line.Takes(Sign ".") then path (before + "." + word) else before + "." + word
+        let elm = path name
+        Checksum(elm, line.Inside(fun () -> line.Name "the name of a field"))
+    | _ -> Is whole
+
 let private field (line: Line) name : Field =
     let kind = kindOf line.Number (line.Name "a type")
     let mutable made = {
@@ -245,7 +259,7 @@ let private field (line: Line) name : Field =
     let limit found = made <- { made with Limits = made.Limits @ [ found ] }
     while not line.IsOver do
         if line.Takes(Sign "=") then
-            limit (Is(formula line))
+            limit (exact line)
         else
             match line.Name "what limits it" with
             | "range" ->
@@ -477,6 +491,22 @@ let private checkSize (grammar: Grammar) known (message: Message) (field: Field)
     | Other _, None -> wrong field.Line "a size is a field, and at most a number more or less: `size(length - 1)`"
     | _ -> wrong field.Line "only one message can have a size"
 
+/// The bytes of a checksum are those from its first field up to itself.
+let private checkChecksum (message: Message) (field: Field) named =
+    let before =
+        message.Parts
+        |> List.takeWhile ((<>) (Field field))
+        |> List.choose (function
+            | Field field -> Some field.Name
+            | Switch _ -> None)
+    let isRightBefore =
+        List.length named <= before.Length && List.skip (before.Length - List.length named) before = named
+    if named.IsEmpty || not isRightBefore then
+        wrong field.Line $"`{field.Name}` has to name the fields right before it, in their order"
+    match field.Kind, field.Times, field.Limits with
+    | Unsigned _, Once, [ _ ] -> ()
+    | _ -> wrong field.Line "a checksum is one number without a sign, and has no other limit"
+
 let private checkField (grammar: Grammar) (body: string option) known (field: Field) =
     let isKnown formula =
         for name in namesIn formula do
@@ -493,6 +523,7 @@ let private checkField (grammar: Grammar) (body: string option) known (field: Fi
         wrong field.Line "say `bigEndian` or `littleEndian`: this number has more than one byte"
     for limit in field.Limits do
         match limit with
+        | Checksum _ -> ()
         | Is(Number value) -> checkFits field.Kind field.Line value
         | Is formula -> isKnown formula
         | Range(low, high) -> [ low; high ] |> List.iter (checkFits field.Kind field.Line)
@@ -511,9 +542,31 @@ let private checkFrame (grammar: Grammar) (message: Message) body =
             | Field { Kind = Other name } -> name = body
             | _ -> false)
     match places with
-    | [ Field { Size = Some _ } ] -> ()
-    | [ Field field ] -> wrong field.Line $"say how long `{body}` is, with `size(...)`"
+    | [ Field { Times = Once } ] -> ()
     | _ -> wrong message.Line $"a frame has one field with the type `{body}`"
+
+let private checkSwitch (grammar: Grammar) known (message: Message) name (branches: Branch list) =
+    let line = branches.Head.Line
+    match message.Parts |> List.takeWhile _.IsField |> List.tryLast with
+    | Some(Field { Name = before; Kind = Unsigned _ | Signed _; Times = Once }) when before = name -> ()
+    | _ -> wrong line $"the line before `switch({name})` has to be the number `{name}`"
+    if message.Parts.Length > 2 then
+        wrong message.Line $"`{message.Name}` can have only the number `{name}` beside its switch"
+    twice "branches for" [
+        for branch in branches -> (branch.Value |> Option.map string |> Option.defaultValue "else"), branch.Line
+    ]
+    let kind =
+        message.Parts
+        |> List.tryPick (function
+            | Field field when field.Name = name -> Some field.Kind
+            | _ -> None)
+    for branch in branches do
+        match kind, branch.Value with
+        | Some kind, Some value -> checkFits kind branch.Line value
+        | _ -> ()
+        checkGiven grammar branch.Line branch.Message branch.Given
+        for name in List.collect namesIn branch.Given do
+            if not (List.contains name known) then wrong branch.Line $"`{name}` is not known here yet"
 
 let private checkMessage (grammar: Grammar) (message: Message) =
     message.Body |> Option.iter (checkFrame grammar message)
@@ -531,6 +584,10 @@ let private checkMessage (grammar: Grammar) (message: Message) =
         | Field field ->
             if isOver then wrong field.Line "nothing can follow what goes on to the end, or a switch"
             checkField grammar message.Body known field
+            for limit in field.Limits do
+                match limit with
+                | Checksum(_, named) -> checkChecksum message field named
+                | _ -> ()
             field.Size |> Option.iter (checkSize grammar known message field)
             isOver <-
                 match field.Times, field.Kind with
@@ -546,26 +603,7 @@ let private checkMessage (grammar: Grammar) (message: Message) =
             let line = branches.Head.Line
             if isOver then wrong line "nothing can follow what goes on to the end, or a switch"
             isOver <- true
-            match message.Parts |> List.takeWhile _.IsField |> List.tryLast with
-            | Some(Field { Name = before; Kind = Unsigned _ | Signed _; Times = Once }) when before = name -> ()
-            | _ -> wrong line $"the line before `switch({name})` has to be the number `{name}`"
-            if message.Parts.Length > 2 then
-                wrong message.Line $"`{message.Name}` can have only the number `{name}` beside its switch"
-            twice "branches for" [
-                for branch in branches -> (branch.Value |> Option.map string |> Option.defaultValue "else"), branch.Line
-            ]
-            let kind =
-                message.Parts
-                |> List.tryPick (function
-                    | Field field when field.Name = name -> Some field.Kind
-                    | _ -> None)
-            for branch in branches do
-                match kind, branch.Value with
-                | Some kind, Some value -> checkFits kind branch.Line value
-                | _ -> ()
-                checkGiven grammar branch.Line branch.Message branch.Given
-                for name in List.collect namesIn branch.Given do
-                    if not (List.contains name known) then wrong branch.Line $"`{name}` is not known here yet"
+            checkSwitch grammar known message name branches
     match message.Reply with
     | None -> ()
     | Some(name, given) ->

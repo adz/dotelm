@@ -101,8 +101,8 @@ On 24 December 2026. A line leaves this list when it is built and described in `
    steps against a pretend Modbus plant that fails in many ways, and an ordinary application with several users at once.
    What counts is unsafe moments, "done" while something is wrong, and old rules broken by a new change. The control project
    was done once each in dotelm, C# and F# on 24 December 2026. What it showed is fixed before the next, harder round.
-3. The [grammar for messages](message-grammar.md), with Modbus as the first protocol. A real device comes later. Its connection
-   replaces the one in `builtin/modbus`, on `Axial.Network`.
+3. The rest of the [grammar for messages](message-grammar.md): silence on a serial line, then text. `Modbus` uses it
+   already, against a pretend device. A real device comes later.
 4. A quick proof gets the same answer on a busy computer. A quick check with other builds beside it found 5 right answers in place
    of 31, though never a wrong one. Deadlines have to count work, not time (18).
 
