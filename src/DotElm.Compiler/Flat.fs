@@ -27,6 +27,16 @@ and [<RequireQualifiedAccess>] Op =
     | Update of Code * (string * Code) list
     /// An update that may write into the old record, which `InPlace` finds.
     | Overwrite of Code * (string * Code) list
+    /// These come from `Marks`. An update that writes into the old record when that has no mark.
+    | Change of Code * (string * Code) list
+    /// The value with a mark: somebody else may have it too.
+    | Shared of Code
+    /// The value, with a mark when the local has one.
+    | SharedIf of Local * Code
+    /// The value, after these got a mark.
+    | Sharing of Parameter list * Code
+    /// A new value in the place of the local's, when that has no mark.
+    | Reuse of Local * Constructor * Code list
     | Part of Code * Step
     | Apply of Code * Code list
     | Negate of Code
@@ -52,6 +62,9 @@ and Method(id: int, home: Module, name: string, owner: string, parameters: Param
     member val Delayed = false with get, set
     member _.IsValue = parameters.IsEmpty
     member val Imported = false with get, set
+    /// Whether it follows the rules of `Marks`, and the parts of a match that get the mark of what they were in.
+    member val IsMarked = false with get, set
+    member val Inheriting: Set<Local> = Set.empty with get, set
 
 type TypeLayout = { Info: TypeDefinition; Keys: Type list }
 type Program = {
@@ -89,8 +102,13 @@ let rec iterate visit code =
     | Op.External(_, _, items)
     | Op.Case(_, items)
     | Op.Tuple items
-    | Op.List items -> visitAll items
+    | Op.List items
+    | Op.Reuse(_, _, items) -> visitAll items
     | Op.Record fields -> visitAll (List.map snd fields)
+    | Op.Shared target
+    | Op.SharedIf(_, target)
+    | Op.Sharing(_, target) -> iterate visit target
+    | Op.Change(target, fields)
     | Op.Update(target, fields)
     | Op.Overwrite(target, fields) ->
         iterate visit target
@@ -107,6 +125,38 @@ let rec iterate visit code =
     | Op.Match(subject, _, branches) ->
         iterate visit subject
         visitAll (List.map snd branches)
+
+/// The code with a change to each code directly in it.
+let changed (change: Code -> Code) (code: Code) =
+    let all = List.map change
+    let named items = items |> List.map (fun (name, value) -> name, change value)
+    let operation =
+        match code.Op with
+        | Op.Constant _
+        | Op.Local _
+        | Op.Value _
+        | Op.Closure _ -> code.Op
+        | Op.Call(method, given, items) -> Op.Call(method, given, all items)
+        | Op.Again items -> Op.Again(all items)
+        | Op.External(view, types, items) -> Op.External(view, types, all items)
+        | Op.Case(constructor, items) -> Op.Case(constructor, all items)
+        | Op.Tuple items -> Op.Tuple(all items)
+        | Op.List items -> Op.List(all items)
+        | Op.Record fields -> Op.Record(named fields)
+        | Op.Update(target, fields) -> Op.Update(change target, named fields)
+        | Op.Overwrite(target, fields) -> Op.Overwrite(change target, named fields)
+        | Op.Change(target, fields) -> Op.Change(change target, named fields)
+        | Op.Shared target -> Op.Shared(change target)
+        | Op.SharedIf(local, target) -> Op.SharedIf(local, change target)
+        | Op.Sharing(captures, target) -> Op.Sharing(captures, change target)
+        | Op.Reuse(local, constructor, items) -> Op.Reuse(local, constructor, all items)
+        | Op.Part(target, step) -> Op.Part(change target, step)
+        | Op.Apply(head, items) -> Op.Apply(change head, all items)
+        | Op.Negate item -> Op.Negate(change item)
+        | Op.If(condition, yes, no) -> Op.If(change condition, change yes, change no)
+        | Op.Let(parameter, value, body) -> Op.Let(parameter, change value, change body)
+        | Op.Match(subject, tree, branches) -> Op.Match(change subject, tree, named branches)
+    { code with Op = operation }
 
 let rec after count kind =
     match kind with

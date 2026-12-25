@@ -52,7 +52,7 @@ let private assemble catalog (files: SourceFile list) =
                     for definition in members -> definition.Name
     ]
     let make modules =
-        match Emit.run "Program" library (Bootstrap.contents catalog) modules roots None with
+        match Emit.finished "Program" library (Bootstrap.contents catalog) modules roots None with
         | Ok image -> image
         | Error problems -> failwith (String.Join("\n", problems))
     lower, make

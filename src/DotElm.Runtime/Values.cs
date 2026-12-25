@@ -29,8 +29,19 @@ public abstract class ElmValue
     public virtual int Order(ElmValue other) => throw new InvalidOperationException("This type has no order.");
 }
 
+/// <summary>A value that a finished program may write into. A list is none, as it has so many items.</summary>
+public abstract class ElmPart : ElmValue
+{
+    /// <summary>Whether somebody else may have this value too. A program with marks writes into a value without one
+    /// when it has the last name of it. It is never cleared, so two threads may both set it.</summary>
+    public bool Shared;
+
+    /// <summary>Marks the parts of a record, before a copy of it that has them too.</summary>
+    public virtual void ShareParts() { }
+}
+
 /// <summary>A value of a custom type. Each case is a nested class, with its arguments in <c>Item0</c> onwards.</summary>
-public abstract class ElmUnion(int tag) : ElmValue, IWordy
+public abstract class ElmUnion(int tag) : ElmPart, IWordy
 {
     public readonly int Tag = tag;
 
@@ -158,7 +169,7 @@ public sealed class ElmList<A> : ElmValue, IAppendable
     }
 }
 
-public sealed class ElmTuple<A, B>(A item0, B item1) : ElmValue
+public sealed class ElmTuple<A, B>(A item0, B item1) : ElmPart
 {
     public readonly A Item0 = item0;
     public readonly B Item1 = item1;
@@ -183,7 +194,7 @@ public sealed class ElmTuple<A, B>(A item0, B item1) : ElmValue
     }
 }
 
-public sealed class ElmTuple<A, B, C>(A item0, B item1, C item2) : ElmValue
+public sealed class ElmTuple<A, B, C>(A item0, B item1, C item2) : ElmPart
 {
     public readonly A Item0 = item0;
     public readonly B Item1 = item1;

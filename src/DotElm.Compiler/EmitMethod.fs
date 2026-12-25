@@ -133,16 +133,6 @@ let private placeType subject place =
     | Place.Subject -> subject.Type
     | Place.Part(_, _, kind) -> kind
 
-/// Whether the code gives the same value each time and names nothing. Not a record, as `InPlace` may change that.
-let rec private isFixed (code: Code) =
-    match code.Op with
-    | Op.Constant _ -> true
-    | Op.Case(_, items)
-    | Op.Tuple items
-    | Op.List items -> List.forall isFixed items
-    // every other form: it can depend on something, or it has work to do.
-    | _ -> false
-
 let rec private isClosed kind =
     match kind with
     | Type.Variable _
@@ -340,8 +330,101 @@ type Writer(item: Method, instructions: ILGenerator, source, references: Referen
             match binding.WithLiteral, List.tryLast items with
             | Some literal, Some { Op = Op.Constant(Constant.Number(Integer _)) } -> literal
             | _ -> binding.Method
+        let chosen =
+            if item.IsMarked && Marks.isChange view then
+                chosen.DeclaringType.GetMethod(chosen.Name + "Marked")
+            else
+                chosen
         let method = if types.Length = 0 then chosen else chosen.MakeGenericMethod types
         instructions.Emit(OpCodes.Call, method)
+
+    member private _.CallMark(name, kind) =
+        let method = typeof<Marks>.GetMethod(name: string).MakeGenericMethod [| (kind: System.Type) |]
+        instructions.Emit(OpCodes.Call, method)
+
+    member private _.IsShared() = instructions.Emit(OpCodes.Ldfld, typeof<ElmPart>.GetField "Shared")
+
+    /// Writes into the old value when nobody else has it, and else does what `copy` writes. Leaves the value.
+    member private this.WriteOrCopy(old: unit -> unit, on: System.Type, fields: (FieldInfo * LocalBuilder) list, copy) =
+        let isShared, isDone = instructions.DefineLabel(), instructions.DefineLabel()
+        old ()
+        this.IsShared()
+        instructions.Emit(OpCodes.Brtrue, isShared)
+        for field, local in fields do
+            old ()
+            instructions.Emit(OpCodes.Ldloc, local)
+            instructions.Emit(OpCodes.Stfld, fieldOn on field)
+        old ()
+        instructions.Emit(OpCodes.Br, isDone)
+        instructions.MarkLabel isShared
+        copy ()
+        instructions.MarkLabel isDone
+
+    member private this.Reuse(code: Code, local, constructor, items: Code list) =
+        let case = references.Case constructor
+        // A type that a library has in C# may not be changed.
+        if case.Items |> Array.exists _.IsInitOnly then
+            this.Case(code, constructor, items)
+        else
+            this.WriteReuse(code, local, case, items)
+
+    member private this.WriteReuse(code: Code, local, case: Case, items: Code list) =
+        let self = at case.Class (clr code.Type).GenericTypeArguments
+        let kept = items |> List.map this.Keep
+        let result = instructions.DeclareLocal(clr code.Type)
+        let old = instructions.DeclareLocal self
+        this.Push locals[local]
+        instructions.Emit(OpCodes.Call, unsafeAs.MakeGenericMethod [| self |])
+        instructions.Emit(OpCodes.Stloc, old)
+        let push () = instructions.Emit(OpCodes.Ldloc, old)
+        this.WriteOrCopy(
+            push,
+            self,
+            List.zip (List.ofArray case.Items) kept,
+            fun () ->
+                for item in kept do
+                    instructions.Emit(OpCodes.Ldloc, item)
+                instructions.Emit(OpCodes.Newobj, constructorOn self case.Make)
+        )
+        instructions.Emit(OpCodes.Stloc, result)
+        instructions.Emit(OpCodes.Ldloc, result)
+
+    member private this.Change(target: Code, fields) =
+        match target.Type with
+        | Type.Record(all, None) ->
+            let self = clr target.Type
+            let before = this.Keep target
+            let kept = fields |> List.map (fun (name, value) -> name, this.Keep value)
+            let names = all |> Map.toList |> List.map fst
+            let record = references.Record names
+            let field name = record.Fields[List.findIndex ((=) name) names]
+            this.WriteOrCopy(
+                (fun () -> instructions.Emit(OpCodes.Ldloc, before)),
+                self,
+                kept |> List.map (fun (name, local) -> field name, local),
+                fun () ->
+                    for name, kind in Map.toList all do
+                        match List.tryFind (fst >> (=) name) kept with
+                        | Some(_, local) -> instructions.Emit(OpCodes.Ldloc, local)
+                        | None ->
+                            instructions.Emit(OpCodes.Ldloc, before)
+                            instructions.Emit(OpCodes.Ldfld, fieldOn self (field name))
+                            this.CallMark("Shared", clr kind)
+                    instructions.Emit(OpCodes.Newobj, constructorOn self record.Make)
+            )
+        // A record of which only some fields are known here is copied by itself.
+        | _ ->
+            let before = this.Keep target
+            instructions.Emit(OpCodes.Ldloc, before)
+            instructions.Emit(OpCodes.Callvirt, typeof<ElmPart>.GetMethod "ShareParts")
+            this.UpdateOpen(
+                clr target.Type,
+                before,
+                (match target.Type with
+                 | Type.Record(all, _) -> all
+                 | _ -> Map.empty),
+                fields |> List.map (fun (name, value) -> name, this.Keep value)
+            )
 
     member private this.Case(code: Code, constructor, items: Code list) =
         let case = references.Case constructor
@@ -542,14 +625,39 @@ type Writer(item: Method, instructions: ILGenerator, source, references: Referen
             Variable local, known.Add(place, Variable local)
         | None, Place.Subject -> state.Root, known
 
+    /// A part of a value with a mark gets one too, and so does what is further in.
+    member private this.Inherit(state: MatchEmission, known: Map<Place, Slot>, parameters, places, slots) =
+        let rec around place =
+            match place with
+            | Place.Part(whole, _, _) -> whole :: around whole
+            | Place.Subject -> []
+        for parameter: Parameter, place, slot in List.zip3 parameters places slots do
+            if item.Inheriting.Contains parameter.Local && place <> Place.Subject then
+                let isShared, isDone = instructions.DefineLabel(), instructions.DefineLabel()
+                for whole in around place do
+                    // A list has no mark, so what was in one always gets its own.
+                    if Marks.isMarkable (placeType state.Subject whole) then
+                        this.Push(if whole = Place.Subject then state.Root else known[whole])
+                        this.IsShared()
+                        instructions.Emit(OpCodes.Brtrue, isShared)
+                    else
+                        instructions.Emit(OpCodes.Br, isShared)
+                instructions.Emit(OpCodes.Br, isDone)
+                instructions.MarkLabel isShared
+                this.Push slot
+                this.CallMark("Shared", clr parameter.Type)
+                instructions.Emit OpCodes.Pop
+                instructions.MarkLabel isDone
+
     member private this.Leaf(state: MatchEmission, known, index, places) =
         let parameters, body = state.Branches[index]
-        let slots, _ =
+        let slots, known =
             ((([]: Slot list), known), places)
             ||> List.fold (fun (slots, known) place ->
                 let slot, known = this.Find(state, known, place)
                 slot :: slots, known)
         let slots = List.rev slots
+        if not item.Inheriting.IsEmpty then this.Inherit(state, known, parameters, places, slots)
         match state.Shared[index] with
         | None ->
             List.iter2
@@ -702,7 +810,7 @@ type Writer(item: Method, instructions: ILGenerator, source, references: Referen
         let isWorthKeeping =
             match code.Op with
             | Op.Case(_, _ :: _)
-            | Op.List(_ :: _) -> not isInOnce && not item.IsValue && isFixed code && isClosed code.Type
+            | Op.List(_ :: _) -> not isInOnce && not item.IsValue && Marks.isFixed code && isClosed code.Type
             // every other form: it makes nothing that could be kept.
             | _ -> false
         if isWorthKeeping then this.Once code else this.WriteNew code
@@ -721,6 +829,22 @@ type Writer(item: Method, instructions: ILGenerator, source, references: Referen
         | Op.Record fields -> this.Record(code, fields)
         | Op.Update(target, fields) -> this.Update(target, fields)
         | Op.Overwrite(target, fields) -> this.Overwrite(target, fields)
+        | Op.Change(target, fields) -> this.Change(target, fields)
+        | Op.Reuse(local, constructor, items) -> this.Reuse(code, local, constructor, items)
+        | Op.Shared value ->
+            this.Value value
+            this.CallMark("Shared", clr value.Type)
+        | Op.SharedIf(local, value) ->
+            this.Value value
+            this.Push locals[local]
+            this.IsShared()
+            this.CallMark("SharedIf", clr value.Type)
+        | Op.Sharing(captures, value) ->
+            for capture in captures do
+                this.Push locals[capture.Local]
+                this.CallMark("Shared", clr capture.Type)
+                instructions.Emit OpCodes.Pop
+            this.Value value
         | Op.Part(target, part) ->
             this.Value target
             this.Step(target.Type, part)
@@ -754,6 +878,11 @@ type Writer(item: Method, instructions: ILGenerator, source, references: Referen
         | Op.Record _
         | Op.Update _
         | Op.Overwrite _
+        | Op.Change _
+        | Op.Reuse _
+        | Op.Shared _
+        | Op.SharedIf _
+        | Op.Sharing _
         | Op.Part _
         | Op.Apply _
         | Op.Negate _ ->

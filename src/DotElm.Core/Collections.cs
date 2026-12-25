@@ -38,10 +38,10 @@ public static class Lists
         var all = Slots(items);
         if (step is Fn2<A, B, B> both)
             for (var index = all.Length - 1; index >= 0; index--)
-                made = both.Call(all[index].Item, made);
+                made = both.Give(Marks.Shared(all[index].Item), made);
         else
             for (var index = all.Length - 1; index >= 0; index--)
-                made = step.Call(all[index].Item).Call(made);
+                made = step.Call(all[index].Item).Give(made);
         return made;
     }
 
@@ -54,10 +54,10 @@ public static class Lists
     {
         if (step is Fn2<A, B, B> both)
             for (; !items.IsEmpty; items = items.Tail)
-                made = both.Call(items.Head, made);
+                made = both.Give(Marks.Shared(items.Head), made);
         else
             for (; !items.IsEmpty; items = items.Tail)
-                made = step.Call(items.Head).Call(made);
+                made = step.Call(items.Head).Give(made);
         return made;
     }
 
@@ -71,13 +71,13 @@ public static class Lists
         if (step is Fn2<long, B, B> both)
             for (var number = low; ; number++)
             {
-                made = both.Call(number, made);
+                made = both.Give(number, made);
                 if (number == high)
                     return made;
             }
         for (var number = low; ; number++)
         {
-            made = step.Call(number).Call(made);
+            made = step.Call(number).Give(made);
             if (number == high)
                 return made;
         }
@@ -222,7 +222,7 @@ public static class Lists
 
 /// <summary>An array that is never changed once made.</summary>
 [ElmType("Elm.JsArray.JsArray"), ElmType("Elm.Kernel.List.Array")]
-public sealed class JsArray<A>(A[] items) : ElmValue
+public sealed class JsArray<A>(A[] items) : ElmPart
 {
     public static readonly JsArray<A> Empty = new([]);
     internal readonly A[] Items = items;
@@ -282,6 +282,30 @@ public static class JsArrays
         var items = (A[])array.Items.Clone();
         items[index] = item;
         return new(items);
+    }
+
+    /// <summary>For a program with marks: the array itself, changed, when nobody else has it. A copy has the other
+    /// items too, so those are marked.</summary>
+    public static JsArray<A> SetMarked<A>(long index, A item, JsArray<A> array)
+    {
+        if (!array.Shared)
+        {
+            array.Items[index] = item;
+            return array;
+        }
+        var made = Set(index, item, array);
+        for (var at = 0; at < made.Items.Length; at++)
+            if (at != index)
+                Marks.Shared(made.Items[at]);
+        return made;
+    }
+
+    public static JsArray<A> PushMarked<A>(A item, JsArray<A> array)
+    {
+        if (array.Shared)
+            foreach (var other in array.Items)
+                Marks.Shared(other);
+        return Push(item, array);
     }
 
     [Elm("Elm.Kernel.JsArray.push")]

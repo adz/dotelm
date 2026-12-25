@@ -4,21 +4,21 @@ Repeat with `DOTNET_TieredCompilation=0 dotnet tests/DotElm.Speed/bin/Release/ne
 after a Release build, with nothing else running. The programs are written in Elm
 ([Programs.elm](../tests/DotElm.Speed/Programs.elm)) and compiled by the real compiler. The first five are beside the same
 algorithms in C# by hand, the rest beside what a C# programmer has for the job: .NET's immutable collections, `List` and LINQ.
-Median of 20 runs in milliseconds, 22 December 2026, Intel i5-10310U, .NET 10.0.
+Median of 20 runs in milliseconds, 26 December 2026, Intel i5-10310U, .NET 10.0. Elm is compiled as by `dotelm build`.
 
 | Program | Elm | C# by hand | Ratio |
 | --- | --- | --- | --- |
-| Arithmetic, 1,000,000 steps | 3.1 | 1.7 | 1.85 |
-| 1,000,000 messages to a 12-field record, on 25 December | 9.6 | 24.0 | 0.40 |
-| Map, filter and fold 1,000,000 items, own list type | 311 | 290 | 1.07 |
-| The same with elm/core's `List` | 2.6 | 302 | 0.01 |
-| AVL tree, 100,000 inserts and lookups | 85 | none written | |
-| `Dict` of 100,000 numbers: insert, update, get, fold | 226 | 164 | 1.38 |
-| `Dict` of 30,000 strings: insert, get | 56 | 50 | 1.13 |
-| `Set` of 50,000: build, intersect, union | 205 | 165 | 1.24 |
-| `Array` of 100,000: push, set, get, map | 105 | 183 | 0.57 |
-| Change one of 200 records in a list and count some, 5,000 times | 27 | 8.4 | 3.2 |
-| Join, split, parse and filter 20,000 lines of text | 23 | 9.5 | 2.4 |
+| Arithmetic, 1,000,000 steps | 3.3 | 2.3 | 1.44 |
+| 1,000,000 messages to a 12-field record | 10.6 | 23.1 | 0.46 |
+| Map, filter and fold 1,000,000 items, own list type | 182 | 313 | 0.58 |
+| The same with elm/core's `List` | 2.5 | 309 | 0.01 |
+| AVL tree, 100,000 inserts and lookups | 69 | none written | |
+| `Dict` of 100,000 numbers: insert, update, get, fold | 99 | 181 | 0.55 |
+| `Dict` of 30,000 strings: insert, get | 41 | 48 | 0.86 |
+| `Set` of 50,000: build, intersect, union | 178 | 173 | 1.03 |
+| `Array` of 100,000: push, set, get, map | 24 | 200 | 0.12 |
+| Change one of 200 records in a list and count some, 5,000 times | 26 | 8.9 | 3.0 |
+| Join, split, parse and filter 20,000 lines of text | 18 | 11.8 | 1.5 |
 
 The record list is what many programs do for each message. An Elm list is an object for each item, where C#'s `List` is one
 array, and that is most of the difference: 65 MB is allocated against 10 MB. It took 52 ms until `map`, `filter`, `foldl`,
@@ -26,41 +26,58 @@ array, and that is most of the difference: 65 MB is allocated against 10 MB. It 
 order.
 
 The ratios below 1 do not mean that Elm is faster than C# in general. C# that changes its data in place, with arrays,
-`Dictionary` and `HashSet`, does the same jobs much faster. On 25 December 2026, in milliseconds:
+`Dictionary` and `HashSet`, does the same jobs much faster:
 
 | Program | Elm | C# that changes in place | Elm takes |
 | --- | ---: | ---: | ---: |
-| Arithmetic | 3.4 | 2.3 | 1.4 times as long |
-| Record update | 9.6 | 3.0 | 3 times |
-| Own list | 329 | 3.8 | 87 times |
-| Core `List` | 2.6 | 4.0 | 0.6 times |
-| `Dict` | 226 | 5.6 | 41 times |
-| `Dict` with strings | 53 | 3.5 | 15 times |
-| `Set` | 202 | 7.1 | 28 times |
-| `Array` | 104 | 1.0 | 107 times |
-| List of records | 30 | 3.0 | 10 times |
-| Text | 21 | 6.2 | 3 times |
+| Arithmetic | 3.3 | 1.8 | 1.8 times as long |
+| Record update | 10.6 | 3.0 | 3.5 times |
+| Own list | 182 | 3.9 | 47 times |
+| Core `List` | 2.5 | 4.0 | 0.6 times |
+| `Dict` | 99 | 5.6 | 18 times |
+| `Dict` with strings | 41 | 3.6 | 12 times |
+| `Set` | 178 | 7.5 | 24 times |
+| `Array` | 24 | 1.0 | 25 times |
+| List of records | 26 | 3.0 | 9 times |
+| Text | 18 | 5.5 | 3 times |
 
 The core `List` program is `List.range`, `map`, `filter` and `foldl` in a row. Compiled code makes one loop of them and
 no list, so 40 bytes are allocated where there were 96 MB. This holds for `map` and `filter` that end in `foldl`, `sum`,
 `product` or `length`, written with `|>` or with a name for a list that is used once. A list that is used twice is made
 once, as written. With `Debug.log` in such functions, each item goes through all of them before the next one starts.
 
-`{ model | count = 1 }` writes into the old record when nothing else can still see it, as in a loop that only passes the
-newest one on. That took the record program from 24 ms to 14. A record that a list, another value or a function value may
-still hold is copied, and so is one that comes from a .NET function.
+## Values that are changed in place
+
+A finished program, which `dotelm build` and `dotelm run` make, changes a value where it is when nobody else can see it.
+This holds for records, custom types, `Dict`, `Set` and `Array`, and it needs nothing from you: a program gives the same
+answers either way. On 26 December 2026 it changed these times, in milliseconds, and the memory that is allocated:
+
+| Program | Copying | In place | Memory |
+| --- | ---: | ---: | --- |
+| `Dict` of numbers | 216 | 99 | 183 to 19 MB |
+| `Dict` of strings | 57 | 41 | 41 to 11 MB |
+| `Set` | 213 | 178 | 326 to 105 MB |
+| `Array` | 84 | 24 | 147 to 39 MB |
+| AVL tree | 89 | 69 | 120 to 13 MB |
+| Own list | 320 | 182 | 160 to 80 MB |
+| Record update | 9.5 | 10.6 | none |
+| List of records | 22 | 26 | 41 MB as before |
+
+Each value has a mark for "somebody else may have this too". A second name for it, a place in another value, or a
+function value that uses it sets the mark, and a value with a mark is copied. So the first change after you keep an old version
+costs a copy of the way to it, and the changes after that cost none. `{ model | items = Array.set 0 1 model.items }`
+changes the array in place too. Items of a `List` are always copied, as a list has no mark.
+
+Tests, checks and `dotelm check` run the program that copies.
 
 A list or a constructor whose parts are all written in the code, as `Add 5` or `[ 1, 2, 3 ]`, is made the first time and
 then used again. That took the record program from 14 ms to 9.6, as each of its messages was made anew before.
 
 `Dictionary` and `HashSet` keep no order, as `Dict` and `Set` do, but these jobs do not need it. The array program
-changes one item 100,000 times, which costs a copy of a small part each time in Elm and nothing in C#.
+adds 100,000 items one at a time, and each costs a copy of up to 31 others in Elm.
 
-Two more runs on 25 December 2026
-gave the same picture: 0.55 to 3.5 times, with 3.3 and 3.5 for the record list.
-
-Both arithmetic times move between runs: Elm's has been 2.45 to 3.1 and C#'s 1.7 or 2.2. Elm's costs more than .NET's own
-checked instructions because an overflow fault says where it happened and with which numbers. When the second number is written in the code, as in
+Both arithmetic times move between runs: Elm's has been 2.45 to 3.4 and C#'s 1.7 or 2.3. Elm's costs more than .NET's
+own checked instructions because an overflow fault says where it happened and with which numbers. When the second number is written in the code, as in
 `n - 1`, the check is a single comparison.
 
 Items are put in an array to begin with the last, so mapping 1,000,000 numbers allocates 96 MB where the C# version, which

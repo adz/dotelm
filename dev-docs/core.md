@@ -24,6 +24,10 @@ quantifies cannot matter to the result, so it becomes the simplest type that sat
 - **A local value with type variables** is bound once for each set of types it is used at, and evaluated once for each. Only a
   use at types that exist further in than the binding evaluates it again. An unused value
   is still there; `Needed` leaves it out of a finished program, but never of tests and checks.
+- `Marks` lets a finished program change values in place. Its head says how: a value gets a mark with its second holder, and
+  whoever has the last name of a value without one may write into it. `MarksTests` compares such programs with ones that
+  copy. Each marking rule was taken out once, on 26 December 2026, and the test noticed each of the 16. A new rule needs a
+  program in `tests/elm/marks/Holders.elm` that goes wrong without it.
 - **Local recursion** is between functions only, which is Elm's own rule.
 
 `CoreCheck.run` checks core without the checker's help: scopes, every type, constraints, constructors, and that each part is

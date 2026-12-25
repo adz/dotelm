@@ -60,6 +60,7 @@
     <Compile Include="ElmFlatTests.fs" />
     <Compile Include="NativeLetters.fs" />
     <Compile Include="GenerateTests.fs" />
+    <Compile Include="MarksTests.fs" />
     <Compile Include="BuildTests.fs" />
     <Compile Include="DebuggingTests.fs" />
     <Compile Include="MutationTests.fs" />

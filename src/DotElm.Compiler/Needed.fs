@@ -127,6 +127,11 @@ type private Finder(logging: HashSet<int>, whole: HashSet<int>) =
         | Op.Negate target -> needs method used target
         | Op.Apply(head, items) -> all (head :: items)
         | Op.If(condition, yes, no) -> all [ condition; yes; no ]
+        | Op.Change _
+        | Op.Shared _
+        | Op.SharedIf _
+        | Op.Sharing _
+        | Op.Reuse _ -> invalidOp "marks come later"
 
     let usedIn (method: Method) =
         let used = HashSet<Local>()
@@ -157,6 +162,11 @@ type private Finder(logging: HashSet<int>, whole: HashSet<int>) =
         | Op.Apply(head, items) -> same (Op.Apply(inside head, all items))
         | Op.Negate item -> same (Op.Negate(inside item))
         | Op.If(condition, yes, no) -> same (Op.If(inside condition, inside yes, inside no))
+        | Op.Change _
+        | Op.Shared _
+        | Op.SharedIf _
+        | Op.Sharing _
+        | Op.Reuse _ -> invalidOp "marks come later"
         | Op.Constant _
         | Op.Local _
         | Op.Value _

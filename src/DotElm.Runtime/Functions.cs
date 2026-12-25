@@ -4,17 +4,26 @@ namespace DotElm;
 public abstract class Fn<A, R>
 {
     public abstract R Call(A a);
+
+    /// <summary>The same for a caller that keeps nothing of what it gives, so that a program with marks may change it.
+    /// Nobody else has the result either, or it is marked.</summary>
+    public virtual R Give(A a) => Marks.Shared(Call(a));
 }
 
 public abstract class Fn2<A, B, R> : Fn<A, Fn<B, R>>
 {
     public abstract R Call(A a, B b);
 
+    /// <inheritdoc cref="Fn{A, R}.Give"/>
+    public virtual R Give(A a, B b) => Marks.Shared(Call(a, b));
+
     public sealed override Fn<B, R> Call(A a) => new Rest(this, a);
 
     sealed class Rest(Fn2<A, B, R> function, A a) : Fn<B, R>
     {
         public override R Call(B b) => function.Call(a, b);
+
+        public override R Give(B b) => function.Give(Marks.Shared(a), b);
     }
 }
 
@@ -22,11 +31,16 @@ public abstract class Fn3<A, B, C, R> : Fn<A, Fn<B, Fn<C, R>>>
 {
     public abstract R Call(A a, B b, C c);
 
+    /// <inheritdoc cref="Fn{A, R}.Give"/>
+    public virtual R Give(A a, B b, C c) => Marks.Shared(Call(a, b, c));
+
     public sealed override Fn<B, Fn<C, R>> Call(A a) => new Rest(this, a);
 
     sealed class Rest(Fn3<A, B, C, R> function, A a) : Fn2<B, C, R>
     {
         public override R Call(B b, C c) => function.Call(a, b, c);
+
+        public override R Give(B b, C c) => function.Give(Marks.Shared(a), b, c);
     }
 }
 
@@ -34,11 +48,16 @@ public abstract class Fn4<A, B, C, D, R> : Fn<A, Fn<B, Fn<C, Fn<D, R>>>>
 {
     public abstract R Call(A a, B b, C c, D d);
 
+    /// <inheritdoc cref="Fn{A, R}.Give"/>
+    public virtual R Give(A a, B b, C c, D d) => Marks.Shared(Call(a, b, c, d));
+
     public sealed override Fn<B, Fn<C, Fn<D, R>>> Call(A a) => new Rest(this, a);
 
     sealed class Rest(Fn4<A, B, C, D, R> function, A a) : Fn3<B, C, D, R>
     {
         public override R Call(B b, C c, D d) => function.Call(a, b, c, d);
+
+        public override R Give(B b, C c, D d) => function.Give(Marks.Shared(a), b, c, d);
     }
 }
 
@@ -46,11 +65,16 @@ public abstract class Fn5<A, B, C, D, E, R> : Fn<A, Fn<B, Fn<C, Fn<D, Fn<E, R>>>
 {
     public abstract R Call(A a, B b, C c, D d, E e);
 
+    /// <inheritdoc cref="Fn{A, R}.Give"/>
+    public virtual R Give(A a, B b, C c, D d, E e) => Marks.Shared(Call(a, b, c, d, e));
+
     public sealed override Fn<B, Fn<C, Fn<D, Fn<E, R>>>> Call(A a) => new Rest(this, a);
 
     sealed class Rest(Fn5<A, B, C, D, E, R> function, A a) : Fn4<B, C, D, E, R>
     {
         public override R Call(B b, C c, D d, E e) => function.Call(a, b, c, d, e);
+
+        public override R Give(B b, C c, D d, E e) => function.Give(Marks.Shared(a), b, c, d, e);
     }
 }
 

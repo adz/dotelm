@@ -228,6 +228,9 @@ type private Writer
     /// `InPlace` finds records that nobody else can see, and those are changed.
     let writeRecordFields = writeFieldsAs FieldAttributes.PrivateScope
 
+    /// `Marks` finds the same for values of every type.
+    let writeCaseFields = if program.Methods |> List.exists _.IsMarked then writeRecordFields else writeFields
+
     let writeRecordLabel (layout: RecordAccessors) index name =
         let struct (contract, getterMethod, copyMethod) = label name
         let contractType = contract.MakeGenericType(layout.Arguments[index], layout.Self)
@@ -257,6 +260,16 @@ type private Writer
             links.Shapes.Value.GetType("Record" + String.Join("", names |> List.map (fun name -> "_" + name)), true)
         { Class = owner; Make = owner.GetConstructors()[0]; Fields = [| for name in names -> owner.GetField name |] }
 
+    /// A copy of a record of which only some fields are known has the others too.
+    let writeShareParts (owner: TypeBuilder) (fields: FieldInfo array) (kinds: Clr array) =
+        let il = owner.DefineMethod("ShareParts", overriding, typeof<Void>, [||]).GetILGenerator()
+        for field, kind in Array.zip fields kinds do
+            il.Emit OpCodes.Ldarg_0
+            il.Emit(OpCodes.Ldfld, field)
+            il.Emit(OpCodes.Call, typeof<Marks>.GetMethod("Shared").MakeGenericMethod kind)
+            il.Emit OpCodes.Pop
+        il.Emit OpCodes.Ret
+
     let records = Dictionary<string list, RecordClass>()
     let record (names: string list) =
         match records.TryGetValue names with
@@ -270,7 +283,7 @@ type private Writer
                 define
                     ("Record" + String.Join("", names |> List.map (fun name -> "_" + name)))
                     attributes
-                    typeof<ElmValue>
+                    typeof<ElmPart>
             let parameters =
                 if names.IsEmpty then
                     [||]
@@ -278,12 +291,13 @@ type private Writer
                     owner.DefineGenericParameters(parametersOf names.Length) |> Array.map (fun item -> item :> Clr)
             let self = at owner parameters
             let start =
-                typeof<ElmValue>.GetConstructor(BindingFlags.Instance ||| BindingFlags.NonPublic, null, [||], null)
+                typeof<ElmPart>.GetConstructor(BindingFlags.Instance ||| BindingFlags.NonPublic, null, [||], null)
             let constructor, fields, on =
                 writeRecordFields owner self (List.mapi (fun index name -> name, parameters[index]) names) (fun il ->
                     il.Emit OpCodes.Ldarg_0
                     il.Emit(OpCodes.Call, start))
             writeSame self (Array.zip on parameters) (sameMethod owner)
+            writeShareParts owner on parameters
             let il = (showMethod owner).GetILGenerator()
             if names.IsEmpty then
                 show il "{}"
@@ -444,7 +458,7 @@ type private Writer
         later.Enqueue(fun () ->
             let fields = kinds |> List.mapi (fun index kind -> $"Item{index}", this.Clr types kind)
             let make, items, on =
-                writeFields nested self fields (fun instructions ->
+                writeCaseFields nested self fields (fun instructions ->
                     instructions.Emit OpCodes.Ldarg_0
                     instructions.Emit(OpCodes.Ldc_I4, case.Index)
                     instructions.Emit(OpCodes.Call, constructorOn parent constructor))
@@ -606,11 +620,16 @@ type private Writer
             made
 
     member private this.WriteClosureCall(called: Method, level, invocation: ClosureInvocation) =
+        this.WriteClosureCall(called, level, invocation, "Call")
+        if called.IsMarked && invocation.Remaining.IsEmpty then this.WriteClosureCall(called, level, invocation, "Give")
+
+    /// `Give` is for a caller that keeps nothing of what it gives.
+    member private this.WriteClosureCall(called: Method, level, invocation: ClosureInvocation, name) =
         let parameters = invocation.Parameters
         let parameterType (parameter: Parameter) = this.Clr invocation.Types parameter.Type
         let invoke =
             invocation.Owner.DefineMethod(
-                "Call",
+                (name: string),
                 overriding,
                 invocation.Result,
                 [| for parameter in parameters -> parameterType parameter |]
@@ -625,8 +644,13 @@ type private Writer
         for field in invocation.CapturedFields do
             instructions.Emit OpCodes.Ldarg_0
             instructions.Emit(OpCodes.Ldfld, field)
-        for index in 1 .. parameters.Length do
-            instructions.Emit(OpCodes.Ldarg, int16 index)
+        parameters
+        |> List.iteri (fun index parameter ->
+            instructions.Emit(OpCodes.Ldarg, int16 (index + 1))
+            // Whoever calls a function value may keep what it gives.
+            if called.IsMarked && name = "Call" then
+                let kind = parameterType parameter
+                instructions.Emit(OpCodes.Call, typeof<Marks>.GetMethod("Shared").MakeGenericMethod kind))
         if invocation.Remaining.IsEmpty then
             instructions.Emit(OpCodes.Call, methodAt this.Builders[called.Id] invocation.TypeArguments)
         else
@@ -1125,7 +1149,7 @@ let private reach isFinished library contents modules (roots: GlobalName list) (
     let isEntry (method: Method) =
         method.Definition |> Option.exists (fun definition -> List.contains definition.Name entries)
     let program = Flat.build modules contents arity entries
-    let program = (if isFinished then Needed.run isEntry program else program) |> InPlace.run
+    let program = if isFinished then Needed.run isEntry program |> Marks.run else InPlace.run program
     let used = SortedDictionary<string, struct (Module * string * int)>(StringComparer.Ordinal)
     for item in program.Methods do
         item.Body

@@ -39,6 +39,7 @@
     <Compile Include="Joining.fs" />
     <Compile Include="Needed.fs" />
     <Compile Include="InPlace.fs" />
+    <Compile Include="Marks.fs" />
     <Compile Include="EmitMethod.fs" />
     <Compile Include="Emit.fs" />
     <Compile Include="Incremental.fs" />

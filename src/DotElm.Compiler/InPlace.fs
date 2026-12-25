@@ -229,6 +229,11 @@ type private Finder(methods: Method list, worth: Map<int, Set<Local>>) =
             parts true (List.map2 (fun (name, _) item -> name, item) fields >> Op.Record) (List.map snd fields)
         | Op.Update(target, fields) -> here (this.Update(around, target, fields), true)
         | Op.Overwrite _ -> code, true
+        | Op.Change _
+        | Op.Shared _
+        | Op.SharedIf _
+        | Op.Sharing _
+        | Op.Reuse _ -> invalidOp "a program with marks is not looked at again"
         | Op.Apply(head, items) -> parts false (fun items -> Op.Apply(items.Head, items.Tail)) (head :: items)
         | Op.Negate item -> parts false (fun items -> Op.Negate items.Head) [ item ]
         | Op.If(condition, yes, no) ->
