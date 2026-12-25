@@ -101,6 +101,8 @@ type References = {
     Record: string list -> RecordClass
     Label: string -> struct (System.Type * MethodInfo * MethodInfo)
     External: string -> Binding * Scheme * int array
+    /// A field of the method's module for a value that is the same each time.
+    Once: Code -> FieldInfo
 }
 
 type private Slot =
@@ -131,6 +133,25 @@ let private placeType subject place =
     | Place.Subject -> subject.Type
     | Place.Part(_, _, kind) -> kind
 
+/// Whether the code gives the same value each time and names nothing. Not a record, as `InPlace` may change that.
+let rec private isFixed (code: Code) =
+    match code.Op with
+    | Op.Constant _ -> true
+    | Op.Case(_, items)
+    | Op.Tuple items
+    | Op.List items -> List.forall isFixed items
+    // every other form: it can depend on something, or it has work to do.
+    | _ -> false
+
+let rec private isClosed kind =
+    match kind with
+    | Type.Variable _
+    | Type.Record _ -> false
+    | Type.Named(_, kinds)
+    | Type.Tuple kinds -> List.forall isClosed kinds
+    | Type.Function(argument, result) -> isClosed argument && isClosed result
+    | _ -> true
+
 type Writer(item: Method, instructions: ILGenerator, source, references: References) =
     let clr = references.Clr
     let locals = Dictionary<Local, Slot>()
@@ -138,6 +159,7 @@ type Writer(item: Method, instructions: ILGenerator, source, references: Referen
     let location = $"""{item.Home.Path} {String.Join(".", item.Home.Id.Name)}.{item.Owner}"""
     let mutable lastPoint = -1
     let mutable depth = 0
+    let mutable isInOnce = false
     let mutable restart = Unchecked.defaultof<Label>
 
     do arguments |> List.iteri (fun index parameter -> locals[parameter.Local] <- Argument index)
@@ -661,7 +683,31 @@ type Writer(item: Method, instructions: ILGenerator, source, references: Referen
         this.WriteShared state
         finish ()
 
+    /// Makes a value the first time that the program gets here. Two threads may both make it, and either one will do.
+    member private this.Once(code: Code) =
+        let field = references.Once code
+        let ready = instructions.DefineLabel()
+        instructions.Emit(OpCodes.Ldsfld, field)
+        instructions.Emit OpCodes.Dup
+        instructions.Emit(OpCodes.Brtrue, ready)
+        instructions.Emit OpCodes.Pop
+        isInOnce <- true
+        this.WriteNew code
+        isInOnce <- false
+        instructions.Emit OpCodes.Dup
+        instructions.Emit(OpCodes.Stsfld, field)
+        instructions.MarkLabel ready
+
     member private this.WriteValue(code: Code) =
+        let isWorthKeeping =
+            match code.Op with
+            | Op.Case(_, _ :: _)
+            | Op.List(_ :: _) -> not isInOnce && not item.IsValue && isFixed code && isClosed code.Type
+            // every other form: it makes nothing that could be kept.
+            | _ -> false
+        if isWorthKeeping then this.Once code else this.WriteNew code
+
+    member private this.WriteNew(code: Code) =
         match code.Op with
         | Op.Constant constant -> this.Constant(code, constant)
         | Op.Local local -> this.Push locals[local]

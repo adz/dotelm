@@ -1060,15 +1060,19 @@ valueOf env ((Code _ _ op) as code) state =
             ( String.fromInt item.index, state )
 
         Case item items ->
-            all items (\made -> box False (String.fromInt item.index :: made))
+            all items (\made -> boxIn (List.all (isFixed env) items) (String.fromInt item.index :: made))
 
         Flat.Tuple items ->
-            all items (box False)
+            all items (boxIn (List.all (isFixed env) items))
 
         ListOf items ->
             all items
                 (\made after ->
-                    made |> List.foldr (\item ( rest, next ) -> next |> declare "n" (cons item rest)) ( "0", after )
+                    if List.all (isFixed env) items then
+                        made |> List.foldr (\item ( rest, next ) -> next |> readyRow [ item, rest ]) ( "0", after )
+
+                    else
+                        made |> List.foldr (\item ( rest, next ) -> next |> declare "n" (cons item rest)) ( "0", after )
                 )
 
         Flat.Record fields ->
@@ -1152,6 +1156,67 @@ valueOf env ((Code _ _ op) as code) state =
 global : Int -> String
 global id =
     "g" ++ String.fromInt id
+
+
+{-| Whether C can have the value ready in the program itself. A record can't be, as `InPlace` may let it be changed.
+-}
+isFixed : Env -> Code -> Bool
+isFixed env ((Code _ _ op) as code) =
+    case op of
+        Flat.Constant (Core.Number _) ->
+            primitive (kindOf env code) /= "Float"
+
+        Flat.Constant _ ->
+            True
+
+        Case _ items ->
+            List.all (isFixed env) items
+
+        Flat.Tuple items ->
+            List.all (isFixed env) items
+
+        ListOf items ->
+            List.all (isFixed env) items
+
+        _ ->
+            False
+
+
+boxIn : Bool -> List String -> State -> ( String, State )
+boxIn isReady =
+    if isReady then
+        readyRow
+
+    else
+        box False
+
+
+{-| A row of words that is there when the program starts. Equal rows are written once.
+-}
+readyRow : List String -> State -> ( String, State )
+readyRow items state =
+    let
+        row =
+            commas items
+
+        key =
+            "ready " ++ row
+    in
+    case Dict.get key state.names of
+        Just name ->
+            ( name, state )
+
+        Nothing ->
+            let
+                ( name, next ) =
+                    fresh "c" state
+
+                written =
+                    "static const V " ++ name ++ "[] = { " ++ row ++ " };\n"
+            in
+            ( "(V)" ++ name
+            , { next | names = Dict.insert key ("(V)" ++ name) next.names, texts = written :: next.texts }
+            )
 
 
 cons : String -> String -> String
@@ -1885,7 +1950,7 @@ textOf : List Int -> List ( String, String ) -> State -> String
 textOf values names done =
     [ [ "#include \"runtime.h\"\n#include \"files.h\"\n#include \"terminal.h\"\n#include \"connection.h\"\n" ]
     , values |> List.map (\id -> "static V " ++ global id ++ ";\n")
-    , done.texts
+    , List.reverse done.texts
     , done.functions |> List.map NativeCode.prototype
     , done.entries
     , done.functions |> List.concatMap NativeCode.function

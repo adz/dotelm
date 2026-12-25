@@ -130,6 +130,7 @@ type private Writer
             found
 
     let orders = Dictionary<string, int array>()
+    let mutable fixedValues = 0
     let contentsOf = Dictionary<GlobalName, struct (MethodInfo * Method)>()
     let homeName (id: ModuleId) =
         let name = String.Join(".", id.Name)
@@ -633,6 +634,11 @@ type private Writer
             instructions.Emit(OpCodes.Newobj, constructorOn (at next invocation.TypeArguments) constructor)
         instructions.Emit OpCodes.Ret
 
+    member private _.Once(item: Method, kind: Clr) =
+        fixedValues <- fixedValues + 1
+        let flags = FieldAttributes.Assembly ||| FieldAttributes.Static
+        (home item.Home.Id).DefineField($"{item.Name}.once{fixedValues}", kind, flags) :> FieldInfo
+
     member private this.WriteMethod(item: Method) =
         let types = this.Scopes[item.Id]
         let instructions = (this.Builders[item.Id] :?> MethodBuilder).GetILGenerator()
@@ -647,6 +653,7 @@ type private Writer
             Record = record
             Label = label
             External = fun view -> library.Functions[view], schemes[view], this.Order view
+            Once = fun code -> this.Once(item, this.Clr types code.Type)
         }
         EmitMethod.Writer(item, instructions, document item.Home, references).Write()
 

@@ -558,3 +558,25 @@ let ``arithmetic with a literal gives the same numbers and faults as without one
 [<Fact>]
 let ``arithmetic with a literal on Floats stays Float arithmetic`` () =
     shows "(1e+300,-0.5,3)" "f x = (x * 2, x - 1, x + 2.5)\nit = let (_, b, c) = f 0.5 in (1.0e300, b, c)"
+
+[<Fact>]
+let ``a value that is the same each time is made once`` () =
+    let body =
+        "module M exposing (..)\ntype Message = Add Int | Name String (List Int) | Two (Maybe Int)\n"
+        + "next n = case remainderBy 3 n of\n"
+        + "    0 -> Add 5\n    1 -> Name \"abc\" [ 1, 2, 3 ]\n    _ -> Two (Just 7)\n"
+        + "apply message total = case message of\n"
+        + "    Add count -> total + count\n"
+        + "    Name text items -> total + String.length text + List.length items\n"
+        + "    Two inner -> total + Maybe.withDefault 0 inner\n"
+        + "go n total = if n == 0 then total else go (n - 1) (apply (next n) total)\n"
+        // A record is changed in place, so one that is kept would be wrong the second time.
+        + "fresh n = let one = { a = 1, b = 2 } in let more = { one | a = one.a + n } in more.a + more.b\n"
+        + "it : ( Int, List Int )\nit = ( go 300000 0, List.map fresh [ 1, 1 ] )"
+    let running = Generated.Running(compile [ source "M" body ])
+    let before = GC.GetAllocatedBytesForCurrentThread()
+    running.Start()
+    let bytes = GC.GetAllocatedBytesForCurrentThread() - before
+    Assert.Equal("(1800000,[4,4])", running.Show("M", "it"))
+    // One for each round would be more than 10,000,000 bytes.
+    Assert.InRange(bytes, 0L, 200_000L)

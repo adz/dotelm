@@ -132,12 +132,15 @@ It has no proofs, and not all of elm/core: a program that needs more gets a mess
 `InPlace` finds out where. A value is new when it was just made, and stays so until something keeps it: a list, another
 record, a function value, or a call that is not known to let go of it. Reading a field keeps nothing. A function that is
 given a new value gets a second version, which may change it. No program can tell, except by its speed: 1,000,000
-updates of a record with 12 fields take 3.0 ms, where they took 13 ms.
+updates of a record with 12 fields take 2.9 ms, where they took 13 ms.
 
 A record that something else still holds is copied, as before. Lists, `Dict` and `Array` are not changed in place yet.
 Methods in work areas are never given a new value, because an older record must not point into an area.
 
 The .NET output does the same through `InPlace.fs`, and `ElmFlatTests` checks that both make the same choices.
+
+A list, a tuple or a constructor whose parts are all written in the code, as `Add 5`, is there when the program starts.
+It is a row of words in the C, so nothing is made while the program runs. Not when a `Float` is in it, or a record.
 
 ### Programs with effects
 
