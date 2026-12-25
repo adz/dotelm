@@ -4,11 +4,17 @@ module DotElm.Tests.ElmNativeTests
 open System
 open System.Diagnostics
 open System.IO
+open DotElm.Core
+open DotElm.Compiler
+open DotElm.Compiler.Checking
 open DotElm.Cli
 open DotElm.Tests.Libraries
 open Xunit
 
 let private folder = "src/DotElm.InElm"
+
+/// The part of Elm's own library for text that is written in Elm instead of C.
+let private library = $"{folder}/src/NativeText.elm"
 
 /// The compiler's own files, by paths from the root of the repository.
 let private own =
@@ -137,6 +143,15 @@ let ``what something still has is not changed`` () =
     let lines = (InElm.call "Sampled" "said" [ box 7L ] :?> string).Split '\n' |> List.ofArray
     Assert.Equal<string list>(expected, lines |> List.skip (lines.Length - expected.Length))
 
+/// The text that a value has in C.
+let private saidInC wanted texts =
+    match answered wanted (texts @ [ library, File.ReadAllText(Path.Combine(root, library)) ]) with
+    | false, faults -> failwith faults
+    | true, made ->
+        let writing = compiler.Value.Substring(0, compiler.Value.IndexOf "int main")
+        let main = "int main(void) { start(); write_text(MAIN(), stdout); return 0; }\n"
+        inFolder (fun place -> run (built place made ("\n" + writing + main)) [])
+
 /// The answers that are written down for .NET, and values of the other types.
 [<Fact>]
 let ``known answers are the same in C`` () =
@@ -159,19 +174,76 @@ let ``known answers are the same in C`` () =
     let text =
         $"module Known exposing (all)\n{imports}\nbig = 9223372036854775807\nsmall = -9223372036854775808\n"
         + $"nan = 0 / 0\nall =\n    String.join \"\\n\" [ {body}\n    ]\n"
-    let library = $"{folder}/src/NativeText.elm"
-    match answered "Known.all" [ "src/Known.elm", text; library, File.ReadAllText(Path.Combine(root, library)) ] with
-    | false, faults -> failwith faults
-    | true, made ->
-        let writing = compiler.Value.Substring(0, compiler.Value.IndexOf "int main")
-        let main = "int main(void) { start(); write_text(MAIN(), stdout); return 0; }\n"
-        inFolder (fun place ->
-            let found = (run (built place made ("\n" + writing + main)) []).Split '\n' |> List.ofArray
-            let wrong = [
-                for (expression, expected), found in List.zip cases found do
-                    if expected <> found then $"{expression}: expected {expected}; found {found}"
-            ]
-            Assert.Equal("", String.Join("\n", wrong)))
+    let found = (saidInC "Known.all" [ "src/Known.elm", text ]).Split '\n' |> List.ofArray
+    let wrong = [
+        for (expression, expected), found in List.zip cases found do
+            if expected <> found then $"{expression}: expected {expected}; found {found}"
+    ]
+    Assert.Equal("", String.Join("\n", wrong))
+
+/// Each of these would crash or never end, if it was worked out.
+let private unneeded =
+    """module Unneeded exposing (all, said)
+
+
+all : String
+all =
+    said 4
+
+
+said : Int -> String
+said n =
+    let
+        crash =
+            modBy 0 n
+
+        ( left, right ) =
+            ( modBy 0 (n + 1), endless n )
+
+        inside x =
+            let
+                _ =
+                    crash + left + right
+            in
+            x + 1
+    in
+    [ ignoring (modBy 0 n) n, inLoop (n + 3) (endless n), List.map inside [ n ] |> List.sum ]
+        |> List.map String.fromInt
+        |> String.join ","
+
+
+endless : Int -> Int
+endless n =
+    endless (n + 1) + 1
+
+
+ignoring : Int -> Int -> Int
+ignoring _ n =
+    if n > 1000 then
+        ignoring n (n - 1)
+
+    else
+        n * 2
+
+
+inLoop : Int -> Int -> Int
+inLoop n other =
+    if n <= 0 then
+        7
+
+    else
+        inLoop (n - 1) other
+"""
+
+[<Fact>]
+let ``a finished program leaves out work that nobody needs`` () =
+    Assert.Equal("8,7,5", saidInC "Unneeded.all" [ "src/Unneeded.elm", unneeded ])
+    let source = { Id = { Package = "app"; Name = [ "Unneeded" ] }; Path = "src/Unneeded.elm"; Text = unneeded }
+    let image =
+        Build.program "Unneeded" catalog.Value [ typeof<Order>.Assembly ] [ source ] Build.Purpose.Call
+        |> Result.defaultWith failwith
+    let said = (Reflection.Assembly.Load image).GetType("Unneeded").GetMethod "said"
+    Assert.Equal("8,7,5", said.Invoke(null, [| 4L |]) :?> string)
 
 /// What the compiler makes of itself does not depend on what ran it.
 [<Fact>]
@@ -196,7 +268,6 @@ let ``a program that cannot be made gives what is wrong`` (text: string) (expect
 
 let private program name =
     let text = File.ReadAllText(Path.Combine(root, $"tests/DotElm.Tests/fixtures/native/src/{name}.elm"))
-    let library = $"{folder}/src/NativeText.elm"
     match
         answered $"{name}.main" [ $"src/{name}.elm", text; library, File.ReadAllText(Path.Combine(root, library)) ]
     with
@@ -317,17 +388,20 @@ let ``a program in C does the work that it does on NET`` () =
             left place (fun _ -> ProcessStartInfo program) (utf8 "")
         ))
 
-/// The tool with these arguments: its exit code and all that it says.
-let private dotelm folder (arguments: string list) =
+/// The tool with these arguments, when programs are looked for in `path`: its exit code and all that it says.
+let private dotelmIn (path: string) folder (arguments: string list) =
     let tool = Path.Combine(AppContext.BaseDirectory, "dotelm.dll")
     let info = ProcessStartInfo(Environment.ProcessPath, tool :: arguments, WorkingDirectory = folder)
     info.RedirectStandardOutput <- true
     info.RedirectStandardError <- true
+    info.Environment["PATH"] <- path
     use started = Process.Start info
     let problems = started.StandardError.ReadToEndAsync()
     let output = started.StandardOutput.ReadToEnd()
     started.WaitForExit()
     started.ExitCode, output + problems.Result
+
+let private dotelm folder arguments = dotelmIn (Environment.GetEnvironmentVariable "PATH") folder arguments
 
 /// With a library of its own, and with what cannot be made.
 [<Fact>]
@@ -365,6 +439,18 @@ let ``the build command makes a native program`` () =
             [| "shop" |],
             Directory.GetFiles(Path.Combine(folder, "out")) |> Array.map Path.GetFileName
         )
+        // Without gcc, and then with a clang that is really gcc.
+        let onlyIn tools out =
+            dotelmIn tools folder [ "build"; "--project"; "shop"; "--target"; "native"; "--out"; out ]
+        let tools = Directory.CreateDirectory(Path.Combine(folder, "tools")).FullName
+        let code, said = onlyIn tools "out/refused"
+        Assert.Equal(1, code)
+        Assert.Contains("gcc or clang, and neither could be started", said)
+        write "tools/clang" "#!/bin/sh\nPATH=/usr/bin:/bin exec gcc \"$@\"\n"
+        File.SetUnixFileMode(Path.Combine(tools, "clang"), UnixFileMode.UserRead ||| UnixFileMode.UserExecute)
+        let code, said = onlyIn tools "out/shop"
+        Assert.True((code = 0), said)
+        Assert.Equal("42 cents", run (Path.Combine(folder, "out/shop")) [])
         command "Terminal.write (String.reverse 1)" |> refused "T001"
         main "main =\n    3" |> refused "Main.main is something else"
         command "Terminal.write \"\""

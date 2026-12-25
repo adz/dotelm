@@ -1,5 +1,5 @@
-/// Makes a program that needs no .NET: the compiler that is written in Elm turns the project into C, and gcc makes the
-/// program of that. That compiler is such a program itself, made here the first time that it is needed.
+/// Makes a program that needs no .NET: the compiler that is written in Elm turns the project into C, and gcc or clang
+/// makes the program of that. That compiler is such a program itself, made here the first time that it is needed.
 module DotElm.Cli.Native
 
 open System
@@ -58,9 +58,6 @@ let private text = { Name = "src/NativeText.elm"; Path = Path.Combine(home, "src
 
 let private refused (what: string) problem =
     match problem with
-    | Tools.Problem.NotStarted _ when what = "gcc" ->
-        "A native program is made with gcc, and it could not be started. Install it, as with `sudo dnf install gcc` or "
-        + "`sudo apt install gcc`."
     | Tools.Problem.NotStarted reason -> $"{what} could not be started: {reason}"
     | Tools.Problem.Refused reason
     | Tools.Problem.Interrupted reason -> reason
@@ -85,13 +82,30 @@ let private explained (reason: string) =
         others @ [ $"Native programs cannot use this yet: {names}. Leave --target out for a program that .NET runs." ]
         |> String.concat "\n"
 
+let private noCompiler =
+    "A native program is made with gcc or clang, and neither could be started. Install one, as with "
+    + "`sudo dnf install gcc` or `sudo apt install gcc`."
+
+/// Runs the first of these C compilers that is installed.
+let rec private runFirst (names: string list) (arguments: string list) : Flow<Host, string, unit> =
+    match names with
+    | [] -> Flow.fail noCompiler
+    | name :: others ->
+        Tools.run name arguments code ""
+        |> Flow.map ignore
+        |> Flow.recover (fun problem ->
+            match problem with
+            | Tools.Problem.NotStarted _ -> runFirst others arguments
+            | Tools.Problem.Refused _
+            | Tools.Problem.Interrupted _ -> Flow.fail (refused name problem))
+
 /// `made` is a program in C, and `rest` the file with what is written by hand after it.
 let private compileC (effort: string) (made: string) (rest: string) (out: string) : Flow<Host, string, unit> = flow {
     let! rest = wholeFile (Path.Combine(code, rest))
     let source, program = out + ".c", out + ".new"
     do! FileSystem.writeAllText source (made + "\n" + rest) |> Flow.mapError string
     let arguments = [ effort; "-w"; "-I"; code; "-o"; program; source; "-lm" ]
-    let! _ = Tools.run "gcc" arguments code "" |> Flow.mapError (refused "gcc")
+    do! runFirst [ "gcc"; "clang" ] arguments
     // It gets its name when all of it is there, so a program that runs keeps its old file.
     do! FileSystem.moveFile program out true |> Flow.mapError string
     do! FileSystem.deleteFile source |> Flow.mapError string

@@ -1,5 +1,5 @@
-/// Leaves out work whose result nobody needs. Elm code has no effects, so nothing else can tell. A crash in such work
-/// does not happen any more.
+/// Leaves out work whose result nobody needs. Elm code has no effects, so nothing else can tell, but a crash in such
+/// work does not happen any more. So this is for finished programs only: tests and checks have to find that crash.
 ///
 /// What goes: a name that is not used with its value, a value that is only taken apart for parts that are not used, a
 /// parameter that is not used with what its callers give for it, and the methods that nothing reaches after that.
@@ -40,14 +40,14 @@ let private callersOf (methods: Method list) =
         | true, found -> List.ofSeq found
         | _ -> []
 
-/// The methods that may get to a `Debug.log`. What another assembly does is not known, so a call of it counts.
+/// The methods that may get to a `Debug.log`.
 let private loggingIn (methods: Method list) callersOf =
     let logging = HashSet<int>()
     let isLogging (code: Code) =
         match code.Op with
         | Op.External(view, _, _) -> isLog view
         // every other form: it logs only through a method that it calls.
-        | _ -> calledBy code |> Option.exists _.Imported
+        | _ -> false
     let rec add (method: Method) = if logging.Add method.Id then List.iter add (callersOf method)
     methods |> List.filter (fun method -> exists isLogging method.Body) |> List.iter add
     logging
@@ -68,7 +68,7 @@ type private Finder(logging: HashSet<int>, whole: HashSet<int>) =
                match code.Op with
                | Op.External(view, _, _) -> isLog view
                // every other form: it logs only through a method that it calls.
-               | _ -> calledBy code |> Option.exists (fun method -> method.Imported || logging.Contains method.Id))
+               | _ -> calledBy code |> Option.exists (fun method -> logging.Contains method.Id))
 
     let given (method: Method) items =
         let spare = spareOf method
@@ -194,12 +194,12 @@ let private reached (starts: Method list) =
     let waiting = Stack<Method>(starts)
     while waiting.Count > 0 do
         let method = waiting.Pop()
-        if found.Add method.Id && not method.Imported then method.Body |> iterate (calledBy >> Option.iter waiting.Push)
+        if found.Add method.Id then method.Body |> iterate (calledBy >> Option.iter waiting.Push)
     found
 
 /// The program without that work. Other code can call what `isRoot` says, so those keep all their parameters.
 let run isRoot (program: Program) : Program =
-    let own = program.Methods |> List.filter (fun method -> not method.Imported)
+    let own = program.Methods
     let listings = program.Contents |> Map.toList |> List.map snd
     let roots = listings @ List.filter isRoot own
     let whole = roots |> List.map _.Id |> HashSet
@@ -218,5 +218,5 @@ let run isRoot (program: Program) : Program =
         if finder.Look method then List.iter waiting.Enqueue (method :: callersOf method)
     finder.Change own
     let reached = reached roots
-    let isLeft (method: Method) = method.Imported || reached.Contains method.Id
+    let isLeft (method: Method) = reached.Contains method.Id
     { program with Methods = List.filter isLeft program.Methods; Values = List.filter isLeft program.Values }

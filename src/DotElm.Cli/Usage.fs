@@ -38,7 +38,7 @@ dotelm build --project DIR --out FILE [--release] [--main Main.main] [--name NAM
     be proved first (the full check); one that is not may be released only when release-exceptions.json lists it with a
     reason.
 dotelm build --project DIR --target native --out FILE [--release] [--main Main.main] [--library DIR]...
-    Makes a program that runs without .NET, through C and gcc. Linux only so far. The value after --main is a
+    Makes a program that runs without .NET, through C, with gcc or clang. Linux only so far. The value after --main is a
     Terminal.Command. A part of the library that native programs do not have yet is an error that names it. The first
     time takes a minute or two, as the compiler for it is made then.
 dotelm build --project DIR --pipe NAME [--main Main.main] [--name NAME] [--format text|json]

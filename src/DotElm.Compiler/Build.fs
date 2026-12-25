@@ -152,7 +152,7 @@ let private entry
                         Error(Diagnostics.text reply.Diagnostics)
             | _ -> Error $"There is no exposed value {main}.\n"
 
-/// Checks an application, and that `main` is a command for a terminal, which is what a native program can start.
+/// Checks an application, and that `main` is what a native program can start.
 let checkCommand catalog (sources: SourceFile list) (main: string) : Result<unit, string> =
     let _, reply = Session.empty catalog |> Session.update 1L (List.map Session.Replace sources)
     let parts = main.Split '.' |> List.ofArray
@@ -182,7 +182,7 @@ let programAt
     let library = Library.load assemblies
     entry library place catalog sources purpose
     |> Result.bind (fun (modules, roots, main) ->
-        Emit.run name library (Bootstrap.contents catalog) modules roots main
+        Emit.finished name library (Bootstrap.contents catalog) modules roots main
         |> Result.mapError (fun problems -> String.Join("\n", problems) + "\n"))
 
 /// What an application can do to the world around it. Otherwise, every problem as text.

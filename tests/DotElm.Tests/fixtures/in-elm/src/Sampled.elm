@@ -42,7 +42,7 @@ said : Int -> String
 said n =
     [ numbers n, floats n, texts n, letters n, lists n, shapes n, records n, functions n ]
         ++ [ matches n, orders n, equals n, dicts n, arrays n, written n, sorts n ]
-        ++ [ givenFunctions n, joinedSteps n, unneeded n, changedRecords n, changedTrees n ]
+        ++ [ givenFunctions n, joinedSteps n, changedRecords n, changedTrees n ]
         |> List.concat
         |> String.join "\n"
 
@@ -1239,51 +1239,3 @@ summed ask code total =
 codes : String -> Int
 codes text =
     String.foldl (\unit total -> modBy 1000000007 (total * 31 + Char.toCode unit)) (String.length text) text
-
-
-{-| Each of these would crash or never end, if it was worked out.
--}
-unneeded : Int -> List String
-unneeded n =
-    let
-        crash =
-            modBy 0 n
-
-        ( left, right ) =
-            ( modBy 0 (n + 1), endless n )
-    in
-    [ ignoring (modBy 0 n) n |> number
-    , ignoringInLoop (n + 3) (endless n) |> number
-    , let
-        inside x =
-            let
-                _ =
-                    crash + left + right
-            in
-            x + 1
-      in
-      List.map inside [ n ] |> List.sum |> number
-    ]
-
-
-endless : Int -> Int
-endless n =
-    endless (n + 1) + 1
-
-
-ignoring : Int -> Int -> Int
-ignoring _ n =
-    if n > 1000 then
-        ignoring n (n - 1)
-
-    else
-        n * 2
-
-
-ignoringInLoop : Int -> Int -> Int
-ignoringInLoop n other =
-    if n <= 0 then
-        7
-
-    else
-        ignoringInLoop (n - 1) other

@@ -1110,7 +1110,7 @@ type private Writer
         this.Serialize()
 
 /// What the roots and `main` reach: the program, and each .NET function in it with one place that uses it.
-let private reach library contents modules (roots: GlobalName list) (main: GlobalName option) =
+let private reach isFinished library contents modules (roots: GlobalName list) (main: GlobalName option) =
     let modules = Joining.run library modules |> Shortcuts.run library |> Inlining.run
     let schemes =
         Map.ofList [
@@ -1124,7 +1124,8 @@ let private reach library contents modules (roots: GlobalName list) (main: Globa
     let entries = roots @ Option.toList main
     let isEntry (method: Method) =
         method.Definition |> Option.exists (fun definition -> List.contains definition.Name entries)
-    let program = Flat.build modules contents arity entries |> Needed.run isEntry |> InPlace.run
+    let program = Flat.build modules contents arity entries
+    let program = (if isFinished then Needed.run isEntry program else program) |> InPlace.run
     let used = SortedDictionary<string, struct (Module * string * int)>(StringComparer.Ordinal)
     for item in program.Methods do
         item.Body
@@ -1141,7 +1142,7 @@ type Effect = { Name: string; IsService: bool; Function: string; Path: string; O
 /// The effects in reach of the roots and `main`, whether or not a run gets that far.
 let effects library contents modules roots main : Effect list =
     Deep.run (fun () ->
-        let _, _, _, used = reach library contents modules roots main
+        let _, _, _, used = reach true library contents modules roots main
         [
             for KeyValue(view, struct (home, owner, site)) in used do
                 match Map.tryFind view library.Functions with
@@ -1162,6 +1163,7 @@ let effects library contents modules roots main : Effect list =
 
 /// An assembly with what the roots and `main` reach, or what the libraries do not provide. .NET code can use the roots.
 let private assemble
+    isFinished
     valueMain
     (name: string)
     (library: Library)
@@ -1171,7 +1173,7 @@ let private assemble
     (main: GlobalName option)
     : Result<byte array, string list> =
     Deep.run (fun () ->
-        let modules, schemes, program, used = reach library contents modules roots main
+        let modules, schemes, program, used = reach isFinished library contents modules roots main
         let main =
             main
             |> Option.map (fun name ->
@@ -1194,10 +1196,14 @@ let private assemble
         | problems -> Error problems)
 
 /// A program entry whose value implements the host's statically known calling convention.
-let value name library contents modules root = assemble true name library contents modules [] (Some root)
+let value name library contents modules root = assemble false true name library contents modules [] (Some root)
 
-/// An assembly with callable exports and an optional runnable program entry.
-let run name library contents modules roots main = assemble false name library contents modules roots main
+/// An assembly with callable exports and an optional runnable program entry. All that is written runs, needed or not,
+/// so that tests and checks find every crash.
+let run name library contents modules roots main = assemble false false name library contents modules roots main
+
+/// The same without work that nobody needs.
+let finished name library contents modules roots main = assemble true false name library contents modules roots main
 
 let internal linked
     name
@@ -1221,8 +1227,6 @@ let internal linked
             | None -> Arrows.split schemes[view].Body |> fst |> List.length
         let program =
             Flat.linked { Methods = imports; Types = layouts } modules contents arity (roots @ Option.toList main)
-            // Other assemblies can call every definition.
-            |> Needed.run _.Definition.IsSome
             |> InPlace.run
         let used = SortedDictionary<string, struct (Module * string * int)>(StringComparer.Ordinal)
         for KeyValue(view, place) in uses do

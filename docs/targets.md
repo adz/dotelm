@@ -51,8 +51,9 @@ dotelm build --project . --target native --out shop
 ./shop 4200
 ```
 
-It is made through C, so `gcc` has to be installed. The first one takes a minute or two, because dotelm first makes the
-compiler for native programs, which is written in Elm. After that a small program takes one or two seconds.
+It is made through C, so `gcc` or `clang` has to be installed. With both, `gcc` is used. The first one takes a minute or
+two, because dotelm first makes the compiler for native programs, which is written in Elm. After that a small program
+takes one or two seconds.
 
 A program that uses what is missing is not made:
 

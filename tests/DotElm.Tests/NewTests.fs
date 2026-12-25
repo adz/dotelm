@@ -175,7 +175,7 @@ let ``a new project has the documents that its instructions name, and their link
         let docs = Path.Combine(folder, "tank", "docs")
         let instructions = File.ReadAllText(Path.Combine(folder, "tank", "AGENTS.md"))
         let guides = Directory.GetFiles docs |> Array.map Path.GetFileName |> Array.sort
-        let shared = [| "checks.md"; "codes.md"; "language.md"; "mutate.md"; "test.md" |]
+        let shared = [| "checks.md"; "codes.md"; "grammar.md"; "language.md"; "mutate.md"; "test.md" |]
         Assert.Equal<string>(Array.append shared (own.Split ' ') |> Array.sort, guides)
         for guide in guides do
             Assert.Contains($"docs/{guide}", instructions)
