@@ -96,14 +96,20 @@ On 24 December 2026. A line leaves this list when it is built and described in `
 
 **Next, in this order**
 
-1. A check that takes minutes, not a quarter of an hour (18), with the first of our own tools in Elm (14).
-2. Evaluation: how often is a program that an AI writes wrong, in dotelm, C#, F# and Blood? One control project that grows in ten
+1. A serial port: first in Axial's network package, then in `Connection`, then `Modbus` over it. Tested with a pair of
+   linked ports on one computer and with the serial chip of a small virtual machine.
+2. A trial of an effect for changing an array: copy once, change the copy freely, and hand back an ordinary `Array`. The type
+   says that it changes something, code outside sees a pure function, and the changeable array cannot leave. An array that
+   nobody shares takes 65 to 70 ns per change today and 1.6 ns in C#. As a chain of effects the trial of 25 December took 51
+   ns per change, and as a loop 6, so it is only worth having when the compiler makes a loop of it. Shown to the owner
+   before it is part of the language.
+3. Evaluation: how often is a program that an AI writes wrong, in dotelm, C#, F# and Blood? One control project that grows in ten
    steps against a pretend Modbus plant that fails in many ways, and an ordinary application with several users at once.
    What counts is unsafe moments, "done" while something is wrong, and old rules broken by a new change. The control project
    was done once each in dotelm, C# and F# on 24 December 2026. What it showed is fixed before the next, harder round.
-3. The rest of the [grammar for messages](message-grammar.md): silence on a serial line, then text. `Modbus` uses it
+4. The rest of the [grammar for messages](message-grammar.md): silence on a serial line, then text. `Modbus` uses it
    already, against a pretend device. A real device comes later.
-4. A quick proof gets the same answer on a busy computer. A quick check with other builds beside it found 5 right answers in place
+5. A quick proof gets the same answer on a busy computer. A quick check with other builds beside it found 5 right answers in place
    of 31, though never a wrong one. Deadlines have to count work, not time (18).
 
 **Later**

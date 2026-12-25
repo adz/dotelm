@@ -68,6 +68,17 @@ function value that uses it sets the mark, and a value with a mark is copied. So
 costs a copy of the way to it, and the changes after that cost none. `{ model | items = Array.set 0 1 model.items }`
 changes the array in place too. Items of a `List` are always copied, as a list has no mark.
 
+How much old versions cost depends on how often you keep one. This is the time of one change at a scattered place of an
+array of 100,000 numbers, when the program keeps the last ten versions that it saved. C# has one array that it writes
+into, and copies the whole array to save a version.
+
+| A version is kept | Elm `Array.set` | C# array |
+|---|---|---|
+| Never | 65 to 70 ns | 1.6 ns |
+| After every 1,000 changes | 77 ns | 110 ns |
+| After every 100 changes | 81 ns | 1,014 ns |
+| After every 10 changes | 94 ns | 9,310 ns |
+
 Tests, checks and `dotelm check` run the program that copies.
 
 A list or a constructor whose parts are all written in the code, as `Add 5` or `[ 1, 2, 3 ]`, is made the first time and

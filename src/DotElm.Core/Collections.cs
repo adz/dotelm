@@ -1,4 +1,6 @@
 using System;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace DotElm.Core;
@@ -252,6 +254,19 @@ public sealed class JsArray<A> : ElmPart
 
     internal Span<A> Items => new(places, 0, count);
 
+    /// <summary>One item. A span would look at the type of the memory each time, which is always that of the
+    /// items here.</summary>
+    internal ref A this[long index]
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get
+        {
+            if ((ulong)index >= (ulong)count)
+                throw new IndexOutOfRangeException();
+            return ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(places), (nint)index);
+        }
+    }
+
     public override bool Same(ElmValue other, Equality work)
     {
         var that = (JsArray<A>)other;
@@ -299,7 +314,7 @@ public static class JsArrays
     }
 
     [Elm("Elm.Kernel.JsArray.unsafeGet")]
-    public static A Get<A>(long index, JsArray<A> array) => array.Items[checked((int)index)];
+    public static A Get<A>(long index, JsArray<A> array) => array[index];
 
     [Elm("Elm.Kernel.JsArray.unsafeSet")]
     public static JsArray<A> Set<A>(long index, A item, JsArray<A> array)
@@ -311,16 +326,23 @@ public static class JsArrays
 
     /// <summary>For a program with marks: the array itself, changed, when nobody else has it. A copy has the other
     /// items too, so those are marked.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static JsArray<A> SetMarked<A>(long index, A item, JsArray<A> array)
     {
         if (!array.Shared && array.Room is null)
         {
-            ref var place = ref array.Items[(int)index];
+            ref var place = ref array[index];
             // A block that was changed where it is, is there already, and writing it again has a cost for .NET.
             if (typeof(A).IsValueType || !ReferenceEquals(place, item))
                 place = item;
             return array;
         }
+        return CopyMarked(index, item, array);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static JsArray<A> CopyMarked<A>(long index, A item, JsArray<A> array)
+    {
         var made = Set(index, item, array);
         for (var at = 0; at < made.Items.Length; at++)
             if (at != index)

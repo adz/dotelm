@@ -624,6 +624,22 @@ changedInLonger trees =
     Debug.toString ( changed, Array.map (insert 36) longer, grown )
 
 
+{-| The new node has the old one in it, so it cannot take its place.
+-}
+insideItsLike : Tree -> Tree
+insideItsLike tree =
+    case tree of
+        Empty ->
+            tree
+
+        Node left here _ _ ->
+            let
+                changed =
+                    insert (here + size left) tree
+            in
+            Node changed (here + size changed) Array.empty Empty
+
+
 special : String
 special =
     let
@@ -650,5 +666,6 @@ special =
         , givenTwice (\key -> Maybe.withDefault Empty (Dict.get key (Dict.singleton 0 same)))
         , grownTwice (Array.fromList [ tree (), tree () ])
         , changedInLonger (Array.push (tree ()) (Array.push (tree ()) Array.empty))
+        , Debug.toString (insideItsLike (tree ()))
         , slicedFirst (List.foldl Array.push Array.empty (List.range 1 1500))
         ]

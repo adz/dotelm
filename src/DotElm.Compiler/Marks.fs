@@ -193,6 +193,20 @@ let private surelyMakes (makers: Dictionary<int, Set<Constructor * Type>>) const
             found
     isMaker, isSure
 
+/// Whether each way through the code builds a value of the constructor itself, and not in what it calls.
+let rec private buildsItself constructor (kind: Type) (code: Code) =
+    let builds = buildsItself constructor kind
+    match code.Op with
+    | Op.Case(made, _ :: _) when made = constructor && code.Type = kind && not (isFixed code) -> true
+    | Op.Case(_, items)
+    | Op.Tuple items
+    | Op.External(_, _, items)
+    | Op.Call(_, _, items) -> List.exists builds items
+    | Op.If(condition, yes, no) -> builds condition || (builds yes && builds no)
+    | Op.Let(_, value, body) -> builds value || builds body
+    | Op.Match(subject, _, branches) -> builds subject || List.forall (snd >> builds) branches
+    | _ -> false
+
 /// Whether a match can do more with a value that is handed to it: one of its branches builds the same again, or has a
 /// part among what it keeps.
 let private isWorthHaving (subject: Code) tree (branches: (Parameter list * Code) list) (kept: Set<Local>) =
@@ -525,7 +539,16 @@ type private Marker(owned: Dictionary<int, Set<Local>>, makers: Dictionary<int, 
                 | Op.Part({ Op = Op.Local local }, step) when isHeld around local ->
                     let place = Place.Part(Place.Subject, step, value.Type)
                     made { value with Op = Op.SharedIf(local, value) } (Holding.Part(local, place))
-                | _ -> made (this.Own(inside, value)) Holding.Own
+                | _ -> made (this.BeforeBuilding(inside, value, body)) Holding.Own
+
+    /// A node that the body builds anew stays for it. Given to a call in the value, it would come to another place in
+    /// the tree, and each node above would have to be written again.
+    member private this.BeforeBuilding(around: Around, value: Code, body: Code) =
+        let kept = spares |> List.tryFind (fun it -> buildsItself it.Constructor it.Type body)
+        spares <- spares |> List.filter (fun it -> Some it <> kept)
+        let value = this.Own(around, value)
+        spares <- (kept |> Option.toList |> List.filter (fun it -> not (gone.Contains it.Local))) @ spares
+        value
 
     member private this.Match(around: Around, code: Code, subject: Code, tree, branches: (Parameter list * Code) list) =
         let bodies = List.map snd branches
