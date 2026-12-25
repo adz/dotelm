@@ -88,6 +88,31 @@ let ``a program in C says what it says on NET`` () =
         let program = built place text ("\n" + writing + main)
         Assert.Equal(InElm.call "Sampled" "said" [ box 7L ] :?> string, run program []))
 
+/// The samples that change records and then look at the old ones. These answers were written down before anything was
+/// changed in place, so a wrong change shows even if .NET and C make the same one.
+[<Fact>]
+let ``a record that something still has is not changed`` () =
+    let expected = [
+        "22,2,15,5"
+        "13,7,13,4"
+        "17,7,17,5"
+        "7,7,7,1"
+        "7,1,0,0"
+        "1101,717,0,0"
+        "10,987,0,0"
+        "53,21,3,2"
+        "8,14,7,1"
+        "8,708,0,0"
+        "77,97,0,0"
+        "7012,1,0,0"
+        "90,90014,0,0"
+        "90,90031,0,0"
+        "10,10014,3,2"
+        "10090807,0,0,0"
+    ]
+    let lines = (InElm.call "Sampled" "said" [ box 7L ] :?> string).Split '\n' |> List.ofArray
+    Assert.Equal<string list>(expected, lines |> List.skip (lines.Length - expected.Length))
+
 /// What the compiler makes of itself does not depend on what ran it.
 [<Fact>]
 let ``the compiler in C makes the same compiler`` () =

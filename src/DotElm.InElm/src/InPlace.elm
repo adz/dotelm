@@ -499,7 +499,7 @@ updated program around target fields state =
 
         ( made, next ) =
             (if isNew then
-                state
+                { afterTarget | kept = state.kept }
 
              else
                 afterTarget

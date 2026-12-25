@@ -137,6 +137,8 @@ updates of a record with 12 fields take 3.0 ms, where they took 13 ms.
 A record that something else still holds is copied, as before. Lists, `Dict` and `Array` are not changed in place yet.
 Methods in work areas are never given a new value, because an older record must not point into an area.
 
+The .NET output does the same through `InPlace.fs`, and `ElmFlatTests` checks that both make the same choices.
+
 ### Programs with effects
 
 `Terminal`, `FileSystem` and `Connection`, which is TCP, work in C. A program is `Compiler.compiled` and `native/program.c` after it. There is no

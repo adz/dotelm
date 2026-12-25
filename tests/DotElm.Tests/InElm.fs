@@ -26,6 +26,7 @@ let private program =
                  entry "Shortcuts" "shorten"
                  entry "Inlining" "inline"
                  entry "Flattening" "flatten"
+                 entry "InPlace" "reuse"
                  entry "Compiler" "compiled"
                  entry "Sampled" "said"
                  entry "Catalog" "read"

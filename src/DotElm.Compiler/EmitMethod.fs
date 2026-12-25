@@ -403,6 +403,23 @@ type Writer(item: Method, instructions: ILGenerator, source, references: Referen
         | Type.Record(all, Some _) -> this.UpdateOpen(self, before, all, kept)
         | _ -> invalidOp "only a record is updated"
 
+    /// Everything new is worked out before the first of it is written, as in `{ a | x = a.y, y = a.x }`.
+    member private this.Overwrite(target: Code, fields) =
+        match target.Type with
+        | Type.Record(all, None) ->
+            let self = clr target.Type
+            let before = this.Keep target
+            let kept = fields |> List.map (fun (name, value) -> name, this.Keep value)
+            let names = all |> Map.toList |> List.map fst
+            let record = references.Record names
+            for name, local in kept do
+                instructions.Emit(OpCodes.Ldloc, before)
+                instructions.Emit(OpCodes.Ldloc, local)
+                instructions.Emit(OpCodes.Stfld, fieldOn self record.Fields[List.findIndex ((=) name) names])
+            instructions.Emit(OpCodes.Ldloc, before)
+        // A record of which only some fields are known here is copied by itself.
+        | _ -> this.Update(target, fields)
+
     member private this.ApplyArguments(code: Code, kind, items: (Code * LocalBuilder option) list) =
         let now, rest = List.splitAt (min maximumCallArguments items.Length) items
         for argument, local in now do
@@ -657,6 +674,7 @@ type Writer(item: Method, instructions: ILGenerator, source, references: Referen
         | Op.List items -> this.List(code, items)
         | Op.Record fields -> this.Record(code, fields)
         | Op.Update(target, fields) -> this.Update(target, fields)
+        | Op.Overwrite(target, fields) -> this.Overwrite(target, fields)
         | Op.Part(target, part) ->
             this.Value target
             this.Step(target.Type, part)
@@ -689,6 +707,7 @@ type Writer(item: Method, instructions: ILGenerator, source, references: Referen
         | Op.List _
         | Op.Record _
         | Op.Update _
+        | Op.Overwrite _
         | Op.Part _
         | Op.Apply _
         | Op.Negate _ ->

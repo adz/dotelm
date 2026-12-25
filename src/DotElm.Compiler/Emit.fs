@@ -183,11 +183,14 @@ type private Writer
         il.Emit(OpCodes.Ldstr, text)
         il.Emit(OpCodes.Call, typeof<Display>.GetMethod "Text")
     /// Defines public fields and the constructor that sets them in order, after `first` has called the parent's.
-    let writeFields (owner: TypeBuilder) (self: Clr) (fields: (string * Clr) list) (first: ILGenerator -> unit) =
-        let made = [|
-            for name, kind in fields ->
-                owner.DefineField(name, kind, FieldAttributes.Public ||| FieldAttributes.InitOnly)
-        |]
+    let writeFieldsAs
+        flags
+        (owner: TypeBuilder)
+        (self: Clr)
+        (fields: (string * Clr) list)
+        (first: ILGenerator -> unit)
+        =
+        let made = [| for name, kind in fields -> owner.DefineField(name, kind, FieldAttributes.Public ||| flags) |]
         let on =
             made
             |> Array.map (fun field ->
@@ -220,6 +223,9 @@ type private Writer
         il.Emit(OpCodes.Stsfld, (if self.IsGenericType then TypeBuilder.GetField(self, field) else field))
         il.Emit OpCodes.Ret
         field
+    let writeFields = writeFieldsAs FieldAttributes.InitOnly
+    /// `InPlace` finds records that nobody else can see, and those are changed.
+    let writeRecordFields = writeFieldsAs FieldAttributes.PrivateScope
 
     let writeRecordLabel (layout: RecordAccessors) index name =
         let struct (contract, getterMethod, copyMethod) = label name
@@ -273,7 +279,7 @@ type private Writer
             let start =
                 typeof<ElmValue>.GetConstructor(BindingFlags.Instance ||| BindingFlags.NonPublic, null, [||], null)
             let constructor, fields, on =
-                writeFields owner self (List.mapi (fun index name -> name, parameters[index]) names) (fun il ->
+                writeRecordFields owner self (List.mapi (fun index name -> name, parameters[index]) names) (fun il ->
                     il.Emit OpCodes.Ldarg_0
                     il.Emit(OpCodes.Call, start))
             writeSame self (Array.zip on parameters) (sameMethod owner)
@@ -1108,7 +1114,7 @@ let private reach library contents modules (roots: GlobalName list) (main: Globa
         match Map.tryFind view library.Functions with
         | Some found -> Library.arity found schemes[view].Body
         | None -> Arrows.split schemes[view].Body |> fst |> List.length
-    let program = Flat.build modules contents arity (roots @ Option.toList main)
+    let program = Flat.build modules contents arity (roots @ Option.toList main) |> InPlace.run
     let used = SortedDictionary<string, struct (Module * string * int)>(StringComparer.Ordinal)
     for item in program.Methods do
         item.Body
@@ -1205,6 +1211,7 @@ let internal linked
             | None -> Arrows.split schemes[view].Body |> fst |> List.length
         let program =
             Flat.linked { Methods = imports; Types = layouts } modules contents arity (roots @ Option.toList main)
+            |> InPlace.run
         let used = SortedDictionary<string, struct (Module * string * int)>(StringComparer.Ordinal)
         for KeyValue(view, place) in uses do
             used[view] <- place

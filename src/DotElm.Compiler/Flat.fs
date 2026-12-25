@@ -25,6 +25,8 @@ and [<RequireQualifiedAccess>] Op =
     | List of Code list
     | Record of (string * Code) list
     | Update of Code * (string * Code) list
+    /// An update that may write into the old record, which `InPlace` finds.
+    | Overwrite of Code * (string * Code) list
     | Part of Code * Step
     | Apply of Code * Code list
     | Negate of Code
@@ -89,7 +91,8 @@ let rec iterate visit code =
     | Op.Tuple items
     | Op.List items -> visitAll items
     | Op.Record fields -> visitAll (List.map snd fields)
-    | Op.Update(target, fields) ->
+    | Op.Update(target, fields)
+    | Op.Overwrite(target, fields) ->
         iterate visit target
         visitAll (List.map snd fields)
     | Op.Part(target, _)
