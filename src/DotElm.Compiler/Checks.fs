@@ -63,9 +63,12 @@ type private Slot = {
     mutable Result: Answer option
     mutable NeedsZ3: bool
     Attempt: int64 array -> Trial
-    /// How long the process has worked that runs its attempts, if it has one of its own.
+    /// Runs cases in order until one fails or their time is over. That is much faster than one after the other where
+    /// another process runs them.
+    AttemptMany: int64 array array -> Result<ChecksReplay.Batch, string>
+    /// How long another process has worked for its attempts.
     Worked: unit -> TimeSpan
-    /// Ends that process. Another attempt starts a new one.
+    /// Ends the process that it has for itself, if any. Another attempt starts a new one.
     Stop: unit -> unit
     mutable Random: Axial.IRandom
 }
@@ -103,6 +106,7 @@ module private Limits =
     let fullDiagramNodes = 30000
     let fullScalarSamples = 64
     let fullRecursiveSamples = 4096
+    let sampleBatch = 256
     let samplesPerShape = 74
     let fullSamplingMilliseconds = 2000L
     let quickReplayMilliseconds = 200
@@ -825,16 +829,27 @@ let private sampleFull request (slot: Slot) =
     let expired = samplingTime request slot
     let mutable found = None
     let mutable unavailable = None
+    // Few at first: a rule that is broken, or hangs, mostly is or does at once.
+    let mutable together = 1
+    // Those that a message had no time for come next, so that the cases don't depend on how busy the computer is.
+    let mutable left = [||]
     while slot.Samples < limit && found.IsNone && unavailable.IsNone && not (expired ()) do
-        let values = ChecksInput.sample slot.Plan slot.Samples slot.Random
-        match slot.Attempt values with
-        | Failed _ ->
-            slot.Accepted <- slot.Accepted + 1
-            found <- Some values
-        | Unavailable reason -> unavailable <- Some reason
-        | Passed -> slot.Accepted <- slot.Accepted + 1
-        | Discarded -> ()
-        slot.Samples <- slot.Samples + 1
+        let cases =
+            if left.Length > 0 then
+                left
+            else
+                Array.init (min together (limit - slot.Samples)) (fun index ->
+                    ChecksInput.sample slot.Plan (slot.Samples + index) slot.Random)
+        match slot.AttemptMany cases with
+        | Error reason ->
+            unavailable <- Some reason
+            slot.Samples <- slot.Samples + 1
+        | Ok batch ->
+            if batch.Failure.IsSome then found <- Some cases[batch.Ran - 1]
+            slot.Accepted <- slot.Accepted + batch.Met
+            slot.Samples <- slot.Samples + batch.Ran
+            left <- Array.skip batch.Ran cases
+            together <- min Limits.sampleBatch (together * 2)
     if slot.Samples < limit && found.IsNone && unavailable.IsNone then unavailable <- Some outOfTime
     found, unavailable, expired
 
@@ -999,7 +1014,14 @@ type private ReplayBatch = {
     Surroundings: Surroundings
 }
 
-type private ReplayAttempt(batch: ReplayBatch, safe, assembly: Assembly, initializationFailed, index, run) =
+let private replayTime batch =
+    if batch.Preparation.Quick then Limits.quickReplayMilliseconds else Limits.fullReplayMilliseconds
+
+let private startWorker batch image =
+    ChecksReplay.startWorker image batch.Program.Bridge.Name.Head (replayTime batch) batch.Surroundings
+
+type private ReplayAttempt
+    (batch: ReplayBatch, workers: ChecksReplay.Workers, safe, assembly: Assembly, initializationFailed, index, run) =
     let program = batch.Program
     let methodName = program.Wrappers[index].Name.Name
     let guard = assembly.GetType(program.Bridge.Name.Head).GetMethod($"check{index}_eligible")
@@ -1007,35 +1029,69 @@ type private ReplayAttempt(batch: ReplayBatch, safe, assembly: Assembly, initial
     let reached = batch.Pending[index].Reached
     let needsWorker = not (safe reached)
     let isolated = lazy (isolateReplay program index reached |> batch.Compile "PropertyReplay")
-    let mutable worker: ChecksReplay.Client option = None
+    // Only where a value of the program itself fails does a rule need a process, and a program, of its own.
+    let mutable own: ChecksReplay.Worker option = None
+    let mutable failed: string option = None
+    let mutable worked = TimeSpan.Zero
     let isolatedTrial attempt =
         match isolated.Value with
         | Error problems -> Unavailable(String.Join("; ", problems))
         | Ok image -> attempt image
-    let workerTrial image values =
-        let client =
-            match worker with
-            | Some client -> client
-            | None ->
-                let timeout =
-                    if batch.Preparation.Quick then Limits.quickReplayMilliseconds else Limits.fullReplayMilliseconds
-                let client =
-                    new ChecksReplay.Client(image, program.Bridge.Name.Head, methodName, timeout, batch.Surroundings)
-                worker <- Some client
-                client
-        match client.Attempt values with
-        | Ok failure -> replayTrial failure
-        | Error reason -> Unavailable reason
+    let taken () =
+        match own with
+        | Some worker -> Ok worker
+        | None when not initializationFailed -> Ok(workers.Take())
+        | None ->
+            isolated.Value
+            |> Result.map (fun image ->
+                let worker = startWorker batch image
+                own <- Some worker
+                worker)
+            |> Result.mapError (String.concat "; ")
+    let asked (question: ChecksReplay.Client -> Result<'answer, string>) =
+        match failed with
+        | Some reason -> Error reason
+        | None ->
+            taken ()
+            |> Result.bind (fun worker ->
+                let before = worker.Worked
+                let answer = question (ChecksReplay.Client(worker, methodName, replayTime batch))
+                worked <- worked + max TimeSpan.Zero (worker.Worked - before)
+                if own.IsNone then workers.Give worker
+                match answer with
+                | Error reason -> failed <- Some reason
+                | Ok _ -> ()
+                answer)
     member _.Run values =
         match needsWorker, initializationFailed with
-        | true, _ -> isolatedTrial (fun image -> workerTrial image values)
+        | true, _ ->
+            match asked _.Attempt(values) with
+            | Ok failure -> replayTrial failure
+            | Error reason -> Unavailable reason
         | false, true ->
             isolatedTrial (fun image -> replayImage image program.Bridge.Name.Head methodName values |> replayTrial)
         | false, false -> invokeReplay run guard values
-    member _.Worked = worker |> Option.map _.Worked |> Option.defaultValue TimeSpan.Zero
+    member this.RunMany cases =
+        if needsWorker then
+            asked _.AttemptMany(cases)
+        else
+            let mutable unavailable = None
+            let attempt values =
+                match this.Run values with
+                | Passed -> None
+                | Discarded -> Some ChecksReplay.discarded
+                | Failed reason -> Some reason
+                | Unavailable reason ->
+                    unavailable <- Some reason
+                    Some reason
+            let batch = ChecksReplay.runBatch batch.Preparation.Clock attempt cases
+            match unavailable with
+            | Some reason -> Error reason
+            | None -> Ok batch
+    member _.Worked = worked
     member _.Stop() =
-        worker |> Option.iter (fun client -> (client :> IDisposable).Dispose())
-        worker <- None
+        own |> Option.iter (fun worker -> (worker :> IDisposable).Dispose())
+        own <- None
     interface IDisposable with
         member this.Dispose() = this.Stop()
 
@@ -1059,6 +1115,7 @@ let private replaySlots (pending: PendingProperty array) (attempts: ResizeArray<
         Result = None
         NeedsZ3 = false
         Attempt = attempts[index].Run
+        AttemptMany = attempts[index].RunMany
         Worked = fun () -> attempts[index].Worked
         Stop = fun () -> attempts[index].Stop()
         Random = Axial.Random.seeded 0
@@ -1080,6 +1137,7 @@ let private runReplay request batch (image: byte array) save =
                 .CreateDelegate<Func<ElmList<int64>, bool>>())
     let initializationFailed = startReplay assembly
     let attempts = ResizeArray<ReplayAttempt>()
+    use workers = new ChecksReplay.Workers(fun () -> startWorker batch image)
     use stopWorkers =
         { new IDisposable with
             member _.Dispose() =
@@ -1089,7 +1147,7 @@ let private runReplay request batch (image: byte array) save =
     // Worker startup is expensive; the scheduler finishes cheap properties before sharing solver time.
     let safe = ChecksBound.safeToSample batch.Preparation.Inputs.Types batch.Preparation.Inputs.Definitions
     for index in 0 .. batch.Pending.Length - 1 do
-        attempts.Add(new ReplayAttempt(batch, safe, assembly, initializationFailed, index, runs[index]))
+        attempts.Add(new ReplayAttempt(batch, workers, safe, assembly, initializationFailed, index, runs[index]))
     let slots = replaySlots batch.Pending attempts
     if batch.Preparation.Quick then runQuick request batch.WorkCosts slots save else runFull request slots save
 

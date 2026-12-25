@@ -129,3 +129,48 @@ let ``a long suite does not start a process for each test`` () =
         Assert.True((code = 0), output + errors)
         Assert.Contains("200 tests: 200 passed", output)
         Assert.InRange(ChecksReplay.started () - before, 1, 3))
+
+/// Alone, because it counts what this whole process starts.
+[<Fact>]
+let ``rules on lists share the processes that try them`` () =
+    let rules = [
+        for index in 1..60 ->
+            $"rule{index} : List Int -> Bool\nrule{index} items =\n    count items + {index} >= {index}\n"
+    ]
+    let body =
+        "module Spec exposing (..)\n\ncount : List Int -> Int\ncount items =\n    case items of\n        [] ->\n"
+        + "            0\n\n        _ :: rest ->\n            1 + count rest\n\n"
+        + "short : List Int -> Bool\nshort items =\n    count items < 3\n\n"
+        + String.Join("\n", rules)
+    project body (fun folder ->
+        let before = ChecksReplay.started ()
+        let code, output, errors = invoke [ "prove"; "--full"; "--project"; folder ]
+        Assert.True((code = 1), output + errors)
+        Assert.Contains("arguments [0, 0, 0]", output)
+        Assert.InRange(ChecksReplay.started () - before, 1, Environment.ProcessorCount))
+
+[<Fact>]
+let ``cases that are sent together stop at the first that fails`` () =
+    let attempt number =
+        if number < 0 then Some ChecksReplay.discarded
+        elif number = 3 then Some "three"
+        else None
+    let batch = ChecksReplay.runBatch (fun () -> 0L) attempt [| 1; -1; 2; 3; 3; 4 |]
+    let expected: ChecksReplay.Batch = { Ran = 4; Met = 3; Failure = Some "three" }
+    Assert.Equal(expected, batch)
+    let batch = ChecksReplay.runBatch (fun () -> 0L) attempt [| -1; 1 |]
+    let expected: ChecksReplay.Batch = { Ran = 2; Met = 1; Failure = None }
+    Assert.Equal(expected, batch)
+
+[<Fact>]
+let ``cases that are sent together stop when their time is over, but one always runs`` () =
+    let mutable time = 0L
+    let slow _ =
+        time <- time + 60L
+        None
+    let ran (cases: int array) = (ChecksReplay.runBatch (fun () -> time) slow cases).Ran
+    Assert.Equal(2, ran [| 1; 2; 3; 4 |])
+    let stopped _ =
+        time <- time + 500L
+        None
+    Assert.Equal(1, (ChecksReplay.runBatch (fun () -> time) stopped [| 1; 2 |]).Ran)

@@ -4,6 +4,7 @@ module DotElm.Compiler.ChecksReplay
 open System
 open System.Threading
 open System.IO
+open System.Reflection
 open System.Runtime.Loader
 open System.Text.Json
 open Axial
@@ -20,8 +21,61 @@ let private fault (error: ElmFault) =
     let struct (line, column) = error.Start
     $"{error.Code}: {error.Found} at {error.Place}:{line}:{column}"
 
+/// What came of several cases, run in order until one failed or their time was over. Of the `Ran` cases, `Met` met what
+/// the rule assumes. A failure is that of the last case that ran.
+type internal Batch = { Ran: int; Met: int; Failure: string option }
+
+/// How long a worker goes on with the cases of one message. A message that takes much longer has a case that hangs.
+[<Literal>]
+let private BatchMilliseconds = 100L
+
+/// Runs cases in order: the first always, and others while there is time.
+let internal runBatch (clock: Elapsed.Elapsed) (attempt: 'values -> string option) (cases: 'values array) : Batch =
+    let started = clock ()
+    let rec go ran met =
+        if ran = cases.Length || ran > 0 && clock () - started >= BatchMilliseconds then
+            { Ran = ran; Met = met; Failure = None }
+        else
+            match attempt cases[ran] with
+            | None -> go (ran + 1) (met + 1)
+            | Some reason when reason = discarded -> go (ran + 1) met
+            | Some reason -> { Ran = ran + 1; Met = met + 1; Failure = Some reason }
+    go 0 0
+
+/// A rule of an image, and what its inputs must meet.
+type private Rule = { Run: Func<ElmList<int64>, bool>; Guard: Func<ElmList<int64>, bool> option }
+
+/// Finds the rules of an image by name. One image has the rules of a whole check, and each question names its own.
+let private rulesIn (assembly: Assembly) (home: string) =
+    let methodOf (name: string) =
+        let found = assembly.GetType(home).GetMethod name
+        if isNull found then None else Some(found.CreateDelegate<Func<ElmList<int64>, bool>>())
+    let known = Collections.Generic.Dictionary<string, Rule>()
+    fun name ->
+        match known.TryGetValue name with
+        | true, rule -> rule
+        | _ ->
+            let rule = { Run = (methodOf name).Value; Guard = methodOf (name + "_eligible") }
+            known[name] <- rule
+            rule
+
+/// Why the rule fails for a case, if it does.
+let private tryCase rule values =
+    try
+        let values = inputs values
+        let admissible =
+            try
+                rule.Guard |> Option.forall (fun guard -> guard.Invoke values)
+            with :? ElmFault ->
+                false
+        if not admissible then Some discarded
+        elif rule.Run.Invoke values then None
+        else Some "returned False in compiled code"
+    with :? ElmFault as error ->
+        Some(fault error)
+
 /// An implementation detail of the check host. It has no project loader and accepts only a generated replay image.
-let worker (console: IConsole) image home methodName =
+let worker (console: IConsole) image home =
     try
         let context = new AssemblyLoadContext("isolated-property", true)
         use unload =
@@ -31,9 +85,7 @@ let worker (console: IConsole) image home methodName =
         use stream = Files.now (FileSystem.openRead image)
         let assembly = context.LoadFromStream stream
         let program = assembly.GetType("Image").GetConstructor(Type.EmptyTypes).Invoke([||]) :?> ElmImage
-        let run = assembly.GetType(home).GetMethod(methodName).CreateDelegate<Func<ElmList<int64>, bool>>()
-        let guard = assembly.GetType(home).GetMethod(methodName + "_eligible")
-        let guard = if isNull guard then None else Some(guard.CreateDelegate<Func<ElmList<int64>, bool>>())
+        let rule = rulesIn assembly home
         let eager =
             try
                 program.Start()
@@ -41,26 +93,19 @@ let worker (console: IConsole) image home methodName =
             with :? ElmFault as error ->
                 Some(fault error)
         console.WriteLine "ready"
+        let attempt rule values = eager |> Option.orElseWith (fun () -> tryCase rule values)
         let mutable line = console.ReadLine()
         while not (isNull line) do
-            let values = JsonSerializer.Deserialize<int64 array> line
-            let failure =
-                match eager with
-                | Some error -> Some error
-                | None ->
-                    try
-                        let values = inputs values
-                        let admissible =
-                            try
-                                guard |> Option.forall (fun g -> g.Invoke values)
-                            with :? ElmFault ->
-                                false
-                        if not admissible then Some discarded
-                        elif run.Invoke values then None
-                        else Some "returned False in compiled code"
-                    with :? ElmFault as error ->
-                        Some(fault error)
-            console.WriteLine(JsonSerializer.Serialize(failure |> Option.defaultValue ""))
+            let space = line.IndexOf ' '
+            let rule, cases = rule (line.Substring(0, space)), line.Substring(space + 1)
+            // Several cases, or one.
+            if cases.StartsWith("[[", StringComparison.Ordinal) then
+                let batch = JsonSerializer.Deserialize<int64 array array> cases |> runBatch Elapsed.live (attempt rule)
+                let failure = batch.Failure |> Option.defaultValue "" |> JsonSerializer.Serialize
+                console.WriteLine $"{batch.Ran} {batch.Met} {failure}"
+            else
+                let failure = JsonSerializer.Deserialize<int64 array> cases |> attempt rule
+                console.WriteLine(JsonSerializer.Serialize(failure |> Option.defaultValue ""))
             line <- console.ReadLine()
         0
     with error ->
@@ -169,37 +214,67 @@ type Worker
     let fail reason =
         failed <- Some reason
         Error reason
-    member _.Attempt(values: int64 array, limit: int) =
+    /// Whether it can be asked more.
+    member _.IsWell = failed.IsNone
+    member internal _.Ask(question: string, limit: int, read: string -> 'answer) =
         match failed with
         | Some reason -> Error reason
         | None ->
-            match conversation.Ask(JsonSerializer.Serialize values, limit) with
+            match conversation.Ask(question, limit) with
             | Error reason -> fail (failureOf reason)
             | Ok text ->
                 try
-                    Ok(JsonSerializer.Deserialize<string> text)
-                with :? JsonException ->
+                    Ok(read text)
+                with
+                | :? JsonException
+                | :? FormatException ->
                     let last = text.Substring(0, min 200 text.Length)
                     fail (
                         WorkerFailure.Crash
                             $"compiled evaluation stopped unexpectedly, and the last it said was: {last}"
                     )
+    member this.Attempt(values: int64 array, limit: int) =
+        this.Ask(JsonSerializer.Serialize values, limit, (fun text -> JsonSerializer.Deserialize<string> text))
     member _.Worked = conversation.Worked
     interface IDisposable with
         member _.Dispose() =
             (conversation :> IDisposable).Dispose()
             Files.now (FileSystem.deleteDirectory folder true)
 
-type internal Client(image: byte array, home: string, methodName: string, timeout: int, surroundings: Surroundings) =
-    let worker =
-        new Worker(image, [ "--internal-check-replay"; home; methodName ], timeout, 268435456L, 16384, [], surroundings)
-    member _.Attempt values =
-        worker.Attempt(values, timeout)
+/// Starts a process that runs rules of one image.
+let internal startWorker (image: byte array) (home: string) timeout surroundings =
+    new Worker(image, [ "--internal-check-replay"; home ], timeout, 268435456L, 16384, [], surroundings)
+
+/// Asks a worker about one rule.
+type internal Client(worker: Worker, methodName: string, timeout: int) =
+    let batch (text: string) =
+        match text.Split(' ', 3) with
+        | [| ran; met; failure |] ->
+            let failure = JsonSerializer.Deserialize<string> failure
+            { Ran = Int32.Parse ran; Met = Int32.Parse met; Failure = if failure = "" then None else Some failure }
+        | _ -> raise (FormatException())
+    member _.Attempt(values: int64 array) =
+        let question = methodName + " " + JsonSerializer.Serialize values
+        worker.Ask(question, timeout, (fun text -> JsonSerializer.Deserialize<string> text))
         |> Result.map (fun failure -> if String.IsNullOrEmpty failure then None else Some failure)
         |> Result.mapError failureText
-    member _.Worked = worker.Worked
+    member _.AttemptMany(cases: int64 array array) =
+        let question = methodName + " " + JsonSerializer.Serialize cases
+        worker.Ask(question, timeout + int BatchMilliseconds, batch) |> Result.mapError failureText
+
+/// The workers of one check. To start one takes longer than most rules do, and one that has run a function is quicker
+/// at it the next time, so they are used again. One that failed is not.
+type internal Workers(start: unit -> Worker) =
+    let free = Collections.Concurrent.ConcurrentBag<Worker>()
+    member _.Take() =
+        match free.TryTake() with
+        | true, worker -> worker
+        | _ -> start ()
+    member _.Give(worker: Worker) = if worker.IsWell then free.Add worker else (worker :> IDisposable).Dispose()
     interface IDisposable with
-        member _.Dispose() = (worker :> IDisposable).Dispose()
+        member _.Dispose() =
+            for worker in free do
+                (worker :> IDisposable).Dispose()
 
 /// The entry is a generated value of this exact calling convention, not a method found by reflection.
 let valueWorker (console: IConsole) image evaluate =

@@ -746,8 +746,7 @@ let main arguments =
     | ("serve" | "language-server" | "mcp") :: _ -> Collector.ensure variables
     | _ -> ()
     match List.ofArray arguments with
-    | [ "--internal-check-replay"; image; home; methodName ] ->
-        ChecksReplay.worker Host.live.Console image home methodName
+    | [ "--internal-check-replay"; image; home ] -> ChecksReplay.worker Host.live.Console image home
     | [ "--internal-value-replay"; image; evaluation; memory; output; fuzz; shrink ] ->
         TestWorker.serve Host.live.Console image {
             EvaluationMilliseconds = Int32.Parse evaluation

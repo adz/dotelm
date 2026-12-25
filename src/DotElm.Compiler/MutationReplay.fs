@@ -248,8 +248,14 @@ let private examine library contents assumed prepared definitions types (answer:
             match compile library contents assumed prepared definition plan with
             | Error reason -> { nothing with Problem = reason }
             | Ok(image, home, name) ->
-                use client = new ChecksReplay.Client(image, home, name, 1000, surroundings)
-                replay client answer arguments plan (numbersIn definitions definition) seed
+                use worker = ChecksReplay.startWorker image home 1000 surroundings
+                replay
+                    (ChecksReplay.Client(worker, name, 1000))
+                    answer
+                    arguments
+                    plan
+                    (numbersIn definitions definition)
+                    seed
 
 let private nameOf (answer: Checks.Answer) = String.concat "." (answer.Property.Module.Name @ [ answer.Property.Name ])
 
