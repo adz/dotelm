@@ -10,10 +10,10 @@ isLike : String -> String -> Bool
 isLike wanted part =
     let
         lowered =
-            String.toLower wanted
+            String.map Char.toLower wanted
 
         other =
-            String.toLower part
+            String.map Char.toLower part
 
         fits short long =
             String.length short > 2 && (String.startsWith short long || String.endsWith short long)
