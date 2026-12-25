@@ -169,6 +169,7 @@ let private explain (item: Verification.Finding) =
         | "Q004" when not isProof -> None
         | "Q002" -> Some "this rule is broken"
         | "Q003" -> Some "the prover made a mistake here; please report it"
+        | "Q006" when isProof -> Some "this rule was not checked"
         | _ when isProof -> Some "this rule was tested but is not proved"
         | code when isMistake -> Some $"error {code}"
         | code -> Some $"test {Verification.state code}: {Uri.UnescapeDataString found.Id}"
@@ -196,9 +197,10 @@ let text (answer: Answer) =
         |> List.filter (fun item ->
             (item.Kind = Verification.Kind.Proof) = kind && List.contains item.Diagnostic.Code codes)
         |> List.length
-    let proved, open' = count true [ "Q001"; "Q007" ], count true [ "Q004"; "Q005"; "Q006" ]
+    let proved, open' = count true [ "Q001"; "Q007" ], count true [ "Q004"; "Q005" ]
+    let unchecked = count true [ "Q006" ]
     let passed = count false [ "V001"; "Q004" ]
-    let wrong = results.Length - proved - open' - passed
+    let wrong = results.Length - proved - open' - unchecked - passed
     let good = Verification.exitCode answer.Report = 0
     let verdict =
         if not answer.Says then
@@ -208,6 +210,7 @@ let text (answer: Answer) =
                 if wrong > 0 then several wrong "problem"
                 if proved > 0 then several proved "rule" + " proved"
                 if open' > 0 then several open' "rule" + " tested but not proved, which a release does not accept"
+                if unchecked > 0 then several unchecked "rule" + " NOT CHECKED"
                 if passed > 0 then several passed "test" + " passed"
             ]
             (if good then "OK: " else "NOT OK: ") + String.Join(", ", parts) + "."

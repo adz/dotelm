@@ -71,6 +71,64 @@ let ``a failing test and a failing rule are both told at once`` () =
         "test failed: Spec.suite/takes what is there"
     ]
 
+/// The prover has no model of these library functions, which is no reason not to run them.
+[<Fact>]
+let ``a wrong rule about text, characters or numbers is found by running it`` () =
+    let words =
+        """module Words exposing (count, clean)
+
+
+count : String -> Int
+count text =
+    List.length (String.words text)
+
+
+clean : String -> String
+clean =
+    String.trim
+"""
+    let rules =
+        """module Rules exposing (nothingHasNoWords, two, wrongConstant, wrongForSome, wrongOrder)
+
+import Words
+
+
+two : Bool
+two =
+    Words.count "a b" == 2
+
+
+wrongConstant : Bool
+wrongConstant =
+    Words.count "a b" == 3
+
+
+wrongForSome : String -> Bool
+wrongForSome text =
+    Words.clean text == text
+
+
+wrongOrder : String -> Bool
+wrongOrder text =
+    text < "b"
+
+
+nothingHasNoWords : Bool
+nothingHasNoWords =
+    String.all Char.isDigit "12" && round (sqrt 16) == 4 && not (String.any Char.isUpper "ab")
+"""
+    checks [ "src/Words.elm", words; "checks/Rules.elm", rules ] 1 [
+        "NOT OK: 3 problems"
+        "Rules.elm:13:5: this rule is broken"
+        "Rules.elm:17:1: this rule is broken"
+        "Rules.elm:22:1: this rule is broken"
+    ]
+
+[<Fact>]
+let ``a rule that could not run is not called tested`` () =
+    let polymorphic = "module Rules exposing (same)\n\nsame : a -> Bool\nsame value =\n    value == value\n"
+    checks [ "checks/Rules.elm", polymorphic ] 0 [ "this rule was not checked"; "1 rule NOT CHECKED" ]
+
 [<Fact>]
 let ``an error in the code is told alone`` () =
     checks [ "src/Stock.elm", (stock strong).Replace("( onShelf, 0 )", "onShelf"); "tests/Spec.elm", spec "3" ] 1 [

@@ -29,7 +29,8 @@ increment n =
   answers say so explicitly: "proved up to 3 list elements". Passing samples alone is never a proof.
 - **Still checking (Q005):** the quick tier ran out of time or work. A resident host can schedule a full check off the
   feedback path and replace this with Q001, Q002 or Q004. A one-shot request does not do this by itself.
-- **Not checked (Q006):** nothing ran; the diagnostic says why and what to change.
+- **Not checked (Q006):** nothing ran, so nothing is known; the diagnostic says why. `dotelm check` counts these as
+  `NOT CHECKED`. Write a test of what the rule says.
 - **Proved, but not about your code (Q007):** the proof would hold whatever the code did, because the check uses no
   function from `src/` or the `ensures` never mentions `result`. It counts as proved.
 - **Unknown (Q003):** an internal inconsistency, such as a symbolic counterexample that did not reproduce.
@@ -62,6 +63,9 @@ contracts, result rules and reached precondition obligations must first be prove
 conditional answers. Recursive/list-valued summaries are not established by this abstraction and remain unknown.
 
 ## Primitives
+
+Cases run with every function of the packages that come with dotelm, but for `Debug.log` and what needs a service. They
+do not run the .NET code of other libraries.
 
 Proofs know the meaning of these elm/core kernel functions and nothing else implemented in .NET. Every exact one is
 compared with the compiled runtime on both Int extremes, the values around them and 256 random values, by a test that
@@ -105,7 +109,8 @@ as that `n - modBy k n` never gets less when `n` gets more.
 Power can be refuted by compiled sampling but has no symbolic model.
 
 String inputs have a small compiled vocabulary and an unrestricted opaque symbolic value. A rule may ignore or forward
-text, but sampling cannot prove an arbitrary text comparison. String, Char and Float literals are values a rule does not
+text, but sampling cannot prove an arbitrary text comparison. The texts that are tried have spaces, capitals, numbers and
+characters beyond ASCII among them. String, Char and Float literals are values a rule does not
 look at: equal literals are equal, different String or Char literals are different, and anything else about Float stays
 unknown. Float, text operations/Char, custom equality projections and recursion can be unknown as inputs or operations.
 Replacing a reviewed primitive binding disables its model.

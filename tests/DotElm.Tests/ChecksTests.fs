@@ -243,13 +243,19 @@ distinct = Cmd.none /= Cmd.none
 [<InlineData("p : List Int -> Bool\np xs = case xs of\n    [] -> True\n    a :: rest -> a == a", "Proved", "any size")>]
 [<InlineData("p : Float -> Bool\np x = x == x", "Unknown", "Float")>]
 [<InlineData("again n = again n\np : Int -> Bool\np n = again n == n", "Unknown", "recursion")>]
-[<InlineData("p : Int -> Bool\np n = Debug.todo \"later\"", "Unknown", "foreign")>]
 let ``data is complete and unsupported dependencies remain unknown`` text expected reason =
     let report = (checker ()).Run(lower [ property text ])
     let answer = Assert.Single report.Answers
     Assert.Equal(expected, answer.Verdict.ToString())
     Assert.Contains(reason, answer.Diagnostic.Found)
     Assert.Equal(0, report.Replayed)
+
+[<Fact>]
+let ``a rule that reaches code that is still to be written fails`` () =
+    let report = (checker ()).Run(lower [ property "p : Int -> Bool\np n = Debug.todo \"later\"" ])
+    let answer = Assert.Single report.Answers
+    Assert.Equal(Checks.Verdict.Refuted, answer.Verdict)
+    Assert.Contains("later", answer.Diagnostic.Found)
 
 [<Fact>]
 let ``shrinking replays a smaller false argument`` () =
@@ -479,7 +485,9 @@ let ``a proposed counterexample that does not reproduce is a prover bug not a re
 let ``unknown diagnostics have stable complete text and structured locations`` () =
     let report = (checker ()).Run(lower [ property "p : Float -> Bool\np x = x == x" ])
     Assert.Equal(
-        "checks/Properties.elm:3:1: Q006: expected p returns True without a fault for all its arguments; found not checked: input type Basics.Float is not generated. Fix the source or the request, then run the check again.\n",
+        "checks/Properties.elm:3:1: Q006: expected p returns True without a fault for all its arguments; "
+        + "found not checked: input type Basics.Float is not generated. "
+        + "Nothing ran for it, so also write a test of what it says.\n",
         Checks.text report
     )
     use json = System.Text.Json.JsonDocument.Parse(Checks.json (fun _ _ -> None) report)

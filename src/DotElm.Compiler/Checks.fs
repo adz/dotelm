@@ -118,6 +118,7 @@ type private ProofInputs = {
     Types: Map<GlobalName, TypeDefinition>
     Rules: Map<Type, Expr list>
     Trusted: Set<string>
+    Runnable: Set<string>
     Reviewed: Set<string>
     Opaque: Set<GlobalName>
 }
@@ -173,10 +174,12 @@ let private dependencies inputs (root: Definition) (alreadyReached: Set<GlobalNa
         match item.Form with
         | Core.Form.Global(name, _) -> visitDefinition (depth + 1) name
         | Core.Form.External(view, _) when
-            not (inputs.Trusted.Contains view)
+            not (inputs.Trusted.Contains view || inputs.Runnable.Contains view)
             && not (inputs.Reviewed.Contains view && isOpaque (snd (Arrows.split item.Type)))
             ->
-            raise (Unsupported(owner, item.Site, Reason.Unsupported $"foreign function {view} is not modelled"))
+            raise (
+                Unsupported(owner, item.Site, Reason.Unsupported $"a check does not run the foreign function {view}")
+            )
         | _ -> childrenWork (Exprs.children item.Form)
     let cost = visitDefinition 0 root.Name
     Set.ofSeq reached, cost
@@ -309,8 +312,11 @@ let private finish (result: Answer) =
             | Some reason when Reason.isDeferred reason ->
                 "Q005", "still checking", "Run a full check to settle this property."
             | _ when result.Samples = 0 ->
-                "Q006", "not checked", "Fix the source or the request, then run the check again."
-            | _ -> "Q004", "tested, not proved", "Add a proof, bounds, or induction; the sampled cases are not a proof."
+                "Q006", "not checked", "Nothing ran for it, so also write a test of what it says."
+            | _ ->
+                "Q004",
+                "tested, not proved",
+                "The rule is useful as it is. Only a release asks for a proof, or for an approved exception."
     let reason =
         match result.Diagnostic.Found.IndexOf ": " with
         | -1 -> result.Diagnostic.Found
@@ -1094,6 +1100,7 @@ let private executeReplay request batch save =
 type private ProofLibrary = {
     Library: Library.Library
     Trusted: Set<string>
+    Runnable: Set<string>
     Reviewed: Set<string>
     ForeignTypes: Set<GlobalName>
 }
@@ -1143,6 +1150,7 @@ let private proofInputs environment (modules: Map<ModuleId, Module>) rules =
         Types = inputTypes environment.ForeignTypes modules
         Rules = rules
         Trusted = environment.Trusted
+        Runnable = environment.Runnable
         Reviewed = environment.Reviewed
         Opaque = opaque
     }
@@ -2418,6 +2426,17 @@ type Checker
     let trusted =
         supported
         |> Set.filter (fun view -> Map.tryFind view library.Functions = Map.tryFind view native.Value.Functions)
+    /// Core functions that only calculate. A proof may not know what they do, and running them shows it all the same.
+    let runnable =
+        library.Functions
+        |> Map.filter (fun view binding ->
+            Map.tryFind view native.Value.Functions = Some binding
+            && binding.Needs.IsEmpty
+            && binding.Effects.IsEmpty
+            // It prints, once for every value that is tried.
+            && view <> "Elm.Kernel.Debug.log")
+        |> Map.keys
+        |> Set.ofSeq
     /// Reviewed core functions that may produce opaque values; anything else that does is not modelled.
     let reviewed =
         library.Functions
@@ -2438,7 +2457,13 @@ type Checker
             let before: Dictionary<GlobalName, KeptProof> = checker.Kept
             Dictionary(before)
         | None -> Dictionary()
-    let environment = { Library = library; Trusted = trusted; Reviewed = reviewed; ForeignTypes = foreignTypes }
+    let environment = {
+        Library = library
+        Trusted = trusted
+        Runnable = runnable
+        Reviewed = reviewed
+        ForeignTypes = foreignTypes
+    }
     member internal _.Kept: Dictionary<GlobalName, KeptProof> = kept
     /// Proofs from an earlier run of the tool. They hold as long as what they rest on is the same.
     member internal _.Remember(before: (GlobalName * KeptProof) list) =

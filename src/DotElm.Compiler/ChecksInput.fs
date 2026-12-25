@@ -55,7 +55,7 @@ let texts (plan: Plan) =
     found
 
 /// The texts that generated cases try: some are numbers, for code that reads what a person typed.
-let words = [| ""; "a"; "b"; "0"; "-1"; "12"; "9223372036854775807" |]
+let words = [| ""; "a"; "b"; "0"; "-1"; "12"; "9223372036854775807"; " "; "a b"; " Ab "; "a,b"; "é"; "😀\n" |]
 
 /// Which text a round tries in a slot: first the same one everywhere, later different ones.
 let private wordFor round slot = int64 ((round + round / words.Length * slot) % words.Length)
