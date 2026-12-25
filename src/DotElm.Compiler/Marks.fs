@@ -699,7 +699,7 @@ type private Marker(owned: Dictionary<int, Set<Local>>, makers: Dictionary<int, 
         | Op.Update(target, fields) -> this.Update(around, code, target, fields)
         | Op.Apply(head, items) ->
             let made = this.OwnItems(around, head :: items)
-            shared (here (Op.Apply(made.Head, made.Tail)))
+            here (Op.Apply(made.Head, made.Tail))
         | Op.Negate item -> here (Op.Negate(this.Own(around, item)))
         | Op.If(condition, yes, no) ->
             let condition = this.Own(needing [ yes; no ] around, condition)

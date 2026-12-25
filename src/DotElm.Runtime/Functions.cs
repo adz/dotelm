@@ -101,4 +101,27 @@ public static class Apply
         : function is Fn3<A, B, C, Fn<D, Fn<E, R>>> some3 ? Call2(some3.Call(a, b, c), d, e)
         : function is Fn2<A, B, Fn<C, Fn<D, Fn<E, R>>>> some2 ? Call3(some2.Call(a, b), c, d, e)
         : Call4(function.Call(a), b, c, d, e);
+
+    // The same for a caller that keeps nothing of what it gives, as `Fn.Give`.
+
+    public static R Give2<A, B, R>(Fn<A, Fn<B, R>> function, A a, B b) =>
+        function is Fn2<A, B, R> all ? all.Give(a, b) : function.Give(a).Give(b);
+
+    public static R Give3<A, B, C, R>(Fn<A, Fn<B, Fn<C, R>>> function, A a, B b, C c) =>
+        function is Fn3<A, B, C, R> all ? all.Give(a, b, c)
+        : function is Fn2<A, B, Fn<C, R>> some2 ? some2.Give(a, b).Give(c)
+        : Give2(function.Give(a), b, c);
+
+    public static R Give4<A, B, C, D, R>(Fn<A, Fn<B, Fn<C, Fn<D, R>>>> function, A a, B b, C c, D d) =>
+        function is Fn4<A, B, C, D, R> all ? all.Give(a, b, c, d)
+        : function is Fn3<A, B, C, Fn<D, R>> some3 ? some3.Give(a, b, c).Give(d)
+        : function is Fn2<A, B, Fn<C, Fn<D, R>>> some2 ? Give2(some2.Give(a, b), c, d)
+        : Give3(function.Give(a), b, c, d);
+
+    public static R Give5<A, B, C, D, E, R>(Fn<A, Fn<B, Fn<C, Fn<D, Fn<E, R>>>>> function, A a, B b, C c, D d, E e) =>
+        function is Fn5<A, B, C, D, E, R> all ? all.Give(a, b, c, d, e)
+        : function is Fn4<A, B, C, D, Fn<E, R>> some4 ? some4.Give(a, b, c, d).Give(e)
+        : function is Fn3<A, B, C, Fn<D, Fn<E, R>>> some3 ? Give2(some3.Give(a, b, c), d, e)
+        : function is Fn2<A, B, Fn<C, Fn<D, Fn<E, R>>>> some2 ? Give3(some2.Give(a, b), c, d, e)
+        : Give4(function.Give(a), b, c, d, e);
 }

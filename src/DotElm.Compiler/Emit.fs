@@ -1146,8 +1146,9 @@ let private reach isFinished library contents modules (roots: GlobalName list) (
         | Some found -> Library.arity found schemes[view].Body
         | None -> Arrows.split schemes[view].Body |> fst |> List.length
     let entries = roots @ Option.toList main
-    let isEntry (method: Method) =
-        method.Definition |> Option.exists (fun definition -> List.contains definition.Name entries)
+    let isEntry =
+        let names = HashSet<GlobalName> entries
+        fun (method: Method) -> method.Definition |> Option.exists (fun definition -> names.Contains definition.Name)
     let program = Flat.build modules contents arity entries
     let program = if isFinished then Needed.run isEntry program |> Marks.run else InPlace.run program
     let used = SortedDictionary<string, struct (Module * string * int)>(StringComparer.Ordinal)

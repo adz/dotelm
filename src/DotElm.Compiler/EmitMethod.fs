@@ -22,6 +22,7 @@ let functionClasses = [|
     typedefof<Fn5<_, _, _, _, _, _>>
 |]
 let private applyMethods = [| 2..5 |] |> Array.map (fun count -> typeof<Apply>.GetMethod $"Call{count}")
+let private giveMethods = [| 2..5 |] |> Array.map (fun count -> typeof<Apply>.GetMethod $"Give{count}")
 let maximumCallArguments = functionClasses.Length
 let private stackContinuations =
     typeof<Stack>.GetMethods()
@@ -540,9 +541,13 @@ type Writer(item: Method, instructions: ILGenerator, source, references: Referen
         this.Mark code
         if now.Length = 1 then
             let owner = typedefof<Fn<_, _>>.MakeGenericType kinds
-            instructions.Emit(OpCodes.Callvirt, methodOn owner (typedefof<Fn<_, _>>.GetMethod "Call"))
+            instructions.Emit(
+                OpCodes.Callvirt,
+                methodOn owner (typedefof<Fn<_, _>>.GetMethod(if item.IsMarked then "Give" else "Call"))
+            )
         else
-            instructions.Emit(OpCodes.Call, applyMethods[now.Length - 2].MakeGenericMethod kinds)
+            let methods = if item.IsMarked then giveMethods else applyMethods
+            instructions.Emit(OpCodes.Call, methods[now.Length - 2].MakeGenericMethod kinds)
         if not rest.IsEmpty then this.ApplyArguments(code, result, rest)
 
     member private this.Apply(code: Code, head: Code, items: Code list) =

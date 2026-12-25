@@ -533,6 +533,55 @@ slicedFirst numbers =
     Debug.toString ( Array.set 5 -3 (Array.set 70 -4 sliced), numbers )
 
 
+{-| A function value that has a tree already is called more than once.
+-}
+partial : (Tree -> Int -> Tree) -> Tree -> String
+partial change tree =
+    let
+        waiting =
+            change tree
+    in
+    Debug.toString ( waiting 1, waiting 6, waiting 1 )
+
+
+{-| A fold whose function keeps every state that it is given.
+-}
+keptStates : Dict Int Int -> String
+keptStates numbers =
+    let
+        keep key _ states =
+            case states of
+                latest :: _ ->
+                    insert key latest :: states
+
+                [] ->
+                    [ insert key Empty ]
+
+        change key _ ( latest, older ) =
+            ( insert key latest, Just latest :: older )
+    in
+    Debug.toString ( Dict.foldl keep [] numbers, Dict.foldr change ( Empty, [] ) numbers )
+
+
+{-| A function value gives the same tree each time, and each one is changed.
+-}
+givenTwice : (Int -> Tree) -> String
+givenTwice give =
+    let
+        withOne =
+            insert 1 (give 0)
+
+        withSix =
+            insert 6 (give 0)
+    in
+    Debug.toString ( withOne, withSix, give 0 )
+
+
+holding : Tree -> Int -> Tree
+holding tree _ =
+    tree
+
+
 special : String
 special =
     let
@@ -551,5 +600,11 @@ special =
         , Debug.toString ( fixedChain 10, fixedChain 20 )
         , foldedItems [ tree (), tree () ]
         , largeArrays (Array.initialize 1500 identity)
+        , partial (\it key -> insert key it) (tree ())
+        , keptStates (Dict.fromList (List.map (\key -> ( key, key )) [ 4, 2, 6, 1, 3, 5, 7 ]))
+        , givenTwice (holding (tree ()))
+        , givenTwice (always (tree ()))
+        , givenTwice (\_ -> fixedTree)
+        , givenTwice (\key -> Maybe.withDefault Empty (Dict.get key (Dict.singleton 0 same)))
         , slicedFirst (List.foldl Array.push Array.empty (List.range 1 1500))
         ]
