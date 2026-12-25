@@ -262,7 +262,11 @@ let private startAgain (folder: string) (key: byte) =
         |> Host.run
         |> Result.bind Project.withTests
         |> Result.defaultWith (fun _ -> failwith "catalog")
-    let place: Remembered.Place = { Path = Path.Combine(folder, "obj", "checked"); Key = Array.create 32 key }
+    let place: Remembered.Place = {
+        Project = folder
+        Path = Path.Combine(folder, "obj", "checked")
+        Key = Array.create 32 key
+    }
     let assemblies = [ typeof<DotElm.Core.Order>.Assembly ]
     let checker = Everything.Checker(folder, catalog, assemblies, TestSurroundings.current (), memory = place)
     let sources = (Project.checksReader folder).Read() |> Host.run |> Result.defaultWith (string >> failwith)

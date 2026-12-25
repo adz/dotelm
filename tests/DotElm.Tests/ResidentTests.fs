@@ -1,0 +1,128 @@
+/// The checker that stays after `dotelm check`. These start the real tool, as only that leaves one behind.
+module DotElm.Tests.ResidentTests
+
+open System
+open System.Diagnostics
+open System.IO
+open System.Threading
+open DotElm.Cli
+open Xunit
+
+let private code condition result =
+    $"module Shelf exposing (take)\n\n\ntake : Int -> Int\ntake wanted =\n    ensures {condition}\n    {result}\n"
+
+let private right = code "result <= 5" "min wanted 5"
+
+/// Runs the tool until it ends and its output is closed, which a program that it left behind could prevent.
+let private tool (arguments: string list) =
+    let start = ProcessStartInfo(Environment.ProcessPath, RedirectStandardOutput = true, RedirectStandardError = true)
+    for argument in Path.Combine(AppContext.BaseDirectory, "dotelm.dll") :: arguments do
+        start.ArgumentList.Add argument
+    use running = Process.Start start
+    let output, errors = running.StandardOutput.ReadToEndAsync(), running.StandardError.ReadToEndAsync()
+    let isEnded = running.WaitForExit 60000 && output.Wait 5000 && errors.Wait 5000
+    if not isEnded then
+        running.Kill()
+        failwith "The command did not end, or something keeps its output open."
+    running.ExitCode, output.Result + errors.Result
+
+let private nameIn (note: string) = note.Substring(0, note.IndexOf ' ')
+
+let private waitUntil what (isSo: unit -> bool) =
+    if not (SpinWait.SpinUntil(isSo, TimeSpan.FromSeconds 40.)) then failwith $"Not in 40 seconds: {what}"
+
+/// The checker ends by itself when its project is gone.
+let private inProject (work: string -> (string -> unit) -> unit) =
+    let folder = Directory.CreateTempSubdirectory "dotelm-resident-"
+    let write (text: string) = File.WriteAllText(Path.Combine(folder.FullName, "src", "Shelf.elm"), text)
+    try
+        folder.CreateSubdirectory "src" |> ignore
+        write right
+        work folder.FullName write
+    finally
+        folder.Delete true
+
+let private leaveOne folder =
+    let exit, said = tool [ "check"; "--project"; folder ]
+    Assert.True((exit = 0), said)
+    Assert.StartsWith("OK: 1 rule proved.", said)
+    waitUntil "a checker that stays" (fun () -> File.Exists(Resident.noteOf folder))
+
+[<Fact>]
+let ``the next check is answered by the checker that stayed, and as well as by a new one`` () =
+    inProject (fun folder write ->
+        leaveOne folder
+        let alike () =
+            // The words are compared without those of the search, which goes on after the command.
+            let note = File.ReadAllText(Resident.noteOf folder)
+            // The command does the work itself when nobody answers, so the checker is asked here too.
+            let answered = Resident.ask folder (nameIn note) false ignore |> Host.get
+            let asked = tool [ "check"; "--project"; folder ]
+            Assert.Equal(Some(fst asked), answered)
+            let alone = tool [ "check"; "--project"; folder; "--alone" ]
+            Assert.Equal(note, File.ReadAllText(Resident.noteOf folder))
+            let verdict (exit: int, said: string) =
+                let isVerdict (line: string) =
+                    line.StartsWith "OK" || line.StartsWith "NOT OK" || line.Contains "Shelf.elm:"
+                exit, said.Split '\n' |> Array.filter (fun line -> isVerdict line && not (line.Contains "notices if"))
+            Assert.Equal<string array>(snd (verdict alone), snd (verdict asked))
+            Assert.Equal(fst alone, fst asked)
+            fst asked
+        write (code "result <= 5" "wanted")
+        Assert.Equal(1, alike ())
+        write "module Shelf exposing (take)\n\n\ntake =\n    nothing\n"
+        Assert.Equal(1, alike ())
+        write (code "result <= 5" "min 4 wanted")
+        Assert.Equal(0, alike ())
+        let more = Path.Combine(folder, "src", "More.elm")
+        File.WriteAllText(more, "module More exposing (one)\n\n\none : Int\none =\n    ensures result == 2\n    1\n")
+        Assert.Equal(1, alike ())
+        File.Delete more
+        Assert.Equal(0, alike ()))
+
+[<Fact>]
+let ``what the search found is told by the check after it`` () =
+    inProject (fun folder _ ->
+        leaveOne folder
+        let _, said = tool [ "check"; "--project"; folder ]
+        Assert.Contains("no rule or test notices if", said))
+
+let private isRunning note =
+    let access = Pipes.PipeOptions.CurrentUserOnly
+    use client = new Pipes.NamedPipeClientStream(".", nameIn note, Pipes.PipeDirection.InOut, access)
+    try
+        client.Connect 200
+        true
+    with :? TimeoutException ->
+        false
+
+[<Fact>]
+let ``it ends when its project is gone, and does not bring that back`` () =
+    let mutable project, note = "", ""
+    inProject (fun folder _ ->
+        leaveOne folder
+        project <- folder
+        note <- File.ReadAllText(Resident.noteOf folder)
+        Assert.True(isRunning note))
+    waitUntil "its end" (fun () -> not (isRunning note))
+    Assert.False(Directory.Exists project)
+
+[<Fact>]
+let ``another takes its place when obj is deleted`` () =
+    inProject (fun folder _ ->
+        leaveOne folder
+        let note = File.ReadAllText(Resident.noteOf folder)
+        let first = Process.GetProcessById(int (note.Substring(note.IndexOf ' ')))
+        Directory.Delete(Path.Combine(folder, "obj"), true)
+        leaveOne folder
+        Assert.NotEqual<string>(note, File.ReadAllText(Resident.noteOf folder))
+        Assert.True(first.WaitForExit 30000, "The first one is still there."))
+
+[<Fact>]
+let ``none is left with --alone`` () =
+    inProject (fun folder _ ->
+        let exit, said = tool [ "check"; "--project"; folder; "--alone" ]
+        Assert.True((exit = 0), said)
+        Assert.Contains("no rule or test notices if", said)
+        Thread.Sleep 3000
+        Assert.False(File.Exists(Resident.noteOf folder)))

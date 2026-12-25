@@ -44,6 +44,7 @@
     <Compile Include="RunAgain.fs" />
     <EmbeddedResource Include="verification/Runner.elm" LogicalName="DotElm.TestBridge.elm" />
     <Compile Include="Usage.fs" />
+    <Compile Include="Resident.fs" />
     <Compile Include="Program.fs" />
     <PackageReference Include="Axial.FileSystem" />
     <PackageReference Include="Axial.Guardrails" PrivateAssets="all" />

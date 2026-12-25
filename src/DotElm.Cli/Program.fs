@@ -28,7 +28,7 @@ let private options (arguments: string list) : Options option =
         match arguments with
         | [] -> Some found
         | ("--fresh" | "--full" | "--background" | "--short-paths" as name) :: rest
-        | ("--release" | "--watch" | "--all" as name) :: rest -> read (found.Add(name, "")) rest
+        | ("--release" | "--watch" | "--all" | "--alone" | "--stay" as name) :: rest -> read (found.Add(name, "")) rest
         | ("--library" | "--assembly" as name) :: value :: rest -> read (add name value found) rest
         | ("--project" | "--out" | "--main" | "--name" | "--target" | "--pipe" as name) :: value :: rest
         | ("--libraries" | "--format" | "--count" | "--seed" | "--test" as name) :: value :: rest
@@ -526,7 +526,7 @@ let private memoryOf (options: Options) : Remembered.Place option =
     KeptProgram.key origin []
     |> Host.run
     |> Result.toOption
-    |> Option.map (fun key -> { Path = KeptProgram.fileOf origin "checked"; Key = key })
+    |> Option.map (fun key -> { Project = options["--project"]; Path = KeptProgram.fileOf origin "checked"; Key = key })
 
 /// The last good answer of `check` in words, which is given again while nothing that it depends on changed.
 type private LastAnswer(options: Options, sources: SourceFile list) =
@@ -553,24 +553,79 @@ type private LastAnswer(options: Options, sources: SourceFile list) =
             KeptProgram.keep origin made { Notices = notices; Image = Text.Encoding.UTF8.GetBytes words } |> Host.get
         | _ -> ()
 
-/// Checks the program once, and then looks for rules that are missing.
-let private checkOnce (checker: Everything.Checker) (sources: SourceFile list) everywhere (keep: string -> unit) =
-    let answer = checker.Check sources
-    let words = Everything.text answer
-    Say.text words
-    let code = Everything.exitCode answer
-    if code <> 0 || not answer.Says then
-        code
-    else
-        if not Host.live.Console.IsOutputRedirected then
-            Say.line "Now changing it in small ways, to find rules that are missing..."
-        match checker.Gaps(sources, Everything.changes, everywhere, (fun () -> true)) with
-        | Ok gaps ->
-            if gaps.IsEmpty && not Host.live.Console.IsOutputRedirected then Say.line "None found."
-            Say.text (Everything.gapsText gaps)
-            keep (words + Everything.gapsText gaps)
-            0
-        | Error reason -> problem reason
+/// One check: its answer, and then the rules that are missing.
+let private checkOnce catalog (checker: Everything.Checker) (sources: SourceFile list) everywhere : Resident.Check =
+    let notices = Bootstrap.notices catalog sources |> Seq.map Resident.Aside |> List.ofSeq
+    let first () =
+        let answer = checker.Check sources
+        let code = Everything.exitCode answer
+        let isRight = code = 0 && answer.Says
+        notices @ Resident.Text(Everything.text answer) :: (if isRight then [] else [ Resident.Code code ])
+    let more go =
+        match checker.Gaps(sources, Everything.changes, everywhere, go) with
+        | Ok gaps when go () -> Some [ Resident.Text(Everything.gapsText gaps); Resident.Code 0 ]
+        | Ok _ -> None
+        | Error reason -> Some [ Resident.Aside reason; Resident.Code 2 ]
+    { First = first; More = more; Found = fun () -> None }
+
+/// Prints what a check says. `keep` is given the notices and the words of a good one.
+let private tell (keep: string list * string -> unit) =
+    let notices, words = ResizeArray<string>(), Text.StringBuilder()
+    let say said =
+        match said with
+        | Resident.Text part ->
+            words.Append part |> ignore
+            Say.text part
+        | Resident.Aside part ->
+            notices.Add(part.TrimEnd())
+            Say.asideLine (part.TrimEnd())
+        | Resident.Code 0 -> keep (List.ofSeq notices, words.ToString())
+        | Resident.Later -> Say.line "Now looking for rules that are missing. Check again to see what was found."
+        | Resident.Code _ -> ()
+    say
+
+let private makeChecker (options: Options) (surroundings: Surroundings) catalog =
+    let project, assemblies = options["--project"], assemblies options
+    let recordings = Kept.Checker(project, catalog, assemblies, surroundings)
+    Everything.Checker(
+        project,
+        catalog,
+        assemblies,
+        surroundings,
+        recordings = recordings.Check,
+        ?memory = memoryOf options
+    )
+
+let private watchEverything (checker: Everything.Checker) project everywhere =
+    use stop = new DotElm.StopSignals()
+    Everything.watch checker everywhere ((Project.checksReader project).Poll Say.aside) Say.text
+    |> _.RunSynchronously(Host.live, stop.Token)
+    |> ignore
+    0
+
+/// Answers for as long as someone asks. Its files are read again for each question.
+let private stay (options: Options) catalog (checker: Everything.Checker) (place: Remembered.Place) =
+    let project = options["--project"]
+    let reader = Project.checksReader project
+    let read () = reader.Read() |> Host.run
+    /// The last program that was searched to the end, and what that gave.
+    let mutable searched: (SourceFile list * Resident.Said list) option = None
+    let check everywhere : Resident.Check * (unit -> bool) =
+        match read () with
+        | Ok sources ->
+            let check = checkOnce catalog checker sources everywhere
+            let more go =
+                let found = check.More go
+                found |> Option.iter (fun found -> searched <- Some(sources, found))
+                found
+            let before () = searched |> Option.filter (fst >> (=) sources) |> Option.map snd
+            { check with More = more; Found = before }, (fun () -> read () = Ok sources)
+        | Error unread ->
+            let unread = [ Resident.Aside(string unread); Resident.Code 2 ]
+            { First = (fun () -> unread); More = (fun _ -> None); Found = fun () -> None }, (fun () -> false)
+    use stop = new DotElm.StopSignals()
+    Resident.stay project (Resident.nameOf place.Key) check |> _.RunSynchronously(Host.live, stop.Token) |> ignore
+    0
 
 let private checkEverything (options: Options) (surroundings: Surroundings) =
     let project = options["--project"]
@@ -580,38 +635,51 @@ let private checkEverything (options: Options) (surroundings: Surroundings) =
     elif sources |> List.countBy _.Id |> List.exists (fun (_, count) -> count > 1) then
         problem "Module names must be unique across src/, checks/ and tests/. Rename a duplicate module."
     else
-        let everywhere, watches = options.ContainsKey "--all", options.ContainsKey "--watch"
+        let has = options.ContainsKey
+        let everywhere = has "--all"
         let last = LastAnswer(options, sources)
-        match (if everywhere || watches then None else last.Find()) with
+        let place = if has "--alone" || has "--watch" || has "--stay" then None else memoryOf options
+        let alone () =
+            match verificationCatalog options () with
+            | Error problems -> problem (Diagnostics.text problems)
+            | Ok catalog ->
+                let checker = makeChecker options surroundings catalog
+                match memoryOf options with
+                | _ when has "--watch" ->
+                    noticed catalog sources |> ignore
+                    watchEverything checker project everywhere
+                | Some place when has "--stay" -> stay options catalog checker place
+                | _ ->
+                    let say = tell last.Keep
+                    let check = checkOnce catalog checker sources everywhere
+                    let codeOf said =
+                        match said with
+                        | Resident.Code code -> Some code
+                        | _ -> None
+                    let first = check.First()
+                    List.iter say first
+                    let stays = place.IsSome && Resident.start () |> Host.get
+                    match List.tryPick codeOf first with
+                    | Some code -> code
+                    | None when stays && not everywhere ->
+                        say Resident.Later
+                        0
+                    | None ->
+                        let more = check.More(fun () -> true) |> Option.defaultValue [ Resident.Code 0 ]
+                        List.iter say more
+                        List.pick codeOf more
+        let isAgain = not (everywhere || has "--watch" || has "--stay")
+        match (if isAgain then last.Find() else None) with
         | Some(notices, words) ->
             List.iter Say.asideLine notices
             Say.text words
             0
         | None ->
-            match verificationCatalog options () with
-            | Error problems -> problem (Diagnostics.text problems)
-            | Ok catalog ->
-                noticed catalog sources |> ignore
-                let assemblies = assemblies options
-                let recordings = Kept.Checker(project, catalog, assemblies, surroundings)
-                let checker =
-                    Everything.Checker(
-                        project,
-                        catalog,
-                        assemblies,
-                        surroundings,
-                        recordings = recordings.Check,
-                        ?memory = memoryOf options
-                    )
-                if watches then
-                    use stop = new DotElm.StopSignals()
-                    Everything.watch checker everywhere ((Project.checksReader project).Poll Say.aside) Say.text
-                    |> _.RunSynchronously(Host.live, stop.Token)
-                    |> ignore
-                    0
-                else
-                    let notices = Bootstrap.notices catalog sources |> List.ofSeq
-                    checkOnce checker sources everywhere (fun words -> last.Keep(notices, words))
+            let running =
+                place
+                |> Option.bind (fun place ->
+                    Resident.ask project (Resident.nameOf place.Key) everywhere (tell last.Keep) |> Host.get)
+            running |> Option.defaultWith alone
 
 /// The services of this machine and those that libraries add.
 let private servicesOf (assemblies: Reflection.Assembly list) =

@@ -1,0 +1,194 @@
+/// A checker that stays after `dotelm check`, so that the next one only does what an edit can touch. Each project has
+/// its own, on a pipe of this user's with a name made from all that it depends on: a new version of the tool or of a
+/// library never asks an old one.
+module DotElm.Cli.Resident
+
+open System
+open System.IO
+open System.Reflection
+open System.Text.Json
+open Axial
+open Axial.FileSystem
+open Axial.Network
+open Axial.Process
+open DotElm.Cli.Host
+
+/// How long it stays without a question.
+let private Patience = TimeSpan.FromMinutes 10.
+
+/// One question is a word. What limits a line is what one text can hold.
+let private longest = Int32.MaxValue
+
+/// What a check says, in the order in which it says it.
+type Said =
+    | Text of string
+    /// Among the errors, which another program does not read as the answer.
+    | Aside of string
+    | Code of int
+    /// All is right so far, and the search for missing rules goes on after the command has ended.
+    | Later
+
+/// The first answer, and then the search for missing rules. What ends with a `Code` is all there is to say.
+type Check = {
+    First: unit -> Said list
+    /// Goes on for as long as it is told to. None when it was cut short.
+    More: (unit -> bool) -> Said list option
+    /// What a search of the same program found before.
+    Found: unit -> Said list option
+}
+
+let private isLast said =
+    match said with
+    | Code _
+    | Later -> true
+    | Text _
+    | Aside _ -> false
+
+let nameOf (key: byte array) = "dotelm-check-" + Convert.ToHexString(key).Substring(0, 24).ToLowerInvariant()
+
+let private written said =
+    match said with
+    | Text words -> "T" + JsonSerializer.Serialize words
+    | Aside words -> "A" + JsonSerializer.Serialize words
+    | Code code -> "C" + string<int> code
+    | Later -> "L"
+
+let private read (line: string) =
+    match line[0] with
+    | 'T' -> Text(JsonSerializer.Deserialize<string>(line.Substring 1))
+    | 'A' -> Aside(JsonSerializer.Deserialize<string>(line.Substring 1))
+    | 'L' -> Later
+    | _ -> Code(int (line.Substring 1))
+
+/// Beside what is remembered: the name of the checker that runs and its process, so that nobody waits for one that is
+/// not there. Without its own note a checker ends: the project is gone, its obj/ was deleted to begin from nothing, or
+/// another took its place.
+let noteOf (project: string) = Path.Combine(Path.GetFullPath project, "obj", "dotelm", "checker")
+
+let private noteIn project : Flow<Host, 'problem, string> =
+    FileSystem.readAllText (noteOf project) |> Flow.recover (fun _ -> Flow.succeed "")
+
+/// The questions so far, those that were dealt with, and when the last one was.
+type private Asked = { Mine: int ref; Done: int ref; Last: TimeSpan ref }
+
+/// Answers one question. Whoever asked can leave as soon as the first answer is known; the search goes on until someone
+/// asks about another program. `isSame` says whether the files are still those that are searched.
+let private answered (asked: Asked) (check: Check) (isSame: unit -> bool) everywhere say = flow {
+    let mine = asked.Mine.Value
+    let! first = Flow.fromBlocking (fun _ -> check.First())
+    do! say first
+    if not (List.exists isLast first) then
+        match (if everywhere then None else check.Found()) with
+        | Some found -> do! say found
+        | None ->
+            if not everywhere then do! say [ Later ]
+            let goesOn (stop: Threading.CancellationToken) =
+                not stop.IsCancellationRequested && (asked.Mine.Value = mine || isSame ())
+            let! more = Flow.fromBlocking (fun stop -> check.More(fun () -> goesOn stop))
+            if everywhere then do! say (Option.defaultValue [ Code 0 ] more)
+}
+
+/// Stays until nobody has asked for a while or its note is gone. `check` is given whether to search everywhere, and
+/// gives with a check whether the files are still the same.
+let stay (project: string) (name: string) (check: bool -> Check * (unit -> bool)) : Flow<Host, NetworkError, unit> =
+    flow {
+        let! turn = Semaphore.make 1
+        let! begun = Clock.elapsed
+        let asked = { Mine = ref 0; Done = ref 0; Last = ref begun }
+        let! listener = Network.listen (Network.local name)
+        let note = $"{name} {Environment.ProcessId}"
+        do!
+            Files.writeAtomic (noteOf project) (Text.Encoding.UTF8.GetBytes note)
+            |> Flow.recover (fun _ -> Flow.succeed ())
+        let deal question say =
+            Threading.Interlocked.Increment asked.Mine |> ignore
+            flow {
+                let everywhere = question = "all"
+                let! check, isSame = Flow.fromBlocking (fun _ -> check everywhere)
+                do! answered asked check isSame everywhere say
+            }
+            |> Semaphore.withPermit turn
+            |> Flow.ensuring (
+                flow {
+                    let! now = Clock.elapsed
+                    asked.Last.Value <- now
+                    Threading.Interlocked.Increment asked.Done |> ignore
+                }
+            )
+        let answer connection =
+            flow {
+                match! Network.readLine longest connection with
+                | Some question ->
+                    let say said =
+                        said
+                        |> Flow.traverse (fun part -> Network.writeLine (written part) connection)
+                        |> Flow.map ignore
+                    do! deal question say
+                | None -> ()
+            }
+            // Someone who left does not need the rest.
+            |> Flow.recover (fun (_: NetworkError) -> Flow.succeed ())
+        let! server = Network.serve 100 answer listener |> Flow.fork
+        // Whoever started it was told that the search goes on.
+        let! _ = deal "new" (fun _ -> Flow.succeed ()) |> Flow.fork
+        let isNeeded = ref true
+        while isNeeded.Value do
+            do! Flow.sleep (TimeSpan.FromSeconds 5.)
+            let! found = noteIn project
+            let! now = Clock.elapsed
+            let isBusy = asked.Mine.Value <> asked.Done.Value
+            isNeeded.Value <- found = note && (isBusy || now - asked.Last.Value < Patience)
+        do! Fiber.interrupt server |> Flow.ignore
+        let! found = noteIn project
+        if found = note then do! FileSystem.deleteFile (noteOf project) |> Flow.recover (fun _ -> Flow.succeed ())
+    }
+    |> Flow.scoped
+
+/// Asks the checker of the project, when one with this name runs, and gives each thing it says to `say` at once. None
+/// when there is no such checker, or when it was lost before it said how it ended.
+let ask (project: string) (name: string) everywhere (say: Said -> unit) : Flow<Host, Never, int option> =
+    let rec listen connection = flow {
+        match! Network.readLine longest connection with
+        | None -> return None
+        | Some line ->
+            let said = read line
+            say said
+            match said with
+            | Code code -> return Some code
+            | Later -> return Some 0
+            | Text _
+            | Aside _ -> return! listen connection
+    }
+    flow {
+        let! note = noteIn project
+        if not (note.StartsWith(name + " ")) then
+            return None
+        else
+            let question = if everywhere then "all" else "new"
+            return!
+                flow {
+                    let! connection = Network.connect (Network.local name)
+                    do! Network.writeLine question connection
+                    return! listen connection
+                }
+                |> Flow.scoped
+                |> Flow.recover (fun _ -> Flow.succeed None)
+    }
+
+/// Whether a checker can stay. Only the tool itself can be started again, and no program that has it as a library.
+let canStart = not (OperatingSystem.IsWindows()) && Assembly.GetEntryAssembly() = Assembly.GetExecutingAssembly()
+
+/// Starts this command again as a checker that stays, and says whether that worked. It lets go of the input and output
+/// that it is given, as someone may wait for those to close.
+let start () : Flow<Host, Never, bool> =
+    if not canStart then
+        Flow.succeed false
+    else
+        let path, given = Environment.ProcessPath, Environment.GetCommandLineArgs() |> List.ofArray
+        // The first of these is the assembly. `dotnet` needs it, and the program's own executable does not.
+        let given = if Path.GetFileNameWithoutExtension path = "dotnet" then given else given.Tail
+        let letGo = """trap '' HUP; exec "$0" "$@" </dev/null >/dev/null 2>&1"""
+        Process.commandArgs "/bin/sh" ("-c" :: letGo :: path :: given @ [ "--stay" ])
+        |> Process.launch
+        |> Flow.map (fun () -> true)
+        |> Flow.recover (fun _ -> Flow.succeed false)

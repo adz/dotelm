@@ -23,7 +23,12 @@ type internal Memory = {
 let internal nothing = { Proofs = []; Passed = []; Searched = Set.empty }
 
 /// Where a project's memory is, and what it holds for: another compiler begins with none.
-type Place = { Path: string; Key: byte array }
+type Place = {
+    /// The folder of the project.
+    Project: string
+    Path: string
+    Key: byte array
+}
 
 let private many write (out: BinaryWriter) items =
     out.Write(List.length items)
@@ -190,8 +195,11 @@ let internal load (place: Place) : Flow<Host, Never, Memory> =
 /// Where nothing can be written, the next check begins from nothing.
 let internal save (place: Place) (memory: Memory) : Flow<Host, Never, unit> =
     flow {
-        let content = pack memory
-        do! FileSystem.createDirectory (Path.GetDirectoryName place.Path)
-        do! Files.writeAtomic place.Path (Array.concat [ place.Key; SHA256.HashData content; content ])
+        // A checker that stays may still work when its project is deleted, which must not bring the folder back.
+        let! isThere = FileSystem.directoryExists place.Project
+        if isThere then
+            let content = pack memory
+            do! FileSystem.createDirectory (Path.GetDirectoryName place.Path)
+            do! Files.writeAtomic place.Path (Array.concat [ place.Key; SHA256.HashData content; content ])
     }
     |> Flow.recover (fun _ -> Flow.succeed ())

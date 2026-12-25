@@ -18,11 +18,13 @@ dotelm COMMAND --help tells all of one.
 """
 
 let private commands =
-    """dotelm check --project DIR [--watch] [--all] [--library DIR]... [--assembly FILE]... [--libraries DIR]
+    """dotelm check --project DIR [--watch] [--all] [--alone] [--library DIR]... [--assembly FILE]... [--libraries DIR]
     Says whether the program is right: its types, its rules and its tests in one answer, and then which changes to it no
     rule or test would notice. With --watch it answers again whenever a file is saved. Exits with 1 when something is
     wrong. A rule that is tested but not proved is told, and stops only a release. What was proved and tested before is
     remembered in DIR/obj, and changes are tried only in what is new; with --all they are tried in the whole program.
+    A checker stays in the background for ten minutes, which makes the next answer quick and looks for missing rules
+    meanwhile: check again to see them. With --alone none stays, and one command does it all.
 dotelm new DIR [--control]
     Starts a project in the new folder DIR: a small program that checks and runs, with a rule, a test and instructions
     for coding agents. With --control it is a control program with a pretend plant.

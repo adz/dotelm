@@ -2,8 +2,8 @@
 
 This is Elm, compiled by dotelm to .NET. There is no browser and no `Html`.
 
-- Run `dotelm check --project .` after every change. The work is done when it says `OK`. The `dotelm` MCP server in
-  `.mcp.json` has the same check as a tool, and is faster.
+- Run `dotelm check --project .` after every change. When it says `OK`, run it once more: it then tells which rules
+  are missing. The `dotelm` MCP server in `.mcp.json` has the same check as a tool.
 - Before you use a library, see what it has: `dotelm docs Control`.
 - For settings, let `main` take a record: `main : Settings -> Task String ()`. `dotelm run` fills it from
   `settings.json`, or from environment variables such as `SETTING_TCP_PORT` for `tcpPort`.

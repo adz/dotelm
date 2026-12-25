@@ -144,8 +144,9 @@ Take a missing rule from what the program is for, not from the code. A rule that
 code does, and so says nothing.
 
 The check remembers in `obj/` what it proved and tested, and does only what a change can touch, also when you start it
-again. When nothing changed since the last good answer, it gives that answer again at once. Changes are tried where the code is new or where something was missing. To try them in the whole program, for
-example after removing a rule, use `dotelm check --project . --all`. To begin from nothing, delete `obj/`.
+again. When nothing changed since the last good answer, it gives that answer again at once. Changes are tried where the
+code is new or where something was missing. To try them in the whole program, for example after removing a rule, use
+`dotelm check --project . --all`. To begin from nothing, delete `obj/`.
 
 A mistake such as `( wanted, onShelf - wanted + 1 )` is told with values that show it in compiled code:
 
@@ -156,6 +157,13 @@ src/Stock.elm:7:5: this rule is broken
 
 Without `--watch` it answers once, and exits with 1 when something is wrong. A rule that is only tested, because no proof
 was found, is told and stops only a release.
+
+The first such check leaves a checker running in the background, and the next ones ask it. In a program of 1,000 lines
+the answer after a change takes 0.3 seconds instead of 1.6. The command ends as soon as it is known whether the
+program is right. The checker then looks for missing rules, and the next check tells what it found. It stops when
+nobody has asked for ten minutes, or when `obj/` or the whole project is deleted. It takes about 250 MB, and 900 MB
+for 100,000 lines. With `--alone` one command does everything and nothing stays, as you may want on a build server. On
+Windows no checker stays yet.
 
 The parts are commands of their own when you need their options: `prove` ([checks.md](checks.md)), `test`
 ([test.md](test.md)) and `mutate` ([mutate.md](mutate.md)). [codes.md](codes.md) lists every code. A coding agent gets the

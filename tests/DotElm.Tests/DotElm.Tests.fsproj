@@ -77,6 +77,7 @@
     <Compile Include="CliOutputTests.fs" />
     <Compile Include="VerificationSelectionTests.fs" />
     <Compile Include="CheckTests.fs" />
+    <Compile Include="ResidentTests.fs" />
     <Compile Include="NewTests.fs" />
     <Compile Include="AnyResultTests.fs" />
     <Compile Include="RuleRequirementTests.fs" />
