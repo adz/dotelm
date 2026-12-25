@@ -57,6 +57,54 @@ let private assemble catalog (files: SourceFile list) =
         | Error problems -> failwith (String.Join("\n", problems))
     lower, make
 
+/// Times one program and those in C# by hand that do the same, taking turns, and prints a line.
+let private compare (image: System.Reflection.Assembly) (name: string) (answer: int64) =
+    let compiled = image.GetType("Programs").GetMethod(name).CreateDelegate<Func<DotElm.Unit, int64>>()
+    let byHand (kind: System.Type) =
+        let name = if name = "runListWithCore" then "runList" else name
+        match kind.GetMethod(string (Char.ToUpperInvariant name[0]) + name.Substring 1) with
+        | null -> None
+        | found -> Some(found.CreateDelegate<Func<int64>>())
+    let reference = byHand typeof<Reference.Programs>
+    let changing = byHand typeof<Reference.Changing>
+    let mine = ResizeArray<float>()
+    let theirs = ResizeArray<float>()
+    let inPlace = ResizeArray<float>()
+    let mutable myBytes, theirBytes = 0L, 0L
+    for round in -3 .. 20 do
+        let ours () =
+            let found, time, bytes = timed (fun () -> compiled.Invoke(DotElm.Unit()))
+            if found <> answer then failwith $"{name} gave {found}, not {answer}."
+            if round > 0 then mine.Add time
+            myBytes <- bytes
+        let hand () =
+            match reference with
+            | Some reference ->
+                let found, time, bytes = timed reference.Invoke
+                if found <> answer then failwith $"{name} in C# gave {found}, not {answer}."
+                if round > 0 then theirs.Add time
+                theirBytes <- bytes
+            | None -> ()
+        match changing with
+        | Some changing ->
+            let found, time, _ = timed changing.Invoke
+            if found <> answer then failwith $"{name} in C# that changes in place gave {found}, not {answer}."
+            if round > 0 then inPlace.Add time
+        | None -> ()
+        if round % 2 = 0 then
+            ours ()
+            hand ()
+        else
+            hand ()
+            ours ()
+    let median (items: ResizeArray<float>) = (items |> Seq.sort |> Array.ofSeq)[items.Count / 2]
+    let other, ratio =
+        if theirs.Count = 0 then "-", "-" else summary (List.ofSeq theirs), $"%.2f{median mine / median theirs}"
+    let fastest, distance =
+        if inPlace.Count = 0 then "-", "-" else $"%.2f{median inPlace}", $"%.1f{median mine / median inPlace}"
+    let compared = $"%-18s{name} %-32s{summary (List.ofSeq mine)} %-32s{other} %-5s{ratio}"
+    printfn $"{compared} %8s{fastest} %6s{distance} %d{myBytes} %d{theirBytes}"
+
 let run catalog (application: SourceFile list) =
     let home = { Package = "app"; Name = [ "Programs" ] }
     let source = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Programs.elm"))
@@ -65,48 +113,15 @@ let run catalog (application: SourceFile list) =
     let image = context.LoadFromStream(new MemoryStream(make (lower ())))
     (Activator.CreateInstance(image.GetType "Image") :?> DotElm.ElmImage).Start()
     printfn
-        "milliseconds         Elm, median [range]             C# by hand                      ratio   Elm bytes    C# bytes"
+        "%-18s%-32s %-32s %-5s %8s %6s bytes"
+        "milliseconds"
+        " Elm, median [range]"
+        " C# by hand"
+        "ratio"
+        "in place"
+        "ratio"
     for name, answer in expected do
-        let compiled = image.GetType("Programs").GetMethod(name).CreateDelegate<Func<DotElm.Unit, int64>>()
-        let reference =
-            match
-                typeof<Reference.Programs>
-                    .GetMethod(
-                        if name = "runListWithCore" then
-                            "RunList"
-                        else
-                            string (Char.ToUpperInvariant name[0]) + name.Substring 1
-                    )
-            with
-            | null -> None
-            | found -> Some(found.CreateDelegate<Func<int64>>())
-        let mine = ResizeArray<float>()
-        let theirs = ResizeArray<float>()
-        let mutable myBytes, theirBytes = 0L, 0L
-        for round in -3 .. 20 do
-            let ours () =
-                let found, time, bytes = timed (fun () -> compiled.Invoke(DotElm.Unit()))
-                if found <> answer then failwith $"{name} gave {found}, not {answer}."
-                if round > 0 then mine.Add time
-                myBytes <- bytes
-            let hand () =
-                match reference with
-                | Some reference ->
-                    let found, time, bytes = timed reference.Invoke
-                    if found <> answer then failwith $"{name} in C# gave {found}, not {answer}."
-                    if round > 0 then theirs.Add time
-                    theirBytes <- bytes
-                | None -> ()
-            if round % 2 = 0 then
-                ours ()
-                hand ()
-            else
-                hand ()
-                ours ()
-        let median (items: ResizeArray<float>) = (items |> Seq.sort |> Array.ofSeq)[items.Count / 2]
-        let other, ratio =
-            if theirs.Count = 0 then "-", "-" else summary (List.ofSeq theirs), $"%.2f{median mine / median theirs}"
-        printfn $"%-18s{name} %-32s{summary (List.ofSeq mine)} %-32s{other} %-5s{ratio} %12d{myBytes} %12d{theirBytes}"
+        compare image name answer
     let lower, make = assemble catalog application
     let rounds = [
         for _ in 0..5 ->
