@@ -16,7 +16,7 @@ Median of 20 runs in milliseconds, 26 December 2026, Intel i5-10310U, .NET 10.0.
 | `Dict` of 100,000 numbers: insert, update, get, fold | 99 | 181 | 0.55 |
 | `Dict` of 30,000 strings: insert, get | 41 | 48 | 0.86 |
 | `Set` of 50,000: build, intersect, union | 148 | 173 | 0.86 |
-| `Array` of 100,000: push, set, get, map | 24 | 200 | 0.12 |
+| `Array` of 100,000: push, set, get, map | 21 | 200 | 0.11 |
 | Change one of 200 records in a list and count some, 5,000 times | 26 | 8.9 | 3.0 |
 | Join, split, parse and filter 20,000 lines of text | 18 | 11.8 | 1.5 |
 
@@ -37,7 +37,7 @@ The ratios below 1 do not mean that Elm is faster than C# in general. C# that ch
 | `Dict` | 99 | 5.6 | 18 times |
 | `Dict` with strings | 41 | 3.6 | 12 times |
 | `Set` | 148 | 7.2 | 20 times |
-| `Array` | 24 | 1.0 | 25 times |
+| `Array` | 21 | 1.0 | 21 times |
 | List of records | 26 | 3.0 | 9 times |
 | Text | 18 | 5.5 | 3 times |
 
@@ -57,7 +57,7 @@ answers either way. On 26 December 2026 it changed these times, in milliseconds,
 | `Dict` of numbers | 216 | 99 | 183 to 19 MB |
 | `Dict` of strings | 57 | 41 | 41 to 11 MB |
 | `Set` | 213 | 148 | 326 to 37 MB |
-| `Array` | 84 | 24 | 147 to 39 MB |
+| `Array` | 84 | 21 | 147 to 27 MB |
 | AVL tree | 89 | 69 | 120 to 13 MB |
 | Own list | 320 | 182 | 160 to 80 MB |
 | Record update | 9.5 | 10.6 | none |
@@ -73,8 +73,8 @@ Tests, checks and `dotelm check` run the program that copies.
 A list or a constructor whose parts are all written in the code, as `Add 5` or `[ 1, 2, 3 ]`, is made the first time and
 then used again. That took the record program from 14 ms to 9.6, as each of its messages was made anew before.
 
-`Dictionary` and `HashSet` keep no order, as `Dict` and `Set` do, but these jobs do not need it. The array program
-adds 100,000 items one at a time, and each costs a copy of up to 31 others in Elm.
+`Dictionary` and `HashSet` keep no order, as `Dict` and `Set` do, but these jobs do not need it. About half of
+the array program's time is `Array.set` at scattered places, each of which is found through three or four blocks.
 
 Both arithmetic times move between runs: Elm's has been 2.45 to 3.4 and C#'s 1.7 or 2.3. Elm's costs more than .NET's
 own checked instructions because an overflow fault says where it happened and with which numbers. When the second number is written in the code, as in

@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 
 namespace DotElm.Core;
 
@@ -8,7 +9,13 @@ public static class Lists
     public static ElmList<A> Cons<A>(A head, ElmList<A> tail) => new(head, tail);
 
     [Elm("Elm.Kernel.List.fromArray")]
-    public static ElmList<A> FromArray<A>(JsArray<A> items) => ElmList<A>.Of(items.Items);
+    public static ElmList<A> FromArray<A>(JsArray<A> items)
+    {
+        var list = ElmList<A>.Empty;
+        for (var index = items.Items.Length - 1; index >= 0; index--)
+            list = new(items.Items[index], list);
+        return list;
+    }
 
     [Elm("Elm.Kernel.List.toArray")]
     public static JsArray<A> ToArray<A>(ElmList<A> items) => new(items.ToArray());
@@ -220,12 +227,30 @@ public static class Lists
     }
 }
 
-/// <summary>An array that is never changed once made.</summary>
+/// <summary>Memory with room behind the items of an array. Arrays of different lengths can use the same, as each looks
+/// at its own items only. Whoever takes the next place, <c>Used</c>, is the only one that may write there.</summary>
+internal sealed class Room<A>(A[] places, int used)
+{
+    internal readonly A[] Places = places;
+    internal int Used = used;
+}
+
+/// <summary>An array. Only a program with marks changes one, when nobody else can see it.</summary>
 [ElmType("Elm.JsArray.JsArray"), ElmType("Elm.Kernel.List.Array")]
-public sealed class JsArray<A>(A[] items) : ElmPart
+public sealed class JsArray<A> : ElmPart
 {
     public static readonly JsArray<A> Empty = new([]);
-    internal readonly A[] Items = items;
+    readonly A[] places;
+    readonly int count;
+
+    /// <summary>Null when nobody else can have the memory of this array, so that it may be written to.</summary>
+    internal readonly Room<A> Room;
+
+    internal JsArray(A[] items) => (places, count) = (items, items.Length);
+
+    internal JsArray(Room<A> room, int count) => (places, this.count, Room) = (room.Places, count, room);
+
+    internal Span<A> Items => new(places, 0, count);
 
     public override bool Same(ElmValue other, Equality work)
     {
@@ -274,12 +299,12 @@ public static class JsArrays
     }
 
     [Elm("Elm.Kernel.JsArray.unsafeGet")]
-    public static A Get<A>(long index, JsArray<A> array) => array.Items[index];
+    public static A Get<A>(long index, JsArray<A> array) => array.Items[checked((int)index)];
 
     [Elm("Elm.Kernel.JsArray.unsafeSet")]
     public static JsArray<A> Set<A>(long index, A item, JsArray<A> array)
     {
-        var items = (A[])array.Items.Clone();
+        var items = array.Items.ToArray();
         items[index] = item;
         return new(items);
     }
@@ -288,9 +313,9 @@ public static class JsArrays
     /// items too, so those are marked.</summary>
     public static JsArray<A> SetMarked<A>(long index, A item, JsArray<A> array)
     {
-        if (!array.Shared)
+        if (!array.Shared && array.Room is null)
         {
-            array.Items[index] = item;
+            array.Items[(int)index] = item;
             return array;
         }
         var made = Set(index, item, array);
@@ -300,19 +325,38 @@ public static class JsArrays
         return made;
     }
 
+    /// <summary>For a program with marks: an array with one more item. It uses the same memory when there is room and
+    /// no other array took it. Both have the items before it, so those are marked. In an array that was made here, all
+    /// but the last are marked already.</summary>
     public static JsArray<A> PushMarked<A>(A item, JsArray<A> array)
     {
-        if (array.Shared)
+        var count = array.Items.Length;
+        var room = array.Room;
+        // No test can show that these marks are needed, as what `Array.get` gives is marked anyway.
+        if (room is not null)
+            Marks.Shared(array.Items[count - 1]);
+        else
             foreach (var other in array.Items)
                 Marks.Shared(other);
-        return Push(item, array);
+        if (
+            room is null
+            || count == room.Places.Length
+            || Interlocked.CompareExchange(ref room.Used, count + 1, count) != count
+        )
+        {
+            var places = new A[Math.Max(4, count * 2)];
+            array.Items.CopyTo(places);
+            room = new(places, count + 1);
+        }
+        room.Places[count] = item;
+        return new(room, count + 1);
     }
 
     [Elm("Elm.Kernel.JsArray.push")]
     public static JsArray<A> Push<A>(A item, JsArray<A> array)
     {
         var items = new A[array.Items.Length + 1];
-        array.Items.CopyTo(items, 0);
+        array.Items.CopyTo(items);
         items[^1] = item;
         return new(items);
     }
@@ -356,7 +400,7 @@ public static class JsArrays
     public static JsArray<A> Slice<A>(long from, long to, JsArray<A> array)
     {
         var (start, end) = Strings.Between(from, to, array.Items.Length);
-        return start >= end ? JsArray<A>.Empty : new(array.Items[start..end]);
+        return start >= end ? JsArray<A>.Empty : new(array.Items[start..end].ToArray());
     }
 
     /// <summary>Adds items until there are <paramref name="most"/>.</summary>
@@ -365,8 +409,8 @@ public static class JsArrays
     {
         var count = (int)Math.Min(Math.Max(0, most - first.Items.Length), second.Items.Length);
         var items = new A[first.Items.Length + count];
-        first.Items.CopyTo(items, 0);
-        Array.Copy(second.Items, 0, items, first.Items.Length, count);
+        first.Items.CopyTo(items);
+        second.Items[..count].CopyTo(items.AsSpan(first.Items.Length));
         return new(items);
     }
 }

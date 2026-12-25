@@ -213,7 +213,8 @@ public static class Strings
     }
 
     [Elm("Elm.Kernel.String.join")]
-    public static string Join(string separator, JsArray<string> parts) => string.Join(separator, parts.Items);
+    public static string Join(string separator, JsArray<string> parts) =>
+        string.Join(separator, (ReadOnlySpan<string>)parts.Items);
 
     [Elm("Elm.Kernel.String.slice")]
     public static string Slice(long from, long to, string text)

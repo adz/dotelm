@@ -582,6 +582,48 @@ holding tree _ =
     tree
 
 
+{-| Arrays that grew from the same one can have the same memory, each with items of its own.
+-}
+grownTwice : Array Tree -> String
+grownTwice trees =
+    let
+        grown =
+            Array.push (insert 30 Empty) trees
+
+        one =
+            Array.push (insert 31 Empty) grown
+
+        other =
+            Array.push (insert 32 Empty) grown
+
+        overwritten =
+            Array.set 0 Empty one
+    in
+    Debug.toString ( grown, one, ( other, overwritten ) )
+
+
+{-| The last item of the shorter array is changed in the longer one.
+-}
+changedInLonger : Array Tree -> String
+changedInLonger trees =
+    let
+        grown =
+            Array.push (insert 33 Empty) trees
+
+        longer =
+            Array.push (insert 34 Empty) grown
+
+        changed =
+            case Array.get 2 longer of
+                Just tree ->
+                    insert 35 tree
+
+                Nothing ->
+                    Empty
+    in
+    Debug.toString ( changed, Array.map (insert 36) longer, grown )
+
+
 special : String
 special =
     let
@@ -606,5 +648,7 @@ special =
         , givenTwice (always (tree ()))
         , givenTwice (\_ -> fixedTree)
         , givenTwice (\key -> Maybe.withDefault Empty (Dict.get key (Dict.singleton 0 same)))
+        , grownTwice (Array.fromList [ tree (), tree () ])
+        , changedInLonger (Array.push (tree ()) (Array.push (tree ()) Array.empty))
         , slicedFirst (List.foldl Array.push Array.empty (List.range 1 1500))
         ]
