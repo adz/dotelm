@@ -301,8 +301,7 @@ A full check is deliberately incomplete. Reaching a limit gives an unproved answ
 - z3 queries: a wall-clock timeout including input transmission, 1 MiB of term text, 20,000 terms and 256 MiB of memory.
   Expired queries have their whole process tree killed and reaped.
 
-Full checks omit aggregate quick limits. Source checking/lowering takes additional time. Solver implementation,
-resident APIs, cache rules and measurements are in [prover.md](../dev-docs/prover.md).
+Full checks omit aggregate quick limits. Source checking/lowering takes additional time.
 
 ## Verification report contract
 

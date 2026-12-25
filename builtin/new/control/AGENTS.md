@@ -4,8 +4,7 @@ This is Elm, compiled by dotelm to .NET. There is no browser and no `Html`.
 
 - Run `dotelm check --project .` after every change. The work is done when it says `OK`. The `dotelm` MCP server in
   `.mcp.json` has the same check as a tool, and is faster.
-- Before using a library, see what it has: `dotelm inspect --project . look '{"module":"Terminal"}'`, or the `look` tool.
-  Without a module it lists them all. Names from newer or older Elm packages may not exist here.
+- Before you use a library, see what it has: `dotelm docs Control`.
 - For settings, let `main` take a record: `main : Settings -> Task String ()`. `dotelm run` fills it from
   `settings.json`, or from environment variables such as `SETTING_TCP_PORT` for `tcpPort`.
 - Put decisions in modules that only calculate. Keep `Task` in `Main`, or a rule about them cannot be proved.
@@ -29,3 +28,19 @@ This is Elm, compiled by dotelm to .NET. There is no browser and no `Html`.
   outputs: is it still safe if nobody changes it any more? If not, forbid it with an `ensures`, for example that a tank
   is never heated and drained together.
 - `plant/` is the .NET code that talks to the equipment. It has no decisions in it.
+
+## Documentation
+
+All of it is in `docs/`, for reading and searching:
+
+- `docs/control.md`: the guide to control programs. `docs/modbus.md`: devices that speak Modbus.
+- `docs/library/`: a page for each module that you can use, with every type, description and example, such as
+  `docs/library/Dict.md`. `docs/library/README.md` lists them.
+- `docs/language.md`: what the language accepts and exactly what it means, such as how large an `Int` gets.
+- `docs/checks.md`: rules, with `requires`, `ensures` and `invariant`, and what each answer of a check rests on.
+- `docs/test.md`: tests, also with random values and snapshots.
+- `docs/codes.md`: what each error code means. `docs/mutate.md`: finding what no rule or test notices.
+
+From the command line, `dotelm docs` lists the modules, `dotelm docs Dict` gives the names and types of one,
+`dotelm docs Dict.update` all about one name, and `dotelm docs --search "String -> Maybe Int"` finds one. The project's
+own modules are there too. Look before you use a name: those of newer or older Elm packages may not exist here.

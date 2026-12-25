@@ -31,6 +31,7 @@ Start with `dotelm new shop`, or `dotelm new tank --control` for a program that 
 | Read | For |
 | --- | --- |
 | [Getting started](docs/getting-started.md) | Set up, prove a module, find a missing condition, build |
+| [Library reference](docs/library/README.md) | Every module and function, with types and examples; also `dotelm docs` |
 | [The language](docs/language.md) | What source is accepted, and exactly what it means |
 | [Control programs](docs/control.md) | Fixed scans, safe outputs on a fault, and a pretend machine to test against |
 | [Modbus](docs/modbus.md) | Reading and writing devices over Modbus TCP |

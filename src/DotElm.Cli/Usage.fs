@@ -9,8 +9,8 @@ let overview =
 dotelm check --project .          is the program right? Types, rules and tests in one answer; --watch goes on
 dotelm run --project .            builds and runs it; arguments for the program come after --
 dotelm format --project .         lays the code out
-dotelm inspect --project . look   lists the modules, also those of the libraries that come with the tool
-dotelm inspect --project . look '{"module":"FileSystem"}'    what a module has, with types
+dotelm docs                      what there is to use; dotelm docs Dict for one module, dotelm docs Dict.insert for all
+                                 about one name, and dotelm docs --search TEXT to find one
 dotelm build --project . --out FILE    makes a .NET assembly
 
 Also: approve, bind, convert, effects, language-server, mcp, mutate, prove, replay, serve, test.
@@ -40,6 +40,10 @@ dotelm build --project DIR --out FILE [--release] [--main Main.main] [--name NAM
 dotelm build --project DIR --pipe NAME [--main Main.main] [--name NAME] [--format text|json]
     Checks, builds and loads a development image in the running compiler. The last good version stays when a build
     fails.
+dotelm docs [MODULE | MODULE.name | name] [--search TEXT] [--project DIR] [--library DIR]... [--out DIR]
+    What there is to use: every module, what one has, or all about one name, with its type and examples. --search finds
+    names, types such as "String -> Maybe Int", and words in descriptions. In a folder with an elm.json it tells about
+    the project's own modules too, even when they have mistakes. --out writes it all as Markdown pages.
 dotelm mutate --project DIR [--count N] [--seed N] [--full] [--format text|json]
     [--library DIR]... [--libraries DIR]
     Changes the code and its conditions one small step at a time and proves each changed version. Says which

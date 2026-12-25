@@ -843,6 +843,10 @@ let offered catalog : ModuleId list = [
             { Package = id; Name = name }
 ]
 
+/// The same with what each was read from.
+let offeredSources catalog : (SourceFile * Module) list =
+    offered catalog |> List.choose (fun id -> Map.tryFind id catalog.Packages[id.Package].Sources)
+
 let private corePackage catalog = catalog.Profile.Primitives[Primitive.Int].Module.Package
 
 let private visible catalog (modules: Set<ModuleId>) (package: string) : Map<string list, ModuleId list> =

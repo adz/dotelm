@@ -12,7 +12,6 @@ increment number =
     number + 1
 ```
 
-This is the increment function in [examples/contracts](../examples/contracts).
 See [checks.md](checks.md) for proving it.
 
 ## Accepted Elm
@@ -36,8 +35,7 @@ JavaScript kernel code, elm/browser and elm/html are not supported. Ports pass E
 implementation.
 
 There is no ML value restriction or implicit Int/Float coercion. Opaque unions remain nominal; aliases and record rows
-remain structural. Foreign declarations do not change rank-1 inference. Library authors can declare foreign modules;
-see [boundary.md](boundary.md) and the [architecture](../dev-docs/architecture.md).
+remain structural. Foreign declarations do not change rank-1 inference. Library authors can declare foreign modules.
 
 A type variable named in an enclosing annotation keeps the same meaning in a nested annotation, including numeric
 constraints and extensible record tails. Only new names are quantified by the nested definition. Sibling annotations
@@ -85,8 +83,7 @@ Continuations must be indented beyond their declaration; sibling let bindings an
 column. Tokens within patterns and lambda arguments obey continuation indentation too.
 
 Delimiter nesting and recursive parser calls are limited to 128 and give a diagnostic when exceeded. An `else if` chain
-does not consume the nesting budget. Parser APIs, recovery and checker contracts are in
-[dev-docs/parser.md](../dev-docs/parser.md).
+does not consume the nesting budget.
 
 ## Meaning, where Elm leaves it to JavaScript
 

@@ -1,0 +1,45 @@
+# Library reference
+
+`dotelm docs --out docs/library` made it from the comments in the source of each library. The same is on
+the command line: `dotelm docs`, `dotelm docs Dict`, `dotelm docs Dict.get`, `dotelm docs --search TEXT`.
+
+| Module | What it is for |
+|---|---|
+| [Array](Array.md) | Lists with quick access to any place. |
+| [Basics](Basics.md) | Numbers, comparisons, Bool and the operators. Every module has these without an import. |
+| [Bitwise](Bitwise.md) | Operations on the bits of an Int. |
+| [Bytes](Bytes.md) | Data that is no text, as bytes. |
+| [Bytes.Decode](Bytes.Decode.md) | Reads values out of bytes. |
+| [Bytes.Encode](Bytes.Encode.md) | Writes values as bytes. |
+| [Char](Char.md) | Letters, digits and other characters. |
+| [Control](Control.md) | Runs control logic as a PLC does |
+| [Debug](Debug.md) | Shows values while you write a program, and `todo` for what is not written yet. |
+| [Dict](Dict.md) | A dictionary mapping unique keys to values. |
+| [File](File.md) | Files that a host lets someone choose. A program's own files are in FileSystem. |
+| [File.Download](File.Download.md) | Gives a file to whoever uses a host's program. |
+| [File.Select](File.Select.md) | Asks whoever uses a host's program to choose files. |
+| [FileSystem](FileSystem.md) | Files with text. |
+| [Http](Http.md) | Send HTTP requests. |
+| [Jobs](Jobs.md) | Several loops and jobs in one program, and what goes between them. |
+| [Json.Decode](Json.Decode.md) | Reads JSON into values. |
+| [Json.Encode](Json.Encode.md) | Writes values as JSON. |
+| [List](List.md) | Lists: map, filter, sort, fold and the like. |
+| [Maybe](Maybe.md) | A value that may be missing. |
+| [Modbus](Modbus.md) | Reads and writes equipment that speaks Modbus TCP |
+| [Platform](Platform.md) | Programs without a page, for a host to run. |
+| [Platform.Cmd](Platform.Cmd.md) | Work that a hosted program asks for. |
+| [Platform.Sub](Platform.Sub.md) | Events that a hosted program listens to. |
+| [Process](Process.md) | Waits, and runs tasks beside each other. |
+| [Random](Random.md) | Random values of any kind. |
+| [Result](Result.md) | A value, or what went wrong. |
+| [Set](Set.md) | A set of unique values. |
+| [Settings.Start](Settings.Start.md) | What the compiler calls when `main` takes a record. |
+| [String](String.md) | Text: split, join, convert, trim and the like. |
+| [Task](Task.md) | Work outside the program that may fail, one after the other. |
+| [Terminal](Terminal.md) | Programs on the command line |
+| [Time](Time.md) | The time now, time zones, days and months. |
+| [Tuple](Tuple.md) | Pairs of values. |
+| [Url](Url.md) | Takes a web address apart. |
+| [Url.Builder](Url.Builder.md) | Makes a web address. |
+| [Url.Parser](Url.Parser.md) | Turns the path of a web address into a value. |
+| [Url.Parser.Query](Url.Parser.Query.md) | Reads what comes after the ? of a web address. |

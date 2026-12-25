@@ -1,5 +1,8 @@
 foreign module Terminal exposing (Command, arguments, command, readAll, readLine, write, writeError, writeLine)
 
+{-| Programs on the command line: their arguments, input and output.
+-}
+
 import Task exposing (Task)
 
 

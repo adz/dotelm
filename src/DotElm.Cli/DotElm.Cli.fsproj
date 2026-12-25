@@ -32,6 +32,7 @@
     <Compile Include="TestSuite.fs" />
     <Compile Include="Remembered.fs" />
     <Compile Include="Everything.fs" />
+    <Compile Include="Docs.fs" />
     <Compile Include="Uses.fs" />
     <Compile Include="Inspect.fs" />
     <Compile Include="RecordingFile.fs" />
@@ -58,8 +59,10 @@
     <!-- The program finds these beside itself, so it needs nothing from this repository to run. -->
     <Content Include="../../builtin/*/elm.json;../../builtin/*/src/**/*.elm" Link="libraries/builtin/$([MSBuild]::MakeRelative($(MSBuildThisFileDirectory)../../builtin/, %(FullPath)))" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../builtin/new/**/*" Exclude="../../builtin/new/**/bin/**;../../builtin/new/**/obj/**;../../builtin/new/**/packages.lock.json" Link="libraries/new/$([MSBuild]::MakeRelative($(MSBuildThisFileDirectory)../../builtin/new/, %(FullPath)))" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="../../docs/programs.md" Link="libraries/new/app/docs/programs.md" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="../../docs/control.md;../../docs/modbus.md" Link="libraries/new/control/docs/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../docs/programs.md;../../docs/language.md;../../docs/checks.md;../../docs/test.md;../../docs/codes.md;../../docs/mutate.md" Link="libraries/new/app/docs/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../docs/control.md;../../docs/modbus.md;../../docs/language.md;../../docs/checks.md;../../docs/test.md;../../docs/codes.md;../../docs/mutate.md" Link="libraries/new/control/docs/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../docs/library/*.md" Link="libraries/new/app/docs/library/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../docs/library/*.md" Link="libraries/new/control/docs/library/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../verification-support/**/*.*" Link="libraries/verification-support/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../verification-signatures/*.txt" Link="libraries/verification-signatures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../library-signatures/*.txt" Link="libraries/library-signatures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

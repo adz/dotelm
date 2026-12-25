@@ -160,6 +160,71 @@ let private runInspect (surroundings: Surroundings) (arguments: string list) : i
             | _ -> problem (Usage.about "inspect")
     | _ -> problem (Usage.about "inspect")
 
+/// The pages of the libraries, and of a project's own modules when there is a project.
+let private docPages (options: Options) : Result<Docs.Page list, string> =
+    let own =
+        match Map.tryFind "--project" options with
+        | None -> []
+        | Some project ->
+            read (Project.sources project)
+            |> List.choose (fun source ->
+                (Parser.parsePartial source.Text).Tree |> Option.map (fun tree -> Docs.page source.Text tree))
+    catalog (options.Remove "--project") ()
+    |> Result.mapError Diagnostics.text
+    |> Result.map (fun catalog ->
+        own @ [ for source, tree in Bootstrap.offeredSources catalog -> Docs.page source.Text tree ]
+        |> List.sortBy _.Module)
+
+/// Writes the pages in a folder.
+let private writeDocs (folder: string) pages =
+    let written = flow {
+        do! FileSystem.createDirectory folder
+        do! FileSystem.writeAllText (Path.Combine(folder, "README.md")) (Docs.contentsPage pages)
+        for page: Docs.Page in pages do
+            do! FileSystem.writeAllText (Path.Combine(folder, page.Module + ".md")) (Docs.markdown page)
+    }
+    match Host.run written with
+    | Ok() -> 0
+    | Error reason -> problem $"{folder} could not be written: {reason}"
+
+/// `docs`: what there is to use, a module or a name of one, or all of it as pages.
+let private docs (arguments: string list) =
+    let rec split (found: Options) names arguments =
+        match arguments with
+        | ("--project" | "--search" | "--out" | "--libraries") as name :: value :: rest ->
+            split (found.Add(name, value)) names rest
+        | "--library" :: value :: rest -> split (add "--library" value found) names rest
+        | name :: rest when not (name.StartsWith("--", StringComparison.Ordinal)) -> split found (name :: names) rest
+        | [] when names.Length < 2 -> Some(found, List.tryHead names)
+        | _ -> None
+    let here (options: Options) =
+        if
+            not (options.ContainsKey "--project")
+            && (FileSystem.fileExists "elm.json" |> Host.run |> Result.defaultValue false)
+        then
+            options.Add("--project", ".")
+        else
+            options
+    match split Map.empty [] arguments with
+    | None -> problem (Usage.about "docs")
+    | Some(options, name) ->
+        match here options |> withLibraries |> Result.bind (fun options -> docPages options) with
+        | Error reason -> problem reason
+        | Ok pages ->
+            let say lines =
+                lines |> List.iter Say.line
+                0
+            match name, Map.tryFind "--search" options, Map.tryFind "--out" options with
+            | _, _, Some folder -> writeDocs folder pages
+            | _, Some words, _ -> say (Docs.search pages words)
+            | None, _, _ -> say (Docs.index pages)
+            | Some name, _, _ ->
+                match Docs.ask pages name with
+                | Ok lines -> say lines
+                | Error reason ->
+                    Say.asideLine reason
+                    1
+
 let private showBuild format reply =
     use document = JsonDocument.Parse(reply: string)
     let root = document.RootElement
@@ -701,6 +766,7 @@ let main arguments =
         0
     | "new" :: rest -> NewProject.run rest
     | "inspect" :: rest -> runInspect surroundings rest
+    | "docs" :: rest -> docs rest
     | "replay" :: rest -> Replay.run Host.live.Console surroundings rest
     | "format" :: rest -> Format.run surroundings.Formatter rest
     | "convert" :: rest -> Format.convert rest

@@ -159,20 +159,33 @@ let ``help is short, tells all of one command, and a mistake tells only what it 
             )
             Assert.DoesNotContain("dotelm mutate", told))
 
-/// A guide that is read in a new project cannot link to files that only this repository has.
-[<Fact>]
-let ``a new control program has the guides that its instructions name, and their links lead somewhere`` () =
+/// What an agent reads in a new project cannot name or link to files that only this repository has.
+[<Theory>]
+[<InlineData("", "programs.md")>]
+[<InlineData("--control", "control.md modbus.md")>]
+let ``a new project has the documents that its instructions name, and their links lead somewhere`` kind (own: string) =
     inFolder (fun folder ->
-        dotelm folder [ "new"; "tank"; "--control" ] |> expect 0 "Made tank"
+        dotelm folder [
+            "new"
+            "tank"
+            if kind <> "" then kind
+        ]
+        |> expect 0 "Made tank"
         let docs = Path.Combine(folder, "tank", "docs")
         let instructions = File.ReadAllText(Path.Combine(folder, "tank", "AGENTS.md"))
-        let guides = Directory.GetFiles docs
-        Assert.Equal<string>([ "control.md"; "modbus.md" ], guides |> Array.map Path.GetFileName |> Array.sort)
+        let guides = Directory.GetFiles docs |> Array.map Path.GetFileName |> Array.sort
+        let shared = [| "checks.md"; "codes.md"; "language.md"; "mutate.md"; "test.md" |]
+        Assert.Equal<string>(Array.append shared (own.Split ' ') |> Array.sort, guides)
         for guide in guides do
-            Assert.Contains($"docs/{Path.GetFileName guide}", instructions)
-            for link in Text.RegularExpressions.Regex.Matches(File.ReadAllText guide, @"\]\(([^)#]+)") do
-                let target = Path.Combine(docs, link.Groups[1].Value)
-                Assert.True(File.Exists target, $"{Path.GetFileName guide} links to {link.Groups[1].Value}"))
+            Assert.Contains($"docs/{guide}", instructions)
+        for named in Regex.Matches(instructions, @"`(docs/[^`]+)`") do
+            let path = Path.Combine(folder, "tank", named.Groups[1].Value)
+            Assert.True(File.Exists path || Directory.Exists path, named.Groups[1].Value)
+        for guide in Array.append guides [| "library/README.md" |] do
+            let path = Path.Combine(docs, guide)
+            for link in Regex.Matches(File.ReadAllText path, @"\]\((?!http)([^)#]+)") do
+                let target = Path.Combine(Path.GetDirectoryName path, link.Groups[1].Value)
+                Assert.True(File.Exists target, $"{guide} links to {link.Groups[1].Value}"))
 
 /// The guide shows a whole program. It is taken from the page as it stands, so what people copy works.
 [<Fact>]
