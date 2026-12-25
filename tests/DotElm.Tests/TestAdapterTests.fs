@@ -138,7 +138,7 @@ let ``a test runs again only when something that it uses has changed, and when i
         folder.Delete true
 
 [<Fact>]
-let ``a change that makes an endless loop is caught without waiting for the whole time limit`` () =
+let ``a change that makes an endless loop is caught`` () =
     let adapter = TestAdapter.Adapter(realCatalog (), assemblies)
     let folder = IO.Directory.CreateTempSubdirectory "dotelm-endless-"
     try
@@ -147,12 +147,18 @@ let ``a change that makes an endless loop is caught without waiting for the whol
             |> Option.get
         Assert.Empty tests.Baseline
         Assert.Equal(None, tests.Failing(counted "up n = n + 0"))
-        let watch = Diagnostics.Stopwatch.StartNew()
         Assert.Equal(Some "Spec.suite/counts", tests.Failing(counted "up n = up n"))
-        // The usual limit is five seconds, and a test that reaches it is tried twice.
-        Assert.True(watch.ElapsedMilliseconds < 8000L, $"{watch.ElapsedMilliseconds} ms")
     finally
         folder.Delete true
+
+/// A busy computer takes longer over every test, so the limit is not about seconds alone.
+[<Theory>]
+[<InlineData(0L, 1000)>]
+[<InlineData(100L, 1000)>]
+[<InlineData(300L, 3000)>]
+[<InlineData(900L, 5000)>]
+let ``a changed program gets ten times as long as the slowest test took, within bounds`` (slowest: int64, limit: int) =
+    Assert.Equal(limit, TestSuite.limitAfter slowest)
 
 [<Fact>]
 let ``runThunk returns only Elm faults and preserves their message`` () =

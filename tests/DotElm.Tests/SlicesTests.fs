@@ -141,7 +141,13 @@ let private words (report: Checks.Report) =
 
 [<Fact>]
 let ``after each of many edits a checker that stays says word for word what a new one says`` () =
-    let made () = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
+    let made () =
+        Checks.Checker(
+            Generated.library,
+            Bootstrap.contents catalog.Value,
+            TestSurroundings.current (),
+            clock = TestSurroundings.calm
+        )
     let staying = made ()
     let texts = [ "Level", level; "Tank", tank; "Laws", laws ]
     let edits = [
@@ -179,7 +185,13 @@ let ``after each of many edits a checker that stays says word for word what a ne
 
 [<Fact>]
 let ``a checker that stays notices a file that comes and one that goes`` () =
-    let made () = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
+    let made () =
+        Checks.Checker(
+            Generated.library,
+            Bootstrap.contents catalog.Value,
+            TestSurroundings.current (),
+            clock = TestSurroundings.calm
+        )
     let staying = made ()
     let wrong =
         source "Wrong" "module Wrong exposing (same)\nsame : Int -> Int\nsame n =\n    ensures result == n\n    n + 1\n"

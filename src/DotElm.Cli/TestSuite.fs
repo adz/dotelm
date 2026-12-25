@@ -519,6 +519,10 @@ let approve catalog assemblies surroundings project selection =
         written,
         (if report.RequestError.IsSome || not others.IsEmpty then Some { report with Results = others } else None))
 
+/// How many milliseconds a test of a changed program may take, when the slowest took this many before the change. A
+/// change can make an endless loop, and nobody needs to wait for one as long as for a test of their own.
+let limitAfter (slowest: int64) = min (int64 defaults.Limits.EvaluationMilliseconds) (max 1000L (10L * slowest)) |> int
+
 /// The tests as mutation testing uses them, or none when the project has no suite.
 let forMutation
     project
@@ -542,9 +546,7 @@ let forMutation
         let findings = suites |> List.collect found
         let baseline = findings |> List.filter fails |> List.map _.Diagnostic.Id |> Set.ofList
         let slowest = suites |> List.map (Result.map _.Slowest >> Result.defaultValue 0L) |> List.fold max 0L
-        // A change can make an endless loop. Nobody needs to wait for one as long as for a test of their own.
-        let limit = min (int64 defaults.Limits.EvaluationMilliseconds) (max 1000L (10L * slowest)) |> int
-        let settings = { defaults with Limits = { defaults.Limits with EvaluationMilliseconds = limit } }
+        let settings = { defaults with Limits = { defaults.Limits with EvaluationMilliseconds = limitAfter slowest } }
         {
             Holds = TestAdapter.isSuite
             Baseline = Set.toList baseline

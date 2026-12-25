@@ -19,6 +19,14 @@ let private cold files version =
     let snapshot, reply = Session.update version (List.map Session.Replace files) snapshot
     snapshot, reply, cache
 
+let private calmChecker catalog =
+    Checks.Checker(
+        Generated.library,
+        Bootstrap.contents catalog,
+        TestSurroundings.current (),
+        clock = TestSurroundings.calm
+    )
+
 [<Fact>]
 let ``condition edits rebuild no program code but callers see their new promises`` () =
     let provider condition =
@@ -59,7 +67,7 @@ let ``condition edits rebuild no program code but callers see their new promises
     let second, reply = Session.update 2L [ Session.Replace(provider "False") ] first
     let _, _, work = build second reply cache
     Assert.Empty work.Compiled
-    let resident = Checks.Checker(Generated.library, Bootstrap.contents catalog, TestSurroundings.current ())
+    let resident = calmChecker catalog
     let before = resident.Run(lower [ provider "result == number"; caller ], quick = true)
     Assert.Contains(
         before.Answers,

@@ -9,7 +9,12 @@ open DotElm.Tests.GenerateTests
 open Xunit
 
 let private checker () =
-    Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
+    Checks.Checker(
+        Generated.library,
+        Bootstrap.contents catalog.Value,
+        TestSurroundings.current (),
+        clock = TestSurroundings.calm
+    )
 
 let private verdict (report: Checks.Report) name =
     match report.Answers |> List.tryFind (fun answer -> answer.Property.Name = name) with

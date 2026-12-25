@@ -6,7 +6,12 @@ open DotElm.Tests.GenerateTests
 open Xunit
 
 let private checker () =
-    Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
+    Checks.Checker(
+        Generated.library,
+        Bootstrap.contents catalog.Value,
+        TestSurroundings.current (),
+        clock = TestSurroundings.calm
+    )
 let private contracts text = lower [ source "Counter" ("module Counter exposing (increment)\n" + text) ]
 let private check text = (checker ()).Run(contracts text)
 
