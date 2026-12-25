@@ -495,6 +495,17 @@ INSIDE V fold_by(Run run, V held, V f, V state, V l) {
 
 static V fold(V f, V state, V l) { return fold_by(0, 0, f, state, l); }
 
+INSIDE V fold_range_by(Run run, V held, V f, V state, V low, V high) {
+  for (V n = low; n <= high; n++) {
+    V given[2] = { n, state };
+    state = call_by(run, held, f, 2, given);
+    if (n == INT64_MAX) break;
+  }
+  return state;
+}
+
+static V fold_range(V f, V state, V low, V high) { return fold_range_by(0, 0, f, state, low, high); }
+
 #define fold_reversed_by(run, held, f, state, l) fold_by(run, held, f, state, reverse(l))
 #define fold_reversed(f, state, l) fold(f, state, reverse(l))
 

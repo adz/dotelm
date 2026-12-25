@@ -41,7 +41,7 @@ type Later
 said : Int -> String
 said n =
     [ numbers n, floats n, texts n, lists n, shapes n, records n, functions n ]
-        ++ [ matches n, orders n, equals n, dicts n, arrays n, written n, sorts n, givenFunctions n ]
+        ++ [ matches n, orders n, equals n, dicts n, arrays n, written n, sorts n, givenFunctions n, joinedSteps n ]
         |> List.concat
         |> String.join "\n"
 
@@ -670,3 +670,56 @@ again one other count value =
 
     else
         again one other (count - 1) (one (other value))
+
+
+{-| Several functions of `List` in a row, which become one loop, and those next to them that must not.
+-}
+joinedSteps : Int -> List String
+joinedSteps n =
+    let
+        upTo limit =
+            List.range 1 limit
+
+        shift by amount =
+            amount + by
+
+        usedOnce =
+            List.map (shift (n * 3)) (upTo 5)
+
+        usedTwice =
+            List.filter (\a -> modBy 3 a /= 0) (List.range -n n)
+
+        usedInside =
+            List.map (shift 1) (List.range 1 3)
+
+        places =
+            List.range 1 4 |> List.map (\a -> { x = a, y = a * n, name = number a })
+    in
+    [ List.range 1 10 |> List.map (shift n) |> List.filter (\a -> modBy 2 a == 0) |> List.sum
+    , List.range 5 1 |> List.map (shift n) |> List.sum
+    , List.range 5 5 |> List.product
+    , List.range -3 3 |> List.foldl (\a before -> before * 2 - a) n
+    , List.sum usedOnce
+    , List.sum usedTwice * List.length usedTwice
+    , List.range 1 3 |> List.map (\a -> a * List.sum usedInside) |> List.sum
+    , places |> List.map .y |> List.sum
+    , places |> List.filter (\place -> place.x > 2) |> List.length
+    , List.range 1 6 |> List.filter (\a -> a > 2) |> List.filter (\a -> a < 6) |> List.map (\a -> a * a) |> List.product
+    , List.range 1 3 |> List.map Circle |> List.map shapeSize |> List.foldl (-) 0
+    , List.range 1 3 |> List.map shift |> List.foldl (\change value -> change value * 2) n
+    , List.range 1 3 |> List.map (\a -> List.range 1 a |> List.map (shift a) |> List.sum) |> List.sum
+    , List.range 9223372036854775806 9223372036854775807 |> List.map (\a -> a // 1000) |> List.length
+    ]
+        |> List.map number
+        |> (++) [ List.range 1 4 |> List.map toFloat |> List.map (\a -> a / 8) |> List.sum |> String.fromFloat ]
+        |> (++) (List.range 1 3 |> List.map number |> List.foldl (\a before -> a :: a :: before) [])
+
+
+shapeSize : Shape -> Int
+shapeSize sized =
+    case sized of
+        Circle across ->
+            across
+
+        _ ->
+            0

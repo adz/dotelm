@@ -1098,7 +1098,7 @@ type private Writer
 
 /// What the roots and `main` reach: the program, and each .NET function in it with one place that uses it.
 let private reach library contents modules (roots: GlobalName list) (main: GlobalName option) =
-    let modules = Shortcuts.run library modules |> Inlining.run
+    let modules = Joining.run library modules |> Shortcuts.run library |> Inlining.run
     let schemes =
         Map.ofList [
             for KeyValue(_, item) in modules do

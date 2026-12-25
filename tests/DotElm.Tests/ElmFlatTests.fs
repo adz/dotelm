@@ -64,8 +64,10 @@ let private shortened (modules: Map<ModuleId, Module>) =
         match ElmValues.difference result "" (List.ofSeq expected.Values) theirs with
         | Some difference -> failwith $"{home}: {difference}"
         | None -> ()
-    let short = Shortcuts.run native.Value modules
-    compare "Shortcuts" "shorten" [ views.Value; List.ofSeq modules.Values ] short
+    let joined = Joining.run native.Value modules
+    compare "Joining" "join" [ views.Value; List.ofSeq modules.Values ] joined
+    let short = Shortcuts.run native.Value joined
+    compare "Shortcuts" "shorten" [ views.Value; List.ofSeq joined.Values ] short
     let written = Inlining.run short
     compare "Inlining" "inline" [ List.ofSeq short.Values ] written
     Assert.NotEqual<Map<ModuleId, Module>>(modules, short)
@@ -235,8 +237,9 @@ let ``the compiler in Elm becomes the same methods`` () =
     let modules, _ = coreOf [ for path in files -> moduleOf (File.ReadAllText path) ]
     // The steps in Elm go on from what the one before them made.
     let given = ElmValues.toElm (fst (InElm.typesOf "Shortcuts" "shorten")).Head views.Value
-    let inElm = InElm.call "Inlining" "inline" [ InElm.call "Shortcuts" "shorten" [ given; converted modules ] ]
+    let joined = InElm.call "Joining" "join" [ given; converted modules ]
+    let inElm = InElm.call "Inlining" "inline" [ InElm.call "Shortcuts" "shorten" [ given; joined ] ]
     let program =
         everything modules (fun name -> name.Module.Package = "app")
-        |> sameAs inElm (Inlining.run (Shortcuts.run native.Value modules))
+        |> sameAs inElm (Joining.run native.Value modules |> Shortcuts.run native.Value |> Inlining.run)
     Assert.True(program.Methods.Length > 1000)

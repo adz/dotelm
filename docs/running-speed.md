@@ -11,7 +11,7 @@ Median of 20 runs in milliseconds, 22 December 2026, Intel i5-10310U, .NET 10.0.
 | Arithmetic, 1,000,000 steps | 3.1 | 1.7 | 1.85 |
 | 1,000,000 messages to a 12-field record | 23.3 | 21.6 | 1.08 |
 | Map, filter and fold 1,000,000 items, own list type | 311 | 290 | 1.07 |
-| The same with elm/core's `List` | 163 | 291 | 0.56 |
+| The same with elm/core's `List` | 2.6 | 302 | 0.01 |
 | AVL tree, 100,000 inserts and lookups | 85 | none written | |
 | `Dict` of 100,000 numbers: insert, update, get, fold | 226 | 164 | 1.38 |
 | `Dict` of 30,000 strings: insert, get | 56 | 50 | 1.13 |
@@ -33,13 +33,18 @@ The ratios below 1 do not mean that Elm is faster than C# in general. C# that ch
 | Arithmetic | 3.4 | 2.3 | 1.4 times as long |
 | Record update | 24 | 3.0 | 8 times |
 | Own list | 329 | 3.8 | 87 times |
-| Core `List` | 165 | 3.8 | 43 times |
+| Core `List` | 2.6 | 4.0 | 0.6 times |
 | `Dict` | 226 | 5.6 | 41 times |
 | `Dict` with strings | 53 | 3.5 | 15 times |
 | `Set` | 202 | 7.1 | 28 times |
 | `Array` | 104 | 1.0 | 107 times |
 | List of records | 30 | 3.0 | 10 times |
 | Text | 21 | 6.2 | 3 times |
+
+The core `List` program is `List.range`, `map`, `filter` and `foldl` in a row. Compiled code makes one loop of them and
+no list, so 40 bytes are allocated where there were 96 MB. This holds for `map` and `filter` that end in `foldl`, `sum`,
+`product` or `length`, written with `|>` or with a name for a list that is used once. A list that is used twice is made
+once, as written. With `Debug.log` in such functions, each item goes through all of them before the next one starts.
 
 `Dictionary` and `HashSet` keep no order, as `Dict` and `Set` do, but these jobs do not need it. The array program
 changes one item 100,000 times, which costs a copy of a small part each time in Elm and nothing in C#.

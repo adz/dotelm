@@ -22,6 +22,7 @@ let private program =
                  entry "Interfaces" "canonical"
                  entry "Lowered" "lowered"
                  entry "Lowered" "damaged"
+                 entry "Joining" "join"
                  entry "Shortcuts" "shorten"
                  entry "Inlining" "inline"
                  entry "Flattening" "flatten"

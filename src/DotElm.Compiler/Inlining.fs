@@ -42,7 +42,7 @@ let rec private uses (local: Local) (item: Expr) : int list =
         given.Length :: (given |> List.collect (uses local))
     | form -> Exprs.children form |> List.collect (uses local)
 
-let rec private highest (item: Expr) : Local =
+let rec highest (item: Expr) : Local =
     let bound =
         match item.Form with
         | Form.Lambda(parameters, _) -> parameters |> List.map _.Local
@@ -51,7 +51,7 @@ let rec private highest (item: Expr) : Local =
         | _ -> []
     (0, bound @ (Exprs.children item.Form |> List.map highest)) ||> List.fold max
 
-let private isTrivial (item: Expr) =
+let isTrivial (item: Expr) =
     match item.Form with
     | Form.Local(_, [])
     | Form.Constant _ -> true
@@ -138,6 +138,100 @@ let private known (home: Module) isRecursive (definition: Definition) =
         }
     | _ -> { Arity = 0; Small = None; IsOpen = false }
 
+let bind (parameter: Parameter) value (body: Expr) =
+    let binding = { Local = parameter.Local; Name = parameter.Name; Quantified = []; Body = value }
+    { body with Form = Form.Let({ Recursive = false; Bindings = [ binding ] }, body) }
+
+/// Applies what is left of a call, whose arguments cost nothing to work out, to its result.
+let rec private onward kind (item: Expr) (rest: Expr list) =
+    if rest.IsEmpty then
+        item
+    else
+        match item.Form with
+        | Form.Apply(head, given) -> { item with Type = kind; Form = Form.Apply(head, given @ rest) }
+        | Form.Let(group, body) ->
+            let body = onward kind body rest
+            { item with Type = kind; Form = Form.Let(group, body) }
+        | Form.Lambda(parameters, body) when parameters.Length <= rest.Length -> called kind parameters body rest
+        | _ -> { item with Type = kind; Form = Form.Apply(item, rest) }
+
+/// The body of a function with its arguments bound in their order.
+and called kind (parameters: Parameter list) body (given: Expr list) =
+    let own, rest = List.splitAt parameters.Length given
+    let trivial, others = List.zip parameters own |> List.partition (snd >> isTrivial)
+    let locals =
+        trivial
+        |> List.choose (fun (parameter, value) ->
+            match value.Form with
+            | Form.Local(id, _) -> Some(parameter.Local, id)
+            | _ -> None)
+    let constants = trivial |> List.filter (fun (p, _) -> not (List.exists (fst >> (=) p.Local) locals))
+    let body = renamed (Map.ofList locals) body
+    List.foldBack
+        (fun (parameter, value) body -> bind parameter value body)
+        (others @ constants)
+        (onward kind body rest)
+
+/// The same expression with other names for free variables. A lambda is used once, so what it binds keeps its
+/// names.
+and private renamed (locals: Map<Local, Local>) (item: Expr) =
+    if locals.IsEmpty then
+        item
+    else
+        match item.Form with
+        | Form.Local(id, types) when locals.ContainsKey id -> { item with Form = Form.Local(locals[id], types) }
+        | form -> { item with Form = Exprs.withChildren form (Exprs.children form |> List.map (renamed locals)) }
+
+/// A copy of a function's body, with new names for what it binds and the types of this call.
+let private copy fresh site (kinds: Type -> Type) (meanings: Map<Local, Meaning>) (body: Expr) =
+    let rec go (meanings: Map<Local, Meaning>) (item: Expr) : Expr =
+        let here form = { Type = kinds item.Type; Site = site; Form = form }
+        let bound (parameters: Parameter list) =
+            parameters |> List.map (fun it -> { it with Local = fresh (); Type = kinds it.Type })
+        match item.Form with
+        | Form.Local(id, types) ->
+            match meanings[id] with
+            | Meaning.Renamed other -> here (Form.Local(other, List.map kinds types))
+            | Meaning.Lambda _
+            | Meaning.Waiting _ -> failwith "a function is used as a value"
+        | Form.Apply({ Form = Form.Local(id, _) } as head, given) ->
+            let given = List.map (go meanings) given
+            match meanings[id] with
+            | Meaning.Renamed _ -> here (Form.Apply(go meanings head, given))
+            | Meaning.Lambda(parameters, body) -> called (kinds item.Type) parameters body given
+            | Meaning.Waiting(head, held) -> here (Form.Apply(head, held @ given))
+        | Form.Global(name, types) -> here (Form.Global(name, List.map kinds types))
+        | Form.Constructor(constructor, types) -> here (Form.Constructor(constructor, List.map kinds types))
+        | Form.Let(group, body) ->
+            let binding = List.exactlyOne group.Bindings
+            let local = fresh ()
+            let value = go meanings binding.Body
+            let group = { group with Bindings = [ { binding with Local = local; Body = value } ] }
+            here (Form.Let(group, go (meanings.Add(binding.Local, Meaning.Renamed local)) body))
+        | Form.Lambda(parameters, body) ->
+            let own = bound parameters
+            let inside =
+                (meanings, List.zip parameters own)
+                ||> List.fold (fun meanings (old, next) -> meanings.Add(old.Local, Meaning.Renamed next.Local))
+            here (Form.Lambda(own, go inside body))
+        | Form.Match(subject, tree, branches) ->
+            let branches =
+                branches
+                |> List.map (fun branch ->
+                    let parameters = bound branch.Parameters
+                    let inside =
+                        (meanings, List.zip branch.Parameters parameters)
+                        ||> List.fold (fun meanings (old, next) -> meanings.Add(old.Local, Meaning.Renamed next.Local))
+                    { Parameters = parameters; Body = go inside branch.Body })
+            here (Form.Match(go meanings subject, retyped kinds tree, branches))
+        | form -> here (Exprs.withChildren form (Exprs.children form |> List.map (go meanings)))
+    go meanings body
+
+/// A definition's body at the types of one use, with new names for all that it binds.
+let writtenOut (fresh: unit -> Local) site (definition: Definition) types =
+    let kinds = Types.instantiate definition.Quantified types
+    copy fresh site kinds Map.empty definition.Body
+
 /// Rewrites the definitions of one module. `find` gives a definition anywhere in the program that is not recursive.
 type private Writer(home: Module, find: GlobalName -> Known option) =
     let mutable last = Definitions.ofModule home |> List.fold (fun most item -> max most (highest item.Body)) 0
@@ -156,90 +250,6 @@ type private Writer(home: Module, find: GlobalName -> Known option) =
             ->
             Some(definition, parameters, body)
         | _ -> None
-
-    let bind (parameter: Parameter) value (body: Expr) =
-        let binding = { Local = parameter.Local; Name = parameter.Name; Quantified = []; Body = value }
-        { body with Form = Form.Let({ Recursive = false; Bindings = [ binding ] }, body) }
-
-    /// Applies what is left of a call, whose arguments cost nothing to work out, to its result.
-    let rec onward kind (item: Expr) (rest: Expr list) =
-        if rest.IsEmpty then
-            item
-        else
-            match item.Form with
-            | Form.Apply(head, given) -> { item with Type = kind; Form = Form.Apply(head, given @ rest) }
-            | Form.Let(group, body) ->
-                let body = onward kind body rest
-                { item with Type = kind; Form = Form.Let(group, body) }
-            | Form.Lambda(parameters, body) when parameters.Length <= rest.Length -> called kind parameters body rest
-            | _ -> { item with Type = kind; Form = Form.Apply(item, rest) }
-
-    /// The body of a function with its arguments bound in their order.
-    and called kind (parameters: Parameter list) body (given: Expr list) =
-        let own, rest = List.splitAt parameters.Length given
-        let trivial, others = List.zip parameters own |> List.partition (snd >> isTrivial)
-        let locals =
-            trivial
-            |> List.choose (fun (parameter, value) ->
-                match value.Form with
-                | Form.Local(id, _) -> Some(parameter.Local, id)
-                | _ -> None)
-        let constants = trivial |> List.filter (fun (p, _) -> not (List.exists (fst >> (=) p.Local) locals))
-        let body = renamed (Map.ofList locals) body
-        List.foldBack
-            (fun (parameter, value) body -> bind parameter value body)
-            (others @ constants)
-            (onward kind body rest)
-
-    /// The same expression with other names for free variables. A lambda is used once, so what it binds keeps its
-    /// names.
-    and renamed (locals: Map<Local, Local>) (item: Expr) =
-        if locals.IsEmpty then
-            item
-        else
-            match item.Form with
-            | Form.Local(id, types) when locals.ContainsKey id -> { item with Form = Form.Local(locals[id], types) }
-            | form -> { item with Form = Exprs.withChildren form (Exprs.children form |> List.map (renamed locals)) }
-
-    /// A copy of a function's body, with new names for what it binds and the types of this call.
-    let copy site (kinds: Type -> Type) (meanings: Map<Local, Meaning>) (body: Expr) =
-        let rec go (meanings: Map<Local, Meaning>) (item: Expr) : Expr =
-            let here form = { Type = kinds item.Type; Site = site; Form = form }
-            let bound (parameters: Parameter list) =
-                parameters |> List.map (fun it -> { it with Local = fresh (); Type = kinds it.Type })
-            match item.Form with
-            | Form.Local(id, types) ->
-                match meanings[id] with
-                | Meaning.Renamed other -> here (Form.Local(other, List.map kinds types))
-                | Meaning.Lambda _
-                | Meaning.Waiting _ -> failwith "a function is used as a value"
-            | Form.Apply({ Form = Form.Local(id, _) } as head, given) ->
-                let given = List.map (go meanings) given
-                match meanings[id] with
-                | Meaning.Renamed _ -> here (Form.Apply(go meanings head, given))
-                | Meaning.Lambda(parameters, body) -> called (kinds item.Type) parameters body given
-                | Meaning.Waiting(head, held) -> here (Form.Apply(head, held @ given))
-            | Form.Global(name, types) -> here (Form.Global(name, List.map kinds types))
-            | Form.Constructor(constructor, types) -> here (Form.Constructor(constructor, List.map kinds types))
-            | Form.Let(group, body) ->
-                let binding = List.exactlyOne group.Bindings
-                let local = fresh ()
-                let value = go meanings binding.Body
-                let group = { group with Bindings = [ { binding with Local = local; Body = value } ] }
-                here (Form.Let(group, go (meanings.Add(binding.Local, Meaning.Renamed local)) body))
-            | Form.Match(subject, tree, branches) ->
-                let branches =
-                    branches
-                    |> List.map (fun branch ->
-                        let parameters = bound branch.Parameters
-                        let inside =
-                            (meanings, List.zip branch.Parameters parameters)
-                            ||> List.fold (fun meanings (old, next) ->
-                                meanings.Add(old.Local, Meaning.Renamed next.Local))
-                        { Parameters = parameters; Body = go inside branch.Body })
-                here (Form.Match(go meanings subject, retyped kinds tree, branches))
-            | form -> here (Exprs.withChildren form (Exprs.children form |> List.map (go meanings)))
-        go meanings body
 
     /// What to put in the place of an argument, and what must be worked out before.
     let meaning isUsedOnce (counts: int list) (parameter: Parameter) (value: Expr) =
@@ -285,7 +295,8 @@ type private Writer(home: Module, find: GlobalName -> Known option) =
         else
             written <- written + 1
             let kinds = Types.instantiate definition.Quantified types
-            let body = copy call.Site kinds (meanings |> List.map (fun (id, (it, _)) -> id, it) |> Map.ofList) body
+            let inside = meanings |> List.map (fun (id, (it, _)) -> id, it) |> Map.ofList
+            let body = copy fresh call.Site kinds inside body
             let before = meanings |> List.collect (snd >> snd)
             Some(List.foldBack (fun (parameter, value) body -> bind parameter value body) before body)
 

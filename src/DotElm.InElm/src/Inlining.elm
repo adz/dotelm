@@ -1,4 +1,4 @@
-module Inlining exposing (inline)
+module Inlining exposing (bind, called, highest, inline, isTrivial, writtenOut)
 
 {-| Writes a small function out where it is given a function, as in `parsed |> andThen (\value -> ...)`. Compiled code
 then makes no function value and has no call through one. The value, the faults and the order of calls stay the
@@ -358,6 +358,13 @@ copied copy meanings (Expr written _ form) last =
                 |> Tuple.mapFirst (Let (Group isRecursive [ Binding local name quantified newValue ]))
                 |> here
 
+        Lambda parameters body ->
+            let
+                ( Branch own inside, next ) =
+                    last |> copiedBranch copy meanings (Branch parameters body)
+            in
+            here ( Lambda own inside, next )
+
         Match subject tree branches ->
             let
                 ( newBranches, afterBranches ) =
@@ -372,6 +379,29 @@ copied copy meanings (Expr written _ form) last =
                 |> each (copied copy meanings) (Core.children form)
                 |> Tuple.mapFirst (Core.withChildren form)
                 |> here
+
+
+{-| A definition's body at the types of one use, with new names for all that it binds.
+-}
+writtenOut : Int -> Definition -> List Type -> Int -> ( Expr, Int )
+writtenOut site definition types last =
+    let
+        chosen =
+            List.map2 (\variable kind -> ( variable.id, kind )) definition.quantified types |> Dict.fromList
+
+        kinds =
+            Types.substitute (\id -> Dict.get id chosen |> Maybe.withDefault (Variable id))
+    in
+    case definition.body of
+        Expr kind _ (Lambda parameters body) ->
+            let
+                ( Branch own inside, next ) =
+                    copiedBranch { site = site, kinds = kinds } Dict.empty (Branch parameters body) last
+            in
+            ( Expr (kinds kind) site (Lambda own inside), next )
+
+        body ->
+            copied { site = site, kinds = kinds } Dict.empty body last
 
 
 copiedBranch : Copy -> Dict Int Meaning -> Branch -> Int -> ( Branch, Int )

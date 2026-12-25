@@ -258,7 +258,8 @@ let build
     (valueMain: bool)
     : Result<Cache * Bundle * ModuleId list, string list> =
     Deep.run (fun () ->
-        let modules, descriptions = described cache (Shortcuts.run library modules |> Inlining.run)
+        let modules, descriptions =
+            described cache (Joining.run library modules |> Shortcuts.run library |> Inlining.run)
         let required = HashSet<ModuleId>()
         let rec require id =
             if descriptions.ContainsKey id && required.Add id then

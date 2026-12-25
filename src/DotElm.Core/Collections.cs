@@ -61,6 +61,28 @@ public static class Lists
         return made;
     }
 
+    /// <summary><c>List.foldl step made (List.range low high)</c> without the list.</summary>
+    [Elm("Elm.Kernel.List.foldRange")]
+    public static B FoldRange<B>(Fn<long, Fn<B, B>> step, B made, long low, long high)
+    {
+        if (low > high)
+            return made;
+        // Counting stops at the last number, as one more may be too large.
+        if (step is Fn2<long, B, B> both)
+            for (var number = low; ; number++)
+            {
+                made = both.Call(number, made);
+                if (number == high)
+                    return made;
+            }
+        for (var number = low; ; number++)
+        {
+            made = step.Call(number).Call(made);
+            if (number == high)
+                return made;
+        }
+    }
+
     [Elm("Elm.Kernel.List.map")]
     public static ElmList<B> Map<A, B>(Fn<A, B> function, ElmList<A> items)
     {

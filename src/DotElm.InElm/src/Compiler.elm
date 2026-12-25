@@ -9,6 +9,7 @@ import Core exposing (Module)
 import Dict exposing (Dict)
 import Flattening
 import Inlining
+import Joining
 import Native
 import NativeLibrary
 import Project
@@ -49,7 +50,10 @@ program wanted catalog modules =
                 |> Dict.fromList
 
         short =
-            modules |> Shortcuts.shorten NativeLibrary.forShorter |> Inlining.inline
+            modules
+                |> Joining.join NativeLibrary.forShorter
+                |> Shortcuts.shorten NativeLibrary.forShorter
+                |> Inlining.inline
 
         request =
             { roots = wanted |> List.take 1 |> List.map (\name -> ( name, "MAIN" ))

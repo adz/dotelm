@@ -11,7 +11,8 @@ import Set exposing (Set)
 -}
 forShorter : Set String
 forShorter =
-    "List.foldl List.foldReversed List.map List.filter List.length List.reverse String.at String.characters"
+    "List.foldl List.foldRange List.foldReversed List.map List.filter List.length List.reverse"
+        ++ " String.at String.characters"
         |> String.words
         |> List.map ((++) "Elm.Kernel.")
         |> Set.fromList
@@ -34,6 +35,9 @@ withFunction view =
 
         "List.foldReversed" ->
             Just ( "fold_reversed", 2 )
+
+        "List.foldRange" ->
+            Just ( "fold_range", 2 )
 
         "List.map2" ->
             Just ( "map2", 2 )
@@ -161,8 +165,18 @@ known view operand items =
         [ a, b, c ] ->
             three name a b c
 
+        [ a, b, c, d ] ->
+            if name == "List.foldRange" then
+                applied "fold_range" [ a, b, c, d ]
+
+            else if name == "List.map3" then
+                mapMany a [ b, c, d ]
+
+            else
+                Missing
+
         function :: lists ->
-            if List.member name [ "List.map3", "List.map4", "List.map5" ] then
+            if List.member name [ "List.map4", "List.map5" ] then
                 mapMany function lists
 
             else
