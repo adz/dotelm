@@ -11,12 +11,13 @@ open DotElm.Programs
 
 /// The ones that come with the tool, which every program may use.
 let builtIn = [
-    for name in [ "control"; "modbus"; "settings"; "terminal" ] ->
+    for name in [ "control"; "filesystem"; "modbus"; "settings"; "terminal" ] ->
         Path.Combine(AppContext.BaseDirectory, "libraries", "builtin", name)
 ]
 
 let builtInCode = [
     typeof<DotElm.Control.Loop>.Assembly
+    typeof<DotElm.Files.Disk>.Assembly
     typeof<DotElm.Modbus.IModbus>.Assembly
     typeof<DotElm.Start.ISettings>.Assembly
     typeof<DotElm.Terminal.ITerminal>.Assembly

@@ -64,6 +64,14 @@
           "DotElm.Tasks": "[1.0.0, )"
         }
       },
+      "dotelm.files": {
+        "type": "Project",
+        "dependencies": {
+          "Axial.FileSystem": "[0.19.1, )",
+          "DotElm.Core": "[1.0.0, )",
+          "FSharp.Core": "[10.1.204, )"
+        }
+      },
       "dotelm.modbus": {
         "type": "Project",
         "dependencies": {

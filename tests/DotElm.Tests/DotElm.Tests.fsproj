@@ -67,6 +67,7 @@
     <Compile Include="ChecksTests.fs" />
     <Compile Include="SurroundingsTests.fs" />
     <Compile Include="SettingsTests.fs" />
+    <Compile Include="FileSystemTests.fs" />
     <Compile Include="TestWorkerFixtures.fs" />
     <Compile Include="TestAdapterTests.fs" />
     <Compile Include="VerificationReportTests.fs" />

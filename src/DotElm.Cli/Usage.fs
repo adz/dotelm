@@ -1,0 +1,99 @@
+/// What the tool says about its own commands.
+module DotElm.Cli.Usage
+
+open System
+
+/// Most of what anybody does, and where the rest is told.
+let overview =
+    """dotelm new DIR [--control]        starts a project
+dotelm check --project .          is the program right? Types, rules and tests in one answer; --watch goes on
+dotelm run --project .            builds and runs it; arguments for the program come after --
+dotelm format --project .         lays the code out
+dotelm inspect --project . look   lists the modules, also those of the libraries that come with the tool
+dotelm inspect --project . look '{"module":"FileSystem"}'    what a module has, with types
+dotelm build --project . --out FILE    makes a .NET assembly
+
+Also: approve, bind, convert, effects, language-server, mcp, mutate, prove, replay, serve, test.
+dotelm COMMAND --help tells all of one.
+"""
+
+let private commands =
+    """dotelm check --project DIR [--watch] [--all] [--library DIR]... [--assembly FILE]... [--libraries DIR]
+    Says whether the program is right: its types, its rules and its tests in one answer, and then which changes to it no
+    rule or test would notice. With --watch it answers again whenever a file is saved. Exits with 1 when something is
+    wrong. A rule that is tested but not proved is told, and stops only a release. What was proved and tested before is
+    remembered in DIR/obj, and changes are tried only in what is new; with --all they are tried in the whole program.
+dotelm new DIR [--control]
+    Starts a project in the new folder DIR: a small program that checks and runs, with a rule, a test and instructions
+    for coding agents. With --control it is a control program with a pretend plant.
+dotelm run --project DIR [--main Main.main] [--watch] [-- ARGUMENT...]
+    Builds the program and runs it until it ends or is stopped, as by Ctrl+C. An unchanged program is not built again:
+    it is kept in DIR/obj. With --watch it starts again from the beginning when its code changes; a version with errors
+    is told, and the one before runs on.
+dotelm build --project DIR --out FILE [--release] [--main Main.main] [--name NAME] [--format text|msbuild]
+    [--library DIR]... [--assembly FILE]... [--libraries DIR] [--short-paths]
+    Makes a .NET assembly: a program that runs the value after --main, or without it one that .NET code calls. A library
+    is a folder with elm.json, and an assembly is the .NET code of one. Debuggers find the sources by their whole paths;
+    with --short-paths the same sources give the same bytes in any folder. With --release every condition and check must
+    be proved first (the full check); one that is not may be released only when release-exceptions.json lists it with a
+    reason.
+dotelm build --project DIR --pipe NAME [--main Main.main] [--name NAME] [--format text|json]
+    Checks, builds and loads a development image in the running compiler. The last good version stays when a build
+    fails.
+dotelm mutate --project DIR [--count N] [--seed N] [--full] [--format text|json]
+    [--library DIR]... [--libraries DIR]
+    Changes the code and its conditions one small step at a time and proves each changed version. Says which
+    changes were caught, which passed every condition (a condition is missing there), and any prover bug.
+    Fails only on a prover bug.
+dotelm test --project DIR [--test ID] [--seed N] [--count N] [--format text|json]
+    Runs exposed Test.Test values under tests/ with the bundled upstream package in isolated, bounded workers.
+dotelm approve --project DIR [--test ID]
+    Runs the tests and writes what DotElm.Snapshot recorded to tests/snapshots/. Nothing else writes those files.
+dotelm prove --project DIR [--full] [--format text|json] [--library DIR]... [--libraries DIR]
+    [--review FILE [--since REF]] [--background --full]
+    Checks type rules and exposed Bool properties. --review writes what changed in rules, conditions and checks since
+    the git commit REF, or lists them all without --since. Exit 0: all proved; 1: refuted or unknown; 2: request error.
+dotelm serve --project DIR --pipe NAME [--library DIR]... [--assembly FILE]... [--libraries DIR]
+    Keeps a compiler running for the project, until it is stopped with Ctrl+C.
+dotelm check --project DIR (--pipe NAME | --fresh) [--format text|json] [--library DIR]... [--libraries DIR]
+    Only the types of DIR/src, with the running compiler or from nothing. Exits with 1 when the code has errors.
+dotelm language-server [--project DIR] [--library DIR]... [--libraries DIR]
+    Serves an editor over standard input and output. Without --project it finds the elm.json around what the
+    editor opens.
+dotelm mcp --project DIR [--library DIR]... [--assembly FILE]... [--libraries DIR]
+    Serves the look, uses, run, check, prove, test, mutate and format tools as an MCP server over stdin and stdout.
+dotelm inspect --project DIR [--format text|json] (look|uses|run|check|prove|test|mutate) [JSON-arguments]
+    One inspect operation as a command. The JSON arguments are the same object the MCP tools take.
+dotelm replay FILE --project DIR --logic Module.name
+    Runs the logic over a control program's recording and says whether it decides the same.
+dotelm bind LIST --library DIR [--check]
+    Writes an Elm foreign module and the C# behind it for the .NET methods that the JSON file LIST names, in the library
+    folder DIR. Every call is a Task Failure, a pure one a Result Failure. --check says whether the files are current.
+dotelm effects --project DIR [--main Main.main] [--library DIR]... [--assembly FILE]... [--libraries DIR]
+    [--format text|json]
+    Lists what the program can do to the world outside, each with the .NET function and a place that uses it, and the
+    services its host must give it. Without --main it covers everything the modules expose. It only informs.
+dotelm format --project DIR [--check] [FILE ...]
+    Formats src/, checks/ and tests/, or the given files, with the pinned elm-format.
+dotelm format --stdin
+    Formats standard input to standard output.
+dotelm convert (--to-comments | --from-comments) (--project DIR | FILE ... | --stdin)
+    Converts proof conditions to standard Elm comments, or restores checked syntax.
+"""
+
+let private aboutLibraries =
+    """
+Every command also uses the libraries that DIR/dotelm.json names, as in { "libraries": [ "../plant" ] }, and
+builds the .NET code of each when it has changed. So --library and --assembly are only for others.
+"""
+
+/// All that is said of one command, or the overview when there is no such command.
+let about (command: string) =
+    let parts = commands.Split("\ndotelm ") |> Array.map (fun part -> part.Trim())
+    let said = parts |> Array.map (fun part -> if part.StartsWith "dotelm " then part.Substring 7 else part)
+    let found = said |> Array.filter (fun part -> part.Split([| ' '; '\n' |])[0] = command)
+    if found.Length = 0 then
+        $"There is no command {command}.\n\n{overview}"
+    else
+        let text = found |> Array.map (fun part -> $"dotelm {part}\n") |> String.concat ""
+        if text.Contains "--library" then text + aboutLibraries else text

@@ -10,7 +10,13 @@ open Xunit
 
 let private start folder (arguments: string list) =
     let host = Environment.ProcessPath
-    let start = ProcessStartInfo(host, RedirectStandardOutput = true, RedirectStandardError = true)
+    let start =
+        ProcessStartInfo(
+            host,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            RedirectStandardInput = true
+        )
     start.WorkingDirectory <- folder
     start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "dotelm.dll"))
     arguments |> List.iter start.ArgumentList.Add
@@ -133,6 +139,26 @@ let ``a new control program builds its .NET code, and makes the outputs safe how
             finally
                 if not running.HasExited then running.Kill true)
 
+[<Fact>]
+let ``help is short, tells all of one command, and a mistake tells only what it is about`` () =
+    inFolder (fun folder ->
+        let code, all, _ = dotelm folder [ "--help" ]
+        Assert.Equal(0, code)
+        Assert.True((all.Split('\n').Length < 15), all)
+        let code, one, _ = dotelm folder [ "check"; "--help" ]
+        Assert.Equal(0, code)
+        Assert.StartsWith("dotelm check --project DIR [--watch]", one)
+        Assert.Contains("--fresh", one)
+        Assert.DoesNotContain("dotelm new", one)
+        for wrong in [ [ "check"; "--porject"; "." ]; [ "effects" ]; [ "chekc" ] ] do
+            let code, _, told = dotelm folder wrong
+            Assert.Equal(2, code)
+            Assert.Contains(
+                (if wrong = [ "chekc" ] then "There is no command chekc" else $"dotelm {wrong.Head} "),
+                told
+            )
+            Assert.DoesNotContain("dotelm mutate", told))
+
 /// A guide that is read in a new project cannot link to files that only this repository has.
 [<Fact>]
 let ``a new control program has the guides that its instructions name, and their links lead somewhere`` () =
@@ -147,6 +173,31 @@ let ``a new control program has the guides that its instructions name, and their
             for link in Text.RegularExpressions.Regex.Matches(File.ReadAllText guide, @"\]\(([^)#]+)") do
                 let target = Path.Combine(docs, link.Groups[1].Value)
                 Assert.True(File.Exists target, $"{Path.GetFileName guide} links to {link.Groups[1].Value}"))
+
+/// The guide shows a whole program. It is taken from the page as it stands, so what people copy works.
+[<Fact>]
+let ``the program in the guide of a new project is right, and keeps what happened`` () =
+    inFolder (fun folder ->
+        dotelm folder [ "new"; "door" ] |> expect 0 "Made door"
+        let door = Path.Combine(folder, "door")
+        Assert.Contains("docs/programs.md", File.ReadAllText(Path.Combine(door, "AGENTS.md")))
+        let guide = File.ReadAllText(Path.Combine(door, "docs", "programs.md"))
+        let modules = @"`((?:src|checks)/\w+\.elm)`[^`]*```elm\n(.*?)```"
+        for shown in Regex.Matches(guide, modules, RegexOptions.Singleline) do
+            File.WriteAllText(Path.Combine(door, shown.Groups[1].Value), shown.Groups[2].Value)
+        dotelm door [ "check"; "--project"; "." ] |> expect 0 "OK: 6 rules proved, 2 tests passed."
+        dotelm door [ "format"; "--project"; "."; "--check" ] |> expect 0 ""
+        let say (lines: string) =
+            use running = start door [ "run"; "--project"; "." ]
+            let output = running.StandardOutput.ReadToEndAsync()
+            running.StandardInput.Write lines
+            running.StandardInput.Close()
+            Assert.True(running.WaitForExit 60_000)
+            output.Result
+        Assert.Equal("3 inside\nno\n2 inside\n", say "enter 3\nleave 5\nleave 1\n")
+        // As it is when the program was stopped while it wrote.
+        File.AppendAllText(Path.Combine(door, "data", "visitors"), "enter 10")
+        Assert.Equal("3 inside\n", say "enter 1\n"))
 
 [<Fact>]
 let ``a new control program is right as it is made`` () =

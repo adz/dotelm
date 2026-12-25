@@ -173,6 +173,7 @@ condition and check is proved, or listed with a reason in `release-exceptions.js
 
 ## Next
 
+- [programs.md](programs.md): a whole program with input, files and rules. New projects have it too.
 - [language.md](language.md): what Elm source is accepted, and what conditions may say.
 - [editor.md](editor.md): answers while you type, in an editor or a coding agent.
 - [boundary.md](boundary.md): reaching .NET from Elm.
