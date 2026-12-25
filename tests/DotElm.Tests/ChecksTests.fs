@@ -241,7 +241,7 @@ distinct = Cmd.none /= Cmd.none
              "Proved",
              "constructors")>]
 [<InlineData("p : List Int -> Bool\np xs = case xs of\n    [] -> True\n    a :: rest -> a == a", "Proved", "any size")>]
-[<InlineData("p : Float -> Bool\np x = x == x", "Unknown", "Float")>]
+[<InlineData("p : Float -> Bool\np x = x == x", "Unknown", "recursive inputs")>]
 [<InlineData("again n = again n\np : Int -> Bool\np n = again n == n", "Unknown", "recursion")>]
 let ``data is complete and unsupported dependencies remain unknown`` text expected reason =
     let report = (checker ()).Run(lower [ property text ])
@@ -483,10 +483,11 @@ let ``a proposed counterexample that does not reproduce is a prover bug not a re
 
 [<Fact>]
 let ``unknown diagnostics have stable complete text and structured locations`` () =
-    let report = (checker ()).Run(lower [ property "p : Float -> Bool\np x = x == x" ])
+    let report = (checker ()).Run(lower [ property "p : a -> Bool\np x = x == x" ])
     Assert.Equal(
         "checks/Properties.elm:3:1: Q006: expected p returns True without a fault for all its arguments; "
-        + "found not checked: input type Basics.Float is not generated. "
+        + "found not checked: checking every possible argument type of this polymorphic function is not supported; "
+        + "give the function a concrete annotation to check one type. "
         + "Nothing ran for it, so also write a test of what it says.\n",
         Checks.text report
     )

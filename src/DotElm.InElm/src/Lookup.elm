@@ -9,6 +9,7 @@ import Dict
 import Imports exposing (Imported, reportUnexposed)
 import Reports exposing (Reports, report)
 import Scope exposing (Candidate(..), Scope)
+import Suggestions
 import Syntax exposing (Located(..), QualifiedName, Range)
 
 
@@ -156,6 +157,10 @@ missingFrom context imported qualifier kind range written reports =
         ( Nothing, [], Nothing ) ->
             reports
                 |> report "R001" range "module qualifier in scope" ("unknown qualifier '" ++ qualifier ++ "'") []
+                |> Tuple.mapSecond
+                    (Reports.advise
+                        (Suggestions.forQualifier (String.split "." qualifier) (Dict.keys context.visible))
+                    )
                 |> doubtful
 
         ( Nothing, [], Just home ) ->

@@ -17,6 +17,7 @@ import Parsing
 import Reports exposing (Diagnostic, Related)
 import Resolve exposing (ResolvedModule)
 import Set exposing (Set)
+import Suggestions
 import Syntax exposing (Header(..), Import(..), Located(..), QualifiedName, Range)
 
 
@@ -275,15 +276,22 @@ target catalog seen (At range parts) =
 
         wrong code expected found =
             Err (Reports.report code range expected found [] >> Tuple.second)
+
+        missing kind =
+            Err
+                (Reports.report "R001" range "visible module" (kind ++ " module '" ++ dotted parts ++ "'") []
+                    >> Tuple.second
+                    >> Reports.advise (Suggestions.forModule parts (Dict.keys seen))
+                )
     in
     case ( packages |> List.filterMap (.unavailable >> Dict.get parts), Dict.get parts seen ) of
-        ( missing :: _, _ ) ->
+        ( needed :: _, _ ) ->
             wrong "R001"
                 "a module whose dependencies are bundled"
                 ("module '"
                     ++ dotted parts
                     ++ "' requires "
-                    ++ String.join " and " missing
+                    ++ String.join " and " needed
                     ++ ", which are not bundled"
                 )
 
@@ -297,10 +305,10 @@ target catalog seen (At range parts) =
 
         ( [], Nothing ) ->
             if packages |> List.any (.sources >> Dict.member parts) then
-                wrong "R001" "visible module" ("unexposed module '" ++ dotted parts ++ "'")
+                missing "unexposed"
 
             else
-                wrong "R001" "visible module" ("unknown module '" ++ dotted parts ++ "'")
+                missing "unknown"
 
 
 

@@ -13,6 +13,7 @@
     <Compile Include="Codes.fs" />
     <Compile Include="TypeText.fs" />
     <Compile Include="Diagnostics.fs" />
+    <Compile Include="Suggestions.fs" />
     <Compile Include="Solve.fs" />
     <Compile Include="Graph.fs" />
     <Compile Include="ResolveTypes.fs" />

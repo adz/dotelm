@@ -229,6 +229,9 @@ public static class Terminal
     [Elm("Terminal.write"), Needs(typeof(ITerminal))]
     public static DotElm.Core.Task<string, Unit> Write(string text) => Write(text, false);
 
+    [Elm("Terminal.writeLine"), Needs(typeof(ITerminal))]
+    public static DotElm.Core.Task<string, Unit> WriteLine(string text) => Write(text + "\n", false);
+
     [Elm("Terminal.writeError"), Needs(typeof(ITerminal))]
     public static DotElm.Core.Task<string, Unit> WriteError(string text) => Write(text, true);
 }

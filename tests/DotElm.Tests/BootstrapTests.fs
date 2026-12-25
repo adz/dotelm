@@ -161,6 +161,21 @@ let private rejects marked expected =
 let private accepts marked = rejects marked []
 let private error = CheckingFixtures.error
 
+/// Models and people guess names. The advice then says which there are, so that nobody has to go and look.
+[<Theory>]
+[<InlineData("import Json", "x = 1", "Perhaps you mean Json.Decode, Json.Encode.")>]
+[<InlineData("import Data.Dict", "x = 1", "Perhaps you mean Dict.")>]
+[<InlineData("import Env", "x = 1", "These can be imported: Array, Basics, Bitwise,")>]
+[<InlineData("", "x = Dict.empty", "Add this line to the imports: import Dict")>]
+[<InlineData("", "x = Dicts.empty", "Perhaps you mean Dict.")>]
+[<InlineData("import Platform", "x = Platform.none", "Or look in Platform.Cmd, Platform.Sub.")>]
+[<InlineData("import File", "x = File.read", "exposes: decoder, lastModified,")>]
+let ``a wrong name for a module gets the right one`` (import: string, body: string, advice: string) =
+    let source = Libraries.moduleOf $"module Main exposing (..)\n{import}\n{body}\n"
+    let _, reply = Session.empty Libraries.catalog.Value |> Session.update 1L [ Session.Replace source ]
+    let error = Assert.Single reply.Diagnostics
+    Assert.Contains(advice, error.Hint)
+
 [<Fact>]
 let ``an application has no library privileges`` () =
     rejects "«effect module Main where { command = X } exposing (..)»\ntype X a = X\n" [

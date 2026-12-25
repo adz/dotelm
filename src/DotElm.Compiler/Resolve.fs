@@ -191,6 +191,11 @@ type private Resolver(context: ModuleContext, written: Module) =
     let own name = { Module = context.Source.Id; Name = name }
     let diagnostics = Diagnostics.Collector(path, context.Problems)
     let report = diagnostics.Report
+    /// A module name that means nothing, with those it could be.
+    let reportUnknown advise expected (kind: string) (name: QualifiedName) =
+        let advice = advise name.Value context.VisibleModules.Keys
+        diagnostics.ReportWith advice "R001" name.Range expected $"unknown {kind} '{dotted name.Value}'"
+    let unknownQualifier = reportUnknown Suggestions.forQualifier "module qualifier in scope" "qualifier"
     /// A name that a module does not expose. Nobody can change a library, so there the advice is what it does offer.
     let reportUnexposed (id: ModuleId) (range: SourceRange) (kind: string) (written: string) =
         let start = diagnostics.Count
@@ -202,10 +207,11 @@ type private Resolver(context: ModuleContext, written: Module) =
                 | "type" -> contract.Types |> Map.keys |> List.ofSeq
                 | _ -> contract.Values |> Map.keys |> List.ofSeq
             let offered = String.Join(", ", names)
+            let elsewhere = Suggestions.elsewhere id.Name context.VisibleModules.Keys
             diagnostics.Amend(
                 start,
                 range,
-                fun item -> { item with Hint = $"Use what {dotted id.Name} exposes: {offered}." }
+                fun item -> { item with Hint = $"Use what {dotted id.Name} exposes: {offered}.{elsewhere}" }
             )
         | _ -> ()
         reported
@@ -432,7 +438,7 @@ type private Resolver(context: ModuleContext, written: Module) =
                                     if problem.Path = path && problem.Range = name.Range then problem.Id
                             ]
                         with
-                        | [] -> [ report "R001" name.Range "visible module" $"unknown module '{spelling}'" [] ]
+                        | [] -> [ reportUnknown Suggestions.forModule "visible module" "module" name ]
                         | found -> found
                 let global' text = { Module = id; Name = text }
                 let everything expose =
@@ -564,7 +570,7 @@ type private Resolver(context: ModuleContext, written: Module) =
                 | true, ids -> Error ids
                 | _ when not damagedImports.IsEmpty -> Error damagedImports
                 | _ when not (qualifiers.ContainsKey qualifier) ->
-                    Error [ report "R001" name.Range "module qualifier in scope" $"unknown qualifier '{qualifier}'" [] ]
+                    Error [ unknownQualifier { name with Value = parts } ]
                 | _ -> Error [ reportUnexposed qualifiers[qualifier] name.Range kind written ]
 
     let importedType (name: QualifiedName) =

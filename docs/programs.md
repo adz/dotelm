@@ -1,6 +1,9 @@
 # Writing a program
 
-This guide shows a whole program: it reads commands, decides, answers, and keeps what happened. Copy its shape.
+This guide shows a whole program: it reads commands, decides, and answers. Take its shape, and only what your own
+program needs.
+
+Write the program first and get it to run. Then add the few rules that matter most.
 
 A program has two kinds of module. Most only calculate: they decide what happens, and rules about them can be proved.
 `Main` does the work outside: it reads, writes and waits.
@@ -90,13 +93,11 @@ A decision that can be refused gives a `Maybe`, or a `Result` with the reason.
 
 ## The work outside
 
-`src/Main.elm` keeps each command in a file before it answers. When the program starts again, it does the kept commands
-again and is where it was:
+`src/Main.elm` reads a line, answers it, and goes on with what came out:
 
 ```elm
 module Main exposing (main)
 
-import FileSystem
 import Task exposing (Task)
 import Terminal
 import Visitors exposing (Visitors)
@@ -104,25 +105,7 @@ import Visitors exposing (Visitors)
 
 main : Terminal.Command
 main =
-    Terminal.command
-        (FileSystem.readLines file
-            |> Task.map (List.foldl again Visitors.none)
-            |> Task.andThen answerLines
-        )
-
-
-file : String
-file =
-    "data/visitors"
-
-
-{-| What a kept line did, it does again.
--}
-again : String -> Visitors -> Visitors
-again line visitors =
-    Visitors.command line
-        |> Maybe.andThen (\command -> Visitors.update command visitors)
-        |> Maybe.withDefault visitors
+    Terminal.command (answerLines Visitors.none)
 
 
 answerLines : Visitors -> Task String Int
@@ -139,28 +122,20 @@ answerLines visitors =
             )
 
 
-{-| The line is kept before it is answered, so what was answered is never forgotten.
--}
 answer : String -> Visitors -> Task String Visitors
 answer line visitors =
     case Visitors.command line |> Maybe.andThen (\command -> Visitors.update command visitors) of
         Just next ->
-            FileSystem.appendLine file line
-                |> Task.andThen (\_ -> Terminal.write (String.fromInt (Visitors.inside next) ++ " inside\n"))
+            Terminal.writeLine (String.fromInt (Visitors.inside next) ++ " inside")
                 |> Task.map (\_ -> next)
 
         Nothing ->
-            Terminal.write "no\n"
+            Terminal.writeLine "no"
                 |> Task.map (\_ -> visitors)
 ```
 
-- **`FileSystem.appendLine`** is done when the line is on the disk. A line that was cut off, because the program was
-  stopped halfway, is left out by `readLines` and replaced by the next `appendLine`.
-- **`FileSystem.write`** replaces a whole file. Whoever reads it gets the old text or the new, never half of it.
-- **A failure ends the program,** with its message and exit code 1. To go on instead, use `Task.onError`.
 - **A `Task` that calls itself** through `Task.andThen`, as `answerLines` does, can go on for ever.
-
-Keep the commands, not the answers. A later version of the program can then work out more from them than this one does.
+- **A failure ends the program,** with its message and exit code 1. To go on instead, use `Task.onError`.
 
 ## The rules
 
@@ -192,12 +167,14 @@ A function in `checks/` that gives a `Bool` must give `True` for all its argumen
 | Between several functions | a function in `checks/` that gives a `Bool` |
 | For one example | a test in `tests/` |
 
+A rule can take any value of these types, also a `Dict`, `Set` or `Array`, and types made of them. For a type whose
+constructors aren't exposed, the check makes values with the functions that its module exposes.
+
 `dotelm check --project .` tells for each rule how sure it is:
 
 - **Proved:** it holds for every argument. Proved rules are only counted.
 - **Tested but not proved:** it held for every case that was tried. Such a rule is worth having, and you're done with
-  it.
-  Only a release asks for more.
+  it. Only a release asks for more.
 - **Not checked:** nothing ran for it. Write a test of what it says.
 - **Broken:** it doesn't hold, and the answer gives arguments that show it.
 
@@ -210,6 +187,56 @@ These are often tested and not proved. Don't rewrite a program for them:
 `Int` has 64 bits, and a result beyond that is a fault, which a proof counts as broken. When a rule fails only for
 enormous numbers, say how large a number can be: with a `requires`, or better with an `invariant`, as `count <= 500`
 does above.
+
+## Keeping what happened
+
+This is for a program that must know what it knew before it was stopped. Leave it out when nobody asked for that: old
+data then only surprises. `src/Kept.elm` keeps the commands in a file:
+
+```elm
+module Kept exposing (keep, start)
+
+import FileSystem
+import Task exposing (Task)
+import Visitors exposing (Visitors)
+
+
+file : String
+file =
+    "data/visitors"
+
+
+{-| Where the program was when it stopped: what the kept lines did, they do again.
+-}
+start : Task String Visitors
+start =
+    FileSystem.readLines file |> Task.map (List.foldl again Visitors.none)
+
+
+again : String -> Visitors -> Visitors
+again line visitors =
+    Visitors.command line
+        |> Maybe.andThen (\command -> Visitors.update command visitors)
+        |> Maybe.withDefault visitors
+
+
+keep : String -> Task String ()
+keep line =
+    FileSystem.appendLine file line
+```
+
+`main` then begins with what was kept, as `Kept.start |> Task.andThen answerLines`. And `answer` keeps a command
+before it answers, so that nothing that was answered is forgotten:
+
+```elm
+            Kept.keep line
+                |> Task.andThen (\_ -> Terminal.writeLine (String.fromInt (Visitors.inside next) ++ " inside"))
+```
+
+- **`FileSystem.appendLine`** is done when the line is on the disk. A line that was cut off, because the program was
+  stopped halfway, is left out by `readLines` and replaced by the next `appendLine`.
+- **`FileSystem.write`** replaces a whole file. Whoever reads it gets the old text or the new, never half of it.
+- **Keep the commands, not the answers.** A later version of the program can then work out more from them.
 
 ## The libraries
 

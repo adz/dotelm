@@ -9,6 +9,7 @@ import Dict exposing (Dict)
 import Reports exposing (Reports, report)
 import Scope exposing (Candidate(..), Scope)
 import Set exposing (Set)
+import Suggestions
 import Syntax exposing (Exposed(..), Exposing(..), Import(..), Located(..), Name, QualifiedName, Range)
 
 
@@ -194,7 +195,11 @@ reportUnexposed context id range kind written reports =
                             Dict.keys contract.values
 
                     advice =
-                        String.concat [ "Use what ", dotted id.name, " exposes: ", String.join ", " names, "." ]
+                        String.concat
+                            [ "Use what ", dotted id.name, " exposes: ", String.join ", " names, ".", elsewhere ]
+
+                    elsewhere =
+                        Suggestions.elsewhere id.name (Dict.keys context.visible)
                 in
                 ( reported, Reports.advise advice next )
 
@@ -346,6 +351,7 @@ causesOf context (At range parts) ids imported =
             ( id, reports ) =
                 imported.reports
                     |> report "R001" range "visible module" ("unknown module '" ++ dotted parts ++ "'") []
+                    |> Tuple.mapSecond (Reports.advise (Suggestions.forModule parts (Dict.keys context.visible)))
         in
         ( [ id ], { imported | reports = reports } )
 

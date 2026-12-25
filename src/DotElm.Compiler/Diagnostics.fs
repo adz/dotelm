@@ -219,6 +219,12 @@ type internal Collector(path: string, inherited: Diagnostic list) =
         let diagnostic = create code path range (next code range) expected actual related
         found.Add diagnostic
         diagnostic.Id
+    /// Reports with advice for this one place, where the code's own says too little.
+    member this.ReportWith hint code range expected actual =
+        let start = found.Count
+        let id = this.Report code range expected actual []
+        found[start] <- { found[start] with Hint = hint }
+        id
     member _.Count = found.Count
     /// Changes the errors reported since `start` that cover exactly `range`.
     member _.Amend(start, range: SourceRange, change) =

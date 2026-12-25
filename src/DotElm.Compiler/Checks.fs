@@ -85,7 +85,7 @@ let private native = lazy (Library.load [ typeof<DotElm.Core.Order>.Assembly ])
 // These bounds keep proof search from monopolizing an interactive request or a replay worker.
 module private Limits =
     let coreNesting = 128
-    let expandedExpressions = 20000
+    let expandedExpressions = 200000
     let shrinkTrials = 1024
     let quickMilliseconds = 850L
     let quickSolverMilliseconds = 150
@@ -167,7 +167,7 @@ let private dependencies inputs (root: Definition) (alreadyReached: Set<GlobalNa
                         Unsupported(
                             owner,
                             child.Site,
-                            Reason.Unsupported "expanded computation exceeds the 20000-expression sampling bound"
+                            Reason.Unsupported "expanded computation exceeds the 200000-expression sampling bound"
                         )
                     )
                 cost)
@@ -535,7 +535,7 @@ let private sampledPlan preparation (definition: Definition) arguments =
         else
             preparation.Producers.Value
     let size = if preparation.Quick then Limits.quickListElements else Limits.fullListElements
-    match makeSampledUsing preparation.Inputs.Types generators arguments size with
+    match makeSampledWithin preparation.Inputs.Types generators arguments size with
     | Ok plan -> plan
     | Error reason ->
         raise (

@@ -242,7 +242,7 @@ let private examine library contents assumed prepared definitions types (answer:
     | None -> { nothing with Problem = "no executable obligation" }
     | Some(definition: Definition) ->
         let arguments, _ = Arrows.split definition.Body.Type
-        match ChecksInput.makeSampledUsing types (fun () -> definitions) arguments 4 with
+        match ChecksInput.makeSampledWithin types (fun () -> definitions) arguments 4 with
         | Error reason -> { nothing with Problem = reason }
         | Ok plan ->
             match compile library contents assumed prepared definition plan with

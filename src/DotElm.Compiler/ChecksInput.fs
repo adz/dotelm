@@ -31,6 +31,19 @@ and Form =
 type Plan = { Arguments: Shape list; Bits: bool array; Bounded: bool; Sizes: int array }
 exception private Unsupported of string
 
+/// A type whose values come from a function that takes a list: `Dict k v` from `Dict.fromList`.
+let private fromList kind =
+    match kind with
+    | Type.Named(name, given) when Language.isCorePackage name.Module.Package ->
+        let element =
+            match name.Module.Name, name.Name, given with
+            | [ "Dict" ], "Dict", [ key; value ] -> Some(Type.Tuple [ key; value ])
+            | [ "Set" ], "Set", [ element ]
+            | [ "Array" ], "Array", [ element ] -> Some element
+            | _ -> None
+        element |> Option.map (fun element -> { name with Name = "fromList" }, element)
+    | _ -> None
+
 /// The slots of texts. A sample needs them to choose one, but in a proof a text is a token that takes no bits.
 let texts (plan: Plan) =
     let found = Collections.Generic.HashSet<int>()
@@ -57,8 +70,57 @@ let texts (plan: Plan) =
 /// The texts that generated cases try: some are numbers, for code that reads what a person typed.
 let words = [| ""; "a"; "b"; "0"; "-1"; "12"; "9223372036854775807"; " "; "a b"; " Ab "; "a,b"; "é"; "😀\n" |]
 
-/// Which text a round tries in a slot: first the same one everywhere, later different ones.
-let private wordFor round slot = int64 ((round + round / words.Length * slot) % words.Length)
+/// Ordinary fractions, and some that show rounding. Infinity and what is no number at all are not among them.
+let private fractions = [|
+    0I, 0I
+    1I, 0I
+    -1I, 0I
+    5I, -1I
+    1I, -1I
+    -25I, -2I
+    3I, 0I
+    100I, 0I
+    1I, 9I
+    -1I, 9I
+    1I, -3I
+|]
+let private characters = "ab0Z 9,-é\n😀".EnumerateRunes() |> Array.ofSeq
+
+let private isPrimitive wanted kind =
+    match kind with
+    | Type.Named(name, []) -> Language.primitive name = Some wanted
+    | _ -> false
+
+/// What isn't text or a whole number, and what is made from a list, has values to try but no proof.
+let private (|Tried|_|) kind =
+    if isPrimitive Primitive.Float kind || isPrimitive Primitive.Char kind || (fromList kind).IsSome then
+        Some()
+    else
+        None
+
+/// One value out of a few samples.
+let private (|Sampled|_|) kind =
+    if [ Primitive.String; Primitive.Float; Primitive.Char ] |> List.exists (fun one -> isPrimitive one kind) then
+        Some()
+    else
+        None
+
+let private (|MadeFromList|_|) kind =
+    fromList kind |> Option.map (fun (make, element) -> make, Type.Named(core Primitive.List, [ element ]))
+
+let private needsAnnotation kind =
+    raise (Unsupported $"input type {CoreText.typeText kind} needs a concrete, closed data annotation")
+
+/// What a slot of this type can hold.
+let private samples kind : Constant array =
+    if isPrimitive Primitive.Float kind then fractions |> Array.map (FloatingPoint >> Constant.Number)
+    elif isPrimitive Primitive.Char kind then characters |> Array.map Constant.Char
+    else words |> Array.map Constant.String
+
+/// Which of them a round tries in a slot: first the same one everywhere, later different ones.
+let private sampleFor (samples: Constant array) round slot =
+    int64 ((round + round / samples.Length * slot) % samples.Length)
+let private wordFor round slot = sampleFor (samples (Type.Named(core Primitive.String, []))) round slot
 
 let rec private comparable (types: Map<GlobalName, TypeDefinition>) active kind =
     if Set.contains kind active then
@@ -80,6 +142,11 @@ let rec private comparable (types: Map<GlobalName, TypeDefinition>) active kind 
             | None -> List.forall (comparable types active) given
         | _ -> true
 
+/// A made function answers by comparing what it is given.
+let private needsComparable types args =
+    if not (List.forall (comparable types Set.empty) args) then
+        raise (Unsupported "function domains containing functions are not generated")
+
 let make (types: Map<GlobalName, TypeDefinition>) (arguments: Type list) =
     let slots = ResizeArray<bool>()
     let mutable bounded = false
@@ -97,8 +164,7 @@ let make (types: Map<GlobalName, TypeDefinition>) (arguments: Type list) =
             | Type.Unit -> Unit
             | Type.Function _ ->
                 let args, result = Arrows.split kind
-                if not (List.forall (comparable types Set.empty) args) then
-                    raise (Unsupported "function domains containing functions are not generated")
+                needsComparable types args
                 Function(List.map (build active) args, build active result, build active result)
             | Type.Tuple items -> Tuple(List.map (build active) items)
             | Type.Record(fields, None) ->
@@ -118,10 +184,7 @@ let make (types: Map<GlobalName, TypeDefinition>) (arguments: Type list) =
                         }
                 (list 3).Form
             | Type.Named(name, _) when Language.primitive name = Some Primitive.String -> Text(slot false)
-            | Type.Named(name, _) when
-                Language.primitive name |> Option.exists (fun p -> p = Primitive.Float || p = Primitive.Char)
-                ->
-                raise (Unsupported $"input type {CoreText.typeText kind} is not generated")
+            | Tried -> raise (Unsupported "recursive input: these are tried, not proved")
             | Type.Named(name, given) ->
                 if Set.contains kind active then raise (Unsupported "recursive input type has no finite bound")
                 match Map.tryFind name types with
@@ -146,7 +209,7 @@ let make (types: Map<GlobalName, TypeDefinition>) (arguments: Type list) =
                         | [] -> raise (Unsupported "input type has no constructors")
                     (select cases).Form
                 | _ -> raise (Unsupported $"input type {CoreText.typeText kind} is not generated")
-            | _ -> raise (Unsupported $"input type {CoreText.typeText kind} needs a concrete, closed data annotation")
+            | _ -> needsAnnotation kind
         { Type = kind; Form = form }
     try
         Ok { Arguments = List.map (build Set.empty) arguments; Bits = slots.ToArray(); Bounded = bounded; Sizes = [||] }
@@ -155,7 +218,7 @@ let make (types: Map<GlobalName, TypeDefinition>) (arguments: Type list) =
 
 /// Recursive data is enumerated by total constructor/list-cell count, not depth. A shared tag
 /// chooses a complete argument tuple; scalar slots are reused between mutually exclusive shapes.
-let makeSampledUsing
+let private makeSampledUsing
     (types: Map<GlobalName, TypeDefinition>)
     (producers: unit -> Map<GlobalName, Definition>)
     arguments
@@ -175,6 +238,7 @@ let makeSampledUsing
                     let active = Set.add kind active
                     match kind with
                     | t when t = intType || t = boolType || t = Type.Named(core Primitive.String, []) -> true
+                    | Tried -> true
                     | Type.Unit -> true
                     | Type.Function(a, b) -> finite active a && finite active b
                     | Type.Tuple items -> List.forall (finite active) items
@@ -215,12 +279,13 @@ let makeSampledUsing
                         match kind with
                         | t when t = intType -> [ shape (Whole -1), 0 ]
                         | t when t = boolType -> [ shape (Bit -1), 0 ]
-                        | t when t = Type.Named(core Primitive.String, []) -> [ shape (Text -1), 0 ]
+                        | Sampled -> [ shape (Text -1), 0 ]
+                        | MadeFromList(make, list) ->
+                            values fuel list |> List.map (fun (items, size) -> shape (Call(make, [ items ])), size)
                         | Type.Unit -> [ shape Unit, 0 ]
                         | Type.Function _ ->
                             let args, result = Arrows.split kind
-                            if not (List.forall (comparable types Set.empty) args) then
-                                raise (Unsupported "function domains containing functions are not generated")
+                            needsComparable types args
                             fields fuel (args @ [ result; result ])
                             |> List.map (fun (items, size) ->
                                 shape (
@@ -251,11 +316,7 @@ let makeSampledUsing
                                             yield shape (Case(ctor, given, items)), size + cost
                               ]
                             | None -> raise (Unsupported $"input type {CoreText.typeText kind} is not generated")
-                        | _ ->
-                            raise (
-                                Unsupported
-                                    $"input type {CoreText.typeText kind} needs a concrete, closed data annotation"
-                            )
+                        | _ -> needsAnnotation kind
                     let result = capped result
                     memo[(kind, fuel)] <- result
                     result
@@ -362,7 +423,14 @@ let makeSampledUsing
             Error reason
     | Error reason -> Error reason
 
-let makeSampled types arguments maximum = makeSampledUsing types (fun () -> Map.empty) arguments maximum
+/// With many parts there are too many shapes, and then smaller ones are tried: that says more than trying none.
+let rec makeSampledWithin types producers arguments maximum =
+    match makeSampledUsing types producers arguments maximum with
+    | Error reason when maximum > 0 && reason.Contains "enumeration exceeds" ->
+        makeSampledWithin types producers arguments (maximum - 1)
+    | made -> made
+
+let makeSampled types arguments maximum = makeSampledWithin types (fun () -> Map.empty) arguments maximum
 
 let globals (plan: Plan) =
     let rec names shape =
@@ -462,7 +530,7 @@ let sample (plan: Plan) round (random: Axial.IRandom) =
                     | 9 -> edge[index % edge.Length]
                     | _ -> int64 (((mode - 10) >>> ((index - 1) % 6)) &&& 1)
             | Bit index -> result[index] <- int64 (mode % 2)
-            | Text index -> result[index] <- wordFor mode index
+            | Text index -> result[index] <- sampleFor (samples shape.Type) mode index
             | Pick(index, items) ->
                 result[index] <- int64 variant
                 fill items[variant]
@@ -477,6 +545,12 @@ let sample (plan: Plan) round (random: Axial.IRandom) =
             | _ -> ()
         List.iter fill plan.Arguments
         result
+
+/// A function of the project has one type here; one that makes a dictionary takes the types in it.
+let private typesGiven kind =
+    match kind with
+    | Type.Named(_, given) when (fromList kind).IsSome -> given
+    | _ -> []
 
 let decode (input: Expr) (shape: Shape) =
     let expr kind form : Expr = { Type = kind; Site = 0; Form = form }
@@ -500,14 +574,14 @@ let decode (input: Expr) (shape: Shape) =
             match shape.Form with
             | Whole index -> (word index).Form
             | Text index ->
-                let literal text = expr shape.Type (Core.Form.Constant(Constant.String text))
+                let literal n = expr shape.Type (Core.Form.Constant(Array.item n (samples shape.Type)))
                 let equal =
                     expr
                         (Type.Function(intType, Type.Function(intType, boolType)))
                         (Core.Form.External("Elm.Kernel.Utils.equal", [ intType ]))
                 let rec choose n =
-                    if n = words.Length - 1 then
-                        literal words[n]
+                    if n = (samples shape.Type).Length - 1 then
+                        literal n
                     else
                         expr
                             shape.Type
@@ -521,7 +595,7 @@ let decode (input: Expr) (shape: Shape) =
                                             expr intType (Core.Form.Constant(Constant.Number(Integer(bigint n))))
                                         ]
                                     )),
-                                literal words[n],
+                                literal n,
                                 choose (n + 1)
                             ))
                 (choose 0).Form
@@ -551,7 +625,7 @@ let decode (input: Expr) (shape: Shape) =
                 let head =
                     expr
                         (Arrows.make (List.map (fun (item: Shape) -> item.Type) items) shape.Type)
-                        (Core.Form.Global(name, []))
+                        (Core.Form.Global(name, typesGiven shape.Type))
                 if items.IsEmpty then head.Form else Core.Form.Apply(head, List.map build items)
             | Case(constructor, types, items) ->
                 let head =
@@ -595,19 +669,27 @@ let decode (input: Expr) (shape: Shape) =
         expr shape.Type form
     build shape
 
+/// A sample as Elm writes it.
+let private sampleText kind (index: int64) =
+    let samples = samples kind
+    let chosen = if index >= 0L && index < int64 samples.Length then samples[int index] else Array.last samples
+    match chosen with
+    | Constant.Number(FloatingPoint(significand, exponent)) ->
+        let number = Double.Parse($"{significand}e{exponent}", Globalization.CultureInfo.InvariantCulture)
+        let text = number.ToString Globalization.CultureInfo.InvariantCulture
+        if number < 0. then $"({text})" else text
+    | Constant.Char character when character.Value = 10 -> "'\\n'"
+    | Constant.Char character -> $"'{character}'"
+    | Constant.String text -> "\"" + text.Replace("\n", "\\n") + "\""
+    | _ -> invalidOp "A slot holds a text, a character or a fraction."
+
 let show (plan: Plan) (values: int64 array) =
     let rec value shape =
         match shape.Form with
         | Whole index ->
             let n = values[index].ToString Globalization.CultureInfo.InvariantCulture in
             if values[index] < 0L then $"({n})" else n
-        | Text index ->
-            "\""
-            + (if values[index] >= 0L && values[index] < int64 words.Length then
-                   words[int values[index]]
-               else
-                   Array.last words)
-            + "\""
+        | Text index -> sampleText shape.Type values[index]
         | Bit index -> if values[index] = 1L then "True" else "False"
         | Unit -> "()"
         | Function(keys, yes, no) ->

@@ -176,7 +176,7 @@ let ``a new control program has the guides that its instructions name, and their
 
 /// The guide shows a whole program. It is taken from the page as it stands, so what people copy works.
 [<Fact>]
-let ``the program in the guide of a new project is right, and keeps what happened`` () =
+let ``the program in the guide of a new project is right, and can keep what happened`` () =
     inFolder (fun folder ->
         dotelm folder [ "new"; "door" ] |> expect 0 "Made door"
         let door = Path.Combine(folder, "door")
@@ -194,6 +194,20 @@ let ``the program in the guide of a new project is right, and keeps what happene
             running.StandardInput.Close()
             Assert.True(running.WaitForExit 60_000)
             output.Result
+        Assert.Equal("3 inside\nno\n2 inside\n", say "enter 3\nleave 5\nleave 1\n")
+        Assert.Equal("1 inside\n", say "enter 1\n")
+        // The changes that its section about keeping tells.
+        let main = Path.Combine(door, "src", "Main.elm")
+        let line = """Terminal.writeLine (String.fromInt (Visitors.inside next) ++ " inside")"""
+        let keeping =
+            File
+                .ReadAllText(main)
+                .Replace("import Task ", "import Kept\nimport Task ")
+                .Replace("(answerLines Visitors.none)", "(Kept.start |> Task.andThen answerLines)")
+                .Replace(line, $"Kept.keep line\n                |> Task.andThen (\\_ -> {line})")
+        Assert.Contains("Kept.start |> Task.andThen answerLines", guide)
+        Assert.Contains($"Kept.keep line\n                |> Task.andThen (\\_ -> {line})", guide)
+        File.WriteAllText(main, keeping)
         Assert.Equal("3 inside\nno\n2 inside\n", say "enter 3\nleave 5\nleave 1\n")
         // As it is when the program was stopped while it wrote.
         File.AppendAllText(Path.Combine(door, "data", "visitors"), "enter 10")

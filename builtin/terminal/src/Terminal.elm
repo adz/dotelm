@@ -1,4 +1,4 @@
-foreign module Terminal exposing (Command, arguments, command, readAll, readLine, write, writeError)
+foreign module Terminal exposing (Command, arguments, command, readAll, readLine, write, writeError, writeLine)
 
 import Task exposing (Task)
 
@@ -27,7 +27,14 @@ readLine : Task String (Maybe String)
 readAll : Task String String
 
 
+{-| Writes just this text. There is no line break after it.
+-}
 write : String -> Task String ()
+
+
+{-| Writes a line, and the line break after it.
+-}
+writeLine : String -> Task String ()
 
 
 writeError : String -> Task String ()

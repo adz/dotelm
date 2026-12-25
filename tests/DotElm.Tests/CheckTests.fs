@@ -124,6 +124,85 @@ nothingHasNoWords =
         "Rules.elm:22:1: this rule is broken"
     ]
 
+let private shopStock =
+    """module Stock exposing (Shop, add, count)
+
+import Dict exposing (Dict)
+
+
+type Shop
+    = Shop { stock : Dict String Int, prices : Dict String Float }
+invariant Shop shop -> List.all (\count_ -> count_ >= 0) (Dict.values shop.stock)
+
+
+add : String -> Shop -> Shop
+add name (Shop shop) =
+    Shop { shop | stock = Dict.insert name 1 shop.stock }
+
+
+count : String -> Shop -> Int
+count name (Shop shop) =
+    Dict.get name shop.stock |> Maybe.withDefault 0
+"""
+
+let private shopRules =
+    """module Rules exposing (addingAddsOne, arrays, characters, fine, fractions, sets, sizes)
+
+import Array exposing (Array)
+import Dict exposing (Dict)
+import Set exposing (Set)
+import Stock exposing (Shop)
+
+
+addingAddsOne : String -> Shop -> Bool
+addingAddsOne name shop =
+    Stock.count name (Stock.add name shop) == Stock.count name shop + 1
+
+
+fine : String -> Shop -> Bool
+fine name shop =
+    Stock.count name shop >= 0
+
+
+sizes : Dict Int Bool -> Bool
+sizes dict =
+    Dict.size dict < 2
+
+
+sets : Set Char -> Bool
+sets set =
+    Set.isEmpty set
+
+
+arrays : Array Int -> Bool
+arrays array =
+    Array.length array == 0
+
+
+fractions : Float -> Bool
+fractions number =
+    toFloat (floor number) == number
+
+
+characters : Char -> Bool
+characters char =
+    Char.isAlpha char
+"""
+
+/// The shop's stock is a dictionary, as in most programs.
+[<Fact>]
+let ``a rule about dictionaries, sets, arrays, fractions and characters is run`` () =
+    checks [ "src/Stock.elm", shopStock; "checks/Rules.elm", shopRules ] 1 [
+        "NOT OK: 6 problems"
+        "Rules.elm:10:1: this rule is broken"
+        "Rules.elm:20:1: this rule is broken"
+        "(Dict.fromList ["
+        "Rules.elm:25:1: this rule is broken"
+        "Rules.elm:30:1: this rule is broken"
+        "Rules.elm:35:1: this rule is broken"
+        "Rules.elm:40:1: this rule is broken"
+    ]
+
 [<Fact>]
 let ``a rule that could not run is not called tested`` () =
     let polymorphic = "module Rules exposing (same)\n\nsame : a -> Bool\nsame value =\n    value == value\n"

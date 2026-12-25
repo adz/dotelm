@@ -904,7 +904,8 @@ let private edges catalog modules (source: SourceFile) tree =
                     catalog.Packages
                     |> Map.exists (fun id package -> package.Sources.ContainsKey { Package = id; Name = name.Value })
                 let found = if isHidden then "unexposed" else "unknown"
-                collector.Report "R001" name.Range "visible module" $"{found} module '{dotted name.Value}'" []
+                let advice = Suggestions.forModule name.Value visible.Keys
+                collector.ReportWith advice "R001" name.Range "visible module" $"{found} module '{dotted name.Value}'"
                 |> ignore
                 None)
     visible, { Value = List.distinct found; Diagnostics = collector.All }

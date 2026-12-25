@@ -99,7 +99,9 @@ fails if a primitive is added here without being compared.
 
 ## Supported inputs and operations
 
-Inputs include Int, Bool, String, unit, tuples, closed records, nonrecursive custom types, Maybe and Result.
+Inputs include Int, Bool, String, unit, tuples, closed records, nonrecursive custom types, Maybe and Result. Rules that
+take a Float, Char, Dict, Set or Array are run with values of these, and not proved. The values of a Float are ordinary
+fractions: never infinity, nor `0 / 0`.
 The model handles constants, direct function calls, strict applications, lets, records, constructors, pattern decisions,
 conditionals, comparisons, structural equality and checked add/subtract/multiply/negate. Integer division,
 `modBy` and `remainderBy` are modelled too. When a rule multiplies or divides two unknown numbers, it is first tried with
@@ -112,7 +114,7 @@ String inputs have a small compiled vocabulary and an unrestricted opaque symbol
 text, but sampling cannot prove an arbitrary text comparison. The texts that are tried have spaces, capitals, numbers and
 characters beyond ASCII among them. String, Char and Float literals are values a rule does not
 look at: equal literals are equal, different String or Char literals are different, and anything else about Float stays
-unknown. Float, text operations/Char, custom equality projections and recursion can be unknown as inputs or operations.
+unknown. Text operations, Char, custom equality projections and recursion can be unknown as inputs or operations.
 Replacing a reviewed primitive binding disables its model.
 
 ### Function arguments

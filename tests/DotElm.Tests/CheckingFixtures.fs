@@ -218,6 +218,14 @@ let near mark message expected = { expected with Near = expected.Near @ [ mark, 
 
 /// Compares every field of every error with what the marks in the source say.
 let sameErrorsIn path (fixture: Marked) (expected: Expected list) (actual: Diagnostic list) =
+    // Which modules there are is advice with a test of its own: `a wrong name for a module gets the right one`.
+    let actual =
+        actual
+        |> List.map (fun item ->
+            if item.Expected = "visible module" || item.Expected = "module qualifier in scope" then
+                { item with Hint = Codes.hints[item.Code] }
+            else
+                item)
     let expected =
         expected
         |> List.mapi (fun position item ->
