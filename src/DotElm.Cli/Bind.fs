@@ -952,6 +952,26 @@ let files library (request: Request) =
     let code = Path.Combine(library, request.Module.Replace('.', '_') + ".Bound.cs")
     elm, code
 
+/// How a call can fail with a value that Elm may give it, or none when it never does.
+let whyItCanThrow (call: Call) : string option =
+    let narrow =
+        call.Arguments
+        |> List.tryPick (function
+            | Given(name, (Number kind | Optional(Number kind))) when kind <> typeof<int64> ->
+                Some $"{name} is an {kind.Name}, and not every Int fits in it"
+            | Given(name, (Name _ | Optional(Name _))) -> Some $"{name} is one of a few names, and Elm may give another"
+            | _ -> None)
+    narrow |> Option.orElseWith (fun () -> Throws.find call.Member)
+
+/// What to say of each function that the list calls total, although that cannot be shown. It stays as the list says.
+let doubts (bound: Bound) = [
+    for call in bound.Calls do
+        if call.Wanted.Total then
+            match whyItCanThrow call with
+            | Some why -> call.Wanted.Elm, $"it is said never to throw, but that cannot be shown: {why}"
+            | None -> ()
+]
+
 /// Writes both files, or only says whether they are current. Gives the exit code.
 let private make check (list: string) library (request: Request) : Flow<Host, string, int> = flow {
     let bound = bind request
@@ -960,6 +980,8 @@ let private make check (list: string) library (request: Request) : Flow<Host, st
     let wanted = [ elm, elmModule source request bound; code, csharpFile source request bound ]
     for wanted, why in bound.Refused do
         Say.asideLine $"Not bound: {wanted.Elm} ({wanted.Method}): {why}."
+    for name, doubt in doubts bound do
+        Say.asideLine $"{name}: {doubt}."
     let isStale (path, text) =
         flow {
             let! there = FileSystem.fileExists path

@@ -89,6 +89,9 @@ readLine : Reader -> Task Failure (Maybe String)
 
 - Every method is a `Task`, unless the list says `"pure"`: then it is a `Result`, or a plain value with `"total"`.
   A method wrongly called pure can make a proof false; one wrongly left a `Task` costs only convenience.
+- `dotelm bind` looks into the compiled code of each `"total"` method and of all that it calls. When it finds a way to
+  throw, or can't rule one out, it says so and goes on: `System.Math.Abs(System.Int64)` throws for the lowest number, and
+  an argument that is an `Int32` can't hold every `Int`. Leave `"total"` out there, and the answer is a `Result`.
 - Every exception becomes a `Failure`, with the exception's type name, `HResult` and message. A stopped process is
   stopped, not failed. What a method can throw is not in .NET's metadata, so everything is caught.
 - A `null` follows .NET's nullability information: an argument that may be null is a `Maybe`, and so is an answer that

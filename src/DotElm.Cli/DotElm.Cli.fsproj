@@ -19,6 +19,7 @@
     <Compile Include="Native.fs" />
     <Compile Include="NewProject.fs" />
     <Compile Include="Format.fs" />
+    <Compile Include="Throws.fs" />
     <Compile Include="Bind.fs" />
     <Compile Include="Json.fs" />
     <Compile Include="Protocol.fs" />

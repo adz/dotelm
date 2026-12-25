@@ -34,6 +34,46 @@ let private only (functions: (string * string) list) = {
             })
 }
 
+let private never (method: string) =
+    Bind.bind (only [ "it", method ]) |> _.Calls |> List.exactlyOne |> Bind.whyItCanThrow
+
+[<Theory>]
+[<InlineData("System.Math.Max(System.Int64, System.Int64)")>]
+[<InlineData("System.Math.Min(System.Double, System.Double)")>]
+[<InlineData("System.Math.Sqrt(System.Double)")>]
+[<InlineData("System.Double.IsNaN(System.Double)")>]
+[<InlineData("System.String.IsNullOrEmpty(System.String)")>]
+let ``a method is shown never to throw`` (method: string) = Assert.Equal(None, never method)
+
+[<Theory>]
+[<InlineData("System.Math.Abs(System.Int64)", "System.OverflowException")>]
+[<InlineData("System.Math.Max(System.Int32, System.Int32)", "Int32")>]
+[<InlineData("System.Int64.Parse(System.String)", "throw")>]
+[<InlineData("System.String.Concat<System.String>(System.Collections.Generic.IEnumerable<System.String>)", "")>]
+let ``a method that can throw says how`` (method: string, words: string) =
+    match never method with
+    | Some why -> Assert.Contains(words, why)
+    | None -> failwith $"{method} can throw."
+
+[<Fact>]
+let ``dividing by any number can throw`` () =
+    let divide = typeof<Math>.GetMethod("DivRem", [| typeof<int64>; typeof<int64> |])
+    Assert.Equal(Some "Math.DivRem divides by what may be zero", Throws.find divide)
+
+[<Fact>]
+let ``a method that is said never to throw is looked into`` () =
+    let said (method: string) =
+        let request = only [ "it", method ]
+        let request = {
+            request with
+                Functions = request.Functions |> List.map (fun it -> { it with Pure = true; Total = true })
+        }
+        Bind.doubts (Bind.bind request)
+    Assert.Empty(said "System.Math.Max(System.Int64, System.Int64)")
+    let _, doubt = said "System.Math.Abs(System.Int64)" |> List.exactlyOne
+    Assert.StartsWith("it is said never to throw", doubt)
+    Assert.Contains("System.OverflowException", doubt)
+
 [<Fact>]
 let ``the example's files are what its list makes`` () =
     let request = request ()
