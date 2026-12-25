@@ -101,6 +101,8 @@ let private readProof (from: BinaryReader) : GlobalName * Checks.KeptProof =
             Counterexample = if isExample then Some example else None
             Diagnostic = readDiagnostic from
             Samples = samples
+            // Only what is proved or broken is kept, and neither says how many there were.
+            Met = samples
             Bound = None
             Reason = None
             Lemmas = []

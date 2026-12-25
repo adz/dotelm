@@ -23,7 +23,7 @@ type Answer = {
 let private proof (answer: Checks.Answer) : Verification.Finding = {
     Kind = Verification.Kind.Proof
     Diagnostic = answer.Diagnostic
-    Basis = if answer.Verdict = Checks.Verdict.Proved then "proof" else $"{answer.Samples} cases"
+    Basis = if answer.Verdict = Checks.Verdict.Proved then "proof" else $"{answer.Met} cases"
     Dependencies = answer.Lemmas |> List.map (fun name -> String.Join(".", name.Module.Name @ [ name.Name ]))
     Seed = None
     Arguments = None
@@ -156,6 +156,22 @@ type Checker
                             }
                 ])
 
+/// Whether a rule held for every case that was tried: nobody has to act on it.
+let private isTested (item: Verification.Finding) = item.Kind = Verification.Kind.Proof && item.Diagnostic.Code = "Q004"
+
+/// Where those rules are, in few words, so that they don't hide what is wrong.
+let private tested items =
+    if List.isEmpty items then
+        []
+    else
+        [
+            "Tested but not proved, which is enough until a release (`dotelm prove --full` says why):"
+            for path, items in items |> List.groupBy (fun (item: Verification.Finding) -> item.Diagnostic.Path) do
+                let lines = items |> List.map _.Diagnostic.Range.Start.Line |> List.distinct |> List.map string
+                $"""    {path}: {String.Join(", ", lines)}"""
+            ""
+        ]
+
 /// What is wrong and where, in words. Nothing is said about what is right.
 let private explain (item: Verification.Finding) =
     let found = item.Diagnostic
@@ -209,12 +225,13 @@ let text (answer: Answer) =
             let parts = [
                 if wrong > 0 then several wrong "problem"
                 if proved > 0 then several proved "rule" + " proved"
-                if open' > 0 then several open' "rule" + " tested but not proved, which a release does not accept"
+                if open' > 0 then several open' "rule" + " tested but not proved"
                 if unchecked > 0 then several unchecked "rule" + " NOT CHECKED"
                 if passed > 0 then several passed "test" + " passed"
             ]
             (if good then "OK: " else "NOT OK: ") + String.Join(", ", parts) + "."
-    String.Join("\n", (Verification.ordered answer.Report |> List.collect explain) @ [ verdict; "" ])
+    let enough, others = Verification.ordered answer.Report |> List.partition isTested
+    String.Join("\n", tested enough @ List.collect explain others @ [ verdict; "" ])
 
 /// A long expression is cut: its place says which it is.
 let private short (code: string) = if code.Length > 80 then code.Substring(0, 77) + "..." else code

@@ -73,7 +73,7 @@ let judge (answers: Checks.Answer list) (exceptions: Map<string, string>) : Resu
             |> List.map (fun answer ->
                 let name = qualified answer.Property
                 $"{name}: released unproved, approved: {exceptions[name]}"
-                + $" (tested on {answer.Samples} cases, not proved)")
+                + $" (tested on {answer.Met} cases, not proved)")
         )
     | blocking -> Error blocking
 

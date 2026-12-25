@@ -488,7 +488,7 @@ let ``unknown diagnostics have stable complete text and structured locations`` (
         "checks/Properties.elm:3:1: Q006: expected p returns True without a fault for all its arguments; "
         + "found not checked: checking every possible argument type of this polymorphic function is not supported; "
         + "give the function a concrete annotation to check one type. "
-        + "Nothing ran for it, so also write a test of what it says.\n",
+        + "No case was tried that it is about, so also write a test of what it says.\n",
         Checks.text report
     )
     use json = System.Text.Json.JsonDocument.Parse(Checks.json (fun _ _ -> None) report)

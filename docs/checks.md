@@ -29,8 +29,8 @@ increment n =
   answers say so explicitly: "proved up to 3 list elements". Passing samples alone is never a proof.
 - **Still checking (Q005):** the quick tier ran out of time or work. A resident host can schedule a full check off the
   feedback path and replace this with Q001, Q002 or Q004. A one-shot request does not do this by itself.
-- **Not checked (Q006):** nothing ran, so nothing is known; the diagnostic says why. `dotelm check` counts these as
-  `NOT CHECKED`. Write a test of what the rule says.
+- **Not checked (Q006):** nothing ran, or no case met what the rule requires, so nothing is known;
+  the diagnostic says why. `dotelm check` counts these as `NOT CHECKED`. Write a test of what the rule says.
 - **Proved, but not about your code (Q007):** the proof would hold whatever the code did, because the check uses no
   function from `src/` or the `ensures` never mentions `result`. It counts as proved.
 - **Unknown (Q003):** an internal inconsistency, such as a symbolic counterexample that did not reproduce.

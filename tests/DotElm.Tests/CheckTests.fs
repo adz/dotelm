@@ -400,3 +400,40 @@ let ``a project can take a repeated import as a warning`` () =
         [ "dotelm.json", "{ \"repeatedImports\": \"warn\" }" ]
         0
         "src/Use.elm:4:20: warning: 'T' is imported from A and from B. The last one counts."
+
+/// They need nothing of who wrote them, and a program with dictionaries has many: told at length they hide the rest.
+[<Fact>]
+let ``rules that are tested and not proved are told in few words`` () =
+    let rules =
+        """module Rules exposing (added, kept, never)
+
+import Dict exposing (Dict)
+
+
+added : String -> Dict String Int -> Bool
+added name stock =
+    Dict.member name (Dict.insert name 1 stock)
+
+
+kept : String -> Dict String Int -> Bool
+kept name stock =
+    Dict.size (Dict.insert name 1 stock) >= Dict.size stock
+
+
+never : Dict String Int -> Bool
+never stock =
+    requires Dict.size stock > 1000
+    Dict.isEmpty stock
+"""
+    inProject [ "src/Stock.elm", stock strong; "checks/Rules.elm", rules ] (fun folder ->
+        let code, output, _ = VerificationTests.invoke [ "check"; "--project"; folder ]
+        Assert.Equal(0, code)
+        Assert.Contains(
+            "Tested but not proved, which is enough until a release (`dotelm prove --full` says why):\n"
+            + "    checks/Rules.elm: 7, 12\n",
+            output
+        )
+        // No case met what this one requires, so it says nothing yet.
+        Assert.Contains("checks/Rules.elm:17:1: this rule was not checked", output)
+        Assert.Contains("cases that were tried met the assumptions", output)
+        Assert.Contains("OK: 2 rules proved, 2 rules tested but not proved, 1 rule NOT CHECKED.", output))

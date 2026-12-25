@@ -182,6 +182,7 @@ let private asserted (owner: Module) (law: Definition) : Checks.Answer = {
         Related = []
     }
     Samples = 0
+    Met = 0
     Bound = None
     Reason = None
     Lemmas = []

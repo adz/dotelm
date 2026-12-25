@@ -36,6 +36,8 @@ type Answer = {
     Counterexample: string option
     Diagnostic: Diagnostic
     Samples: int
+    /// The samples that met what the rule requires. Others say nothing about it.
+    Met: int
     Bound: int option
     Reason: Reason option
     /// Proved checks the proof used as lemmas: it stands only while each of them is proved.
@@ -208,6 +210,7 @@ let private answer owner (definition: Definition) verdict counterexample reason 
     Verdict = verdict
     Counterexample = counterexample
     Samples = 0
+    Met = 0
     Bound = None
     Reason = None
     Lemmas = []
@@ -311,20 +314,25 @@ let private finish (result: Answer) =
                 "Q003", "unknown", "Report the prover bug; the sampled cases are not a proof."
             | Some reason when Reason.isDeferred reason ->
                 "Q005", "still checking", "Run a full check to settle this property."
-            | _ when result.Samples = 0 ->
-                "Q006", "not checked", "Nothing ran for it, so also write a test of what it says."
+            | _ when result.Met = 0 ->
+                "Q006", "not checked", "No case was tried that it is about, so also write a test of what it says."
             | _ ->
                 "Q004",
                 "tested, not proved",
                 "The rule is useful as it is. Only a release asks for a proof, or for an approved exception."
+    // What another rule lacks may have taken the place of it, but that no case counted is what matters.
+    let isUnmet =
+        code = "Q006" && result.Samples > 0 && not (result.Diagnostic.Found.Contains "none met the assumptions")
     let reason =
         match result.Diagnostic.Found.IndexOf ": " with
+        | _ when isUnmet -> $"none of the {result.Samples} cases that were tried met the assumptions"
         | -1 -> result.Diagnostic.Found
         | colon -> result.Diagnostic.Found.Substring(colon + 2)
     // A specific hint (for example from a rule or contract problem) outranks the word's default.
     let hint =
         if
             result.Verdict = Verdict.Unknown
+            && not isUnmet
             && result.Diagnostic.Hint
                <> "Simplify the property, add bounds, or check the unsupported dependency separately."
         then
@@ -717,7 +725,7 @@ let private interpretProof request confirm (slot: Slot) =
 
 let private withCoverage (slot: Slot) result =
     let found = result.Diagnostic.Found + coverage slot.Plan slot.Samples slot.Accepted
-    { result with Samples = slot.Samples; Diagnostic = { result.Diagnostic with Found = found } }
+    { result with Samples = slot.Samples; Met = slot.Accepted; Diagnostic = { result.Diagnostic with Found = found } }
 
 let private sampleQuick request (slot: Slot) round =
     slot.Samples <- slot.Samples + 1
@@ -1711,6 +1719,7 @@ module internal RuleAnswers =
                     None
                     $"the forwarding expression keeps the type rules by the proved contracts of {names}" with
                     Samples = actual.Samples
+                    Met = actual.Met
             }
             let candidate = normalize context candidate |> Option.defaultValue actual
             if candidate.Verdict = Verdict.Proved then candidate else actual
@@ -1728,6 +1737,7 @@ module internal RuleAnswers =
                     None
                     $"every value it returns of this type comes from {source}, which keep the type rules" with
                     Samples = actual.Samples
+                    Met = actual.Met
             }
             let candidate = normalize context candidate |> Option.defaultValue actual
             if candidate.Verdict = Verdict.Proved then candidate else actual
