@@ -92,66 +92,101 @@ isRecord kind =
             False
 
 
+{-| What a method does with its locals. `passed` has those that go to a parameter of another method, and `aliases` a new
+name with the old one, the last one first.
+-}
+type alias Uses =
+    { updated : Set Int
+    , passed : List ( Int, ( Int, Int ) )
+    , aliases : List ( Int, Int )
+    }
+
+
 {-| The parameters that are updated where they are, by the numbers of the methods.
 -}
 worthReusing : Dict Int Method -> Dict Int (Set Int)
 worthReusing methods =
     let
-        records method =
-            method.parameters |> List.filter (.kind >> isRecord) |> List.map .local |> Set.fromList
+        usesOf method =
+            ( method.parameters |> List.filter (.kind >> isRecord) |> List.map .local |> Set.fromList
+            , Flat.fold (updatedIn methods) method.body { updated = Set.empty, passed = [], aliases = [] }
+            )
 
-        found known _ method =
-            Flat.fold (updatedIn methods known) method.body Set.empty |> Set.intersect (records method)
-
-        more known =
-            let
-                next =
-                    methods |> Dict.map (found known) |> Dict.filter (\_ -> Set.isEmpty >> not)
-            in
-            if next == known then
-                known
-
-            else
-                more next
+        uses =
+            methods
+                |> Dict.map (\_ -> usesOf)
+                |> Dict.filter (\_ ( records, _ ) -> not (Set.isEmpty records))
     in
-    more Dict.empty
+    spread uses Dict.empty
 
 
-updatedIn : Dict Int Method -> Dict Int (Set Int) -> Code -> Set Int -> Set Int
-updatedIn methods known (Code _ _ op) found =
-    case op of
-        Update (Code _ _ (Local local)) _ ->
-            Set.insert local found
+spread : Dict Int ( Set Int, Uses ) -> Dict Int (Set Int) -> Dict Int (Set Int)
+spread uses known =
+    let
+        isKnown ( _, ( id, parameter ) ) =
+            Dict.get id known |> Maybe.map (Set.member parameter) |> Maybe.withDefault False
 
-        Call id _ items ->
-            case ( Dict.get id known, Dict.get id methods ) of
-                ( Just worth, Just method ) ->
-                    List.map2 Tuple.pair method.parameters items
-                        |> List.filter (\( parameter, _ ) -> Set.member parameter.local worth)
-                        |> List.foldl (\( _, item ) -> names item) found
-
-                _ ->
-                    found
-
-        Let parameter (Code _ _ (Local local)) _ ->
-            if Set.member parameter.local found then
-                Set.insert local found
+        renamed ( name, old ) found =
+            if Set.member name found then
+                Set.insert old found
 
             else
                 found
 
+        worth _ ( records, found ) =
+            found.passed
+                |> List.filter isKnown
+                |> List.foldl (Tuple.first >> Set.insert) found.updated
+                |> (\all -> found.aliases |> List.foldl renamed all)
+                |> Set.intersect records
+
+        next =
+            uses |> Dict.map worth |> Dict.filter (\_ -> Set.isEmpty >> not)
+    in
+    if next == known then
+        known
+
+    else
+        spread uses next
+
+
+updatedIn : Dict Int Method -> Code -> Uses -> Uses
+updatedIn methods (Code _ _ op) found =
+    case op of
+        Update (Code _ _ (Local local)) _ ->
+            { found | updated = Set.insert local found.updated }
+
+        Call id _ items ->
+            case Dict.get id methods of
+                Just method ->
+                    let
+                        given =
+                            List.map2 (\parameter item -> passedTo id parameter item) method.parameters items
+                    in
+                    { found | passed = List.filterMap identity given ++ found.passed }
+
+                Nothing ->
+                    found
+
+        Let parameter (Code _ _ (Local local)) _ ->
+            { found | aliases = ( parameter.local, local ) :: found.aliases }
+
         _ ->
             found
 
 
-names : Code -> Set Int -> Set Int
-names (Code _ _ op) found =
+passedTo : Int -> Parameter -> Code -> Maybe ( Int, ( Int, Int ) )
+passedTo id parameter (Code _ _ op) =
     case op of
         Local local ->
-            Set.insert local found
+            if isRecord parameter.kind then
+                Just ( local, ( id, parameter.local ) )
+
+            else
+                Nothing
 
         _ ->
-            found
+            Nothing
 
 
 
