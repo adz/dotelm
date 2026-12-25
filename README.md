@@ -22,8 +22,9 @@ or not yet proved with how much was tested. `dotelm mutate` breaks the code on p
 notice, and `dotelm build --release` refuses to build until everything is proved or listed as an exception with a reason.
 
 **Status:** Elm programs compile and run with Elm's own packages unchanged: core, json, bytes, url, random, time, file and
-http. Compiled code takes between 0.6 and 3.2 times as long as C# for the same job, depending on the program
-([running-speed.md](docs/running-speed.md)). There is no packaged release yet; on Linux,
+http. In ten small tests, compiled code takes 0.6 to 3.5 times as long as C#, and half of them take 1.1 to 1.4 times. Most
+of that C# uses collections that never change, as Elm does. C# that changes its data in place can be much faster, which we
+have not measured ([running-speed.md](docs/running-speed.md)). There is no packaged release yet; on Linux,
 `scripts/install.sh` installs it from this repository.
 
 **Native programs** are the next step, through C and without .NET. The compiler is also written in Elm, and that version

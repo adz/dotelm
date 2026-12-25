@@ -25,6 +25,10 @@ array, and that is most of the difference: 65 MB is allocated against 10 MB. It 
 `foldr`, `length` and `reverse` got loops of their own in compiled code. They call the function for the items in elm/core's
 order.
 
+C# with a `Dictionary` or an array that it changes in place is usually faster than its immutable collections. That is not
+measured here, so the ratios below 1 do not mean that Elm is faster than C# in general. Two more runs on 25 December 2026
+gave the same picture: 0.55 to 3.5 times, with 3.3 and 3.5 for the record list.
+
 Both arithmetic times move between runs: Elm's has been 2.45 to 3.1 and C#'s 1.7 or 2.2. Elm's costs more than .NET's own
 checked instructions because an overflow fault says where it happened and with which numbers. When the second number is written in the code, as in
 `n - 1`, the check is a single comparison.
