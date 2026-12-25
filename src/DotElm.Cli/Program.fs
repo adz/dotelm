@@ -856,6 +856,7 @@ let main arguments =
     | "format" :: rest -> Format.run surroundings.Formatter rest
     | "convert" :: rest -> Format.convert rest
     | "bind" :: rest -> Bind.run rest
+    | "messages" :: rest -> MessageElm.run rest
     | command :: rest ->
         let rest =
             match command, List.tryFindIndex ((=) "--") rest with

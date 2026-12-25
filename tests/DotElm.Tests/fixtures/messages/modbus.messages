@@ -1,0 +1,29 @@
+grammar Modbus bigEndian
+
+-- One request and what can answer it. The names and limits are those of the Modbus specification, section 6.3.
+
+message ReadHoldingRegisters reply(Reply(count))
+    function : u8 = 0x03
+    address  : u16
+    count    : u16 range(1..125)
+
+message Reply input(count : u16)
+    function : u8
+    switch(function)
+        0x03 Registers(count)
+        0x83 Refused
+
+message Registers input(count : u16)
+    bytes  : u8 = count * 2
+    values : u16 repeat(count)
+
+message Refused
+    reason : Reason
+
+values Reason : u8
+    1 IllegalFunction
+    2 IllegalAddress
+    3 IllegalValue
+    4 DeviceFailed
+    6 DeviceBusy
+    else Other

@@ -11,7 +11,7 @@ open DotElm.Programs
 
 /// The ones that come with the tool, which every program may use.
 let builtIn = [
-    for name in [ "connection"; "control"; "filesystem"; "modbus"; "schema"; "settings"; "terminal" ] ->
+    for name in [ "connection"; "control"; "filesystem"; "messages"; "modbus"; "schema"; "settings"; "terminal" ] ->
         Path.Combine(AppContext.BaseDirectory, "libraries", "builtin", name)
 ]
 

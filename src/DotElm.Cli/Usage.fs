@@ -13,7 +13,7 @@ dotelm docs                      what there is to use; dotelm docs Dict for one 
                                  about one name, and dotelm docs --search TEXT to find one
 dotelm build --project . --out FILE    makes a .NET assembly, or with --target native a program that needs no .NET
 
-Also: approve, bind, convert, effects, language-server, mcp, mutate, prove, replay, serve, test.
+Also: approve, bind, convert, effects, language-server, mcp, messages, mutate, prove, replay, serve, test.
 dotelm COMMAND --help tells all of one.
 """
 
@@ -79,6 +79,9 @@ dotelm replay FILE --project DIR --logic Module.name
 dotelm bind LIST --library DIR [--check]
     Writes an Elm foreign module and the C# behind it for the .NET methods that the JSON file LIST names, in the library
     folder DIR. Every call is a Task Failure, a pure one a Result Failure. --check says whether the files are current.
+dotelm messages GRAMMAR --out DIR [--check]
+    Writes an Elm module that reads and writes the messages of a protocol, which the file GRAMMAR describes. --check
+    says whether the module is current.
 dotelm effects --project DIR [--main Main.main] [--library DIR]... [--assembly FILE]... [--libraries DIR]
     [--format text|json]
     Lists what the program can do to the world outside, each with the .NET function and a place that uses it, and the

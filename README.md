@@ -57,6 +57,7 @@ sign and no proof.
 | [Grammar](docs/grammar.md) | The complete EBNF grammar of a source file, tied to the parser |
 | [Control programs](docs/control.md) | Fixed scans, safe outputs on a fault, and a pretend machine to test against |
 | [Modbus](docs/modbus.md) | Reading and writing devices over Modbus TCP |
+| [Messages](docs/messages.md) | Reading and writing the bytes of a protocol, from a grammar |
 | [Checks and proofs](docs/checks.md) | What each answer means and what it rests on |
 | [Elm tests](docs/test.md) | Run unit, fuzz and snapshot tests with `dotelm test` |
 | [Mutation testing](docs/mutate.md) | How strong your conditions are |

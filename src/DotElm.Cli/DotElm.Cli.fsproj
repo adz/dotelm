@@ -19,6 +19,8 @@
     <Compile Include="Native.fs" />
     <Compile Include="NewProject.fs" />
     <Compile Include="Format.fs" />
+    <Compile Include="MessageGrammar.fs" />
+    <Compile Include="MessageElm.fs" />
     <Compile Include="Throws.fs" />
     <Compile Include="Bind.fs" />
     <Compile Include="Json.fs" />

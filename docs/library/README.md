@@ -26,6 +26,7 @@ the command line: `dotelm docs`, `dotelm docs Dict`, `dotelm docs Dict.get`, `do
 | [Json.Encode](Json.Encode.md) | Writes values as JSON. |
 | [List](List.md) | Lists: map, filter, sort, fold and the like. |
 | [Maybe](Maybe.md) | A value that may be missing. |
+| [Message](Message.md) | Reads and writes messages of bytes. |
 | [Modbus](Modbus.md) | Reads and writes equipment that speaks Modbus TCP |
 | [Platform](Platform.md) | Programs without a page, for a host to run. |
 | [Platform.Cmd](Platform.Cmd.md) | Work that a hosted program asks for. |
