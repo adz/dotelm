@@ -54,6 +54,7 @@ sign and no proof.
 | [Library reference](docs/library/README.md) | Every module and function, with types and examples; also `dotelm docs` |
 | [Programs](docs/programs.md) | A whole small program: input, output, files and tests |
 | [The language](docs/language.md) | What source is accepted, and exactly what it means |
+| [Grammar](docs/grammar.md) | The complete EBNF grammar of a source file, tied to the parser |
 | [Control programs](docs/control.md) | Fixed scans, safe outputs on a fault, and a pretend machine to test against |
 | [Modbus](docs/modbus.md) | Reading and writing devices over Modbus TCP |
 | [Checks and proofs](docs/checks.md) | What each answer means and what it rests on |

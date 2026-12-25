@@ -1,0 +1,747 @@
+/// The grammar page is tested against the parser itself and against every Elm source in the repository.
+module DotElm.Tests.GrammarTests
+
+open System
+open System.Collections.Generic
+open System.IO
+open System.Text
+open System.Threading
+open DotElm.Compiler
+open DotElm.Tests.Libraries
+open Xunit
+
+type private Terminal =
+    | Literal of string
+    | TokenClass of string
+
+type private Symbol =
+    | TerminalSymbol of Terminal
+    | RuleSymbol of string
+    | LayoutSymbol of string
+
+type private GrammarExpression =
+    | SymbolExpression of Symbol
+    | Series of GrammarExpression list
+    | Choice of GrammarExpression list
+    | Optional of GrammarExpression
+    | ZeroOrMore of GrammarExpression
+    | OneOrMore of GrammarExpression
+
+let private keywords =
+    set [
+        "module"
+        "port"
+        "effect"
+        "where"
+        "exposing"
+        "import"
+        "as"
+        "type"
+        "alias"
+        "infix"
+        "if"
+        "then"
+        "else"
+        "let"
+        "in"
+        "case"
+        "of"
+    ]
+
+let private reservedOperators = set [ "="; ":"; "->"; "|"; "."; ".." ]
+
+let private primitiveClasses =
+    set [
+        "letter"
+        "lower-letter"
+        "upper-letter"
+        "decimal-digit"
+        "nonzero-digit"
+        "hex-digit"
+        "space"
+        "newline"
+        "carriage-return"
+        "line-comment-char"
+        "comment-char"
+        "string-char"
+        "character-char"
+        "multiline-string-char"
+        "operator-char"
+        "double-quote"
+        "triple-double-quote"
+        "single-quote"
+    ]
+
+let private grammarBlock () =
+    let lines = File.ReadAllLines(Path.Combine(root, "docs/grammar.md"))
+    let collected = ResizeArray<string>()
+    let mutable inside = false
+    for line in lines do
+        if line.Trim() = "```ebnf" then inside <- true
+        elif line.Trim() = "```" && inside then inside <- false
+        elif inside then collected.Add line
+    String.Join("\n", collected)
+
+let private ruleText () =
+    let blocks = ResizeArray<string * string>()
+    let mutable pendingName, pendingBody = "", ""
+    for line in grammarBlock().Split '\n' do
+        let startsRule = line.Length > 0 && not (Char.IsWhiteSpace line[0]) && line.Contains "::="
+        if startsRule then
+            if pendingName <> "" then blocks.Add(pendingName, pendingBody)
+            let separator = line.IndexOf "::="
+            pendingName <- line.Substring(0, separator).Trim()
+            pendingBody <- line.Substring(separator + 3)
+        elif pendingName <> "" && line.Trim() <> "" then
+            pendingBody <- pendingBody + " " + line.Trim()
+    if pendingName <> "" then blocks.Add(pendingName, pendingBody)
+    List.ofSeq blocks
+
+/// A recursive descent reader for the small EBNF dialect used on the grammar page.
+type private GrammarReader(text: string) =
+    let mutable position = 0
+    let ended () = position >= text.Length
+    let peek () = if ended () then '\000' else text[position]
+    let take () =
+        let character = peek ()
+        position <- position + 1
+        character
+    let spaces () =
+        while not (ended ()) && Char.IsWhiteSpace(peek ()) do
+            position <- position + 1
+    let expect wanted =
+        if peek () <> wanted then failwith $"expected '{wanted}' at {position} in {text}"
+        position <- position + 1
+    let readName () =
+        let start = position
+        while not (ended ()) && (Char.IsLetterOrDigit(peek ()) || peek () = '-') do
+            position <- position + 1
+        if position = start then failwith $"expected a name at {position} in {text}"
+        text.Substring(start, position - start)
+    let readLiteral () =
+        expect '"'
+        let result = StringBuilder()
+        while peek () <> '"' do
+            let character = take ()
+            if character = '\\' then
+                let following = take ()
+                result.Append(if following = '\\' then '\\' else following) |> ignore
+            else
+                result.Append character |> ignore
+        expect '"'
+        result.ToString()
+    member private this.ParseChoice() =
+        let first = this.ParseSeries()
+        let alternatives = ResizeArray([ first ])
+        while peek () = '|' do
+            take () |> ignore
+            alternatives.Add(this.ParseSeries())
+        if alternatives.Count = 1 then first else Choice(List.ofSeq alternatives)
+    member private this.ParseSeries() =
+        let items = ResizeArray<GrammarExpression>()
+        spaces ()
+        while not (ended ()) && peek () <> '|' && peek () <> ')' do
+            let before = position
+            items.Add(this.ParsePostfix())
+            if position = before then failwith $"no progress at {position} on '{peek ()}' in {text}"
+            spaces ()
+        match List.ofSeq items with
+        | [ one ] -> one
+        | many -> Series many
+    member private this.ParsePostfix() =
+        let atom = this.ParseAtom()
+        spaces ()
+        if ended () then
+            atom
+        else
+            match peek () with
+            | '?' ->
+                take () |> ignore
+                Optional atom
+            | '*' ->
+                take () |> ignore
+                ZeroOrMore atom
+            | '+' ->
+                take () |> ignore
+                OneOrMore atom
+            | _ -> atom
+    member private this.ParseAtom() =
+        spaces ()
+        match peek () with
+        | '(' ->
+            take () |> ignore
+            let inner = this.ParseChoice()
+            spaces ()
+            expect ')'
+            inner
+        | '"' -> SymbolExpression(TerminalSymbol(Literal(readLiteral ())))
+        | '<' ->
+            take () |> ignore
+            let name = readName ()
+            expect '>'
+            SymbolExpression(TerminalSymbol(TokenClass name))
+        | '@' ->
+            take () |> ignore
+            SymbolExpression(LayoutSymbol(readName ()))
+        | '~' ->
+            take () |> ignore
+            SymbolExpression(LayoutSymbol "adjacent")
+        | _ -> SymbolExpression(RuleSymbol(readName ()))
+    member this.ParseRule() = this.ParseChoice()
+
+let private parseRules () =
+    let rules = Dictionary<string, GrammarExpression>()
+    for name, body in ruleText () do
+        if rules.ContainsKey name then failwith $"duplicate rule {name}"
+        let reader = GrammarReader(body)
+        rules[name] <- reader.ParseRule()
+    rules
+
+let private references expression =
+    let found = ResizeArray<Symbol>()
+    let rec walk expression =
+        match expression with
+        | SymbolExpression symbol -> found.Add symbol
+        | Series items -> List.iter walk items
+        | Choice items -> List.iter walk items
+        | Optional inner -> walk inner
+        | ZeroOrMore inner -> walk inner
+        | OneOrMore inner -> walk inner
+    walk expression
+    List.ofSeq found
+
+[<Fact>]
+let ``every grammar rule is defined once spelled right and reachable from source`` () =
+    let rules = parseRules ()
+    let known = rules.Keys |> Set.ofSeq
+    let failures = ResizeArray<string>()
+    for KeyValue(name, body) in rules do
+        for symbol in references body do
+            match symbol with
+            | RuleSymbol target when not (known.Contains target) ->
+                failures.Add $"{name} refers to missing rule {target}"
+            | TerminalSymbol(TokenClass target) when
+                not (primitiveClasses.Contains target) && not (known.Contains target)
+                ->
+                failures.Add $"{name} refers to missing token class {target}"
+            | _ -> ()
+    let reachable = HashSet<string>()
+    let pending = Stack<string>()
+    pending.Push "source"
+    while pending.Count > 0 do
+        let name = pending.Pop()
+        if reachable.Add name then
+            match rules.TryGetValue name with
+            | true, body ->
+                for symbol in references body do
+                    match symbol with
+                    | RuleSymbol target -> pending.Push target
+                    | TerminalSymbol(TokenClass target) when not (primitiveClasses.Contains target) ->
+                        pending.Push target
+                    | _ -> ()
+            | false, _ -> ()
+    for name in known do
+        if not (reachable.Contains name) then failures.Add $"rule {name} is not reachable from source"
+    Assert.Empty failures
+
+// ---------------------------------------------------------------------------
+// Token matching and layout
+
+type private Layout = { Baseline: int; BlockColumn: int option; First: bool; ColumnOne: bool; Adjacent: bool }
+
+type private MatchState = { Position: int; Layout: Layout }
+type private Continuation = MatchState -> bool
+
+type private TokenStream = { Tokens: Lexer.Token array; EndIndex: int }
+
+let private scan source =
+    let tokens, _ = Lexer.scan source
+    { Tokens = tokens; EndIndex = tokens.Length - 1 }
+
+let private isIntegerToken text =
+    match Lexer.number text with
+    | Integer _ -> true
+    | FloatingPoint _ -> false
+
+let private matchesClass name (token: Lexer.Token) =
+    match name with
+    | "lower-name" -> token.Kind = Lexer.Kind.LowerName && not (keywords.Contains token.Text)
+    | "upper-name" -> token.Kind = Lexer.Kind.UpperName
+    | "wildcard" -> token.Kind = Lexer.Kind.Wildcard
+    | "number" -> token.Kind = Lexer.Kind.Number
+    | "integer" -> token.Kind = Lexer.Kind.Number && isIntegerToken token.Text
+    | "precedence-digit" -> token.Kind = Lexer.Kind.Number && token.Text.Length = 1 && Char.IsAsciiDigit token.Text[0]
+    | "string" -> token.Kind = Lexer.Kind.String
+    | "character" -> token.Kind = Lexer.Kind.Character
+    | "operator" -> token.Kind = Lexer.Kind.Operator && not (reservedOperators.Contains token.Text)
+    | other -> failwith $"unknown token class {other}"
+
+let private matchesTerminal terminal (token: Lexer.Token) =
+    token.Kind <> Lexer.Kind.Invalid
+    && token.Kind <> Lexer.Kind.End
+    && (match terminal with
+        | Literal text -> token.Text = text
+        | TokenClass name -> matchesClass name token)
+
+/// A recogniser generated from the EBNF rules. Layout markers and the block rules are interpreted below.
+type private Recogniser(rules: Dictionary<string, GrammarExpression>) =
+    let mutable tokens = Array.empty<Lexer.Token>
+    let mutable endIndex = 0
+    let clearMarkers (layout: Layout) = { layout with First = false; ColumnOne = false; Adjacent = false }
+
+    member private this.MatchTerminal terminal state (continuation: Continuation) =
+        if state.Position >= endIndex then
+            false
+        else
+            let token = tokens[state.Position]
+            if not (matchesTerminal terminal token) then
+                false
+            else
+                let layout = state.Layout
+                let columnOneOk = not layout.ColumnOne || token.Range.Start.Column = 1
+                let adjacentOk =
+                    not layout.Adjacent
+                    || (state.Position > 0 && token.Range.Start.Offset = tokens[state.Position - 1].Range.End.Offset)
+                let line = token.Range.Start.Line
+                let previousLine = if state.Position > 0 then tokens[state.Position - 1].Range.End.Line else line
+                let continuationOk = layout.First || line = previousLine || token.Range.Start.Column > layout.Baseline
+                if columnOneOk && adjacentOk && continuationOk then
+                    continuation { state with Position = state.Position + 1; Layout = clearMarkers layout }
+                else
+                    false
+
+    member private this.MatchLayout marker state (continuation: Continuation) =
+        let layout = state.Layout
+        match marker with
+        | "col1" -> continuation { state with Layout = { layout with First = true; ColumnOne = true } }
+        | "align"
+        | "align-after" ->
+            if state.Position >= endIndex then
+                false
+            else
+                let column = tokens[state.Position].Range.Start.Column
+                let previousColumn =
+                    if marker = "align-after" && state.Position > 0 then
+                        tokens[state.Position - 1].Range.Start.Column
+                    else
+                        0
+                if column <= layout.Baseline || (marker = "align-after" && column <= previousColumn) then
+                    false
+                else
+                    continuation { state with Layout = { layout with BlockColumn = Some column } }
+        | "previous-column" ->
+            if state.Position = 0 then
+                false
+            else
+                let column = tokens[state.Position - 1].Range.Start.Column
+                continuation { state with Layout = { layout with Baseline = column } }
+        | "adjacent" -> continuation { state with Layout = { layout with Adjacent = true } }
+        | "no-requires-condition"
+        | "no-condition-clause" ->
+            let onlyRequires = marker = "no-requires-condition"
+            let readsCondition =
+                state.Position < endIndex
+                && (tokens[state.Position].Text = "requires"
+                    || (tokens[state.Position].Text = "ensures" && not onlyRequires))
+            if not readsCondition then
+                continuation state
+            else
+                let finishes = HashSet<int>()
+                let rec collect current =
+                    if
+                        current.Position < endIndex
+                        && (tokens[current.Position].Text = "requires" || tokens[current.Position].Text = "ensures")
+                    then
+                        this.MatchRule "condition-clause" current (fun after ->
+                            if after.Position = current.Position then false else collect after)
+                    else
+                        finishes.Add current.Position |> ignore
+                        true
+                collect state |> ignore
+                let hasFollowing =
+                    finishes
+                    |> Seq.exists (fun finish ->
+                        finish > state.Position
+                        && finish < endIndex
+                        && tokens[finish].Range.Start.Column > layout.Baseline)
+                if hasFollowing then false else continuation state
+        | other -> failwith $"unknown layout marker {other}"
+
+    member private this.MatchRuleBody name state (continuation: Continuation) =
+        match rules.TryGetValue name with
+        | true, body -> this.MatchExpression body state continuation
+        | false, _ -> failwith $"missing grammar rule {name}"
+
+    member private this.MatchRule name state (continuation: Continuation) =
+        let runWith layout =
+            this.MatchRuleBody name { state with Layout = layout } (fun after ->
+                let consumed = after.Position > state.Position
+                let outer = if consumed then clearMarkers state.Layout else state.Layout
+                continuation { after with Layout = outer })
+        if name = "trivia" then
+            continuation state
+        elif name = "let-binding" || name = "case-branch" then
+            match state.Layout.BlockColumn with
+            | Some column ->
+                if state.Position >= endIndex then
+                    false
+                elif tokens[state.Position].Range.Start.Column <> column then
+                    false
+                else
+                    let child = { state.Layout with Baseline = column; BlockColumn = None; First = true }
+                    this.MatchRuleBody name { state with Layout = child } (fun after ->
+                        continuation { after with Layout = clearMarkers state.Layout })
+            | None -> runWith state.Layout
+        else
+            runWith state.Layout
+
+    member private this.MatchRepeat inner state (continuation: Continuation) =
+        this.MatchExpression inner state (fun after ->
+            if after.Position = state.Position then false else this.MatchRepeat inner after continuation)
+        || continuation state
+
+    member private this.MatchSequence items state (continuation: Continuation) =
+        let rec walk items state =
+            match items with
+            | [] -> continuation state
+            | item :: rest -> this.MatchExpression item state (fun after -> walk rest after)
+        walk items state
+
+    member private this.MatchExpression expression state (continuation: Continuation) =
+        match expression with
+        | SymbolExpression symbol ->
+            match symbol with
+            | TerminalSymbol terminal -> this.MatchTerminal terminal state continuation
+            | RuleSymbol name -> this.MatchRule name state continuation
+            | LayoutSymbol marker -> this.MatchLayout marker state continuation
+        | Series items -> this.MatchSequence items state continuation
+        | Choice alternatives ->
+            List.exists (fun alternative -> this.MatchExpression alternative state continuation) alternatives
+        | Optional inner -> this.MatchExpression inner state continuation || continuation state
+        | ZeroOrMore inner -> this.MatchRepeat inner state continuation
+        | OneOrMore inner ->
+            this.MatchExpression inner state (fun after ->
+                if after.Position = state.Position then false else this.MatchRepeat inner after continuation)
+
+    member this.Accepts (rules: Dictionary<string, GrammarExpression>) (source: string) =
+        let stream = scan source
+        tokens <- stream.Tokens
+        endIndex <- stream.EndIndex
+        let initial = {
+            Position = 0
+            Layout = { Baseline = 1; BlockColumn = None; First = false; ColumnOne = false; Adjacent = false }
+        }
+        match rules.TryGetValue "source" with
+        | true, body ->
+            this.MatchExpression body initial (fun final ->
+                final.Position = endIndex && (endIndex = 0 || tokens[endIndex].Kind = Lexer.Kind.End))
+        | false, _ -> failwith "missing source rule"
+
+let private acceptsGrammar (rules: Dictionary<string, GrammarExpression>) (source: string) =
+    Recogniser(rules).Accepts rules source
+
+// ---------------------------------------------------------------------------
+// Random sources made from the grammar
+
+let private expressionCost (costs: Dictionary<string, int>) (expression: GrammarExpression) =
+    let rec cost (expression: GrammarExpression) =
+        match expression with
+        | SymbolExpression symbol ->
+            match symbol with
+            | TerminalSymbol _ -> 1
+            | RuleSymbol name ->
+                match costs.TryGetValue name with
+                | true, value -> value
+                | false, _ -> 1000000
+            | LayoutSymbol _ -> 0
+        | Series items -> items |> List.sumBy cost
+        | Choice items -> items |> List.map cost |> List.min
+        | Optional _ -> 0
+        | ZeroOrMore _ -> 0
+        | OneOrMore inner -> cost inner
+    cost expression
+
+let private minimumCosts (rules: Dictionary<string, GrammarExpression>) =
+    let costs = Dictionary<string, int>()
+    for KeyValue(name, body) in rules do
+        costs[name] <- expressionCost costs body
+    for _ in 1 .. rules.Count + 2 do
+        for KeyValue(name, body) in rules do
+            let value = expressionCost costs body
+            if value < costs[name] then costs[name] <- value
+    costs
+
+type private Written() =
+    let text = StringBuilder()
+    let mutable lineHasToken = false
+    let mutable column = 1
+    let mutable lastStart = 1
+    let mutable any = false
+    let mutable adjacent = false
+    member _.Any = any
+    member _.LastStart = lastStart
+    member _.Column = column
+    member _.SetAdjacent() = adjacent <- true
+    member _.Newline(indent: int) =
+        if any then
+            text.Append('\n') |> ignore
+            text.Append(String(' ', indent)) |> ignore
+            column <- indent + 1
+            lineHasToken <- false
+            adjacent <- false
+    member _.Emit(token: string) =
+        if lineHasToken && not adjacent then
+            text.Append(' ') |> ignore
+            column <- column + 1
+        lastStart <- column
+        text.Append(token) |> ignore
+        column <- column + token.Length
+        lineHasToken <- true
+        any <- true
+        adjacent <- false
+    override _.ToString() = text.ToString()
+
+type private GenerationLayout = { Baseline: int; BlockColumn: int option }
+
+type private Generator(random: Random, rules: Dictionary<string, GrammarExpression>, costs: Dictionary<string, int>) =
+    let written = Written()
+    let mutable remaining = 0
+    let lowerNames = [| "a"; "b"; "c"; "x"; "y"; "f"; "g"; "item"; "value"; "name" |]
+    let upperNames = [| "A"; "B"; "C"; "Foo"; "Bar"; "Maybe"; "Int"; "T" |]
+    let numbers = [| "0"; "1"; "42"; "0xFF"; "3.5"; "1e2"; "0.25" |]
+    let integers = [| "0"; "1"; "42"; "0xFF" |]
+    let strings = [| "\"a\""; "\"\""; "\"line\\n\"" |]
+    let characters = [| "'a'"; "'\\n'"; "'\\u{1F600}'" |]
+    let operators = [| "+"; "-"; "*"; "=="; "<"; ">"; "&&"; "||"; "++"; "|>" |]
+    let chooseArray (items: string array) = items[random.Next items.Length]
+    let tokenText name =
+        match name with
+        | "lower-name" -> chooseArray lowerNames
+        | "upper-name" -> chooseArray upperNames
+        | "wildcard" -> "_"
+        | "number" -> chooseArray numbers
+        | "integer" -> chooseArray integers
+        | "precedence-digit" -> string (random.Next 10)
+        | "string" -> chooseArray strings
+        | "character" -> chooseArray characters
+        | "operator" -> chooseArray operators
+        | other -> failwith $"no generator for token class {other}"
+    member private this.Minimal(depth: int) = depth > 14 || remaining <= 0
+    member private this.ChooseAlternative depth (alternatives: GrammarExpression list) =
+        if this.Minimal depth then
+            List.minBy (expressionCost costs) alternatives
+        else
+            alternatives[random.Next alternatives.Length]
+    member private this.RepeatCount depth (minimum: int) =
+        if this.Minimal depth then minimum else minimum + random.Next 3
+    member private this.GenerateRule name depth layout =
+        if name = "trivia" then
+            layout
+        elif name = "let-binding" || name = "case-branch" then
+            match layout.BlockColumn with
+            | Some column ->
+                written.Newline(column - 1)
+                let child = { layout with Baseline = column; BlockColumn = None }
+                this.GenerateRuleBody name (depth + 1) child |> ignore
+                layout
+            | None ->
+                this.GenerateRuleBody name (depth + 1) layout |> ignore
+                layout
+        elif name = "condition-clause" || name = "ensures-clause" then
+            written.Newline(layout.Baseline + 3)
+            this.GenerateRuleBody name (depth + 1) layout |> ignore
+            layout
+        else
+            this.GenerateRuleBody name (depth + 1) layout |> ignore
+            layout
+    member private this.GenerateRuleBody name depth layout =
+        match rules.TryGetValue name with
+        | true, body -> this.GenerateExpression body depth layout
+        | false, _ -> failwith $"missing grammar rule {name}"
+    member private this.GenerateSequence items depth layout =
+        let mutable current = layout
+        let mutable afterConditions = false
+        for item in items do
+            if afterConditions then
+                written.Newline(current.Baseline + 3)
+                afterConditions <- false
+            current <- this.GenerateExpression item depth current
+            match item with
+            | SymbolExpression(RuleSymbol name) when name = "conditions" || name = "ensures-clauses" ->
+                afterConditions <- true
+            | _ -> ()
+        current
+    member private this.GenerateExpression expression depth layout =
+        match expression with
+        | SymbolExpression symbol ->
+            match symbol with
+            | TerminalSymbol term ->
+                match term with
+                | Literal text -> written.Emit text
+                | TokenClass name -> written.Emit(tokenText name)
+                remaining <- remaining - 1
+                layout
+            | RuleSymbol name -> this.GenerateRule name depth layout
+            | LayoutSymbol marker ->
+                match marker with
+                | "col1" ->
+                    written.Newline 0
+                    layout
+                | "align" ->
+                    let column = max (layout.Baseline + 4) written.Column
+                    { layout with BlockColumn = Some column }
+                | "align-after" ->
+                    let column = max (layout.Baseline + 4) (written.LastStart + 4)
+                    { layout with BlockColumn = Some column }
+                | "previous-column" -> { layout with Baseline = written.LastStart }
+                | "adjacent" ->
+                    written.SetAdjacent()
+                    layout
+                | "no-requires-condition"
+                | "no-condition-clause" -> layout
+                | other -> failwith $"unknown layout marker {other}"
+        | Series items -> this.GenerateSequence items depth layout
+        | Choice alternatives -> this.GenerateExpression (this.ChooseAlternative depth alternatives) depth layout
+        | Optional inner ->
+            if this.Minimal depth || random.Next 2 = 0 then layout else this.GenerateExpression inner depth layout
+        | ZeroOrMore inner ->
+            let count = if this.Minimal depth then 0 else random.Next 3
+            let mutable current = layout
+            for _ in 1..count do
+                if remaining > 0 then current <- this.GenerateExpression inner depth current
+            current
+        | OneOrMore inner ->
+            let count = this.RepeatCount depth 1
+            let mutable current = layout
+            for _ in 1..count do
+                current <- this.GenerateExpression inner depth current
+            current
+    member this.GenerateSource() =
+        remaining <- 25 + random.Next 45
+        let initial = { Baseline = 1; BlockColumn = None }
+        this.GenerateExpression (SymbolExpression(RuleSymbol "source")) 0 initial |> ignore
+        written.ToString()
+
+// ---------------------------------------------------------------------------
+// Fixture sources and tests
+
+let private wrongSources = [
+    "tab", "x =\t1"
+    "unexpected character", "x = @"
+    "open string", "x = \"abc"
+    "string newline", "x = \"abc\n"
+    "bad escape", "x = \"\\q\""
+    "long character", "x = 'ab'"
+    "empty character", "x = ''"
+    "short unicode escape", "x = \"\\u{12}\""
+    "leading zero", "x = 012"
+    "bare hex", "x = 0x"
+    "number name", "x = 1x"
+    "negative pattern", "f -1 = 0"
+    "float pattern", "f 1.5 = 0"
+    "empty module", "module A exposing (..)\n"
+    "indented declaration", " x = 1"
+    "continuation at column one", "x =\n1"
+    "empty exposing", "module A exposing ()\nx = 1\n"
+    "trailing exposing comma", "module A exposing (x,)\nx = 1\n"
+    "lower module name", "module a exposing (..)\nx = 1\n"
+    "import after declaration", "x = 1\nimport A\n"
+    "empty record update", "x r = { r | }"
+    "empty record type extension", "type alias R a = { a | }\nx = 1\n"
+    "space before field", "x = r. field"
+    "space in qualifier", "x = List . map"
+    "trailing list comma", "x = [1,]"
+    "trailing tuple comma", "x = (1,)"
+    "trailing record comma", "x = { a = 1, }"
+    "missing else", "x = if True then 1"
+    "single equals condition", "x = if a = b then 1 else 2"
+    "record colon", "x = { a : 1 }"
+    "lambda without arrow", "x = \\a a"
+    "case branch without arrow", "x = case a of\n    A 1"
+    "let at column one", "x = let\na = 1\nin a"
+    "case branch at column one", "x = case a of\nA -> 1"
+    "misaligned let bindings", "x =\n    let\n        a = 1\n      b = 2\n    in\n    a"
+    "misaligned case branches", "x = case a of\n        A -> 1\n      B -> 2"
+    "invariant without type", "invariant x -> x"
+    "requires on argumentless value", "f =\n    requires 1 > 0\n    1"
+    "conditions in let binding",
+    "f x =\n    let\n        g y =\n            requires y > 0\n            y\n    in\n    g x"
+    "let cons pattern starting with a name", "f x =\n    let\n        a :: rest = x\n    in\n    a"
+    "opaque type in ordinary module", "type Foo"
+    "dangling operator", "x = 1 +"
+    "dot operator", "x = (.)"
+    "keyword as exposed name", "module A exposing (type)\nx = 1\n"
+    "lambda without pattern", "x = \\ -> 1"
+    "unclosed paren", "x = (1"
+    "unclosed comment", "x = 1\n{- open"
+]
+
+let private repositorySources () =
+    let folders = [
+        Path.Combine(root, "vendor")
+        Path.Combine(root, "builtin")
+        Path.Combine(root, "src/DotElm.InElm/src")
+        Path.Combine(root, "examples")
+    ]
+    [
+        for folder in folders do
+            for path in Directory.GetFiles(folder, "*.elm", SearchOption.AllDirectories) do
+                yield path, File.ReadAllText path
+    ]
+    |> List.sortBy fst
+
+[<Fact>]
+let ``random sources made from the grammar are accepted by the parser`` () =
+    let rules = parseRules ()
+    let costs = minimumCosts rules
+    let random = Random 1729
+    let failures = ResizeArray<string>()
+    for index in 1..300 do
+        let generator = Generator(random, rules, costs)
+        let source = generator.GenerateSource()
+        match Parser.parseModule source with
+        | Ok _ -> ()
+        | Error errors ->
+            let details = errors |> List.map string |> String.concat "\n"
+            failures.Add($"source {index}: {source}\n{details}")
+    Assert.True(failures.Count = 0, String.Join("\n----\n", failures |> Seq.truncate 4))
+
+let private onLargeStack (work: unit -> unit) =
+    let mutable failure: exn option = None
+    let thread =
+        Thread(
+            (fun () ->
+                try
+                    work ()
+                with error ->
+                    failure <- Some error),
+            256 * 1024 * 1024
+        )
+    thread.Start()
+    thread.Join()
+    failure |> Option.iter raise
+
+[<Fact>]
+let ``every repository Elm source is accepted by the grammar recogniser`` () =
+    onLargeStack (fun () ->
+        let rules = parseRules ()
+        let failures = [
+            for path, text in repositorySources () do
+                if not (acceptsGrammar rules text) then path
+        ]
+        Assert.True(failures.IsEmpty, String.Join("\n", failures |> Seq.truncate 40)))
+
+[<Fact>]
+let ``wrong sources are refused by both parser and grammar`` () =
+    let rules = parseRules ()
+    let failures = ResizeArray<string>()
+    for name, source in wrongSources do
+        let parserRefused =
+            match Parser.parseModule ("module A exposing (..)\n" + source) with
+            | Ok _ -> false
+            | Error _ -> true
+        let grammarRefused =
+            not (acceptsGrammar rules ("module A exposing (..)\n" + source)) && not (acceptsGrammar rules source)
+        if not parserRefused then failures.Add $"{name}: parser accepted"
+        if not grammarRefused then failures.Add $"{name}: grammar accepted"
+    Assert.Empty failures

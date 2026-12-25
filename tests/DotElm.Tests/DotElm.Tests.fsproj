@@ -110,6 +110,7 @@
     <Compile Include="EditorEndingTests.fs" />
     <Compile Include="AotClientTests.fs" />
     <Compile Include="InspectTests.fs" />
+    <Compile Include="GrammarTests.fs" />
     <Compile Include="DocsTests.fs" />
     <Compile Include="ReplayTests.fs" />
     <ProjectReference Include="../DotElm.DebugHost/DotElm.DebugHost.csproj" />

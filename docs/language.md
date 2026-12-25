@@ -1,6 +1,7 @@
 # The language
 
-Write Elm 0.19 modules and compile them for .NET. Application code can also state conditions without changing execution:
+Write Elm 0.19 modules and compile them for .NET. The complete syntax is in [grammar.md](grammar.md).
+Application code can also state conditions without changing execution:
 
 ```elm
 module Counter exposing (increment)
@@ -49,7 +50,7 @@ arguments and module names, not the body's local bindings. They must have type `
 to the returned value; rename any argument or module binding named `result` when using it. An argumentless value may
 have `ensures`, but not `requires`.
 
-`invariant PATTERN -> CONDITION` immediately follows its opaque custom type at column one, without a blank line.
+`invariant PATTERN -> CONDITION` immediately follows its opaque custom type at column one.
 Several invariants may follow one type. Aliases, foreign types and types whose constructors are exposed cannot have
 invariants.
 
