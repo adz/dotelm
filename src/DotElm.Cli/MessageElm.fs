@@ -35,13 +35,29 @@ let private countOf (message: Message) name =
         | Field({ Times = Repeat(Named count) } as list) when count = name -> Some list
         | _ -> None)
 
+/// The part whose size this number says, and how much more than that size the number is.
+let private sizedBy (message: Message) name =
+    message.Parts
+    |> List.tryPick (function
+        | Field { Size = Some size } ->
+            sizeFrom size |> Option.bind (fun (from, more) -> if from = name then Some more else None)
+        | _ -> None)
+
+let private sizedPart (message: Message) =
+    message.Parts
+    |> List.tryPick (function
+        | Field({ Size = Some _ } as field) -> Some field
+        | _ -> None)
+
 let private isFixed (field: Field) = field.Limits |> List.exists _.IsIs
 
 /// The fields that a program sees: not those that are worked out from others.
 let private shown (message: Message) = [
     for part in message.Parts do
         match part with
-        | Field field when not (isFixed field) && (countOf message field.Name).IsNone -> field
+        | Field field when isFixed field -> ()
+        | Field field when (countOf message field.Name).IsSome || (sizedBy message field.Name).IsSome -> ()
+        | Field field -> field
         | _ -> ()
 ]
 
@@ -57,8 +73,8 @@ let private elmKind kind =
     | Signed _ -> "Int"
     | Other name -> name
 
-let private elmField (field: Field) =
-    let kind = elmKind field.Kind
+let private elmField (message: Message) (field: Field) =
+    let kind = if message.Body = Some(elmKind field.Kind) then small message.Body.Value else elmKind field.Kind
     $"""{field.Name} : {if field.Times = Once then kind else "List " + kind}"""
 
 let private case (message: Message) (branch: Branch) = message.Name + branch.Message
@@ -78,10 +94,17 @@ let private typeOf (message: Message) =
                 $"{case message branch} {number}{branch.Message}")
         $"""type {message.Name}{"\n"}    = {String.Join("\n    | ", cases)}"""
     | None ->
-        let fields = shown message |> List.map elmField |> String.concat ", "
-        $"type alias {message.Name} =\n    {{ {fields} }}"
+        let fields = shown message |> List.map (elmField message) |> String.concat ", "
+        let body = message.Body |> Option.map (fun body -> " " + small body) |> Option.defaultValue ""
+        $"type alias {message.Name}{body} =\n    {{ {fields} }}"
 
 let private inputs (message: Message) = message.Inputs |> List.map fst
+
+/// The type of a message, as an argument.
+let private typeName (message: Message) =
+    match message.Body with
+    | Some body -> $"({message.Name} {small body})"
+    | None -> message.Name
 
 let private signature (message: Message) result =
     (List.replicate message.Inputs.Length "Int" @ result) |> String.concat " -> "
@@ -121,6 +144,8 @@ let private readOne (grammar: Grammar) (field: Field) =
 
 let private readField (grammar: Grammar) (field: Field) =
     match field.Times with
+    | Once when field.Size.IsSome ->
+        $"{readOne grammar field} |> Message.sized {quoted field.Name} {formula id field.Size.Value}"
     | Once -> readOne grammar field
     | Repeat count -> $"{readOne grammar field} |> Message.repeat {quoted field.Name} {formula id count}"
     | UntilEnd most -> $"{readOne grammar field} |> Message.untilEnd {quoted field.Name} {most}"
@@ -139,6 +164,7 @@ let rec private readParts (grammar: Grammar) (message: Message) parts =
                     match field.Times with
                     | Repeat code -> yield! namesIn code
                     | _ -> ()
+                    yield! field.Size |> Option.map namesIn |> Option.defaultValue []
                 ]
                 |> List.contains name
             | Switch(field, branches) ->
@@ -170,7 +196,9 @@ let rec private readParts (grammar: Grammar) (message: Message) parts =
 
 let private reader (grammar: Grammar) (message: Message) =
     let given = inputs message |> List.map (fun name -> " " + name) |> String.concat ""
-    let kind = signature message [ $"Reader {message.Name}" ]
+    let given = given + (message.Body |> Option.map (fun body -> " read" + body) |> Option.defaultValue "")
+    let body = message.Body |> Option.map (fun body -> $"Reader {small body}") |> Option.toList
+    let kind = signature message (body @ [ $"Reader {typeName message}" ])
     $"read{message.Name} : {kind}\nread{message.Name}{given} =\n{lines 4 (readParts grammar message message.Parts)}"
 
 let private writeOne (grammar: Grammar) value (field: Field) (item: string) =
@@ -223,7 +251,10 @@ let private valueIn (message: Message) =
             with
             | Some code, _ -> formula value code
             | None, Some list -> $"(List.length value.{list.Name})"
-            | None, None -> $"value.{name}"
+            | None, None ->
+                match sizedBy message name with
+                | Some more -> $"(List.length inside + ({more}))"
+                | None -> $"value.{name}"
     value
 
 /// A list that is longer or shorter than something else says would not read back.
@@ -241,21 +272,39 @@ let private lengths (message: Message) value = [
         | Switch _ -> ()
 ]
 
+/// What writes a message without a switch: its fields one after another.
+let private writeFields (grammar: Grammar) (message: Message) =
+    let value = valueIn message
+    let fields = [
+        for part in message.Parts do
+            match part with
+            | Field { Size = Some _ } -> "Ok inside"
+            | Field field -> writeField grammar message value field
+            | Switch _ -> ()
+    ]
+    let all = String.Join("\n    , ", fields @ lengths message value)
+    let all = $"Message.writeAll\n    [ {all}\n    ]"
+    match sizedPart message with
+    | None -> all
+    | Some part ->
+        let before =
+            message.Parts
+            |> List.takeWhile ((<>) (Field part))
+            |> List.sumBy (function
+                | Field field -> (bitsOf grammar field.Kind |> Option.defaultValue 0) / 8
+                | Switch _ -> 0)
+        $"{writeOne grammar value part (value part.Name)}\n    |> Message.writeAround {before}\n"
+        + $"        (\\inside ->\n{lines 12 all}\n        )"
+
 let private writer (grammar: Grammar) (message: Message) =
     let given = inputs message |> List.map (fun name -> " " + name) |> String.concat ""
-    let kind = signature message [ message.Name; "Writer" ]
+    let given = given + (message.Body |> Option.map (fun body -> " write" + body) |> Option.defaultValue "")
+    let part = message.Body |> Option.map (fun body -> $"({small body} -> Writer)") |> Option.toList
+    let kind = signature message (part @ [ typeName message; "Writer" ])
     let start = $"write{message.Name} : {kind}\nwrite{message.Name}{given} value ="
     let body =
         match switchOf message with
-        | None ->
-            let value = valueIn message
-            let fields = [
-                for part in message.Parts do
-                    match part with
-                    | Field field -> writeField grammar message value field
-                    | Switch _ -> ()
-            ]
-            $"""Message.writeAll{"\n"}    [ {String.Join("\n    , ", fields @ lengths message value)}{"\n"}    ]"""
+        | None -> writeFields grammar message
         | Some(name, branches) ->
             let field =
                 message.Parts
@@ -265,10 +314,11 @@ let private writer (grammar: Grammar) (message: Message) =
             let numbersOf (branches: Branch list) =
                 branches |> List.choose _.Value |> List.map string |> String.concat ", "
             let branch (branch: Branch) =
-                let given = branch.Given |> List.map (fun code -> " " + formula id code) |> String.concat ""
                 let same, others = branches |> List.partition (fun other -> other.Message = branch.Message)
                 let keeps = keepsNumber branches branch
                 let number = if keeps then "number" else string branch.Value.Value
+                let valueOf used = if used = name then number else used
+                let given = branch.Given |> List.map (fun code -> " " + formula valueOf code) |> String.concat ""
                 let isRight =
                     if not keeps then ""
                     elif same |> List.exists _.Value.IsNone then $"not (List.member number [ {numbersOf others} ])"
@@ -346,7 +396,7 @@ let private taken =
         yield! [ "Result"; "Ok"; "Err"; "Order"; "BigEndian"; "LittleEndian"; "Reader"; "Writer"; "Never"; "Message" ]
     ]
 
-let private takenByInputs = set [ "value"; "it"; "item"; "body"; "asked"; "number"; "always" ]
+let private takenByInputs = set [ "value"; "it"; "item"; "body"; "asked"; "number"; "always"; "inside" ]
 
 let private refused (grammar: Grammar) =
     [

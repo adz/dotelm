@@ -72,6 +72,29 @@ A field with `=` is not in the type, as there is nothing to choose. A field that
 
 A problem names the field and the byte: ``At byte 1, in `bytes`: 4 can't be there.``
 
+## Put a frame around the messages
+
+Many protocols put the same bytes around every message, with a length. Describe those once, as a frame:
+
+```text
+frame Tcp(Body)
+    transaction : u16
+    protocol    : u16 = 0
+    length      : u16 range(2..254)
+    unit        : u8
+    body        : Body size(length - 1)
+```
+
+`Body` stands for whichever message is inside. In Elm the type is `Tcp body`, a record with
+`transaction`, `unit` and `body`. The reader and the writer are given those of the message:
+
+| To | Write |
+| --- | --- |
+| Write a request in its frame | `{ transaction = 1, unit = 17, body = asked } \|> writeTcp writeReadHoldingRegisters` |
+| Read the reply in its frame | `readTcp (readReplyToReadHoldingRegisters asked)` |
+
+The length is worked out. When reading, a message has to fill its size exactly.
+
 ## The language
 
 Each line in a message is `name : type`, and then what limits it.
@@ -84,8 +107,9 @@ Each line in a message is `name : type`, and then what limits it.
 | `= x` | It is exactly this. `x` may count with what is already known: `count * 2` |
 | `range(1..125)`, `oneOf(0, 0xFF00)` | It is one of these |
 | `repeat(count)` | So many of them |
-| `untilEnd max(252)` | It goes on to the last byte, but has no more than so many. Read it with `Message.whole` |
-| `switch(function)` | The number on the line before decides which message follows |
+| `size(length - 1)` | This message fills exactly so many bytes. Only single numbers can come before it |
+| `untilEnd max(252)` | It goes on to the last byte, with at most so many. Without a size, use `Message.whole` |
+| `switch(function)` | The number on the line before decides which message follows. Nothing else can be there |
 | `else` | The branch for every other number, or the name for every other value |
 | `input(count : u16)` | What a message has to be given by whoever names it |
 | `reply(Reply(count))` | The message that answers this one |

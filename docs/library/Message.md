@@ -114,6 +114,14 @@ untilEnd : String -> Int -> Reader value -> Reader (List value)
 
 The same until no bytes are left, at most so many times. Only for messages of which all bytes are there.
 
+## sized
+
+```elm
+sized : String -> Int -> Reader value -> Reader value
+```
+
+A part that fills exactly so many bytes. It is read when they are all there.
+
 ## choose
 
 ```elm
@@ -194,3 +202,11 @@ writeAll : List Writer -> Writer
 ```
 
 Everything after each other, or the first problem, with the byte it would be at.
+
+## writeAround
+
+```elm
+writeAround : Int -> (List Int -> Writer) -> Writer -> Writer
+```
+
+Writes what is around a part that is written already. The part begins so many bytes further on.

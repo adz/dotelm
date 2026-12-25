@@ -1,8 +1,8 @@
 module Message exposing
     ( Reader, Problem, whole, arriving, explain
-    , unsigned, signed, Order(..), exactly, range, oneOf, repeat, untilEnd, choose
+    , unsigned, signed, Order(..), exactly, range, oneOf, repeat, untilEnd, sized, choose
     , map, andThen, succeed, fail
-    , Writer, write, writeUnsigned, writeSigned, writeAll
+    , Writer, write, writeUnsigned, writeSigned, writeAll, writeAround
     )
 
 {-| Reads and writes messages of bytes. `dotelm messages` makes a module from a grammar, and that module uses this one.
@@ -15,7 +15,7 @@ module Message exposing
 
 # The parts of a message
 
-@docs unsigned, signed, Order, exactly, range, oneOf, repeat, untilEnd, choose
+@docs unsigned, signed, Order, exactly, range, oneOf, repeat, untilEnd, sized, choose
 
 
 # Putting readers together
@@ -25,7 +25,7 @@ module Message exposing
 
 # Writing
 
-@docs Writer, write, writeUnsigned, writeSigned, writeAll
+@docs Writer, write, writeUnsigned, writeSigned, writeAll, writeAround
 
 -}
 
@@ -69,12 +69,11 @@ whole : Reader value -> List Int -> Result Problem value
 whole (Reader reader) bytes =
     case reader { at = 0, left = bytes } of
         Found value place ->
-            case List.length place.left of
-                0 ->
-                    Ok value
+            if List.isEmpty place.left then
+                Ok value
 
-                more ->
-                    Err { field = "end", at = place.at, found = String.fromInt more ++ " bytes too many" }
+            else
+                Err { field = "end", at = place.at, found = tooMany place.left }
 
         Short problem ->
             Err problem
@@ -242,6 +241,47 @@ untilEndFrom field found most reader place =
                 Wrong problem
 
 
+{-| A part that fills exactly so many bytes. It is read when they are all there.
+-}
+sized : String -> Int -> Reader value -> Reader value
+sized field count (Reader reader) =
+    Reader
+        (\place ->
+            let
+                inside =
+                    List.take count place.left
+
+                next =
+                    { at = place.at + count, left = List.drop count place.left }
+            in
+            if count < 0 then
+                Wrong { field = field, at = place.at, found = String.fromInt count ++ " bytes" }
+
+            else if List.length inside < count then
+                Short { field = field, at = place.at + List.length inside, found = "the end" }
+
+            else
+                case reader { at = place.at, left = inside } of
+                    Found value end ->
+                        if List.isEmpty end.left then
+                            Found value next
+
+                        else
+                            Wrong { field = field, at = end.at, found = tooMany end.left }
+
+                    Short problem ->
+                        Wrong problem
+
+                    Wrong problem ->
+                        Wrong problem
+        )
+
+
+tooMany : List Int -> String
+tooMany bytes =
+    String.fromInt (List.length bytes) ++ " bytes too many"
+
+
 {-| Looks at a number, and goes on with the reader for it.
 -}
 choose : String -> (Int -> Maybe (Reader value)) -> Reader Int -> Reader value
@@ -381,3 +421,15 @@ writeOnto written parts =
 
         (Err problem) :: _ ->
             Err { problem | at = problem.at + List.length written }
+
+
+{-| Writes what is around a part that is written already. The part begins so many bytes further on.
+-}
+writeAround : Int -> (List Int -> Writer) -> Writer -> Writer
+writeAround before around part =
+    case part of
+        Ok bytes ->
+            around bytes
+
+        Err problem ->
+            Err { problem | at = problem.at + before }

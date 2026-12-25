@@ -28,7 +28,7 @@ let private withMessages =
          Bootstrap.extend "messages" files catalog.Value |> Result.defaultWith (Diagnostics.text >> failwith))
 
 let private user =
-    """module Use exposing (answer, part, request)
+    """module Use exposing (answer, framed, framedRequest, part, request)
 
 import Message
 import Modbus exposing (..)
@@ -55,6 +55,18 @@ answer bytes =
 
         Err problem ->
             Message.explain problem
+
+
+framed : List Int -> String
+framed bytes =
+    Message.arriving (readTcp (readReplyToReadHoldingRegisters asked)) bytes |> Debug.toString
+
+
+framedRequest : Int -> String
+framedRequest count =
+    { transaction = 1, unit = 17, body = { asked | count = count } }
+        |> writeTcp writeReadHoldingRegisters
+        |> Debug.toString
 
 
 part : List Int -> String
@@ -114,6 +126,24 @@ let ``a reply that is still arriving is waited for`` (given: string, expected: s
 let ``a request reads back as it was written`` (count: int64, expected: string) =
     Assert.Equal(expected, call "request" count)
 
+/// The length says when a message is over, also for one that says something else inside.
+[<Theory>]
+[<InlineData("00 01 00 00 00 09 11 03 06 02 2B 00 00 00", "Nothing")>]
+[<InlineData("00 01 00 00 00 03 11 83 02",
+             "Just (Ok { body = ReplyRefused { reason = IllegalAddress }, transaction = 1, unit = 17 })")>]
+[<InlineData("00 01 00 00 00 04 11 83 02 00", "Just (Err \"At byte 9, in `body`: 1 bytes too many can't be there.\")")>]
+[<InlineData("00 01 00 00 00 03 11 03 06", "Just (Err \"At byte 9, in `values`: the end can't be there.\")")>]
+[<InlineData("00 01 00 00 00 01", "Just (Err \"At byte 4, in `length`: 1 can't be there.\")")>]
+[<InlineData("00 01 00 01", "Just (Err \"At byte 2, in `protocol`: 1 can't be there.\")")>]
+let ``a frame is read around a message`` (given: string, expected: string) =
+    Assert.Equal(expected, call "framed" (bytes given))
+
+[<Theory>]
+[<InlineData(3L, "Ok [0,1,0,0,0,6,17,3,0,107,0,3]")>]
+[<InlineData(126L, "Err { at = 10, field = \"count\", found = \"126\" }")>]
+let ``a frame works out the length of what is in it`` (count: int64, expected: string) =
+    Assert.Equal(expected, call "framedRequest" count)
+
 [<Theory>]
 [<InlineData(0L)>]
 [<InlineData(126L)>]
@@ -135,6 +165,14 @@ let ``what would not read back is not written`` (count: int64) =
 [<InlineData("grammar A\nmessage B\n    c : u8 range(5..3)", 3, "5 is more than 3")>]
 [<InlineData("grammar A\nmessage B\n    c ; u8", 3, "expected `:`, and found `;`")>]
 [<InlineData("message B", 1, "`grammar`")>]
+[<InlineData("grammar A\nmessage B\n    a : u8\n    c : u8\n    switch(c)\n        1 D\nmessage D\n    e : u8",
+             2,
+             "only the number")>]
+[<InlineData("grammar A\nframe F(In)\n    a : In", 3, "how long")>]
+[<InlineData("grammar A\nframe F(In)\n    a : u8", 2, "one field")>]
+[<InlineData("grammar A\nframe F(In)\n    a : u8\n    b : In size(a * 2)", 4, "a number more or less")>]
+[<InlineData("grammar A\nframe F(In)\n    a : u8\n    b : In size(c)", 4, "`c` is not known")>]
+[<InlineData("grammar A\nframe F(In)\n    a : u8\n    b : In size(a)\nmessage M\n    f : F", 6, "is a frame")>]
 [<InlineData("grammar A\nmessage B\n    c : u8\n    d : u8\n    switch(c)\n        1 D\nmessage D\n    e : u8",
              6,
              "line before")>]
@@ -179,6 +217,15 @@ message Item
         3    Single
         else Rest
 
+message Own
+    code : u8
+    switch(code)
+        1 Twice(code + 1)
+        5 Twice(code)
+
+message Twice input(count : u8)
+    items : u8 repeat(count)
+
 message Pair
     left  : s16
     right : s16 range(-5..5)
@@ -192,7 +239,7 @@ message Rest
 """
 
 let private usesOthers =
-    """module UseOthers exposing (item, wrong)
+    """module UseOthers exposing (item, own, wrong)
 
 import Message
 import Others exposing (..)
@@ -212,6 +259,11 @@ item bytes =
 
         Err problem ->
             Message.explain problem
+
+
+own : Int -> String
+own code =
+    Debug.toString ( writeOwn (OwnTwice code { items = [ 7, 8 ] }), Message.whole readOwn [ code, 7, 8 ] )
 
 
 {-| How many of these values are refused, as they should be: each would read back as another.
@@ -264,3 +316,8 @@ let ``branches may share a message, or take what no other does`` (given: string,
 
 [<Fact>]
 let ``no value is written that would read back as another`` () = Assert.Equal(8L, callOther "wrong" 5L :?> int64)
+
+[<Theory>]
+[<InlineData(1L, "(Ok [1,7,8],Ok (OwnTwice 1 { items = [7,8] }))")>]
+let ``a branch may pass on the number that chose it`` (code: int64, expected: string) =
+    Assert.Equal(expected, callOther "own" code :?> string)

@@ -33,7 +33,16 @@ type Times =
     /// As many as fit in what is left, and not more than this.
     | UntilEnd of most: int64
 
-type Field = { Name: string; Kind: Kind; Limits: Limit list; Times: Times; Order: Order option; Line: int }
+type Field = {
+    Name: string
+    Kind: Kind
+    Limits: Limit list
+    Times: Times
+    /// The number of bytes that it fills, where something else says so.
+    Size: Formula option
+    Order: Order option
+    Line: int
+}
 
 /// Which message follows a value of the field that a switch looks at. The last one can be for all others.
 type Branch = {
@@ -50,6 +59,8 @@ type Part =
 
 type Message = {
     Name: string
+    /// In a frame, the name for whichever message is inside it.
+    Body: string option
     /// What it has to be given, and what each of them is.
     Inputs: (string * Kind) list
     /// The message that answers this one, and what it is given.
@@ -219,7 +230,15 @@ let private orderOf word =
 
 let private field (line: Line) name : Field =
     let kind = kindOf line.Number (line.Name "a type")
-    let mutable made = { Name = name; Kind = kind; Limits = []; Times = Once; Order = None; Line = line.Number }
+    let mutable made = {
+        Name = name
+        Kind = kind
+        Limits = []
+        Times = Once
+        Size = None
+        Order = None
+        Line = line.Number
+    }
     let times found =
         if made.Times <> Once then wrong line.Number "says twice how many there are"
         made <- { made with Times = found }
@@ -241,6 +260,10 @@ let private field (line: Line) name : Field =
             | "repeat" ->
                 line.Needs "("
                 times (Repeat(formula line))
+                line.Needs ")"
+            | "size" ->
+                line.Needs "("
+                made <- { made with Size = Some(formula line) }
                 line.Needs ")"
             | "untilEnd" ->
                 if line.Name "`max`, as what is read must have an end" <> "max" then
@@ -315,7 +338,13 @@ let private message (line: Line) inside : Message =
             line.Needs ")"
             reply <- Some(answer, given)
         | word -> wrong line.Number $"expected `input` or `reply`, and found `{word}`"
-    { Name = name; Inputs = inputs; Reply = reply; Parts = parts inside; Line = line.Number }
+    { Name = name; Body = None; Inputs = inputs; Reply = reply; Parts = parts inside; Line = line.Number }
+
+let private frame (line: Line) inside : Message =
+    let name = line.Name "the name of the frame"
+    let body = line.Inside(fun () -> line.Name "a name for the message inside") |> List.exactlyOne
+    line.End()
+    { Name = name; Body = Some body; Inputs = []; Reply = None; Parts = parts inside; Line = line.Number }
 
 let private names (line: Line) (inside: Row list) : Names =
     let name = line.Name "a name"
@@ -351,10 +380,11 @@ let private grammar (text: string) =
             | row :: rest ->
                 let inside, rest = under row.Indent rest
                 let made =
-                    match row.Line.Name "`message` or `values`" with
+                    match row.Line.Name "`message`, `frame` or `values`" with
                     | "message" -> { made with Messages = made.Messages @ [ message row.Line inside ] }
+                    | "frame" -> { made with Messages = made.Messages @ [ frame row.Line inside ] }
                     | "values" -> { made with Grammar.Names = made.Names @ [ names row.Line inside ] }
-                    | word -> wrong row.Line.Number $"expected `message` or `values`, and found `{word}`"
+                    | word -> wrong row.Line.Number $"expected `message`, `frame` or `values`, and found `{word}`"
                 declarations rest made
         declarations rest { Name = name; Order = order; Names = []; Messages = [] }
     | first :: _ -> first.Line.Fail "`grammar` and its name"
@@ -393,6 +423,7 @@ let private inside (message: Message) = [
 let private checkGiven (grammar: Grammar) line name (given: Formula list) =
     match grammar.Messages |> List.tryFind (fun found -> found.Name = name) with
     | None -> wrong line $"there is no message `{name}`"
+    | Some { Body = Some _ } -> wrong line $"`{name}` is a frame: a message can be in it, and not the other way round"
     | Some found when found.Inputs.Length <> given.Length ->
         wrong line $"`{name}` has to be given {found.Inputs.Length} values, and gets {given.Length}"
     | Some _ -> ()
@@ -403,6 +434,7 @@ let rec private goesOn (grammar: Grammar) path name =
     | Some found when not (List.contains name path) ->
         found.Parts
         |> List.exists (function
+            | Field { Size = Some _ } -> false
             | Field { Times = UntilEnd _ } -> true
             | Field { Kind = Other inner } -> goesOn grammar (name :: path) inner
             | Field _ -> false
@@ -418,19 +450,44 @@ let private checkFits kind line (value: int64) =
         | Other _ -> true
     if not fits then wrong line $"{value} does not fit in this field"
 
-let private checkField (grammar: Grammar) (order: Order option) known (field: Field) =
+/// The field that a size is worked out from, and what it has more than the size. A writer goes the other way.
+let sizeFrom size =
+    match size with
+    | Named name -> Some(name, 0L)
+    | Combined('-', Named name, Number more) -> Some(name, more)
+    | Combined('+', Named name, Number less) -> Some(name, -less)
+    | _ -> None
+
+/// What is in front of a part with a size has to be single numbers, so that a writer knows where the part begins.
+let private checkSize (grammar: Grammar) known (message: Message) (field: Field) size =
+    let before = message.Parts |> List.takeWhile ((<>) (Field field))
+    let isNumber part =
+        match part with
+        | Field({ Times = Once } as field) -> (bitsOf grammar field.Kind).IsSome
+        | _ -> false
+    match field.Kind, sizeFrom size with
+    | Other _, Some(name, _) when (bitsOf grammar field.Kind).IsNone && field.Times = Once ->
+        if not (List.contains name known) then wrong field.Line $"`{name}` is not known here yet"
+        if List.contains name (List.map fst message.Inputs) then
+            wrong field.Line $"`{name}` has to be a field of `{message.Name}`, so that it can be worked out"
+        if not (List.forall isNumber before) then
+            wrong field.Line "only single numbers can come before a part with a size"
+    | Other _, None -> wrong field.Line "a size is a field, and at most a number more or less: `size(length - 1)`"
+    | _ -> wrong field.Line "only one message can have a size"
+
+let private checkField (grammar: Grammar) (body: string option) known (field: Field) =
     let isKnown formula =
         for name in namesIn formula do
             if not (List.contains name known) then wrong field.Line $"`{name}` is not known here yet"
     let bits = bitsOf grammar field.Kind
     match field.Kind with
     | Other name ->
-        if bits.IsNone then checkGiven grammar field.Line name []
+        if bits.IsNone && body <> Some name then checkGiven grammar field.Line name []
         if not field.Limits.IsEmpty then wrong field.Line "only a number can have a limit"
         if field.Times <> Once && goesOn grammar [] name then
             wrong field.Line $"`{name}` goes on to the end, so there can be only one"
     | _ -> ()
-    if (bits |> Option.exists (fun bits -> bits > 8)) && (Option.orElse order field.Order).IsNone then
+    if (bits |> Option.exists (fun bits -> bits > 8)) && (Option.orElse grammar.Order field.Order).IsNone then
         wrong field.Line "say `bigEndian` or `littleEndian`: this number has more than one byte"
     for limit in field.Limits do
         match limit with
@@ -442,7 +499,22 @@ let private checkField (grammar: Grammar) (order: Order option) known (field: Fi
     | Repeat formula -> isKnown formula
     | _ -> ()
 
+/// A frame has one place for a message, whose length is known.
+let private checkFrame (grammar: Grammar) (message: Message) body =
+    if grammar.Messages |> List.exists (fun other -> other.Name = body) then
+        wrong message.Line $"`{body}` is a message already: the frame needs a name of its own for what is inside"
+    let places =
+        message.Parts
+        |> List.filter (function
+            | Field { Kind = Other name } -> name = body
+            | _ -> false)
+    match places with
+    | [ Field { Size = Some _ } ] -> ()
+    | [ Field field ] -> wrong field.Line $"say how long `{body}` is, with `size(...)`"
+    | _ -> wrong message.Line $"a frame has one field with the type `{body}`"
+
 let private checkMessage (grammar: Grammar) (message: Message) =
+    message.Body |> Option.iter (checkFrame grammar message)
     let fields = [
         for part in message.Parts do
             match part with
@@ -456,9 +528,11 @@ let private checkMessage (grammar: Grammar) (message: Message) =
         match part with
         | Field field ->
             if isOver then wrong field.Line "nothing can follow what goes on to the end, or a switch"
-            checkField grammar grammar.Order known field
+            checkField grammar message.Body known field
+            field.Size |> Option.iter (checkSize grammar known message field)
             isOver <-
                 match field.Times, field.Kind with
+                | _ when field.Size.IsSome -> false
                 | UntilEnd _, _ -> true
                 | _, Other name -> goesOn grammar [ message.Name ] name
                 | _ -> false
@@ -473,6 +547,8 @@ let private checkMessage (grammar: Grammar) (message: Message) =
             match message.Parts |> List.takeWhile _.IsField |> List.tryLast with
             | Some(Field { Name = before; Kind = Unsigned _ | Signed _; Times = Once }) when before = name -> ()
             | _ -> wrong line $"the line before `switch({name})` has to be the number `{name}`"
+            if message.Parts.Length > 2 then
+                wrong message.Line $"`{message.Name}` can have only the number `{name}` beside its switch"
             twice "branches for" [
                 for branch in branches -> (branch.Value |> Option.map string |> Option.defaultValue "else"), branch.Line
             ]

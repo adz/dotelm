@@ -1,6 +1,14 @@
 grammar Modbus bigEndian
 
--- One request and what can answer it. The names and limits are those of the Modbus specification, section 6.3.
+-- One request and what can answer it, inside the frame of Modbus TCP.
+-- The names and limits are those of the Modbus specification, section 6.3.
+
+frame Tcp(Body)
+    transaction : u16
+    protocol    : u16 = 0
+    length      : u16 range(2..254)
+    unit        : u8
+    body        : Body size(length - 1)
 
 message ReadHoldingRegisters reply(Reply(count))
     function : u8 = 0x03
