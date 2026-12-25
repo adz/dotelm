@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 
@@ -23,6 +24,34 @@ public static class Stack
 
     /// <summary>Whether this is one of the further threads, where a list of the calls in progress would be very long.</summary>
     internal static bool IsDeep => depth > 0;
+
+    /// <summary>How far below the place where .NET was asked its answer still holds. .NET says yes only while there are
+    /// at least 64 KB left, or 128 KB in a 64-bit process, so most of that is still there for whoever got a
+    /// yes.</summary>
+    const int Known = 16 * 1024;
+
+    /// <summary>The lowest address at which there is room for certain, with its bits turned over, so that it is above
+    /// every address on a thread that has not asked yet.</summary>
+    [ThreadStatic]
+    static nuint turned;
+
+    /// <summary>Whether this thread has enough stack left for another call. Every function that calls itself asks this
+    /// each time, and only one that is deeper than all before it on its thread has to ask .NET.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static unsafe bool HasRoom()
+    {
+        byte here;
+        return (nuint)(&here) >= ~turned || Ask((nuint)(&here));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static bool Ask(nuint here)
+    {
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            return false;
+        turned = ~(here - Known);
+        return true;
+    }
 
     static R Run<R>(Func<R> work, string place, long range)
     {

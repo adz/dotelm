@@ -172,10 +172,7 @@ type Writer(item: Method, instructions: ILGenerator, source, references: Referen
 
     member private this.GuardStack() =
         let enough = instructions.DefineLabel()
-        instructions.Emit(
-            OpCodes.Call,
-            typeof<System.Runtime.CompilerServices.RuntimeHelpers>.GetMethod "TryEnsureSufficientExecutionStack"
-        )
+        instructions.Emit(OpCodes.Call, typeof<Stack>.GetMethod "HasRoom")
         instructions.Emit(OpCodes.Brtrue, enough)
         let kinds = [|
             for argument in arguments do

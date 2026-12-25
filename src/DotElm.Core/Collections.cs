@@ -315,7 +315,10 @@ public static class JsArrays
     {
         if (!array.Shared && array.Room is null)
         {
-            array.Items[(int)index] = item;
+            ref var place = ref array.Items[(int)index];
+            // A block that was changed where it is, is there already, and writing it again has a cost for .NET.
+            if (typeof(A).IsValueType || !ReferenceEquals(place, item))
+                place = item;
             return array;
         }
         var made = Set(index, item, array);
