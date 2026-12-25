@@ -26,12 +26,15 @@ static __attribute__((noreturn, cold)) void fault(const char* what) {
 // and all of that is given back at once when its result has been copied out.
 
 #define CHUNK (1 << 20)
-#define WORK ((size_t)1 << 36)
+#ifndef AREA
+#define AREA ((size_t)1 << 36)
+#endif
 static V *next_free, *free_end, *kept_free, *kept_end, *work;
-static int working;
+static int working, is_limited;
 
 static __attribute__((noinline)) V* grow(size_t n) {
   if (working) fault("the work area is full");
+  if (is_limited) fault("out of memory");
   size_t size = n > CHUNK / 8 ? n : CHUNK;
   V* made = malloc(size * 8);
   if (!made) fault("out of memory");
@@ -48,22 +51,51 @@ static inline V* al(size_t n) {
   return made;
 }
 
-// The area is one row of addresses, so an address says by itself whether it is in there.
-#define INWORK(v) ((uint64_t)((v) - (V)work) < WORK)
+// An area is one row of addresses, so an address says by itself whether it is in there. The computer only gives memory
+// for the addresses that are used.
+static void* reserve(size_t size) {
+  void* made = mmap(0, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+  if (made == MAP_FAILED) fault("no room for a memory area");
+  return made;
+}
+
+// When an area is left, what is still needed is copied out of it. A value that is used in several places is copied
+// once: the first word of the old one then has the address of the new one, and it has a mark, one bit for each word.
+static V* left;
+static uint64_t* marks;
+#define LEFT(v) ((uint64_t)((v) - (V)left) < AREA)
+
+static void leaving(V* area, V* end) {
+  if (!marks) marks = reserve(AREA / 64);
+  left = area;
+  memset(marks, 0, ((end - area) / 64 + 1) * 8);
+}
+
+static inline int moved(V v) {
+  size_t word = P(v) - left;
+  return marks[word / 64] >> word % 64 & 1;
+}
+
+static inline V move(V v, V* to) {
+  size_t word = P(v) - left;
+  marks[word / 64] |= (uint64_t)1 << word % 64;
+  P(v)[0] = (V)to;
+  return (V)to;
+}
+
+static V same(V a) { return a; }
 
 static void enter(void) {
-  if (!work) {
-    work = mmap(0, WORK, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-    if (work == MAP_FAILED) fault("no room for a work area");
-  }
+  if (!work) work = reserve(AREA);
   kept_free = next_free;
   kept_end = free_end;
   next_free = work;
-  free_end = work + WORK / 8;
+  free_end = work + AREA / 8;
   working = 1;
 }
 
 static void leave(void) {
+  leaving(work, next_free);
   next_free = kept_free;
   free_end = kept_end;
   working = 0;
@@ -101,6 +133,22 @@ static inline V modby(V by, V n) {
   return rest != 0 && (rest ^ by) < 0 ? rest + by : rest;
 }
 
+static inline V remainder_by(V by, V n) {
+  if (by == 0) fault("remainderBy 0");
+  return by == -1 ? 0 : n % by;
+}
+
+static V power(V x, V n) {
+  if (n < 0) fault("a negative exponent for whole numbers");
+  V made = 1;
+  while (n) {
+    if (n & 1) made = mul(made, x);
+    n >>= 1;
+    if (n) x = mul(x, x);
+  }
+  return made;
+}
+
 static inline double fl(V v) {
   double d;
   memcpy(&d, &v, 8);
@@ -111,6 +159,10 @@ static inline V vf(double d) {
   V v;
   memcpy(&v, &d, 8);
   return v;
+}
+
+static V power_float(V x, V n) {
+  return vf(fabs(fl(x)) == 1 && !isfinite(fl(n)) ? NAN : pow(fl(x), fl(n)));
 }
 
 // A half goes up, also below zero.
@@ -125,11 +177,13 @@ static inline V whole(double d) {
 }
 
 // FUNCTION VALUES
-// Code, how many arguments it still takes, how many it holds, and those.
+// Code, how many arguments it still takes, how many it holds, and those. Only the code knows what they are, so it comes
+// with what copies each of its arguments, or 0 for one that is all in its word.
 
-typedef V (*F)(V*);
+typedef V (*Copier)(V);
+typedef struct { V (*run)(V a); const Copier* held; } Code;
 
-static V ap(V f, V n, V* a) {
+static inline __attribute__((always_inline)) V ap_some(V f, V n, V* a) {
   while (n) {
     V* c = P(f);
     V need = c[1], held = c[2];
@@ -145,11 +199,31 @@ static V ap(V f, V n, V* a) {
     V all[held + need];
     memcpy(all, c + 3, held * 8);
     memcpy(all + held, a, need * 8);
-    f = ((F)c[0])(all);
+    f = ((const Code*)c[0])->run((V)all);
     a += need;
     n -= need;
   }
   return f;
+}
+
+// Nearly all calls have one or two arguments, and are faster when that is known.
+static __attribute__((noinline)) V ap_1(V f, V* a) { return ap_some(f, 1, a); }
+static __attribute__((noinline)) V ap_2(V f, V* a) { return ap_some(f, 2, a); }
+static __attribute__((noinline)) V ap_n(V f, V n, V* a) { return ap_some(f, n, a); }
+static inline __attribute__((always_inline)) V ap(V f, V n, V* a) {
+  return n == 1 ? ap_1(f, a) : n == 2 ? ap_2(f, a) : ap_n(f, n, a);
+}
+
+static V copy_function(V a) {
+  if (!LEFT(a)) return a;
+  if (moved(a)) return P(a)[0];
+  V held = P(a)[2];
+  V* p = al(3 + held);
+  memcpy(p, P(a), (3 + held) * 8);
+  const Copier* copies = ((const Code*)p[0])->held;
+  for (V i = 0; i < held; i++)
+    if (copies[i]) p[3 + i] = copies[i](p[3 + i]);
+  return move(a, p);
 }
 
 // TEXTS
@@ -163,11 +237,13 @@ static S* text(V n) {
 }
 
 static V copy_text(V a) {
+  if (!LEFT(a)) return a;
+  if (moved(a)) return P(a)[0];
   V n = TX(a)->n;
   if (!n) return (V)&empty_text;
   S* s = text(n);
   memcpy(s->d, TX(a)->d, n * 2);
-  return (V)s;
+  return move(a, (V*)s);
 }
 
 static V slice(V from, V to, V t) {
@@ -266,6 +342,81 @@ static V text_int(V v) {
   int n = snprintf(digits, 24, "%lld", (long long)v);
   S* s = text(n);
   for (int i = 0; i < n; i++) s->d[i] = digits[i];
+  return (V)s;
+}
+
+static V text_ascii(const char* from) {
+  V n = strlen(from);
+  S* s = text(n);
+  for (V i = 0; i < n; i++) s->d[i] = from[i];
+  return (V)s;
+}
+
+// The fewest digits that give the number back, written as JavaScript writes them.
+static V text_float(V v) {
+  double number = fl(v);
+  if (isnan(number)) return text_ascii("NaN");
+  if (isinf(number)) return text_ascii(number > 0 ? "Infinity" : "-Infinity");
+  if (number == 0) return text_ascii("0");
+  char found[40], made[64], *to = made;
+  int count = 1;
+  do snprintf(found, 40, "%.*e", count - 1, fabs(number));
+  while (strtod(found, 0) != fabs(number) && count++ < 17);
+  // As d.ddde+x: the digits without the point, and where the point belongs.
+  int point = atoi(strchr(found, 'e') + 1) + 1;
+  char digits[20] = { found[0] };
+  memcpy(digits + 1, found + 2, count - 1);
+  if (number < 0) *to++ = '-';
+  if (point > 0 && point <= 21) {
+    for (int i = 0; i < point || i < count; i++) {
+      if (i == point) *to++ = '.';
+      *to++ = i < count ? digits[i] : '0';
+    }
+    *to = 0;
+  } else if (point > -6 && point <= 0) sprintf(to, "0.%.*s%s", -point, "000000", digits);
+  else sprintf(to, "%c%s%se%+d", digits[0], count > 1 ? "." : "", digits + 1, point - 1);
+  return text_ascii(made);
+}
+
+static V text_to_float(V t) {
+  V n = TX(t)->n, start = n && (TX(t)->d[0] == '+' || TX(t)->d[0] == '-');
+  char* read = malloc(n + 1);
+  if (!read) fault("out of memory");
+  // Digits with a point somewhere, and an exponent with digits.
+  V at = start, digits = 0, is_number = 1;
+  for (V i = 0; i < n; i++) read[i] = TX(t)->d[i] < 128 ? TX(t)->d[i] : '?';
+  read[n] = 0;
+  for (; at < n && read[at] >= '0' && read[at] <= '9'; at++) digits++;
+  if (read[at] == '.')
+    for (at++; at < n && read[at] >= '0' && read[at] <= '9'; at++) digits++;
+  if (digits && (read[at] == 'e' || read[at] == 'E')) {
+    at++;
+    if (read[at] == '+' || read[at] == '-') at++;
+    is_number = read[at] >= '0' && read[at] <= '9';
+    while (read[at] >= '0' && read[at] <= '9') at++;
+  }
+  is_number = (is_number && digits && at == n) || strcmp(read + start, "Infinity") == 0;
+  V number = vf(is_number ? strtod(read, 0) : 0);
+  free(read);
+  if (!is_number) return 1;
+  V* p = al(2);
+  p[0] = 0;
+  p[1] = number;
+  return (V)p;
+}
+
+static V text_reverse(V t) {
+  V n = TX(t)->n;
+  S* s = text(n);
+  for (V i = 0; i < n; i++) {
+    uint16_t unit = TX(t)->d[i];
+    // Both halves of a pair stay in their order.
+    if (unit >= 0xD800 && unit < 0xDC00 && i + 1 < n && TX(t)->d[i + 1] >> 10 == 0x37) {
+      s->d[n - i - 2] = unit;
+      s->d[n - i - 1] = TX(t)->d[i + 1];
+      i++;
+    } else s->d[n - i - 1] = unit;
+  }
   return (V)s;
 }
 
@@ -371,8 +522,23 @@ static V map2(V f, V a, V b) {
   return first;
 }
 
-// Sorts by a key of each item. Items with equal keys stay in their order.
-static V sort_by(V f, V l, V (*order)(V, V)) {
+static V map_many(V f, V count, V* lists) {
+  V first = 0, *last = &first;
+  for (;;) {
+    V given[count];
+    for (V i = 0; i < count; i++) {
+      if (!lists[i]) return first;
+      given[i] = P(lists[i])[0];
+      lists[i] = P(lists[i])[1];
+    }
+    V* p = P(cons(ap(f, count, given), 0));
+    *last = (V)p;
+    last = p + 1;
+  }
+}
+
+// Items that are equal stay in their order. Either `key` gives what `order` compares, or `compare` compares items.
+static V sorted(V key, V compare, V l, V (*order)(V, V)) {
   size_t n = list_length(l), at = 0;
   if (n < 2) return l;
   V(*rows)[2] = malloc(n * 32);
@@ -380,7 +546,7 @@ static V sort_by(V f, V l, V (*order)(V, V)) {
   V(*from)[2] = rows, (*to)[2] = rows + n;
   for (V r = l; r; r = P(r)[1], at++) {
     V given[1] = { P(r)[0] };
-    from[at][0] = ap(f, 1, given);
+    from[at][0] = key ? ap(key, 1, given) : 0;
     from[at][1] = P(r)[0];
   }
   for (size_t width = 1; width < n; width *= 2) {
@@ -389,7 +555,11 @@ static V sort_by(V f, V l, V (*order)(V, V)) {
       size_t end = middle + width < n ? middle + width : n;
       size_t left = start, right = middle;
       for (size_t k = start; k < end; k++) {
-        int takes_left = left < middle && (right >= end || order(from[left][0], from[right][0]) < 2);
+        int takes_left = left < middle;
+        if (takes_left && right < end) {
+          V items[2] = { from[left][1], from[right][1] };
+          takes_left = (key ? order(from[left][0], from[right][0]) : ap(compare, 2, items)) < 2;
+        }
         memcpy(to[k], takes_left ? from[left++] : from[right++], 16);
       }
     }
@@ -402,6 +572,9 @@ static V sort_by(V f, V l, V (*order)(V, V)) {
   free(rows);
   return r;
 }
+
+static V sort_by(V key, V l, V (*order)(V, V)) { return sorted(key, 0, l, order); }
+static V sort_with(V compare, V l) { return sorted(0, compare, l, 0); }
 
 // ROWS OF ITEMS, for arrays: how many there are, and those.
 
@@ -422,4 +595,100 @@ static V from_list(V most, V l) {
 static inline V item(V i, V row) {
   if (unlikely((uint64_t)i >= (uint64_t)P(row)[0])) fault("no such item");
   return P(row)[1 + i];
+}
+
+static V* row(V n) {
+  V* made = al(1 + n);
+  made[0] = n;
+  return made;
+}
+
+static V row_of_one(V a) {
+  V* made = row(1);
+  made[1] = a;
+  return (V)made;
+}
+
+static V row_made(V n, V from, V f) {
+  V* made = row(n);
+  for (V i = 0; i < n; i++) {
+    V given[1] = { from + i };
+    made[1 + i] = ap(f, 1, given);
+  }
+  return (V)made;
+}
+
+static V row_set(V i, V a, V old) {
+  V n = P(old)[0];
+  if ((uint64_t)i >= (uint64_t)n) fault("no such item");
+  V* made = row(n);
+  memcpy(made + 1, P(old) + 1, n * 8);
+  made[1 + i] = a;
+  return (V)made;
+}
+
+static V row_push(V a, V old) {
+  V n = P(old)[0];
+  V* made = row(n + 1);
+  memcpy(made + 1, P(old) + 1, n * 8);
+  made[1 + n] = a;
+  return (V)made;
+}
+
+static V row_foldl(V f, V state, V items) {
+  for (V i = 1; i <= P(items)[0]; i++) {
+    V given[2] = { P(items)[i], state };
+    state = ap(f, 2, given);
+  }
+  return state;
+}
+
+static V row_foldr(V f, V state, V items) {
+  for (V i = P(items)[0]; i > 0; i--) {
+    V given[2] = { P(items)[i], state };
+    state = ap(f, 2, given);
+  }
+  return state;
+}
+
+static V row_map(V f, V items) {
+  V n = P(items)[0], *made = row(n);
+  for (V i = 1; i <= n; i++) {
+    V given[1] = { P(items)[i] };
+    made[i] = ap(f, 1, given);
+  }
+  return (V)made;
+}
+
+static V row_indexed_map(V f, V from, V items) {
+  V n = P(items)[0], *made = row(n);
+  for (V i = 1; i <= n; i++) {
+    V given[2] = { from + i - 1, P(items)[i] };
+    made[i] = ap(f, 2, given);
+  }
+  return (V)made;
+}
+
+// A place below 0 counts back from the end.
+static V row_slice(V from, V to, V items) {
+  V n = P(items)[0];
+  if (from < 0) from += n;
+  if (to < 0) to += n;
+  from = from < 0 ? 0 : from;
+  to = to > n ? n : to;
+  if (from >= to) return (V)&no_items;
+  V* made = row(to - from);
+  memcpy(made + 1, P(items) + 1 + from, (to - from) * 8);
+  return (V)made;
+}
+
+// Adds items until there are `most`.
+static V row_append(V most, V first, V second) {
+  V n = P(first)[0], more = most - n;
+  if (more < 0) more = 0;
+  if (more > P(second)[0]) more = P(second)[0];
+  V* made = row(n + more);
+  memcpy(made + 1, P(first) + 1, n * 8);
+  memcpy(made + 1 + n, P(second) + 1, more * 8);
+  return (V)made;
 }

@@ -122,7 +122,35 @@ same C, byte for byte. On the same laptop, for the libraries and the 24,000 line
 | `gcc -O2` for the 126,000 lines of C it writes | 17 s | 400 MB |
 | `gcc -O0` for the same | 5 s | 340 MB |
 
-It has no effects, no proofs, and not all of elm/core: a program that needs more gets a message that names it.
+It has no proofs, and not all of elm/core: a program that needs more gets a message that names it.
+
+### Programs with effects
+
+`Terminal` and `FileSystem` work in C. A program is `Compiler.compiled` and `native/program.c` after it. There is no
+command for it yet.
+
+A task is a small record of what it is: a result, an error, a function for what comes after another task, or something to
+ask of the computer. `carry_out` in `native/tasks.h` is a loop that does the first task and gives its result to the next
+function. Only what is asked of the computer has effects, in `files.h` and `terminal.h`, and that code decides nothing.
+All of it is on one thread. Waiting, time and stopping are not there yet.
+
+Between two steps a program needs its task and what waits for the result, and nothing else. When memory has twice what was
+needed the last time, those are copied to a second area and the first one is free. Types are not known while a program
+runs. So a function value comes with what copies each thing it holds, and a result with what copies it. A value that is used
+in several places is copied once. A long calculation gives nothing back until its step ends.
+
+An order desk of 1,500 lines, written by an AI for another comparison and not in this repository, on the same laptop:
+
+| | C | C# on .NET, another program for the same job |
+| --- | --- | --- |
+| 7 lines of input | under 0.01 s, 2 MB | 0.09 s, 29 MB |
+| 100,000 lines of input | 7.5 s, 258 MB | 17.8 s, 3.9 GB |
+
+Both keep what they need to undo any command. The programs differ, so this says little about the languages. The program in
+C also gave the right answers when it was killed at random while it wrote.
+
+`ElmNativeTests` runs one program with every task on .NET and in C, with the same input, and compares what it writes, its
+exit code and its files. The one in C gives memory back at every step there and overwrites what it leaves.
 
 ### When the compiler finds that it is wrong
 

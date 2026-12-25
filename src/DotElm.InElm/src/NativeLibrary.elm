@@ -1,4 +1,4 @@
-module NativeLibrary exposing (Answer(..), Operand(..), call, forShorter, inElm)
+module NativeLibrary exposing (Answer(..), Operand(..), call, copying, forShorter, inElm)
 
 {-| What the functions that Elm cannot be written in are in C. Most are one expression. The others need to know how to
 compare or order what they are given.
@@ -22,7 +22,7 @@ forShorter =
 inElm : List String
 inElm =
     String.words
-        "contains endsWith filter foldr indexes lines map split startsWith trim trimLeft trimRight uncons words"
+        "contains endsWith filter foldr indexes lines map split startsWith toInt trim trimLeft trimRight uncons words"
 
 
 type Answer
@@ -30,6 +30,7 @@ type Answer
     | NeedsEquality Bool
     | NeedsOrder String
     | NeedsOrderFunction String
+    | NeedsCopies String
     | Missing
 
 
@@ -42,19 +43,70 @@ type Operand
     | Other
 
 
+{-| What copies the values of a type that only the part written by hand knows.
+-}
+copying : String -> Maybe String
+copying name =
+    case name of
+        "String.String" ->
+            Just "copy_text"
+
+        "Platform.Task" ->
+            Just "copy_task"
+
+        "Terminal.Command" ->
+            Just "copy_task"
+
+        _ ->
+            Nothing
+
+
+{-| Functions of the platform's own packages, by their names without the package. They
+have the same names in C but for the dot.
+-}
+outside : Set String
+outside =
+    "FileSystem.appendLine FileSystem.delete FileSystem.names FileSystem.read FileSystem.readLines FileSystem.write"
+        ++ " Terminal.arguments Terminal.command Terminal.readAll Terminal.readLine Terminal.write Terminal.writeError"
+        ++ " Terminal.writeLine"
+        |> String.words
+        |> Set.fromList
+
+
 call : String -> Operand -> List String -> Answer
 call view operand items =
+    case String.words view of
+        [ package, name ] ->
+            if String.startsWith "dotelm/" package && Set.member name outside then
+                applied (String.replace "." "_" name) items
+
+            else
+                Missing
+
+        _ ->
+            known view operand items
+
+
+known : String -> Operand -> List String -> Answer
+known view operand items =
     let
         name =
             String.replace "Elm.Kernel." "" view
     in
     case items of
         [] ->
-            if name == "JsArray.empty" then
-                Expression "(V)&no_items"
+            case name of
+                "JsArray.empty" ->
+                    Expression "(V)&no_items"
 
-            else
-                Missing
+                "Basics.e" ->
+                    Expression "vf(M_E)"
+
+                "Basics.pi" ->
+                    Expression "vf(M_PI)"
+
+                _ ->
+                    Missing
 
         [ a ] ->
             one name a
@@ -65,8 +117,12 @@ call view operand items =
         [ a, b, c ] ->
             three name a b c
 
-        _ ->
-            Missing
+        function :: lists ->
+            if List.member name [ "List.map3", "List.map4", "List.map5" ] then
+                mapMany function lists
+
+            else
+                Missing
 
 
 applied : String -> List String -> Answer
@@ -74,9 +130,28 @@ applied function items =
     Expression (function ++ "(" ++ String.join ", " items ++ ")")
 
 
+mapMany : String -> List String -> Answer
+mapMany function lists =
+    applied "map_many"
+        [ function, String.fromInt (List.length lists), "(V[]){ " ++ String.join ", " lists ++ " }" ]
+
+
+{-| Functions of one number with a fraction, by their names in C, which are the same.
+-}
+curved : String -> Bool
+curved name =
+    List.member name [ "cos", "sin", "tan", "acos", "asin", "atan" ]
+
+
 one : String -> String -> Answer
 one name a =
     case name of
+        "Scheduler.succeed" ->
+            NeedsCopies "succeed"
+
+        "Scheduler.fail" ->
+            NeedsCopies "fail"
+
         "Basics.not" ->
             Expression ("!" ++ a)
 
@@ -140,6 +215,18 @@ one name a =
         "JsArray.length" ->
             Expression ("P(" ++ a ++ ")[0]")
 
+        "JsArray.singleton" ->
+            applied "row_of_one" [ a ]
+
+        "String.reverse" ->
+            applied "text_reverse" [ a ]
+
+        "String.fromNumber#float" ->
+            applied "text_float" [ a ]
+
+        "String.toFloat" ->
+            applied "text_to_float" [ a ]
+
         "String.fromNumber#int" ->
             Expression ("text_int(" ++ a ++ ")")
 
@@ -147,12 +234,26 @@ one name a =
             Expression ("text_of(" ++ a ++ ")")
 
         _ ->
-            Missing
+            let
+                short =
+                    String.replace "Basics." "" name
+            in
+            if curved short then
+                Expression ("vf(" ++ short ++ "(fl(" ++ a ++ ")))")
+
+            else
+                Missing
 
 
 two : String -> Operand -> String -> String -> Answer
 two name operand a b =
     case name of
+        "Scheduler.andThen" ->
+            applied "next" [ "THEN", a, b ]
+
+        "Scheduler.onError" ->
+            applied "next" [ "INSTEAD", a, b ]
+
         "Utils.equal" ->
             NeedsEquality True
 
@@ -223,6 +324,34 @@ two name operand a b =
         "String.all" ->
             applied "!text_any" [ a, b, "0" ]
 
+        "Basics.pow" ->
+            applied
+                (if operand == Floating then
+                    "power_float"
+
+                 else
+                    "power"
+                )
+                [ a, b ]
+
+        "Basics.remainderBy" ->
+            applied "remainder_by" [ a, b ]
+
+        "Basics.atan2" ->
+            Expression ("vf(atan2(fl(" ++ a ++ "), fl(" ++ b ++ ")))")
+
+        "String.append" ->
+            applied "append" [ a, b ]
+
+        "List.sortWith" ->
+            applied "sort_with" [ a, b ]
+
+        "JsArray.push" ->
+            applied "row_push" [ a, b ]
+
+        "JsArray.map" ->
+            applied "row_map" [ a, b ]
+
         "Basics.idiv" ->
             applied "idiv" [ a, b ]
 
@@ -291,6 +420,27 @@ three name a b c =
 
         "List.map2" ->
             applied "map2" [ a, b, c ]
+
+        "JsArray.initialize" ->
+            applied "row_made" [ a, b, c ]
+
+        "JsArray.unsafeSet" ->
+            applied "row_set" [ a, b, c ]
+
+        "JsArray.foldl" ->
+            applied "row_foldl" [ a, b, c ]
+
+        "JsArray.foldr" ->
+            applied "row_foldr" [ a, b, c ]
+
+        "JsArray.indexedMap" ->
+            applied "row_indexed_map" [ a, b, c ]
+
+        "JsArray.slice" ->
+            applied "row_slice" [ a, b, c ]
+
+        "JsArray.appendN" ->
+            applied "row_append" [ a, b, c ]
 
         "List.foldReversed" ->
             applied "fold" [ a, b, "reverse(" ++ c ++ ")" ]

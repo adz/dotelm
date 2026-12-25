@@ -47,7 +47,7 @@ type Task
     | Equality Type String
     | Order Type String
     | Copying Type String
-    | Entry String Int String
+    | Entry String (List Type) String
 
 
 {-| `names` has the C name for each thing that is made once. `statements` are those of the block that is being
@@ -60,6 +60,7 @@ type alias State =
     , statements : List Statement
     , functions : List Function
     , texts : List String
+    , entries : List String
     , problems : List String
     }
 
@@ -195,12 +196,14 @@ keyOf kind =
             "?"
 
 
-{-| How the values of a type are laid out. `Cells` is a list. A case without arguments is its number, and the others
+{-| How the values of a type are laid out. `Cells` is a list, and `Items` an array's row. A case
+without arguments is its number, and the others
 are the address of their number and arguments.
 -}
 type Shape
     = Row (List Type)
     | Cells Type
+    | Items Type
     | Cases (List ( Core.Case, List Type ))
     | Word
     | Unknown
@@ -223,7 +226,7 @@ shapeOf env kind =
                 items |> List.head |> Maybe.map Cells |> Maybe.withDefault Unknown
 
             else if isRowOfItems name then
-                Unknown
+                items |> List.head |> Maybe.map Items |> Maybe.withDefault Unknown
 
             else
                 case Dict.get (typeName name) env.types of
@@ -370,15 +373,50 @@ orderOf kind =
 -}
 copy : Type -> String -> State -> ( String, State )
 copy kind value state =
-    if List.member (primitive kind) [ "Int", "Char", "Bool", "Order", "Float" ] || kind == Unit then
+    if isWord kind then
         ( value, state )
 
     else if isVariable kind then
         ( undecided, state )
 
     else
-        once ("copy " ++ keyOf kind) "copy" (Copying kind) state
-            |> Tuple.mapFirst (\name -> name ++ "(" ++ value ++ ")")
+        copier kind state |> Tuple.mapFirst (\name -> name ++ "(" ++ value ++ ")")
+
+
+{-| Whether the word that a value takes is all there is to it.
+-}
+isWord : Type -> Bool
+isWord kind =
+    List.member (primitive kind) [ "Int", "Char", "Bool", "Order", "Float" ] || kind == Unit
+
+
+{-| What copies a value that a function holds. A word needs nothing, and a value of an undecided type is never there.
+-}
+copierOrNone : Type -> State -> ( String, State )
+copierOrNone kind state =
+    if isWord kind || isVariable kind then
+        ( "0", state )
+
+    else
+        copier kind state
+
+
+{-| The C function that copies values of a type.
+-}
+copier : Type -> State -> ( String, State )
+copier kind state =
+    case kind of
+        Checked.Function _ _ ->
+            ( "copy_function", state )
+
+        _ ->
+            -- First, because elm/core gives some of these types a case that no value has.
+            case NativeLibrary.copying (nameOf kind) of
+                Just name ->
+                    ( name, state )
+
+                Nothing ->
+                    once ("copy " ++ keyOf kind) "copy" (Copying kind) state
 
 
 {-| Leaves with a result as soon as two parts differ.
@@ -435,7 +473,7 @@ equalityBody env kind state =
         ( Nothing, Word ) ->
             state |> line "return a == b"
 
-        ( Nothing, Unknown ) ->
+        ( Nothing, _ ) ->
             state |> problem ("no equality for " ++ keyOf kind) |> Tuple.second
 
 
@@ -546,47 +584,81 @@ copyingBody : Env -> Type -> State -> State
 copyingBody env kind state =
     let
         started =
-            state |> add (Choice "!INWORK(a)" [ Line "return a" ] [])
+            state
+                |> add (Choice "!LEFT(a)" [ Line "return a" ] [])
+                |> add (Choice "moved(a)" [ Line "return P(a)[0]" ] [])
     in
-    if primitive kind == "String" then
-        started |> line "return copy_text(a)"
+    case shapeOf env kind of
+        Row items ->
+            if List.isEmpty items then
+                state |> line "return 0"
 
-    else
-        case shapeOf env kind of
-            Row items ->
-                started |> copyParts 0 items |> line "return (V)p"
+            else
+                started |> copyParts 0 items |> line "return move(a, p)"
 
-            Cells item ->
-                let
-                    ( value, next ) =
-                        state |> line "V first = 0" |> line "V* last = &first" |> within (copy item "P(a)[0]" >> kept)
-                in
-                next
-                    |> add
-                        (Forever
-                            (Choice "!INWORK(a)" [ Line "*last = a", Line "return first" ] []
-                                :: Tuple.second value
-                                ++ [ Line ("V h = " ++ Tuple.first value)
-                                   , Line "V* p = al(2)"
-                                   , Line "p[0] = h"
-                                   , Line "p[1] = 0"
-                                   , Line "*last = (V)p"
-                                   , Line "last = p + 1"
-                                   , Line "a = P(a)[1]"
-                                   ]
-                            )
+        Cells item ->
+            let
+                ( value, next ) =
+                    state |> line "V first = 0" |> line "V* last = &first" |> within (copy item "P(a)[0]" >> kept)
+            in
+            next
+                |> add
+                    (Forever
+                        (Choice "!LEFT(a)" [ Line "*last = a", Line "return first" ] []
+                            :: Choice "moved(a)" [ Line "*last = P(a)[0]", Line "return first" ] []
+                            :: Tuple.second value
+                            ++ [ Line ("V h = " ++ Tuple.first value)
+                               , Line "V* p = al(2)"
+                               , Line "p[0] = h"
+                               , Line "p[1] = 0"
+                               , Line "*last = move(a, p)"
+                               , Line "last = p + 1"
+                               , Line "a = P(a)[1]"
+                               ]
                         )
+                    )
 
-            Cases cases ->
-                started
-                    |> eachCase (\kinds -> copyParts 1 kinds >> line "p[0] = P(a)[0]" >> line "return (V)p") cases
-                    |> line "return a"
+        Cases cases ->
+            started
+                |> eachCase (\kinds -> copyParts 1 kinds >> line "p[0] = P(a)[0]" >> line "return move(a, p)") cases
+                |> line "return a"
 
-            Word ->
-                state |> line "return a"
+        Word ->
+            state |> line "return a"
 
-            Unknown ->
-                state |> problem ("no copy of " ++ keyOf kind) |> Tuple.second
+        Items item ->
+            let
+                ( value, next ) =
+                    started
+                        |> line "V n = P(a)[0]"
+                        |> line "V* p = al(1 + n)"
+                        |> line "p[0] = n"
+                        |> line "V i = 0"
+                        |> within (copy item "P(a)[i]")
+            in
+            next
+                |> add
+                    (Forever
+                        (Choice "++i > n" [ Line "return move(a, p)" ] []
+                            :: Tuple.second value
+                            ++ [ Line ("p[i] = " ++ Tuple.first value) ]
+                        )
+                    )
+
+        Unknown ->
+            state |> problem ("no copy of " ++ keyOf kind) |> Tuple.second
+
+
+{-| The full name of a type.
+-}
+nameOf : Type -> String
+nameOf kind =
+    case kind of
+        Named name _ ->
+            dotted name
+
+        _ ->
+            ""
 
 
 
@@ -654,7 +726,8 @@ call env given items method state =
     next |> declare "c" (name ++ "(" ++ commas (captured ++ items) ++ ")")
 
 
-{-| A function value has its code, how many arguments it still takes, how many it holds, and those.
+{-| A function value has its code with what copies the arguments it holds, how many
+arguments it still takes, how many it holds, and those.
 -}
 closure : Env -> Given -> Method -> State -> ( String, State )
 closure env given method state =
@@ -668,12 +741,15 @@ closure env given method state =
         ( name, afterName ) =
             instance method (givenBy env given) state
 
+        kinds =
+            method.captures ++ method.parameters |> List.map (.kind >> Flat.substitute (givenBy env given))
+
         ( entry, next ) =
-            afterName |> once ("entry " ++ name) "entry" (Entry name (held + takes))
+            afterName |> once ("entry " ++ name) "entry" (Entry name kinds)
     in
     next
         |> box False
-            (("(V)" ++ entry)
+            (("(V)&" ++ entry ++ "_code")
                 :: String.fromInt takes
                 :: String.fromInt held
                 :: List.map (.local >> localName) method.captures
@@ -1063,6 +1139,17 @@ external env view kinds items state =
         ( NeedsOrderFunction name, _ :: kind :: _, _ ) ->
             orderOf kind state |> Tuple.mapFirst (\order -> name ++ "(" ++ commas (items ++ [ order ]) ++ ")")
 
+        ( NeedsCopies name, kind :: _, _ ) ->
+            let
+                ( copies, next ) =
+                    if isWord kind then
+                        ( "same", state )
+
+                    else
+                        copier kind state
+            in
+            ( name ++ "(" ++ commas (items ++ [ copies ]) ++ ")", next )
+
         _ ->
             case ( view, items, Dict.get view env.library ) of
                 ( "Elm.Kernel.String.at", [ place, letters ], _ ) ->
@@ -1447,12 +1534,22 @@ perform env task state =
         Copying kind name ->
             state |> define name [ "a" ] (copyingBody env kind)
 
-        Entry function count name ->
+        Entry function kinds name ->
             let
                 items =
-                    List.range 0 (count - 1) |> List.map (\index -> "a[" ++ String.fromInt index ++ "]")
+                    kinds |> List.indexedMap (\index _ -> partAt "a" index)
+
+                ( copiers, next ) =
+                    state
+                        |> define name [ "a" ] (line ("return " ++ function ++ "(" ++ commas items ++ ")"))
+                        |> each copierOrNone kinds
             in
-            state |> define name [ "*a" ] (line ("return " ++ function ++ "(" ++ commas items ++ ")"))
+            { next
+                | entries =
+                    ("static const Copier " ++ name ++ "_held[] = { " ++ commas (copiers ++ [ "0" ]) ++ " };\n")
+                        :: ("static const Code " ++ name ++ "_code = { " ++ name ++ ", " ++ name ++ "_held };\n")
+                        :: next.entries
+            }
 
         Instance id given name ->
             case Dict.get id env.methods of
@@ -1578,16 +1675,18 @@ empty =
     , statements = []
     , functions = []
     , texts = []
+    , entries = []
     , problems = []
     }
 
 
 textOf : List Int -> List ( String, String ) -> State -> String
 textOf values names done =
-    [ [ "#include \"runtime.h\"\n" ]
+    [ [ "#include \"runtime.h\"\n#include \"files.h\"\n#include \"terminal.h\"\n" ]
     , values |> List.map (\id -> "static V " ++ global id ++ ";\n")
     , done.texts
     , done.functions |> List.map NativeCode.prototype
+    , done.entries
     , done.functions |> List.concatMap NativeCode.function
     , names |> List.map (\( known, name ) -> "#define " ++ known ++ " " ++ name ++ "\n")
     ]

@@ -20,12 +20,14 @@ type alias Catalog =
     { packages : Dict String Package, profile : Profile, meanings : Meanings, contents : Dict TypeName GlobalName }
 
 
-{-| `needs` has the packages it may import from. `views` has the signature of each kernel name for the definitions
+{-| Only a pinned package may use the kernel, and only another one may have foreign modules. `needs` has the packages it
+may import from. `views` has the signature of each kernel name for the definitions
 that use it: by module, definition and kernel name. `added` has what the headers of effect modules add to them. An
 `unavailable` module needs packages that are not here.
 -}
 type alias Package =
-    { exposed : List (List String)
+    { isPinned : Bool
+    , exposed : List (List String)
     , unavailable : Dict (List String) (List String)
     , needs : List String
     , sources : Dict (List String) Source
@@ -202,7 +204,13 @@ signature known text =
 {-| What is read of one package before types, which may come from other packages, are looked at.
 -}
 type alias Draft =
-    { id : String, name : String, manifest : Json.Json, entries : List Entry, sources : Dict (List String) Source }
+    { id : String
+    , name : String
+    , isPinned : Bool
+    , manifest : Json.Json
+    , entries : List Entry
+    , sources : Dict (List String) Source
+    }
 
 
 {-| Reads the catalog from files by their paths, which use `/`. The first problem is given in words: these files come
@@ -221,6 +229,8 @@ read files =
         |> Dict.toList
         |> List.filter isPackage
         |> allOk (\( _, text ) -> draft files text)
+        |> Result.map2 (\own pinnedOnes -> pinnedOnes ++ own)
+            (files |> Dict.keys |> List.filterMap ownFolder |> allOk (ownDraft files))
         |> Result.andThen
             (\drafts ->
                 files
@@ -257,6 +267,7 @@ draft files text =
                         (\manifest sources ->
                             { id = id
                             , name = name
+                            , isPinned = True
                             , manifest = manifest
                             , entries = rest
                             , sources =
@@ -277,6 +288,58 @@ draft files text =
 
         [] ->
             Err "a file without entries"
+
+
+{-| The folder of one of the platform's own packages, by the path of its manifest.
+-}
+ownFolder : String -> Maybe String
+ownFolder path =
+    case String.split "/" path of
+        [ "builtin", folder, "elm.json" ] ->
+            Just ("builtin/" ++ folder)
+
+        _ ->
+            Nothing
+
+
+{-| The platform's own packages say all there is to know in their manifests.
+-}
+ownDraft : Dict String String -> String -> Result String Draft
+ownDraft files folder =
+    let
+        text name manifest =
+            case Json.field name manifest of
+                Just (Json.Text value) ->
+                    Just value
+
+                _ ->
+                    Nothing
+
+        drafted manifest name version =
+            let
+                id =
+                    name ++ "@" ++ version
+            in
+            Json.field "exposed-modules" manifest
+                |> Maybe.map Json.texts
+                |> Maybe.withDefault []
+                |> allOk (names >> sourceIn files id folder)
+                |> Result.map
+                    (\sources ->
+                        { id = id
+                        , name = name
+                        , isPinned = False
+                        , manifest = manifest
+                        , entries = []
+                        , sources = sources |> List.map (\item -> ( item.home.name, item )) |> Dict.fromList
+                        }
+                    )
+    in
+    Dict.get (folder ++ "/elm.json") files
+        |> Maybe.andThen Json.read
+        |> Maybe.andThen
+            (\manifest -> Maybe.map2 (drafted manifest) (text "name" manifest) (text "version" manifest))
+        |> Maybe.withDefault (Err (folder ++ "/elm.json"))
 
 
 sourceIn : Dict String String -> String -> String -> List String -> Result String Source
@@ -648,7 +711,8 @@ packageOf drafts known slots one =
 
         finish views added =
             ( one.id
-            , { exposed = exposed |> List.map names |> List.sort
+            , { isPinned = one.isPinned
+              , exposed = exposed |> List.map names |> List.sort
               , unavailable = one.entries |> List.filterMap unavailable |> Dict.fromList
               , needs = List.sort needed
               , sources = one.sources

@@ -3,6 +3,7 @@ module Sampled exposing (said)
 {-| Says what many small uses of the language give. It is run on .NET and as C, and both must say the same.
 -}
 
+import Array exposing (Array)
 import Bitwise
 import Dict exposing (Dict)
 import Set
@@ -39,7 +40,8 @@ type Later
 
 said : Int -> String
 said n =
-    [ numbers n, floats n, texts n, lists n, shapes n, records n, functions n, matches n, orders n, equals n, dicts n ]
+    [ numbers n, floats n, texts n, lists n, shapes n, records n, functions n ]
+        ++ [ matches n, orders n, equals n, dicts n, arrays n, written n, sorts n ]
         |> List.concat
         |> String.join "\n"
 
@@ -112,6 +114,12 @@ texts n =
     , String.join "|" (String.split "aa" "aaaba")
     , number (List.length (String.indexes "aa" "aaaa"))
     , bool (String.endsWith "abcd" "cd")
+    , "0 -0 +7 -12 007 9223372036854775807 9223372036854775808"
+        ++ " -9223372036854775808 -9223372036854775809 99999999999999999999 - + +-1 1a ٣ 1.0"
+        |> String.words
+        |> (::) ""
+        |> List.map (String.toInt >> Maybe.map number >> Maybe.withDefault "none")
+        |> String.join ","
     , String.join "|" (String.words "a  b")
     ]
 
@@ -472,3 +480,97 @@ dicts n =
 named : Dict String Int
 named =
     Dict.fromList [ ( "one", 1 ), ( "two", 2 ) ]
+
+
+arrays : Int -> List String
+arrays n =
+    let
+        many =
+            Array.initialize 1100 (\index -> index * n)
+
+        shown : Array Int -> String
+        shown items =
+            Array.toList items |> List.map number |> String.join ","
+    in
+    [ shown (Array.slice 30 36 many)
+    , shown (Array.slice -3 -1 many)
+    , many |> Array.set 1050 5 |> Array.set 3 -1 |> Array.set 9999 0 |> Array.foldl (+) 0 |> number
+    , many |> Array.foldr (\item total -> modBy 1000 (total * 3 + item)) 1 |> number
+    , Array.append (Array.fromList [ 1, 2 ]) (Array.slice 0 40 many) |> Array.push 7 |> shown
+    , Array.append many many |> Array.length |> number
+    , many |> Array.map (\item -> item + 1) |> Array.get 1099 |> Maybe.map number |> Maybe.withDefault "none"
+    , many
+        |> Array.indexedMap (\index item -> item - index)
+        |> Array.get 1033
+        |> Maybe.map number
+        |> Maybe.withDefault "none"
+    , bool (Array.get 1100 many == Nothing && Array.isEmpty Array.empty && many == Array.map identity many)
+    , shown (Array.repeat 3 n)
+    ]
+
+
+written : Int -> List String
+written n =
+    let
+        part =
+            toFloat n
+    in
+    [ 0, -0.0, 1, -1.5, 0.1, 1 / 3, 1.0e21, 1.2345678901234568e20, 1.0e22 ]
+        ++ [ 1.0e-6, 1.0e-7, -1.234e-7, 5.0e-324, 1.7976931348623157e308 ]
+        ++ [ 1 / 0, -1 / 0, 0 / 0, part / 7, 100, 12345.678, 4.35, 0.000123, 2 ^ 0.5, 1 ^ (1 / 0), 9007199254740993 ]
+        ++ [ cos part, sin part, tan part, acos 0.3, asin 0.3, atan part, atan2 part -2, e, pi ]
+        |> List.map String.fromFloat
+        |> (++)
+            [ number (3 ^ n)
+            , number (0 ^ 0)
+            , number (remainderBy 5 -n)
+            , number (remainderBy -5 n)
+            , String.reverse "a𝄞b"
+            ]
+        |> (++)
+            (List.map shownFloat
+                [ "1"
+                , "-1.5e3"
+                , ".5"
+                , "5."
+                , ""
+                , "."
+                , "e5"
+                , "1e"
+                , "1e+2"
+                , "+3"
+                , "--1"
+                , " 1"
+                , "1 "
+                , "0x10"
+                , "Infinity"
+                , "-Infinity"
+                , "NaN"
+                , "1e999"
+                , "1é"
+                , "1.2.3"
+                , "00012"
+                ]
+            )
+
+
+shownFloat : String -> String
+shownFloat text =
+    text ++ "=" ++ (String.toFloat text |> Maybe.map String.fromFloat |> Maybe.withDefault "none")
+
+
+sorts : Int -> List String
+sorts n =
+    let
+        items =
+            List.range 1 20 |> List.map (\index -> modBy 11 (index * n))
+
+        shown =
+            List.map number >> String.join ","
+    in
+    [ List.sortWith (\a b -> compare (modBy 4 b) (modBy 4 a)) items |> shown
+    , List.sortWith (\_ _ -> LT) items |> shown
+    , List.map3 (\a b c -> a + b * c) items [ 1, 2, 3 ] items |> shown
+    , List.map4 (\a b c d -> a + b * c - d) items [ 1, 2, 3 ] items [ 4, 5 ] |> shown
+    , List.map5 (\a b c d z -> a + b * c - d * z) items [ 1, 2, 3 ] items [ 4, 5 ] items |> shown
+    ]

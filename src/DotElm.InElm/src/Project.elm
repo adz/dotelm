@@ -487,7 +487,7 @@ contextOf { settings, catalog } imported { source, visible, edges } problems syn
             Dict.get source.home.package catalog.packages
 
         isPinned =
-            library /= Nothing
+            library |> Maybe.map .isPinned |> Maybe.withDefault False
 
         ids =
             syntax |> List.map .id |> Array.fromList
@@ -527,9 +527,9 @@ contextOf { settings, catalog } imported { source, visible, edges } problems syn
     , kernelViews = library |> Maybe.andThen (.views >> Dict.get source.home.name) |> Maybe.withDefault Dict.empty
     , allowOperators = isPinned
     , allowKernel = isPinned
-    , allowPorts = not isPinned
-    , allowForeign = not isPinned && settings.isLibrary
-    , lastCounts = isPinned || settings.lastCounts
+    , allowPorts = library == Nothing
+    , allowForeign = not isPinned && (library /= Nothing || settings.isLibrary)
+    , lastCounts = library /= Nothing || settings.lastCounts
     , portRules = portRules
     , portPayload = portPayload
     }

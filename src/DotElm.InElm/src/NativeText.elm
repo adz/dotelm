@@ -8,6 +8,7 @@ module NativeText exposing
     , map
     , split
     , startsWith
+    , toInt
     , trim
     , trimLeft
     , trimRight
@@ -96,6 +97,63 @@ splitFrom part text place found =
 foldr : (Char -> b -> b) -> b -> String -> b
 foldr step state text =
     String.foldl (::) [] text |> List.foldl step state
+
+
+{-| Digits with an optional sign. A number too large for an `Int` is not one.
+-}
+toInt : String -> Maybe Int
+toInt text =
+    let
+        isNegative =
+            startsWith "-" text
+
+        digits =
+            if isNegative || startsWith "+" text then
+                String.dropLeft 1 text
+
+            else
+                text
+    in
+    if digits == "" then
+        Nothing
+
+    else
+        String.foldl withDigit (Just 0) digits |> Maybe.andThen (signed isNegative)
+
+
+{-| Counts below zero, because the smallest `Int` has no positive one.
+-}
+withDigit : Char -> Maybe Int -> Maybe Int
+withDigit letter before =
+    case before of
+        Just below ->
+            let
+                digit =
+                    Char.toCode letter - 48
+            in
+            if digit < 0 || digit > 9 || below < -922337203685477580 then
+                Nothing
+
+            else if below == -922337203685477580 && digit > 8 then
+                Nothing
+
+            else
+                Just (below * 10 - digit)
+
+        Nothing ->
+            Nothing
+
+
+signed : Bool -> Int -> Maybe Int
+signed isNegative below =
+    if isNegative then
+        Just below
+
+    else if below == -9223372036854775808 then
+        Nothing
+
+    else
+        Just -below
 
 
 uncons : String -> Maybe ( Char, String )
