@@ -24,10 +24,11 @@ the folder: `scripts/install.sh /opt/dotelm`.
 dotelm new shop
 cd shop
 dotelm run --project . -- 4200
-dotelm check --project . --watch
+dotelm test --project .
 ```
 
-`new` makes a small program with a rule, a check, two tests and instructions for coding agents. `run` builds it when it has
+`new` makes a small program with two tests and instructions for coding agents. The instructions ask for tests and not for
+rules, because rules take an agent longer: add them where a mistake costs much. Those of a control program do ask for rules. `run` builds it when it has
 changed and runs it; what follows `--` are the program's arguments. With `--watch` the program starts again whenever its code
 changes, and a version with errors leaves the one before running. `dotelm new tank --control` makes a control program instead
 ([control.md](control.md)).
@@ -173,7 +174,7 @@ condition and check is proved, or listed with a reason in `release-exceptions.js
 
 ## Next
 
-- [programs.md](programs.md): a whole program with input, files and rules. New projects have it too.
+- [programs.md](programs.md): a whole program with input, files and tests. New projects have it too.
 - [language.md](language.md): what Elm source is accepted, and what conditions may say.
 - [editor.md](editor.md): answers while you type, in an editor or a coding agent.
 - [boundary.md](boundary.md): reaching .NET from Elm.

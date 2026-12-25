@@ -3,9 +3,9 @@
 This guide shows a whole program: it reads commands, decides, and answers. Take its shape, and only what your own
 program needs.
 
-Write the program first and get it to run. Then add the few rules that matter most.
+Write the program first and get it to run. Then add the tests that matter most.
 
-A program has two kinds of module. Most only calculate: they decide what happens, and rules about them can be proved.
+A program has two kinds of module. Most only calculate: they decide what happens, and are easy to test.
 `Main` does the work outside: it reads, writes and waits.
 
 ## The decisions
@@ -21,7 +21,6 @@ module Visitors exposing (Command(..), Visitors, command, inside, most, none, up
 
 type Visitors
     = Visitors Int
-invariant Visitors count -> count >= 0 && count <= 500
 
 
 type Command
@@ -86,8 +85,7 @@ update what (Visitors count) =
                 Nothing
 ```
 
-The `invariant` says what is true of every `Visitors`. The constructor isn't exposed, so no other module can make a
-wrong one, and the check proves that `none` and `update` never do.
+The constructor of `Visitors` isn't exposed, so no other module can make a wrong one.
 
 A decision that can be refused gives a `Maybe`, or a `Result` with the reason.
 
@@ -137,56 +135,34 @@ answer line visitors =
 - **A `Task` that calls itself** through `Task.andThen`, as `answerLines` does, can go on for ever.
 - **A failure ends the program,** with its message and exit code 1. To go on instead, use `Task.onError`.
 
-## The rules
+## The tests
 
-`checks/VisitorsChecks.elm` says something about two decisions together:
+`tests/VisitorsTests.elm` gives examples of what must happen:
 
 ```elm
-module VisitorsChecks exposing (enteringThenLeavingIsNothing)
+module VisitorsTests exposing (suite)
 
-import Visitors exposing (Command(..), Visitors)
+import Expect
+import Test exposing (Test, describe, test)
+import Visitors exposing (Command(..))
 
 
-enteringThenLeavingIsNothing : Int -> Visitors -> Bool
-enteringThenLeavingIsNothing count visitors =
-    case Visitors.update (Enter count) visitors of
-        Just more ->
-            Visitors.update (Leave count) more == Just visitors
-
-        Nothing ->
-            True
+suite : Test
+suite =
+    describe "Visitors"
+        [ test "nobody leaves who isn't there" <|
+            \_ ->
+                Visitors.update (Leave 1) Visitors.none
+                    |> Expect.equal Nothing
+        , test "those who enter are inside" <|
+            \_ ->
+                Visitors.update (Enter 3) Visitors.none
+                    |> Maybe.map Visitors.inside
+                    |> Expect.equal (Just 3)
+        ]
 ```
 
-A function in `checks/` that gives a `Bool` must give `True` for all its arguments. Where a rule belongs:
-
-| What must hold | Where to write it |
-| --- | --- |
-| Of every value of a type | `invariant` after the type, which must not expose its constructors |
-| Of what a function gives | `ensures`, before its body |
-| Of what a function is given | `requires`, before its body; every caller is checked |
-| Between several functions | a function in `checks/` that gives a `Bool` |
-| For one example | a test in `tests/` |
-
-A rule can take any value of these types, also a `Dict`, `Set` or `Array`, and types made of them. For a type whose
-constructors aren't exposed, the check makes values with the functions that its module exposes.
-
-`dotelm check --project .` tells for each rule how sure it is:
-
-- **Proved:** it holds for every argument. Proved rules are only counted.
-- **Tested but not proved:** it held for every case that was tried. Such a rule is worth having, and you're done with
-  it. Only a release asks for more.
-- **Not checked:** nothing ran for it. Write a test of what it says.
-- **Broken:** it doesn't hold, and the answer gives arguments that show it.
-
-These are often tested and not proved. Don't rewrite a program for them:
-
-- **Rules about what is in a text,** or about `Float`.
-- **Rules about a sum over a list,** or its length: it can pass the largest `Int`.
-- **Rules about a whole list** that goes through `List.map`, `List.filter` or a fold.
-
-`Int` has 64 bits, and a result beyond that is a fault, which a proof counts as broken. When a rule fails only for
-enormous numbers, say how large a number can be: with a `requires`, or better with an `invariant`, as `count <= 500`
-does above.
+`dotelm test --project .` compiles the program and runs them. `Int` has 64 bits, and a result beyond that is a fault.
 
 ## Keeping what happened
 

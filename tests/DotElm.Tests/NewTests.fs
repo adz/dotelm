@@ -48,10 +48,11 @@ let ``a new program runs, checks, and may be released`` () =
         dotelm folder [ "new"; "shop" ] |> expect 0 "dotelm run --project ."
         let shop = Path.Combine(folder, "shop")
         dotelm shop [ "run"; "--project"; "."; "--"; "4200" ] |> expect 0 "With delivery: 4700 cents"
-        dotelm shop [ "check"; "--project"; "." ] |> expect 0 "OK: 3 rules proved, 2 tests passed."
+        dotelm shop [ "test"; "--project"; "." ] |> expect 0 "2 tests: 2 passed"
+        dotelm shop [ "check"; "--project"; "." ] |> expect 0 "OK: 2 tests passed."
         dotelm shop [ "format"; "--project"; "."; "--check" ] |> expect 0 ""
         dotelm shop [ "build"; "--project"; "."; "--main"; "Main.main"; "--release"; "--out"; "out/Shop.dll" ]
-        |> expect 0 "3 proved, 0 tested not proved"
+        |> expect 0 "0 proved, 0 tested not proved"
         dotelm folder [ "new"; "shop" ] |> expect 2 "already there")
 
 let private kept project = Path.Combine(project, "obj", "dotelm", "Main.main.program")
@@ -195,10 +196,10 @@ let ``the program in the guide of a new project is right, and can keep what happ
         let door = Path.Combine(folder, "door")
         Assert.Contains("docs/programs.md", File.ReadAllText(Path.Combine(door, "AGENTS.md")))
         let guide = File.ReadAllText(Path.Combine(door, "docs", "programs.md"))
-        let modules = @"`((?:src|checks)/\w+\.elm)`[^`]*```elm\n(.*?)```"
+        let modules = @"`((?:src|tests)/\w+\.elm)`[^`]*```elm\n(.*?)```"
         for shown in Regex.Matches(guide, modules, RegexOptions.Singleline) do
             File.WriteAllText(Path.Combine(door, shown.Groups[1].Value), shown.Groups[2].Value)
-        dotelm door [ "check"; "--project"; "." ] |> expect 0 "OK: 6 rules proved, 2 tests passed."
+        dotelm door [ "test"; "--project"; "." ] |> expect 0 "4 tests: 4 passed"
         dotelm door [ "format"; "--project"; "."; "--check" ] |> expect 0 ""
         let say (lines: string) =
             use running = start door [ "run"; "--project"; "." ]
@@ -225,6 +226,20 @@ let ``the program in the guide of a new project is right, and can keep what happ
         // As it is when the program was stopped while it wrote.
         File.AppendAllText(Path.Combine(door, "data", "visitors"), "enter 10")
         Assert.Equal("3 inside\n", say "enter 1\n"))
+
+/// Asking for rules made an agent use nearly three times as much, for programs that were as right without them.
+/// In a control program a mistake costs more.
+[<Fact>]
+let ``only the instructions of a control program ask for rules`` () =
+    inFolder (fun folder ->
+        dotelm folder [ "new"; "shop" ] |> expect 0 "dotelm test --project ."
+        dotelm folder [ "new"; "tank"; "--control" ] |> expect 0 "dotelm check --project . --watch"
+        let said (project: string) name = File.ReadAllText(Path.Combine(folder, project, name))
+        Assert.Contains("dotelm test --project .", said "shop" "AGENTS.md")
+        for page in [ "AGENTS.md"; "docs/programs.md" ] do
+            Assert.DoesNotContain("dotelm check", said "shop" page)
+        Assert.DoesNotContain("invariant", said "shop" "docs/programs.md")
+        Assert.Contains("dotelm check --project .", said "tank" "AGENTS.md"))
 
 [<Fact>]
 let ``a new control program is right as it is made`` () =

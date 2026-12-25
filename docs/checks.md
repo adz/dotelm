@@ -36,6 +36,28 @@ increment n =
 - **Unknown (Q003):** an internal inconsistency, such as a symbolic counterexample that did not reproduce.
   Report it as a prover bug; it is not a result to act on.
 
+## Which rules to write
+
+A rule takes more work than a test. Write one where a mistake costs much, and tests for the rest.
+
+| What must hold | Where to write it |
+| --- | --- |
+| Of every value of a type | `invariant` after the type, which must not expose its constructors |
+| Of what a function gives | `ensures`, before its body |
+| Of what a function is given | `requires`, before its body; every caller is checked |
+| Between several functions | a function in `checks/` that gives a `Bool` |
+| For one example | a test in `tests/` |
+
+A rule that is tested and not proved is worth having, and only a release asks for more. These are often not proved, and a
+program should not be rewritten for them:
+
+- **Rules about what is in a text,** or about `Float`.
+- **Rules about a sum over a list,** or its length: it can pass the largest `Int`.
+- **Rules about a whole list** that goes through `List.map`, `List.filter` or a fold.
+
+When a rule fails only for enormous numbers, say how large a number can be: with a `requires`, or better with an
+`invariant`, such as `count <= 500`.
+
 ## Function contracts
 
 Put `requires CONDITION` and `ensures CONDITION` before a top-level definition's body. Conditions are Bool expressions

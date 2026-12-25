@@ -38,7 +38,7 @@ let private make (template: string) (folder: string) : Flow<Host, string, unit> 
         do! copy (Path.Combine(templates, template)) folder |> Flow.mapError string
 }
 
-let private start (template: string) (folder: string) =
+let private start (template: string) (folder: string) (next: string) =
     match make template folder |> Host.run with
     | Error problem ->
         Say.asideLine problem
@@ -47,14 +47,15 @@ let private start (template: string) (folder: string) =
         Say.line $"Made {folder}. Next:"
         Say.line $"  cd {folder}"
         Say.line "  dotelm run --project ."
-        Say.line "  dotelm check --project . --watch"
+        Say.line $"  {next}"
         0
 
 let run (arguments: string list) =
     match arguments with
-    | [ folder ] when not (folder.StartsWith '-') -> start "app" folder
+    | [ folder ] when not (folder.StartsWith '-') -> start "app" folder "dotelm test --project ."
     | [ folder; "--control" ]
-    | [ "--control"; folder ] when not (folder.StartsWith '-') -> start "control" folder
+    | [ "--control"; folder ] when not (folder.StartsWith '-') ->
+        start "control" folder "dotelm check --project . --watch"
     | _ ->
         Say.asideLine "Usage: dotelm new DIR [--control]"
         2
