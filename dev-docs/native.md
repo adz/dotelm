@@ -157,6 +157,32 @@ C also gave the right answers when it was killed at random while it wrote.
 exit code and its files. The one in C gives memory back at every step there and overwrites what it leaves. A second program
 talks to a device that hangs, stops halfway, sends rubbish and breaks the connection.
 
+### Calls of known functions
+
+A function given to `List.map` was called through a general step that works for any function. When the compiler sees which
+function it is, it now writes the method once more for that function, and calls it by name. The C compiler then makes one
+loop of both. This also goes for your own functions that take a function, unless a loop gives them another one halfway.
+`KnownCalls` finds where it pays.
+
+The programs of the speed test on 25 December 2026, in milliseconds, `gcc -O2`, on the same laptop as in
+[running-speed.md](../docs/running-speed.md):
+
+| | C before | C now | Elm on .NET | C# that changes in place |
+| --- | ---: | ---: | ---: | ---: |
+| Own list | 26 | 14 | 329 | 3.8 |
+| Core `List` | 21 | 7.0 | 165 | 3.8 |
+| List of records | 16 | 4.8 | 30 | 3.0 |
+| `Dict` | 81 | 71 | 226 | 5.6 |
+| `Set` | 53 | 47 | 202 | 7.1 |
+| `Array` | 25 | 24 | 104 | 1.0 |
+| Record update | 11.5 | 12.3 | 24 | 3.0 |
+
+The times in C leave out giving memory back, since each round starts with an empty area. The compiler itself went from 1.20
+to 1.04 seconds for its own source, with 3% more C.
+
+Items next to each other in blocks of 32 were tried by hand in C, and took longer than pairs: 7.5 ms against 6.9 for the core
+list. That version still had faults, so it is no final answer.
+
 ### When the compiler finds that it is wrong
 
 A step may rely on what an earlier one has shown, such as that some branch of a `case` applies. Where that turns out to be

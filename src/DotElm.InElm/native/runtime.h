@@ -214,6 +214,20 @@ static inline __attribute__((always_inline)) V ap(V f, V n, V* a) {
   return n == 1 ? ap_1(f, a) : n == 2 ? ap_2(f, a) : ap_n(f, n, a);
 }
 
+// A function that calls the one it is given first has a second form, with `_by` after its name. That one also takes the
+// code and how many arguments it holds, when the compiler knows them. It becomes part of the C function that uses it,
+// and there the call can disappear.
+typedef V (*Run)(V a);
+#define INSIDE static inline __attribute__((always_inline))
+
+INSIDE V call_by(Run run, V held, V f, V n, V* a) {
+  if (!run) return ap(f, n, a);
+  V all[held + n];
+  for (V i = 0; i < held; i++) all[i] = P(f)[3 + i];
+  for (V i = 0; i < n; i++) all[held + i] = a[i];
+  return run((V)all);
+}
+
 static V copy_function(V a) {
   if (!LEFT(a)) return a;
   if (moved(a)) return P(a)[0];
@@ -319,14 +333,16 @@ static V text_cons(V c, V t) {
   return (V)s;
 }
 
-static V text_foldl(V f, V state, V t) {
+INSIDE V text_foldl_by(Run run, V held, V f, V state, V t) {
   V taken;
   for (V i = 0; i < TX(t)->n; i += taken) {
     V given[2] = { char_at(TX(t), i, &taken), state };
-    state = ap(f, 2, given);
+    state = call_by(run, held, f, 2, given);
   }
   return state;
 }
+
+static V text_foldl(V f, V state, V t) { return text_foldl_by(0, 0, f, state, t); }
 
 static V text_any(V f, V t, V wanted) {
   V taken;
@@ -469,37 +485,46 @@ static V list_length(V l) {
   return n;
 }
 
-static V fold(V f, V state, V l) {
+INSIDE V fold_by(Run run, V held, V f, V state, V l) {
   for (; l; l = P(l)[1]) {
     V given[2] = { P(l)[0], state };
-    state = ap(f, 2, given);
+    state = call_by(run, held, f, 2, given);
   }
   return state;
 }
 
+static V fold(V f, V state, V l) { return fold_by(0, 0, f, state, l); }
+
+#define fold_reversed_by(run, held, f, state, l) fold_by(run, held, f, state, reverse(l))
+#define fold_reversed(f, state, l) fold(f, state, reverse(l))
+
 // These make a list from its start: `last` is where the address of the next part goes.
-static V list_map(V f, V l) {
+INSIDE V list_map_by(Run run, V held, V f, V l) {
   V first = 0, *last = &first;
   for (; l; l = P(l)[1]) {
     V given[1] = { P(l)[0] };
-    V* p = P(cons(ap(f, 1, given), 0));
+    V* p = P(cons(call_by(run, held, f, 1, given), 0));
     *last = (V)p;
     last = p + 1;
   }
   return first;
 }
 
-static V list_filter(V f, V l) {
+static V list_map(V f, V l) { return list_map_by(0, 0, f, l); }
+
+INSIDE V list_filter_by(Run run, V held, V f, V l) {
   V first = 0, *last = &first;
   for (; l; l = P(l)[1]) {
     V given[1] = { P(l)[0] };
-    if (!ap(f, 1, given)) continue;
+    if (!call_by(run, held, f, 1, given)) continue;
     V* p = P(cons(P(l)[0], 0));
     *last = (V)p;
     last = p + 1;
   }
   return first;
 }
+
+static V list_filter(V f, V l) { return list_filter_by(0, 0, f, l); }
 
 static V list_append(V a, V b) {
   V first = b, *last = &first;
@@ -511,16 +536,18 @@ static V list_append(V a, V b) {
   return first;
 }
 
-static V map2(V f, V a, V b) {
+INSIDE V map2_by(Run run, V held, V f, V a, V b) {
   V first = 0, *last = &first;
   for (; a && b; a = P(a)[1], b = P(b)[1]) {
     V given[2] = { P(a)[0], P(b)[0] };
-    V* p = P(cons(ap(f, 2, given), 0));
+    V* p = P(cons(call_by(run, held, f, 2, given), 0));
     *last = (V)p;
     last = p + 1;
   }
   return first;
 }
+
+static V map2(V f, V a, V b) { return map2_by(0, 0, f, a, b); }
 
 static V map_many(V f, V count, V* lists) {
   V first = 0, *last = &first;
@@ -635,39 +662,47 @@ static V row_push(V a, V old) {
   return (V)made;
 }
 
-static V row_foldl(V f, V state, V items) {
+INSIDE V row_foldl_by(Run run, V held, V f, V state, V items) {
   for (V i = 1; i <= P(items)[0]; i++) {
     V given[2] = { P(items)[i], state };
-    state = ap(f, 2, given);
+    state = call_by(run, held, f, 2, given);
   }
   return state;
 }
 
-static V row_foldr(V f, V state, V items) {
+static V row_foldl(V f, V state, V items) { return row_foldl_by(0, 0, f, state, items); }
+
+INSIDE V row_foldr_by(Run run, V held, V f, V state, V items) {
   for (V i = P(items)[0]; i > 0; i--) {
     V given[2] = { P(items)[i], state };
-    state = ap(f, 2, given);
+    state = call_by(run, held, f, 2, given);
   }
   return state;
 }
 
-static V row_map(V f, V items) {
+static V row_foldr(V f, V state, V items) { return row_foldr_by(0, 0, f, state, items); }
+
+INSIDE V row_map_by(Run run, V held, V f, V items) {
   V n = P(items)[0], *made = row(n);
   for (V i = 1; i <= n; i++) {
     V given[1] = { P(items)[i] };
-    made[i] = ap(f, 1, given);
+    made[i] = call_by(run, held, f, 1, given);
   }
   return (V)made;
 }
 
-static V row_indexed_map(V f, V from, V items) {
+static V row_map(V f, V items) { return row_map_by(0, 0, f, items); }
+
+INSIDE V row_indexed_map_by(Run run, V held, V f, V from, V items) {
   V n = P(items)[0], *made = row(n);
   for (V i = 1; i <= n; i++) {
     V given[2] = { from + i - 1, P(items)[i] };
-    made[i] = ap(f, 2, given);
+    made[i] = call_by(run, held, f, 2, given);
   }
   return (V)made;
 }
+
+static V row_indexed_map(V f, V from, V items) { return row_indexed_map_by(0, 0, f, from, items); }
 
 // A place below 0 counts back from the end.
 static V row_slice(V from, V to, V items) {

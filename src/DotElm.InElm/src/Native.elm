@@ -12,8 +12,10 @@ import Core exposing (Parameter, Place(..), Step(..), Test(..), Tree(..))
 import Dict exposing (Dict)
 import Flat exposing (Code(..), Given, Method, Op(..))
 import Flattening exposing (Layout)
+import KnownCalls
 import NativeCode exposing (Function, Statement(..))
 import NativeLibrary exposing (Answer(..), Operand(..))
+import Set exposing (Set)
 
 
 {-| `roots` are what the part written by hand calls, with the name each has there. `library` has the functions from
@@ -27,7 +29,8 @@ type alias Request =
     }
 
 
-{-| What stays the same while one method is written. `given` has the types it is written for.
+{-| What stays the same while one method is written. `given` has the types it is written for, and `known` what is known
+of the functions in its locals. `worth` says for which parameters that pays, by the numbers of the methods.
 -}
 type alias Env =
     { methods : Dict Int Method
@@ -37,13 +40,25 @@ type alias Env =
     , areas : List Int
     , given : Given
     , parameters : List Parameter
+    , known : Dict Int Known
+    , worth : Dict Int (Set Int)
+    }
+
+
+{-| A function value of which the code is known: its entry in C, how many arguments it still takes, and how many it
+holds.
+-}
+type alias Known =
+    { entry : String
+    , takes : Int
+    , held : Int
     }
 
 
 {-| A function that something has asked for, by its name in C.
 -}
 type Task
-    = Instance Int Given String
+    = Instance Int Given (Dict Int Known) String
     | Equality Type String
     | Order Type String
     | Copying Type String
@@ -439,7 +454,7 @@ equalityBody env kind state =
         ( Just ( method, given, listed ), _ ) ->
             let
                 ( name, next ) =
-                    instance method given state
+                    instance method given Dict.empty state
 
                 ( same, last ) =
                     next |> equal env listed (name ++ "(a)") (name ++ "(b)")
@@ -679,13 +694,18 @@ kindOf env (Code kind _ _) =
     Flat.substitute env.given kind
 
 
-{-| The C function for a method with these types.
+{-| The C function for a method with these types, and with these functions in its parameters.
 -}
-instance : Method -> Given -> State -> ( String, State )
-instance method given =
+instance : Method -> Given -> Dict Int Known -> State -> ( String, State )
+instance method given known =
     let
+        function ( local, { entry, held } ) =
+            String.join "/" [ String.fromInt local, entry, String.fromInt held ]
+
         key =
-            String.fromInt method.id :: List.map (Flat.substitute given >> keyOf) method.keys |> String.join " "
+            (String.fromInt method.id :: List.map (Flat.substitute given >> keyOf) method.keys)
+                ++ List.map function (Dict.toList known)
+                |> String.join " "
 
         clean letter =
             if Char.isAlphaNum letter then
@@ -694,7 +714,7 @@ instance method given =
             else
                 '_'
     in
-    once ("method " ++ key) (String.map clean method.name ++ "_") (Instance method.id given)
+    once ("method " ++ key) (String.map clean method.name ++ "_") (Instance method.id given known)
 
 
 {-| The types of what is called, by the types of the method that calls it.
@@ -715,10 +735,29 @@ withMethod env id use state =
 
 
 call : Env -> Given -> List String -> Method -> State -> ( String, State )
-call env given items method state =
+call env given =
+    callKnowing env given []
+
+
+{-| `functions` has what is known of each argument.
+-}
+callKnowing : Env -> Given -> List (Maybe Known) -> List String -> Method -> State -> ( String, State )
+callKnowing env given functions items method state =
     let
+        worth =
+            Dict.get method.id env.worth |> Maybe.withDefault Set.empty
+
+        held =
+            method.captures |> List.map (\{ local } -> Dict.get local env.known |> Maybe.map (Tuple.pair local))
+
+        passed =
+            List.map2 (\{ local } -> Maybe.map (Tuple.pair local)) method.parameters functions
+
+        known =
+            held ++ passed |> List.filterMap identity |> List.filter (\( local, _ ) -> Set.member local worth)
+
         ( name, next ) =
-            instance method (givenBy env given) state
+            instance method (givenBy env given) (Dict.fromList known) state
 
         captured =
             method.captures |> List.map (.local >> localName)
@@ -738,14 +777,8 @@ closure env given method state =
         takes =
             List.length method.parameters
 
-        ( name, afterName ) =
-            instance method (givenBy env given) state
-
-        kinds =
-            method.captures ++ method.parameters |> List.map (.kind >> Flat.substitute (givenBy env given))
-
         ( entry, next ) =
-            afterName |> once ("entry " ++ name) "entry" (Entry name kinds)
+            entryOf env given method state
     in
     next
         |> box False
@@ -754,6 +787,111 @@ closure env given method state =
                 :: String.fromInt held
                 :: List.map (.local >> localName) method.captures
             )
+
+
+{-| The function in C that takes what a function value holds and its arguments as one row.
+-}
+entryOf : Env -> Given -> Method -> State -> ( String, State )
+entryOf env given method state =
+    let
+        ( name, next ) =
+            instance method (givenBy env given) Dict.empty state
+
+        kinds =
+            method.captures ++ method.parameters |> List.map (.kind >> Flat.substitute (givenBy env given))
+    in
+    next |> once ("entry " ++ name) "entry" (Entry name kinds)
+
+
+{-| What the code of a function value is, if it can be seen here.
+-}
+knownOf : Env -> Code -> State -> ( Maybe Known, State )
+knownOf env (Code _ _ op) state =
+    case op of
+        Local local ->
+            ( Dict.get local env.known, state )
+
+        Closure id given ->
+            case Dict.get id env.methods of
+                Just method ->
+                    state
+                        |> entryOf env given method
+                        |> Tuple.mapFirst
+                            (\entry ->
+                                Just
+                                    { entry = entry
+                                    , takes = List.length method.parameters
+                                    , held = List.length method.captures
+                                    }
+                            )
+
+                Nothing ->
+                    ( Nothing, state )
+
+        Apply head items ->
+            let
+                more =
+                    List.length items
+
+                holding known =
+                    if more < known.takes then
+                        Just { known | takes = known.takes - more, held = known.held + more }
+
+                    else
+                        Nothing
+            in
+            state |> knownOf env head |> Tuple.mapFirst (Maybe.andThen holding)
+
+        _ ->
+            ( Nothing, state )
+
+
+{-| Calls a function value. When its code is known the C compiler gets to see which function it is.
+-}
+applyTo : Maybe Known -> String -> List String -> State -> ( String, State )
+applyTo known function given =
+    let
+        row items =
+            "(V[]){ " ++ commas items ++ " }"
+
+        usual =
+            declare "c" ("ap(" ++ commas [ function, String.fromInt (List.length given), row given ] ++ ")")
+    in
+    case known of
+        Just { entry, takes, held } ->
+            if takes == List.length given then
+                let
+                    holds =
+                        List.range 3 (held + 2) |> List.map (partAt function)
+                in
+                declare "c" (entry ++ "((V)" ++ row (holds ++ given) ++ ")")
+
+            else
+                usual
+
+        Nothing ->
+            usual
+
+
+{-| Something from outside Elm that may be given a function first.
+-}
+externalWith : Env -> String -> List Type -> List Code -> List String -> State -> ( String, State )
+externalWith env view kinds items made state =
+    case ( NativeLibrary.withFunction view, items ) of
+        ( Just ( name, count ), function :: _ ) ->
+            case knownOf env function state of
+                ( Just { entry, takes, held }, next ) ->
+                    if takes == count then
+                        ( name ++ "_by(" ++ commas (entry :: String.fromInt held :: made) ++ ")", next )
+
+                    else
+                        next |> external env view kinds made
+
+                ( Nothing, next ) ->
+                    next |> external env view kinds made
+
+        _ ->
+            state |> external env view kinds made
 
 
 {-| A row of words. It can be on the stack when nothing keeps its address.
@@ -899,7 +1037,14 @@ valueOf env ((Code _ _ op) as code) state =
                     )
 
         Call id given items ->
-            all items (\made -> withMethod env id (call env given made))
+            all items
+                (\made after ->
+                    let
+                        ( functions, next ) =
+                            after |> each (knownOf env) items
+                    in
+                    next |> withMethod env id (callKnowing env given functions made)
+                )
 
         Closure id given ->
             state |> withMethod env id (closure env given)
@@ -908,7 +1053,7 @@ valueOf env ((Code _ _ op) as code) state =
             state |> problem "a loop starts over in the middle of an expression"
 
         External view kinds items ->
-            all items (external env view (kinds |> List.map (Flat.substitute env.given)))
+            all items (externalWith env view (kinds |> List.map (Flat.substitute env.given)) items)
 
         Case item [] ->
             ( String.fromInt item.index, state )
@@ -946,21 +1091,17 @@ valueOf env ((Code _ _ op) as code) state =
 
         Apply head items ->
             all (head :: items)
-                (\made ->
+                (\made after ->
                     case made of
                         function :: given ->
-                            declare "c"
-                                ("ap("
-                                    ++ commas
-                                        [ function
-                                        , String.fromInt (List.length given)
-                                        , "(V[]){ " ++ commas given ++ " }"
-                                        ]
-                                    ++ ")"
-                                )
+                            let
+                                ( known, next ) =
+                                    after |> knownOf env head
+                            in
+                            next |> applyTo known function given
 
                         [] ->
-                            problem "a call of nothing"
+                            after |> problem "a call of nothing"
                 )
 
         Negate item ->
@@ -979,7 +1120,11 @@ valueOf env ((Code _ _ op) as code) state =
             state |> chosen env condition yes no
 
         Let parameter item body ->
-            state |> bound env parameter item |> valueOf env body
+            let
+                ( inside, next ) =
+                    state |> bound env parameter item
+            in
+            next |> valueOf inside body
 
         Match subject tree branches ->
             let
@@ -1009,13 +1154,20 @@ cons item rest =
     "cons(" ++ commas [ item, rest ] ++ ")"
 
 
-bound : Env -> Parameter -> Code -> State -> State
+{-| Gives what the code after it is written with, which knows the function when it is one.
+-}
+bound : Env -> Parameter -> Code -> State -> ( Env, State )
 bound env parameter item state =
     let
-        ( made, next ) =
+        ( made, afterItem ) =
             valueOf env item state
+
+        ( known, next ) =
+            afterItem |> knownOf env item
     in
-    next |> line ("V " ++ localName parameter.local ++ " = " ++ made)
+    ( { env | known = Dict.update parameter.local (always known) env.known }
+    , next |> line ("V " ++ localName parameter.local ++ " = " ++ made)
+    )
 
 
 {-| As one expression if neither side needs anything done first, as with `a && b`.
@@ -1465,7 +1617,11 @@ tail env ((Code _ _ op) as code) state =
             afterNo |> add (Choice test yesLines noLines)
 
         Let parameter item body ->
-            state |> bound env parameter item |> tail env body
+            let
+                ( inside, next ) =
+                    state |> bound env parameter item
+            in
+            next |> tail inside body
 
         Match subject tree branches ->
             state |> match env subject tree branches (tail env)
@@ -1554,10 +1710,14 @@ perform env task state =
                         :: next.entries
             }
 
-        Instance id given name ->
+        Instance id given known name ->
             case Dict.get id env.methods of
                 Just method ->
-                    state |> writeMethod { env | given = given, parameters = method.parameters } method name
+                    let
+                        inside =
+                            { env | given = given, known = known, parameters = method.parameters }
+                    in
+                    state |> writeMethod inside method name
 
                 Nothing ->
                     state |> problem ("there is no method " ++ String.fromInt id) |> Tuple.second
@@ -1636,14 +1796,19 @@ write request program =
         ( roots, afterRoots ) =
             afterAreas |> each look (request.roots |> List.map (\( name, known ) -> ( known, name )))
 
+        methods =
+            program.methods |> List.map (\method -> ( method.id, method )) |> Dict.fromList
+
         env =
-            { methods = program.methods |> List.map (\method -> ( method.id, method )) |> Dict.fromList
+            { methods = methods
             , types = program.types
             , contents = program.contents
             , library = library |> List.filterMap identity |> Dict.fromList
             , areas = areas |> List.filterMap (Maybe.map (\( _, method ) -> method.id))
             , given = Dict.empty
             , parameters = []
+            , known = Dict.empty
+            , worth = KnownCalls.worthKnowing methods
             }
 
         start id before =
@@ -1657,7 +1822,7 @@ write request program =
             afterRoots
                 |> define "start" [] (\before -> program.values |> List.foldl start before |> line "return 0")
                 |> each
-                    (\( known, method ) -> instance method Dict.empty >> Tuple.mapFirst (Tuple.pair known))
+                    (\( known, method ) -> instance method Dict.empty Dict.empty >> Tuple.mapFirst (Tuple.pair known))
                     (roots |> List.filterMap identity)
 
         done =

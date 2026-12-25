@@ -41,7 +41,7 @@ type Later
 said : Int -> String
 said n =
     [ numbers n, floats n, texts n, lists n, shapes n, records n, functions n ]
-        ++ [ matches n, orders n, equals n, dicts n, arrays n, written n, sorts n ]
+        ++ [ matches n, orders n, equals n, dicts n, arrays n, written n, sorts n, givenFunctions n ]
         |> List.concat
         |> String.join "\n"
 
@@ -574,3 +574,99 @@ sorts n =
     , List.map4 (\a b c d -> a + b * c - d) items [ 1, 2, 3 ] items [ 4, 5 ] |> shown
     , List.map5 (\a b c d z -> a + b * c - d * z) items [ 1, 2, 3 ] items [ 4, 5 ] items |> shown
     ]
+
+
+{-| Functions that are known where they are given to another one, in every way that C treats them differently.
+-}
+givenFunctions : Int -> List String
+givenFunctions n =
+    let
+        items =
+            List.range 1 6
+
+        add3 a b c =
+            a * 100 + b * 10 + c
+
+        withN =
+            add3 n
+
+        plus =
+            \a b -> a + b + n
+
+        chosen =
+            if n > 3 then
+                (+) 1
+
+            else
+                (*) 2
+    in
+    [ swapping ((+) n) ((*) 2) 5 1
+    , passedOn 3 (\a -> a - n) 100
+    , howMany (\a -> modBy 2 a == 0) items
+    , List.foldl withN 1 items
+    , List.foldl plus 0 items
+    , List.foldr withN 1 [ 1, 2 ]
+    , List.sum (List.map2 withN items [ 4, 5, 6 ])
+    , List.sum (List.map chosen items)
+    , applied add3 n 2 3
+    , applied (\a -> add3 (a + n)) n 2 3
+    , nested items n
+    , again (\a -> a + n) (\a -> a * 2) 3 1
+    , String.foldl (\sign total -> total * n + Char.toCode sign) 0 "aé"
+    , Array.foldl (add3 1) 0 (Array.fromList items)
+    , Array.foldr (add3 n) 0 (Array.fromList items)
+    , Array.indexedMap (add3 n) (Array.fromList items) |> Array.foldl (+) 0
+    , Array.map (add3 n 1) (Array.fromList items) |> Array.foldl (+) 0
+    ]
+        |> List.map number
+
+
+{-| The loop gives its first function another value, so that nothing is known of it.
+-}
+swapping : (Int -> Int) -> (Int -> Int) -> Int -> Int -> Int
+swapping one other count value =
+    if count == 0 then
+        value
+
+    else
+        swapping other one (count - 1) (one value)
+
+
+passedOn : Int -> (Int -> Int) -> Int -> Int
+passedOn depth change value =
+    if depth == 0 then
+        change value
+
+    else
+        passedOn (depth - 1) change (change value) + 1
+
+
+howMany : (a -> Bool) -> List a -> Int
+howMany isWanted items =
+    items |> List.filter (\item -> isWanted item) |> List.length
+
+
+{-| Given a function of one, two or three arguments, which then gives another.
+-}
+applied : (Int -> Int -> Int -> Int) -> Int -> Int -> Int -> Int
+applied function a b c =
+    function a b c + function b c a
+
+
+nested : List Int -> Int -> Int
+nested items n =
+    items
+        |> List.map (\a -> items |> List.map (\b -> a * b + n) |> List.foldl (\c total -> total + c * a) 0)
+        |> List.sum
+
+
+again : (Int -> Int) -> (Int -> Int) -> Int -> Int -> Int
+again one other count value =
+    if count == 0 then
+        one value
+
+    else if modBy 2 count == 0 then
+        again one one (count - 1) (other value)
+
+    else
+        again one other (count - 1) (one (other value))

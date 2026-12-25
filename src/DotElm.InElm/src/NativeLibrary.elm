@@ -1,4 +1,4 @@
-module NativeLibrary exposing (Answer(..), Operand(..), call, copying, forShorter, inElm)
+module NativeLibrary exposing (Answer(..), Operand(..), call, copying, forShorter, inElm, withFunction)
 
 {-| What the functions that Elm cannot be written in are in C. Most are one expression. The others need to know how to
 compare or order what they are given.
@@ -15,6 +15,46 @@ forShorter =
         |> String.words
         |> List.map ((++) "Elm.Kernel.")
         |> Set.fromList
+
+
+{-| Functions in C that call the function they are given first: the name there, and with how many arguments. With `_by`
+after the name they take what is known of that function too.
+-}
+withFunction : String -> Maybe ( String, Int )
+withFunction view =
+    case String.replace "Elm.Kernel." "" view of
+        "List.map" ->
+            Just ( "list_map", 1 )
+
+        "List.filter" ->
+            Just ( "list_filter", 1 )
+
+        "List.foldl" ->
+            Just ( "fold", 2 )
+
+        "List.foldReversed" ->
+            Just ( "fold_reversed", 2 )
+
+        "List.map2" ->
+            Just ( "map2", 2 )
+
+        "String.foldl" ->
+            Just ( "text_foldl", 2 )
+
+        "JsArray.foldl" ->
+            Just ( "row_foldl", 2 )
+
+        "JsArray.foldr" ->
+            Just ( "row_foldr", 2 )
+
+        "JsArray.map" ->
+            Just ( "row_map", 1 )
+
+        "JsArray.indexedMap" ->
+            Just ( "row_indexed_map", 2 )
+
+        _ ->
+            Nothing
 
 
 {-| Functions of `Elm.Kernel.String` that are in `NativeText`, by the same names.
@@ -447,7 +487,7 @@ three name a b c =
             applied "row_append" [ a, b, c ]
 
         "List.foldReversed" ->
-            applied "fold" [ a, b, "reverse(" ++ c ++ ")" ]
+            applied "fold_reversed" [ a, b, c ]
 
         _ ->
             Missing
