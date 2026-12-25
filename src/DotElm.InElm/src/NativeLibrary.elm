@@ -75,6 +75,7 @@ type Answer
     | NeedsOrder String
     | NeedsOrderFunction String
     | NeedsCopies String
+    | NeedsText (String -> String)
     | Missing
 
 
@@ -204,6 +205,12 @@ curved name =
 one : String -> String -> Answer
 one name a =
     case name of
+        "Debug.toString" ->
+            NeedsText identity
+
+        "Debug.todo" ->
+            applied "unfinished" [ a ]
+
         "Scheduler.succeed" ->
             NeedsCopies "succeed"
 
@@ -247,7 +254,7 @@ one name a =
             Expression a
 
         "Char.fromCode" ->
-            Expression a
+            applied "char_from" [ a ]
 
         "List.toArray" ->
             Expression a
@@ -256,7 +263,22 @@ one name a =
             Expression a
 
         "Char.toLower" ->
-            Expression ("((" ++ a ++ " >= 65 && " ++ a ++ " <= 90) ? " ++ a ++ " + 32 : " ++ a ++ ")")
+            applied "to_small" [ a ]
+
+        "Char.toUpper" ->
+            applied "to_capital" [ a ]
+
+        "Char.toLocaleLower" ->
+            applied "to_small" [ a ]
+
+        "Char.toLocaleUpper" ->
+            applied "to_capital" [ a ]
+
+        "String.toLower" ->
+            applied "text_lower" [ a ]
+
+        "String.toUpper" ->
+            applied "text_upper" [ a ]
 
         "List.reverse" ->
             Expression ("reverse(" ++ a ++ ")")
@@ -306,6 +328,9 @@ one name a =
 two : String -> Operand -> String -> String -> Answer
 two name operand a b =
     case name of
+        "Debug.log" ->
+            NeedsText (\text -> "logged(" ++ String.join ", " [ a, text, b ] ++ ")")
+
         "Scheduler.andThen" ->
             applied "next" [ "THEN", a, b ]
 
@@ -448,7 +473,16 @@ ordered operand sign a b =
             Expression ("(" ++ a ++ " " ++ sign ++ " " ++ b ++ ")")
 
         Floating ->
-            Expression ("(fl(" ++ a ++ ") " ++ sign ++ " fl(" ++ b ++ "))")
+            -- What is no number is greater than anything, as `compare` has it. In C nothing is true of it.
+            case sign of
+                ">" ->
+                    Expression ("!(fl(" ++ a ++ ") <= fl(" ++ b ++ "))")
+
+                ">=" ->
+                    Expression ("!(fl(" ++ a ++ ") < fl(" ++ b ++ "))")
+
+                _ ->
+                    Expression ("(fl(" ++ a ++ ") " ++ sign ++ " fl(" ++ b ++ "))")
 
         _ ->
             -- As the numbers of the cases of `Order`, where equal is 1.

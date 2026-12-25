@@ -63,6 +63,7 @@ type Task
     | Equality Type String
     | Order Type String
     | Copying Type String
+    | Showing Type String
     | Entry String (List Type) String
 
 
@@ -364,10 +365,10 @@ compared kind one other state =
             ( numbers one other, state )
 
         "Char" ->
-            ( numbers one other, state )
+            ( numbers ("in_order(" ++ one ++ ")") ("in_order(" ++ other ++ ")"), state )
 
         "Float" ->
-            ( numbers ("fl(" ++ one ++ ")") ("fl(" ++ other ++ ")"), state )
+            ( "float_compare(" ++ commas [ one, other ] ++ ")", state )
 
         "String" ->
             ( "text_compare(" ++ commas [ one, other ] ++ ")", state )
@@ -582,6 +583,210 @@ orderBody env kind state =
 
             _ ->
                 state |> problem ("no order for " ++ keyOf kind) |> Tuple.second
+
+
+{-| The C function that writes values of a type as `Debug.toString` does.
+-}
+shower : Type -> State -> ( String, State )
+shower kind =
+    once ("show " ++ keyOf kind) "show" (Showing kind)
+
+
+{-| Writes a value of a type, with what comes before it.
+-}
+show : String -> Type -> String -> State -> State
+show before kind value state =
+    shower kind state
+        |> (\( name, next ) -> next |> showing before |> line (name ++ "(" ++ value ++ ")"))
+
+
+showing : String -> State -> State
+showing written =
+    if written == "" then
+        identity
+
+    else
+        line ("show_ascii(\"" ++ written ++ "\")")
+
+
+showingBody : Env -> Type -> State -> State
+showingBody env kind state =
+    case kind of
+        Unit ->
+            state |> line "return show_ascii(\"()\")"
+
+        Checked.Function _ _ ->
+            state |> line "return show_ascii(\"<function>\")"
+
+        Checked.Tuple items ->
+            state
+                |> showParts "," (items |> List.indexedMap (\index item -> ( "", index, item )))
+                |> line "return show_ascii(\")\")"
+
+        Checked.Record fields _ ->
+            if Dict.isEmpty fields then
+                state |> line "return show_ascii(\"{}\")"
+
+            else
+                state
+                    |> showParts ", "
+                        (fields
+                            |> Dict.toList
+                            |> List.indexedMap (\index ( name, item ) -> ( name ++ " = ", index, item ))
+                        )
+                    |> line "return show_ascii(\" }\")"
+
+        Variable _ ->
+            state |> line ("return " ++ undecided)
+
+        _ ->
+            showNamed env kind state
+
+
+{-| The parts of a tuple or a record, which has names for them.
+-}
+showParts : String -> List ( String, Int, Type ) -> State -> State
+showParts separator parts state =
+    let
+        start name =
+            if name == "" then
+                "("
+
+            else
+                "{ "
+
+        one ( name, index, item ) =
+            show
+                ((if index == 0 then
+                    start name
+
+                  else
+                    separator
+                 )
+                    ++ name
+                )
+                item
+                (partAt "a" index)
+    in
+    parts |> List.foldl one state
+
+
+showNamed : Env -> Type -> State -> State
+showNamed env kind state =
+    case ( primitive kind, contentsOf env kind, shapeOf env kind ) of
+        ( "Int", _, _ ) ->
+            state |> line "return show_text(text_int(a))"
+
+        ( "Float", _, _ ) ->
+            state |> line "return show_text(text_float(a))"
+
+        ( "Bool", _, _ ) ->
+            state |> line "return show_ascii(a ? \"True\" : \"False\")"
+
+        ( "Order", _, _ ) ->
+            state |> line "return show_ascii(a == 0 ? \"LT\" : a == 1 ? \"EQ\" : \"GT\")"
+
+        ( "Char", _, _ ) ->
+            state |> line "return show_char(a)"
+
+        ( "String", _, _ ) ->
+            state |> line "return show_string(a)"
+
+        ( _, Just ( method, given, listed ), _ ) ->
+            let
+                ( name, next ) =
+                    instance method given Dict.empty state
+            in
+            next |> show (lastName kind ++ ".fromList ") listed (name ++ "(a)") |> line "return 0"
+
+        ( _, Nothing, Cells item ) ->
+            let
+                ( ( _, inside ), next ) =
+                    state |> showing "[" |> within (show "" item (partAt "a" 0) >> Tuple.pair ())
+            in
+            next
+                |> add (Choice "!a" [ Line "return show_ascii(\"]\")" ] [])
+                |> add
+                    (Forever
+                        (inside
+                            ++ [ Line ("a = " ++ partAt "a" 1)
+                               , Choice "!a" [ Line "return show_ascii(\"]\")" ] []
+                               , Line "show_ascii(\",\")"
+                               ]
+                        )
+                    )
+
+        ( _, Nothing, Cases cases ) ->
+            cases |> List.foldl (showCase env) state |> line "return 0"
+
+        _ ->
+            state |> line "return show_ascii(\"<internals>\")"
+
+
+showCase : Env -> ( Core.Case, List Type ) -> State -> State
+showCase env ( item, kinds ) state =
+    let
+        argument ( index, kind ) before =
+            let
+                value =
+                    partAt "a" (index + 1)
+
+                brackets =
+                    needsBrackets env kind value
+
+                around bracket =
+                    if brackets == "0" then
+                        identity
+
+                    else
+                        line ("if (" ++ brackets ++ ") show_unit('" ++ bracket ++ "')")
+            in
+            before |> showing " " |> around "(" |> show "" kind value |> around ")"
+
+        ( ( _, inside ), next ) =
+            state
+                |> within
+                    (\before ->
+                        kinds
+                            |> List.indexedMap Tuple.pair
+                            |> List.foldl argument (before |> showing item.name)
+                            |> line "return 0"
+                            |> Tuple.pair ()
+                    )
+    in
+    next |> add (Choice (isCase env item "a") inside [])
+
+
+{-| Whether a value after a name would not read as one thing. Elm writes a space character in brackets too.
+-}
+needsBrackets : Env -> Type -> String -> String
+needsBrackets env kind value =
+    if primitive kind == "Char" then
+        value ++ " == ' '"
+
+    else if List.member (primitive kind) [ "Int", "Float", "Bool", "Order", "String" ] then
+        "0"
+
+    else
+        case ( contentsOf env kind, shapeOf env kind ) of
+            ( Just _, _ ) ->
+                "1"
+
+            ( Nothing, Cases _ ) ->
+                "BOX(" ++ value ++ ")"
+
+            _ ->
+                "0"
+
+
+lastName : Type -> String
+lastName kind =
+    case kind of
+        Named name _ ->
+            name.name
+
+        _ ->
+            ""
 
 
 copyParts : Int -> List Type -> State -> State
@@ -1364,9 +1569,6 @@ operandOf kind =
         "Int" ->
             Whole
 
-        "Char" ->
-            Whole
-
         "Float" ->
             Floating
 
@@ -1403,6 +1605,13 @@ external env view kinds items state =
 
         ( NeedsOrderFunction name, _ :: kind :: _, _ ) ->
             orderOf kind state |> Tuple.mapFirst (\order -> name ++ "(" ++ commas (items ++ [ order ]) ++ ")")
+
+        ( NeedsText around, kind :: _, value :: rest ) ->
+            shower kind state
+                |> Tuple.mapFirst
+                    (\name ->
+                        around ("text_shown(" ++ name ++ ", " ++ (List.head rest |> Maybe.withDefault value) ++ ")")
+                    )
 
         ( NeedsCopies name, kind :: _, _ ) ->
             let
@@ -1806,6 +2015,9 @@ perform env task state =
         Copying kind name ->
             state |> define name [ "a" ] (copyingBody env kind)
 
+        Showing kind name ->
+            state |> define name [ "a" ] (showingBody env kind)
+
         Entry function kinds name ->
             let
                 items =
@@ -1969,7 +2181,8 @@ empty =
 
 textOf : List Int -> List ( String, String ) -> State -> String
 textOf values names done =
-    [ [ "#include \"runtime.h\"\n#include \"files.h\"\n#include \"terminal.h\"\n#include \"connection.h\"\n" ]
+    [ [ "runtime", "files", "shown", "terminal", "connection" ]
+        |> List.map (\name -> "#include \"" ++ name ++ ".h\"\n")
     , values |> List.map (\id -> "static V " ++ global id ++ ";\n")
     , List.reverse done.texts
     , done.functions |> List.map NativeCode.prototype

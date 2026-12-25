@@ -18,6 +18,7 @@ module NativeText exposing
 
 {-| Text functions in Elm, made of the few that are written in C: length, slice, append, cons, foldl and the character
 at a place.
+There are only functions here: a value would be made after those of the program, which may need it.
 -}
 
 
@@ -168,12 +169,47 @@ uncons text =
 
 lines : String -> List String
 lines text =
-    split "\n" text
+    if String.any ((==) '\u{000D}') text then
+        withReturns (split "\n" text) []
+
+    else
+        split "\n" text
 
 
+{-| Lines may end in a carriage return too, or in both. `found` has the last one first.
+-}
+withReturns : List String -> List String -> List String
+withReturns parts found =
+    case parts of
+        [] ->
+            List.reverse found
+
+        [ last ] ->
+            List.foldl (::) found (split "\u{000D}" last) |> List.reverse
+
+        part :: rest ->
+            let
+                own =
+                    if endsWith "\u{000D}" part then
+                        String.dropRight 1 part
+
+                    else
+                        part
+            in
+            withReturns rest (List.foldl (::) found (split "\u{000D}" own))
+
+
+{-| What JavaScript takes for a space, for a text of one unit.
+-}
 isSpace : String -> Bool
 isSpace letter =
-    letter == " " || letter == "\n" || letter == "\t" || letter == "\u{000D}"
+    if letter < "\u{00A0}" then
+        letter == " " || (letter >= "\t" && letter <= "\u{000D}")
+
+    else
+        (letter >= "\u{2000}" && letter <= "\u{200A}")
+            || contains letter
+                "\u{00A0}\u{1680}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}"
 
 
 map : (Char -> Char) -> String -> String

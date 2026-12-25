@@ -6,7 +6,7 @@ open DotElm.Tests.GenerateTests
 open Xunit
 
 /// Runs one program that lists many answers.
-let private answers imports (cases: (string * string) list) =
+let private answers (imports, cases: (string * string) list) =
     let body = String.Join("\n    , ", [ for expression, _ in cases -> $"Debug.toString ({expression})" ])
     let running =
         Generated.Running(
@@ -25,9 +25,9 @@ let private answers imports (cases: (string * string) list) =
     ]
     Assert.True(wrong.IsEmpty, String.Join("\n", wrong))
 
-[<Fact>]
-let ``whole numbers up to their ends`` () =
-    answers "import Bitwise" [
+let private wholeNumbers =
+    "import Bitwise",
+    [
         "big - 1 + 1", "9223372036854775807"
         "small + 1 - 1", "-9223372036854775808"
         "small + big", "-1"
@@ -76,6 +76,9 @@ let ``whole numbers up to their ends`` () =
     ]
 
 [<Fact>]
+let ``whole numbers up to their ends`` () = answers wholeNumbers
+
+[<Fact>]
 let ``whole numbers that do not fit are faults`` () =
     let wrong = [
         for expression in
@@ -112,9 +115,9 @@ let ``whole numbers that do not fit are faults`` () =
     ]
     Assert.Equal("", String.Join("\n", wrong))
 
-[<Fact>]
-let ``fractions as ECMAScript has them`` () =
-    answers "" [
+let private fractions =
+    "",
+    [
         "0.1 + 0.2", "0.30000000000000004"
         "1 / 3", "0.3333333333333333"
         "100.0", "100"
@@ -176,8 +179,11 @@ let ``fractions as ECMAScript has them`` () =
     ]
 
 [<Fact>]
-let ``text in whole characters`` () =
-    answers "import Char" [
+let ``fractions as ECMAScript has them`` () = answers fractions
+
+let private texts =
+    "import Char",
+    [
         "String.length \"a😀b\"", "4"
         "String.toList \"a😀b\"", "['a','😀','b']"
         "String.reverse \"a😀b\"", "\"b😀a\""
@@ -216,8 +222,11 @@ let ``text in whole characters`` () =
     ]
 
 [<Fact>]
-let ``janitor core pr-1137 terminates on a leading isolated low surrogate`` () =
-    answers "" [
+let ``text in whole characters`` () = answers texts
+
+let private halfPairs =
+    "",
+    [
         "String.foldr (\\_ n -> n + 1) 0 (String.dropLeft 1 \"😀\")", "1"
         "String.any (always False) (String.dropLeft 1 \"😀\")", "False"
         "String.all (always True) (String.dropLeft 1 \"😀\")", "True"
@@ -225,8 +234,11 @@ let ``janitor core pr-1137 terminates on a leading isolated low surrogate`` () =
     ]
 
 [<Fact>]
-let ``janitor Unicode classification changes do not change official ASCII predicates`` () =
-    answers "import Char" [
+let ``janitor core pr-1137 terminates on a leading isolated low surrogate`` () = answers halfPairs
+
+let private predicates =
+    "import Char",
+    [
         "Char.isUpper 'Σ'", "False"
         "Char.isLower 'π'", "False"
         "Char.isAlpha 'π'", "False"
@@ -235,8 +247,11 @@ let ``janitor Unicode classification changes do not change official ASCII predic
     ]
 
 [<Fact>]
-let ``collections are what they hold`` () =
-    answers "import Array\nimport Dict\nimport Set" [
+let ``janitor Unicode classification changes do not change official ASCII predicates`` () = answers predicates
+
+let private collections =
+    "import Array\nimport Dict\nimport Set",
+    [
         "Dict.fromList [ ( 1, 'a' ), ( 2, 'b' ), ( 3, 'c' ) ] == Dict.fromList [ ( 3, 'c' ), ( 2, 'b' ), ( 1, 'a' ) ]",
         "True"
         "Dict.remove 2 (Dict.fromList [ ( 1, 'a' ), ( 2, 'b' ) ]) == Dict.singleton 1 'a'", "True"
@@ -260,6 +275,9 @@ let ``collections are what they hold`` () =
     ]
 
 [<Fact>]
+let ``collections are what they hold`` () = answers collections
+
+[<Fact>]
 let ``deep values are compared and shown`` () =
     let deep = "type Deep = End | Deep Deep\nmake n inner = if n == 0 then inner else make (n - 1) (Deep inner)\n"
     shows "(True,False)" (deep + "it = ( make 1000000 End == make 1000000 End, make 1000000 End == make 999999 End )")
@@ -267,3 +285,6 @@ let ``deep values are compared and shown`` () =
     // A difference that comes first hides the functions after it, and one that comes later does not.
     shows "False" "it = ( 1, \\x -> x ) == ( 2, \\x -> x )"
     Assert.Contains("F005", fault "it = ( \\x -> x, 1 ) == ( \\x -> x, 2 )")
+
+/// All of these, with their imports, for native programs.
+let known = [ wholeNumbers; fractions; texts; halfPairs; predicates; collections ]

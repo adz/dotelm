@@ -137,6 +137,42 @@ let ``what something still has is not changed`` () =
     let lines = (InElm.call "Sampled" "said" [ box 7L ] :?> string).Split '\n' |> List.ofArray
     Assert.Equal<string list>(expected, lines |> List.skip (lines.Length - expected.Length))
 
+/// The answers that are written down for .NET, and values of the other types.
+[<Fact>]
+let ``known answers are the same in C`` () =
+    let others = [
+        "()", "()"
+        "{}", "{}"
+        "{ b = 1, a = Just { c = 'x' } }", "{ a = Just { c = 'x' }, b = 1 }"
+        "[ Just (Just -1), Nothing ]", "[Just (Just -1),Nothing]"
+        "[ LT, EQ, GT ]", "[LT,EQ,GT]"
+        "( Ok (), Just ( 1, \"q\\n\" ) )", "(Ok (),Just (1,\"q\\n\"))"
+        "Err (Set.fromList [ ( 1, ' ' ) ])", "Err (Set.fromList [(1,' ')])"
+        "Array.fromList [ Dict.empty, Dict.singleton 1.5 True ]",
+        "Array.fromList [Dict.fromList [],Dict.fromList [(1.5,True)]]"
+        "( \\x -> x, Debug.log \"shown\" 1 )", "(<function>,1)"
+    ]
+    let cases = List.collect snd PrimitiveTests.known @ others
+    let imports = PrimitiveTests.known |> List.map fst |> String.concat "\n"
+    let imports = (imports + "\nimport Set").Split '\n' |> Array.distinct |> String.concat "\n"
+    let body = String.Join("\n    , ", [ for expression, _ in cases -> $"Debug.toString ({expression})" ])
+    let text =
+        $"module Known exposing (all)\n{imports}\nbig = 9223372036854775807\nsmall = -9223372036854775808\n"
+        + $"nan = 0 / 0\nall =\n    String.join \"\\n\" [ {body}\n    ]\n"
+    let library = $"{folder}/src/NativeText.elm"
+    match answered "Known.all" [ "src/Known.elm", text; library, File.ReadAllText(Path.Combine(root, library)) ] with
+    | false, faults -> failwith faults
+    | true, made ->
+        let writing = compiler.Value.Substring(0, compiler.Value.IndexOf "int main")
+        let main = "int main(void) { start(); write_text(MAIN(), stdout); return 0; }\n"
+        inFolder (fun place ->
+            let found = (run (built place made ("\n" + writing + main)) []).Split '\n' |> List.ofArray
+            let wrong = [
+                for (expression, expected), found in List.zip cases found do
+                    if expected <> found then $"{expression}: expected {expected}; found {found}"
+            ]
+            Assert.Equal("", String.Join("\n", wrong)))
+
 /// What the compiler makes of itself does not depend on what ran it.
 [<Fact>]
 let ``the compiler in C makes the same compiler`` () =
@@ -150,7 +186,7 @@ let ``the compiler in C makes the same compiler`` () =
 
 [<Theory>]
 [<InlineData("main = 1 + \"a\"", "T001")>]
-[<InlineData("main = String.toUpper \"a\"", "C has nothing for Elm.Kernel.String.toUpper")>]
+[<InlineData("import Process\nmain = Process.sleep 1", "C has nothing for Elm.Kernel.Process.sleep")>]
 [<InlineData("other = 1", "the program has no M.main")>]
 let ``a program that cannot be made gives what is wrong`` (text: string) (expected: string) =
     let source = [ $"{folder}/src/NativeText.elm", File.ReadAllText(Path.Combine(root, folder, "src/NativeText.elm")) ]
@@ -331,8 +367,9 @@ let ``the build command makes a native program`` () =
         )
         command "Terminal.write (String.reverse 1)" |> refused "T001"
         main "main =\n    3" |> refused "Main.main is something else"
-        command "Task.succeed 1 |> Task.andThen (\\_ -> Terminal.write (String.toUpper \"a\"))"
-        |> refused "Native programs cannot use this yet: String.toUpper."
+        command "Terminal.write \"\""
+        |> _.Replace("import Euro", "import Process").Replace("Terminal.write \"\"", "Process.sleep 1")
+        |> refused "Native programs cannot use this yet: Process.sleep."
         command "Terminal.write (Json.Encode.encode 0 Json.Encode.null)"
         |> _.Replace("import Euro", "import Json.Encode")
         |> refused "Native programs cannot use this yet: elm/json.")

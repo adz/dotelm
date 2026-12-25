@@ -40,7 +40,7 @@ type Later
 
 said : Int -> String
 said n =
-    [ numbers n, floats n, texts n, lists n, shapes n, records n, functions n ]
+    [ numbers n, floats n, texts n, letters n, lists n, shapes n, records n, functions n ]
         ++ [ matches n, orders n, equals n, dicts n, arrays n, written n, sorts n ]
         ++ [ givenFunctions n, joinedSteps n, changedRecords n, changedTrees n ]
         |> List.concat
@@ -1181,3 +1181,61 @@ writtenDown n =
 
     else
         Fork (Fork Ground 3 Ground) 8 (Fork Ground 12 Ground)
+
+
+{-| Every character there is, in one number for each thing that is asked of it.
+-}
+letters : Int -> List String
+letters n =
+    [ number (summed (Char.toUpper >> Char.toCode) 0 0)
+    , number (summed (Char.toLower >> Char.toCode) 0 0)
+    , number (summed (String.fromChar >> String.toUpper >> codes) 0 0)
+    , number (summed (String.fromChar >> String.toLower >> codes) 0 0)
+    , number (summed (\one -> String.toLower ("aΣ" ++ String.fromChar one ++ "b") |> codes) 0 0)
+    , number (summed (\one -> String.toLower (String.fromChar one ++ "Σ") |> codes) 0 0)
+    , String.toUpper "straße ﬁ é 𐐨 ıi" ++ String.toLower "ΟΔΟΣ Σ ΟΣΑ İ É 𐐀 ΑΣ."
+    , String.toUpper (String.dropLeft 1 "😀a") ++ String.toLower (String.left 1 "😀" ++ "Σ") |> codes |> number
+    , String.toUpper "" ++ String.toLower "" ++ number n
+    , [ "a\u{000D}\nb\u{000D}c\n", "\u{000D}\u{000D}\n", "a\n\u{000D}b\u{000D}", "" ]
+        |> List.map (String.lines >> String.join "|")
+        |> String.join ","
+    , List.range 0 70000
+        |> List.map (Char.fromCode >> String.fromChar)
+        |> List.filter (\one -> String.trim one == "" || String.words one == [ "" ])
+        |> String.concat
+        |> codes
+        |> number
+    , [ 'a', '\u{D7FF}', '\u{E000}', '\u{FFFF}', '😀', '\u{10FFFF}' ]
+        |> List.sort
+        |> List.map (Char.toCode >> number)
+        |> String.join ","
+    , [ '😀' < '\u{E000}', '😀' > '\u{D7FF}', '😀' >= '\u{E000}', min '😀' '\u{E000}' == '😀', "😀" < "\u{E000}" ]
+        |> List.map bool
+        |> String.join ","
+    , unordered (0 / toFloat (n - n))
+    ]
+
+
+{-| What is no number has no place among the others.
+-}
+unordered : Float -> String
+unordered none =
+    [ none < 1, none > 1, 1 > none, none >= 1, 1 >= none, none <= 1, none <= none, none == none ]
+        ++ [ min none 1 == 1, max none 1 == 1 ]
+        ++ [ compare none 1 == GT, compare 1 none == GT, compare ( none, 1 ) ( 1, 1 ) == GT, compare 1 1.5 == LT ]
+        |> List.map bool
+        |> String.join ","
+
+
+summed : (Char -> Int) -> Int -> Int -> Int
+summed ask code total =
+    if code > 0x00110000 then
+        total
+
+    else
+        summed ask (code + 1) (modBy 1000000007 (total * 31 + ask (Char.fromCode code)))
+
+
+codes : String -> Int
+codes text =
+    String.foldl (\unit total -> modBy 1000000007 (total * 31 + Char.toCode unit)) (String.length text) text

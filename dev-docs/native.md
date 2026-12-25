@@ -188,6 +188,9 @@ An order desk of 1,500 lines, written by an AI for another comparison and not in
 Both keep what they need to undo any command. The programs differ, so this says little about the languages. The program in
 C also gave the right answers when it was killed at random while it wrote.
 
+`PrimitiveTests` has answers that are written down for elm/core's functions, and `ElmNativeTests` asks for all of them in
+C too. `letters.h` has the capital and small letters of .NET; `NativeLetters.fs` writes it.
+
 `ElmNativeTests` runs one program with every task on .NET and in C, with the same input, and compares what it writes, its
 exit code and its files. The one in C gives memory back at every step there and overwrites what it leaves. A second program
 talks to a device that hangs, stops halfway, sends rubbish and breaks the connection.

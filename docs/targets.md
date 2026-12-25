@@ -15,7 +15,7 @@ The same Elm source can run in four ways. Pick one by where the program has to l
 
 | | .NET | Native |
 | --- | --- | --- |
-| elm/core without tasks | yes | all but `toUpper`, `toLower` and `Debug` |
+| elm/core without tasks | yes | yes |
 | elm/random, as a `Generator` with a `Seed` | yes | yes |
 | `Url.Builder` | yes | paths, but no queries yet |
 | elm/json, bytes and file, and `Url.Parser` | yes | not yet |

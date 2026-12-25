@@ -155,6 +155,9 @@ static inline double fl(V v) {
   return d;
 }
 
+// As the cases of Order. What is no number is greater, on either side, as in JavaScript.
+static inline V float_compare(V a, V b) { return fl(a) < fl(b) ? 0 : fl(a) == fl(b) ? 1 : 2; }
+
 static inline V vf(double d) {
   V v;
   memcpy(&v, &d, 8);
@@ -309,6 +312,9 @@ static inline V char_at(const S* s, V i, V* taken) {
   return 0xFFFD;
 }
 
+// A letter's place among all of them. They are compared by their UTF-16 units, so pairs come before the last others.
+static inline V in_order(V c) { return c >= 0xE000 && c <= 0xFFFF ? c + 0x110000 : c; }
+
 static inline V put_char(uint16_t* d, V c) {
   if (c <= 0xFFFF) {
     d[0] = c;
@@ -318,6 +324,108 @@ static inline V put_char(uint16_t* d, V c) {
   d[1] = 0xDC00 + ((c - 0x10000) & 0x3FF);
   return 2;
 }
+
+#include "letters.h"
+
+static V char_from(V code) {
+  return code < 0 || code > 0x10FFFF || (code >= 0xD800 && code < 0xE000) ? 0xFFFD : code;
+}
+
+static V shifted(const Shift* all, V count, V c) {
+  V low = 0;
+  while (low < count) {
+    V middle = (low + count) / 2;
+    if (all[middle].last < c) low = middle + 1;
+    else count = middle;
+  }
+  const Shift* found = all + low;
+  return found->first <= c && (c - found->first) % found->step == 0 ? c + found->by : c;
+}
+
+static V in_ranges(const int32_t (*all)[2], V count, V c) {
+  V low = 0, end = count;
+  while (low < end) {
+    V middle = (low + end) / 2;
+    if (all[middle][1] < c) low = middle + 1;
+    else end = middle;
+  }
+  return low < count && all[low][0] <= c;
+}
+
+#define COUNT(all) ((V)(sizeof(all) / sizeof(*(all))))
+
+static V to_capital(V c) {
+  if (c < 128) return c >= 'a' && c <= 'z' ? c - 32 : c;
+  if (c == 0x131) return 'I';
+  return c > capitals[COUNT(capitals) - 1].last ? c : shifted(capitals, COUNT(capitals), c);
+}
+
+static V to_small(V c) {
+  if (c < 128) return c >= 'A' && c <= 'Z' ? c + 32 : c;
+  if (c == 0x130) return 'i';
+  return c > smalls[COUNT(smalls) - 1].last ? c : shifted(smalls, COUNT(smalls), c);
+}
+
+static V is_pair(const S* s, V i) {
+  return i >= 0 && i + 1 < s->n && (s->d[i] & 0xFC00) == 0xD800 && (s->d[i + 1] & 0xFC00) == 0xDC00;
+}
+
+// Whether a capital sigma is the last letter of a word, where its small letter is another one.
+static V ends_word(const S* s, V i) {
+  V before = i, after = i + 1, taken;
+  do before -= is_pair(s, before - 2) ? 2 : 1;
+  while (before >= 0 && in_ranges(ignored, COUNT(ignored), char_at(s, before, &taken)));
+  if (before < 0 || !in_ranges(cased, COUNT(cased), char_at(s, before, &taken))) return 0;
+  while (after < s->n && in_ranges(ignored, COUNT(ignored), char_at(s, after, &taken))) after += taken;
+  return after >= s->n || !in_ranges(cased, COUNT(cased), char_at(s, after, &taken));
+}
+
+static const uint16_t* longer_of(V c) {
+  if (c < 0xDF || c > 0xFFFF) return 0;
+  for (V i = 0; i < COUNT(longer); i++)
+    if (longer[i][0] == c) return longer[i] + 1;
+  return 0;
+}
+
+// Gives how long the text is with the other letters, and writes it unless `to` is 0.
+static V with_letters(const S* s, V is_upper, uint16_t* to) {
+  V count = 0;
+  uint16_t pair[2];
+  for (V i = 0, taken; i < s->n; i += taken) {
+    V c = char_at(s, i, &taken);
+    const uint16_t* several = is_upper ? longer_of(c) : 0;
+    if (several) {
+      for (V at = 0; at < 3 && several[at]; at++, count++)
+        if (to) to[count] = several[at];
+      continue;
+    }
+    // Half of a pair stays what it is.
+    if (taken == 1 && (s->d[i] & 0xF800) == 0xD800) {
+      if (to) to[count] = s->d[i];
+      count++;
+      continue;
+    }
+    if (!is_upper && c == 0x130) {
+      if (to) to[count] = 'i', to[count + 1] = 0x307;
+      count += 2;
+      continue;
+    }
+    c = is_upper ? to_capital(c) : c == 0x3A3 && ends_word(s, i) ? 0x3C2 : to_small(c);
+    count += put_char(to ? to + count : pair, c);
+  }
+  return count;
+}
+
+static V text_with_letters(V t, V is_upper) {
+  V count = with_letters(TX(t), is_upper, 0);
+  if (!count) return (V)&empty_text;
+  S* s = text(count);
+  with_letters(TX(t), is_upper, s->d);
+  return (V)s;
+}
+
+static V text_upper(V t) { return text_with_letters(t, 1); }
+static V text_lower(V t) { return text_with_letters(t, 0); }
 
 static V characters(V t) {
   V n = TX(t)->n, count = n;

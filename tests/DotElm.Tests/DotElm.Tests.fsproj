@@ -58,7 +58,7 @@
     <Compile Include="ElmCheckingTests.fs" />
     <Compile Include="ElmProjectTests.fs" />
     <Compile Include="ElmFlatTests.fs" />
-    <Compile Include="ElmNativeTests.fs" />
+    <Compile Include="NativeLetters.fs" />
     <Compile Include="GenerateTests.fs" />
     <Compile Include="BuildTests.fs" />
     <Compile Include="DebuggingTests.fs" />
@@ -98,6 +98,7 @@
     <Compile Include="SlicesTests.fs" />
     <Compile Include="ChecksSpeedTests.fs" />
     <Compile Include="PrimitiveTests.fs" />
+    <Compile Include="ElmNativeTests.fs" />
     <Compile Include="RecursionTests.fs" />
     <Compile Include="Things.fs" />
     <Compile Include="BoundaryTests.fs" />
