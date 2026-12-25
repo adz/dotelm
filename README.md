@@ -26,12 +26,31 @@ http. Compiled code takes between 0.6 and 3.2 times as long as C# for the same j
 ([running-speed.md](docs/running-speed.md)). There is no packaged release yet; on Linux,
 `scripts/install.sh` installs it from this repository.
 
-Start with `dotelm new shop`, or `dotelm new tank --control` for a program that controls equipment.
+**Native programs** are the next step, through C and without .NET. The compiler is also written in Elm, and that version
+already compiles itself this way. There is no command for your own programs yet. The .NET output stays, for programs that
+live in a .NET host.
+
+Start with `dotelm new shop`. Its instructions ask an AI agent for a program and tests. Conditions are there for the
+parts where a mistake costs much. `dotelm new tank --control` makes a program that controls equipment, and does ask for
+them.
+
+**With an AI agent:** in a first comparison, one model built the same order desk step by step in C# and in dotelm, 8 steps
+in all.
+
+| | Runs | Without a mistake | Million tokens |
+| --- | --- | --- | --- |
+| C# | 2 | 1 | 2.0 and 2.7 |
+| dotelm, not asked for conditions | 3 | 3 | 1.5 to 2.4 |
+| dotelm, asked for conditions | 1 | 1 | 5.4 |
+
+That is one kind of program, one model and few runs, and our guide was improved on these same steps. So it is a first
+sign and no proof.
 
 | Read | For |
 | --- | --- |
 | [Getting started](docs/getting-started.md) | Set up, prove a module, find a missing condition, build |
 | [Library reference](docs/library/README.md) | Every module and function, with types and examples; also `dotelm docs` |
+| [Programs](docs/programs.md) | A whole small program: input, output, files and tests |
 | [The language](docs/language.md) | What source is accepted, and exactly what it means |
 | [Control programs](docs/control.md) | Fixed scans, safe outputs on a fault, and a pretend machine to test against |
 | [Modbus](docs/modbus.md) | Reading and writing devices over Modbus TCP |
