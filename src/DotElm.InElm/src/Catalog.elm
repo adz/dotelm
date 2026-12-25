@@ -302,7 +302,8 @@ ownFolder path =
             Nothing
 
 
-{-| The platform's own packages say all there is to know in their manifests.
+{-| The platform's own packages need no list of what is in them. Their files are read, also those that only the package
+itself may import.
 -}
 ownDraft : Dict String String -> String -> Result String Draft
 ownDraft files folder =
@@ -320,10 +321,10 @@ ownDraft files folder =
                 id =
                     name ++ "@" ++ version
             in
-            Json.field "exposed-modules" manifest
-                |> Maybe.map Json.texts
-                |> Maybe.withDefault []
-                |> allOk (names >> sourceIn files id folder)
+            files
+                |> Dict.keys
+                |> List.filterMap (moduleIn (folder ++ "/src/"))
+                |> allOk (sourceIn files id folder)
                 |> Result.map
                     (\sources ->
                         { id = id
@@ -340,6 +341,17 @@ ownDraft files folder =
         |> Maybe.andThen
             (\manifest -> Maybe.map2 (drafted manifest) (text "name" manifest) (text "version" manifest))
         |> Maybe.withDefault (Err (folder ++ "/elm.json"))
+
+
+{-| The name of the module in a file below a folder.
+-}
+moduleIn : String -> String -> Maybe (List String)
+moduleIn folder path =
+    if String.startsWith folder path && String.endsWith ".elm" path then
+        Just (path |> String.dropLeft (String.length folder) |> String.dropRight 4 |> String.split "/")
+
+    else
+        Nothing
 
 
 sourceIn : Dict String String -> String -> String -> List String -> Result String Source

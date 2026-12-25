@@ -1,7 +1,7 @@
 // Work that a program describes and `carry_out` does. A task says what it is, and has what it needs:
 //   DONE, FAILED     a value, and what copies it
 //   THEN, INSTEAD    the function for the result or the error of another task, and that task
-//   ASKED            what does it, how many texts it is given, and those
+//   ASKED            what does it, what copies each thing it is given or 0, how many there are, and those
 #include <errno.h>
 
 enum { DONE, FAILED, THEN, INSTEAD, ASKED };
@@ -19,14 +19,21 @@ static V succeed(V value, Copier copies) { return three_words(DONE, value, (V)co
 static V fail(V error, Copier copies) { return three_words(FAILED, error, (V)copies); }
 static V next(V when, V function, V first) { return three_words(when, function, first); }
 
-static V asked(Work work, V count, V first, V second) {
-  V* p = al(3 + count);
+static V asked_with(Work work, const Copier* copies, V count, V* given) {
+  V* p = al(4 + count);
   p[0] = ASKED;
   p[1] = (V)work;
-  p[2] = count;
-  if (count > 0) p[3] = first;
-  if (count > 1) p[4] = second;
+  p[2] = (V)copies;
+  p[3] = count;
+  memcpy(p + 4, given, count * 8);
   return (V)p;
+}
+
+static const Copier texts[] = { copy_text, copy_text };
+
+static V asked(Work work, V count, V first, V second) {
+  V given[2] = { first, second };
+  return asked_with(work, texts, count, given);
 }
 
 // Follows a row of tasks instead of calling itself for each, so that the row can have any length.
@@ -37,12 +44,15 @@ static V copy_task(V a) {
       *last = LEFT(a) ? P(a)[0] : a;
       return first;
     }
-    V *t = P(a), kind = t[0], size = kind == ASKED ? 3 + t[2] : 3;
+    V *t = P(a), kind = t[0], size = kind == ASKED ? 4 + t[3] : 3;
     V* p = al(size);
     memcpy(p, t, size * 8);
     if (kind <= FAILED) p[1] = ((Copier)t[2])(t[1]);
     else if (kind == ASKED)
-      for (V i = 3; i < size; i++) p[i] = copy_text(t[i]);
+      for (V i = 4; i < size; i++) {
+        Copier copies = ((const Copier*)t[2])[i - 4];
+        if (copies) p[i] = copies(t[i]);
+      }
     else p[1] = copy_function(t[1]);
     *last = move(a, p);
     if (kind != THEN && kind != INSTEAD) return first;
@@ -90,7 +100,7 @@ static V carry_out(V task) {
   V waiting = 0;
   for (;;) {
     V* t = P(task);
-    if (t[0] == ASKED) task = ((Work)t[1])(t + 3);
+    if (t[0] == ASKED) task = ((Work)t[1])(t + 4);
     else if (t[0] == THEN || t[0] == INSTEAD) {
       waiting = three_words(t[0], t[1], waiting);
       task = t[2];

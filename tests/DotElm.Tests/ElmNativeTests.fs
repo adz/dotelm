@@ -19,8 +19,15 @@ let private own =
 /// The platform's own packages that C has the effects of.
 let private platform = [
     for path in
-        [ "terminal/elm.json"; "terminal/src/Terminal.elm"; "filesystem/elm.json"; "filesystem/src/FileSystem.elm" ] ->
-        $"builtin/{path}", File.ReadAllText(Path.Combine(root, "builtin", path))
+        [
+            "connection/elm.json"
+            "connection/src/Connection.elm"
+            "connection/src/Connection/Raw.elm"
+            "filesystem/elm.json"
+            "filesystem/src/FileSystem.elm"
+            "terminal/elm.json"
+            "terminal/src/Terminal.elm"
+        ] -> $"builtin/{path}", File.ReadAllText(Path.Combine(root, "builtin", path))
 ]
 
 /// Whether the compiler in Elm, on .NET, makes a program of some files, and its text in C or what is wrong.
@@ -105,17 +112,17 @@ let ``a program that cannot be made gives what is wrong`` (text: string) (expect
     Assert.False isMade
     Assert.Contains(expected, said)
 
-/// A program that uses every task that C has, and holds a value of every kind while it waits.
-let private withTasks =
-    lazy
-        (let source = "tests/DotElm.Tests/fixtures/native/src/Main.elm"
-         let text = File.ReadAllText(Path.Combine(root, source))
-         let library = $"{folder}/src/NativeText.elm"
-         match
-             answered "Main.main" [ "src/Main.elm", text; library, File.ReadAllText(Path.Combine(root, library)) ]
-         with
-         | true, made -> made
-         | false, faults -> failwith faults)
+let private program name =
+    let text = File.ReadAllText(Path.Combine(root, $"tests/DotElm.Tests/fixtures/native/src/{name}.elm"))
+    let library = $"{folder}/src/NativeText.elm"
+    match
+        answered $"{name}.main" [ $"src/{name}.elm", text; library, File.ReadAllText(Path.Combine(root, library)) ]
+    with
+    | true, made -> made
+    | false, faults -> failwith faults
+
+/// A program that uses the tasks with files and the terminal, and holds a value of every kind while it waits.
+let private withTasks = lazy (program "Main")
 
 let private asProgram = lazy (File.ReadAllText(Path.Combine(root, folder, "native/program.c")))
 
@@ -236,3 +243,87 @@ let ``a program in C runs on in the memory it was given`` () =
         let code, _, problems, _ =
             left place (fun folder -> ProcessStartInfo(program, [ folder ])) (utf8 "count 300000\nstop 0")
         Assert.Equal((0, ""), (code, problems)))
+
+/// A device on this computer that does with each connection what the line that it gets says.
+let private device () =
+    let listener = new Net.Sockets.TcpListener(Net.IPAddress.Loopback, 0)
+    listener.Start()
+    let rec serve (stream: Net.Sockets.NetworkStream) = task {
+        let line = ResizeArray<byte>()
+        let one = Array.zeroCreate<byte> 65536
+        let mutable isOpen = true
+        while isOpen && not (line.Contains 10uy) do
+            let! got = stream.ReadAsync(one, 0, one.Length)
+            isOpen <- got > 0
+            line.AddRange(one[.. got - 1])
+        if isOpen then
+            let text = Text.Encoding.ASCII.GetString(line.ToArray())
+            let slowly (milliseconds: int) = task {
+                for value in line do
+                    do! stream.WriteAsync(ReadOnlyMemory [| value |])
+                    do! Threading.Tasks.Task.Delay milliseconds
+            }
+            match text.TrimEnd '\n' with
+            | "hang" -> ()
+            | "half" -> do! stream.WriteAsync(ReadOnlyMemory [| 1uy; 2uy |])
+            | "crawl" -> do! slowly 100
+            | "bytes" -> do! slowly 1
+            | "rubbish" -> do! stream.WriteAsync(ReadOnlyMemory [| 0uy; 255uy; 0uy; 10uy |])
+            | "drop" ->
+                do! stream.WriteAsync(ReadOnlyMemory [| 1uy; 2uy |])
+                stream.Close()
+            | "reset" ->
+                // The stream would say goodbye first.
+                stream.Socket.LingerState <- Net.Sockets.LingerOption(true, 0)
+                stream.Socket.Close()
+            | _ -> do! stream.WriteAsync(ReadOnlyMemory(line.ToArray()))
+            if stream.CanRead then return! serve stream
+    }
+    let accept = task {
+        while true do
+            let! client = listener.AcceptTcpClientAsync()
+            serve (client.GetStream()) |> ignore
+    }
+    ignore accept
+    listener
+
+/// The device sends every byte by itself, hangs, stops halfway, sends rubbish, closes and breaks the connection.
+[<Fact>]
+let ``a program in C talks over TCP as it does on NET`` () =
+    inFolder (fun place ->
+        let native = builtWith [ "-DFEW=1"; "-DSPOIL" ] place (program "Talk") ("\n" + asProgram.Value)
+        use device = device ()
+        let port = string (device.LocalEndpoint :?> Net.IPEndPoint).Port
+        let project = Path.Combine(root, "tests/DotElm.Tests/fixtures/native")
+        let onNet _ =
+            let tool = Path.Combine(AppContext.BaseDirectory, "dotelm.dll")
+            ProcessStartInfo(
+                Environment.ProcessPath,
+                [ tool; "run"; "--project"; project; "--main"; "Talk.main"; "--"; port ]
+            )
+        let expected = [
+            "good: 4 bytes, sum 425"
+            "bytes: 5 bytes, sum 551"
+            "long: 200004 bytes, sum 24000432"
+            "twice: 4 bytes, sum 425, 5 bytes, sum 551"
+            "hang: failed: nothing came of it in time"
+            "half: failed: nothing came of it in time"
+            "crawl: failed: nothing came of it in time"
+            "rubbish: failed: a zero in it"
+            "drop: failed: the other side closed the connection"
+            "reset: failed: the connection was lost"
+            "closed here: failed: the connection was lost"
+            "no byte: failed: a byte is 0 to 255, not 256"
+            "port 0: failed: there is no port 0"
+            "nobody: failed: nothing accepts a connection there"
+            "no time: failed: nothing came of it in time"
+            "good: 4 bytes, sum 425"
+        ]
+        let input =
+            expected |> List.map (fun line -> line.Substring(0, line.IndexOf ':')) |> String.concat "\n" |> utf8
+        let check start =
+            let _, output, problems, _ = left place start input
+            let text (hexadecimal: string) = Text.Encoding.UTF8.GetString(Convert.FromHexString hexadecimal)
+            Assert.Equal(String.concat "\n" expected + "\n", text output + text problems)
+        check (fun _ -> ProcessStartInfo(native, [ port ]))
+        check onNet)

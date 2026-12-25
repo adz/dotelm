@@ -1230,7 +1230,10 @@ match env subject tree branches finish state =
             branches
                 |> List.indexedMap (\index _ -> index)
                 |> List.filter (\index -> (uses |> List.filter ((==) index) |> List.length) > 1)
-                |> (\several -> each (\index -> fresh "B" >> Tuple.mapFirst (Tuple.pair index)) several afterSubject)
+                |> (\several -> each labelled several afterSubject)
+
+        labelled index =
+            fresh "branch_" >> Tuple.mapFirst (Tuple.pair index)
 
         deciding =
             { subject = name
@@ -1252,7 +1255,7 @@ match env subject tree branches finish state =
     else
         let
             ( end, next ) =
-                fresh "E" decided
+                fresh "after_" decided
 
             branch ( index, label ) before =
                 case Dict.get index deciding.branches of
@@ -1682,7 +1685,7 @@ empty =
 
 textOf : List Int -> List ( String, String ) -> State -> String
 textOf values names done =
-    [ [ "#include \"runtime.h\"\n#include \"files.h\"\n#include \"terminal.h\"\n" ]
+    [ [ "#include \"runtime.h\"\n#include \"files.h\"\n#include \"terminal.h\"\n#include \"connection.h\"\n" ]
     , values |> List.map (\id -> "static V " ++ global id ++ ";\n")
     , done.texts
     , done.functions |> List.map NativeCode.prototype

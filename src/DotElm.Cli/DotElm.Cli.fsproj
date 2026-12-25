@@ -51,6 +51,7 @@
     <ProjectReference Include="../DotElm.Compiler/DotElm.Compiler.fsproj" />
     <ProjectReference Include="../DotElm.Core/DotElm.Core.csproj" />
     <ProjectReference Include="../DotElm.Runtime/DotElm.Runtime.csproj" />
+    <ProjectReference Include="../../builtin/connection/DotElm.Connection.fsproj" />
     <ProjectReference Include="../../builtin/control/DotElm.Control.fsproj" />
     <ProjectReference Include="../../builtin/filesystem/DotElm.Files.fsproj" />
     <ProjectReference Include="../../builtin/modbus/DotElm.Modbus.fsproj" />

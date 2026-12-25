@@ -51,6 +51,9 @@ copying name =
         "String.String" ->
             Just "copy_text"
 
+        "Connection.Raw.Connection" ->
+            Just "same"
+
         "Platform.Task" ->
             Just "copy_task"
 
@@ -68,7 +71,8 @@ outside : Set String
 outside =
     "FileSystem.appendLine FileSystem.delete FileSystem.names FileSystem.read FileSystem.readLines FileSystem.write"
         ++ " Terminal.arguments Terminal.command Terminal.readAll Terminal.readLine Terminal.write Terminal.writeError"
-        ++ " Terminal.writeLine"
+        ++ " Terminal.writeLine Connection.Raw.close Connection.Raw.passed Connection.Raw.receive Connection.Raw.send"
+        ++ " Connection.Raw.tcp"
         |> String.words
         |> Set.fromList
 

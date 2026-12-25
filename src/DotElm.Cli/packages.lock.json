@@ -48,6 +48,14 @@
           "FSharp.Core": "[10.1.204, )"
         }
       },
+      "dotelm.connection": {
+        "type": "Project",
+        "dependencies": {
+          "Axial.Network": "[0.19.1, )",
+          "DotElm.Core": "[1.0.0, )",
+          "FSharp.Core": "[10.1.204, )"
+        }
+      },
       "dotelm.control": {
         "type": "Project",
         "dependencies": {

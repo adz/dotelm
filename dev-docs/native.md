@@ -126,13 +126,17 @@ It has no proofs, and not all of elm/core: a program that needs more gets a mess
 
 ### Programs with effects
 
-`Terminal` and `FileSystem` work in C. A program is `Compiler.compiled` and `native/program.c` after it. There is no
+`Terminal`, `FileSystem` and `Connection`, which is TCP, work in C. A program is `Compiler.compiled` and `native/program.c` after it. There is no
 command for it yet.
 
 A task is a small record of what it is: a result, an error, a function for what comes after another task, or something to
 ask of the computer. `carry_out` in `native/tasks.h` is a loop that does the first task and gives its result to the next
-function. Only what is asked of the computer has effects, in `files.h` and `terminal.h`, and that code decides nothing.
-All of it is on one thread. Waiting, time and stopping are not there yet.
+function. Only what is asked of the computer has effects, in `files.h`, `terminal.h` and `connection.h`, and that
+code decides nothing. All of it is on one thread. Waiting for a time and stopping are not there yet.
+
+`builtin/connection` shows how to add effects: a hidden `foreign module` with a few operations, each written in C and on
+.NET, and ordinary Elm on top. Every operation that can wait has a time limit. In C it connects to addresses only, since
+looking up a name can take longer than any limit.
 
 Between two steps a program needs its task and what waits for the result, and nothing else. When memory has twice what was
 needed the last time, those are copied to a second area and the first one is free. Types are not known while a program
@@ -150,7 +154,8 @@ Both keep what they need to undo any command. The programs differ, so this says 
 C also gave the right answers when it was killed at random while it wrote.
 
 `ElmNativeTests` runs one program with every task on .NET and in C, with the same input, and compares what it writes, its
-exit code and its files. The one in C gives memory back at every step there and overwrites what it leaves.
+exit code and its files. The one in C gives memory back at every step there and overwrites what it leaves. A second program
+talks to a device that hangs, stops halfway, sends rubbish and breaks the connection.
 
 ### When the compiler finds that it is wrong
 
