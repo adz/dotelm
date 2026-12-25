@@ -37,6 +37,7 @@
     <Compile Include="Shortcuts.fs" />
     <Compile Include="Inlining.fs" />
     <Compile Include="Joining.fs" />
+    <Compile Include="Needed.fs" />
     <Compile Include="InPlace.fs" />
     <Compile Include="EmitMethod.fs" />
     <Compile Include="Emit.fs" />

@@ -198,6 +198,8 @@ and private converted target value =
     | Plain ->
         match value with
         | :? int as whole -> box (int64 whole)
+        // Elm's methods refer to others by their numbers.
+        | :? Generate.Flat.Method as called -> box (int64 called.Id)
         | :? Rune as character -> string character
         | :? NumericLiteral as number ->
             match number with

@@ -40,7 +40,7 @@ and Method(id: int, home: Module, name: string, owner: string, parameters: Param
     member _.Name = name
     /// The definition it is part of.
     member _.Owner = owner
-    member _.Parameters = parameters
+    member val Parameters: Parameter list = parameters with get, set
     member _.Result = result
     member val Body = Unchecked.defaultof<Code> with get, set
     member val Captures: Parameter list = [] with get, set

@@ -1121,7 +1121,10 @@ let private reach library contents modules (roots: GlobalName list) (main: Globa
         match Map.tryFind view library.Functions with
         | Some found -> Library.arity found schemes[view].Body
         | None -> Arrows.split schemes[view].Body |> fst |> List.length
-    let program = Flat.build modules contents arity (roots @ Option.toList main) |> InPlace.run
+    let entries = roots @ Option.toList main
+    let isEntry (method: Method) =
+        method.Definition |> Option.exists (fun definition -> List.contains definition.Name entries)
+    let program = Flat.build modules contents arity entries |> Needed.run isEntry |> InPlace.run
     let used = SortedDictionary<string, struct (Module * string * int)>(StringComparer.Ordinal)
     for item in program.Methods do
         item.Body
@@ -1218,6 +1221,8 @@ let internal linked
             | None -> Arrows.split schemes[view].Body |> fst |> List.length
         let program =
             Flat.linked { Methods = imports; Types = layouts } modules contents arity (roots @ Option.toList main)
+            // Other assemblies can call every definition.
+            |> Needed.run _.Definition.IsSome
             |> InPlace.run
         let used = SortedDictionary<string, struct (Module * string * int)>(StringComparer.Ordinal)
         for KeyValue(view, place) in uses do

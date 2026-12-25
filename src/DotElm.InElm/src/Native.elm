@@ -16,6 +16,7 @@ import InPlace
 import KnownCalls
 import NativeCode exposing (Function, Statement(..))
 import NativeLibrary exposing (Answer(..), Operand(..))
+import Needed
 import Set exposing (Set)
 
 
@@ -2124,8 +2125,19 @@ write request program =
         inAreas =
             areas |> List.filterMap (Maybe.map (\( _, method ) -> method.id))
 
+        -- What the part written by hand or a type's own functions call.
+        called =
+            [ List.filterMap (Maybe.map Tuple.second) library
+            , List.filterMap (Maybe.map Tuple.second) areas
+            , List.filterMap (Maybe.map Tuple.second) roots
+            ]
+                |> List.concat
+                |> List.map .id
+                |> (++) (Dict.values program.contents)
+
         methods =
             program.methods
+                |> Needed.only called
                 |> InPlace.reuse (Dict.map (\_ -> .info) program.types) inAreas
                 |> List.map (\method -> ( method.id, method ))
                 |> Dict.fromList

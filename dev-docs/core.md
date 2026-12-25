@@ -22,7 +22,8 @@ quantifies cannot matter to the result, so it becomes the simplest type that sat
   Several leaves can lead to one branch, so no body is copied. A part is read only below the test that proves it is there.
 - **Records** keep the order their fields are written in. A record's constructor, given all its arguments, is that record.
 - **A local value with type variables** is bound once for each set of types it is used at, and evaluated once for each. Only a
-  use at types that exist further in than the binding evaluates it again. An unused value is still evaluated, since that can fail.
+  use at types that exist further in than the binding evaluates it again. An unused value
+  is still there; `Needed` leaves it out of the finished program.
 - **Local recursion** is between functions only, which is Elm's own rule.
 
 `CoreCheck.run` checks core without the checker's help: scopes, every type, constraints, constructors, and that each part is

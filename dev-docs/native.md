@@ -79,6 +79,7 @@ part equal to the F# one, so a change to one needs the same change to the other.
 | List functions in a row as one loop | `Joining` | `ElmFlatTests`, as the next one |
 | Shorter expressions, small functions written out | `Shortcuts`, `Inlining` | `ElmFlatTests`: a program with rare uses, and this compiler itself |
 | Plain methods for what a program reaches | `Flat`, `Linking`, `Flattening` | `ElmFlatTests`: the same methods, also for all libraries |
+| Work that nobody needs is left out | `Needed` | `ElmFlatTests`, from a third of the definitions |
 | Records that are changed in place, for C only | `InPlace` | `ElmNativeTests`: samples that read the old one after |
 | From plain methods to C, and all steps together | `Native`, `NativeCode`, `NativeLibrary`, `NativeText`, `Compiler` | `ElmNativeTests`: a program with many small uses says the same on .NET, and this compiler makes the same compiler |
 

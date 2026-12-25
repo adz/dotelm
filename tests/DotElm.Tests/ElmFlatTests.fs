@@ -74,6 +74,22 @@ let private shortened (modules: Map<ModuleId, Module>) =
     Assert.NotEqual<Map<ModuleId, Module>>(short, written)
     written
 
+/// Both leave out the same work, when only some of the definitions are called from outside.
+let private sameNeeded (program: Flat.Program) =
+    let isRoot (method: Flat.Method) = method.Definition.IsSome && method.Id % 3 = 0
+    let roots = [
+        yield! program.Contents |> Seq.map _.Value.Id
+        for method in program.Methods do
+            if isRoot method then method.Id
+    ]
+    let given, result = InElm.typesOf "Needed" "only"
+    let methods: obj list = [ roots; List.map methodOf program.Methods ]
+    let theirs = InElm.call "Needed" "only" (List.map2 ElmValues.toElm given methods)
+    let ours = Needed.run isRoot program
+    match ElmValues.difference result "" (List.map methodOf ours.Methods) theirs with
+    | Some difference -> failwith difference
+    | None -> Assert.True(ours.Methods.Length < program.Methods.Length)
+
 /// `inElm` has the modules as values of the Elm version.
 let private sameAs inElm modules roots =
     let contents = Bootstrap.contents catalog.Value
@@ -90,7 +106,9 @@ let private sameAs inElm modules roots =
     }
     match ElmValues.difference result "" expected theirs with
     | Some difference -> failwith difference
-    | None -> ours
+    | None ->
+        sameNeeded ours
+        ours
 
 let private converted (modules: Map<ModuleId, Module>) =
     ElmValues.toElm (fst (InElm.typesOf "Inlining" "inline")).Head (List.ofSeq modules.Values)

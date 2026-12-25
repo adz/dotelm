@@ -109,5 +109,9 @@ Deep recursion must not end the process. Self-recursive tail calls become loops,
 `+`, `-`, `*`, `^`, `negate`, `abs` and `//` on `Int` crash when the result does not fit in 64 bits, as `modBy 0` does.
 They never give a wrong number. What a crash means for a running program is its interpreter's decision.
 
+Work whose result nobody uses is left out of the program: unused names, what is given for a parameter that is ignored,
+and functions that nothing reaches. A crash or an endless loop in such work does not happen. `Debug.log` always shows
+its value.
+
 - The check may be left out only where the compiler has proved the result fits.
 - Code that wants wrapping, such as a hash, calls separately named functions.
