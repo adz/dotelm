@@ -416,7 +416,7 @@ let private campaign
     (sources: SourceFile list)
     =
     let roots = prepared.Roots |> List.filter (isChosen selection)
-    let suites = runRoots project prepared settings surroundings selection roots
+    let suites = Timing.step "running them" (fun () -> runRoots project prepared settings surroundings selection roots)
     let failures =
         suites
         |> List.choose (function
@@ -476,7 +476,7 @@ let private runAll (adapter: TestAdapter.Adapter) project surroundings selection
     else
         try
             let sources = Project.checks project |> Host.run |> Result.defaultWith (string >> failwith)
-            match adapter.Prepare sources with
+            match Timing.step "their program" (fun () -> adapter.Prepare sources) with
             | Error problems ->
                 let results =
                     problems

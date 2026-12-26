@@ -65,7 +65,9 @@ let private catalog (options: Options) () =
     }
     Timing.step "loading the libraries" (fun () -> Host.run loading)
 
-let private verificationCatalog options () = catalog options () |> Result.bind Project.withTests
+let private verificationCatalog options () =
+    let withTests catalog = Timing.step "the packages for tests" (fun () -> Project.withTests catalog)
+    catalog options () |> Result.bind withTests
 
 let private problem (message: string) =
     Say.asideLine (message.TrimEnd())

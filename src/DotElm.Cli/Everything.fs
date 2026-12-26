@@ -93,7 +93,7 @@ type Checker
         modules
 
     let update (sources: SourceFile list) =
-        let next, reply = Held.follow catalog sources held
+        let next, reply = Timing.step "reading and checking types" (fun () -> Held.follow catalog sources held)
         held <- next
         reply
 
@@ -107,24 +107,26 @@ type Checker
 
     member _.Check(sources: SourceFile list) : Answer =
         let reply = update sources
-        match (if reply.Diagnostics.IsEmpty then prove reply else Error reply.Diagnostics) with
+        let proved () = Timing.step "proving the rules" (fun () -> prove reply)
+        match (if reply.Diagnostics.IsEmpty then proved () else Error reply.Diagnostics) with
         | Error problems -> withMistakes problems
         | Ok rules ->
             let nothing = TestSuite.nothing Verification.defaults
             answers <- rules.Answers
             let report =
                 if List.exists TestAdapter.isSuite sources then
-                    TestSuite.runWith tests project surroundings None Verification.defaults
+                    Timing.step "the tests" (fun () ->
+                        TestSuite.runWith tests project surroundings None Verification.defaults)
                 else
                     nothing
             let report = { report with Results = List.map proof rules.Answers @ report.Results }
             let report =
                 match recordings with
                 | Some check ->
-                    let found = check held reply (loweredModules reply)
+                    let found = Timing.step "recordings" (fun () -> check held reply (loweredModules reply))
                     if found.IsEmpty then report else { report with Results = report.Results @ found }
                 | None -> report
-            remember ()
+            Timing.step "keeping what was found" remember
             { Report = report; Says = not report.Results.IsEmpty; Kept = rules.Reused }
 
     /// Changes the program that was checked last in small ways for as long as it may, and gives the changes that
