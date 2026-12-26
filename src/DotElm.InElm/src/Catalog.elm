@@ -316,6 +316,10 @@ ownDraft files folder =
                 _ ->
                     Nothing
 
+        -- Errors and faults name these files without the folder that all of them are in.
+        asShown item =
+            { item | path = String.dropLeft (String.length "builtin/") item.path }
+
         drafted manifest name version =
             let
                 id =
@@ -331,7 +335,7 @@ ownDraft files folder =
                     |> Maybe.map Json.texts
                     |> Maybe.withDefault []
                     |> List.map names
-                    |> ledTo (sourceIn files id folder >> Result.toMaybe) Dict.empty
+                    |> ledTo (sourceIn files id folder >> Result.map asShown >> Result.toMaybe) Dict.empty
             }
     in
     Dict.get (folder ++ "/elm.json") files

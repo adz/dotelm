@@ -78,6 +78,12 @@ let ``what an error quotes can have tabs, backslashes and letters of any kind`` 
     Assert.NotEmpty codes
 
 [<Fact>]
+let ``an error that points into a library names the same file`` () =
+    let codes =
+        same [ source "Main" "import Task\nimport Terminal\n\nmain : Task.Task String ()\nmain = Terminal.write 1" ]
+    Assert.Equal<string list>([ "T001" ], codes)
+
+[<Fact>]
 let ``the settings of a project count`` () =
     let files = [
         source "A" "type T = T Int"
@@ -121,3 +127,28 @@ let ``a check tells errors in rules and tests as the compiler in F# does`` () =
             let slowCode, slowSaid, _ = check folder [ "--libraries"; Project.libraries ]
             Assert.Equal((expected, slowSaid), (code, said))
             Assert.Equal(expected, slowCode))
+
+[<Fact>]
+let ``build and run tell errors without the compiler in F#, and in the same words`` () =
+    Native.compiler |> value |> ignore
+    let files = [
+        source "Main" "import Task\nimport Terminal\n\nmain : Task.Task String ()\nmain = Terminal.write 1"
+        source "Other" "import Missing"
+    ]
+    inProject files (fun folder ->
+        let out = Path.Combine(folder, "out.dll")
+        for command in
+            [
+                [ "run"; "--project"; folder ]
+                [ "build"; "--project"; folder; "--main"; "Main.main"; "--out"; out ]
+                [ "build"; "--project"; folder; "--main"; "Main.main"; "--out"; out; "--format"; "msbuild" ]
+            ] do
+            let code, said, aside = VerificationTests.invoke (command @ [ "--timings" ])
+            let slowCode, slowSaid, slowAside =
+                VerificationTests.invoke (command @ [ "--timings"; "--libraries"; Project.libraries ])
+            Assert.Equal((1, 1), (code, slowCode))
+            Assert.Equal(slowSaid, said)
+            Assert.Contains("T001", said)
+            Assert.Contains("loading the libraries", slowAside)
+            Assert.DoesNotContain("loading the libraries", aside)
+            Assert.False(File.Exists out))

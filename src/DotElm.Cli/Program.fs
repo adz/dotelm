@@ -639,21 +639,21 @@ let private forElm (options: Options) (sources: SourceFile list) : Native.Own op
         }
     | _ -> None
 
-/// The errors in a project with its checks and tests, if the compiler in Elm finds any. The one in F# takes several
-/// times as long, and is only needed for what comes after them.
-let private mistakesIn (options: Options) (sources: SourceFile list) : (string list * Everything.Answer) option =
+/// The errors in this part of a project, with what is only good to know, if the compiler in Elm finds any. The one in
+/// F# takes several times as long.
+let private errorsInElm options part (sources: SourceFile list) : (string list * Diagnostic list) option =
     forElm options sources
     |> Option.bind (fun library ->
-        match Told.errors options["--project"] library Project.Part.Everything with
+        match Told.errors options["--project"] library part with
         | None
         | Some [] -> None
-        | Some errors -> Some(Bootstrap.noticesUnder library.RepeatedImports sources, Everything.withMistakes errors))
+        | Some errors -> Some(Bootstrap.noticesUnder library.RepeatedImports sources, errors))
 
-/// The same, with the libraries. They are only needed when there is no mistake, but most programs have none, and
-/// loading them takes time.
+/// The errors in a project with its checks and tests, and the libraries. Those are only needed when there is no
+/// mistake, but most programs have none, and loading them takes time.
 let private mistakesAndCatalog options sources =
     flow {
-        let! looking = Flow.sync (fun () -> mistakesIn options sources) |> Flow.fork
+        let! looking = Flow.sync (fun () -> errorsInElm options Project.Part.Everything sources) |> Flow.fork
         let! catalog = Flow.sync (verificationCatalog options)
         let! found = Fiber.join looking
         return found, catalog
@@ -705,7 +705,8 @@ let private checkEverything (options: Options) (surroundings: Surroundings) =
             | _ -> sayCheck (checkOnce catalog checker sources everywhere) (tell last.Keep) everywhere stays
         let alone () =
             match (if goesOn then None, verificationCatalog options () else mistakesAndCatalog options sources) with
-            | Some(notices, answer), _ ->
+            | Some(notices, errors), _ ->
+                let answer = Everything.withMistakes errors
                 List.iter Say.asideLine notices
                 Say.text (Everything.text answer)
                 // The next check comes after an edit, and then finds one that remembers.
@@ -797,25 +798,32 @@ let private buildAssembly (options: Options) =
     let place = if options.ContainsKey "--short-paths" then id else place options["--project"]
     let name = options |> Map.tryFind "--name" |> Option.defaultValue "Program"
     let sources = read (Project.sources options["--project"])
-    match quickly options place name sources (purpose options) with
-    | Some program ->
-        List.iter Say.asideLine program.Notices
-        writeMaking options["--out"] program.Image 0
-    | None ->
+    let refuse problems =
+        Say.text (
+            if Map.tryFind "--format" options = Some "msbuild" then
+                forMsBuild options["--project"] problems
+            else
+                problems
+        )
+        1
+    let slowly () =
         match catalog options () with
         | Error problems -> problem (Diagnostics.text problems)
         | Ok catalog ->
             let sources = noticed catalog sources
             match Build.programAt place name catalog (assemblies options) sources (purpose options) with
             | Ok image -> writeMaking options["--out"] image 0
-            | Error problems ->
-                Say.text (
-                    if Map.tryFind "--format" options = Some "msbuild" then
-                        forMsBuild options["--project"] problems
-                    else
-                        problems
-                )
-                1
+            | Error problems -> refuse problems
+    match quickly options place name sources (purpose options) with
+    | Some program ->
+        List.iter Say.asideLine program.Notices
+        writeMaking options["--out"] program.Image 0
+    | None ->
+        match errorsInElm options Project.Part.Program sources with
+        | Some(notices, errors) ->
+            List.iter Say.asideLine notices
+            refuse (Diagnostics.text errors)
+        | None -> slowly ()
 
 let private buildToRun (options: Options) catalog assemblies sources =
     Build.programAt
@@ -856,7 +864,13 @@ let private programToRun (options: Options) assemblies : Result<KeptProgram.Prog
         let place = place options["--project"]
         match quickly options place "Program" sources (Build.Purpose.Run(runMain options)) with
         | Some program -> keep program
-        | None -> slowly ()
+        | None ->
+            match errorsInElm options Project.Part.Program sources with
+            | Some(notices, errors) ->
+                List.iter Say.asideLine notices
+                Say.text (Diagnostics.text errors)
+                Error 1
+            | None -> slowly ()
 
 /// `run`: the program, once or again whenever its code changes.
 let private run (options: Options) (surroundings: Surroundings) =

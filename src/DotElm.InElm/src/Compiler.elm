@@ -101,7 +101,7 @@ pathsOf catalog sources =
         ofLibraries =
             Dict.values catalog.packages
                 |> List.concatMap (.sources >> Dict.values)
-                |> List.map (\{ home, path } -> ( ( home.package, home.name ), String.replace "builtin/" "" path ))
+                |> List.map (\{ home, path } -> ( ( home.package, home.name ), path ))
     in
     ofLibraries ++ List.map (\{ name, path } -> ( ( "app", name ), path )) sources |> Dict.fromList
 
