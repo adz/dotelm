@@ -79,6 +79,7 @@ let private explained (reason: string) =
             | "File" -> "elm/file"
             | "Http" -> "elm/http"
             | "Regex" -> "elm/regex"
+            | "VirtualDom" -> "elm/html"
             | _ -> name
         let names = [ for line in without -> named (line.Substring missing.Length) ]
         let names = names |> List.distinct |> String.concat ", "

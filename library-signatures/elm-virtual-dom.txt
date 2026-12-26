@@ -1,0 +1,59 @@
+-- What the JavaScript behind elm/virtual-dom promises. Sources are pinned by SHA-256.
+package elm/virtual-dom 1.0.6 in vendor/elm-virtual-dom
+
+module VirtualDom 85f06afbc5f418f69c424ecc9b61969cc460444f97987054fb14d2a944d3bba8
+
+Elm.Kernel.VirtualDom.text : String.String -> VirtualDom.Node msg
+    in VirtualDom.text
+Elm.Kernel.VirtualDom.node : String.String -> List.List (VirtualDom.Attribute msg) -> List.List (VirtualDom.Node msg) -> VirtualDom.Node msg
+    in VirtualDom.node
+Elm.Kernel.VirtualDom.nodeNS : String.String -> String.String -> List.List (VirtualDom.Attribute msg) -> List.List (VirtualDom.Node msg) -> VirtualDom.Node msg
+    in VirtualDom.nodeNS
+Elm.Kernel.VirtualDom.keyedNode : String.String -> List.List (VirtualDom.Attribute msg) -> List.List (String.String, VirtualDom.Node msg) -> VirtualDom.Node msg
+    in VirtualDom.keyedNode
+Elm.Kernel.VirtualDom.keyedNodeNS : String.String -> String.String -> List.List (VirtualDom.Attribute msg) -> List.List (String.String, VirtualDom.Node msg) -> VirtualDom.Node msg
+    in VirtualDom.keyedNodeNS
+Elm.Kernel.VirtualDom.map : (a -> msg) -> VirtualDom.Node a -> VirtualDom.Node msg
+    in VirtualDom.map
+Elm.Kernel.VirtualDom.style : String.String -> String.String -> VirtualDom.Attribute msg
+    in VirtualDom.style
+Elm.Kernel.VirtualDom.property : String.String -> Json.Encode.Value -> VirtualDom.Attribute msg
+    in VirtualDom.property
+Elm.Kernel.VirtualDom.attribute : String.String -> String.String -> VirtualDom.Attribute msg
+    in VirtualDom.attribute
+Elm.Kernel.VirtualDom.attributeNS : String.String -> String.String -> String.String -> VirtualDom.Attribute msg
+    in VirtualDom.attributeNS
+Elm.Kernel.VirtualDom.mapAttribute : (a -> b) -> VirtualDom.Attribute a -> VirtualDom.Attribute b
+    in VirtualDom.mapAttribute
+Elm.Kernel.VirtualDom.noScript : String.String -> String.String
+    in VirtualDom.node VirtualDom.nodeNS VirtualDom.keyedNode VirtualDom.keyedNodeNS
+Elm.Kernel.VirtualDom.noOnOrFormAction : String.String -> String.String
+    in VirtualDom.attribute VirtualDom.attributeNS
+Elm.Kernel.VirtualDom.noInnerHtmlOrFormAction : String.String -> String.String
+    in VirtualDom.property
+Elm.Kernel.VirtualDom.noJavaScriptOrHtmlUri : String.String -> String.String
+    in VirtualDom.attribute VirtualDom.attributeNS
+Elm.Kernel.VirtualDom.noJavaScriptOrHtmlJson : Json.Encode.Value -> Json.Encode.Value
+    in VirtualDom.property
+
+-- A handler is a type of the package's own, so the number of its kind is handed over with it.
+Elm.Kernel.VirtualDom.on : String.String -> VirtualDom.Handler msg -> VirtualDom.Attribute msg
+    given toHandlerInt : (handler -> Basics.Int) -> String.String -> handler -> VirtualDom.Attribute msg
+    in VirtualDom.on
+
+Elm.Kernel.VirtualDom.lazy : (a -> VirtualDom.Node msg) -> a -> VirtualDom.Node msg
+    in VirtualDom.lazy
+Elm.Kernel.VirtualDom.lazy2 : (a -> b -> VirtualDom.Node msg) -> a -> b -> VirtualDom.Node msg
+    in VirtualDom.lazy2
+Elm.Kernel.VirtualDom.lazy3 : (a -> b -> c -> VirtualDom.Node msg) -> a -> b -> c -> VirtualDom.Node msg
+    in VirtualDom.lazy3
+Elm.Kernel.VirtualDom.lazy4 : (a -> b -> c -> d -> VirtualDom.Node msg) -> a -> b -> c -> d -> VirtualDom.Node msg
+    in VirtualDom.lazy4
+Elm.Kernel.VirtualDom.lazy5 : (a -> b -> c -> d -> e -> VirtualDom.Node msg) -> a -> b -> c -> d -> e -> VirtualDom.Node msg
+    in VirtualDom.lazy5
+Elm.Kernel.VirtualDom.lazy6 : (a -> b -> c -> d -> e -> f -> VirtualDom.Node msg) -> a -> b -> c -> d -> e -> f -> VirtualDom.Node msg
+    in VirtualDom.lazy6
+Elm.Kernel.VirtualDom.lazy7 : (a -> b -> c -> d -> e -> f -> g -> VirtualDom.Node msg) -> a -> b -> c -> d -> e -> f -> g -> VirtualDom.Node msg
+    in VirtualDom.lazy7
+Elm.Kernel.VirtualDom.lazy8 : (a -> b -> c -> d -> e -> f -> g -> h -> VirtualDom.Node msg) -> a -> b -> c -> d -> e -> f -> g -> h -> VirtualDom.Node msg
+    in VirtualDom.lazy8

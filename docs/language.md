@@ -36,7 +36,7 @@ again (R003).
 
 The elm/\* packages in `vendor/` compile from unmodified source, except for their JavaScript implementations and effect
 managers. Both are replaced through the .NET boundary. As in Elm, only elm/\* packages may declare operators.
-JavaScript kernel code, elm/browser and elm/html are not supported. Ports pass Elm's static checks but have no runtime
+JavaScript kernel code and elm/browser are not supported. Ports pass Elm's static checks but have no runtime
 implementation.
 
 There is no ML value restriction or implicit Int/Float coercion. Opaque unions remain nominal; aliases and record rows

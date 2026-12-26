@@ -23,6 +23,11 @@ the command line: `dotelm docs`, `dotelm docs Dict`, `dotelm docs Dict.get`, `do
 | [File.Select](File.Select.md) | Asks whoever uses a host's program to choose files. |
 | [FileSystem](FileSystem.md) | Files with text. |
 | [FlatArray](FlatArray.md) | An array in one block of memory, for programs that change many items one after another |
+| [Html](Html.md) | The parts of a page: headings, text, lists, tables, forms. |
+| [Html.Attributes](Html.Attributes.md) | What a part of a page has: a class, a link, a value, a style. |
+| [Html.Events](Html.Events.md) | The messages that a part of a page gives, such as when someone presses it. |
+| [Html.Keyed](Html.Keyed.md) | Lists in a page whose items have names, so that they can move. |
+| [Html.Lazy](Html.Lazy.md) | Parts of a page that are made again only when what they show changes. |
 | [Http](Http.md) | Send HTTP requests. |
 | [Jobs](Jobs.md) | Several loops and jobs in one program, and what goes between them. |
 | [Json.Decode](Json.Decode.md) | Reads JSON into values. |
@@ -52,3 +57,4 @@ the command line: `dotelm docs`, `dotelm docs Dict`, `dotelm docs Dict.get`, `do
 | [Url.Builder](Url.Builder.md) | Makes a web address. |
 | [Url.Parser](Url.Parser.md) | Turns the path of a web address into a value. |
 | [Url.Parser.Query](Url.Parser.Query.md) | Reads what comes after the ? of a web address. |
+| [VirtualDom](VirtualDom.md) | What Html is made of. A package of your own may need it. |

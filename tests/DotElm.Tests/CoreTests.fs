@@ -49,7 +49,7 @@ let private gives (expected, log) body = givesInOrders (expected, log, log) body
 let private logged = "t name x = Debug.log name x\n"
 
 [<Fact>]
-let ``every library module becomes core that holds together`` () = Assert.Equal(34, (lower []).Count)
+let ``every library module becomes core that holds together`` () = Assert.Equal(43, (lower []).Count)
 
 [<Fact>]
 let ``a large application becomes core that holds together`` () =
@@ -61,7 +61,7 @@ let ``a large application becomes core that holds together`` () =
             Path = $"src/{name}.elm"
             Text = text
         })
-    Assert.Equal(46, (lower sources).Count)
+    Assert.Equal(55, (lower sources).Count)
 
 /// elm/core's `List` functions that compiled code replaces with loops: the core still has Elm's own.
 [<Fact>]

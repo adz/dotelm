@@ -40,6 +40,11 @@ import Dict exposing (Dict)
 import File exposing (File)
 import File.Download
 import File.Select
+import Html exposing (Html)
+import Html.Attributes as HA
+import Html.Events as HV
+import Html.Keyed
+import Html.Lazy
 import Http
 import Json.Decode as D
 import Json.Encode as E
@@ -425,6 +430,70 @@ all regex = Regex.find regex >> List.map .match
         "Regex.replace (plain \"a*\") (\\_ -> \"x\") \"aab\"", "\"xxbx\""
         "Regex.split (plain \"\") \"abc\"", "[\"\",\"abc\"]"
         "[ plain \"a\" == plain \"a\", plain \"a\" == with True False \"a\" ]", "[True,False]"
+    ]
+
+[<Fact>]
+let ``a page is shown as the HTML that says the same`` () =
+    let definitions =
+        "div : List (Html.Attribute msg) -> Html msg\ndiv attributes = Html.div attributes []\n\n"
+        + "choice : List (Html.Attribute msg) -> String -> Html msg\n"
+        + "choice attributes said = Html.option attributes [ Html.text said ]\n"
+    shows definitions [
+        "Html.p [] [ Html.text \"<b> & 'c' \\\"d\\\"\" ]", "<p>&lt;b&gt; &amp; &#39;c&#39; &quot;d&quot;</p>"
+        "Html.br [] []", "<br>"
+        "div [ HA.id \"1\", HA.id \"2\", HA.title \"\\\">\" ]", "<div id=\"2\" title=\"&quot;&gt;\"></div>"
+        "div [ HA.class \"a\", HA.classList [ ( \"b\", True ), ( \"c\", False ) ], HA.class \"d\" ]",
+        "<div class=\"a b d\"></div>"
+        "div [ HA.hidden True, HA.hidden False, HA.contenteditable True, HA.spellcheck False ]",
+        "<div contentEditable=\"true\" spellcheck=\"false\"></div>"
+        "div [ HA.property \"some\" (E.list E.int [ 1 ]), HA.property \"size\" (E.float 1.5) ]",
+        "<div size=\"1.5\"></div>"
+        "Html.label [ HA.for \"x\", HV.onClick 1 ] [] |> Html.map String.fromInt", "<label for=\"x\"></label>"
+        "Html.Keyed.ul [] [ ( \"1\", Html.Lazy.lazy2 (\\a b -> Html.text (a ++ b)) \"x\" \"y\" ) ]", "<ul>xy</ul>"
+        // A browser takes these as properties of the element around the text.
+        "Html.textarea [ HA.value \"\\n</textarea>\" ] []", "<textarea>\n\n&lt;/textarea&gt;</textarea>"
+        "Html.select [ HA.value \"2\" ] [ choice [ HA.selected True ] \"1\", choice [] \"2\" ]",
+        "<select><option>1</option><option selected=\"\">2</option></select>"
+        // Nothing in a page can start a script.
+        "Html.node \"SCRIPT\" [] [ Html.text \"f()\" ]", "<p>f()</p>"
+        "div [ HA.attribute \"onclick\" \"f()\", HA.property \"innerHTML\" (E.string \"<b>\") ]",
+        "<div data-onclick=\"f()\" data-innerHTML=\"&lt;b&gt;\"></div>"
+        "Html.a [ HA.href \"\\u{0001} Java\\nScript:f()\" ] []", "<a href=\"\"></a>"
+        "Html.img [ HA.src \"data:text/html,x\" ] []", "<img src=\"\">"
+        "Html.node \"style\" [] [ Html.text \"a > b {} </style>\" ]", "<style>a > b {} <\\/style></style>"
+        // A browser ignores text as such a property, but not as an attribute.
+        "div [ HA.property \"onclick\" (E.string \"f()\"), HA.property \"formaction\" (E.string \"/x\") ]",
+        "<div data-onclick=\"f()\" data-formaction=\"/x\"></div>"
+        // Inside an svg a browser reads elements in a style too.
+        "Html.node \"style\" [] [ Html.text \"<img src=x onerror=f()> (1px <= width) <!--\" ]",
+        "<style>< img src=x onerror=f()> (1px <= width) <\\!--</style>"
+        "div [ HA.style \"backgroundColor\" \"red\", HA.style \"--Own\" \"1\" ]",
+        "<div style=\"background-color:red;--Own:1;\"></div>"
+        // One style cannot bring another.
+        "div [ HA.style \"color\" \"red\", HA.style \"background\" \"url('a;b')\" ]",
+        "<div style=\"color:red;background:url(&#39;a;b&#39;);\"></div>"
+        "div ([ \"1;top:0\", \"'\", \"url(\", \"a)\", \"/* \", \"}\", \"\\\\\" ] |> List.map (HA.style \"left\"))",
+        "<div></div>"
+        "div [ HA.style \"left:0;top\" \"1\" ]", "<div></div>"
+        "[ HA.id \"a\", HA.id \"b\", HA.title \"a\" ] |> List.map (\\one -> div [ one ] == div [ HA.id \"a\" ])",
+        "[True,False,False]"
+    ]
+
+[<Theory>]
+[<InlineData("Html.node \"p onclick=f()\" [] []")>]
+[<InlineData("Html.node \"!--\" [] []")>]
+[<InlineData("Html.node \"\" [] []")>]
+[<InlineData("Html.p [ HA.attribute \"x><b\" \"\" ] []")>]
+let ``a name that no browser takes is a fault`` part =
+    let program = make $"page = {part} |> Debug.toString\n" [ "page" ] None
+    let fault = Assert.ThrowsAny<Exception>(fun () -> program.Show("Main", "page") |> ignore)
+    Assert.Contains("cannot be the name of", string fault)
+
+[<Fact>]
+let ``a page may be very deep`` () =
+    shows "deep = List.foldl (\\_ inside -> Html.b [] [ inside ]) (Html.text \"x\") (List.range 1 100000)\n" [
+        "Debug.toString deep |> String.length", "700001"
+        "deep == Html.map identity deep", "False"
     ]
 
 /// What a program notes down with these services, and a clock that skips the waiting.

@@ -102,4 +102,4 @@ The MCP server offers the `test` tool, with `test`, `count` and `seed`. It has n
 
 ## Not yet
 
-- `Test.Html` needs `elm/html` and `elm/virtual-dom`, which dotelm does not have. Importing it is an error that says so.
+- `Test.Html`. Importing it is an error that says so.

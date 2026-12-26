@@ -13,7 +13,7 @@ let ``seeded vendor truncations deletions and swaps always return within the tim
         Task.Run(fun () ->
             let root = Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, "../../vendor"))
             let files = Directory.GetFiles(root, "*.elm", SearchOption.AllDirectories) |> Array.sort
-            Assert.Equal(78, files.Length)
+            Assert.Equal(87, files.Length)
             let random = Random(0x5EED19)
             let mutable visits = 0
             let visit path label source =
@@ -44,6 +44,6 @@ let ``seeded vendor truncations deletions and swaps always return within the tim
                 for position in 0 .. source.Length - 1 do
                     if Char.IsSurrogate source[position] then
                         visit path $"delete surrogate {position}" (source.Remove(position, 1))
-            Assert.True(visits >= 78 * 49))
+            Assert.True(visits >= 87 * 49))
     do! worker.WaitAsync(TimeSpan.FromSeconds 90.)
 }

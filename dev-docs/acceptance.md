@@ -17,7 +17,7 @@ installing.
 | 3: Checker | Vendored sources check with kernel signatures; bad programs give all text and structured errors |
 | 4: Core and primitives | elm/core's tests pass; every Int overflow crashes; overflow-check cost is measured |
 | 5: Boundary | The public-boundary cases below pass |
-| 6: Other packages | json, bytes, url, parser, regex, random, time, file, http match docs; http has a local server |
+| 6: Other packages | json, bytes, url, parser, regex, html, random, time, file, http match docs; http uses a server |
 | 7: .NET use | C# and F# projects each call Elm and supply a foreign module |
 | 8: Incremental builds | An implementation edit recompiles only its module |
 | 9: Checks | Counterexamples fail in compiled code, including overflow; fresh/cached throughput meets the 1 s gate |

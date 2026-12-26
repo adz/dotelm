@@ -120,6 +120,11 @@ let private purposes =
         "File", "Files that a host lets someone choose. A program's own files are in FileSystem."
         "File.Download", "Gives a file to whoever uses a host's program."
         "File.Select", "Asks whoever uses a host's program to choose files."
+        "Html", "The parts of a page: headings, text, lists, tables, forms."
+        "Html.Attributes", "What a part of a page has: a class, a link, a value, a style."
+        "Html.Events", "The messages that a part of a page gives, such as when someone presses it."
+        "Html.Keyed", "Lists in a page whose items have names, so that they can move."
+        "Html.Lazy", "Parts of a page that are made again only when what they show changes."
         "Json.Decode", "Reads JSON into values."
         "Json.Encode", "Writes values as JSON."
         "List", "Lists: map, filter, sort, fold and the like."
@@ -141,6 +146,7 @@ let private purposes =
         "Url.Builder", "Makes a web address."
         "Url.Parser", "Turns the path of a web address into a value."
         "Url.Parser.Query", "Reads what comes after the ? of a web address."
+        "VirtualDom", "What Html is made of. A package of your own may need it."
     ]
 
 /// The first sentence, for a list.

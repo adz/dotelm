@@ -1,0 +1,32 @@
+-- What the JavaScript behind elm/html promises: that of elm/virtual-dom. Sources are pinned by SHA-256.
+package elm/html 1.0.1 in vendor/elm-html
+
+module Html 786dd0ee8617af3c9f2734e8ab4436cf51a8e78c7ab14ae53d5b604e0a018a0c
+module Html.Attributes 337c5fd650f3928a9c58f9f155ea49b7c70543fcbd2e7c3d1d6e10a1baf2e2f2
+module Html.Events 294468ac7bf6fabb0b1aa49969fa4c66f7fa185e63323efcf901a26dc21ba34b
+module Html.Keyed 346e9fe65945ccedc250e5d5cc739fe3505dc9be37bcb93fd311527964b55ff7
+module Html.Lazy e6ec7de40a8c6318a055898a144e8cc56b2c9b32f7694be1bf223e98db6cd031
+
+Elm.Kernel.VirtualDom.node : String.String -> List.List (VirtualDom.Attribute msg) -> List.List (VirtualDom.Node msg) -> VirtualDom.Node msg
+    in Html.section Html.nav Html.article Html.aside Html.h1 Html.h2 Html.h3 Html.h4 Html.h5 Html.h6 Html.header
+    in Html.footer Html.address Html.main_ Html.p Html.hr Html.pre Html.blockquote Html.ol Html.ul Html.li Html.dl
+    in Html.dt Html.dd Html.figure Html.figcaption Html.div Html.a Html.em Html.strong Html.small Html.s Html.cite
+    in Html.q Html.dfn Html.abbr Html.time Html.code Html.var Html.samp Html.kbd Html.sub Html.sup Html.i Html.b
+    in Html.u Html.mark Html.ruby Html.rt Html.rp Html.bdi Html.bdo Html.span Html.br Html.wbr Html.ins Html.del
+    in Html.img Html.iframe Html.embed Html.object Html.param Html.video Html.audio Html.source Html.track
+    in Html.canvas Html.math Html.table Html.caption Html.colgroup Html.col Html.tbody Html.thead Html.tfoot Html.tr
+    in Html.td Html.th Html.form Html.fieldset Html.legend Html.label Html.input Html.button Html.select
+    in Html.datalist Html.optgroup Html.option Html.textarea Html.output Html.progress Html.meter Html.details
+    in Html.summary Html.menuitem Html.menu
+Elm.Kernel.VirtualDom.property : String.String -> Json.Encode.Value -> VirtualDom.Attribute msg
+    in Html.Attributes.stringProperty Html.Attributes.boolProperty
+Elm.Kernel.VirtualDom.attribute : String.String -> String.String -> VirtualDom.Attribute msg
+    in Html.Attributes.contextmenu Html.Attributes.draggable Html.Attributes.itemprop Html.Attributes.tabindex
+    in Html.Attributes.height Html.Attributes.width Html.Attributes.list Html.Attributes.minlength
+    in Html.Attributes.maxlength Html.Attributes.size Html.Attributes.form Html.Attributes.cols Html.Attributes.rows
+    in Html.Attributes.media Html.Attributes.rel Html.Attributes.datetime Html.Attributes.pubdate
+    in Html.Attributes.colspan Html.Attributes.rowspan Html.Attributes.manifest
+Elm.Kernel.VirtualDom.noJavaScriptOrHtmlUri : String.String -> String.String
+    in Html.Attributes.src
+Elm.Kernel.VirtualDom.noJavaScriptUri : String.String -> String.String
+    in Html.Attributes.action Html.Attributes.href

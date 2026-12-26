@@ -32,6 +32,21 @@ JavaScript refuses gives `Nothing`.
 - Two `Regex` are equal when they have the same pattern and options.
 - Native programs cannot use this package yet.
 
+## elm/html and elm/virtual-dom
+
+A page is data, and `Debug.toString` shows it as HTML text. Text and values are escaped. As in a browser, a page cannot hold a
+script, a handler written as text, or an address that starts one.
+
+- HTML text has no handlers, so what `Html.Events` adds is not in it.
+- `value` of a `textarea` becomes the text in it, and `value` of a `select` marks the option.
+- A property that is a list, an object or null is left out, because HTML text cannot say it. So is a style that would end early and
+  bring another one.
+- `backgroundColor` and `background-color` are the same style.
+- In the text of a `style` element, a space or `\` goes after a `<` that would start a tag.
+- An element or attribute with a name that a browser refuses, such as one with a space, is a fault, as it is there.
+- `Html.Lazy` makes its part at once.
+- Native programs cannot use these packages yet.
+
 ## elm/file
 
 A host gives an `IFiles`, which asks for files and takes downloads. As in a browser, choosing may never finish, and a download gives no
