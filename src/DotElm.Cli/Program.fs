@@ -672,6 +672,29 @@ let private mistakesAndCatalog options sources =
     |> Flow.scoped
     |> Host.get
 
+/// The answer for a project with tests and without rules or recordings, which the compiler in Elm gives in much less
+/// time. Nothing for another project, or for one with errors.
+let private withTestsOnly options surroundings (sources: SourceFile list) : (string list * Everything.Answer) option =
+    let project: string = Map.find "--project" options
+    // Whether there are rules, only the compiler knows. With these it does not have to be asked.
+    let hasRules (source: SourceFile) =
+        source.Path.StartsWith("checks/", StringComparison.Ordinal)
+        || Regex.IsMatch(source.Text, @"^\s*(requires|ensures|invariant)\b", RegexOptions.Multiline)
+    let recordings = Path.Combine(project, "tests", "recordings")
+    if
+        not (List.exists TestAdapter.isSuite sources)
+        || List.exists hasRules sources
+        || Files.now (FileSystem.directoryExists recordings)
+    then
+        None
+    else
+        forElm options sources
+        |> Option.bind (fun library ->
+            Timing.step "the tests" (fun () ->
+                TestSuite.withoutRules library (assemblies options) project surroundings)
+            |> Option.map (fun report ->
+                Bootstrap.noticesUnder library.RepeatedImports sources, Everything.withTests report))
+
 /// Says what one check finds, and gives the exit code. `stays` starts a process that goes on looking, if there may be
 /// one, and says whether it did.
 let private sayCheck (check: Resident.Check) say everywhere (stays: unit -> bool) =
@@ -714,7 +737,7 @@ let private checkEverything (options: Options) (surroundings: Surroundings) =
                 watchEverything checker project everywhere
             | Some place when has "--stay" -> stay options catalog checker place
             | _ -> sayCheck (checkOnce catalog checker sources everywhere) (tell last.Keep) everywhere stays
-        let alone () =
+        let all () =
             match (if goesOn then None, verificationCatalog options () else mistakesAndCatalog options sources) with
             | Some(notices, errors), _ ->
                 let answer = Everything.withMistakes errors
@@ -725,6 +748,18 @@ let private checkEverything (options: Options) (surroundings: Surroundings) =
                 Everything.exitCode answer
             | None, Error problems -> problem (Diagnostics.text problems)
             | None, Ok catalog -> thorough catalog
+        /// Only for whoever goes on with a process that stays: that looks for what is missing.
+        let alone () =
+            match (if everywhere || place.IsNone then None else withTestsOnly options surroundings sources) with
+            | None -> all ()
+            | Some(notices, answer) ->
+                match Everything.exitCode answer with
+                | 0 when not (stays ()) -> all ()
+                | code ->
+                    List.iter Say.asideLine notices
+                    Say.text (Everything.text answer)
+                    if code = 0 then tell ignore Resident.Later else stays () |> ignore
+                    code
         match (if everywhere || goesOn then None else last.Find()) with
         | Some(notices, words) ->
             List.iter Say.asideLine notices

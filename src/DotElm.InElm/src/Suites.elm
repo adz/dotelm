@@ -1,4 +1,4 @@
-module Suites exposing (path, source)
+module Suites exposing (hasRules, path, source)
 
 {-| How the tests of a project get to run. A small module is written that names all of them, and Test.DotElm, which
 dotelm adds to the test library, runs the one that is asked for.
@@ -42,7 +42,41 @@ source pathOf modules =
         isUnused { definition } =
             not (Set.member (keyOf definition.name) reached) && holdsTests (typeOf definition.body)
     in
-    text (roots |> List.map (root pathOf)) (written |> List.filter isUnused |> List.map (place pathOf)) (homes roots)
+    text
+        (roots |> List.map (root pathOf))
+        (written |> List.filter isUnused |> List.map (place pathOf))
+        (homes roots)
+
+
+{-| Whether anything has to be proved: a condition or an invariant anywhere, or an exposed property.
+-}
+hasRules : (ModuleId -> String) -> List Module -> Bool
+hasRules pathOf modules =
+    let
+        isProperty { isExposed, definition } =
+            isExposed && givesBool (typeOf definition.body)
+
+        isForRules home =
+            pathOf home |> String.split "/" |> List.any (\part -> part == "checks" || part == "tests")
+
+        isRuled item =
+            not (List.isEmpty item.conditions && List.isEmpty item.invariants)
+                || (item.home.package == "app" && isForRules item.home && List.any isProperty (definitionsOf item))
+    in
+    List.any isRuled modules
+
+
+givesBool : Type -> Bool
+givesBool kind =
+    case kind of
+        Function _ result ->
+            givesBool result
+
+        Named { home, name } [] ->
+            home.name == [ "Basics" ] && name == "Bool"
+
+        _ ->
+            False
 
 
 type alias Written =
@@ -198,5 +232,12 @@ text roots unused modules =
     in
     [ "module Generated.Tests exposing (program)", "", "import Test.DotElm" ]
         ++ List.map ((++) "import ") modules
-        ++ [ "", "", "program =", "    Test.DotElm.program", listed roots, listed unused, "" ]
+        ++ [ ""
+           , ""
+           , "program ="
+           , "    Test.DotElm.program"
+           , listed roots
+           , listed unused
+           , ""
+           ]
         |> String.join "\n"

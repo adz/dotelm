@@ -49,6 +49,9 @@ let withMistakes (problems: Diagnostic list) : Answer =
     let nothing = TestSuite.nothing Verification.defaults
     { Report = { nothing with Results = List.map mistake problems }; Says = true; Kept = 0 }
 
+/// The answer for a project without errors that has tests and nothing else.
+let withTests (report: Verification.Report) : Answer = { Report = report; Says = not report.Results.IsEmpty; Kept = 0 }
+
 /// Repeats kept recordings in the project. Modules are only lowered when the project has some.
 type RecordingCheck =
     Held.Held

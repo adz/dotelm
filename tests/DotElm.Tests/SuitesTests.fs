@@ -42,7 +42,9 @@ let private both folder =
     let prepared =
         TestAdapter.prepare catalog.Value assemblies sources |> Result.defaultWith (Diagnostics.text >> failwith)
     let quick =
-        Assembled.tests id "Tests" folder none sources |> Option.defaultWith (fun () -> failwith "refused") |> started
+        Assembled.tests id "Tests" folder none false sources
+        |> Option.defaultWith (fun () -> failwith "refused")
+        |> started
     let described (root: TestAdapter.Root) =
         let start, finish = root.Range.Start, root.Range.End
         root.Id, root.Path, [ start.Offset; start.Line; start.Column; finish.Offset; finish.Line; finish.Column ]
@@ -237,6 +239,45 @@ let ``a run of the tests says the same`` () =
                 @ List.except (reported slow) quick
             if different.Length > 1 then failwith (String.Join("\n", $"{selection}" :: different)))
 
+let private few =
+    "module Few exposing (..)\n\nimport Expect\nimport Test\n\n\n"
+    + "suite =\n    Test.test \"few\" (\\_ -> Expect.equal 3 (1 + 1))\n"
+
+/// What the short way for a first check says of a project with these files, if it is for that project at all.
+let private withoutRules files work =
+    DotElm.Tests.Libraries.quickCompiler.Force() |> ignore
+    made (("tests/Few.elm", few) :: files) (fun folder ->
+        TestSuite.withoutRules none assemblies folder (TestSurroundings.current ()) |> work folder)
+
+[<Fact>]
+let ``a project with tests only is checked the same without the compiler in F#`` () =
+    withoutRules
+        [ "src/Half.elm", "module Half exposing (half)\n\n\nhalf number =\n    number // 2\n" ]
+        (fun folder quick ->
+            let checker = Everything.Checker(folder, catalog.Value, assemblies, TestSurroundings.current ())
+            let sources = Project.checks folder |> Host.run |> Result.defaultWith (string >> failwith)
+            let slow = checker.Check sources
+            let quick = Everything.withTests quick.Value
+            Assert.Contains("NOT OK: 1 problem.", Everything.text slow)
+            Assert.Equal(Everything.text slow, Everything.text quick)
+            Assert.Equal(Everything.exitCode slow, Everything.exitCode quick))
+
+[<Theory>]
+[<InlineData("src/Half.elm", "half : Int -> Int\nhalf number =\n    requires number > 0\n    number // 2", "NOT OK")>]
+[<InlineData("src/Half.elm",
+             "half : Int -> Int\nhalf number =\n    ensures result == number // 2\n    number // 2",
+             "rule")>]
+[<InlineData("tests/Half.elm", "half : Int -> Bool\nhalf number =\n    number // 2 < 5000000000000000000", "rule")>]
+[<InlineData("tests/Half.elm", "half number =\n    number // 2 == number", "rule")>]
+[<InlineData("checks/Half.elm", "half : Bool\nhalf =\n    4 // 2 == 2", "rule")>]
+[<InlineData("src/Half.elm", "half : Int -> Int\nhalf number =\n    number + \"2\"", "error T001")>]
+let ``a project with rules or errors is left to the whole check`` (path: string, text: string, says: string) =
+    withoutRules [ path, $"module Half exposing (half)\n\n\n{text}\n" ] (fun folder quick ->
+        let checker = Everything.Checker(folder, catalog.Value, assemblies, TestSurroundings.current ())
+        let sources = Project.checks folder |> Host.run |> Result.defaultWith (string >> failwith)
+        Assert.Contains(says, Everything.text (checker.Check sources))
+        Assert.True quick.IsNone)
+
 /// Its `Main` needs a runner that is not here.
 [<Fact>]
 let ``the tests of elm/core give the same`` () =
@@ -245,6 +286,15 @@ let ``the tests of elm/core give the same`` () =
         for path in Directory.GetFiles(from, "*.elm") -> "tests/Test/" + Path.GetFileName path, File.ReadAllText path
     ]
     Assert.True((made files both).Length > 100)
+
+[<Fact>]
+let ``the signatures of the changed test library are of its files`` () =
+    let folder = Path.Combine(root, "src/DotElm.Cli/verification/tests")
+    let signatures = File.ReadAllText(Path.Combine(folder, "elm-explorations-test.txt"))
+    for name in [ "Fuzz"; "DotElm" ] do
+        let text = File.ReadAllBytes(Path.Combine(folder, "Test", name + ".elm"))
+        let hash = Convert.ToHexStringLower(Security.Cryptography.SHA256.HashData text)
+        Assert.Contains($"module Test.{name} {hash}\n", signatures)
 
 /// The library's own file, and the same with calls that tell how far a test is.
 [<Fact>]

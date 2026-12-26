@@ -570,6 +570,7 @@ let private inOneProgram
     project
     (library: Native.Own)
     (assemblies: Reflection.Assembly list)
+    unlessRules
     (sessions: Sessions)
     sources
     : Prepared option =
@@ -598,7 +599,7 @@ let private inOneProgram
             }
             root
     ]
-    Assembled.tests id "Tests" project library sources
+    Assembled.tests id "Tests" project library unlessRules sources
     |> Option.bind (fun image ->
         let session = sessions.Take(true, image, references)
         let known = session.Run []
@@ -622,10 +623,23 @@ let private inOneProgram
 /// The same without the compiler in F#, unless it is needed: then `prepare` is asked.
 let runQuick library assemblies prepare project surroundings selection settings =
     let prepare sessions sources =
-        match inOneProgram project library assemblies sessions sources with
+        match inOneProgram project library assemblies false sessions sources with
         | Some prepared -> Ok prepared
         | None -> prepare sources |> Result.map ofAdapter
     runAll prepare project surroundings selection settings |> fst
+
+/// The report of a project that has tests and nothing to prove, which needs nothing of the compiler in F#. Nothing for
+/// any other project.
+let withoutRules library assemblies project surroundings : Report option =
+    let mutable isDone = true
+    let prepare sessions sources =
+        match inOneProgram project library assemblies true sessions sources with
+        | Some prepared -> Ok prepared
+        | None ->
+            isDone <- false
+            Error []
+    let report = runAll prepare project surroundings None defaults |> fst
+    if isDone then Some report else None
 
 /// Runs the tests, then writes the snapshots that differ from their approved files. Gives the paths it wrote, and what
 /// the run found apart from them. A test that did not pass has nothing to approve.

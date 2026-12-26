@@ -31,6 +31,7 @@ after it those that work in memory of their own. For .NET it is `dotnet` with th
 whose names start with `provided`. With `last-import-counts` before the name, a type can be named in two imports.
 
 For `tests` it is the .NET program that runs the project's tests, in which nothing is left out as unneeded.
+With `unless-rules` after it, a project that has something to prove gets no program.
 
 For `check` the answer is every error, as `Told` writes them, and no program. After it can come `last-import-counts`,
 and `library` for a project that is one.
@@ -58,8 +59,11 @@ compiled wanted libraries files =
                             let
                                 read =
                                     project (List.member "last-import-counts" settings) catalog
+
+                                unlessRules =
+                                    List.member "unless-rules" settings
                             in
-                            provided libraries |> Result.andThen (forTests read files)
+                            provided libraries |> Result.andThen (forTests unlessRules read files)
 
                         "dotnet" :: "last-import-counts" :: main ->
                             provided libraries |> Result.andThen (forDotNet (project True catalog) files (start main))
@@ -151,17 +155,22 @@ forDotNet read files main given =
 {-| The tests are only known once the types are, so the module that runs them is added after that.
 -}
 forTests :
-    (List ( String, String ) -> Result (List String) Project)
+    Bool
+    -> (List ( String, String ) -> Result (List String) Project)
     -> List ( String, String )
     -> Provided
     -> Result (List String) String
-forTests read files given =
+forTests unlessRules read files given =
     let
         pathIn paths { package, name } =
             Dict.get ( package, name ) paths |> Maybe.withDefault ""
 
         withTests { paths, modules } =
-            read (( Suites.path, Suites.source (pathIn paths) modules ) :: files)
+            if unlessRules && Suites.hasRules (pathIn paths) modules then
+                Err [ "The project has rules." ]
+
+            else
+                read (( Suites.path, Suites.source (pathIn paths) modules ) :: files)
     in
     read files
         |> Result.andThen withTests

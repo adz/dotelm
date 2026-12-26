@@ -90,7 +90,15 @@ let private made
 let build place name project (library: Native.Own) sources purpose : byte array option =
     made place name project library sources Project.Part.Program (wanted library.RepeatedImports purpose)
 
-/// The program that runs the project's tests, with `Test.DotElm.program` as its value. Nothing as with `build`.
-let tests place name project (library: Native.Own) sources : byte array option =
+/// The program that runs the project's tests, with `Test.DotElm.program` as its value. Nothing as with `build`, and
+/// with `unlessRules` also when the project has something to prove.
+let tests place name project (library: Native.Own) unlessRules sources : byte array option =
     let settings = if library.RepeatedImports = RepeatedImports.LastCounts then " last-import-counts" else ""
-    made place name project library sources Project.Part.Everything ("tests" + settings)
+    made
+        place
+        name
+        project
+        library
+        sources
+        Project.Part.Everything
+        ("tests" + settings + (if unlessRules then " unless-rules" else ""))
