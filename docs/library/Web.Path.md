@@ -1,5 +1,7 @@
 # Web.Path
 
+In the package dotelm/web. To use it: `dotelm install dotelm/web`
+
 Paths that both match requests and make links, so that a link always leads somewhere.
 
     order : Path (Int -> a) a

@@ -502,6 +502,8 @@ let ``the build command makes a native program`` () =
         let code, said = dotelm folder [ "new"; "shop" ]
         Assert.True((code = 0), said)
         write "shop/dotelm.json" """{ "libraries": [ "../euro" ] }"""
+        let code, said = dotelm folder [ "install"; "dotelm/flat-array"; "elm/json"; "--project"; "shop" ]
+        Assert.True((code = 0), said)
         let price = "FlatArray.repeat 3 1 |> FlatArray.set 1 40 |> FlatArray.push 0 |> FlatArray.foldl (+) 0"
         write "shop/src/Main.elm" (command $"Terminal.write (Euro.shown ({price}))")
         let code, said = build "out/shop"

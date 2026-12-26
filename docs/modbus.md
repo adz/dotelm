@@ -22,7 +22,7 @@ the program with Ctrl+C to see it leave the outputs off.
 
 ## Your own equipment
 
-Add `"dotelm/modbus": "1.0.0"` to the dependencies in `elm.json`, and say where the device is:
+Run `dotelm install dotelm/modbus`, and say where the device is:
 
 ```elm
 plc : Modbus.Device

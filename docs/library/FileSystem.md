@@ -1,5 +1,7 @@
 # FileSystem
 
+In the package dotelm/filesystem. To use it: `dotelm install dotelm/filesystem`
+
 Files with text. A failure says in words what went wrong, and with which file.
 
 To keep everything that happened, write each event down before you answer it, and work out the state from them when the

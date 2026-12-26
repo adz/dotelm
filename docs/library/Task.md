@@ -1,5 +1,7 @@
 # Task
 
+In the package elm/core.
+
 Tasks make it easy to describe asynchronous operations that may fail, like
 HTTP requests or writing to a database.
 

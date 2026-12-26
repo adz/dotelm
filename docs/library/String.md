@@ -1,5 +1,7 @@
 # String
 
+In the package elm/core.
+
 A built-in representation for efficient string manipulation. String literals
 are enclosed in `"double quotes"`. Strings are *not* lists of characters.
 

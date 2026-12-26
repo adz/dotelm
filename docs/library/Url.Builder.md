@@ -1,5 +1,7 @@
 # Url.Builder
 
+In the package elm/url. To use it: `dotelm install elm/url`
+
 In [the URI spec](https://tools.ietf.org/html/rfc3986), Tim Berners-Lee
 says a URL looks like this:
 

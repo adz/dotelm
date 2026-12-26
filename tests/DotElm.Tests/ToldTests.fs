@@ -31,7 +31,12 @@ let private same (files: (string * string) list) =
     inProject files (fun folder ->
         let sources = Project.sources folder |> value
         let settings = Settings.read folder |> value
-        let library: Native.Own = { RepeatedImports = settings.RepeatedImports; Folders = []; Code = [] }
+        let library: Native.Own = {
+            RepeatedImports = settings.RepeatedImports
+            Folders = []
+            Code = []
+            Listed = None
+        }
         let catalog =
             Catalogs.loadWith Project.libraries Libraries.builtIn
             |> value
@@ -120,7 +125,12 @@ let ``a check tells errors in rules and tests as the compiler in F# does`` () =
             "Fuzz.int", "Test.fuzz", 1
         ] do
         inProject (project body rule) (fun folder ->
-            let library: Native.Own = { RepeatedImports = RepeatedImports.Refused; Folders = []; Code = [] }
+            let library: Native.Own = {
+                RepeatedImports = RepeatedImports.Refused
+                Folders = []
+                Code = []
+                Listed = None
+            }
             let found = errorsOf folder library Project.Part.Everything
             Assert.Equal((body, expected = 1), (body, not found.IsEmpty))
             let code, said, _ = check folder []

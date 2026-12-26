@@ -1,7 +1,10 @@
 # Serving web pages
 
-This guide shows a program that answers browsers and other programs over HTTP. The library `Web` comes with dotelm, so
-there's nothing to install.
+This guide shows a program that answers browsers and other programs over HTTP. First add the packages that it uses:
+
+```bash
+dotelm install dotelm/web elm/html
+```
 
 ## A first page
 

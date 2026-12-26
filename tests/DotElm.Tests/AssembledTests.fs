@@ -21,7 +21,7 @@ let private catalog =
          |> Host.run
          |> Result.defaultWith (Diagnostics.text >> failwith))
 
-let private none: Native.Own = { RepeatedImports = RepeatedImports.Refused; Folders = []; Code = [] }
+let private none: Native.Own = { RepeatedImports = RepeatedImports.Refused; Folders = []; Code = []; Listed = None }
 
 let private quickly folder library purpose =
     // Makes the compiler when it is not there yet.

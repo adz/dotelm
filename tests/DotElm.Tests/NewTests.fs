@@ -109,6 +109,7 @@ let ``a change in a library makes the program again`` () =
         dotelm folder [ "new"; "tank"; "--control" ] |> expect 0 "Made tank"
         let tank = Path.Combine(folder, "tank")
         let main = Path.Combine(tank, "src", "Main.elm")
+        dotelm tank [ "install"; "dotelm/terminal" ] |> expect 0 "elm.json lists dotelm/terminal now"
         // One that ends by itself.
         File.WriteAllText(
             main,
@@ -204,6 +205,7 @@ let ``the program in the guide of a new project is right, and can keep what happ
         dotelm folder [ "new"; "door" ] |> expect 0 "Made door"
         let door = Path.Combine(folder, "door")
         Assert.Contains("docs/programs.md", File.ReadAllText(Path.Combine(door, "AGENTS.md")))
+        dotelm door [ "install"; "dotelm/filesystem" ] |> expect 0 ""
         let guide = File.ReadAllText(Path.Combine(door, "docs", "programs.md"))
         let modules = @"`((?:src|tests)/\w+\.elm)`[^`]*```elm\n(.*?)```"
         for shown in Regex.Matches(guide, modules, RegexOptions.Singleline) do

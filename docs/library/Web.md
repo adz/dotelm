@@ -1,5 +1,7 @@
 # Web
 
+In the package dotelm/web. To use it: `dotelm install dotelm/web`
+
 A web server: what it answers to which request.
 
     import Html

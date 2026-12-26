@@ -1,5 +1,7 @@
 # Basics
 
+In the package elm/core.
+
 Tons of useful functions that get imported by default.
 
 ## Comparison

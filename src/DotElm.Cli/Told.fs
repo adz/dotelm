@@ -9,6 +9,7 @@ open Axial.FileSystem
 open DotElm.Cli.Host
 open DotElm.Compiler
 open DotElm.Compiler.Checking
+open DotElm.Compiler.Core
 
 let private plain (text: string) =
     let made = StringBuilder()
@@ -72,6 +73,29 @@ let private isLibrary (project: string) : Flow<Host, string, bool> = flow {
         return false
 }
 
+/// A project that is ready to be proved, or its errors.
+type Core =
+    | Program of CoreRead.Program
+    | Errors of Diagnostic list
+
+let private failed (reason: string) =
+    Say.asideLine $"The quick compiler failed, so the slower one checks this. Please report this: {reason}"
+    None
+
+/// The project as the prover needs it. Nothing when the compiler in F# has to make that.
+let core (project: string) (library: Native.Own) (sources: SourceFile list) : Core option =
+    match Host.run (Native.core project library Project.Part.Everything) with
+    | Error reason -> failed reason
+    | Ok None -> None
+    | Ok(Some(answer, _)) when answer.StartsWith("error", StringComparison.Ordinal) -> Some(Errors(read answer))
+    | Ok(Some(answer, places)) ->
+        let own = sources |> List.map (fun source -> source.Path, source.Text) |> Map.ofList
+        let textOf path =
+            match Map.tryFind path own with
+            | Some text -> text
+            | None -> FileSystem.readAllText places[path] |> Host.run |> Result.defaultWith (string >> failwith)
+        Timing.step "reading what it found" (fun () -> Some(Program(CoreRead.program textOf answer)))
+
 /// Every error in the project, or nothing when the compiler in F# has to look for them.
 let errors (project: string) (library: Native.Own) (part: Project.Part) : Diagnostic list option =
     let asked = flow {
@@ -80,6 +104,4 @@ let errors (project: string) (library: Native.Own) (part: Project.Part) : Diagno
     }
     match Host.run asked with
     | Ok found -> found |> Option.map read
-    | Error reason ->
-        Say.asideLine $"The quick compiler failed, so the slower one checks this. Please report this: {reason}"
-        None
+    | Error reason -> failed reason

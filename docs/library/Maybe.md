@@ -1,5 +1,7 @@
 # Maybe
 
+In the package elm/core.
+
 This library fills a bunch of important niches in Elm. A `Maybe` can help
 you with optional arguments, error handling, and records with optional fields.
 

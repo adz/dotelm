@@ -88,12 +88,35 @@ let areSound (root: string) (folders: string list) : Flow<Host, string, bool> =
 let loadWith root (folders: string list) : Flow<Host, Diagnostic list, Bootstrap.Catalog> =
     (load root, folders) ||> List.fold (fun catalog folder -> catalog |> Flow.bind (add folder))
 
+/// The names of the packages that a project may import from: those in its elm.json, and the libraries in the folders
+/// that its dotelm.json names. Nothing when it has no elm.json, or one without a list: then it may from every one.
+let listed (project: string) (folders: string list) : Flow<Host, string, string list option> =
+    let manifest folder = flow {
+        let path = Path.Combine(folder, "elm.json")
+        let! there = FileSystem.fileExists path
+        if there then
+            let! text = FileSystem.readAllText path
+            return Some text
+        else
+            return None
+    }
+    flow {
+        let! own = manifest project
+        match own |> Option.bind Bootstrap.listed with
+        | None -> return None
+        | Some names ->
+            let! others = folders |> Flow.traverse manifest
+            return Some(names @ List.choose (Option.bind Bootstrap.packageName) others)
+    }
+    |> Flow.mapError string
+
 /// The same catalog for the project in this folder.
 let forProject (folder: string) (catalog: Bootstrap.Catalog) : Flow<Host, Diagnostic list, Bootstrap.Catalog> =
     flow {
         let path = Path.Combine(folder, "elm.json")
         let! settings = Settings.read folder
-        let catalog = Bootstrap.withRepeatedImports settings.RepeatedImports catalog
+        let! listed = listed folder settings.Libraries
+        let catalog = catalog |> Bootstrap.withRepeatedImports settings.RepeatedImports |> Bootstrap.withListed listed
         let! there = FileSystem.fileExists path |> Flow.mapError string
         if there then
             let! manifest = FileSystem.readAllText path |> Flow.mapError string

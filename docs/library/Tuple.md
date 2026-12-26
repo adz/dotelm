@@ -1,5 +1,7 @@
 # Tuple
 
+In the package elm/core.
+
 Elm has built-in syntax for tuples, so you can define 2D points like this:
 
     origin : (Float, Float)

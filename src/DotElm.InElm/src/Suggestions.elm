@@ -1,4 +1,4 @@
-module Suggestions exposing (elsewhere, forModule, forQualifier)
+module Suggestions exposing (elsewhere, forModule, forQualifier, toInstall)
 
 {-| What to write instead of a module name that means nothing. Suggestions.fs of the compiler in F# says the same.
 -}
@@ -51,6 +51,13 @@ forModule wanted visible =
 
         found ->
             "Perhaps you mean " ++ all found ++ "."
+
+
+{-| For an import of a module whose package the project does not list.
+-}
+toInstall : String -> String
+toInstall package =
+    "Run dotelm install " ++ package ++ ", which adds it to elm.json."
 
 
 {-| For `Name.value` where `Name` is no import.

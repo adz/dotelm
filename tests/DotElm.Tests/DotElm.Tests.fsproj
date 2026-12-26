@@ -115,6 +115,8 @@
     <Compile Include="ToldTests.fs" />
     <Compile Include="AssembledTests.fs" />
     <Compile Include="SuitesTests.fs" />
+    <Compile Include="CoreReadTests.fs" />
+    <Compile Include="InstallTests.fs" />
     <Compile Include="HandleTests.fs" />
     <Compile Include="BindTests.fs" />
     <Compile Include="PackageTests.fs" />

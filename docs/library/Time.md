@@ -1,5 +1,7 @@
 # Time
 
+In the package elm/time. To use it: `dotelm install elm/time`
+
 Library for working with time and time zones.
 
 ## Posix

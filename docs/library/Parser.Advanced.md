@@ -1,5 +1,7 @@
 # Parser.Advanced
 
+In the package elm/parser. To use it: `dotelm install elm/parser`
+
 # Parsers
 
 

@@ -1,5 +1,7 @@
 # FlatArray
 
+In the package dotelm/flat-array. To use it: `dotelm install dotelm/flat-array`
+
 An array in one block of memory, for programs that change many items one after another: a grid, a buffer, a table of
 counts. The functions have the names and meanings of those in `Array`.
 

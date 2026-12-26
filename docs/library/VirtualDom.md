@@ -1,5 +1,7 @@
 # VirtualDom
 
+In the package elm/virtual-dom. To use it: `dotelm install elm/virtual-dom`
+
 API to the core diffing algorithm. Can serve as a foundation for libraries
 that expose more helper functions for HTML or SVG.
 

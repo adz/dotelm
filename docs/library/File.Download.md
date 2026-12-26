@@ -1,5 +1,7 @@
 # File.Download
 
+In the package elm/file. To use it: `dotelm install elm/file`
+
 Commands for downloading files.
 
 **SECURITY NOTE:** Browsers require that all downloads are initiated by a user

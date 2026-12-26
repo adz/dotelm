@@ -1,5 +1,7 @@
 # Html.Keyed
 
+In the package elm/html. To use it: `dotelm install elm/html`
+
 A keyed node helps optimize cases where children are getting added, moved,
 removed, etc. Common examples include:
 

@@ -1,5 +1,7 @@
 # Array
 
+In the package elm/core.
+
 Fast immutable arrays. The elements in an array must have the same type.
 
 ## Array

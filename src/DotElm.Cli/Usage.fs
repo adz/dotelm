@@ -6,6 +6,7 @@ open System
 /// Most of what anybody does, and where the rest is told.
 let overview =
     """dotelm new DIR [--control]        starts a project
+dotelm install PACKAGE            lets the project in this folder use a package, such as dotelm/web
 dotelm check --project .          is the program right? Types, rules and tests in one answer; --watch goes on
 dotelm run --project .            builds and runs it; arguments for the program come after --
 dotelm format --project .         lays the code out
@@ -28,6 +29,8 @@ let private commands =
 dotelm new DIR [--control]
     Starts a project in the new folder DIR: a small program that checks and runs, with a rule, a test and instructions
     for coding agents. With --control it is a control program with a pretend plant.
+dotelm install PACKAGE... [--project DIR]
+    Names each package in the project's elm.json. A project can only import from the packages that are named there.
 dotelm run --project DIR [--main Main.main] [--watch] [-- ARGUMENT...]
     Builds the program and runs it until it ends or is stopped, as by Ctrl+C. An unchanged program is not built again:
     it is kept in DIR/obj. With --watch it starts again from the beginning when its code changes; a version with errors

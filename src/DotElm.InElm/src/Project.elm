@@ -1,4 +1,4 @@
-module Project exposing (Outcome, Settings, Written, check, cores, mistakes)
+module Project exposing (Extent(..), Outcome, Settings, Written, check, cores, mistakes)
 
 {-| Checks a whole project: finds out what depends on what, and checks each module after everything it imports.
 -}
@@ -28,10 +28,11 @@ type alias Written =
 
 
 {-| Only a library may have foreign modules. With `lastCounts`, naming a type again in a second import replaces what
-the name meant.
+the name meant. The project may only import from the packages in `listed`, which has their names, and without that list
+from every one there is.
 -}
 type alias Settings =
-    { isLibrary : Bool, lastCounts : Bool }
+    { isLibrary : Bool, lastCounts : Bool, listed : Maybe (List String) }
 
 
 {-| Every error in the order of the files, and what each module without errors offers, those of the libraries
@@ -97,15 +98,16 @@ further. None of the others can use it, so they are not checked again.
 
 -}
 cores :
-    Settings
+    Extent
+    -> Settings
     -> Catalog
     -> List Written
     -> (List Core.Module -> Result String (Maybe Written))
     -> Result ( List Diagnostic, List String ) (List Core.Module)
-cores settings catalog written more =
+cores extent settings catalog written more =
     let
         found =
-            run Everything True settings catalog written
+            run extent True settings catalog written
 
         next modules =
             case more modules of
@@ -160,7 +162,8 @@ withOne written { plan, views, done } =
     group extended done [ key ] |> List.foldl (\( name, one ) -> Dict.insert name one) done |> Dict.values
 
 
-{-| Which modules to check: all, or the project's own and whatever those import, directly or not.
+{-| Which modules to check: all, or the project's own and whatever those import, directly or not. What lists the items
+of an array or a dictionary is one of those too when core is needed: two of them are compared with it.
 -}
 type Extent
     = Everything
@@ -182,9 +185,20 @@ moduleOf : Catalog -> Dict String (Dict (List String) (List ModuleId)) -> Source
 moduleOf catalog views source =
     let
         seen =
-            Dict.get source.home.package views |> Maybe.withDefault Dict.empty
+            Dict.get (viewOf source.home) views |> Maybe.withDefault Dict.empty
     in
     { source = source, visible = seen, edges = edgesOf catalog seen source }
+
+
+{-| What the compiler writes itself for a project may import from every package, listed or not.
+-}
+viewOf : ModuleId -> String
+viewOf { package, name } =
+    if List.head name == Just "Generated" then
+        "generated"
+
+    else
+        package
 
 
 run : Extent -> Bool -> Settings -> Catalog -> List Written -> Run
@@ -199,7 +213,8 @@ run extent needsCore settings catalog written =
         views =
             Set.fromList ("app" :: Dict.keys catalog.packages)
                 |> Set.toList
-                |> List.map (\package -> ( package, visibleTo catalog sources package ))
+                |> List.map (\package -> ( package, visibleTo settings.listed catalog sources package ))
+                |> (::) ( "generated", visibleTo Nothing catalog sources "app" )
                 |> Dict.fromList
 
         modules =
@@ -208,9 +223,18 @@ run extent needsCore settings catalog written =
                     Dict.map (\_ -> moduleOf catalog views) sources
 
                 Reached ->
+                    let
+                        listing =
+                            if needsCore then
+                                Dict.values catalog.contents |> List.map (.home >> keyOf)
+
+                            else
+                                []
+                    in
                     sources
                         |> Dict.keys
                         |> List.filter (\( package, _ ) -> package == "app")
+                        |> List.append listing
                         |> ledTo (\key -> Dict.get key sources |> Maybe.map (moduleOf catalog views)) Dict.empty
 
         plan =
@@ -314,8 +338,8 @@ type alias Edges =
     { targets : List Key, errors : List Diagnostic }
 
 
-visibleTo : Catalog -> Dict Key Source -> String -> Dict (List String) (List ModuleId)
-visibleTo catalog sources package =
+visibleTo : Maybe (List String) -> Catalog -> Dict Key Source -> String -> Dict (List String) (List ModuleId)
+visibleTo listed catalog sources package =
     let
         exposedBy id =
             Dict.get id catalog.packages
@@ -332,7 +356,7 @@ visibleTo catalog sources package =
                     found.needs
 
                 Nothing ->
-                    Dict.keys catalog.packages
+                    Dict.keys catalog.packages |> List.filter (isListed listed)
 
         add home =
             Dict.update home.name (Maybe.withDefault [] >> (::) home >> Just)
@@ -342,6 +366,18 @@ visibleTo catalog sources package =
         ++ borrowed catalog package
         |> List.foldr add Dict.empty
         |> Dict.map (\_ -> nearest catalog package)
+
+
+isListed : Maybe (List String) -> String -> Bool
+isListed listed id =
+    listed |> Maybe.map (List.member (nameOfPackage id)) |> Maybe.withDefault True
+
+
+{-| Without its version.
+-}
+nameOfPackage : String -> String
+nameOfPackage id =
+    id |> String.split "@" |> List.head |> Maybe.withDefault id
 
 
 {-| Of modules with one name, a library's or project's own goes before those of other libraries, and those before the
@@ -413,7 +449,7 @@ edgesOf catalog seen source =
                 ( found, reports )
 
             else
-                case target catalog seen name of
+                case target catalog source.home seen name of
                     Ok home ->
                         ( keyOf home :: found, reports )
 
@@ -434,10 +470,11 @@ edgesOf catalog seen source =
 -}
 target :
     Catalog
+    -> ModuleId
     -> Dict (List String) (List ModuleId)
     -> QualifiedName
     -> Result (Reports.Reports -> Reports.Reports) ModuleId
-target catalog seen (At range parts) =
+target catalog from seen (At range parts) =
     let
         packages =
             Dict.values catalog.packages
@@ -451,6 +488,17 @@ target catalog seen (At range parts) =
                     >> Tuple.second
                     >> Reports.advise (Suggestions.forModule parts (Dict.keys seen))
                 )
+
+        -- All that a package exposes to a project is seen, unless the project does not list it.
+        unlisted =
+            if Dict.member from.package catalog.packages then
+                Nothing
+
+            else
+                Dict.toList catalog.packages
+                    |> List.filter (Tuple.second >> .exposed >> List.member parts)
+                    |> List.head
+                    |> Maybe.map (Tuple.first >> nameOfPackage)
     in
     case ( packages |> List.filterMap (.unavailable >> Dict.get parts), Dict.get parts seen ) of
         ( needed :: _, _ ) ->
@@ -472,11 +520,24 @@ target catalog seen (At range parts) =
                 ("'" ++ dotted parts ++ "' in " ++ (homes |> List.map .package |> List.sort |> String.join ", "))
 
         ( [], Nothing ) ->
-            if packages |> List.any (.sources >> Dict.member parts) then
-                missing "unexposed"
+            case unlisted of
+                Just package ->
+                    Err
+                        (Reports.report "R001"
+                            range
+                            "a module of a package that elm.json lists"
+                            ("module '" ++ dotted parts ++ "' of " ++ package)
+                            []
+                            >> Tuple.second
+                            >> Reports.advise (Suggestions.toInstall package)
+                        )
 
-            else
-                missing "unknown"
+                Nothing ->
+                    if packages |> List.any (.sources >> Dict.member parts) then
+                        missing "unexposed"
+
+                    else
+                        missing "unknown"
 
 
 

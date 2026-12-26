@@ -1,5 +1,7 @@
 # Connection
 
+In the package dotelm/connection. To use it: `dotelm install dotelm/connection`
+
 Sends and receives bytes over TCP, for protocols of your own.
 
 Every number of milliseconds is a limit: when it has passed, the task fails. After a failure, close the connection and

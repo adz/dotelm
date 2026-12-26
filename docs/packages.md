@@ -1,6 +1,18 @@
-# Elm's packages on .NET
+# Packages
 
-The sources are Elm's own, unchanged. This is where their behaviour is not exactly a browser's.
+A project can import the modules of the packages that its `elm.json` lists, and no others. To list one:
+
+```bash
+dotelm install dotelm/web
+```
+
+It writes the package with its version into the `elm.json` of the project in this folder. All packages come with dotelm,
+so nothing is downloaded. [library/README.md](library/README.md) names every module with its package. A package for tests,
+such as `elm-explorations/test`, goes under `test-dependencies`, and only `checks/` and `tests/` should import it.
+
+A library of your own is a folder that `dotelm.json` names ([dotnet.md](dotnet.md)). It needs no line in `elm.json`.
+
+Elm's own packages are unchanged. The rest of this page says where they do not behave exactly as in a browser.
 
 ## elm/json
 

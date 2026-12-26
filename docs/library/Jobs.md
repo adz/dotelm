@@ -1,5 +1,7 @@
 # Jobs
 
+In the package dotelm/control. To use it: `dotelm install dotelm/control`
+
 Several loops and jobs in one program, and what goes between them.
 
 ## together

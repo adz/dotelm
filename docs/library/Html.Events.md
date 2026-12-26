@@ -1,5 +1,7 @@
 # Html.Events
 
+In the package elm/html. To use it: `dotelm install elm/html`
+
 It is often helpful to create an [Custom Type][] so you can have many different kinds
 of events as seen in the [TodoMVC][] example.
 

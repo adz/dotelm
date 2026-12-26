@@ -1,5 +1,7 @@
 # Debug
 
+In the package elm/core.
+
 This module can be useful while _developing_ an application. It is not
 available for use in packages or production.
 

@@ -1,10 +1,11 @@
 # Instructions for coding agents
 
-This is Elm, compiled by dotelm to .NET. There is no browser and no `Html`.
+This is Elm, compiled by dotelm to .NET. There is no browser.
 
 - Run `dotelm test --project .` after every change. The work is done when it compiles and every test passes.
 - Before you write a program, read `docs/programs.md`.
-- Before you use a library, see what it has: `dotelm docs Terminal`.
+- Before you use a library, see what it has and which package it is in: `dotelm docs FileSystem`. A module can only be
+  imported when `elm.json` lists its package, which `dotelm install dotelm/filesystem` does.
 - For settings, let `main` take a record: `main : Settings -> Task String ()`. `dotelm run` fills it from
   `settings.json`, or from environment variables such as `SETTING_TCP_PORT` for `tcpPort`.
 - Put decisions in modules that only calculate, and keep `Task` in `Main`. Tests are in `tests/`.

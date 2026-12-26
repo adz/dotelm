@@ -1,5 +1,7 @@
 # Schema
 
+In the package dotelm/schema. To use it: `dotelm install dotelm/schema`
+
 One description of a type, beside it, that reads the type from JSON and writes it as JSON. The type stays as it is,
 and the names in the JSON can differ from its own.
 

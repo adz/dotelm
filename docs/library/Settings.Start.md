@@ -1,5 +1,7 @@
 # Settings.Start
 
+In the package dotelm/settings. To use it: `dotelm install dotelm/settings`
+
 What the compiler calls when `main` takes a record. A program says only `main : Settings -> Task String ()`.
 
 ## Program

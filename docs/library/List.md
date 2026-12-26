@@ -1,5 +1,7 @@
 # List
 
+In the package elm/core.
+
 You can create a `List` in Elm with the `[1,2,3]` syntax, so lists are
 used all over the place. This module has a bunch of functions to help you work
 with them!

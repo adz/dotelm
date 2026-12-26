@@ -1,5 +1,7 @@
 # Json.Decode
 
+In the package elm/json. To use it: `dotelm install elm/json`
+
 Turn JSON values into Elm values. Definitely check out this [intro to
 JSON decoders][guide] to get a feel for how this library works!
 

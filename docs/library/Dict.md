@@ -1,5 +1,7 @@
 # Dict
 
+In the package elm/core.
+
 A dictionary mapping unique keys to values. The keys can be any comparable
 type. This includes `Int`, `Float`, `Time`, `Char`, `String`, and tuples or
 lists of comparable types.

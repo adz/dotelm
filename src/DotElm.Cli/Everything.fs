@@ -52,6 +52,35 @@ let withMistakes (problems: Diagnostic list) : Answer =
 /// The answer for a project without errors that has tests and nothing else.
 let withTests (report: Verification.Report) : Answer = { Report = report; Says = not report.Results.IsEmpty; Kept = 0 }
 
+/// The quick answers, and for a rule they leave open the thorough one.
+let private prove (run: bool -> Result<Checks.Report, 'problem>) =
+    match run true with
+    | Ok quick when quick.Answers |> List.exists (fun answer -> answer.Verdict = Checks.Verdict.Unknown) ->
+        run false |> Result.map (fun thorough -> { thorough with Reused = quick.Reused })
+    | answer -> answer
+
+/// The rules proved and the tests that were run, together.
+let together (rules: Checks.Report) (tests: Verification.Report option) : Answer =
+    let tests = tests |> Option.defaultWith (fun () -> TestSuite.nothing Verification.defaults)
+    let report = { tests with Results = List.map proof rules.Answers @ tests.Results }
+    { Report = report; Says = not report.Results.IsEmpty; Kept = rules.Reused }
+
+/// What can be proved of a project that the compiler in Elm checked. It is kept in `memory`.
+let proveCore
+    (checkerOf: Map<GlobalName, GlobalName> -> Checks.Checker)
+    (program: Core.CoreRead.Program)
+    (memory: Remembered.Place option)
+    : Checks.Report =
+    let checker = checkerOf program.Contents
+    let before = memory |> Option.map (Remembered.load >> Host.get) |> Option.defaultValue Remembered.nothing
+    checker.Remember before.Proofs
+    let rules =
+        Timing.step "proving the rules" (fun () -> prove (fun quick -> Ok(checker.Run(program.Modules, quick = quick))))
+        |> Result.defaultWith (fun () -> invalidOp "A program that was read has no errors.")
+    let proofs = checker.Kept |> Seq.map (fun entry -> entry.Key, entry.Value) |> List.ofSeq
+    memory |> Option.iter (fun place -> Remembered.save place { before with Proofs = proofs } |> Host.get)
+    rules
+
 /// Repeats kept recordings in the project. Modules are only lowered when the project has some.
 type RecordingCheck =
     Held.Held
@@ -100,37 +129,32 @@ type Checker
         held <- next
         reply
 
-    /// The quick answers, and for a rule they leave open the thorough one.
-    let prove reply =
-        match proofs.Run(held.Snapshot, reply, quick = true) with
-        | Ok quick when quick.Answers |> List.exists (fun answer -> answer.Verdict = Checks.Verdict.Unknown) ->
-            proofs.Run(held.Snapshot, reply, quick = false)
-            |> Result.map (fun thorough -> { thorough with Reused = quick.Reused })
-        | answer -> answer
-
     member _.Check(sources: SourceFile list) : Answer =
         let reply = update sources
-        let proved () = Timing.step "proving the rules" (fun () -> prove reply)
+        let proved () =
+            Timing.step "proving the rules" (fun () ->
+                prove (fun quick -> proofs.Run(held.Snapshot, reply, quick = quick)))
         match (if reply.Diagnostics.IsEmpty then proved () else Error reply.Diagnostics) with
         | Error problems -> withMistakes problems
         | Ok rules ->
-            let nothing = TestSuite.nothing Verification.defaults
             answers <- rules.Answers
-            let report =
+            let tests =
                 if List.exists TestAdapter.isSuite sources then
                     Timing.step "the tests" (fun () ->
-                        TestSuite.runWith tests project surroundings None Verification.defaults)
+                        Some(TestSuite.runWith tests project surroundings None Verification.defaults))
                 else
-                    nothing
-            let report = { report with Results = List.map proof rules.Answers @ report.Results }
-            let report =
-                match recordings with
-                | Some check ->
-                    let found = Timing.step "recordings" (fun () -> check held reply (loweredModules reply))
-                    if found.IsEmpty then report else { report with Results = report.Results @ found }
-                | None -> report
+                    None
+            let answer = together rules tests
+            let found =
+                recordings
+                |> Option.map (fun check ->
+                    Timing.step "recordings" (fun () -> check held reply (loweredModules reply)))
+                |> Option.defaultValue []
             Timing.step "keeping what was found" remember
-            { Report = report; Says = not report.Results.IsEmpty; Kept = rules.Reused }
+            if found.IsEmpty then
+                answer
+            else
+                { answer with Report = { answer.Report with Results = answer.Report.Results @ found }; Says = true }
 
     /// Changes the program that was checked last in small ways for as long as it may, and gives the changes that
     /// nothing noticed. That is done where its text is new since the last time, or where something was missing then,

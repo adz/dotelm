@@ -1,5 +1,7 @@
 # Modbus
 
+In the package dotelm/modbus. To use it: `dotelm install dotelm/modbus`
+
 Reads and writes equipment that speaks Modbus TCP: PLCs, I/O modules, drives and meters.
 
 Addresses count from 0, as they travel. A manual that says 40001 means register 0, and 40011 register 10.

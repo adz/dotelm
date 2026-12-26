@@ -7,6 +7,7 @@ import Catalog exposing (Catalog)
 import Checked exposing (GlobalName, Type(..), TypeName, typeName)
 import Classes
 import Core exposing (Definition, Expr(..), Module)
+import CoreTold
 import Dict exposing (Dict)
 import Finishing
 import Flattening
@@ -15,7 +16,7 @@ import Instructions
 import Joining
 import Native
 import NativeLibrary
-import Project
+import Project exposing (Extent(..))
 import Provided exposing (Provided)
 import Reports exposing (Diagnostic)
 import Set exposing (Set)
@@ -28,13 +29,17 @@ import Told
 {-| For a program in C, `wanted` has the full name of the function that the part written by hand calls as `MAIN`, and
 after it those that work in memory of their own. For .NET it is `dotnet` with the name of the program's value, or
 `dotnet` alone when other .NET code calls all that the modules expose. The libraries then have files
-whose names start with `provided`. With `last-import-counts` before the name, a type can be named in two imports.
+whose names start with `provided`.
 
 For `tests` it is the .NET program that runs the project's tests, in which nothing is left out as unneeded.
-With `unless-rules` after it, a project that has something to prove gets no program.
+With `--unless-rules`, a project that has something to prove gets no program.
 
-For `check` the answer is every error, as `Told` writes them, and no program. After it can come `last-import-counts`,
-and `library` for a project that is one.
+For `core` it is every module that the project needs, as `CoreTold` writes them, or every error as `Told` does.
+
+For `check` the answer is every error, as `Told` writes them, and no program.
+
+With each can come `--last-import-counts`, by which a type can be named in two imports, `--library` for a project
+that is one, and `--listed=` with the names of the only packages that the project may import from, with commas between.
 
 A file has its path and its text. The answer says whether it is a program or what is wrong.
 
@@ -47,32 +52,33 @@ compiled wanted libraries files =
 
         Ok catalog ->
             let
-                start main =
-                    List.map named main |> List.head
+                ( options, words ) =
+                    String.words wanted |> List.partition (String.startsWith "--")
+
+                settings =
+                    settingsOf options
+
+                read =
+                    project settings catalog files
 
                 answer =
-                    case String.words wanted of
-                        "check" :: settings ->
+                    case words of
+                        [ "check" ] ->
                             Ok (everyError settings catalog files)
 
-                        "tests" :: settings ->
-                            let
-                                read =
-                                    project (List.member "last-import-counts" settings) catalog files
+                        [ "core" ] ->
+                            coreOrErrors settings catalog files
 
-                                unlessRules =
-                                    List.member "unless-rules" settings
-                            in
-                            provided libraries |> Result.andThen (forTests unlessRules read)
-
-                        "dotnet" :: "last-import-counts" :: main ->
-                            provided libraries |> Result.andThen (forDotNet (project True catalog files) (start main))
+                        [ "tests" ] ->
+                            provided libraries
+                                |> Result.andThen (forTests (List.member "--unless-rules" options) read)
 
                         "dotnet" :: main ->
-                            provided libraries |> Result.andThen (forDotNet (project False catalog files) (start main))
+                            provided libraries
+                                |> Result.andThen (forDotNet read (List.map named main |> List.head))
 
                         names ->
-                            project False catalog files (\_ _ -> Ok Nothing)
+                            read (\_ _ -> Ok Nothing)
                                 |> Result.andThen (inC (List.map named names))
             in
             case answer of
@@ -83,13 +89,44 @@ compiled wanted libraries files =
                     ( False, String.join "\n" faults )
 
 
-everyError : List String -> Catalog -> List ( String, String ) -> String
+settingsOf : List String -> Project.Settings
+settingsOf options =
+    let
+        listed option =
+            if String.startsWith "--listed=" option then
+                Just (option |> String.dropLeft 9 |> String.split "," |> List.filter ((/=) ""))
+
+            else
+                Nothing
+    in
+    { isLibrary = List.member "--library" options
+    , lastCounts = List.member "--last-import-counts" options
+    , listed = List.filterMap listed options |> List.head
+    }
+
+
+coreOrErrors : Project.Settings -> Catalog -> List ( String, String ) -> Result (List String) String
+coreOrErrors settings catalog files =
+    let
+        sources =
+            List.map written files
+    in
+    case Project.cores Reached settings catalog sources (\_ -> Ok Nothing) of
+        Ok modules ->
+            Ok (CoreTold.lines catalog.contents (pathsOf catalog sources) modules)
+
+        Err ( errors, [] ) ->
+            Ok (Told.lines errors)
+
+        Err ( _, faults ) ->
+            Err faults
+
+
+everyError : Project.Settings -> Catalog -> List ( String, String ) -> String
 everyError settings catalog files =
     files
         |> List.map written
-        |> Project.mistakes
-            { isLibrary = List.member "library" settings, lastCounts = List.member "last-import-counts" settings }
-            catalog
+        |> Project.mistakes settings catalog
         |> Told.lines
 
 
@@ -126,8 +163,8 @@ type alias More =
     Dict ( String, List String ) String -> List Module -> Result String (Maybe ( String, String ))
 
 
-project : Bool -> Catalog -> List ( String, String ) -> More -> Result (List String) Project
-project lastCounts catalog files more =
+project : Project.Settings -> Catalog -> List ( String, String ) -> More -> Result (List String) Project
+project settings catalog files more =
     let
         sources =
             List.map written files
@@ -138,7 +175,8 @@ project lastCounts catalog files more =
         paths =
             pathsOf catalog (generated ++ sources)
     in
-    Project.cores { isLibrary = False, lastCounts = lastCounts }
+    Project.cores Everything
+        settings
         catalog
         sources
         (more paths >> Result.map (Maybe.map written))

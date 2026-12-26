@@ -1,5 +1,7 @@
 # File.Select
 
+In the package elm/file. To use it: `dotelm install elm/file`
+
 Ask the user to select some files.
 
 **SECURITY NOTE:** Browsers will only open a file selector in reaction to a

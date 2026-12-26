@@ -1,5 +1,7 @@
 # Platform.Cmd
 
+In the package elm/core.
+
 > **Note:** Elm has **managed effects**, meaning that things like HTTP
 > requests or writing to disk are all treated as *data* in Elm. When this
 > data is given to the Elm runtime system, it can do some “query optimization”

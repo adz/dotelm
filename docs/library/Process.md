@@ -1,5 +1,7 @@
 # Process
 
+In the package elm/core.
+
 ## Future Plans
 
 Right now, this library is pretty sparse. For example, there is no public API

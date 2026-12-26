@@ -8,7 +8,8 @@ open DotElm.Compiler
 
 /// Something a module exposes. `Written` is its type or its declaration.
 type Entry = { Name: string; Written: string; About: string }
-type Page = { Module: string; About: string; Entries: Entry list }
+/// `Package` is empty for a project's own module.
+type Page = { Module: string; Package: string; About: string; Entries: Entry list }
 
 let private oneLine text = Regex.Replace(text, @"\s+", " ").Trim()
 
@@ -104,7 +105,12 @@ let page (text: string) (tree: Module) : Page =
                 | ExposedValue name -> values.TryFind name.Value
                 | ExposedOperator name -> values.TryFind $"({name.Value.Trim('(', ')')})"
                 | ExposedType(name, isOpen) -> typed isOpen name.Value)
-    { Module = String.Join(".", tree.Header.Value.Name.Value); About = aboutModule tree text; Entries = entries }
+    {
+        Module = String.Join(".", tree.Header.Value.Name.Value)
+        Package = ""
+        About = aboutModule tree text
+        Entries = entries
+    }
 
 /// What Elm's own packages are for. Their comments begin with other things, and their sources stay as they are.
 let private purposes =
@@ -167,6 +173,13 @@ let private line (entry: Entry) =
 
 let private wide (names: string list) = names |> List.fold (fun most name -> max most name.Length) 0
 
+/// Where a module comes from, with `command` for how a command looks. Every project lists elm/core.
+let private origin command (page: Page) =
+    match page.Package with
+    | "" -> []
+    | "elm/core" -> [ "In the package elm/core." ]
+    | package -> [ $"In the package {package}. To use it: " + command $"dotelm install {package}" ]
+
 let private purpose (page: Page) = purposes.TryFind page.Module |> Option.defaultWith (fun () -> brief page.About)
 
 /// Every module, with what it is for.
@@ -184,6 +197,7 @@ let index (pages: Page list) =
 /// What one module has, a line for each.
 let private contents (page: Page) = [
     page.Module
+    yield! origin id page
     ""
     if page.About <> "" then
         page.About
@@ -285,6 +299,7 @@ let private withLinks (text: string) =
 let markdown (page: Page) : string =
     let parts = [
         $"# {page.Module}"
+        yield! origin (fun command -> $"`{command}`") page
         if page.About <> "" then page.About.Replace("\n# ", "\n## ")
         for entry in page.Entries do
             $"## {entry.Name}"
@@ -295,7 +310,10 @@ let markdown (page: Page) : string =
 
 /// The page that leads to all others.
 let contentsPage (pages: Page list) : string =
-    let rows = [ for page in pages -> $"| [{page.Module}]({page.Module}.md) | {(purpose page).Replace('|', '/')} |" ]
+    let rows = [
+        for page in pages ->
+            $"| [{page.Module}]({page.Module}.md) | {page.Package} | {(purpose page).Replace('|', '/')} |"
+    ]
     String.Join(
         "\n",
         [
@@ -304,8 +322,10 @@ let contentsPage (pages: Page list) : string =
             "`dotelm docs --out docs/library` made it from the comments in the source of each library. The same is on"
             "the command line: `dotelm docs`, `dotelm docs Dict`, `dotelm docs Dict.get`, `dotelm docs --search TEXT`."
             ""
-            "| Module | What it is for |"
-            "|---|---|"
+            "A project can use the packages that its `elm.json` lists. `dotelm install PACKAGE` adds one."
+            ""
+            "| Module | Package | What it is for |"
+            "|---|---|---|"
         ]
         @ rows
         @ [ "" ]

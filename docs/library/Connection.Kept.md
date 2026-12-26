@@ -1,5 +1,7 @@
 # Connection.Kept
 
+In the package dotelm/connection. To use it: `dotelm install dotelm/connection`
+
 Asks a device or server one thing at a time, over a kept TCP connection.
 
 ## ask

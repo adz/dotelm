@@ -1,5 +1,7 @@
 # Html.Lazy
 
+In the package elm/html. To use it: `dotelm install elm/html`
+
 Since all Elm functions are pure we have a guarantee that the same input
 will always result in the same output. This module gives us tools to be lazy
 about building `Html` that utilize this fact.

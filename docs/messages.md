@@ -45,7 +45,7 @@ With `--check` it writes nothing, and exits with 1 when the module is not what t
 
 ## Use the module
 
-The project needs `dotelm/messages` in its `elm.json`. The module has these types:
+The module needs a package: `dotelm install dotelm/messages`. It has these types:
 
 ```text
 type alias ReadHoldingRegisters =

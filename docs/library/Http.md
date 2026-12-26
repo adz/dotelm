@@ -1,5 +1,7 @@
 # Http
 
+In the package elm/http. To use it: `dotelm install elm/http`
+
 Send HTTP requests.
 
 ## get

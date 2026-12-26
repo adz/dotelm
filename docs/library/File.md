@@ -1,5 +1,7 @@
 # File
 
+In the package elm/file. To use it: `dotelm install elm/file`
+
 ## File
 
 ```elm

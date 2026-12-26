@@ -19,9 +19,11 @@
 `src/DotElm.InElm` holds the parts of the compiler that are written in Elm. They make native programs, and the finished .NET
 programs of `build` and `run`, and find the errors when there is no program. They also do `check --fresh`, and find the
 errors for the first `check` of a project, before anything is proved or tested: `Told.elm` writes the errors and `Told.fs`
-reads them.
+reads them. For that check they also make the program that runs the tests, and hand the project's core to the prover, which
+is in F#: `CoreTold.elm` writes it and `CoreRead.fs` reads it. `CoreReadTests` compares it with the core of the F#
+compiler, and what is proved of both.
 
-The F# compiler still does the proofs, the tests and the checks that remember between edits. When a program has no errors
+The F# compiler still does the checks that remember between edits, those with recordings, and the search for missing rules. When a program has no errors
 and still cannot be made, as when its `main` is missing, it says why. It also takes over when the one in Elm has not been
 made yet (`dotelm prepare`), when `--libraries` names other libraries, and when something is wrong with a library of the
 project. Tests keep each part equal to the F# one, so a change to one needs the same change to the other.

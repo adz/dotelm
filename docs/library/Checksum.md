@@ -1,5 +1,7 @@
 # Checksum
 
+In the package dotelm/messages. To use it: `dotelm install dotelm/messages`
+
 Numbers that show whether bytes arrived as they were sent. A grammar uses one with
 `crc : u16 littleEndian = Checksum.modbus(unit, body)`, or a function of your own, from bytes to a number.
 

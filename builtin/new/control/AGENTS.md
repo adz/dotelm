@@ -1,10 +1,11 @@
 # Instructions for coding agents
 
-This is Elm, compiled by dotelm to .NET. There is no browser and no `Html`.
+This is Elm, compiled by dotelm to .NET. There is no browser.
 
 - Run `dotelm check --project .` after every change. When it says `OK`, run it once more: it then tells which rules
   are missing. The `dotelm` MCP server in `.mcp.json` has the same check as a tool.
-- Before you use a library, see what it has: `dotelm docs Control`.
+- Before you use a library, see what it has and which package it is in: `dotelm docs Modbus`. A module can only be
+  imported when `elm.json` lists its package, which `dotelm install dotelm/modbus` does.
 - For settings, let `main` take a record: `main : Settings -> Task String ()`. `dotelm run` fills it from
   `settings.json`, or from environment variables such as `SETTING_TCP_PORT` for `tcpPort`.
 - Put decisions in modules that only calculate. Keep `Task` in `Main`, or a rule about them cannot be proved.

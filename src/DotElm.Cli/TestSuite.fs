@@ -637,12 +637,12 @@ let runQuick library assemblies prepare project surroundings selection settings 
         | None -> prepare sources |> Result.map ofAdapter
     runAll prepare project surroundings selection settings |> fst
 
-/// The report of a project that has tests and nothing to prove, which needs nothing of the compiler in F#. Nothing for
-/// any other project.
-let withoutRules library assemblies project surroundings : Report option =
+/// The report of the tests, which needs nothing of the compiler in F#. Nothing for a project with errors, and with
+/// `unlessRules` for one that has something to prove.
+let alone library assemblies project unlessRules surroundings : Report option =
     let mutable isDone = true
     let prepare sessions sources =
-        match inOneProgram project library assemblies true sessions sources with
+        match inOneProgram project library assemblies unlessRules sessions sources with
         | Some prepared -> Ok prepared
         | None ->
             isDone <- false

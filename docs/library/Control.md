@@ -1,5 +1,7 @@
 # Control
 
+In the package dotelm/control. To use it: `dotelm install dotelm/control`
+
 Runs control logic as a PLC does: read the inputs, work out the outputs, write them, at a fixed interval.
 
 ## Loop

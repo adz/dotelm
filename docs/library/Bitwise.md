@@ -1,5 +1,7 @@
 # Bitwise
 
+In the package elm/core.
+
 Library for [bitwise operations](https://en.wikipedia.org/wiki/Bitwise_operation).
 
 ## and

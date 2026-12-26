@@ -1,5 +1,7 @@
 # Json.Encode
 
+In the package elm/json. To use it: `dotelm install elm/json`
+
 Library for turning Elm values into Json values.
 
 ## Value

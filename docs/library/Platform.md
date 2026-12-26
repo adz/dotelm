@@ -1,5 +1,7 @@
 # Platform
 
+In the package elm/core.
+
 ## Effect Manager Helpers
 
 An extremely tiny portion of library authors should ever write effect managers.

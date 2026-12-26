@@ -23,6 +23,7 @@
     <Compile Include="Native.fs" />
     <Compile Include="Told.fs" />
     <Compile Include="Assembled.fs" />
+    <Compile Include="Install.fs" />
     <Compile Include="NewProject.fs" />
     <Compile Include="Format.fs" />
     <Compile Include="MessageGrammar.fs" />

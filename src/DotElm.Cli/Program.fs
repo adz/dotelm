@@ -174,7 +174,11 @@ let private docPages (options: Options) : Result<Docs.Page list, string> =
     catalog (options.Remove "--project") ()
     |> Result.mapError Diagnostics.text
     |> Result.map (fun catalog ->
-        own @ [ for source, tree in Bootstrap.offeredSources catalog -> Docs.page source.Text tree ]
+        own
+        @ [
+            for source, tree in Bootstrap.offeredSources catalog ->
+                { Docs.page source.Text tree with Package = Bootstrap.withoutVersion source.Id.Package }
+        ]
         |> List.sortBy _.Module)
 
 /// Writes the pages in a folder.
@@ -243,13 +247,19 @@ let private showBuild format reply =
 
 /// What the compiler in Elm has to know of a project, unless the one in F# has to do the work.
 let private forElm (options: Options) (sources: SourceFile list) : Native.Own option =
-    match Settings.read options["--project"] |> Host.run with
+    let known = flow {
+        let! settings = Settings.read options["--project"]
+        let! listed = Catalogs.listed options["--project"] settings.Libraries
+        return settings, listed
+    }
+    match Host.run known with
     // The compiler in Elm only knows the packages that come with the tool.
-    | Ok settings when not (options.ContainsKey "--libraries" || List.isEmpty sources) ->
+    | Ok(settings, listed) when not (options.ContainsKey "--libraries" || List.isEmpty sources) ->
         Some {
             RepeatedImports = settings.RepeatedImports
             Folders = several "--library" options
             Code = assemblies options |> List.except (typeof<DotElm.Core.Order>.Assembly :: Libraries.builtInCode)
+            Listed = listed
         }
     | _ -> None
 
@@ -672,28 +682,43 @@ let private mistakesAndCatalog options sources =
     |> Flow.scoped
     |> Host.get
 
-/// The answer for a project with tests and without rules or recordings, which the compiler in Elm gives in much less
-/// time. Nothing for another project, or for one with errors.
-let private withTestsOnly options surroundings (sources: SourceFile list) : (string list * Everything.Answer) option =
+/// The answer for a project without recordings, which the compiler in Elm gives in much less time. Nothing for another
+/// project, or when that compiler cannot be asked.
+let private fromElm options surroundings (sources: SourceFile list) : (string list * Everything.Answer) option =
     let project: string = Map.find "--project" options
+    let assemblies = assemblies options
     // Whether there are rules, only the compiler knows. With these it does not have to be asked.
     let hasRules (source: SourceFile) =
         source.Path.StartsWith("checks/", StringComparison.Ordinal)
         || Regex.IsMatch(source.Text, @"^\s*(requires|ensures|invariant)\b", RegexOptions.Multiline)
-    let recordings = Path.Combine(project, "tests", "recordings")
-    if
-        not (List.exists TestAdapter.isSuite sources)
-        || List.exists hasRules sources
-        || Files.now (FileSystem.directoryExists recordings)
-    then
+    let hasTests, hasRules = List.exists TestAdapter.isSuite sources, List.exists hasRules sources
+    let tests library unlessRules =
+        Timing.step "the tests" (fun () -> TestSuite.alone library assemblies project unlessRules surroundings)
+    /// The tests run while the rules are proved.
+    let whole library =
+        flow {
+            let! tests = Flow.sync (fun () -> if hasTests then tests library false else None) |> Flow.fork
+            match Told.core project library sources with
+            | None -> return None
+            | Some(Told.Errors errors) -> return Some(Everything.withMistakes errors)
+            | Some(Told.Program program) ->
+                let checkerOf contents = Checks.Checker(Generate.Library.load assemblies, contents, surroundings)
+                let rules = Everything.proveCore checkerOf program (memoryOf options)
+                let! tests = Fiber.join tests
+                return if hasTests && tests.IsNone then None else Some(Everything.together rules tests)
+        }
+        |> Flow.scoped
+        |> Host.get
+    if Files.now (FileSystem.directoryExists (Path.Combine(project, "tests", "recordings"))) then
         None
     else
         forElm options sources
         |> Option.bind (fun library ->
-            Timing.step "the tests" (fun () ->
-                TestSuite.withoutRules library (assemblies options) project surroundings)
-            |> Option.map (fun report ->
-                Bootstrap.noticesUnder library.RepeatedImports sources, Everything.withTests report))
+            let quick = if hasTests && not hasRules then tests library true else None
+            match quick with
+            | Some report -> Some(Everything.withTests report)
+            | None -> whole library
+            |> Option.map (fun answer -> Bootstrap.noticesUnder library.RepeatedImports sources, answer))
 
 /// Says what one check finds, and gives the exit code. `stays` starts a process that goes on looking, if there may be
 /// one, and says whether it did.
@@ -750,7 +775,7 @@ let private checkEverything (options: Options) (surroundings: Surroundings) =
             | None, Ok catalog -> thorough catalog
         /// Only for whoever goes on with a process that stays: that looks for what is missing.
         let alone () =
-            match (if everywhere || place.IsNone then None else withTestsOnly options surroundings sources) with
+            match (if everywhere || place.IsNone then None else fromElm options surroundings sources) with
             | None -> all ()
             | Some(notices, answer) ->
                 match Everything.exitCode answer with
@@ -758,7 +783,8 @@ let private checkEverything (options: Options) (surroundings: Surroundings) =
                 | code ->
                     List.iter Say.asideLine notices
                     Say.text (Everything.text answer)
-                    if code = 0 then tell ignore Resident.Later else stays () |> ignore
+                    if code <> 0 then stays () |> ignore
+                    elif answer.Says then tell ignore Resident.Later
                     code
         match (if everywhere || goesOn then None else last.Find()) with
         | Some(notices, words) ->
@@ -1011,6 +1037,7 @@ let rec private answer (surroundings: Surroundings) (arguments: string list) : i
             Say.asideLine (reason.TrimEnd())
             1
     | "new" :: rest -> NewProject.run rest
+    | "install" :: rest -> Install.run rest
     | "inspect" :: rest -> runInspect surroundings rest
     | "docs" :: rest -> docs rest
     | "replay" :: rest -> Replay.run Host.live.Console surroundings rest

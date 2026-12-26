@@ -1,5 +1,7 @@
 # Url
 
+In the package elm/url. To use it: `dotelm install elm/url`
+
 ## Url
 
 ```elm

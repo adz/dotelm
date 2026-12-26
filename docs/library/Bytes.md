@@ -1,5 +1,7 @@
 # Bytes
 
+In the package elm/bytes. To use it: `dotelm install elm/bytes`
+
 ## Bytes
 
 ```elm

@@ -8,7 +8,7 @@ open DotElm.Compiler.Checking
 open DotElm.Tests.Libraries
 open Xunit
 
-type Settings = { IsLibrary: bool; LastCounts: bool }
+type Settings = { IsLibrary: bool; LastCounts: bool; Listed: string list option }
 type Written = { Name: string list; Path: string; Text: string }
 type Outcome = { Errors: Diagnostic list; Interfaces: Interface list }
 
@@ -47,6 +47,7 @@ let private same settings (sources: SourceFile list) =
         |> Bootstrap.withRepeatedImports (
             if settings.LastCounts then RepeatedImports.LastCounts else RepeatedImports.Refused
         )
+        |> Bootstrap.withListed settings.Listed
     let _, reply = snapshot |> Session.update 1L (Session.Reconfigure configured :: List.map Session.Replace sources)
     let ours = { Errors = reply.Diagnostics; Interfaces = List.ofSeq reply.Interfaces.Values }
     match ElmValues.difference result "" ours theirs with
@@ -57,7 +58,7 @@ let private same settings (sources: SourceFile list) =
 
 [<Fact>]
 let ``the libraries are read and checked the same`` () =
-    let reply = same { IsLibrary = false; LastCounts = false } []
+    let reply = same { IsLibrary = false; LastCounts = false; Listed = None } []
     Assert.Empty reply.Diagnostics
     Assert.NotEmpty reply.Interfaces
 
@@ -95,15 +96,15 @@ let ``what modules in a circle offer is known to others`` () =
             "import M0\nvalue = 2"
             "import M0\nimport M1 exposing (..)\nuse = M0.value + M1.missing + value"
         ]
-    let reply = same { IsLibrary = false; LastCounts = false } sources
+    let reply = same { IsLibrary = false; LastCounts = false; Listed = None } sources
     let codes = reply.Diagnostics |> List.map _.Code |> List.sort
     Assert.Equal<string list>([ "G001"; "R002" ], codes)
 
 [<Fact>]
 let ``a setting says whether a type may be imported twice`` () =
     let sources = project [ "import Set exposing (Set)\nimport Dict as Set exposing (Set)\nvalue : Set Int\nvalue = 1" ]
-    let once = same { IsLibrary = false; LastCounts = false } sources
-    let twice = same { IsLibrary = false; LastCounts = true } sources
+    let once = same { IsLibrary = false; LastCounts = false; Listed = None } sources
+    let twice = same { IsLibrary = false; LastCounts = true; Listed = None } sources
     Assert.NotEqual<string list>(once.Diagnostics |> List.map _.Found, twice.Diagnostics |> List.map _.Found)
 
 let private pick (random: Random) (items: 'item array) = items[random.Next items.Length]
@@ -222,7 +223,8 @@ let ``random projects check the same`` () =
                         Text = $"module {name} exposing (..)\nvalue = 1\n"
                     }
         ]
-        let reply = same { IsLibrary = random.Next 2 = 0; LastCounts = random.Next 2 = 0 } sources
+        let listed = pick random [| None; None; Some [ "elm/core" ]; Some [ "elm/core"; "elm/json"; "elm/url" ] |]
+        let reply = same { IsLibrary = random.Next 2 = 0; LastCounts = random.Next 2 = 0; Listed = listed } sources
         for diagnostic in reply.Diagnostics do
             codes.Add diagnostic.Code |> ignore
         if reply.Diagnostics.IsEmpty then fine <- fine + 1

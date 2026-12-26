@@ -1,8 +1,8 @@
 # Elm tests
 
 `dotelm test --project DIR` runs tests written for
-[elm-explorations/test](https://package.elm-lang.org/packages/elm-explorations/test/1.2.1/), version 1.2.1. The package comes
-with dotelm; there is nothing to install. Put the tests in `tests/`, and expose each suite:
+[elm-explorations/test](https://package.elm-lang.org/packages/elm-explorations/test/1.2.1/), version 1.2.1. The project lists
+it under `test-dependencies`, which `dotelm new` and `dotelm install elm-explorations/test` do. Put the tests in `tests/`, and expose each suite:
 
 ```elm
 module PriceTest exposing (suite)

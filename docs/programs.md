@@ -167,7 +167,8 @@ suite =
 ## Keeping what happened
 
 This is for a program that must know what it knew before it was stopped. Leave it out when nobody asked for that: old
-data then only surprises. `src/Kept.elm` keeps the commands in a file:
+data then only surprises. It needs a package: `dotelm install dotelm/filesystem`. `src/Kept.elm` keeps the commands in a
+file:
 
 ```elm
 module Kept exposing (keep, start)
@@ -217,7 +218,8 @@ before it answers, so that nothing that was answered is forgotten:
 ## The libraries
 
 `dotelm inspect --project . look` lists every module, and `look '{"module":"FileSystem"}'` shows one. Apart from
-`List`, `Dict`, `String` and the others of `elm/core`, these come with the tool:
+`List`, `Dict`, `String` and the others of `elm/core`, these come with the tool. `dotelm docs Http` names the package of
+`Http` and the command that adds it to the project:
 
 | Module | For |
 | --- | --- |

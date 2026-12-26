@@ -1,5 +1,7 @@
 # Html.Attributes
 
+In the package elm/html. To use it: `dotelm install elm/html`
+
 Helper functions for HTML attributes. They are organized roughly by
 category. Each attribute is labeled with the HTML tags it can be used with, so
 just search the page for `video` if you want video stuff.

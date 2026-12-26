@@ -23,6 +23,9 @@ let forModule (wanted: string list) (visible: string list seq) =
     | [] -> $"These can be imported: {all (List.ofSeq visible)}."
     | found -> $"Perhaps you mean {all found}."
 
+/// For an import of a module whose package the project does not list.
+let toInstall (package: string) = $"Run dotelm install {package}, which adds it to elm.json."
+
 /// For `Name.value` where `Name` is no import.
 let forQualifier (wanted: string list) (visible: string list seq) =
     if Seq.contains wanted visible then

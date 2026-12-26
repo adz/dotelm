@@ -1,5 +1,7 @@
 # Regex
 
+In the package elm/regex. To use it: `dotelm install elm/regex`
+
 A library for working with regex. The syntax matches the [`RegExp`][js]
 library from JavaScript.
 

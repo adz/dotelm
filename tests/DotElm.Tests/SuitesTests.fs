@@ -25,7 +25,7 @@ let private catalog =
          |> Result.bind Project.withTests
          |> Result.defaultWith (Diagnostics.text >> failwith))
 
-let private none: Native.Own = { RepeatedImports = RepeatedImports.Refused; Folders = []; Code = [] }
+let private none: Native.Own = { RepeatedImports = RepeatedImports.Refused; Folders = []; Code = []; Listed = None }
 
 let private started (image: byte array) =
     use stream = new MemoryStream(image)
@@ -247,7 +247,7 @@ let private few =
 let private withoutRules files work =
     DotElm.Tests.Libraries.quickCompiler.Force() |> ignore
     made (("tests/Few.elm", few) :: files) (fun folder ->
-        TestSuite.withoutRules none assemblies folder (TestSurroundings.current ()) |> work folder)
+        TestSuite.alone none assemblies folder true (TestSurroundings.current ()) |> work folder)
 
 [<Fact>]
 let ``a project with tests only is checked the same without the compiler in F#`` () =

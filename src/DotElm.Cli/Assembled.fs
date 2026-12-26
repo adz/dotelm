@@ -15,14 +15,10 @@ open DotElm.Compiler
 open DotElm.Compiler.Checking
 
 /// What the compiler in Elm is asked for.
-let wanted repeatedImports (purpose: Build.Purpose) =
-    let rule =
-        match repeatedImports with
-        | RepeatedImports.LastCounts -> "dotnet last-import-counts"
-        | RepeatedImports.Refused -> "dotnet"
+let wanted (purpose: Build.Purpose) =
     match purpose with
-    | Build.Purpose.Run main -> $"{rule} {main}"
-    | Build.Purpose.Call -> rule
+    | Build.Purpose.Run main -> $"dotnet {main}"
+    | Build.Purpose.Call -> "dotnet"
 
 /// The file for the text that the compiler wrote. `place` gives a debugger the file of a source path.
 let image
@@ -88,12 +84,11 @@ let private made
 
 /// The program, or nothing when the compiler in F# has to make it.
 let build place name project (library: Native.Own) sources purpose : byte array option =
-    made place name project library sources Project.Part.Program (wanted library.RepeatedImports purpose)
+    made place name project library sources Project.Part.Program (wanted purpose)
 
 /// The program that runs the project's tests, with `Test.DotElm.program` as its value. Nothing as with `build`, and
 /// with `unlessRules` also when the project has something to prove.
 let tests place name project (library: Native.Own) unlessRules sources : byte array option =
-    let settings = if library.RepeatedImports = RepeatedImports.LastCounts then " last-import-counts" else ""
     made
         place
         name
@@ -101,4 +96,4 @@ let tests place name project (library: Native.Own) unlessRules sources : byte ar
         library
         sources
         Project.Part.Everything
-        ("tests" + settings + (if unlessRules then " unless-rules" else ""))
+        (if unlessRules then "tests --unless-rules" else "tests")

@@ -1,5 +1,7 @@
 # Result
 
+In the package elm/core.
+
 A `Result` is the result of a computation that may fail. This is a great
 way to manage errors in Elm.
 

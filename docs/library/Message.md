@@ -1,5 +1,7 @@
 # Message
 
+In the package dotelm/messages. To use it: `dotelm install dotelm/messages`
+
 Reads and writes messages of bytes. `dotelm messages` makes a module from a grammar, and that module uses this one.
 
 ## Reader

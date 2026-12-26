@@ -243,8 +243,18 @@ let private written
     |> Activity.traceOn Timing.source "the compiler in Elm"
 
 /// What a project has beside its sources: its rule for a type named in two imports, and the libraries that do not come
-/// with the tool, by their folders and the .NET code of some.
-type Own = { RepeatedImports: RepeatedImports; Folders: string list; Code: Assembly list }
+/// with the tool, by their folders and the .NET code of some. `Listed` has the names of the only packages that it may
+/// import from.
+type Own = { RepeatedImports: RepeatedImports; Folders: string list; Code: Assembly list; Listed: string list option }
+
+/// What is wanted, with what holds for the whole project.
+let private withRules (library: Own) (wanted: string) =
+    [
+        wanted
+        if library.RepeatedImports = RepeatedImports.LastCounts then "--last-import-counts"
+        yield! library.Listed |> Option.map (String.concat "," >> (+) "--listed=") |> Option.toList
+    ]
+    |> String.concat " "
 
 /// The compiler and all that it reads for a project. Nothing when it has not been made yet, which takes too long to
 /// wait for, or when a library is not right, which it takes for granted.
@@ -263,23 +273,38 @@ let private ready project (library: Own) parts : Flow<Host, string, (string * Gi
         return None
 }
 
+/// What the compiler answers, and all the files that it read.
+let private asked
+    project
+    (library: Own)
+    (part: Project.Part)
+    wanted
+    : Flow<Host, string, (string * Given list) option> =
+    flow {
+        match! ready project library (Project.foldersOf part) with
+        | None -> return None
+        | Some(program, given, own) ->
+            let! forTests = if part = Project.Part.Everything then forTests else Flow.succeed []
+            let given = given @ forTests
+            return!
+                written program (withRules library wanted) given own
+                |> Flow.map (fun answer -> Some(answer, given @ own))
+                |> Flow.mapError (refused "The compiler in Elm")
+    }
+
 /// Every error in a project, as `Told.elm` writes them. Nothing when the compiler is not ready for it.
-let errors project (library: Own) isLibrary (part: Project.Part) : Flow<Host, string, string option> = flow {
-    match! ready project library (Project.foldersOf part) with
-    | None -> return None
-    | Some(program, given, own) ->
-        let! forTests = if part = Project.Part.Everything then forTests else Flow.succeed []
-        let given = given @ forTests
-        let wanted = [
-            "check"
-            if isLibrary then "library"
-            if library.RepeatedImports = RepeatedImports.LastCounts then "last-import-counts"
-        ]
-        return!
-            written program (String.concat " " wanted) given own
-            |> Flow.map Some
-            |> Flow.mapError (refused "The compiler in Elm")
-}
+let errors project library isLibrary part : Flow<Host, string, string option> =
+    asked project library part (if isLibrary then "check --library" else "check") |> Flow.map (Option.map fst)
+
+/// The modules of a project and of the libraries that they need, as `CoreTold.elm` writes them, or the errors as
+/// `Told.elm` does. Beside it is where the files are that it names.
+let core project library part : Flow<Host, string, (string * Map<string, string>) option> =
+    // What it writes has the path of a library's module without where the libraries are.
+    let named file =
+        (if file.Name.StartsWith("builtin/", StringComparison.Ordinal) then file.Name.Substring 8 else file.Name),
+        file.Path
+    asked project library part "core"
+    |> Flow.map (Option.map (fun (answer, given) -> answer, given |> List.map named |> Map.ofList))
 
 /// The text of a .NET program and the assemblies that it can need, made of this part of the project.
 /// Nothing when the compiler is not ready for it, or when it refuses the program.
@@ -294,7 +319,7 @@ let assembly
         do! FileSystem.writeAllText place (Provided.text provided) |> Flow.mapError string
         let given = { Name = "provided"; Path = listOf program } :: { Name = "provided-own"; Path = place } :: given
         return!
-            written program wanted given own
+            written program (withRules library wanted) given own
             |> Flow.map (fun text -> Some(text, Provided.assembliesOf known @ Provided.assemblies provided))
             |> Flow.recover (fun problem ->
                 match problem with

@@ -325,7 +325,7 @@ let ``the last good answer is given again while nothing changed, and only then``
             "elm.json"
             ("""{ "type": "application", "source-directories": [ "src" ], "elm-version": "0.19.1", """
              + """"dependencies": { "direct": { "elm/core": "1.0.5" }, "indirect": {} }, """
-             + """"test-dependencies": { "direct": {}, "indirect": {} } }""")
+             + """"test-dependencies": { "direct": { "elm-explorations/test": "1.2.1" }, "indirect": {} } }""")
         Assert.True(isNew [], "other settings")
         write "tests/Spec.elm" (spec "4")
         for _ in 1..2 do

@@ -1,5 +1,7 @@
 # Char
 
+In the package elm/core.
+
 Functions for working with characters. Character literals are enclosed in
 `'a'` pair of single quotes.
 

@@ -1,5 +1,7 @@
 # Terminal
 
+In the package dotelm/terminal. To use it: `dotelm install dotelm/terminal`
+
 Programs on the command line: their arguments, input and output.
 
 ## Command

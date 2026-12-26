@@ -1,5 +1,7 @@
 # Random
 
+In the package elm/random. To use it: `dotelm install elm/random`
+
 This library helps you generate pseudo-random values.
 
 It is an implementation of [Permuted Congruential Generators][pcg]

@@ -45,6 +45,8 @@ type Catalog = private {
     /// Whether the project is itself a library, so that it may have foreign modules.
     IsLibrary: bool
     RepeatedImports: RepeatedImports
+    /// The names of the packages that the project may import from. Without a list it is every one there is.
+    Listed: Set<string> option
 }
 
 let private dotted (parts: string list) = String.Join(".", parts)
@@ -655,7 +657,13 @@ let create (files: Map<string, string>) : Result<Catalog, Diagnostic list> =
         let packages = drafts |> List.map (fun draft -> draft.Id, package draft) |> Map.ofList
         match collectors |> Seq.collect _.All |> List.ofSeq with
         | [] ->
-            Ok { Profile = profile; Packages = packages; IsLibrary = false; RepeatedImports = RepeatedImports.Refused }
+            Ok {
+                Profile = profile
+                Packages = packages
+                IsLibrary = false
+                RepeatedImports = RepeatedImports.Refused
+                Listed = None
+            }
         | problems -> Error(Diagnostics.arrange problems)
 
 /// The packages that a text with signatures is about, each with its version and its folder.
@@ -800,6 +808,48 @@ let isLibrary (manifest: string) =
 /// The same for a project with this elm.json.
 let forProject manifest (catalog: Catalog) = { catalog with IsLibrary = isLibrary manifest }
 
+/// The packages that a project's elm.json names, for its tests too, or nothing when it has no such list.
+let listed (manifest: string) : string list option =
+    try
+        use document = JsonDocument.Parse manifest
+        let names (part: string) =
+            match document.RootElement.TryGetProperty part with
+            | true, value when value.ValueKind = JsonValueKind.Object ->
+                // An application has those that it names itself in "direct", and a package has only those.
+                let value =
+                    match value.TryGetProperty "direct" with
+                    | true, direct when direct.ValueKind = JsonValueKind.Object -> direct
+                    | _ -> value
+                Some [ for package in value.EnumerateObject() -> package.Name ]
+            | _ -> None
+        names "dependencies" |> Option.map (fun found -> found @ Option.defaultValue [] (names "test-dependencies"))
+    with :? JsonException ->
+        None
+
+/// The name that a package's elm.json gives it.
+let packageName (manifest: string) : string option =
+    try
+        use document = JsonDocument.Parse manifest
+        match document.RootElement.TryGetProperty "name" with
+        | true, name when name.ValueKind = JsonValueKind.String -> Some(name.GetString())
+        | _ -> None
+    with :? JsonException ->
+        None
+
+/// The name and the version of every package there is.
+let packages (catalog: Catalog) : (string * string) list = [
+    for id in catalog.Packages.Keys do
+        match id.Split '@' with
+        | [| name; version |] -> name, version
+        | _ -> ()
+]
+
+/// The project may only import from these packages.
+let withListed names (catalog: Catalog) = { catalog with Listed = names |> Option.map Set.ofList }
+
+/// The id of a package has its version too.
+let withoutVersion (package: string) = package.Split('@')[0]
+
 let withRepeatedImports repeated (catalog: Catalog) = { catalog with RepeatedImports = repeated }
 
 /// What the author of this text should hear that is no error, each with its code: N001 is only good to know, and N002
@@ -899,8 +949,15 @@ let private nearest catalog package (several: ModuleId list) =
         let closest = several |> List.map distance |> List.min
         several |> List.filter (distance >> (=) closest)
 
-/// The modules that this package can import, by name.
-let private visible catalog (modules: Set<ModuleId>) (package: string) : Map<string list, ModuleId list> =
+/// Whether a module of the project may import from this package. What the compiler writes itself may from every one.
+let private isListed catalog (home: ModuleId) package =
+    match home.Name with
+    | "Generated" :: _ -> true
+    | _ -> catalog.Listed |> Option.forall (Set.contains (withoutVersion package))
+
+/// The modules that this one can import, by name.
+let private visible catalog (modules: Set<ModuleId>) (home: ModuleId) : Map<string list, ModuleId list> =
+    let package = home.Package
     let exposedBy id = [ for name in catalog.Packages[id].Exposed -> { Package = id; Name = name } ]
     let found =
         match Map.tryFind package catalog.Packages with
@@ -913,7 +970,7 @@ let private visible catalog (modules: Set<ModuleId>) (package: string) : Map<str
                 for id in modules do
                     if id.Package = package then id
             ]
-            @ (catalog.Packages |> Map.toList |> List.collect (fst >> exposedBy))
+            @ (catalog.Packages.Keys |> Seq.filter (isListed catalog home) |> Seq.collect exposedBy |> List.ofSeq)
     found |> List.groupBy _.Name |> Map.ofList |> Map.map (fun _ -> nearest catalog package)
 
 let private imports catalog (source: SourceFile) (tree: Module) =
@@ -925,9 +982,18 @@ let private isKernel (name: string list) =
     | "Elm" :: "Kernel" :: _ -> true
     | _ -> false
 
+/// The package that has this module, when the project does not list it.
+let private unlisted catalog (home: ModuleId) (name: string list) : string option =
+    if catalog.Packages.ContainsKey home.Package then
+        None
+    else
+        catalog.Packages
+        |> Seq.tryPick (fun (KeyValue(id, package)) ->
+            if package.Exposed.Contains name && not (isListed catalog home id) then Some(withoutVersion id) else None)
+
 let private edges catalog modules (source: SourceFile) tree =
     let collector = Diagnostics.Collector(source.Path, [])
-    let visible = visible catalog modules source.Id.Package
+    let visible = visible catalog modules source.Id
     let found =
         snd (imports catalog source tree)
         |> List.filter (fun name -> not (isKernel name.Value))
@@ -955,6 +1021,17 @@ let private edges catalog modules (source: SourceFile) tree =
                     "one module with this name"
                     $"""'{dotted name.Value}' in {String.Join(", ", homes)}"""
                     []
+                |> ignore
+                None
+            | None, None when (unlisted catalog source.Id name.Value).IsSome ->
+                let package = (unlisted catalog source.Id name.Value).Value
+                let advice = Suggestions.toInstall package
+                collector.ReportWith
+                    advice
+                    "R001"
+                    name.Range
+                    "a module of a package that elm.json lists"
+                    $"module '{dotted name.Value}' of {package}"
                 |> ignore
                 None
             | None, None ->

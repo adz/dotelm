@@ -1,5 +1,7 @@
 # Html
 
+In the package elm/html. To use it: `dotelm install elm/html`
+
 This file is organized roughly in order of popularity. The tags which you'd
 expect to use frequently will be closer to the top.
 

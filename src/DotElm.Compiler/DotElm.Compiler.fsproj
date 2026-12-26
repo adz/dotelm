@@ -29,6 +29,7 @@
     <Compile Include="Deep.fs" AxialCapability="concurrency" />
     <Compile Include="Editing.fs" />
     <Compile Include="CoreText.fs" />
+    <Compile Include="CoreRead.fs" />
     <Compile Include="CoreCheck.fs" />
     <Compile Include="Fingerprints.fs" />
     <Compile Include="Functions.fs" />

@@ -35,6 +35,7 @@ let private stepsIn (told: string) = [
 
 [<Fact>]
 let ``a build tells what each step took, and makes the same program`` () =
+    DotElm.Tests.Libraries.quickCompiler.Force() |> ignore
     let folder = Directory.CreateTempSubdirectory "dotelm-timings"
     try
         let silent, usual = build (Path.Combine(folder.FullName, "usual.dll")) []
@@ -45,9 +46,7 @@ let ``a build tells what each step took, and makes the same program`` () =
         | (0, "build", all) :: parts ->
             Assert.All(parts, fun (depth, _, _) -> Assert.Equal(2, depth))
             let names = [ for _, name, _ in parts -> name ]
-            // Whether the quick compiler has been made depends on the tests that ran before.
-            Assert.Contains(names.Head, [ "loading the libraries"; "the compiler in Elm" ])
-            Assert.Contains(List.last names, [ "writing .NET code"; "writing the file" ])
+            Assert.Equal<string list>([ "its .NET code"; "the compiler in Elm"; "writing the file" ], names)
             // Each may be rounded up by half a millisecond.
             Assert.InRange(parts |> List.sumBy (fun (_, _, time) -> time), 1, all + parts.Length)
         | other -> failwith $"{other}"

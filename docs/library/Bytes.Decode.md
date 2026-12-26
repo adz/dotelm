@@ -1,5 +1,7 @@
 # Bytes.Decode
 
+In the package elm/bytes. To use it: `dotelm install elm/bytes`
+
 ## Decoder
 
 ```elm
