@@ -106,6 +106,7 @@
     <Compile Include="ChecksSpeedTests.fs" />
     <Compile Include="PrimitiveTests.fs" />
     <Compile Include="ElmNativeTests.fs" />
+    <Compile Include="AssembledTests.fs" />
     <Compile Include="RecursionTests.fs" />
     <Compile Include="Things.fs" />
     <Compile Include="BoundaryTests.fs" />

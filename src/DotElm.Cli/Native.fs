@@ -14,6 +14,7 @@ open DotElm
 open DotElm.Cli.Host
 open DotElm.Compiler
 open DotElm.Compiler.Checking
+open DotElm.Compiler.Generate
 open DotElm.Core
 open DotElm.Programs
 
@@ -23,7 +24,7 @@ let private home = Path.Combine(Project.libraries, "native")
 let private code = Path.Combine(home, "c")
 
 /// How the compiler knows a file, and where it is.
-type private Given = { Name: string; Path: string }
+type Given = { Name: string; Path: string }
 
 let private argument given = $"{given.Name}={given.Path}"
 
@@ -144,41 +145,88 @@ let private bootstrapped (own: Given list) : Flow<Host, string, string> = flow {
     return! if answer.Item0 then Ok answer.Item1 else Error answer.Item1
 }
 
-/// The compiler as a program, which is made again when this tool has another version of it.
-let compiler: Flow<Host, string, string> = flow {
+/// The code of the libraries that come with the tool.
+let private provided = typeof<Order>.Assembly :: Libraries.builtInCode
+
+/// Where this version of the compiler is, or will be. Beside it is what those libraries provide.
+let private place: Flow<Host, string, Given list * string> = flow {
     let! own = under (Path.Combine(home, "src")) "src" "*.elm"
     let! written = under code "c" "*"
     let! texts = own @ written |> Flow.traverse (fun given -> wholeFile given.Path)
-    let version = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(String.Concat texts))).Substring(0, 16)
-    let program = Path.Combine(home, "made", $"compiler-{version}")
+    // Another build of a library has another number, also when nothing else about it changed.
+    let versions = provided |> List.map (fun library -> string library.ManifestModule.ModuleVersionId)
+    let version = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(String.Concat(texts @ versions))))
+    return own, Path.Combine(home, "made", $"compiler-{version.Substring(0, 16)}")
+}
+
+let private listOf program = program + ".provided"
+
+/// The compiler as a program, which is made again when this tool has another version of it.
+let compiler: Flow<Host, string, string> = flow {
+    let! own, program = place
     let! there = FileSystem.fileExists program |> Flow.mapError string
     if not there then
         do! FileSystem.createDirectory (Path.GetDirectoryName program) |> Flow.mapError string
         let! made = bootstrapped own |> step "the compiler in Elm, for the first time"
-        do! compileC "-O1" made "compiler.c" program
+        do! FileSystem.writeAllText (listOf program) (Provided.text (Library.load provided)) |> Flow.mapError string
+        do! compileC "-O2" made "compiler.c" program
     return program
 }
 
 /// Whether the compiler has to be made first, which takes much longer than any program.
 let isFirst () =
-    match FileSystem.directoryExists (Path.Combine(home, "made")) |> Host.run with
+    match place |> Flow.bind (snd >> FileSystem.fileExists >> Flow.mapError string) |> Host.run with
     | Ok there -> not there
     | Error _ -> true
+
+/// What the compiler reads: everything of the packages and of the libraries in these folders, and the project's own.
+let private files (project: string) (libraries: string list) : Flow<Host, string, Given list * Given list> = flow {
+    let! packages = packages
+    let! libraries = libraries |> Flow.traverse library
+    let! own = under (Path.Combine(Path.GetFullPath project, "src")) "src" "*.elm"
+    return packages @ List.concat libraries, own
+}
+
+let private written
+    compiler
+    (wanted: string)
+    (given: Given list)
+    (own: Given list)
+    : Flow<Host, Tools.Problem, string> =
+    Tools.run compiler (wanted :: List.map argument given @ "--" :: List.map argument own) home ""
+    |> Flow.map Encoding.UTF8.GetString
+    |> Activity.traceOn Timing.source "the compiler in Elm"
+
+/// The text of a .NET program and the assemblies that it can need. It uses no other libraries than those that come with
+/// the tool. Nothing when the compiler has not been made yet, which takes too long to wait for, or when it refuses the
+/// program.
+let assembly (project: string) (wanted: string) : Flow<Host, string, (string * Assembly list) option> = flow {
+    let! _, program = place
+    let! there = FileSystem.fileExists program |> Flow.mapError string
+    if there then
+        let! given, own = files project Libraries.builtIn
+        let! provided = wholeFile (listOf program)
+        let given = { Name = "provided"; Path = listOf program } :: given
+        return!
+            written program wanted given own
+            |> Flow.map (fun text -> Some(text, Provided.assembliesOf provided))
+            |> Flow.recover (fun problem ->
+                match problem with
+                | Tools.Problem.Refused reason when reason <> "" -> Flow.succeed None
+                | other -> Flow.fail (refused "The compiler in Elm" other))
+    else
+        return None
+}
 
 /// Makes the program `out` of the project's sources, which are known to have no errors. `libraries` are folders, and
 /// `main` is a `Terminal.Command`.
 let build (project: string) (libraries: string list) (main: string) (out: string) : Flow<Host, string, unit> = flow {
     let! compiler = compiler
-    let! packages = packages
-    let! libraries = libraries |> Flow.traverse library
-    let! own = under (Path.Combine(Path.GetFullPath project, "src")) "src" "*.elm"
-    let given = packages @ List.concat libraries
-    let arguments = main :: List.map argument given @ "--" :: List.map argument (own @ [ text ])
+    let! given, own = files project libraries
     let! made =
-        Tools.run compiler arguments home ""
+        written compiler main given (own @ [ text ])
         |> Flow.mapError (refused "The compiler for native programs" >> explained)
-        |> step "the compiler in Elm"
     let out = Path.GetFullPath out
     do! FileSystem.createDirectory (Path.GetDirectoryName out) |> Flow.mapError string
-    do! compileC "-O2" (Encoding.UTF8.GetString made) "program.c" out
+    do! compileC "-O2" made "program.c" out
 }

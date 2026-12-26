@@ -782,27 +782,31 @@ let withRepeatedImports repeated (catalog: Catalog) = { catalog with RepeatedImp
 
 /// What the author of this text should hear that is no error, each with its code: N001 is only good to know, and N002
 /// is a warning.
-let noticesIn (catalog: Catalog) (text: string) : (string * Error) list =
+let noticesIn (rule: RepeatedImports) (text: string) : (string * Error) list =
     (Conditions.notice text |> Option.toList |> List.map (fun notice -> "N001", notice))
-    @ (match catalog.RepeatedImports with
+    @ (match rule with
        | RepeatedImports.LastCounts -> Imports.notices text |> List.map (fun notice -> "N002", notice)
        | RepeatedImports.Refused -> [])
+
+let noticesFor (catalog: Catalog) text = noticesIn catalog.RepeatedImports text
 
 let private told = Runtime.CompilerServices.ConditionalWeakTable<SourceFile, RepeatedImports * string list>()
 
 /// The same for several files, in words. A file is only read again when it is another one.
-let notices (catalog: Catalog) (sources: SourceFile seq) : string list = [
+let noticesUnder (rule: RepeatedImports) (sources: SourceFile seq) : string list = [
     for source in sources do
         match told.TryGetValue source with
-        | true, (rule, known) when rule = catalog.RepeatedImports -> yield! known
+        | true, (before, known) when before = rule -> yield! known
         | _ ->
             let found = [
-                for code, notice in noticesIn catalog source.Text do
+                for code, notice in noticesIn rule source.Text do
                     Conditions.told source.Path (if code = "N001" then "notice" else "warning") notice
             ]
-            told.AddOrUpdate(source, (catalog.RepeatedImports, found))
+            told.AddOrUpdate(source, (rule, found))
             yield! found
 ]
+
+let notices (catalog: Catalog) sources = noticesUnder catalog.RepeatedImports sources
 
 /// Adds fresh tooling modules to an existing package in a separate catalog, never mutating pinned source files.
 let generated (sources: SourceFile list) (catalog: Catalog) =

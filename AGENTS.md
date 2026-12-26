@@ -19,8 +19,9 @@ that never change what a program does. Servers, sign-in, storage, clustering and
 | Calling .NET, tasks | [foreign-code.md](dev-docs/foreign-code.md), [boundary.md](dev-docs/boundary.md) |
 | The background process, tools for agents | [protocol.md](dev-docs/protocol.md), [inspect.md](dev-docs/inspect.md) |
 
-**There are two compilers.** The F# one in `src/DotElm.Compiler` makes .NET programs and proofs. The one in Elm in
-`src/DotElm.InElm` makes native programs. A change to the language, to what a package may import or to core needs both.
+**There are two compilers.** The one in Elm in `src/DotElm.InElm` makes native programs and most finished .NET
+programs. The F# one in `src/DotElm.Compiler` does the checks, tests, proofs and the other .NET programs. A change to
+the language, to what a package may import or to core needs both.
 
 If a document disagrees with the code and it is clear which is right, correct the wrong one, say so in your report and go on. Stop
 only when you cannot tell and the choice matters to your task.

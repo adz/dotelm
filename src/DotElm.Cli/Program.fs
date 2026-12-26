@@ -725,6 +725,45 @@ let private runImage (image: byte array) (services: DotElm.Services) =
 
 let private runMain (options: Options) = options |> Map.tryFind "--main" |> Option.defaultValue "Main.main"
 
+/// Whether the project uses only the libraries that come with the tool, in the usual way.
+let private isPlain (options: Options) =
+    not (List.exists options.ContainsKey [ "--library"; "--assembly"; "--libraries" ])
+    && (match Settings.read options["--project"] |> Host.run with
+        | Ok settings -> settings.RepeatedImports = RepeatedImports.Refused
+        | Error _ -> false)
+
+/// The program with what is said about its sources, unless the compiler in F# has to make it or say what is wrong.
+let private quickly (options: Options) place name sources purpose : KeptProgram.Program option =
+    if isPlain options && not (List.isEmpty sources) then
+        Assembled.build place name options["--project"] sources purpose
+        |> Option.map (fun image -> { Notices = Bootstrap.noticesUnder RepeatedImports.Refused sources; Image = image })
+    else
+        None
+
+let private buildAssembly (options: Options) =
+    let place = if options.ContainsKey "--short-paths" then id else place options["--project"]
+    let name = options |> Map.tryFind "--name" |> Option.defaultValue "Program"
+    let sources = read (Project.sources options["--project"])
+    match quickly options place name sources (purpose options) with
+    | Some program ->
+        List.iter Say.asideLine program.Notices
+        writeMaking options["--out"] program.Image 0
+    | None ->
+        match catalog options () with
+        | Error problems -> problem (Diagnostics.text problems)
+        | Ok catalog ->
+            let sources = noticed catalog sources
+            match Build.programAt place name catalog (assemblies options) sources (purpose options) with
+            | Ok image -> writeMaking options["--out"] image 0
+            | Error problems ->
+                Say.text (
+                    if Map.tryFind "--format" options = Some "msbuild" then
+                        forMsBuild options["--project"] problems
+                    else
+                        problems
+                )
+                1
+
 let private buildToRun (options: Options) catalog assemblies sources =
     Build.programAt
         (place options["--project"])
@@ -741,9 +780,13 @@ let private programToRun (options: Options) assemblies : Result<KeptProgram.Prog
     // Without one, because a file cannot be read, making the program says which.
     let key () = KeptProgram.key origin sources |> Host.run |> Result.toOption
     let before = key ()
-    match before |> Option.bind (fun key -> KeptProgram.find origin key |> Host.get) with
-    | Some program -> Ok program
-    | None ->
+    let keep program =
+        // A library may have changed while the compiler was reading.
+        match before with
+        | Some made when key () = before -> KeptProgram.keep origin made program |> Host.get
+        | _ -> ()
+        Ok program
+    let slowly () =
         match catalog options () with
         | Error problems -> Error(problem (Diagnostics.text problems))
         | Ok catalog ->
@@ -753,13 +796,14 @@ let private programToRun (options: Options) assemblies : Result<KeptProgram.Prog
                 List.iter Say.asideLine notices
                 Say.text problems
                 Error 1
-            | Ok image ->
-                let program: KeptProgram.Program = { Notices = notices; Image = image }
-                // A library may have changed while the compiler was reading.
-                match before with
-                | Some made when key () = before -> KeptProgram.keep origin made program |> Host.get
-                | _ -> ()
-                Ok program
+            | Ok image -> keep { Notices = notices; Image = image }
+    match before |> Option.bind (fun key -> KeptProgram.find origin key |> Host.get) with
+    | Some program -> Ok program
+    | None ->
+        let place = place options["--project"]
+        match quickly options place "Program" sources (Build.Purpose.Run(runMain options)) with
+        | Some program -> keep program
+        | None -> slowly ()
 
 /// `run`: the program, once or again whenever its code changes.
 let private run (options: Options) (surroundings: Surroundings) =
@@ -847,6 +891,12 @@ let rec private answer (surroundings: Surroundings) (arguments: string list) : i
     | command :: rest when rest |> List.takeWhile ((<>) "--") |> List.contains "--timings" ->
         let index = rest |> List.findIndex ((=) "--timings")
         Timings.told command (fun () -> answer surroundings (command :: List.removeAt index rest))
+    | [ "prepare" ] ->
+        match Native.compiler |> Host.run with
+        | Ok _ -> 0
+        | Error reason ->
+            Say.asideLine (reason.TrimEnd())
+            1
     | "new" :: rest -> NewProject.run rest
     | "inspect" :: rest -> runInspect surroundings rest
     | "docs" :: rest -> docs rest
@@ -888,33 +938,18 @@ let rec private answer (surroundings: Surroundings) (arguments: string list) : i
             options.ContainsKey "--project" && options.ContainsKey "--out" && not (options.ContainsKey "--pipe")
             ->
             let target = options |> Map.tryFind "--target" |> Option.defaultValue "dotnet"
-            match catalog options () with
-            | _ when target <> "dotnet" && target <> "native" -> problem (Usage.about command)
-            | _ when target = "native" && not (OperatingSystem.IsLinux()) ->
+            if target <> "dotnet" && target <> "native" then
+                problem (Usage.about command)
+            elif target = "native" && not (OperatingSystem.IsLinux()) then
                 problem "Native programs can only be made on Linux so far. Leave --target out for one that .NET runs."
-            | Error problems -> problem (Diagnostics.text problems)
-            | Ok catalog when options.ContainsKey "--release" && not (releaseGate options catalog surroundings) -> 1
-            | Ok catalog when target = "native" -> buildNative options catalog
-            | Ok catalog ->
-                let place = if options.ContainsKey "--short-paths" then id else place options["--project"]
-                match
-                    Build.programAt
-                        place
-                        (options |> Map.tryFind "--name" |> Option.defaultValue "Program")
-                        catalog
-                        (assemblies options)
-                        (read (Project.sources options["--project"]) |> noticed catalog)
-                        (purpose options)
-                with
-                | Ok image -> writeMaking options["--out"] image 0
-                | Error problems ->
-                    Say.text (
-                        if Map.tryFind "--format" options = Some "msbuild" then
-                            forMsBuild options["--project"] problems
-                        else
-                            problems
-                    )
-                    1
+            elif target = "dotnet" && not (options.ContainsKey "--release") then
+                buildAssembly options
+            else
+                match catalog options () with
+                | Error problems -> problem (Diagnostics.text problems)
+                | Ok catalog when options.ContainsKey "--release" && not (releaseGate options catalog surroundings) -> 1
+                | Ok catalog when target = "native" -> buildNative options catalog
+                | Ok _ -> buildAssembly options
         | "effects", Some options when options.ContainsKey "--project" -> effects options
         | "prove", Some options when options.ContainsKey "--project" ->
             let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"

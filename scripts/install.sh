@@ -40,6 +40,12 @@ END
 chmod +x "$prefix/bin/dotelm.new"
 mv "$prefix/bin/dotelm.new" "$prefix/bin/dotelm"
 
+# Without a C compiler everything works, only slower.
+if [ "$(uname)" = Linux ]; then
+	echo "Making the quick compiler, which takes a minute or two."
+	"$prefix/bin/dotelm" prepare || echo "Programs are built by the slower compiler until dotelm prepare works." >&2
+fi
+
 echo "Installed $prefix/bin/dotelm. Try: dotelm new shop"
 case ":$PATH:" in
 *":$prefix/bin:"*) ;;

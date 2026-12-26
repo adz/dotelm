@@ -32,6 +32,7 @@ type alias Request =
 
 type alias Env =
     { outside : Outside
+    , schemes : Dict String Scheme
     , program : Flattening.Program
     , methods : Dict Int Method
     , sites : Dict ( String, List String ) (Array Range)
@@ -40,7 +41,15 @@ type alias Env =
     }
 
 
-write : Request -> Outside -> Dict String Scheme -> Dict ( String, List String ) Home -> Flattening.Program -> String
+{-| Otherwise, what the program needs and nothing outside provides.
+-}
+write :
+    Request
+    -> Outside
+    -> Dict String Scheme
+    -> Dict ( String, List String ) Home
+    -> Flattening.Program
+    -> Result (List String) String
 write request outside schemes homes program =
     let
         reached =
@@ -48,6 +57,7 @@ write request outside schemes homes program =
 
         env =
             { outside = outside
+            , schemes = schemes
             , program = program
             , methods = program.methods |> List.map (\called -> ( called.id, called )) |> Dict.fromList
             , sites = homes |> Dict.map (\_ { sites } -> Array.fromList sites)
@@ -57,15 +67,27 @@ write request outside schemes homes program =
 
         types =
             Set.toList reached.types |> List.filterMap (\name -> Dict.get name program.types)
+
+        missing =
+            Dict.keys reached.uses |> List.filter (\view -> not (Dict.member view outside.functions))
     in
+    if List.isEmpty missing then
+        Ok (assembly request env reached types)
+
+    else
+        Err missing
+
+
+assembly : Request -> Env -> Reached -> List Layout -> String
+assembly request env reached types =
     [ Set.toList reached.labels |> List.concatMap label
     , Set.toList reached.records |> List.concatMap record
-    , homeClasses env types (Instructions.write outside schemes homes program)
+    , homeClasses env types (Instructions.write env.outside env.schemes env.homes env.program)
     , types |> List.concatMap (custom env)
     , Set.toList reached.closures
         |> List.filterMap (\id -> Dict.get id env.methods)
         |> List.concatMap (closure env 0)
-    , program.methods
+    , env.program.methods
         |> List.filter (\called -> isStored called && not (List.isEmpty called.keys))
         |> List.concatMap (storage env)
     , image env request reached

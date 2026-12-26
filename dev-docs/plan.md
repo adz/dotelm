@@ -9,25 +9,40 @@ and to get an answer matters most, then the speed of programs.
 
 ## Next, in this order
 
-1. **The .NET output in Elm.** The compiler is to be written in Elm, and F# code that will be replaced is not tidied first.
-   Elm decides every instruction, and a small part on .NET writes the file. A trial comes first: the native compiler on
-   100,000 lines, with its result handed to .NET, has to be at least as fast as the F# compiler. If not, stop and tell the
-   owner. After it come `Marks`, `Specialised` and `Unwrapped`, then the command, and the proofs last.
-2. **Data laid out flat,** written once, in the output in Elm. The source stays pure and the compiler chooses how values lie in memory. By hand in C#, 200
-   records changed 5,000 times take 1.1 ms flat and 16 as linked objects, and trees as a compiler makes them 30 ms against
-   166; plain C takes 1.3 and 134. In order: an array in one block and wrappers without an object (built), lists of
-   records, trees. If lists of records do not get within twice the time by hand, stop and tell the owner. Every step is
-   compared with the program that has plain objects. The layout is the same for C, where a block counts its holders: with
-   one it may be changed, with none it is given back at once, also inside a long step.
-3. **A serial port** in `Connection`, on Axial's network package, then `Modbus` over it. Tested with a pair of linked ports on
-   one computer and with the serial chip of a small virtual machine.
-4. **Evaluation:** how often is a program that an AI writes wrong, in dotelm, C#, F# and Blood? One control project that
-   grows in ten steps against a pretend Modbus plant that fails in many ways, and an ordinary application with several
-   users at once. What counts is unsafe moments, "done" while something is wrong, and old rules broken by a new change.
-5. **The rest of the [grammar for messages](message-grammar.md):** silence on a serial line, then text.
-6. **Proofs that do not depend on how busy the computer is.** A quick check with other builds beside it found 5 right answers
-   in place of 31, though never a wrong one. Deadlines have to count work, not time.
-7. **Two real applications,** one of each kind, each in its own repository. What they show up is fixed here.
+1. **The rest of the .NET programs from the compiler in Elm:** those of projects with libraries of their own and those
+   whose `main` takes settings. Checks, tests and proofs after that, proofs last. F# code that will be replaced is not
+   tidied.
+2. **Requires and ensures shown** in the editor and in inspect, beside the type.
+3. **Evaluation of how code with effects is written,** before any of it is built. Such code is marked and kept in files
+   of its own, with no exceptions and no null, and changing data counts as an effect. Compared: `Task` as it is, lines
+   that say what a function needs and how it fails, and forms that models know from other languages, each with and
+   without a short introduction. What counts is right the first time, tries, time, planted mistakes found and ways round
+   the marks.
+4. **Derive:** the compiler makes the reading and writing of a type, for settings, JSON, database rows and messages. A
+   `Schema` written by hand stays for what lives long. Settings for `main` then stop being a special case. Designed
+   first.
+5. **Work shared by fingerprint,** over all cores and then over several computers. Each step has a version of its own in
+   the fingerprint, so that a change to one keeps the results of the others. The first trial shares proofs between two
+   copies.
+6. **A trial of a data store that keeps its answers up to date:** tables, and pure functions over them that only pass on
+   changes. Events on disk say what was decided, and the tables can be made again from them. With 100,000 orders, and
+   with a million entities, each with its events in order and its faults to itself.
+7. **Results in the right place from the start** in native programs, in place of a copy out of a work area. Copying
+   takes 8% of the compiler's time, which is the most that this can save there.
+8. **The formatter in Elm.** elm-format does not know the additions of this language.
+9. **A web server, a database, events and pages** as libraries, with one small application that needs them all.
+10. **Data laid out flat,** written once, in the compiler in Elm. The source stays pure and the compiler chooses how
+    values lie in memory. An array in one block and wrappers without an object are built; lists of records are next,
+    then trees. If lists of records do not get within twice the time by hand, stop and tell the owner.
+11. **A serial port** in `Connection`, on Axial's network package, then `Modbus` over it. Tested with a pair of linked
+    ports on one computer and with the serial chip of a small virtual machine.
+12. **A harder evaluation:** one control project that grows in ten steps against a pretend Modbus plant that fails in
+    many ways, and an ordinary application with several users at once, in dotelm, C#, F#, Python and Blood. What counts
+    is unsafe moments, "done" while something is wrong, and old rules broken by a new change.
+13. **The rest of the [grammar for messages](message-grammar.md):** silence on a serial line, then text.
+14. **Proofs that do not depend on how busy the computer is.** A quick check with other builds beside it found 5 right
+    answers in place of 31, though never a wrong one. Deadlines have to count work, not time.
+15. **Two real applications,** one of each kind, each in its own repository. What they show up is fixed here.
 
 ## Proposed, order not decided
 
@@ -88,7 +103,6 @@ Not in this repository and not started. Ideas of 26 December 2026:
 
 ## Not settled
 
-- One compiler with two marked kinds of module, pure ones and ones with effects.
 - Axial as a thin layer over a core written in Elm. Until then decisions stay in functions without effects, so that they can move.
 - A syntax closer to F#, on this compiler, after the Elm path is finished.
 

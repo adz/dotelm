@@ -4,7 +4,9 @@ module DotElm.Compiler.Timing
 
 open System.Diagnostics
 
-let source = new ActivitySource "DotElm"
+let name = "DotElm"
+
+let source = new ActivitySource(name)
 
 /// Does the work as a step with this name. Steps inside it are parts of it.
 let step (name: string) (work: unit -> 'made) : 'made =

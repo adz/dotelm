@@ -16,6 +16,11 @@ answer="$(dotelm run --project shop -- 4200)"
 	echo "The installed dotelm answered: $answer" >&2
 	exit 1
 }
+# The quick compiler made it.
+dotelm build --project shop --main Main.main --out shop.dll --timings 2>&1 | grep -q "the compiler in Elm" || {
+	echo "The installed dotelm has no quick compiler" >&2
+	exit 1
+}
 dotelm new tank --control >/dev/null
 dotelm effects --project tank | grep -q IPlant
 dotelm check --project shop

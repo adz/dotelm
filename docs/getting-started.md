@@ -13,8 +13,9 @@ scripts/install.sh
 ```
 
 This puts the command in `~/.local/bin` and the tool in `~/.local/share/dotelm`. It also downloads the pinned z3 prover and
-elm-format, checking their SHA-256 sums. Run it again after an update of the repository. To install somewhere else, give
-the folder: `scripts/install.sh /opt/dotelm`.
+elm-format, checking their SHA-256 sums. With gcc or clang it also makes the quick compiler, which takes a minute or
+two. Run it again after an update of the repository. To install somewhere else, give the folder:
+`scripts/install.sh /opt/dotelm`.
 
 **Open:** there is no packaged release yet, and other systems are not tested.
 

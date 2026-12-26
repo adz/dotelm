@@ -17,7 +17,9 @@
     <Compile Include="Held.fs" />
     <Compile Include="Libraries.fs" />
     <Compile Include="KeptProgram.fs" />
+    <Compile Include="Provided.fs" />
     <Compile Include="Native.fs" />
+    <Compile Include="Assembled.fs" />
     <Compile Include="NewProject.fs" />
     <Compile Include="Format.fs" />
     <Compile Include="MessageGrammar.fs" />
@@ -55,6 +57,7 @@
     <PackageReference Include="Axial.Network" />
     <PackageReference Include="Axial.Telemetry" />
     <ProjectReference Include="../DotElm.Programs/DotElm.Programs.fsproj" />
+    <ProjectReference Include="../DotElm.Assembler/DotElm.Assembler.csproj" />
     <ProjectReference Include="../DotElm.Compiler/DotElm.Compiler.fsproj" />
     <ProjectReference Include="../DotElm.Core/DotElm.Core.csproj" />
     <ProjectReference Include="../DotElm.Runtime/DotElm.Runtime.csproj" />

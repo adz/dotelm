@@ -4,6 +4,7 @@ module Instructions exposing
     , Outside
     , Shape(..)
     , Written
+    , arity
     , packed
     , placeText
     , pointAt
@@ -407,6 +408,13 @@ external binding scheme =
                 |> matched result binding.result
     in
     { binding = binding, order = Dict.values found, variables = List.map .id scheme.variables, takes = takes }
+
+
+{-| How many arguments the method takes, given the type of what it stands for.
+-}
+arity : Binding -> Type -> Int
+arity binding kind =
+    taken (List.length binding.parameters) kind [] |> Tuple.first |> List.length
 
 
 {-| The arguments that fill this many parameters, where a record fills one for each field, and what is left.

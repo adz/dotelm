@@ -16,9 +16,11 @@
 
 ## The compiler in Elm
 
-`src/DotElm.InElm` holds the parts of the compiler that are written in Elm. Native programs are made by them; .NET programs
-and proofs come from the F# compiler. Tests keep each part equal to the F# one, so a change to one needs the same change to
-the other. It has no .NET output and no proofs, and lacks the steps `Marks`, `Specialised` and `Unwrapped`.
+`src/DotElm.InElm` holds the parts of the compiler that are written in Elm. They make native programs, and the finished .NET
+programs of `build` and `run`. The F# compiler still does the proofs, tests and checks, and says what is wrong with a
+program. It also makes a .NET program when the one in Elm has not been made yet (`dotelm prepare`), when the project has
+libraries of its own or allows repeated imports, and when `main` takes settings. Tests keep each part equal to the F#
+one, so a change to one needs the same change to the other.
 
 | Part | In Elm | Kept equal by |
 | --- | --- | --- |
@@ -34,7 +36,12 @@ the other. It has no .NET output and no proofs, and lacks the steps `Marks`, `Sp
 | Plain methods for what a program reaches | `Flat`, `Linking`, `Flattening` | `ElmFlatTests`: the same methods, also for all libraries |
 | Work that nobody needs is left out | `Needed` | `ElmFlatTests`, from a third of the definitions |
 | Records that are changed in place, for C only | `InPlace` | `ElmNativeTests`: samples that read the old one after |
+| Speed-ups for finished programs | `Specialised`, `Unwrapped`, `Marks`, `Finishing` | `ElmInstructionTests` |
+| From plain methods to .NET | `Instructions`, `Classes`, `Naming`, `Reached`, `Provided` | `AssembledTests` |
 | From plain methods to C, and all steps together | `Native`, `NativeCode`, `NativeLibrary`, `NativeText`, `Compiler` | `ElmNativeTests`: a program with many small uses says the same on .NET, and this compiler makes the same compiler |
+
+For .NET the compiler writes the program as text, and `src/DotElm.Assembler` makes the file of it. `AssembledTests` compares
+whole programs with those of the F# compiler, down to each instruction.
 
 A part takes over from the F# one when it gives the same answers and is at least as fast. From text to all that a check
 finds, without proofs, for 100,000 lines on one core of an Intel i5-10310U:
@@ -49,6 +56,13 @@ On .NET, Elm makes twice as much memory as F#, of many kinds of objects, and col
 Through C, each module is parsed and checked in a work area of at most 11 MB. Only the result is copied out, and the next
 module uses the area again. Without that it takes twice as long. Modules that do not import one another are checked at the
 same time ([below](#several-cores)).
+
+From text to the finished .NET file, as the installed `dotelm build` takes on the same laptop, on 26 December 2026:
+
+| | F# | Elm through C |
+| --- | --- | --- |
+| 100,000 lines | 10.2 s, 0.7 GB | 3.0 s, 1.6 GB |
+| `examples/modbus` | 0.82 s | 0.37 s |
 
 ### The compiler builds itself
 

@@ -84,7 +84,7 @@ let private counted (lines: string list) =
     ]
 
 /// The short forms that Elm has for the classes and members of a program.
-let private shortNames (program: Flat.Program) (roots: GlobalName list) =
+let internal shortNames (program: Flat.Program) (roots: GlobalName list) =
     let names = Dictionary<string, string>()
     for item in program.Methods do
         let home =
@@ -172,7 +172,7 @@ let private libraries =
         |]
         |> Array.distinct
 
-let private differences ours theirs =
+let internal differences ours theirs =
     let theirs = Map.ofList theirs
     [
         for name, expected in ours do
@@ -214,9 +214,13 @@ let private asked isFinished modules (roots: GlobalName list) =
     ]
     program, given
 
+let private textOf (answer: obj) =
+    if answer.GetType().Name.StartsWith("Err", StringComparison.Ordinal) then failwith $"{answer}"
+    string (answer.GetType().GetField("Item0").GetValue answer)
+
 let private written given =
     let takes, _ = InElm.typesOf "Classes" "write"
-    string (InElm.call "Classes" "write" (List.map2 ElmValues.toElm takes given))
+    textOf (InElm.call "Classes" "write" (List.map2 ElmValues.toElm takes given))
 
 /// The text of a finished program when each step in Elm goes on from what the one before it made.
 let private allInElm (modules: Map<ModuleId, Module>) (roots: GlobalName list) given =
@@ -239,7 +243,7 @@ let private allInElm (modules: Map<ModuleId, Module>) (roots: GlobalName list) g
             elm "Finishing" "finish" 1 roots
             program
         ]
-    string (InElm.call "Classes" "write" (List.mapi (elm "Classes" "write") (List.truncate 4 given) @ [ finished ]))
+    textOf (InElm.call "Classes" "write" (List.mapi (elm "Classes" "write") (List.truncate 4 given) @ [ finished ]))
 
 let private same isFinished modules roots write =
     let program, given = asked isFinished modules roots
@@ -319,5 +323,5 @@ let ``the compiler in Elm writes itself, and what it wrote works`` () =
     let text (method: MethodInfo) =
         let takes = [ for item in method.GetParameters() -> item.ParameterType ]
         let given = List.map2 ElmValues.toElm takes given |> List.toArray
-        string (method.Invoke(null, BindingFlags.DoNotWrapExceptions, null, given, null))
+        textOf (method.Invoke(null, BindingFlags.DoNotWrapExceptions, null, given, null))
     Assert.Equal(written given, text write)

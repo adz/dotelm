@@ -116,7 +116,7 @@ let private simpler catalog snapshot (reply: Session.Reply) =
 
 /// Checks an application and gives its core with the roots and the main value of what is made of it. Otherwise, every
 /// problem as text.
-let private entry
+let internal entry
     (library: Library.Library)
     (place: string -> string)
     catalog

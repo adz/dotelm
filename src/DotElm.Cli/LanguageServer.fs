@@ -206,7 +206,7 @@ type private Server
                 | _ -> None
             let notices = [
                 for source in after.Sources.Values do
-                    for code, notice in Bootstrap.noticesIn after.Catalog source.Text do
+                    for code, notice in Bootstrap.noticesFor after.Catalog source.Text do
                         yield {
                             Id = $"{source.Path}:{notice.Range.Start.Offset}:{code}"
                             Code = code
