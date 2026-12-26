@@ -95,7 +95,7 @@ type Slot
     | Variable Int
 
 
-{-| `lines` and `locals` have the last one first. `fixed` counts the values that are made once, in all methods.
+{-| `lines` and `locals` have the last one first. `fixed` counts the values that are made once.
 `isPointed` says that no instruction came after the last `.line`.
 -}
 type alias State =
@@ -144,29 +144,22 @@ write outside schemes homes program =
             , sites = sources |> Dict.get ( method.home.package, method.home.name ) |> Maybe.withDefault Array.empty
             , isMakingOnce = False
             }
+
+        written method =
+            let
+                { lines, locals, fields } =
+                    body (env method)
+            in
+            { id = method.id
+            , code = (".locals " ++ String.join ";" (List.reverse locals)) :: List.reverse lines
+            , fields = List.reverse fields
+            }
     in
-    program.methods
-        |> List.foldl
-            (\method ( found, fixed ) ->
-                let
-                    state =
-                        body (env method) fixed
-                in
-                ( { id = method.id
-                  , code = (".locals " ++ String.join ";" (List.reverse state.locals)) :: List.reverse state.lines
-                  , fields = List.reverse state.fields
-                  }
-                    :: found
-                , state.fixed
-                )
-            )
-            ( [], 0 )
-        |> Tuple.first
-        |> List.reverse
+    program.methods |> List.map written
 
 
-body : Env -> Int -> State
-body env fixed =
+body : Env -> State
+body env =
     let
         ( restart, start ) =
             place
@@ -177,7 +170,7 @@ body env fixed =
                 , slots =
                     env.arguments |> List.indexedMap (\index { local } -> ( local, Argument index )) |> Dict.fromList
                 , depth = 0
-                , fixed = fixed
+                , fixed = 0
                 , fields = []
                 , isPointed = False
                 }

@@ -699,26 +699,31 @@ taken methods owned current =
 ownedIn : List Method -> Dict Int Method -> Owned
 ownedIn methods known =
     let
-        withCallers method found =
+        called method =
             Flat.fold
                 (\code ->
                     case opOf code of
                         Call id _ _ ->
-                            Dict.update id (Maybe.withDefault Set.empty >> Set.insert method.id >> Just)
+                            Set.insert id
 
                         Again _ ->
-                            Dict.update method.id (Maybe.withDefault Set.empty >> Set.insert method.id >> Just)
+                            Set.insert method.id
 
                         _ ->
                             identity
                 )
                 method.body
-                found
+                Set.empty
+
+        withCaller method =
+            Set.foldl (\id -> Dict.update id (Maybe.withDefault [] >> (::) method.id >> Just))
 
         callers =
-            methods |> List.foldl withCallers Dict.empty
+            methods
+                |> List.map (\method -> ( method, called method ))
+                |> List.foldl (\( method, ids ) found -> withCaller method found ids) Dict.empty
 
-        look id (( owned, again ) as before) =
+        look owned id =
             case Dict.get id known of
                 Just method ->
                     let
@@ -732,20 +737,26 @@ ownedIn methods known =
                                 |> Set.fromList
                     in
                     if own == ownedOf owned id then
-                        before
+                        Nothing
 
                     else
-                        ( Dict.insert id own owned
-                        , Dict.get id callers |> Maybe.withDefault Set.empty |> Set.foldl Set.insert again
-                        )
+                        Just ( id, own )
 
                 Nothing ->
-                    before
+                    Nothing
 
         settle waiting owned =
             let
-                ( after, again ) =
-                    waiting |> List.foldl look ( owned, Set.empty )
+                changed =
+                    waiting |> List.map (look owned) |> List.filterMap identity
+
+                after =
+                    changed |> List.foldl (\( id, own ) -> Dict.insert id own) owned
+
+                again =
+                    changed
+                        |> List.concatMap (\( id, _ ) -> Dict.get id callers |> Maybe.withDefault [])
+                        |> Set.fromList
             in
             if Set.isEmpty again then
                 after
@@ -862,21 +873,25 @@ type alias Version =
 Locals below `lowest` are made up here.
 -}
 type alias Env =
-    { methods : Dict Int Method, owned : Owned, makers : Makers, lowest : Int, current : Method, keeps : Set Int }
+    { methods : Dict Int Method
+    , owned : Owned
+    , makers : Makers
+    , lowest : Int
+    , highest : Int
+    , current : Method
+    , keeps : Set Int
+    }
 
 
 {-| `gone` has the locals that gave their value away on the way here. Their parts have another holder since then.
 `waiting` has the versions without their code yet, the newest first.
 -}
+type alias Numbers more =
+    { more | versions : Dict Int (List Version), waiting : List ( Int, Method, Spare ), lastId : Int }
+
+
 type alias State =
-    { versions : Dict Int (List Version)
-    , waiting : List ( Int, Method, Spare )
-    , lastId : Int
-    , last : Int
-    , spares : List Spare
-    , gone : Set Int
-    , inheriting : Set Int
-    }
+    Numbers { last : Int, spares : List Spare, gone : Set Int, inheriting : Set Int }
 
 
 {-| The program with marks.
@@ -890,8 +905,18 @@ run methods =
         lowest =
             lowestIn methods
 
+        highest =
+            List.foldl (.id >> max) 0 methods
+
         env method =
-            { methods = known, owned = owned, makers = makers, lowest = lowest, current = method, keeps = Set.empty }
+            { methods = known
+            , owned = owned
+            , makers = makers
+            , lowest = lowest
+            , highest = highest
+            , current = method
+            , keeps = Set.empty
+            }
 
         owned =
             ownedIn methods known
@@ -899,32 +924,60 @@ run methods =
         makers =
             makersIn methods
 
-        first method ( done, state ) =
-            marked (env method) Nothing state |> Tuple.mapFirst (\made -> made :: done)
+        version ( id, method, spare ) =
+            marked (env method) (Just ( id, spare ))
 
-        version ( id, method, spare ) ( done, state ) =
-            marked (env method) (Just ( id, spare )) state |> Tuple.mapFirst (\made -> made :: done)
-
-        versions ( done, state ) =
-            if List.isEmpty state.waiting then
-                List.reverse done
+        versions round ({ numbers, done } as before) =
+            if List.isEmpty round then
+                List.concat (List.reverse done)
 
             else
-                List.reverse state.waiting |> List.foldl version ( done, { state | waiting = [] } ) |> versions
+                let
+                    ( asked, after ) =
+                        round |> List.foldl withNumbers ( [], numbers )
+                in
+                versions (List.reverse after.waiting |> List.map version)
+                    { numbers = { after | waiting = [] }
+                    , done = List.map2 renumbered (List.reverse asked) round :: before.done
+                    }
     in
-    methods
-        |> List.foldl first
-            ( []
-            , { versions = Dict.empty
-              , waiting = []
-              , lastId = List.foldl (.id >> max) 0 methods
-              , last = lowest
-              , spares = []
-              , gone = Set.empty
-              , inheriting = Set.empty
-              }
-            )
-        |> versions
+    versions (methods |> List.map (\method -> marked (env method) Nothing))
+        { numbers = { versions = Dict.empty, waiting = [], lastId = highest }, done = [] }
+
+
+{-| Each method is done by itself, so it has numbers of its own for the versions that it asks for. Here they get those
+that they have in the program. A version that several methods ask for is one.
+-}
+withNumbers : ( Method, Numbers {} ) -> ( List (Dict Int Int), Numbers {} ) -> ( List (Dict Int Int), Numbers {} )
+withNumbers ( _, { waiting } ) ( all, before ) =
+    let
+        one ( own, original, spare ) ( found, numbers ) =
+            withVersion original spare numbers |> Tuple.mapFirst (\id -> Dict.insert own id found)
+    in
+    waiting |> List.foldr one ( Dict.empty, before ) |> Tuple.mapFirst (\found -> found :: all)
+
+
+renumbered : Dict Int Int -> ( Method, Numbers {} ) -> Method
+renumbered numbers ( method, _ ) =
+    let
+        change (Code kind site op) =
+            Flat.mapChildren change
+                (Code kind
+                    site
+                    (case op of
+                        Call id given items ->
+                            Call (Dict.get id numbers |> Maybe.withDefault id) given items
+
+                        _ ->
+                            op
+                    )
+                )
+    in
+    if Dict.isEmpty numbers then
+        method
+
+    else
+        { method | body = change method.body }
 
 
 {-| The lowest number of a local. Earlier steps made some up too, and those of this step must not be the same.
@@ -947,15 +1000,14 @@ lowestIn methods =
                     identity
     in
     methods
-        |> List.foldl
-            (\method -> see method.captures >> see method.parameters >> Flat.fold visit method.body)
-            0
+        |> List.map (\method -> 0 |> see method.captures |> see method.parameters |> Flat.fold visit method.body)
+        |> List.foldl min 0
 
 
 {-| The method, or its version with this number, which gets an old node too.
 -}
-marked : Env -> Maybe ( Int, Spare ) -> State -> ( Method, State )
-marked before version state =
+marked : Env -> Maybe ( Int, Spare ) -> ( Method, Numbers {} )
+marked before version =
     let
         method =
             before.current
@@ -983,10 +1035,15 @@ marked before version state =
             ownCode env
                 { holdings = holdings, later = Set.empty }
                 method.body
-                { state
-                    | spares = version |> Maybe.map (Tuple.second >> List.singleton) |> Maybe.withDefault []
-                    , gone = Set.empty
-                    , inheriting = Set.empty
+                { versions = Dict.empty
+                , waiting = []
+                , lastId = env.highest
+
+                -- The one below `lowest` is what a version gets.
+                , last = env.lowest - 1
+                , spares = version |> Maybe.map (Tuple.second >> List.singleton) |> Maybe.withDefault []
+                , gone = Set.empty
+                , inheriting = Set.empty
                 }
 
         ( id, name, parameters ) =
@@ -1010,7 +1067,7 @@ marked before version state =
         , inheriting = after.inheriting
         , isMarked = True
       }
-    , after
+    , { versions = after.versions, waiting = after.waiting, lastId = after.lastId }
     )
 
 
@@ -1798,7 +1855,8 @@ call env outer (Code kind site _) id given items state =
             let
                 ( version, numbered ) =
                     { state | spares = state.spares |> List.filter ((/=) spare) }
-                        |> withVersion original spare.constructor one
+                        |> withVersion original
+                            { local = env.lowest - 1, constructor = spare.constructor, kind = one }
             in
             itemsOf env around owns numbered
                 |> Tuple.mapFirst
@@ -1825,8 +1883,8 @@ anySure env constructor items known =
                     anySure env constructor rest after
 
 
-withVersion : Method -> Case -> Type -> State -> ( Int, State )
-withVersion original constructor kind state =
+withVersion : Method -> Spare -> Numbers more -> ( Int, Numbers more )
+withVersion original ({ constructor, kind } as spare) state =
     let
         versions =
             Dict.get original.id state.versions |> Maybe.withDefault []
@@ -1839,18 +1897,15 @@ withVersion original constructor kind state =
             let
                 id =
                     state.lastId + 1
-
-                ( spare, after ) =
-                    fresh kind state
             in
             ( id
-            , { after
+            , { state
                 | lastId = id
                 , versions =
-                    after.versions
+                    state.versions
                         |> Dict.insert original.id ({ id = id, constructor = constructor, kind = kind } :: versions)
                 , waiting =
-                    ( id, original, { local = spare.local, constructor = constructor, kind = kind } ) :: after.waiting
+                    ( id, original, spare ) :: state.waiting
               }
             )
 

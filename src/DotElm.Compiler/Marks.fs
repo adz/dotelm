@@ -429,7 +429,8 @@ type private Marker
         | true, found -> found
         | _ ->
             lastId <- lastId + 1
-            let spare = fresh kind
+            // The number is the same in every version, whichever method asked for it first.
+            let spare = { Local = lowest - 1; Name = "value"; Type = kind }
             let method =
                 Method(
                     lastId,
@@ -737,6 +738,8 @@ type private Marker
 
     member this.Method(method: Method, given: Spare option) =
         spares <- Option.toList given
+        // The one below `lowest` is what a version gets.
+        last <- lowest - 1
         gone <- Set.empty
         keeps <- taken owned method method.Body
         current <- method

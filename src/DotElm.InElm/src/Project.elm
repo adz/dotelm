@@ -139,8 +139,11 @@ run needsCore settings catalog written =
 
         plan =
             { settings = settings, catalog = catalog, modules = Dict.map moduleOf sources, needsCore = needsCore }
+
+        wave groups before =
+            groups |> List.concatMap (group plan before) |> List.foldl (\( key, done ) -> Dict.insert key done) before
     in
-    groupsOf plan |> List.foldl (group plan) Dict.empty |> Dict.values
+    groupsOf plan |> wavesOf plan |> List.foldl wave Dict.empty |> Dict.values
 
 
 {-| Modules that import one another go together, after everything that they import.
@@ -164,6 +167,30 @@ groupsOf { modules } =
         |> List.map numbersOf
         |> Graph.components
         |> List.map (List.filterMap (\index -> Array.get index byNumber))
+
+
+{-| The groups of a wave need nothing of each other, so they can be checked at the same time. Whatever they import is in
+an earlier wave.
+-}
+wavesOf : Plan -> List (List Key) -> List (List (List Key))
+wavesOf { modules } groups =
+    let
+        targets key =
+            Dict.get key modules |> Maybe.map (.edges >> .targets) |> Maybe.withDefault []
+
+        place members ( numbers, waves ) =
+            let
+                number =
+                    members
+                        |> List.concatMap targets
+                        |> List.filterMap (\key -> Dict.get key numbers)
+                        |> List.foldl (\before -> max (before + 1)) 0
+            in
+            ( members |> List.foldl (\key -> Dict.insert key number) numbers
+            , Dict.update number (Maybe.withDefault [] >> (::) members >> Just) waves
+            )
+    in
+    groups |> List.foldl place ( Dict.empty, Dict.empty ) |> Tuple.second |> Dict.values |> List.map List.reverse
 
 
 offered : Done -> Maybe Interface
@@ -335,8 +362,8 @@ type alias Plan =
 
 {-| Checks modules that import one another, or a single one. What else they import is done.
 -}
-group : Plan -> List Key -> Dict Key Done -> Dict Key Done
-group plan members before =
+group : Plan -> Dict Key Done -> List Key -> List ( Key, Done )
+group plan before members =
     let
         cycle =
             cycleOf plan members
@@ -349,22 +376,12 @@ group plan members before =
                 _ ->
                     Dict.get key before |> Maybe.map (Tuple.pair key)
 
-        one key found =
-            case Dict.get key plan.modules of
-                Just item ->
-                    Dict.insert key
-                        (checkOne plan
-                            before
-                            (item.edges.targets |> List.filterMap imported |> Dict.fromList)
-                            cycle
-                            item
-                        )
-                        found
-
-                Nothing ->
-                    found
+        one key item =
+            ( key
+            , checkOne plan before (item.edges.targets |> List.filterMap imported |> Dict.fromList) cycle item
+            )
     in
-    members |> List.foldl one before
+    members |> List.filterMap (\key -> Dict.get key plan.modules |> Maybe.map (one key))
 
 
 stopped : Dependency -> List Diagnostic -> Done

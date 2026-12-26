@@ -135,7 +135,8 @@ type private Writer
             found
 
     let orders = Dictionary<string, int array>()
-    let mutable fixedValues = 0
+    /// How many values that are made once each method has.
+    let fixedValues = Dictionary<int, int>()
     let contentsOf = Dictionary<GlobalName, struct (MethodInfo * Method)>()
     let homeName (id: ModuleId) =
         let name = String.Join(".", id.Name)
@@ -664,9 +665,10 @@ type private Writer
         instructions.Emit OpCodes.Ret
 
     member private _.Once(item: Method, kind: Clr) =
-        fixedValues <- fixedValues + 1
+        let number = 1 + fixedValues.GetValueOrDefault item.Id
+        fixedValues[item.Id] <- number
         let flags = FieldAttributes.Assembly ||| FieldAttributes.Static
-        (home item.Home.Id).DefineField($"{item.Name}.once{fixedValues}", kind, flags) :> FieldInfo
+        (home item.Home.Id).DefineField($"{item.Name}.once{number}", kind, flags) :> FieldInfo
 
     member private this.WriteMethod(item: Method) =
         let types = this.Scopes[item.Id]
