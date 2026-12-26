@@ -13,7 +13,9 @@ and to get an answer matters most, then the speed of programs.
    place of 3.3. The first `check`, `build` and `run` get their errors there too. After an edit the F# compiler that stays
    is still a little faster at telling a mistake: 0.15 s against 0.19 for a small project, and 0.31 against 0.45 for
    100,000 lines. The compiler in Elm itself needs 0.02 and 0.29 s of that, all libraries read again, and the rest is the
-   .NET tool around it. So next is that tool's start, and then the editor. F# code that will be replaced is not tidied.
+   .NET tool around it. Preparing the machine code of all its assemblies together, or another garbage collector, does not
+   make that start faster. A small native program in front of the compiler might. Next are the tests, then the editor.
+   F# code that will be replaced is not tidied.
 2. **Evaluation of how code with effects is written,** before any of it is built. Such code is marked and kept in files
    of its own, with no exceptions and no null, and changing data counts as an effect. Compared: `Task` as it is, lines
    that say what a function needs and how it fails, and forms that models know from other languages, each with and

@@ -97,6 +97,12 @@ let private typing (application: SourceFile list) : float array =
     finally
         Directory.Delete(folder, true)
 
+/// Before the compiler starts in its own process, so that nothing else is going on.
+let private rules catalog application =
+    match Rules.run catalog application with
+    | Ok times -> times
+    | Error reason -> fail reason
+
 /// A compiler in a process of its own, and the name of the pipe to reach it by.
 let private serve () =
     let pipe = $"dotelm-speed-{Environment.ProcessId}"
@@ -148,6 +154,7 @@ let private run (arguments: string array) =
         let coldTime = cold.Elapsed.TotalMilliseconds
         if not fresh.Diagnostics.IsEmpty then
             fail (String.Join("\n", (Diagnostics.text fresh.Diagnostics).Split '\n' |> Array.truncate 20))
+        let provedTimes, keptTimes = rules catalog application
 
         let server, client = serve ()
         use server = server
@@ -245,7 +252,8 @@ let private run (arguments: string array) =
                         if sample >= 10 then time
                 |]
                 |> Array.sort
-            let results = results @ [ reload, reloadTimes ]
+            let proofs name times = { Name = name; Limit = 1000.; Edits = [||]; Work = 0; Errors = [||] }, times
+            let results = results @ [ reload, reloadTimes; proofs "1000 rules" provedTimes; proofs "again" keptTimes ]
             // Memory must settle, whatever the number of edits.
             let memory () =
                 server.Refresh()

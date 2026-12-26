@@ -8,6 +8,7 @@
     <Compile Include="Workload.fs" />
     <Compile Include="Editor.fs" />
     <Compile Include="Programs.fs" />
+    <Compile Include="Rules.fs" />
     <Compile Include="Folder.fs" />
     <Compile Include="Opened.fs" />
     <Compile Include="Program.fs" />

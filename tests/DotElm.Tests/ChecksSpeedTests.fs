@@ -13,10 +13,9 @@ type ChecksSpeedCollection() = class end
 
 [<Collection("ChecksSpeed")>]
 type ChecksSpeedTests() =
+    /// How long that takes is measured by tests/DotElm.Speed, in a process that has done nothing else.
     [<Fact>]
-    member _.``one thousand fresh quick properties beside the hundred thousand line workload fit one second``() =
-        let checker () =
-            Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
+    member _.``one thousand rules beside a hundred thousand lines are proved, and kept when nothing changed``() =
         let application = DotElm.Speed.Workload.application |> List.map (fun (name, text) -> source name text)
         let laws = [ for index in 0..999 -> $"p{index} : Int -> Bool\np{index} n = n == n" ] |> String.concat "\n"
         let property = {
@@ -24,51 +23,14 @@ type ChecksSpeedTests() =
                 Path = "checks/Properties.elm"
         }
         let modules = lower (property :: application)
-        (checker ()).Run modules |> ignore
-        let times =
-            [
-                for _ in 1..5 ->
-                    let checks = checker ()
-                    let watch = System.Diagnostics.Stopwatch.StartNew()
-                    let report = checks.Run modules
-                    watch.Stop()
-                    Assert.Equal(1000, report.Answers.Length)
-                    Assert.All(
-                        report.Answers,
-                        fun answer -> Assert.True(answer.Verdict = Checks.Verdict.Proved, answer.Diagnostic.Found)
-                    )
-                    watch.Elapsed.TotalMilliseconds
-            ]
-            |> List.sort
-        printfn
-            "M9 fresh 1000 / 100000 lines: median %.2f ms; range %.2f..%.2f ms; %s"
-            times[2]
-            times.Head
-            (List.last times)
-            Runtime.InteropServices.RuntimeInformation.FrameworkDescription
-        Assert.True(times[2] < 1000.0, $"median {times[2]} ms")
-        let resident = checker ()
-        resident.Run modules |> ignore
-        let cached =
-            [
-                for _ in 1..5 ->
-                    let watch = System.Diagnostics.Stopwatch.StartNew()
-                    let report = resident.Run modules
-                    watch.Stop()
-                    Assert.Equal(1000, report.Reused)
-                    watch.Elapsed.TotalMilliseconds
-            ]
-            |> List.sort
-        let quick = checker ()
-        let watch = System.Diagnostics.Stopwatch.StartNew()
-        let reply = quick.Run(modules, quick = true)
-        printfn
-            "M9 cached median %.2f ms; quick %.2f ms (%d proved / %d unknown)"
-            cached[2]
-            watch.Elapsed.TotalMilliseconds
-            (reply.Answers |> List.filter (fun a -> a.Verdict = Checks.Verdict.Proved) |> List.length)
-            (reply.Answers |> List.filter (fun a -> a.Verdict = Checks.Verdict.Unknown) |> List.length)
-        Assert.True(cached[2] < 1000.0, $"cached median {cached[2]} ms")
+        let checker = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, TestSurroundings.current ())
+        for reused in [ 0; 1000 ] do
+            let report = checker.Run modules
+            Assert.Equal((1000, reused), (report.Answers.Length, report.Reused))
+            Assert.All(
+                report.Answers,
+                fun answer -> Assert.True(answer.Verdict = Checks.Verdict.Proved, answer.Diagnostic.Found)
+            )
 
     [<Fact>]
     member _.``home made solver answers realistic rules within its budgets``() =

@@ -108,7 +108,8 @@ On the account properties (`tests/DotElm.Tests/fixtures/account`), the full tier
 and eleven false rules with compiled counterexamples. A contended quick tier may exhaust its time or work budget and
 says so; a full run replaces those unknowns. The two list rules stay bounded rather than proving arbitrary lists.
 `Maybe.map` with a known function is answered. The two-unknown multiplication rule is refuted by compiled sampling
-before any solver runs. The Boolean-diagram tier is measured in `ChecksSpeedTests`.
+before any solver runs. The Boolean-diagram tier is measured in `ChecksSpeedTests`, and 1,000 rules at once
+in `tests/DotElm.Speed`.
 z3 is measured on the account rules because that is where the diagram tier runs out of work.
 
 ### Why there are two solvers
