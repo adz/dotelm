@@ -93,19 +93,18 @@ type private Specialiser(chosen: HashSet<int>, firstId) =
 
     /// The version for these types, when all of them are known.
     let called known (method: Method) (given: Given) =
-        let given = given |> Map.map (fun _ kind -> substitute known kind)
+        // A function inside another one has the types of that one too, also when it gets no version itself.
+        let inside = (known, given) ||> Map.fold (fun all id kind -> Map.add id (substitute known kind) all)
         if not (chosen.Contains method.Id) || method.IsValue || method.Imported then
-            method, given
+            method, inside
         else
-            // A function inside another one has the types of that one too.
-            let inside = (known, given) ||> Map.fold (fun all id kind -> Map.add id kind all)
             let kinds = method.Keys |> List.map (substitute inside)
             if List.forall isClosed kinds then
                 match version method inside kinds with
                 | Some made -> made, Map.empty
-                | None -> method, given
+                | None -> method, inside
             else
-                method, given
+                method, inside
 
     let rec typed known (code: Code) =
         let code = code |> changed (typed known) |> retyped (substitute known)

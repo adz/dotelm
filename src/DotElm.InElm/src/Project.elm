@@ -213,7 +213,21 @@ visibleTo catalog sources package =
         add home =
             Dict.update home.name (Maybe.withDefault [] >> (::) home >> Just)
     in
-    own ++ List.concatMap exposedBy others |> List.foldr add Dict.empty
+    own
+        ++ List.concatMap exposedBy others
+        ++ borrowed catalog package
+        |> List.foldr add Dict.empty
+
+
+{-| A library that comes with the tool and is made of a module that elm/core keeps to itself.
+-}
+borrowed : Catalog -> String -> List ModuleId
+borrowed catalog package =
+    if String.startsWith "dotelm/flat-array@" package then
+        [ { package = catalog.profile.language.int.home.package, name = [ "Elm", "JsArray" ] } ]
+
+    else
+        []
 
 
 isCore : Catalog -> Source -> Bool

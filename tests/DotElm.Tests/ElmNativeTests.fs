@@ -411,7 +411,8 @@ let ``the build command makes a native program`` () =
             let path = Path.Combine(folder, path)
             Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
             File.WriteAllText(path, text)
-        let main body = $"module Main exposing (main)\n\nimport Euro\nimport Task\nimport Terminal\n\n\n{body}\n"
+        let main body =
+            $"module Main exposing (main)\n\nimport Euro\nimport FlatArray\nimport Task\nimport Terminal\n\n\n{body}\n"
         let command task = main $"main =\n    Terminal.command ({task} |> Task.map (\\_ -> 0))"
         let build out = dotelm folder [ "build"; "--project"; "shop"; "--target"; "native"; "--out"; out ]
         let refused (expected: string) text =
@@ -431,7 +432,8 @@ let ``the build command makes a native program`` () =
         let code, said = dotelm folder [ "new"; "shop" ]
         Assert.True((code = 0), said)
         write "shop/dotelm.json" """{ "libraries": [ "../euro" ] }"""
-        write "shop/src/Main.elm" (command "Terminal.write (Euro.shown 42)")
+        let price = "FlatArray.repeat 3 1 |> FlatArray.set 1 40 |> FlatArray.push 0 |> FlatArray.foldl (+) 0"
+        write "shop/src/Main.elm" (command $"Terminal.write (Euro.shown ({price}))")
         let code, said = build "out/shop"
         Assert.True((code = 0), said)
         Assert.Equal("42 cents", run (Path.Combine(folder, "out/shop")) [])

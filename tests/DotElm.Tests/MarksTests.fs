@@ -77,6 +77,54 @@ let ``a helper without annotation changes the array of a record in place`` () =
     let copied, changed = taken Emit.run, taken Emit.finished
     Assert.True(changed * 4L < copied, $"{changed} bytes in place, and {copied} with copies")
 
+/// `worth` takes any record with these fields, and the functions inside it use the types of what is in them.
+let private inner =
+    """module Inner exposing (..)
+
+import Dict exposing (Dict)
+import Set exposing (Set)
+
+
+type alias Uses =
+    { passed : List ( Int, String ), updated : Set String, aliases : List ( String, String ) }
+
+
+spread : Dict Int Uses -> Dict Int (Set String)
+spread uses =
+    let
+        renamed ( name, old ) found =
+            if Set.member name found then
+                Set.insert old found
+
+            else
+                found
+
+        worth _ found =
+            found.passed
+                |> List.filter (\( number, _ ) -> number > 1)
+                |> List.foldl (Tuple.second >> Set.insert) found.updated
+                |> (\all -> found.aliases |> List.foldl renamed all)
+    in
+    Dict.map worth uses
+
+
+work : String
+work =
+    Dict.fromList
+        [ ( 1, { passed = [ ( 1, "a" ), ( 2, "b" ) ], updated = Set.singleton "c", aliases = [ ( "c", "d" ) ] } ) ]
+        |> spread
+        |> Dict.values
+        |> List.concatMap Set.toList
+        |> String.join " "
+"""
+
+[<Fact>]
+let ``a function inside a helper for any record knows the types of that helper`` () =
+    for emit in [ Emit.run; Emit.finished ] do
+        let running = started emit "Inner" inner [ "work" ]
+        running.Start()
+        Assert.Equal("\"b c d\"", running.Show("Inner", "work"))
+
 [<Fact>]
 let ``a function for any record is valid .NET code when only .NET calls it`` () =
     let text =
