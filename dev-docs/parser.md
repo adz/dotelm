@@ -4,9 +4,7 @@ Accepted source and runtime meanings are described in [language.md](../docs/lang
 
 ## Checking boundary
 
-The checker rules and decisions are in [checker.md](checker.md), the exact stage contracts in
-[checker-contract.md](checker-contract.md), and independently checked acceptance/error/type fixtures in
-[checker-tests.md](checker-tests.md). Checking includes refutable binding patterns, redundant cases, name/import rules,
+The checker rules and decisions are in [checker.md](checker.md). Checking includes refutable binding patterns, redundant cases, name/import rules,
 operator grouping, recursive bindings and module cycles. It returns all independent diagnostics as text and versioned
 JSON; a failed module never supplies a successful interface for its current version.
 
@@ -51,8 +49,7 @@ its length does not consume the nesting budget or add recursive calls.
 For whole-project checking, `Parser.parsePartial : string -> ParseReport` retains intact top-level declarations and
 marks omitted declarations/import scopes with explicit damage metadata. `parseModule` still returns `Error` whenever
 parsing reported an error. The checker does not infer from guessed syntax or publish a partial module's interface.
-Recovery types and diagnostic provenance are specified in [checker-contract.md](checker-contract.md) and
-[task 04h](tasks/04h-recovery.md).
+What the checker does with a damaged module is in [checker.md](checker.md#independent-errors).
 
 ## Test printer
 

@@ -1,8 +1,18 @@
-# Milestone 3: checking Elm
+# Checking Elm
 
-Decisions for tasks 04a–04j. The language is Elm **0.19.1**, with the target meanings in `language.md`, not “whatever our
-inference engine accepts”. See `checker-contract.md` for the stage boundary and `checker-tests.md` for independent oracles.
-The backend trial does not block checking. There is no IL, runtime, foreign syntax or effect interpreter in this milestone.
+What the checker accepts, and why. The language is Elm **0.19.1**, with the meanings in [language.md](../docs/language.md),
+not “whatever our inference engine accepts”. The expected answers in the tests come from Elm or from its rules, never from
+this checker's own output. Our error texts differ from Elm's on purpose. The types are in `CheckingTypes.fs`.
+
+## What the later stages rely on
+
+- A type with `Poison` exists only during recovery: never in an interface, nor in a module that was checked.
+- `Resolve` numbers expressions and patterns in source order, and bindings separately. Later steps keep those numbers. Two
+  nodes may have the same place in the source, so a place never identifies one.
+- Type variables have a meaning only in their own scheme or module. The order of a scheme's variables is where each first
+  appears in the type, a record's remainder before its fields.
+- What the solver changes stays inside one call. A failure copies its types before the solver's changes are undone.
+- `Session.check` starts from nothing and is what every faster answer is compared with.
 
 ## Resolution
 
@@ -160,14 +170,14 @@ subject and pattern types are healthy; a body's unrelated error is not a reason 
 
 A failed module exports **no valid interface for that version**. Importers receive a blocked surface (names/arity, if known)
 and originating IDs. They still check their independent code; blocked uses are not “name not found” or speculative type
-errors. A previous successful interface may be retained for comparison, never used as the current version's answer. The existing parser's all-or-error entry remains compatible. Task 04h adds `parsePartial`, retaining intact top-level
-declarations and explicit damage metadata. Proven damaged binders resolve to poison; lookups whose declaration/import scope
+errors. A previous successful interface may be retained for comparison, never used as the current version's answer. `parsePartial` keeps the undamaged top-level
+declarations and says what is damaged. Proven damaged binders resolve to poison; lookups whose declaration/import scope
 is uncertain are blocked, not guessed. Check intact declarations' independent obligations even beside parse errors. An
 omitted declaration supplies its parser root, not invented expression syntax; a damaged header may block the whole module.
 No successful interface is made from the surviving subset.
 
 An independent error is an unsatisfied obligation supported by healthy information, not a promise to guess every intended
-program. Text and version-1 JSON are renderings of **one** diagnostic list (`checker-tests.md`). Stable codes, exclusive-end
+program. Text and version-1 JSON are renderings of **one** diagnostic list. Stable codes, exclusive-end
 ranges, expected/found/fix, related origins, ordering and variable names are tested. Version-1 JSON also carries the offending
 source line as `source` when the renderer knows the file; text does not, because the line is already beside it. Never
 serialize solver IDs or stack traces.
@@ -177,8 +187,8 @@ serialize solver IDs or stack traces.
 `Interface` is the complete **public checking contract**, not a list of exported value types. It contains generalised schemes
 and constraints; nominal identities/arities; transparent alias expansions; visible constructor names, argument types and
 order; record-constructor argument order; operator targets, precedence and associativity; and the nominal closure referenced
-by these entries. Hidden nominal types in that closure are opaque. Representation/foreign ABI facts will have a separate
-fingerprint in milestone 5/8; private union bodies must not leak into the public checking fingerprint.
+by these entries. Hidden nominal types in that closure are opaque. Facts about representation have a separate
+fingerprint; private union bodies must not leak into the public checking fingerprint.
 
 Canonical bytes have a version prefix, ordinally sorted maps, explicit tags/lengths, and alpha-renamed variables in first-use
 order. Include constraints and row restrictions. Exclude paths, ranges, comments, local names, private bodies, inference
@@ -192,15 +202,14 @@ Import-list edits rebuild the relevant graph edges. Module additions/deletions, 
 invalidate the relevant entries as well. A failed export conservatively propagates blocked status. Existing independent errors
 remain in every reply. A no-op content replacement does no work.
 
-The CLI service is a thin, single-owner request loop over `Session.update`, with versioned JSON-lines input/output and a
-one-shot `check` using the same code. No file watcher, language server, generated-code cache, live running program or shared
-mutable cache between stages. Client edits carry source text, so timing does not depend on filesystem notifications.
-Serialise requests initially; publication is atomic, replies cannot mix revisions. Old snapshots remain usable; parallel
+The background process is a thin loop over `Session.update` with one owner. A `check` by itself uses the same code. Stages
+share no cache that changes. Client edits carry source text, so timing does not depend on filesystem notifications.
+Requests take turns; publication is atomic, replies cannot mix revisions. Old snapshots remain usable; parallel
 checks of two snapshots must agree with cold checks. Bounded retention keeps the latest snapshot, not all revisions.
 
 **Why:** module-level rechecking meets the stated limits without prematurely building a declaration-incremental solver.
 Rejected: invalidating all transitive importers unconditionally, and persistent mutable unification cells in a daemon.
-The exact 100,000-line workload and timing boundary are in task 04j; the limits are acceptance gates, not estimates.
+The time limits are in [acceptance.md](acceptance.md#speed-limits).
 
 ## Core and the later boundary
 

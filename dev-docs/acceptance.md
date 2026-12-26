@@ -1,6 +1,6 @@
 # Compiler acceptance gates
 
-The open work is in [plan.md](plan.md). These are the acceptance requirements for implemented milestones.
+The open work is in [plan.md](plan.md). These are the requirements for what is built.
 Each proof belongs to `mise run check`.
 
 While you work, use `mise run affected`. It builds, and runs only the tests that your changes can affect since the last
@@ -9,7 +9,7 @@ when none of that code changed, and none of the files that it could read. A comm
 the tests that read source files. Run `mise run check` before a release: only that covers the scores, the speed and
 installing.
 
-| Milestone | Proof |
+| Part | Proof |
 | --- | --- |
 | 1: Skeleton | Vendored checksums are verified by a test; a broken test fails the command |
 | 2: Parser | Every vendored Elm file parses; print/parse preserves the tree; mistakes give expected errors |
@@ -38,28 +38,22 @@ It must parse and the checker must reject it.
 Generation emits IL directly. A trial of IL and C# compiled by Roslyn, since removed, reloaded IL 22 to 24 times faster
 at the same running speed. Overflow-check cost is measured.
 
-[Task 04](tasks/04-checker.md) divides checker work: shared contracts/oracle first; resolution and solver in parallel;
-then inference; trusted catalog and coverage in parallel; then module interfaces, partial-parser recovery, immutable
-sessions and resident-service speed gates. Parallel builders use separate worktrees and the exact shared F# contracts,
-not competing stage designs.
-
 ## Speed limits
 
-From milestone 3, tests enforce these on a generated 100,000-line application, with the compiler already running:
+Tests enforce these on a generated 100,000-line application, with the compiler already running:
 
 | Question | Limit |
 | --- | --- |
 | Type-check after an edit inside one module | 100 ms |
 | Type-check after the exposed interface changes | 500 ms |
 | Show an edit's errors in an editor | 100 ms |
-| Run the new version after an implementation edit (milestone 8) | 100 ms |
-| Complete quick proofs and tests (milestones 9 and 9b) | 1 s |
+| Run the new version after an implementation edit | 100 ms |
+| Complete quick proofs and tests | 1 s |
 
 Full proofs run off the feedback path; resident hosts schedule them. The CLI's full proof option runs in the foreground.
-The proof subset, budgets and trust basis are in [checks.md](../docs/checks.md); milestone 9 measurements are in
+The proof subset, budgets and trust basis are in [checks.md](../docs/checks.md); measurements are in
 [prover.md](prover.md). Record the machine and measured times for every limit; use medians to allow for noise.
-[Task 04j](tasks/04j-service-speed.md) fixes the workload, public-change fan-out, client-to-complete-answer timing
-boundary and 31-sample gates for milestone 3. Cold checks remain the correctness reference.
+The time runs from a client's request to its complete answer, over 31 samples. Cold checks remain the correctness reference.
 
 ## Boundary acceptance
 

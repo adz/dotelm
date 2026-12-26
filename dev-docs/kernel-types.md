@@ -1,11 +1,11 @@
 # Trusted package typing inputs
 
-Milestone 3 checks **all bodies** in `vendor/*/src`; it neither reads nor executes JavaScript. Kernel signatures are a small,
+The checker checks **all bodies** in `vendor/*/src`; it neither reads nor executes JavaScript. Kernel signatures are a small,
 reviewable trusted input, not evidence that an implementation has the right ABI. No vendor file is changed.
 
 ## Catalog and authority
 
-Task 04e creates versioned data under `library-signatures/`, outside compiler source. Each entry identifies the package,
+`library-signatures/` has versioned data, outside compiler source. Each entry identifies the package,
 version and source checksum it authorises, a nominal header or kernel reference, a fully qualified rank-1 scheme, its allowed
 owners, and a short source-contract reason. `Bootstrap.create` validates the catalog and the pinned `elm.json` dependency /
 exposed-module lists. Local application sources receive no kernel/effect-manager authority. An import of a kernel name never
@@ -78,7 +78,7 @@ its named local unary type to a fixed nominal output constructor. Thus the curre
 respectively, `MyCmd a -> Platform.Cmd.Cmd a` and `MySub a -> Platform.Sub.Sub a`. The compiler substitutes identifiers into
 these generic templates; it contains no branch for a particular module, type or callback name. Reject unknown slots,
 duplicate slots, bad arity and missing/non-local header types. The rest of the module, private manager helpers included,
-checks as ordinary Elm. No manager registration, callback execution or implementation is built in milestone 3.
+checks as ordinary Elm. The checker knows nothing of managers or callbacks.
 
 Ports have their Elm 0.19 static checks now, but no runtime: application-only `port module`, a valid incoming/outgoing shape,
 and closed serialisable payloads. `ModuleContext.PortRules` supplies `(payload -> msg) -> Sub msg` and
@@ -88,9 +88,9 @@ JSON values are an authorised atomic exception. `Maybe a` is a container, as Elm
 variable is independent of the payload. Bind valid port declarations to symbolic external-view IDs only. The resolver checks
 these data-driven rules and the module kind; there is no built-in nominal effect name.
 
-Foreign modules in milestone 5 will provide the same kinds of nominal headers and external schemes through validated library
+Foreign modules provide the same kinds of nominal headers and external schemes through validated library
 declarations, plus ABI/effect metadata. The kernel catalog is not a second FFI to expose to applications. Renaming a synthetic
-effect type and its catalog entries must leave all checker algorithms unchanged; task 04e tests this with unrelated names.
+effect type and its catalog entries must leave all checker algorithms unchanged; a test does this with unrelated names.
 
 ## Required catalog tests
 

@@ -20,7 +20,8 @@ and no compiler is needed there. `dotelm run --watch` does this while someone ed
 
 ```text
 source ─► parse ─► check ─► core ─┬─► IL ─► .NET assembly
-                                  └─► anything else that reads programs
+                                  ├─► proofs
+                                  └─► C ─► native program (by the compiler written in Elm)
 ```
 
 | Stage | Gives |
@@ -28,7 +29,7 @@ source ─► parse ─► check ─► core ─┬─► IL ─► .NET assembl
 | Parse | A syntax tree with positions |
 | Check | Names resolved, types inferred, patterns exhaustive/useful, or all independent diagnostics |
 | **Core** | A small typed tree: no sugar, every name resolved, every node typed |
-| Generate | A .NET assembly |
+| Generate | A .NET assembly, or C for a native program |
 
 **Running code comes straight from core as .NET bytecode (IL)**, written with .NET's own library, with no C# and no Roslyn. The
 same assembly serves a quick reload and a release. It can be loaded by the normal runtime, and IL is also what Native AOT and
@@ -42,7 +43,7 @@ stays possible. Code generation, a prover and the generated-code cache read it a
 retains its typed surface tree and public interfaces for rechecking; these are not alternative inputs to generation. If a
 stage after core needs the syntax tree, core is missing something.
 
-The checker design is in [checker.md](checker.md), its exact F# boundary in [checker-contract.md](checker-contract.md).
+The checker design is in [checker.md](checker.md). Its types are in `CheckingTypes.fs`.
 The successful typed surface result supplies core with resolved identities, node/pattern types, quantified constraints and
 instantiations, nominal constructors, recursive groups, grouped operators and source ranges. Core does no further inference.
 
@@ -131,6 +132,4 @@ with. Whoever runs the program can then make any run repeatable, library code in
 
 - Whether a small interpreter for core is needed, for devices that cannot load new code. Only if such a device is wanted.
 
-- How a handler sees a generic argument: the function in `andThen` takes a type known only to that call. It must need no
-  reflection. Milestone 5 settles it.
 - Whether effect values must be serialisable. Arguments can be; functions inside them cannot.

@@ -42,7 +42,7 @@ Its managed context fails here with `DllNotFoundException`. The z3 program is us
 The `scripts/restore-z3.sh` script restores the official release with a SHA-256 check. It is MIT-licensed, starts in
 about 9 ms, and a killed process really stops. The in-process Boolean-diagram solver answers common laws at sampling
 speed as the first tier, letting 1,000 fresh laws fit the 1 s gate. When its diagram budget runs out, the checker
-falls back on z3 with 64-bit bit-vectors including overflow. That fallback answers milestone 9b's account rules. z3 is a
+falls back on z3 with 64-bit bit-vectors including overflow. That fallback answers the rules of the `account` fixture. z3 is a
 separate process per query with a wall-clock timeout covering input transmission; on expiry the whole process tree is
 killed and reaped. SMT terms are shared with `define-fun`, bounded to 1 MiB of term text and 20,000 terms, and z3 has a
 256 MiB allocation limit. A query with a product, quotient or remainder of unknown numbers is first asked in linear
@@ -104,7 +104,7 @@ not source checking/lowering. The test enforces 1,000 ms for both medians. This 
 claim that 1,000 arbitrarily difficult properties can all be proved in a second. Speed tests run without other test
 collections competing.
 
-On the milestone 9b account properties (`tests/DotElm.Tests/fixtures/account`), the full tier settles four true rules
+On the account properties (`tests/DotElm.Tests/fixtures/account`), the full tier settles four true rules
 and eleven false rules with compiled counterexamples. A contended quick tier may exhaust its time or work budget and
 says so; a full run replaces those unknowns. The two list rules stay bounded rather than proving arbitrary lists.
 `Maybe.map` with a known function is answered. The two-unknown multiplication rule is refuted by compiled sampling

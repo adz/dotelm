@@ -1,13 +1,26 @@
 # Working in this repository
 
-This is a compiler from Elm 0.19 to .NET, and nothing else. The only application-language additions are `requires`,
-`ensures` and `invariant`: proof conditions that never change execution. Servers, sign-in, storage, clustering and user interfaces belong
-to projects that use it.
+This is a compiler for Elm 0.19 with a prover, the `dotelm` command, and the libraries in `builtin/`. It makes .NET assemblies,
+and native programs through C. The only additions to the language are `requires`, `ensures` and `invariant`: conditions
+that never change what a program does. Servers, sign-in, storage, clustering and user interfaces belong to projects that use it.
 
 ## Before you start
 
-Read your task file in `dev-docs/tasks/`, then only the documents it names. Work from those, the code here, and the Elm sources in
-`vendor/`. Do not look for earlier versions of this compiler elsewhere on the machine: this one is designed afresh on purpose.
+[dev-docs/plan.md](dev-docs/plan.md) says what is open and in which order. Then read only what your change touches:
+
+| You change | Read |
+| --- | --- |
+| Anything, for the first time | [architecture.md](dev-docs/architecture.md) |
+| Reading Elm | [parser.md](dev-docs/parser.md) |
+| Checking Elm | [checker.md](dev-docs/checker.md), [kernel-types.md](dev-docs/kernel-types.md) |
+| Core, optimising, .NET output | [core.md](dev-docs/core.md), [debugging.md](dev-docs/debugging.md) |
+| Native programs, or `src/DotElm.InElm` | [native.md](dev-docs/native.md) |
+| Proofs | [prover.md](dev-docs/prover.md) |
+| Calling .NET, tasks | [foreign-code.md](dev-docs/foreign-code.md), [boundary.md](dev-docs/boundary.md) |
+| The background process, tools for agents | [protocol.md](dev-docs/protocol.md), [inspect.md](dev-docs/inspect.md) |
+
+**There are two compilers.** The F# one in `src/DotElm.Compiler` makes .NET programs and proofs. The one in Elm in
+`src/DotElm.InElm` makes native programs. A change to the language, to what a package may import or to core needs both.
 
 If a document disagrees with the code and it is clear which is right, correct the wrong one, say so in your report and go on. Stop
 only when you cannot tell and the choice matters to your task.
@@ -18,7 +31,8 @@ only when you cannot tell and the choice matters to your task.
 2. **The compiler has no special cases for particular effects or program shapes.** Names such as `Cmd`, `Task`, `Time`,
    `Http`, `init` and `update` must not appear in compiler code. [dev-docs/architecture.md](dev-docs/architecture.md) says how they
    work instead.
-3. **Tests come first.** A bug fix starts with a test that fails. Never weaken, skip or delete a test to get a pass.
+3. **Tests come first.** A bug fix starts with a test that fails. Never weaken, skip or delete a test to get a
+   pass. A test may go when another one covers the same.
 4. **Errors are a feature.** Each says where, what was expected, what was found and a likely fix. Error text has tests.
 5. **No reflection at run time.** The compiler generates what is needed.
 6. **Small public surfaces.** Each stage exposes a few functions and hides the rest.
@@ -32,8 +46,10 @@ only when you cannot tell and the choice matters to your task.
 - No single letters or private abbreviations, also in lambdas and patterns, except type parameters and short loop counters.
 - One thing has one name; if a comment only explains a name, improve the name and drop the comment.
 - Not long for its own sake: no types in names, no words that repeat the module.
-- `mise run check` builds and tests everything. It must pass before anything reaches `main`. Its speed limits need the machine to
-  itself, so in a worktree beside other agents, commit once the whole test project passes; whoever merges runs the check.
+- `mise run affected` builds and runs the tests that a change can affect. When `builtin/`, `src/DotElm.InElm` or the compiler
+  changes, that has to include `ElmNativeTests`.
+- `mise run check` builds and tests everything, and alone covers the scores of the prover, the speed limits and installing.
+  Run it once a day when something changed, and before a release. Its speed limits need the machine to itself.
 
 ## Documents
 
@@ -47,4 +63,7 @@ Documents describe what is true or decided now. They are not a diary.
 ## Git
 
 One developer: commit to `main`. Use a separate worktree only when agents run at the same time. Commit messages say what
-changed and why, with no attribution lines. Do not push unless asked.
+changed and why, with no attribution lines.
+
+The owner wants changes published at once: push to `main` after a strict build and the tests that the change can affect,
+then run all tests. A failure there is repaired before anything else.

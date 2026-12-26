@@ -1,8 +1,7 @@
 # Core and generation
 
-Decisions for milestone 4; implementation order is [05a](tasks/05a-core.md) → [05b](tasks/05b-il.md) →
-[05c](tasks/05c-primitives.md). Read the checker boundary in `checker-contract.md`; the public foreign ABI is in
-[boundary.md](../docs/boundary.md). The tasks are serial.
+What core is, how it becomes .NET code, and why. What it is made from is in [checker.md](checker.md); how .NET calls Elm and
+the reverse is in [boundary.md](../docs/boundary.md).
 
 ## Core owns meaning
 
