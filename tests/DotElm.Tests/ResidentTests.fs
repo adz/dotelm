@@ -89,7 +89,7 @@ let ``what the search found is told by the check after it`` () =
 
 let private isRunning note =
     let access = Pipes.PipeOptions.CurrentUserOnly
-    use client = new Pipes.NamedPipeClientStream(".", nameIn note, Pipes.PipeDirection.InOut, access)
+    use client = new Pipes.NamedPipeClientStream(".", Resident.pipeOf note, Pipes.PipeDirection.InOut, access)
     try
         client.Connect 200
         true
@@ -115,8 +115,12 @@ let ``another takes its place when obj is deleted`` () =
         let first = Process.GetProcessById(int (note.Substring(note.IndexOf ' ')))
         Directory.Delete(Path.Combine(folder, "obj"), true)
         leaveOne folder
-        Assert.NotEqual<string>(note, File.ReadAllText(Resident.noteOf folder))
-        Assert.True(first.WaitForExit 30000, "The first one is still there."))
+        let second = File.ReadAllText(Resident.noteOf folder)
+        Assert.NotEqual<string>(note, second)
+        Assert.True(first.WaitForExit 30000, "The first one is still there.")
+        let answered = Resident.ask folder (nameIn second) false ignore |> Host.get
+        Assert.Equal(Some 0, answered)
+        Assert.Equal(second, File.ReadAllText(Resident.noteOf folder)))
 
 [<Fact>]
 let ``none is left with --alone`` () =

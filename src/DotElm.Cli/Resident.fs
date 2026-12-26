@@ -1,6 +1,6 @@
 /// A checker that stays after `dotelm check`, so that the next one only does what an edit can touch. Each project has
-/// its own, on a pipe of this user's with a name made from all that it depends on: a new version of the tool or of a
-/// library never asks an old one.
+/// its own, on a pipe of this user's. Its note has a name made from all that it depends on: a new version of the tool
+/// or of a library never asks an old one.
 module DotElm.Cli.Resident
 
 open System
@@ -65,6 +65,10 @@ let private read (line: string) =
 /// another took its place.
 let noteOf (project: string) = Path.Combine(Path.GetFullPath project, "obj", "dotelm", "checker")
 
+/// The pipe of the checker that left this note. No two share one: whoever ends takes the pipe away, also from another
+/// that listens there.
+let pipeOf (note: string) = note.Replace(' ', '-')
+
 let private noteIn project : Flow<Host, 'problem, string> =
     FileSystem.readAllText (noteOf project) |> Flow.recover (fun _ -> Flow.succeed "")
 
@@ -95,8 +99,8 @@ let stay (project: string) (name: string) (check: bool -> Check * (unit -> bool)
         let! turn = Semaphore.make 1
         let! begun = Clock.elapsed
         let asked = { Mine = ref 0; Done = ref 0; Last = ref begun }
-        let! listener = Network.listen (Network.local name)
         let note = $"{name} {Environment.ProcessId}"
+        let! listener = Network.listen (Network.local (pipeOf note))
         do!
             Files.writeAtomic (noteOf project) (Text.Encoding.UTF8.GetBytes note)
             |> Flow.recover (fun _ -> Flow.succeed ())
@@ -167,7 +171,7 @@ let ask (project: string) (name: string) everywhere (say: Said -> unit) : Flow<H
             let question = if everywhere then "all" else "new"
             return!
                 flow {
-                    let! connection = Network.connect (Network.local name)
+                    let! connection = Network.connect (Network.local (pipeOf note))
                     do! Network.writeLine question connection
                     return! listen connection
                 }
