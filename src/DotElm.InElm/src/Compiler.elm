@@ -20,11 +20,13 @@ import Provided exposing (Provided)
 import Reports exposing (Diagnostic)
 import Set exposing (Set)
 import Shortcuts
+import Starting
 
 
 {-| For a program in C, `wanted` has the full name of the function that the part written by hand calls as `MAIN`, and
 after it those that work in memory of their own. For .NET it is `dotnet` with the name of the program's value, or
-`dotnet` alone when other .NET code calls all that the modules expose. The libraries then have a file `provided`.
+`dotnet` alone when other .NET code calls all that the modules expose. The libraries then have files
+whose names start with `provided`.
 
 A file has its path and its text. The answer says whether it is a program or what is wrong.
 
@@ -37,24 +39,31 @@ compiled wanted libraries files =
 
         Ok catalog ->
             let
-                sources =
-                    List.map written files
+                answer =
+                    case String.words wanted of
+                        "dotnet" :: main ->
+                            provided libraries
+                                |> Result.andThen (forDotNet catalog files (List.map named main |> List.head))
+
+                        names ->
+                            project catalog files |> Result.andThen (inC (List.map named names))
             in
-            case Project.cores { isLibrary = False, lastCounts = False } catalog sources of
-                Err ( errors, faults ) ->
-                    ( False, List.map shown errors ++ faults |> String.join "\n" )
+            case answer of
+                Ok text ->
+                    ( True, text )
 
-                Ok modules ->
-                    let
-                        project =
-                            { catalog = catalog, paths = pathsOf catalog sources, modules = modules }
-                    in
-                    case made (String.words wanted) (Dict.fromList libraries) project of
-                        Ok text ->
-                            ( True, text )
+                Err faults ->
+                    ( False, String.join "\n" faults )
 
-                        Err faults ->
-                            ( False, String.join "\n" faults )
+
+provided : List ( String, String ) -> Result (List String) Provided
+provided libraries =
+    libraries
+        |> List.filter (Tuple.first >> String.startsWith "provided")
+        |> List.map Tuple.second
+        |> String.join "\n"
+        |> Provided.read
+        |> Result.mapError List.singleton
 
 
 {-| A project without errors. `paths` says where the source of each module is.
@@ -74,18 +83,57 @@ pathsOf catalog sources =
     ofLibraries ++ List.map (\{ name, path } -> ( ( "app", name ), path )) sources |> Dict.fromList
 
 
-made : List String -> Dict String String -> Project -> Result (List String) String
-made wanted libraries project =
-    case wanted of
-        "dotnet" :: main ->
-            Dict.get "provided" libraries
-                |> Maybe.withDefault ""
-                |> Provided.read
-                |> Result.mapError List.singleton
-                |> Result.andThen (assembly project (List.map named main |> List.head))
+project : Catalog -> List ( String, String ) -> Result (List String) Project
+project catalog files =
+    let
+        sources =
+            List.map written files
+    in
+    Project.cores { isLibrary = False, lastCounts = False } catalog sources
+        |> Result.map (\modules -> { catalog = catalog, paths = pathsOf catalog sources, modules = modules })
+        |> Result.mapError (\( errors, faults ) -> List.map shown errors ++ faults)
 
-        _ ->
-            inC (List.map named wanted) project
+
+{-| A `main` that takes settings is started by a module that is written here.
+-}
+forDotNet : Catalog -> List ( String, String ) -> Maybe GlobalName -> Provided -> Result (List String) String
+forDotNet catalog files main given =
+    let
+        withStart found =
+            case main |> Maybe.andThen (\name -> startOf given name found) of
+                Just text ->
+                    project catalog (( Starting.path, text ) :: files)
+                        |> Result.andThen (assembly (Just (named "Generated.Start.main")) given)
+
+                Nothing ->
+                    assembly main given found
+    in
+    project catalog files |> Result.andThen withStart
+
+
+startOf : Provided -> GlobalName -> Project -> Maybe String
+startOf { runs } name { modules } =
+    exposed modules
+        |> List.filter (.name >> (==) name)
+        |> List.head
+        |> Maybe.andThen (\definition -> Starting.source runs name (typeOf definition))
+
+
+{-| What the modules of the project offer to others.
+-}
+exposed : List Module -> List Definition
+exposed modules =
+    let
+        published { definitions, exports } =
+            let
+                own =
+                    List.concatMap Tuple.second definitions
+                        |> List.map (\definition -> ( definition.name.name, definition ))
+                        |> Dict.fromList
+            in
+            Set.toList exports |> List.filterMap (\name -> Dict.get name own)
+    in
+    modules |> List.filter (\{ home } -> home.package == "app") |> List.concatMap published
 
 
 shorter : Set String -> List Module -> List Module
@@ -93,25 +141,14 @@ shorter implemented modules =
     modules |> Joining.join implemented |> Shortcuts.shorten implemented |> Inlining.inline
 
 
-assembly : Project -> Maybe GlobalName -> Provided -> Result (List String) String
-assembly { catalog, paths, modules } main { outside, runs } =
+assembly : Maybe GlobalName -> Provided -> Project -> Result (List String) String
+assembly main { outside, runs } { catalog, paths, modules } =
     let
         short =
             shorter (Dict.keys outside.functions |> Set.fromList) modules
 
-        definitions =
-            short
-                |> List.concatMap (.definitions >> List.concatMap Tuple.second)
-                |> List.map (\definition -> ( typeName definition.name, definition ))
-                |> Dict.fromList
-
-        published { home, exports } =
-            Set.toList exports
-                |> List.map (\name -> { home = home, name = name })
-                |> List.filterMap (\name -> Dict.get (typeName name) definitions)
-
         offered =
-            short |> List.filter (\{ home } -> home.package == "app") |> List.concatMap published
+            exposed short
 
         roots =
             if main == Nothing then
@@ -157,13 +194,20 @@ assembly { catalog, paths, modules } main { outside, runs } =
 
 
 canRun : Set TypeName -> Definition -> Bool
-canRun runs { body } =
-    case body of
-        Expr (Named name _) _ _ ->
+canRun runs definition =
+    case typeOf definition of
+        Named name _ ->
             Set.member (typeName name) runs
 
         _ ->
             False
+
+
+typeOf : Definition -> Type
+typeOf { body } =
+    case body of
+        Expr kind _ _ ->
+            kind
 
 
 inC : List GlobalName -> Project -> Result (List String) String

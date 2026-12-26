@@ -36,8 +36,8 @@ let read (root: string) (signatures: string list) : Flow<Host, FileSystemError, 
         |> Flow.map List.concat
     let! packages =
         signatures
-        |> List.collect (snd >> Bootstrap.packageFolders)
-        |> Flow.traverse (fun folder -> under root folder SearchOption.AllDirectories [ "elm.json"; "*.elm" ])
+        |> List.collect (snd >> Bootstrap.packagesIn)
+        |> Flow.traverse (fun (_, folder) -> under root folder SearchOption.AllDirectories [ "elm.json"; "*.elm" ])
     return Map.ofList (signatures @ List.concat packages)
 }
 
@@ -52,17 +52,37 @@ let load root = from root [ Signatures ]
 /// The same with the packages that only tests may use.
 let loadWithTests root = from root [ Signatures; "verification-signatures" ]
 
+/// The files that make up the library in a folder.
+let private filesOf (folder: string) : Flow<Host, Diagnostic list, Map<string, string>> =
+    flow {
+        let! beside = under folder "" SearchOption.TopDirectoryOnly [ "elm.json"; "*.bind.json" ]
+        let! modules = under folder "src" SearchOption.AllDirectories [ "*.elm" ]
+        return Map.ofList (beside @ modules)
+    }
+    |> Flow.mapError (string >> Bootstrap.unreadable folder)
+
 /// Adds the library in a folder.
 let add (folder: string) (catalog: Bootstrap.Catalog) : Flow<Host, Diagnostic list, Bootstrap.Catalog> = flow {
-    let! files =
-        flow {
-            let! beside = under folder "" SearchOption.TopDirectoryOnly [ "elm.json"; "*.bind.json" ]
-            let! modules = under folder "src" SearchOption.AllDirectories [ "*.elm" ]
-            return Map.ofList (beside @ modules)
-        }
-        |> Flow.mapError (string >> Bootstrap.unreadable folder)
+    let! files = filesOf folder
     return! Bootstrap.extend (Path.GetFileName(Path.GetFullPath folder)) files catalog
 }
+
+/// Whether what these libraries say of themselves is right, each beside the packages in the folder `root` and the ones
+/// before it. Whether their code is right is another question.
+let areSound (root: string) (folders: string list) : Flow<Host, string, bool> =
+    let rec next packages folders = flow {
+        match folders with
+        | [] -> return true
+        | folder :: others ->
+            let! files = filesOf folder
+            let! id = Bootstrap.identity (Path.GetFileName(Path.GetFullPath folder)) files packages
+            return! next (id :: packages) others
+    }
+    flow {
+        let! signatures = under root Signatures SearchOption.TopDirectoryOnly [ "*.txt" ] |> Flow.mapError string
+        let packages = signatures |> List.collect (snd >> Bootstrap.packagesIn) |> List.map fst
+        return! next packages folders |> Flow.recover (fun _ -> Flow.succeed false)
+    }
 
 /// The libraries in the folder `root`, and those in these folders. A library comes after the ones that it uses.
 let loadWith root (folders: string list) : Flow<Host, Diagnostic list, Bootstrap.Catalog> =

@@ -43,15 +43,16 @@ add line ({ outside, runs } as before) =
                         runs
                 }
 
-        [ "function", view, method, literal, place, needs, shapes ] ->
-            case shapesOf (String.words shapes) of
-                Just (result :: parameters) ->
+        [ "function", view, method, literal, place, needs, count, shapes ] ->
+            case ( String.toInt count, shapesOf (String.words shapes) ) of
+                ( Just own, Just (result :: parameters) ) ->
                     let
                         binding =
                             { method = method
                             , literal = listed literal |> List.head
                             , placed = place == "placed"
                             , needs = listed needs
+                            , count = own
                             , parameters = parameters
                             , result = result
                             }
@@ -87,31 +88,40 @@ nameOf package text =
             ( ( package, [] ), text )
 
 
-{-| A number is one of the method's own type parameters. Anything else is `(`, the types that it is generic in, and `)`.
+{-| A number is one of the method's own type parameters. Anything else is `(`, a class, the types that it is generic in,
+and `)`.
 -}
 shapesOf : List String -> Maybe (List Shape)
 shapesOf words =
-    case List.foldl shape (Just [ [] ]) words of
+    case List.foldl shape (Just [ { class = "", shapes = [] } ]) words of
         Just [ found ] ->
-            Just (List.reverse found)
+            Just (List.reverse found.shapes)
 
         _ ->
             Nothing
 
 
-{-| The lists that are open, the innermost first, each from its last shape to its first.
+{-| A class whose types are still being read, from the last to the first.
 -}
-shape : String -> Maybe (List (List Shape)) -> Maybe (List (List Shape))
+type alias Open =
+    { class : String, shapes : List Shape }
+
+
+{-| The classes that are open, the innermost first. Around them all is one without a name.
+-}
+shape : String -> Maybe (List Open) -> Maybe (List Open)
 shape word open =
     case ( word, open ) of
-        ( "(", Just lists ) ->
-            Just ([] :: lists)
-
         ( ")", Just (inner :: outer :: rest) ) ->
-            Just ((Parts (List.reverse inner) :: outer) :: rest)
+            Just ({ outer | shapes = Parts inner.class (List.reverse inner.shapes) :: outer.shapes } :: rest)
 
         ( _, Just (inner :: rest) ) ->
-            String.toInt word |> Maybe.map (\number -> (Own number :: inner) :: rest)
+            case String.toInt word of
+                Just number ->
+                    Just ({ inner | shapes = Own number :: inner.shapes } :: rest)
+
+                Nothing ->
+                    Just ({ class = String.dropLeft 1 word, shapes = [] } :: inner :: rest)
 
         _ ->
             Nothing

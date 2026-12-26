@@ -15,50 +15,16 @@ open DotElm.Compiler.Generate
 open DotElm.Tests.Libraries
 open Xunit
 
-/// What Instructions.elm calls these.
-type Shape =
-    | Own of int
-    | Parts of Shape list
-type Binding = {
-    Method: string
-    Literal: string option
-    Placed: bool
-    Needs: string list
-    Parameters: Shape list
-    Result: Shape
-}
+/// What Classes.elm calls these.
 type Request = { Roots: GlobalName list; Main: obj option }
-type Outside = { Functions: Map<string, Binding>; Classes: Map<GlobalName, string> }
 type Home = { Path: string; Sites: SourceRange list }
 
-let rec private shapeOf (kind: System.Type) =
-    if kind.IsGenericMethodParameter then
-        Own kind.GenericParameterPosition
-    else
-        Parts [ for item in kind.GetGenericArguments() -> shapeOf item ]
+/// What the program `call`, which is a compiler, reads of that.
+let private outsideIn (call: string -> string -> obj list -> obj) =
+    let provided = call "Provided" "read" [ DotElm.Cli.Provided.text Generated.library ] |> ElmValues.inside
+    provided.GetType().GetField("outside").GetValue provided
 
-let private className (kind: System.Type) =
-    kind.FullName.Split('+') |> Array.map (fun part -> part.Split('`')[0]) |> String.concat "/"
-
-let private outside =
-    let methodName (method: MethodInfo) = $"{className method.DeclaringType}::{Assembler.NameOf method}"
-    lazy
-        {
-            Functions =
-                Generated.library.Functions
-                |> Map.map (fun _ binding -> {
-                    Method = methodName binding.Method
-                    Literal = Option.map methodName binding.WithLiteral
-                    Placed = binding.Placed
-                    Needs = List.map className binding.Needs
-                    Parameters = [
-                        for item in Array.truncate binding.Filled (binding.Method.GetParameters()) ->
-                            shapeOf item.ParameterType
-                    ]
-                    Result = shapeOf binding.Method.ReturnType
-                })
-            Classes = Generated.library.Types |> Map.map (fun _ kind -> className kind)
-        }
+let private outside = lazy outsideIn InElm.call
 
 /// The types that a method takes come after its name when it shares that name.
 let private sharedName = Regex(@"(?<=::[\w.]+)\([^)]*\)")
@@ -318,10 +284,12 @@ let ``the compiler in Elm writes itself, and what it wrote works`` () =
     Assert.True(program.Methods.Length > 1000)
     let running = Generated.Running image
     running.Start()
-    let write = running.Assembly.GetType("Classes").GetMethod("write")
-    let _, given = asked true <|| rare ()
-    let text (method: MethodInfo) =
+    let call (home: string) (name: string) (given: obj list) =
+        let method = running.Assembly.GetType(home).GetMethod name
         let takes = [ for item in method.GetParameters() -> item.ParameterType ]
         let given = List.map2 ElmValues.toElm takes given |> List.toArray
-        textOf (method.Invoke(null, BindingFlags.DoNotWrapExceptions, null, given, null))
-    Assert.Equal(written given, text write)
+        method.Invoke(null, BindingFlags.DoNotWrapExceptions, null, given, null)
+    let _, given = asked true <|| rare ()
+    // Each of the two programs has types of its own.
+    let theirs = given |> List.updateAt 1 (outsideIn call)
+    Assert.Equal(written given, textOf (call "Classes" "write" theirs))

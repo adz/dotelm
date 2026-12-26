@@ -281,6 +281,12 @@ let ``uses tells what a function rests on, who rests on it, what guards it and w
     let names list answer = items list answer |> List.map (property "name" >> text)
     let capped = about "capped"
     Assert.Equal<string list>([ "Tank.step" ], names "usedBy" capped)
+    // What a change has to keep to.
+    let conditions = about "step" |> property "conditions"
+    Assert.Equal<string list>([ "ensures result >= 0" ], [ for item in conditions.EnumerateArray() -> text item ])
+    let module' = parsed (session.Ask(90, "tools/call", """{"name":"look","arguments":{"module":"Tank"}}"""))
+    let listed = [ for item in (property "items" module').EnumerateArray() -> item |> property "name" |> text ]
+    Assert.Equal<string list>([ "step"; "capped"; "shown"; "later"; "ticks"; "forgotten" ], listed)
     Assert.Equal<string list>([ "Tank.shown"; "Tank.step" ], texts "affects" capped)
     Assert.Equal<string list>([ "Tank.step/ensures1" ], texts "rules" capped)
     Assert.Equal<string list>([ "Spec.suite" ], texts "tests" capped)

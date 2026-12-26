@@ -21,34 +21,48 @@ let wanted (purpose: Build.Purpose) =
     | Build.Purpose.Call -> "dotnet"
 
 /// The file for the text that the compiler wrote. `place` gives a debugger the file of a source path.
-let image (place: string -> string) name (assemblies: Assembly list) (sources: SourceFile list) (text: string) =
+let image
+    (place: string -> string)
+    name
+    (folders: string list)
+    (assemblies: Assembly list)
+    (sources: SourceFile list)
+    (text: string)
+    =
     let texts = Dictionary<string, string>()
     for source in sources do
         texts[source.Path] <- source.Text
     let textOf path =
         match texts.TryGetValue path with
         | true, text -> text
-        // Any other is of a library, and has its path there.
+        // Any other is of a library: a package, one that comes with the tool, or one in a folder of the user.
         | _ ->
-            let ofPackage = Path.Combine(Project.libraries, path)
-            FileSystem.readAllText ofPackage
-            |> Flow.recover (fun _ -> FileSystem.readAllText (Path.Combine(Project.libraries, "builtin", path)))
+            let beside =
+                folders
+                |> List.tryFind (fun folder ->
+                    path.StartsWith(Path.GetFileName(Path.GetFullPath folder) + "/", StringComparison.Ordinal))
+                |> Option.map (fun folder -> Path.GetDirectoryName(Path.GetFullPath folder))
+            [ Project.libraries; Path.Combine(Project.libraries, "builtin"); yield! Option.toList beside ]
+            |> List.map (fun root -> FileSystem.readAllText (Path.Combine(root, path)))
+            |> List.reduce (fun first next -> first |> Flow.recover (fun _ -> next))
             |> Host.run
             |> Result.defaultWith (string >> failwith)
-    let sourceOf path = Source(place path, SHA256.HashData(Encoding.UTF8.GetBytes(textOf path)))
+    let sourceOf path =
+        // The compiler makes this module itself, so there is no file with its text.
+        let isMade = path = "Generated/Start.elm"
+        Source(place path, (if isMade then [||] else SHA256.HashData(Encoding.UTF8.GetBytes(textOf path))))
     let libraries = typeof<DotElm.ElmImage>.Assembly :: assemblies |> List.distinct |> List.toArray
     Assembler.Write(name, text, libraries, sourceOf)
 
-/// The program, or nothing when the compiler in F# has to make it. `project` uses only the libraries that come with the
-/// tool.
-let build place name (project: string) (sources: SourceFile list) purpose : byte array option =
+/// The program, or nothing when the compiler in F# has to make it.
+let build place name (project: string) (library: Native.Own) (sources: SourceFile list) purpose : byte array option =
     let failed (reason: string) =
         Say.asideLine $"The quick compiler failed, so the slower one makes this program. Please report this: {reason}"
         None
-    match Native.assembly project (wanted purpose) |> Host.run with
+    match Native.assembly project library (wanted purpose) |> Host.run with
     | Ok(Some(text, assemblies)) ->
         try
-            Some(Timing.step "writing the file" (fun () -> image place name assemblies sources text))
+            Some(Timing.step "writing the file" (fun () -> image place name library.Folders assemblies sources text))
         with :? InvalidDataException as wrong ->
             failed wrong.Message
     | Ok None -> None

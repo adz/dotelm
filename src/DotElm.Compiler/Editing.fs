@@ -160,6 +160,13 @@ let private writtenScheme found (scheme: Scheme) =
              | None -> variableOf found id))
     TypeText.mono (Map.ofSeq all) scheme.Body
 
+/// A value or function, with conditions or without.
+let private (|Defines|_|) declaration =
+    match declaration with
+    | ValueDeclaration(Named(name, arguments), _)
+    | ConditionedValue(Named(name, arguments), _, _) -> Some(name, arguments)
+    | _ -> None
+
 /// A declaration as `look` shows it.
 type Declared = { Item: Outline; Type: string; Doc: string option }
 
@@ -274,7 +281,8 @@ type Answers(snapshot: Session.Snapshot, application: string, ?before: Answers) 
                             | _ -> written found kind
                         )))
 
-    let conditionsOf (name: GlobalName) =
+    /// What a function requires and ensures, as it is written.
+    let conditionsOf (name: GlobalName) : string list =
         match view name.Module, Session.report snapshot name.Module |> Option.bind _.Tree with
         | Some home, Some tree ->
             tree.Declarations
@@ -287,11 +295,10 @@ type Answers(snapshot: Session.Snapshot, application: string, ?before: Answers) 
                             condition.Range.Start.Offset,
                             condition.Range.End.Offset - condition.Range.Start.Offset
                         ))
-                    |> String.concat "\n"
                     |> Some
                 | _ -> None)
-            |> Option.defaultValue ""
-        | _ -> ""
+            |> Option.defaultValue []
+        | _ -> []
 
     /// The comment that documents what is declared at a place.
     let documentation (place: Place) =
@@ -342,6 +349,8 @@ type Answers(snapshot: Session.Snapshot, application: string, ?before: Answers) 
 
     member _.Source id = Map.tryFind id sources
 
+    member _.Conditions name = conditionsOf name
+
     member _.Definition(id, offset) : Place option =
         at id offset |> Option.bind (fun (_, _, symbol) -> declaration symbol)
 
@@ -365,7 +374,7 @@ type Answers(snapshot: Session.Snapshot, application: string, ?before: Answers) 
                 | Meaning.Global(OriginKey.Value name), Symbol.Global(OriginKey.Value _) ->
                     schemeOf name
                     |> Option.map (fun kind ->
-                        let conditions = conditionsOf name
+                        let conditions = conditionsOf name |> String.concat "\n"
                         name.Name.Replace("$invariant/", "")
                         + " : "
                         + kind
@@ -422,8 +431,7 @@ type Answers(snapshot: Session.Snapshot, application: string, ?before: Answers) 
                         Inside = inside
                     }
                     match first.Value, rest with
-                    | TypeAnnotation(name, _),
-                      ({ Value = ValueDeclaration(Named(defined, arguments), _) } as next) :: rest when
+                    | TypeAnnotation(name, _), ({ Value = Defines(defined, arguments) } as next) :: rest when
                         defined.Value = name.Value
                         ->
                         {
@@ -436,8 +444,7 @@ type Answers(snapshot: Session.Snapshot, application: string, ?before: Answers) 
                         :: read rest
                     | (TypeAnnotation(name, _) | PortDeclaration(name, _)), _ ->
                         one name Kind.Function first.Range.Start [] :: read rest
-                    | ConditionedValue(Named(name, arguments), _, _), _
-                    | ValueDeclaration(Named(name, arguments), _), _ ->
+                    | Defines(name, arguments), _ ->
                         one name (if arguments.IsEmpty then Kind.Value else Kind.Function) first.Range.Start []
                         :: read rest
                     | TypeAlias(name, _, _), _ -> one name Kind.Type first.Range.Start [] :: read rest

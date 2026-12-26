@@ -174,6 +174,8 @@ let private known = remembered (fun (_: Type) -> Runtime.CompilerServices.Condit
 /// An F# value as one of the type `target` in the Elm version.
 let rec toElm (target: Type) (value: obj) : obj =
     match value with
+    // What an Elm function gave can go to the next one.
+    | _ when target.IsInstanceOfType value -> value
     | :? Checking.Interface
     | :? Checking.Type -> (known target).GetValue(value, (fun _ -> converted target value))
     | _ -> converted target value
@@ -216,10 +218,12 @@ let private listItems (list: obj) = list.GetType().GetMethod("ToArray").Invoke(l
 
 let private read (value: obj) name = value.GetType().GetField(name: string).GetValue value
 
+/// What an `Ok` or an `Err` has.
+let inside (result: obj) = (made "" (result.GetType())).Fields[0].GetValue result
+
 /// A text, or the faults that came instead of it.
 let text (result: obj) =
-    let held = (made "" (result.GetType())).Fields[0].GetValue result
-    match held with
+    match inside result with
     | :? string as text when word (result.GetType()) = "Ok" -> text
     | :? string as fault -> failwith fault
     | faults -> listItems faults |> List.map string |> String.concat "\n" |> failwith

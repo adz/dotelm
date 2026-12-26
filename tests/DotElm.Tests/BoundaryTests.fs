@@ -39,7 +39,7 @@ controller : { initial : state, step : Float -> state -> state, period : Float, 
 """
 let private wrong =
     "foreign module Wrong exposing (number, missing, limited, placed)\n\nnumber : Int -> Int\n\nlimited : a -> a\n\nplaced : Int -> Int\n\nmissing : Int -> Int\n"
-let private library =
+let internal library =
     Map.ofList [ "elm.json", manifest; "src/Things.elm", things; "src/Cycle.elm", cycle; "src/Wrong.elm", wrong ]
 let private assemblies = lazy Library.load [ typeof<Order>.Assembly; typeof<Meter>.Assembly ]
 let private extended files = build (Libraries.files ()) |> Bootstrap.extend "things" files

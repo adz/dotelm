@@ -152,7 +152,11 @@ let internal entry
                     let snapshot, reply = checking snapshot 2L [ Session.Replace start ]
                     if reply.Diagnostics.IsEmpty then
                         let _, modules, _ = simpler catalog snapshot reply
-                        let modules = modules |> Map.map (fun _ item -> { item with Document = place item.Path })
+                        // There is no file with the text of the module that is made here.
+                        let hash (item: Module) = if item.Id = start.Id then [||] else item.SourceHash
+                        let modules =
+                            modules
+                            |> Map.map (fun _ item -> { item with Document = place item.Path; SourceHash = hash item })
                         Ok(modules, [], Some Starting.main)
                     else
                         Error(Diagnostics.text reply.Diagnostics)

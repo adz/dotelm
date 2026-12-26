@@ -48,8 +48,8 @@ dotelm build --project DIR --pipe NAME [--main Main.main] [--name NAME] [--forma
     Checks, builds and loads a development image in the running compiler. The last good version stays when a build
     fails.
 dotelm prepare
-    Makes the quick compiler, which takes a minute or two and gcc or clang. `build` and `run` use it from then on, for
-    programs with no other libraries than those that come with dotelm. Linux only so far. The installer does this.
+    Makes the quick compiler, which takes a minute or two and gcc or clang. `build` and `run` use it from then on. Linux
+    only so far. The installer does this.
 dotelm docs [MODULE | MODULE.name | name] [--search TEXT] [--project DIR] [--library DIR]... [--out DIR]
     What there is to use: every module, what one has, or all about one name, with its type and examples. --search finds
     names, types such as "String -> Maybe Int", and words in descriptions. In a folder with an elm.json it tells about

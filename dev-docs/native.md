@@ -18,9 +18,12 @@
 
 `src/DotElm.InElm` holds the parts of the compiler that are written in Elm. They make native programs, and the finished .NET
 programs of `build` and `run`. The F# compiler still does the proofs, tests and checks, and says what is wrong with a
-program. It also makes a .NET program when the one in Elm has not been made yet (`dotelm prepare`), when the project has
-libraries of its own or allows repeated imports, and when `main` takes settings. Tests keep each part equal to the F#
-one, so a change to one needs the same change to the other.
+program. It also makes a .NET program when the one in Elm has not been made yet (`dotelm prepare`), when the project
+allows repeated imports, and when something is wrong with it or with a library of its own. Tests keep each part equal to
+the F# one, so a change to one needs the same change to the other.
+
+What .NET offers reaches the compiler in Elm as text, which `Provided.fs` writes and `Provided.elm` reads. For a method
+that has the types of its parameters and of its result, which must be those that the Elm signature asks for.
 
 | Part | In Elm | Kept equal by |
 | --- | --- | --- |

@@ -5,6 +5,7 @@ module Instructions exposing
     , Shape(..)
     , Written
     , arity
+    , fits
     , packed
     , placeText
     , pointAt
@@ -46,6 +47,7 @@ type alias Binding =
     , literal : Maybe String
     , placed : Bool
     , needs : List String
+    , count : Int
     , parameters : List Shape
     , result : Shape
     }
@@ -61,7 +63,7 @@ type alias Written =
 -}
 type Shape
     = Own Int
-    | Parts (List Shape)
+    | Parts String (List Shape)
 
 
 {-| Where the source of a module is.
@@ -390,20 +392,8 @@ external binding scheme =
         ( takes, result ) =
             taken (List.length binding.parameters) scheme.body []
 
-        filled =
-            takes
-                |> List.concatMap
-                    (\kind ->
-                        case kind of
-                            Checked.Record fields Nothing ->
-                                Dict.values fields
-
-                            _ ->
-                                [ kind ]
-                    )
-
         found =
-            List.map2 Tuple.pair filled binding.parameters
+            List.map2 Tuple.pair (filled takes) binding.parameters
                 |> List.foldl (\( kind, shape ) -> matched kind shape) Dict.empty
                 |> matched result binding.result
     in
@@ -415,6 +405,52 @@ external binding scheme =
 arity : Binding -> Type -> Int
 arity binding kind =
     taken (List.length binding.parameters) kind [] |> Tuple.first |> List.length
+
+
+{-| Whether the method takes and returns what Elm says of the function that it stands for.
+-}
+fits : Outside -> Dict TypeName Flattening.Layout -> Binding -> Scheme -> Bool
+fits outside types binding scheme =
+    let
+        { order, takes } =
+            external binding scheme
+
+        ( _, result ) =
+            taken (List.length binding.parameters) scheme.body []
+
+        names =
+            Naming.inMethod outside.classes types (List.map Checked.Variable order)
+    in
+    (binding.count == List.length scheme.variables)
+        && (binding.count == List.length order)
+        && (List.map (typeText names) (filled takes) == List.map shapeText binding.parameters)
+        && (typeText names result == shapeText binding.result)
+
+
+shapeText : Shape -> String
+shapeText shape =
+    case shape of
+        Own index ->
+            "!!" ++ String.fromInt index
+
+        Parts class items ->
+            class ++ generic (List.map shapeText items)
+
+
+{-| What each argument fills: a record a parameter for each field, and any other one.
+-}
+filled : List Type -> List Type
+filled takes =
+    takes
+        |> List.concatMap
+            (\kind ->
+                case kind of
+                    Checked.Record fields Nothing ->
+                        Dict.values fields
+
+                    _ ->
+                        [ kind ]
+            )
 
 
 {-| The arguments that fill this many parameters, where a record fills one for each field, and what is left.
@@ -458,13 +494,13 @@ matched kind shape found =
             else
                 Dict.insert index id found
 
-        ( Function argument result, Parts parts ) ->
+        ( Function argument result, Parts _ parts ) ->
             inside [ argument, result ] parts
 
-        ( Named _ items, Parts parts ) ->
+        ( Named _ items, Parts _ parts ) ->
             inside items parts
 
-        ( Checked.Tuple items, Parts parts ) ->
+        ( Checked.Tuple items, Parts _ parts ) ->
             inside items parts
 
         _ ->

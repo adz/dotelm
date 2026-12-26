@@ -33,6 +33,7 @@ let private program =
                  entry "Marks" "run"
                  entry "Finishing" "finish"
                  entry "Classes" "write"
+                 entry "Provided" "read"
                  entry "Compiler" "compiled"
                  entry "Sampled" "said"
                  entry "Catalog" "read"

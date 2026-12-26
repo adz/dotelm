@@ -19,28 +19,22 @@ let private catalog =
     lazy
         (Catalogs.loadWith Project.libraries Libraries.builtIn
          |> Host.run
-         |> Result.defaultWith (sprintf "%A" >> failwith))
+         |> Result.defaultWith (Diagnostics.text >> failwith))
 
-let private quickly folder purpose =
+let private none: Native.Own = { Folders = []; Code = [] }
+
+let private quickly folder library purpose =
     // Makes the compiler when it is not there yet.
     Native.compiler |> Host.run |> Result.defaultWith failwith |> ignore
     let sources = Project.sources folder |> Host.run |> Result.defaultWith (string >> failwith)
-    sources, Assembled.build id "Program" folder sources purpose
+    sources, Assembled.build id "Program" folder library sources purpose
 
 let private purposeOf main = if main = "" then Build.Purpose.Call else Build.Purpose.Run main
 
-[<Theory>]
-[<InlineData("examples/modbus", "")>]
-[<InlineData("examples/rules", "")>]
-[<InlineData("src/DotElm.InElm", "")>]
-[<InlineData("tests/DotElm.Tests/fixtures/native", "Main.main")>]
-[<InlineData("tests/DotElm.Tests/fixtures/native", "Talk.main")>]
-let ``both compilers make the same program`` (folder: string) (main: string) =
-    let purpose = purposeOf main
-    let sources, theirs = quickly (Path.Combine(root, folder)) purpose
-    let theirs = theirs |> Option.defaultWith (fun () -> failwith "refused")
-    let library, contents = Library.load assemblies, Bootstrap.contents catalog.Value
-    let modules, roots, main = Build.entry library id catalog.Value sources purpose |> Result.defaultWith failwith
+/// Compares the program that the compiler in Elm made with that of the one in F#.
+let private same catalog assemblies sources purpose theirs =
+    let library, contents = Library.load assemblies, Bootstrap.contents catalog
+    let modules, roots, main = Build.entry library id catalog sources purpose |> Result.defaultWith failwith
     let ours =
         Emit.finished "Program" library contents modules roots main
         |> Result.defaultWith (String.concat "\n" >> failwith)
@@ -56,6 +50,81 @@ let ``both compilers make the same program`` (folder: string) (main: string) =
     | wrong -> failwith (String.concat "\n" ($"{wrong.Length} of {ours'.Length} parts differ" :: List.truncate 8 wrong))
     Assert.Equal<string list>(Disassembly.sources ours, Disassembly.sources theirs)
 
+[<Theory>]
+[<InlineData("examples/modbus", "")>]
+[<InlineData("examples/rules", "")>]
+[<InlineData("src/DotElm.InElm", "")>]
+[<InlineData("tests/DotElm.Tests/fixtures/native", "Main.main")>]
+[<InlineData("tests/DotElm.Tests/fixtures/native", "Talk.main")>]
+let ``both compilers make the same program`` (folder: string) (main: string) =
+    let purpose = purposeOf main
+    let sources, theirs = quickly (Path.Combine(root, folder)) none purpose
+    let theirs = theirs |> Option.defaultWith (fun () -> failwith "refused")
+    same catalog.Value assemblies sources purpose theirs
+
+/// A `main` that takes every kind of setting.
+let private settings =
+    """main : { size : Int, name : String, rate : Float, isOn : Bool, most : Maybe Int } -> Task.Task x ()
+main { size, name, rate, isOn, most } =
+    [ String.fromInt (size + Maybe.withDefault 1 most), name, String.fromFloat (rate / 2) ]
+        |> (::) (if isOn then "on" else "off")
+        |> String.concat
+        |> Things.note
+"""
+
+/// A project with one module and a library, whose .NET code is in this assembly.
+type private Mine() =
+    let folder = Directory.CreateTempSubdirectory "dotelm-assembled"
+    let write part (text: string) =
+        let path = Path.Combine(folder.FullName, part)
+        Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
+        File.WriteAllText(path, text)
+    do
+        for KeyValue(path, text) in BoundaryTests.library do
+            write $"things/{path}" text
+    member val Library: Native.Own =
+        { Folders = [ Path.Combine(folder.FullName, "things") ]; Code = [ typeof<Things.Meter>.Assembly ] }
+    member _.Write(part, text) = write part text
+    member this.Made text =
+        write "src/Main.elm" $"module Main exposing (main)\n\nimport Task\nimport Things\nimport Wrong\n\n{text}\n"
+        quickly folder.FullName this.Library (Build.Purpose.Run "Main.main")
+    interface IDisposable with
+        member _.Dispose() = folder.Delete true
+
+[<Fact>]
+let ``a project with its own library is made the same, unless its .NET code has other types`` () =
+    use mine = new Mine()
+    let catalog =
+        Catalogs.loadWith Project.libraries (Libraries.builtIn @ mine.Library.Folders)
+        |> Host.run
+        |> Result.defaultWith (Diagnostics.text >> failwith)
+    for text in [ "main = Things.note \"x\""; settings ] do
+        let sources, theirs = mine.Made text
+        same catalog (assemblies @ mine.Library.Code) sources (Build.Purpose.Run "Main.main") (Option.get theirs)
+    for name in [ "number"; "limited"; "placed"; "missing" ] do
+        Assert.Equal(None, mine.Made $"main = Task.succeed (Wrong.{name} 1)" |> snd)
+
+/// One change makes the library wrong, and the program does not use what is wrong.
+[<Theory>]
+[<InlineData("elm.json", "\"Cycle\"", "\"Nowhere\"")>]
+[<InlineData("elm.json", "1.0.0 <= v < 2.0.0", "7.0.0 <= v < 8.0.0")>]
+[<InlineData("elm.json", "demo/things", "dotelm/settings")>]
+[<InlineData("src/Cycle.elm", "type Cycle state", "type Cycle state =")>]
+[<InlineData("src/Cycle.elm", "period : Float", "period : Flout")>]
+let ``a program with a wrong library is left to the other compiler`` (path: string) (right: string) (wrong: string) =
+    use mine = new Mine()
+    let text = BoundaryTests.library[path]
+    Assert.Contains(right, text)
+    mine.Write($"things/{path}", text.Replace(right, wrong))
+    Assert.Equal(None, mine.Made "main = Things.note \"x\"" |> snd)
+
+/// .NET as it is stays inside the library.
+[<Fact>]
+let ``a program with a library that exposes what dotelm bind wrote is left to the other compiler`` () =
+    use mine = new Mine()
+    mine.Write("things/things.bind.json", """{ "module": "Things" }""")
+    Assert.Equal(None, mine.Made "main = Things.note \"x\"" |> snd)
+
 /// Which of them are made. Each has a value `main` that runs, but for what is said to be wrong.
 [<Theory>]
 [<InlineData("(main)", "main = Task.succeed 1", true)>]
@@ -63,14 +132,14 @@ let ``both compilers make the same program`` (folder: string) (main: string) =
 [<InlineData("(main)", "main = 1 + \"a\"", false)>]
 [<InlineData("(main)", "main = \"no program\"", false)>]
 [<InlineData("(other)", "other = 1", false)>]
-[<InlineData("(main)", "main { size } = Task.succeed (size + 1)", false)>]
-let ``a program that is wrong or takes settings is left to the other compiler`` exposed text isMade =
+[<InlineData("(main)", "main { list } = Task.succeed (1 :: list)", false)>]
+let ``a program that is wrong is left to the other compiler`` exposed text isMade =
     let folder = Directory.CreateTempSubdirectory "dotelm-assembled"
     try
         Directory.CreateDirectory(Path.Combine(folder.FullName, "src")) |> ignore
         let text = $"module Main exposing {exposed}\n\nimport Task\n\n{text}\n"
         File.WriteAllText(Path.Combine(folder.FullName, "src", "Main.elm"), text)
-        let _, made = quickly folder.FullName (Build.Purpose.Run "Main.main")
+        let _, made = quickly folder.FullName none (Build.Purpose.Run "Main.main")
         Assert.Equal(isMade, made.IsSome)
     finally
         folder.Delete true

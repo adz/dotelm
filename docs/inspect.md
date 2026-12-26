@@ -28,6 +28,7 @@ The answer includes the value `5` with type `Int`. Private names in the selected
 
 - `type`, `path` and `line`, and in `references` every place that names it, as
   `src/Main.elm:14:28`;
+- `conditions`: what it `requires` and `ensures`, if it says so;
 - `uses` and `usedBy`: the functions it uses itself, and those that use it, with their types;
 - `affects`: every function that can behave differently when it changes, also through others;
 - `effects`: what it can do to the world outside, also through others;

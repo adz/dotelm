@@ -197,26 +197,42 @@ let private written
     |> Flow.map Encoding.UTF8.GetString
     |> Activity.traceOn Timing.source "the compiler in Elm"
 
-/// The text of a .NET program and the assemblies that it can need. It uses no other libraries than those that come with
-/// the tool. Nothing when the compiler has not been made yet, which takes too long to wait for, or when it refuses the
-/// program.
-let assembly (project: string) (wanted: string) : Flow<Host, string, (string * Assembly list) option> = flow {
-    let! _, program = place
-    let! there = FileSystem.fileExists program |> Flow.mapError string
-    if there then
-        let! given, own = files project Libraries.builtIn
-        let! provided = wholeFile (listOf program)
-        let given = { Name = "provided"; Path = listOf program } :: given
+/// The libraries of a project beside those that come with the tool: their folders, and the .NET code of some.
+type Own = { Folders: string list; Code: Assembly list }
+
+/// The text of a .NET program and the assemblies that it can need. Nothing when the compiler has not been made yet,
+/// which takes too long to wait for, or when it refuses the program.
+let assembly (project: string) (library: Own) (wanted: string) : Flow<Host, string, (string * Assembly list) option> =
+    let ask program place given own provided = flow {
+        let! known = wholeFile (listOf program)
+        do! FileSystem.writeAllText place (Provided.text provided) |> Flow.mapError string
+        let given = { Name = "provided"; Path = listOf program } :: { Name = "provided-own"; Path = place } :: given
         return!
             written program wanted given own
-            |> Flow.map (fun text -> Some(text, Provided.assembliesOf provided))
+            |> Flow.map (fun text -> Some(text, Provided.assembliesOf known @ Provided.assemblies provided))
             |> Flow.recover (fun problem ->
                 match problem with
                 | Tools.Problem.Refused reason when reason <> "" -> Flow.succeed None
                 | other -> Flow.fail (refused "The compiler in Elm" other))
-    else
-        return None
-}
+    }
+    flow {
+        let! _, program = place
+        let! there = FileSystem.fileExists program |> Flow.mapError string
+        // The compiler in Elm takes it for granted that a library's elm.json is right.
+        let! areSound =
+            if there && not library.Folders.IsEmpty then
+                Catalogs.areSound Project.libraries (Libraries.builtIn @ library.Folders)
+            else
+                Flow.succeed there
+        if areSound then
+            let! given, own = files project (Libraries.builtIn @ library.Folders)
+            let! place = FileSystem.getTempFileName |> Flow.mapError string
+            return!
+                ask program place given own (Library.load library.Code)
+                |> Flow.ensuring (FileSystem.deleteFile place |> Flow.recover (fun _ -> Flow.succeed ()))
+        else
+            return None
+    }
 
 /// Makes the program `out` of the project's sources, which are known to have no errors. `libraries` are folders, and
 /// `main` is a `Terminal.Command`.

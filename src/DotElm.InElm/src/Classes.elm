@@ -41,7 +41,7 @@ type alias Env =
     }
 
 
-{-| Otherwise, what the program needs and nothing outside provides.
+{-| Otherwise, what the program needs and nothing outside provides, or not with the types that Elm says.
 -}
 write :
     Request
@@ -68,8 +68,13 @@ write request outside schemes homes program =
         types =
             Set.toList reached.types |> List.filterMap (\name -> Dict.get name program.types)
 
+        isProvided view =
+            Dict.get view schemes
+                |> Maybe.map2 (Instructions.fits outside program.types) (Dict.get view outside.functions)
+                |> Maybe.withDefault False
+
         missing =
-            Dict.keys reached.uses |> List.filter (\view -> not (Dict.member view outside.functions))
+            Dict.keys reached.uses |> List.filter (isProvided >> not)
     in
     if List.isEmpty missing then
         Ok (assembly request env reached types)

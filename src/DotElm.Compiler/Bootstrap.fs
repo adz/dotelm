@@ -658,12 +658,12 @@ let create (files: Map<string, string>) : Result<Catalog, Diagnostic list> =
             Ok { Profile = profile; Packages = packages; IsLibrary = false; RepeatedImports = RepeatedImports.Refused }
         | problems -> Error(Diagnostics.arrange problems)
 
-/// The folders of the packages that a text with signatures is about.
-let packageFolders (signatures: string) : string list =
+/// The packages that a text with signatures is about, each with its version and its folder.
+let packagesIn (signatures: string) : (string * string) list =
     entries signatures
     |> List.choose (fun entry ->
         match words entry.Text with
-        | [ "package"; _; _; "in"; folder ] -> Some folder
+        | [ "package"; name; version; "in"; folder ] -> Some($"{name}@{version}", folder)
         | _ -> None)
 
 /// Adds the packages of a wider catalog, and keeps this one's own where both have one.
@@ -708,13 +708,14 @@ let private boundModules files (manifest: Manifest) report =
             | None -> ()
     ]
 
-/// Adds a library from its files, named by where they are in its folder: `elm.json`, and modules under `src`. What they
-/// depend on must be there already.
-let extend (folder: string) (files: Map<string, string>) (catalog: Catalog) : Result<Catalog, Diagnostic list> =
-    let path = folder + "/elm.json"
-    let none = nowhere
-    let collector = Diagnostics.Collector(path, [])
-    let report expected found = collector.Report "K002" none expected found [] |> ignore
+/// What the elm.json of a library says, and which of its modules `dotelm bind` has written.
+type private Offer = { Manifest: Manifest; Needs: string list; Bound: Set<string list> }
+
+/// Reads the elm.json beside packages with these names and versions, which it can depend on.
+let private offer (folder: string) (files: Map<string, string>) (packages: string list) =
+    let collector = Diagnostics.Collector(folder + "/elm.json", [])
+    let problem code expected found = collector.Report code nowhere expected found [] |> ignore
+    let report = problem "K002"
     let read =
         match Map.tryFind "elm.json" files with
         | None ->
@@ -732,16 +733,34 @@ let extend (folder: string) (files: Map<string, string>) (catalog: Catalog) : Re
     match read with
     | None -> Error collector.All
     | Some manifest ->
-        let id = $"{manifest.Name}@{manifest.Version}"
         let needs = [
             for name, range in manifest.Dependencies do
-                match catalog.Packages.Keys |> Seq.tryFind (fun id -> id.Split('@')[0] = name) with
+                match packages |> List.tryFind (fun id -> id.Split('@')[0] = name) with
                 | Some found when satisfies range (found.Split('@')[1]) -> found
                 | Some found -> report $"{name} {range}" (found.Split('@')[1])
                 | None -> report $"{name} {range}" "no such package"
         ]
-        if catalog.Packages.Keys |> Seq.exists (fun other -> other.Split('@')[0] = manifest.Name) then
+        if packages |> List.exists (fun other -> other.Split('@')[0] = manifest.Name) then
             report "a new package name" manifest.Name
+        for name in manifest.Exposed do
+            if not (files.ContainsKey $"""src/{name.Replace('.', '/')}.elm""") then
+                report $"source for exposed module {name}" "no such file"
+        let bound = boundModules files manifest (problem "R020")
+        match collector.All with
+        | [] -> Ok { Manifest = manifest; Needs = needs; Bound = bound }
+        | problems -> Error problems
+
+/// The name and version of a library beside those of these packages, unless something is wrong with its elm.json.
+let identity folder files packages =
+    offer folder files packages |> Result.map (fun offer -> $"{offer.Manifest.Name}@{offer.Manifest.Version}")
+
+/// Adds a library from its files, named by where they are in its folder: `elm.json`, and modules under `src`. What they
+/// depend on must be there already.
+let extend (folder: string) (files: Map<string, string>) (catalog: Catalog) : Result<Catalog, Diagnostic list> =
+    let packages = List.ofSeq catalog.Packages.Keys
+    offer folder files packages
+    |> Result.bind (fun { Manifest = manifest; Needs = needs; Bound = bound } ->
+        let id = $"{manifest.Name}@{manifest.Version}"
         let problems = ResizeArray<Diagnostic>()
         let sources =
             Map.ofList [
@@ -755,16 +774,11 @@ let extend (folder: string) (files: Map<string, string>) (catalog: Catalog) : Re
                         | Error errors -> problems.AddRange(Diagnostics.syntax $"{folder}/{file}" errors)
                         | Ok tree -> id, ({ Id = id; Path = $"{folder}/{file}"; Text = text }, tree)
             ]
-        for name in manifest.Exposed do
-            if not (files.ContainsKey $"""src/{name.Replace('.', '/')}.elm""") then
-                report $"source for exposed module {name}" "no such file"
-        let bound =
-            boundModules files manifest (fun expected found -> collector.Report "R020" none expected found [] |> ignore)
-        match collector.All @ List.ofSeq problems with
+        match List.ofSeq problems with
         | [] ->
             let package = unpinned manifest bound needs sources files["elm.json"]
             Ok { catalog with Packages = catalog.Packages.Add(id, package) }
-        | problems -> Error(Diagnostics.arrange problems)
+        | problems -> Error(Diagnostics.arrange problems))
 
 /// The same for a project with this elm.json, which may be a library whose own code is checked and proved.
 let forProject (manifest: string) (catalog: Catalog) =

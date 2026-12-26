@@ -345,7 +345,15 @@ let private uses (state: State) (arguments: JsonNode) : State * Outcome =
         | Ok places ->
             let state, program = whole state
             let full = named + "." + name
-            let head = [ "name", text full; "references", places ]
+            let conditions =
+                moduleOf state named
+                |> Option.map (fun id -> state.Answers.Conditions { Module = id; Name = name })
+                |> Option.defaultValue []
+            let head = [
+                "name", text full
+                "references", places
+                if not conditions.IsEmpty then "conditions", array' (List.map text conditions)
+            ]
             state,
             match program with
             | Error problem -> Good(object' (head @ [ "incomplete", text problem ]))
