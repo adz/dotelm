@@ -1,0 +1,31 @@
+package elm-explorations/test 1.2.1 in vendor/elm-explorations-test
+module Expect ca4294ba8cec04bab224b99550a352901f67363a9f5d31ef86b6fab03c334815
+module Float 4bcd03033ab4c02135a269253736e15fd46424a40d2c95c1753c1cee4ef7fb9d
+module Fuzz.Internal 0780e2e0a79209d53cd1f2bfaaa5de840d826f43e4dcc20c7f75028bac35f695
+module Fuzz ed52b3e955c0c52bd3d1a0a217f0588d414bd934a718cfee9da6ec93d323c091
+module Lazy.List d3f1375fbd56599b6c86d0e2abbb3f17d843b1921a10f4d34093877ad0457224
+module Lazy b7e0044fd585a9d3f83acaf1bf359b06a096f06fb77ce329ea4df04a500c6004
+module MicroRandomExtra a3d870940cecefa533f0a02841b9375532008b261d26e019a0cff602b0a18c96
+module RoseTree a500cebed57e3ec25f19967a308cfb1f9d0be3241b04ed680b68ac7ee6e790fd
+module Shrink f34eb0a8c62f4f6a424839d754a95a5d91625a076015df456fc5e9b6ff71c995
+module Test.Expectation b8f2014ea70d913931455cfa81e4c89e6c7531055cc539b81f7b9cb4d7f3ae2e
+module Test.Fuzz 1532a8331b537070d09626e9d5fd5f620bac18cc3c8cb13f93bf924ae91c1aa0
+module Test.Internal.KernelConstants 037695cd96d876274c999a2404bb57dcfb1ec9f7b4c13ad8a8bdada4a75ddaf1
+module Test.Internal 425869ee00c70394ed7081231c049d4b534a94574c0024d0470921e754db2f90
+module Test.Runner.Failure f06d2ad2e0c305a7f2d1d2a587cff021696910abf8fc38c7045d62b8a0666328
+module Test.DotElm 9086019f41442cf9f8df4ea8aedf2127478b5d242b91679ee1585e334153b3c6
+module Test.Runner 446cc783cec0a4bf0daa71750f359f28a9d0b9c22c0173e570808126292d5848
+module Test d8882a318f4a143f53a30d3221eb54c63a944b7558fd7c6f2dec1ea9939f3141
+unavailable Test.Html.Event requires elm/html elm/virtual-dom
+unavailable Test.Html.Query requires elm/html elm/virtual-dom
+unavailable Test.Html.Selector requires elm/html elm/virtual-dom
+Elm.Kernel.Test.runThunk : (() -> a) -> Result.Result String.String a
+    in Test.Runner.runThunk
+Elm.Kernel.Debug.toString : a -> String.String
+    in Test.Internal.toString
+Elm.Kernel.Test.phase : String.String -> ()
+    in Test.Fuzz.shrinkAndAdd
+Elm.Kernel.Test.sample : a -> ()
+    in Test.Fuzz.findNewFailure
+Elm.Kernel.Test.shrinkStep : Maybe.Maybe a -> Maybe.Maybe a
+    in Test.Fuzz.shrinkAndAdd

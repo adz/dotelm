@@ -21,6 +21,7 @@ import Reports exposing (Diagnostic)
 import Set exposing (Set)
 import Shortcuts
 import Starting
+import Suites
 import Told
 
 
@@ -28,6 +29,8 @@ import Told
 after it those that work in memory of their own. For .NET it is `dotnet` with the name of the program's value, or
 `dotnet` alone when other .NET code calls all that the modules expose. The libraries then have files
 whose names start with `provided`. With `last-import-counts` before the name, a type can be named in two imports.
+
+For `tests` it is the .NET program that runs the project's tests, in which nothing is left out as unneeded.
 
 For `check` the answer is every error, as `Told` writes them, and no program. After it can come `last-import-counts`,
 and `library` for a project that is one.
@@ -50,6 +53,13 @@ compiled wanted libraries files =
                     case String.words wanted of
                         "check" :: settings ->
                             Ok (everyError settings catalog files)
+
+                        "tests" :: settings ->
+                            let
+                                read =
+                                    project (List.member "last-import-counts" settings) catalog
+                            in
+                            provided libraries |> Result.andThen (forTests read files)
 
                         "dotnet" :: "last-import-counts" :: main ->
                             provided libraries |> Result.andThen (forDotNet (project True catalog) files (start main))
@@ -138,6 +148,34 @@ forDotNet read files main given =
     read files |> Result.andThen withStart
 
 
+{-| The tests are only known once the types are, so the module that runs them is added after that.
+-}
+forTests :
+    (List ( String, String ) -> Result (List String) Project)
+    -> List ( String, String )
+    -> Provided
+    -> Result (List String) String
+forTests read files given =
+    let
+        pathIn paths { package, name } =
+            Dict.get ( package, name ) paths |> Maybe.withDefault ""
+
+        withTests { paths, modules } =
+            read (( Suites.path, Suites.source (pathIn paths) modules ) :: files)
+    in
+    read files
+        |> Result.andThen withTests
+        |> Result.andThen
+            (\found ->
+                case exposed found.modules |> List.filter (.name >> (==) (named "Generated.Tests.program")) of
+                    [ program ] ->
+                        inDotNet False [] (Just program) given found
+
+                    _ ->
+                        Err [ "The module that runs the tests is not there." ]
+            )
+
+
 startOf : Provided -> GlobalName -> Project -> Maybe String
 startOf { runs } name { modules } =
     exposed modules
@@ -168,27 +206,39 @@ shorter implemented modules =
     modules |> Joining.join implemented |> Shortcuts.shorten implemented |> Inlining.inline
 
 
+{-| A finished program, which has the program's value or else all that the project offers.
+-}
 assembly : Maybe GlobalName -> Provided -> Project -> Result (List String) String
-assembly main { outside, runs } { catalog, paths, modules } =
+assembly main given found =
+    let
+        offered =
+            exposed found.modules
+
+        started =
+            offered |> List.filter (\{ name } -> Just name == main) |> List.head
+    in
+    case ( main, started |> Maybe.map (\definition -> ( definition, canRun given.runs definition )) ) of
+        ( Nothing, _ ) ->
+            inDotNet True (List.map .name offered) Nothing given found
+
+        ( _, Just ( definition, True ) ) ->
+            inDotNet True [] (Just definition) given found
+
+        _ ->
+            Err [ "The program has no such value that runs." ]
+
+
+{-| The text of a .NET program. Without `isFinished` all work is done, also when nobody needs its result, and a value is
+only made when something asks for it. So a test that stops the program does not stop the others.
+-}
+inDotNet : Bool -> List GlobalName -> Maybe Definition -> Provided -> Project -> Result (List String) String
+inDotNet isFinished roots main { outside } { catalog, paths, modules } =
     let
         short =
             shorter (Dict.keys outside.functions |> Set.fromList) modules
 
-        offered =
-            exposed short
-
-        roots =
-            if main == Nothing then
-                List.map .name offered
-
-            else
-                []
-
-        started =
-            offered |> List.filter (\{ name } -> Just name == main) |> List.head
-
         wanted =
-            roots ++ (started |> Maybe.map (.name >> List.singleton) |> Maybe.withDefault [])
+            roots ++ (main |> Maybe.map (.name >> List.singleton) |> Maybe.withDefault [])
 
         externals =
             short |> List.foldl (\item found -> Dict.union item.externals found) Dict.empty
@@ -204,20 +254,20 @@ assembly main { outside, runs } { catalog, paths, modules } =
                 |> Dict.fromList
                 |> Dict.map (\home sites -> { path = Dict.get home paths |> Maybe.withDefault "", sites = sites })
 
-        flat =
-            Flattening.flatten short catalog.contents (Dict.map arity externals) wanted
-                |> Finishing.finish (Dict.keys outside.classes |> Set.fromList) wanted
-    in
-    if main /= Nothing && not (started |> Maybe.map (canRun runs) |> Maybe.withDefault False) then
-        Err [ "The program has no such value that runs." ]
+        finish program =
+            if isFinished then
+                Finishing.finish (Dict.keys outside.classes |> Set.fromList) wanted program
 
-    else
-        flat
-            |> Classes.write
-                { roots = roots, main = started |> Maybe.map (\{ name, quantified } -> ( name, quantified )) }
-                outside
-                externals
-                homes
+            else
+                { program | values = [], methods = program.methods |> List.map (\item -> { item | delayed = True }) }
+    in
+    Flattening.flatten short catalog.contents (Dict.map arity externals) wanted
+        |> finish
+        |> Classes.write
+            { roots = roots, main = main |> Maybe.map (\{ name, quantified } -> ( name, quantified )) }
+            outside
+            externals
+            homes
 
 
 canRun : Set TypeName -> Definition -> Bool

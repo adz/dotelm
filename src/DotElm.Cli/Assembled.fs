@@ -46,24 +46,38 @@ let image
                 |> List.tryFind (fun folder ->
                     path.StartsWith(Path.GetFileName(Path.GetFullPath folder) + "/", StringComparison.Ordinal))
                 |> Option.map (fun folder -> Path.GetDirectoryName(Path.GetFullPath folder))
-            [ Project.libraries; Path.Combine(Project.libraries, "builtin"); yield! Option.toList beside ]
-            |> List.map (fun root -> FileSystem.readAllText (Path.Combine(root, path)))
+            // Tests have some files of the test library in another form.
+            let forTests = path.Replace("vendor/elm-explorations-test/src/", "verification-tests/")
+            [
+                yield Path.Combine(Project.libraries, forTests)
+                yield Path.Combine(Project.libraries, path)
+                yield Path.Combine(Project.libraries, "builtin", path)
+                yield! beside |> Option.toList |> List.map (fun root -> Path.Combine(root, path))
+            ]
+            |> List.map FileSystem.readAllText
             |> List.reduce (fun first next -> first |> Flow.recover (fun _ -> next))
             |> Host.run
             |> Result.defaultWith (string >> failwith)
-    let sourceOf path =
-        // The compiler makes this module itself, so there is no file with its text.
-        let isMade = path = "Generated/Start.elm"
+    let sourceOf (path: string) =
+        // The compiler makes these modules itself, so there is no file with its text.
+        let isMade = path.StartsWith("Generated/", StringComparison.Ordinal)
         Source(place path, (if isMade then [||] else SHA256.HashData(Encoding.UTF8.GetBytes(textOf path))))
     let libraries = typeof<DotElm.ElmImage>.Assembly :: assemblies |> List.distinct |> List.toArray
     Assembler.Write(name, text, libraries, sourceOf)
 
-/// The program, or nothing when the compiler in F# has to make it.
-let build place name (project: string) (library: Native.Own) (sources: SourceFile list) purpose : byte array option =
+let private made
+    place
+    name
+    (project: string)
+    (library: Native.Own)
+    (sources: SourceFile list)
+    part
+    wanted
+    : byte array option =
     let failed (reason: string) =
         Say.asideLine $"The quick compiler failed, so the slower one makes this program. Please report this: {reason}"
         None
-    match Native.assembly project library (wanted library.RepeatedImports purpose) |> Host.run with
+    match Native.assembly project library part wanted |> Host.run with
     | Ok(Some(text, assemblies)) ->
         try
             Some(Timing.step "writing the file" (fun () -> image place name library.Folders assemblies sources text))
@@ -71,3 +85,12 @@ let build place name (project: string) (library: Native.Own) (sources: SourceFil
             failed wrong.Message
     | Ok None -> None
     | Error reason -> failed reason
+
+/// The program, or nothing when the compiler in F# has to make it.
+let build place name project (library: Native.Own) sources purpose : byte array option =
+    made place name project library sources Project.Part.Program (wanted library.RepeatedImports purpose)
+
+/// The program that runs the project's tests, with `Test.DotElm.program` as its value. Nothing as with `build`.
+let tests place name project (library: Native.Own) sources : byte array option =
+    let settings = if library.RepeatedImports = RepeatedImports.LastCounts then " last-import-counts" else ""
+    made place name project library sources Project.Part.Everything ("tests" + settings)

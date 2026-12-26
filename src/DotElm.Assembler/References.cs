@@ -188,7 +188,8 @@ sealed class References
         return made;
     }
 
-    /// <summary>A member as an operand. <c>newobj</c> names only the class.</summary>
+    /// <summary>A member as an operand. <c>newobj</c> names only the class when a program can
+    /// call only one constructor of it.</summary>
     public Operand Member(ReadOnlySpan<char> text)
     {
         if (knownMembers.TryGetValue(text, out var known))

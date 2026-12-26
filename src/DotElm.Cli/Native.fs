@@ -197,6 +197,25 @@ let private forTests: Flow<Host, string, Given list> = flow {
     return signatures @ support
 }
 
+/// The test library as it runs tests: with a module more that starts them, and with calls that tell how far it is. Each
+/// of these files goes instead of the one with the same name.
+let private forRunning: Flow<Host, string, Given list> = flow {
+    let! tests = forTests
+    let folder = Path.Combine(Project.libraries, "verification-tests")
+    let package = "vendor/elm-explorations-test"
+    let signature = "elm-explorations-test.txt"
+    let! modules = under (Path.Combine(folder, "Test")) $"{package}/src/Test" "*.elm"
+    let changed = [
+        { Name = $"library-signatures/{signature}"; Path = Path.Combine(folder, signature) }
+        { Name = $"{package}/elm.json"; Path = Path.Combine(folder, "elm.json") }
+        yield! modules
+    ]
+    return tests @ changed
+}
+
+/// The later of two files with one name goes instead of the earlier one.
+let private lastCounts (given: Given list) = given |> List.rev |> List.distinctBy _.Name |> List.rev
+
 /// The Elm files in this folder of the project, if there is one.
 let private ownIn (project: string) part : Flow<Host, string, Given list> = flow {
     let folder = Path.Combine(Path.GetFullPath project, part)
@@ -262,9 +281,14 @@ let errors project (library: Own) isLibrary (part: Project.Part) : Flow<Host, st
             |> Flow.mapError (refused "The compiler in Elm")
 }
 
-/// The text of a .NET program and the assemblies that it can need. Nothing when the compiler is not ready for it, or
-/// when it refuses the program.
-let assembly (project: string) (library: Own) (wanted: string) : Flow<Host, string, (string * Assembly list) option> =
+/// The text of a .NET program and the assemblies that it can need, made of this part of the project.
+/// Nothing when the compiler is not ready for it, or when it refuses the program.
+let assembly
+    (project: string)
+    (library: Own)
+    (part: Project.Part)
+    (wanted: string)
+    : Flow<Host, string, (string * Assembly list) option> =
     let ask program place given own provided = flow {
         let! known = wholeFile (listOf program)
         do! FileSystem.writeAllText place (Provided.text provided) |> Flow.mapError string
@@ -278,12 +302,13 @@ let assembly (project: string) (library: Own) (wanted: string) : Flow<Host, stri
                 | other -> Flow.fail (refused "The compiler in Elm" other))
     }
     flow {
-        match! ready project library (Project.foldersOf Project.Part.Program) with
+        match! ready project library (Project.foldersOf part) with
         | None -> return None
         | Some(program, given, own) ->
+            let! tests = if part = Project.Part.Everything then forRunning else Flow.succeed []
             let! place = FileSystem.getTempFileName |> Flow.mapError string
             return!
-                ask program place given own (Library.load library.Code)
+                ask program place (lastCounts (given @ tests)) own (Library.load library.Code)
                 |> Flow.ensuring (FileSystem.deleteFile place |> Flow.recover (fun _ -> Flow.succeed ()))
     }
 

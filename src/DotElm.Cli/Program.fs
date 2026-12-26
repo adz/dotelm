@@ -241,6 +241,28 @@ let private showBuild format reply =
                 Say.line (error.GetString())
         if built.GetProperty("loaded").GetBoolean() then 0 else 1
 
+/// What the compiler in Elm has to know of a project, unless the one in F# has to do the work.
+let private forElm (options: Options) (sources: SourceFile list) : Native.Own option =
+    match Settings.read options["--project"] |> Host.run with
+    // The compiler in Elm only knows the packages that come with the tool.
+    | Ok settings when not (options.ContainsKey "--libraries" || List.isEmpty sources) ->
+        Some {
+            RepeatedImports = settings.RepeatedImports
+            Folders = several "--library" options
+            Code = assemblies options |> List.except (typeof<DotElm.Core.Order>.Assembly :: Libraries.builtInCode)
+        }
+    | _ -> None
+
+/// The errors in this part of a project, with what is only good to know, if the compiler in Elm finds any. The one in
+/// F# takes several times as long.
+let private errorsInElm options part (sources: SourceFile list) : (string list * Diagnostic list) option =
+    forElm options sources
+    |> Option.bind (fun library ->
+        match Told.errors options["--project"] library part with
+        | None
+        | Some [] -> None
+        | Some errors -> Some(Bootstrap.noticesUnder library.RepeatedImports sources, errors))
+
 /// `mutate`: exits 1 only when a prover bug was found, so that weak conditions never block anyone.
 let private mutate (options: Options) (surroundings: Surroundings) =
     let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
@@ -303,11 +325,20 @@ let private test (options: Options) (surroundings: Surroundings) =
         match whole "--seed" 0, whole "--count" 100 with
         | Some seed, Some count ->
             let settings = { Verification.defaults with Seed = seed; Count = count }
-            match verificationCatalog options () with
-            | Error problems -> invalid (Diagnostics.text problems)
-            | Ok catalog ->
-                TestSuite.run catalog (assemblies options) surroundings options["--project"] selection settings
-                |> render
+            let project, assemblies = options["--project"], assemblies options
+            match forElm options (read (Project.checks project)) with
+            | Some library ->
+                let prepare sources =
+                    match errorsInElm options Project.Part.Everything sources with
+                    | Some(_, errors) -> Error errors
+                    | None ->
+                        verificationCatalog options ()
+                        |> Result.bind (fun catalog -> TestAdapter.prepare catalog assemblies sources)
+                TestSuite.runQuick library assemblies prepare project surroundings selection settings |> render
+            | None ->
+                match verificationCatalog options () with
+                | Error problems -> invalid (Diagnostics.text problems)
+                | Ok catalog -> TestSuite.run catalog assemblies surroundings project selection settings |> render
         | _ -> invalid "--seed and --count must be signed 32-bit integers."
 
 /// The only command that writes snapshot files and approved recordings.
@@ -628,28 +659,6 @@ let private stay (options: Options) catalog (checker: Everything.Checker) (place
     use stop = new DotElm.StopSignals()
     Resident.stay project (Resident.nameOf place.Key) check |> _.RunSynchronously(Host.live, stop.Token) |> ignore
     0
-
-/// What the compiler in Elm has to know of a project, unless the one in F# has to do the work.
-let private forElm (options: Options) (sources: SourceFile list) : Native.Own option =
-    match Settings.read options["--project"] |> Host.run with
-    // The compiler in Elm only knows the packages that come with the tool.
-    | Ok settings when not (options.ContainsKey "--libraries" || List.isEmpty sources) ->
-        Some {
-            RepeatedImports = settings.RepeatedImports
-            Folders = several "--library" options
-            Code = assemblies options |> List.except (typeof<DotElm.Core.Order>.Assembly :: Libraries.builtInCode)
-        }
-    | _ -> None
-
-/// The errors in this part of a project, with what is only good to know, if the compiler in Elm finds any. The one in
-/// F# takes several times as long.
-let private errorsInElm options part (sources: SourceFile list) : (string list * Diagnostic list) option =
-    forElm options sources
-    |> Option.bind (fun library ->
-        match Told.errors options["--project"] library part with
-        | None
-        | Some [] -> None
-        | Some errors -> Some(Bootstrap.noticesUnder library.RepeatedImports sources, errors))
 
 /// The errors in a project with its checks and tests, and the libraries. Those are only needed when there is no
 /// mistake, but most programs have none, and loading them takes time.

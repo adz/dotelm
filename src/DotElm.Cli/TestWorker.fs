@@ -113,7 +113,8 @@ type private Trace(limits: Verification.Limits, fuzz: bool) =
 
 let private evaluate limits (values: ElmList<int64>) run =
     let words = values.ToArray()
-    use trace = new Trace(limits, words.Length = 5 && words[4] = 1L)
+    // The last of the words that run a test says whether it is a fuzz test. Those that ask what there is are fewer.
+    use trace = new Trace(limits, words.Length >= 5 && Array.last words = 1L)
     let log = DotElm.Core.Debugging.Log
     use budget = new OutputBudget(limits.OutputBytes)
     use _ = Printed.into budget

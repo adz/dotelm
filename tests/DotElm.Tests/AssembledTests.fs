@@ -49,6 +49,9 @@ let private same catalog assemblies sources purpose theirs =
     | [] -> ()
     | wrong -> failwith (String.concat "\n" ($"{wrong.Length} of {ours'.Length} parts differ" :: List.truncate 8 wrong))
     Assert.Equal<string list>(Disassembly.sources ours, Disassembly.sources theirs)
+    match Disassembly.outsideDiffers ours theirs with
+    | [] -> ()
+    | different -> failwith (different |> List.truncate 40 |> String.concat "\n")
 
 [<Theory>]
 [<InlineData("examples/modbus", "")>]

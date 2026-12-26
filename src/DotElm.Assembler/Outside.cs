@@ -88,7 +88,11 @@ sealed class Outside(MetadataBuilder rows, IReadOnlyList<Assembly> libraries)
                 ),
         ];
 
-    static string Taken(MethodInfo method) =>
+    /// <summary>The constructors that a program can call. A record also has a private one, which copies it.</summary>
+    static ConstructorInfo[] Constructors(Type owner) =>
+        [.. owner.GetConstructors(Any).Where(item => item.IsPublic || item.IsFamily)];
+
+    static string Taken(MethodBase method) =>
         $"({string.Join(',', method.GetParameters().Select(item => Short(item.ParameterType)))})";
 
     static string Short(Type type) =>
@@ -110,12 +114,11 @@ sealed class Outside(MetadataBuilder rows, IReadOnlyList<Assembly> libraries)
 
     public MemberInfo Member(Type owner, string name, int count)
     {
-        if (name == ".ctor")
-            return owner.GetConstructors(Any).First(item => !item.IsStatic);
         if (owner.GetField(name, Any) is { } field)
             return field;
         var open = name.IndexOf('(');
-        var all = Named(owner, open < 0 ? name : name[..open], count);
+        var plain = open < 0 ? name : name[..open];
+        MethodBase[] all = plain == ".ctor" ? Constructors(owner) : Named(owner, plain, count);
         if (open >= 0)
             all = [.. all.Where(item => Taken(item) == name[open..])];
         return all.Length == 1 ? all[0] : throw new InvalidDataException($"{owner} has {all.Length} methods {name}.");

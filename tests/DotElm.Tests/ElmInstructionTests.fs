@@ -45,6 +45,8 @@ let private counted (lines: string list) =
                 "ldc.r8 " + Disassembly.number ((Double.Parse(words[1], CultureInfo.InvariantCulture)))
             elif words.Length > 1 && words[1].StartsWith '>' then
                 String.concat " " (words[0] :: [ for place in words[1..] -> $">{places[place]}" ])
+            elif words[0] = "newobj" then
+                line.Split("::.ctor")[0]
             elif not (Char.IsDigit line[0]) then
                 sharedName.Replace(line, "")
     ]
@@ -238,6 +240,7 @@ let private same isFinished modules roots write =
     | wrong -> failwith (String.concat "\n" ($"{wrong.Length} parts differ in the file" :: List.truncate 8 wrong))
     Assert.Equal<string list>([], Generated.verify written)
     Assert.Equal<string list>(Disassembly.sources image, Disassembly.sources written)
+    Assert.Empty(Disassembly.outsideDiffers image written)
     program, image, written
 
 let private rare () =

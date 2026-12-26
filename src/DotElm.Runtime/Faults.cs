@@ -57,6 +57,8 @@ public sealed class ElmFault(string code, string place, long range, string expec
                     method?.DeclaringTypeName is not { } home
                     || !Host.IsImageAssembly(method.DeclaringAssemblyName)
                     || home == "Image"
+                    // The class of a function value, which only calls the function.
+                    || home.StartsWith('^')
                 )
                     continue;
                 // Diagnostic names survive native linking without retaining reflection metadata.

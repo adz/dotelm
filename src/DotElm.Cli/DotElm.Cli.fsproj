@@ -77,6 +77,7 @@
     <Content Include="../../docs/control.md;../../docs/modbus.md;../../docs/messages.md;../../docs/language.md;../../docs/grammar.md;../../docs/checks.md;../../docs/test.md;../../docs/codes.md;../../docs/mutate.md" Link="libraries/new/control/docs/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../docs/library/*.md" Link="libraries/new/app/docs/library/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../docs/library/*.md" Link="libraries/new/control/docs/library/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="verification/tests/**/*.*" Link="libraries/verification-tests/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../verification-support/**/*.*" Link="libraries/verification-support/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../verification-signatures/*.txt" Link="libraries/verification-signatures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../library-signatures/*.txt" Link="libraries/library-signatures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

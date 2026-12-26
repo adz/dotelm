@@ -850,7 +850,7 @@ rune letter =
         letterCode =
             String.uncons letter |> Maybe.map (Tuple.first >> Char.toCode) |> Maybe.withDefault 0
     in
-    emitAll [ "ldc.i4 " ++ String.fromInt letterCode, "newobj System.Text.Rune" ]
+    emitAll [ "ldc.i4 " ++ String.fromInt letterCode, "newobj System.Text.Rune::.ctor(Int32)" ]
 
 
 {-| A number of a type that is known only when it runs is made from both forms it can have.

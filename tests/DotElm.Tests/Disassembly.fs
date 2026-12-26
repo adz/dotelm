@@ -187,6 +187,36 @@ let private code
             String.concat " " (text :: [ for target in targets -> $">{position[target]}" ])
     ]
 
+/// What the code of an assembly uses of others, with the types of each. Methods and constructors can share a name.
+let outside (image: byte array) =
+    use file = new PEReader(ImmutableArray.Create<byte> image)
+    let reader = file.GetMetadataReader()
+    let names = Names reader
+    let own = Set.ofList [ for handle in reader.TypeDefinitions -> names.Defined handle ]
+    [
+        for handle in reader.MemberReferences do
+            let item = reader.GetMemberReference handle
+            let kind =
+                match item.GetKind() with
+                | MemberReferenceKind.Method ->
+                    let found = item.DecodeMethodSignature(names, null)
+                    let takes = String.Join(",", found.ParameterTypes)
+                    $"({takes}) -> {found.ReturnType}"
+                | _ -> $" : {item.DecodeFieldSignature(names, null)}"
+            let owner = (names.Type item.Parent).Split('<')[0]
+            if not (own.Contains owner) then $"{owner}::{reader.GetString item.Name}{kind}"
+    ]
+    |> List.distinct
+    |> List.sort
+
+/// Nothing when both use the same of others.
+let outsideDiffers ours theirs =
+    let ours, theirs = Set.ofList (outside ours), Set.ofList (outside theirs)
+    [
+        for item in Set.difference ours theirs -> $"only in F#:  {item}"
+        for item in Set.difference theirs ours -> $"only in Elm: {item}"
+    ]
+
 /// The parts of an assembly: each class, field and method, with all that is said of it. `named` gives the short form of
 /// a class or member, if it has one.
 let parts (named: string -> string option) (image: byte array) : (string * string list) list =
