@@ -1147,7 +1147,9 @@ type private Writer
 
 /// What the roots and `main` reach: the program, and each .NET function in it with one place that uses it.
 let private reach isFinished library contents modules (roots: GlobalName list) (main: GlobalName option) =
-    let modules = Joining.run library modules |> Shortcuts.run library |> Inlining.run
+    let modules =
+        Timing.step "shorter loops and calls" (fun () ->
+            Joining.run library modules |> Shortcuts.run library |> Inlining.run)
     let schemes =
         Map.ofList [
             for KeyValue(_, item) in modules do
@@ -1161,16 +1163,17 @@ let private reach isFinished library contents modules (roots: GlobalName list) (
     let isEntry =
         let names = HashSet<GlobalName> entries
         fun (method: Method) -> method.Definition |> Option.exists (fun definition -> names.Contains definition.Name)
-    let program = Flat.build modules contents arity entries
+    let program = Timing.step "one method for each function" (fun () -> Flat.build modules contents arity entries)
     let program =
         if isFinished then
-            program
-            |> Specialised.run
-            |> Unwrapped.run library.Types.ContainsKey isEntry
-            |> Needed.run isEntry
-            |> Marks.run
+            let special = Timing.step "versions for the types in use" (fun () -> Specialised.run program)
+            let bare =
+                Timing.step "types without a wrapper" (fun () ->
+                    Unwrapped.run library.Types.ContainsKey isEntry special)
+            let needed = Timing.step "only what is needed" (fun () -> Needed.run isEntry bare)
+            Timing.step "changes in place" (fun () -> Marks.run needed)
         else
-            InPlace.run program
+            Timing.step "changes in place" (fun () -> InPlace.run program)
     let used = SortedDictionary<string, struct (Module * string * int)>(StringComparer.Ordinal)
     for item in program.Methods do
         item.Body
@@ -1235,7 +1238,7 @@ let private assemble
         with
         | [] ->
             (try
-                Ok(writer.Run())
+                Ok(Timing.step "writing .NET code" writer.Run)
              with Unbound what ->
                  Error [ $"No library provides {what}." ])
         | problems -> Error problems)

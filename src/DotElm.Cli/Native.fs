@@ -9,6 +9,7 @@ open System.Security.Cryptography
 open System.Text
 open Axial
 open Axial.FileSystem
+open Axial.Telemetry
 open DotElm
 open DotElm.Cli.Host
 open DotElm.Compiler
@@ -99,13 +100,16 @@ let rec private runFirst (names: string list) (arguments: string list) : Flow<Ho
             | Tools.Problem.Refused _
             | Tools.Problem.Interrupted _ -> Flow.fail (refused name problem))
 
+/// The work as a step that `--timings` tells of.
+let private step (name: string) (work: Flow<Host, string, 'made>) = Activity.traceOn Timing.source name work
+
 /// `made` is a program in C, and `rest` the file with what is written by hand after it.
 let private compileC (effort: string) (made: string) (rest: string) (out: string) : Flow<Host, string, unit> = flow {
     let! rest = wholeFile (Path.Combine(code, rest))
     let source, program = out + ".c", out + ".new"
     do! FileSystem.writeAllText source (made + "\n" + rest) |> Flow.mapError string
     let arguments = [ effort; "-w"; "-I"; code; "-o"; program; source; "-lm"; "-pthread" ]
-    do! runFirst [ "gcc"; "clang" ] arguments
+    do! runFirst [ "gcc"; "clang" ] arguments |> step "the C compiler"
     // It gets its name when all of it is there, so a program that runs keeps its old file.
     do! FileSystem.moveFile program out true |> Flow.mapError string
     do! FileSystem.deleteFile source |> Flow.mapError string
@@ -150,7 +154,7 @@ let compiler: Flow<Host, string, string> = flow {
     let! there = FileSystem.fileExists program |> Flow.mapError string
     if not there then
         do! FileSystem.createDirectory (Path.GetDirectoryName program) |> Flow.mapError string
-        let! made = bootstrapped own
+        let! made = bootstrapped own |> step "the compiler in Elm, for the first time"
         do! compileC "-O1" made "compiler.c" program
     return program
 }
@@ -171,7 +175,9 @@ let build (project: string) (libraries: string list) (main: string) (out: string
     let given = packages @ List.concat libraries
     let arguments = main :: List.map argument given @ "--" :: List.map argument (own @ [ text ])
     let! made =
-        Tools.run compiler arguments home "" |> Flow.mapError (refused "The compiler for native programs" >> explained)
+        Tools.run compiler arguments home ""
+        |> Flow.mapError (refused "The compiler for native programs" >> explained)
+        |> step "the compiler in Elm"
     let out = Path.GetFullPath out
     do! FileSystem.createDirectory (Path.GetDirectoryName out) |> Flow.mapError string
     do! compileC "-O2" (Encoding.UTF8.GetString made) "program.c" out

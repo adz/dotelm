@@ -56,14 +56,14 @@ let private withLibraries (options: Options) : Result<Options, string> =
         |> Host.run
 
 let private catalog (options: Options) () =
-    flow {
+    let loading = flow {
         let root = options |> Map.tryFind "--libraries" |> Option.defaultValue Project.libraries
         let! catalog = Catalogs.loadWith root (Libraries.builtIn @ several "--library" options)
         match Map.tryFind "--project" options with
         | Some project -> return! Catalogs.forProject project catalog
         | None -> return catalog
     }
-    |> Host.run
+    Timing.step "loading the libraries" (fun () -> Host.run loading)
 
 let private verificationCatalog options () = catalog options () |> Result.bind Project.withTests
 
@@ -825,13 +825,8 @@ let private serveAgent (options: Options) (surroundings: Surroundings) =
         use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L, surroundings)
         Mcp.run input output (Inspect.Session(state, runner))
 
-[<EntryPoint>]
-let main arguments =
-    let surroundings, variables = Host.readSurroundings ()
-    match List.ofArray arguments with
-    | ("serve" | "language-server" | "mcp") :: _ -> Collector.ensure variables
-    | _ -> ()
-    match List.ofArray arguments with
+let rec private answer (surroundings: Surroundings) (arguments: string list) : int =
+    match arguments with
     | [ "--internal-check-replay"; image; home ] -> ChecksReplay.worker Host.live.Console image home
     | [ "--internal-value-replay"; image; evaluation; memory; output; fuzz; shrink ] ->
         TestWorker.serve Host.live.Console image {
@@ -849,6 +844,9 @@ let main arguments =
     | command :: rest when rest |> List.takeWhile ((<>) "--") |> List.contains "--help" ->
         Say.text (Usage.about command)
         0
+    | command :: rest when rest |> List.takeWhile ((<>) "--") |> List.contains "--timings" ->
+        let index = rest |> List.findIndex ((=) "--timings")
+        Timings.told command (fun () -> answer surroundings (command :: List.removeAt index rest))
     | "new" :: rest -> NewProject.run rest
     | "inspect" :: rest -> runInspect surroundings rest
     | "docs" :: rest -> docs rest
@@ -1016,3 +1014,11 @@ let main arguments =
                 askRunning options (Service.checkProject options["--project"]) (show format)
         | _ -> problem (Usage.about command)
     | [] -> problem Usage.overview
+
+[<EntryPoint>]
+let main arguments =
+    let surroundings, variables = Host.readSurroundings ()
+    match List.ofArray arguments with
+    | ("serve" | "language-server" | "mcp") :: _ -> Collector.ensure variables
+    | _ -> ()
+    answer surroundings (List.ofArray arguments)

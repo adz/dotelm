@@ -68,6 +68,7 @@
     <Compile Include="MutationTests.fs" />
     <Compile Include="AnswerTests.fs" />
     <Compile Include="EmittedTests.fs" />
+    <Compile Include="TimingsTests.fs" />
     <Compile Include="ChecksTests.fs" />
     <Compile Include="SurroundingsTests.fs" />
     <Compile Include="SchemaTests.fs" />

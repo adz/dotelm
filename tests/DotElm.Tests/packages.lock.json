@@ -115,6 +115,7 @@
         "dependencies": {
           "Axial.FileSystem": "[0.19.1, )",
           "Axial.Network": "[0.19.1, )",
+          "Axial.Telemetry": "[0.19.1, )",
           "DotElm.Compiler": "[1.0.0, )",
           "DotElm.Connection": "[1.0.0, )",
           "DotElm.Control": "[1.0.0, )",
@@ -262,6 +263,16 @@
           "Axial": "0.19.1",
           "Axial.Console": "0.19.1",
           "Axial.FileSystem": "0.19.1",
+          "FSharp.Core": "6.0.7"
+        }
+      },
+      "Axial.Telemetry": {
+        "type": "CentralTransitive",
+        "requested": "[0.19.1, )",
+        "resolved": "0.19.1",
+        "contentHash": "Mmo5gythDMUqhI3PxFTaOkF3UJD52hEFa+okMt86eM9ggIOPEQgz6c0+Vs9GRfzHFNJZUUum7VMIXsue++NBGA==",
+        "dependencies": {
+          "Axial": "0.19.1",
           "FSharp.Core": "6.0.7"
         }
       }

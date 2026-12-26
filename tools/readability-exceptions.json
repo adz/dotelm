@@ -757,7 +757,7 @@
   },
   {
     "File": "src/DotElm.Cli/Program.fs",
-    "Name": "main",
+    "Name": "answer",
     "Size": 194,
     "Count": 1,
     "Kind": "function"

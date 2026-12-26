@@ -181,6 +181,9 @@ calls ([dotnet.md](dotnet.md)); `--main Main.main` makes a program instead, and 
 program needs no .NET; [targets.md](targets.md) compares the choices. `--release` refuses to build until every
 condition and check is proved, or listed with a reason in `release-exceptions.json` ([checks.md](checks.md#release-builds)).
 
+Add `--timings` to any command to see how long each step took. The steps are .NET activities of the source `DotElm`, so
+other tools can listen to them too.
+
 ## Next
 
 - [programs.md](programs.md): a whole program with input, files and tests. New projects have it too.

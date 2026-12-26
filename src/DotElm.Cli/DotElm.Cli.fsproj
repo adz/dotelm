@@ -9,6 +9,7 @@
     <Compile Include="Collector.fs" />
     <Compile Include="Host.fs" />
     <Compile Include="Say.fs" />
+    <Compile Include="Timings.fs" />
     <Compile Include="Replacing.fs" AxialCapability="filesystem" />
     <Compile Include="Settings.fs" />
     <Compile Include="Catalogs.fs" />
@@ -52,6 +53,7 @@
     <PackageReference Include="Axial.FileSystem" />
     <PackageReference Include="Axial.Guardrails" PrivateAssets="all" />
     <PackageReference Include="Axial.Network" />
+    <PackageReference Include="Axial.Telemetry" />
     <ProjectReference Include="../DotElm.Programs/DotElm.Programs.fsproj" />
     <ProjectReference Include="../DotElm.Compiler/DotElm.Compiler.fsproj" />
     <ProjectReference Include="../DotElm.Core/DotElm.Core.csproj" />

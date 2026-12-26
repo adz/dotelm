@@ -108,6 +108,12 @@ type Purpose =
     /// An assembly for other .NET code, with everything that the application's modules expose.
     | Call
 
+let private checking snapshot version edits =
+    Timing.step "reading and checking types" (fun () -> Session.update version edits snapshot)
+
+let private simpler catalog snapshot (reply: Session.Reply) =
+    Timing.step "a simpler form of the code" (fun () -> prepare catalog snapshot reply.Interfaces empty)
+
 /// Checks an application and gives its core with the roots and the main value of what is made of it. Otherwise, every
 /// problem as text.
 let private entry
@@ -117,9 +123,9 @@ let private entry
     (sources: SourceFile list)
     (purpose: Purpose)
     =
-    let snapshot, reply = Session.empty catalog |> Session.update 1L (List.map Session.Replace sources)
+    let snapshot, reply = checking (Session.empty catalog) 1L (List.map Session.Replace sources)
     let from roots main =
-        let _, modules, _ = prepare catalog snapshot reply.Interfaces empty
+        let _, modules, _ = simpler catalog snapshot reply
         Ok(modules |> Map.map (fun _ item -> { item with Document = place item.Path }), roots, main)
     if not reply.Diagnostics.IsEmpty then
         Error(Diagnostics.text reply.Diagnostics)
@@ -143,9 +149,9 @@ let private entry
                 | Error problem -> Error problem
                 | Ok None -> from [] (Some { Module = source.Id; Name = value })
                 | Ok(Some start) ->
-                    let snapshot, reply = snapshot |> Session.update 2L [ Session.Replace start ]
+                    let snapshot, reply = checking snapshot 2L [ Session.Replace start ]
                     if reply.Diagnostics.IsEmpty then
-                        let _, modules, _ = prepare catalog snapshot reply.Interfaces empty
+                        let _, modules, _ = simpler catalog snapshot reply
                         let modules = modules |> Map.map (fun _ item -> { item with Document = place item.Path })
                         Ok(modules, [], Some Starting.main)
                     else
@@ -154,7 +160,7 @@ let private entry
 
 /// Checks an application, and that `main` is what a native program can start.
 let checkCommand catalog (sources: SourceFile list) (main: string) : Result<unit, string> =
-    let _, reply = Session.empty catalog |> Session.update 1L (List.map Session.Replace sources)
+    let _, reply = checking (Session.empty catalog) 1L (List.map Session.Replace sources)
     let parts = main.Split '.' |> List.ofArray
     let home, value = List.take (parts.Length - 1) parts, List.last parts
     let found () =
@@ -268,7 +274,7 @@ let properties
     quick
     (sources: SourceFile list)
     : Result<Checks.Report, Diagnostic list> =
-    let snapshot, reply = Session.empty catalog |> Session.update 1L (List.map Session.Replace sources)
+    let snapshot, reply = checking (Session.empty catalog) 1L (List.map Session.Replace sources)
     PropertySession(catalog, assemblies, surroundings).Run(snapshot, reply, quick = quick)
 
 let review
@@ -281,6 +287,6 @@ let review
     title
     (sources: SourceFile list)
     =
-    let snapshot, reply = Session.empty catalog |> Session.update 1L (List.map Session.Replace sources)
+    let snapshot, reply = checking (Session.empty catalog) 1L (List.map Session.Replace sources)
     PropertySession(catalog, assemblies, surroundings)
         .Review(snapshot, reply, before, title, quick = quick, background = background)

@@ -43,6 +43,7 @@ dotelm build --project DIR --target native --out FILE [--release] [--main Main.m
     Makes a program that runs without .NET, through C, with gcc or clang. Linux only so far. The value after --main is a
     Terminal.Command. A part of the library that native programs do not have yet is an error that names it. The first
     time takes a minute or two, as the compiler for it is made then.
+    With --timings any command tells at the end how long each of its steps took.
 dotelm build --project DIR --pipe NAME [--main Main.main] [--name NAME] [--format text|json]
     Checks, builds and loads a development image in the running compiler. The last good version stays when a build
     fails.
