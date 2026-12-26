@@ -31,11 +31,14 @@ the command line: `dotelm docs`, `dotelm docs Dict`, `dotelm docs Dict.get`, `do
 | [Maybe](Maybe.md) | A value that may be missing. |
 | [Message](Message.md) | Reads and writes messages of bytes. |
 | [Modbus](Modbus.md) | Reads and writes equipment that speaks Modbus TCP |
+| [Parser](Parser.md) | Reads text of any form into values, and says where it is wrong. |
+| [Parser.Advanced](Parser.Advanced.md) | The same with your own types for what is wrong and where the parser was. |
 | [Platform](Platform.md) | Programs without a page, for a host to run. |
 | [Platform.Cmd](Platform.Cmd.md) | Work that a hosted program asks for. |
 | [Platform.Sub](Platform.Sub.md) | Events that a hosted program listens to. |
 | [Process](Process.md) | Waits, and runs tasks beside each other. |
 | [Random](Random.md) | Random values of any kind. |
+| [Regex](Regex.md) | Finds, replaces and splits text with JavaScript's patterns. |
 | [Result](Result.md) | A value, or what went wrong. |
 | [Schema](Schema.md) | One description of a type, beside it, that reads the type from JSON and writes it as JSON. |
 | [Set](Set.md) | A set of unique values. |

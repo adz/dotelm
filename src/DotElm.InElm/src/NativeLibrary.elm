@@ -61,12 +61,18 @@ withFunction view =
             Nothing
 
 
-{-| Functions of `Elm.Kernel.String` that are in `NativeText`, by the same names.
+{-| Functions inside Elm's own packages that are in `NativeText`, by the same names.
 -}
-inElm : List String
+inElm : List ( String, String )
 inElm =
-    String.words
+    let
+        of_ home names =
+            String.words names |> List.map (\name -> ( "Elm.Kernel." ++ home ++ "." ++ name, "NativeText." ++ name ))
+    in
+    of_ "String"
         "contains endsWith filter foldr indexes lines map split startsWith toInt trim trimLeft trimRight uncons words"
+        ++ of_ "Parser"
+            "chompBase10 consumeBase consumeBase16 findSubString isAsciiCode isSubChar isSubString"
 
 
 type Answer

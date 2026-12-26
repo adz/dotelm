@@ -1,5 +1,5 @@
-/// elm/json, elm/bytes, elm/url, elm/file and elm/http as compiled programs use them. What is expected comes from their
-/// documentation, and from their JavaScript where that says more.
+/// Elm's own packages beside elm/core as compiled programs use them. What is expected comes
+/// from their documentation, and from their JavaScript where that says more.
 module DotElm.Tests.PackageTests
 
 open System
@@ -43,7 +43,9 @@ import File.Select
 import Http
 import Json.Decode as D
 import Json.Encode as E
+import Parser exposing ((|.), (|=), Parser)
 import Process
+import Regex
 import Set
 import Task exposing (Task)
 import Things
@@ -292,6 +294,137 @@ find text = Url.fromString ("https://example.com" ++ text) |> Maybe.andThen (P.p
         "\"/a/b c?q=x%26y&n=3\""
         "List.map find [ \"/blog/42\", \"/blog/x\", \"/user/sam/\", \"/search?page=2&q=a%20b\", \"/search\", \"/none\" ]",
         "[Just (Blog 42),Nothing,Just (User \"sam\"),Just (Search (Just \"a b\") (Just 2)),Just (Search Nothing Nothing),Nothing]"
+    ]
+
+let private parsers =
+    """
+type Sum = Number Int | Add Sum Sum | Named String
+
+term : Parser Sum
+term =
+    Parser.oneOf
+        [ Parser.succeed identity |. Parser.symbol "(" |= Parser.lazy (\_ -> sum) |. Parser.symbol ")"
+        , Parser.map Number Parser.int
+        , { start = Char.isLower, inner = Char.isAlphaNum, reserved = Set.fromList [ "let" ] }
+            |> Parser.variable
+            |> Parser.map Named
+        ]
+
+sum : Parser Sum
+sum =
+    let
+        more left =
+            Parser.oneOf
+                [ Parser.succeed (Add left >> Parser.Loop) |. Parser.symbol "+" |. Parser.spaces |= spaced term
+                , Parser.succeed (Parser.Done left)
+                ]
+    in
+    spaced term |> Parser.andThen (\first -> Parser.loop first more)
+
+spaced : Parser a -> Parser a
+spaced parser = Parser.succeed identity |= parser |. Parser.spaces
+
+read : String -> Result (List ( Int, Int, Parser.Problem )) Sum
+read = whole sum
+
+whole : Parser a -> String -> Result (List ( Int, Int, Parser.Problem )) a
+whole parser =
+    Parser.run (parser |. Parser.end) >> Result.mapError (List.map (\{ row, col, problem } -> ( row, col, problem )))
+
+number : Parser Float
+number =
+    Parser.number
+        { int = Just toFloat
+        , hex = Just toFloat
+        , octal = Just toFloat
+        , binary = Just toFloat
+        , float = Just identity
+        }
+
+readAll : Parser a -> String -> List (Maybe a)
+readAll parser = String.split " " >> List.map (Parser.run parser >> Result.toMaybe)
+
+until : String -> Parser ( Int, Int, Int )
+until = Parser.chompUntil >> place
+
+place : Parser () -> Parser ( Int, Int, Int )
+place parser =
+    Parser.succeed (\( row, column ) offset -> ( row, column, offset ))
+        |. parser
+        |= Parser.getPosition
+        |= Parser.getOffset
+"""
+
+[<Fact>]
+let ``texts are parsed, and what is wrong has its place`` () =
+    shows parsers [
+        "read \"1 + (x+31) + y2\"", "Ok (Add (Add (Number 1) (Add (Named \"x\") (Number 31))) (Named \"y2\"))"
+        "read \"1 +\\n let\"", "Err [(2,2,ExpectingSymbol \"(\"),(2,2,ExpectingInt),(2,2,ExpectingVariable)]"
+        "read \"9223372036854775807\"", "Ok (Number 9223372036854775807)"
+        "readAll Parser.int \"9223372036854775808 0x8000000000000000 0x 1.5 1e3  12a\"",
+        "[Nothing,Nothing,Nothing,Nothing,Nothing,Nothing,Just 12]"
+        "readAll number \"0x1f 0b101 0o17 0 .5 1.5e-3 99999999999999999999.5 1e+\"",
+        "[Just 31,Just 5,Just 15,Just 0,Just 0.5,Just 0.0015,Just 100000000000000000000,Nothing]"
+        // Its documentation gives the place where the text starts, which its JavaScript does not do for the column.
+        "Parser.run (until \"42\") \"Is 42 the answer?\"", "Ok (1,4,3)"
+        "Parser.run (until \"b\") \"a\\n😀é b\"", "Ok (2,4,6)"
+        "Parser.run (until \"no\") \"a\\n😀é b\" |> Result.mapError (List.map (\\{ row, col } -> ( row, col )))",
+        "Err [(2,5)]"
+        "whole (place (Parser.token \"😀\\nab\")) \"😀\\nab\"", "Ok (2,3,5)"
+        "whole (place (Parser.chompWhile (always True))) \"é😀\\n😀\"", "Ok (2,2,6)"
+        "whole (place (Parser.multiComment \"{-\" \"-}\" Parser.Nestable)) \"{- a {- b\\n -} -}\"", "Ok (2,7,16)"
+        "whole (place (Parser.lineComment \"--\")) \"-- to the end\"", "Ok (1,14,13)"
+        "Parser.run (Parser.getChompedString (Parser.chompUntilEndOr \"\\n\")) \"one\\ntwo\"", "Ok \"one\""
+    ]
+
+[<Fact>]
+let ``regular expressions find what they do in JavaScript`` () =
+    let definitions =
+        """
+with : Bool -> Bool -> String -> Regex.Regex
+with caseInsensitive multiline pattern =
+    Regex.fromStringWith { caseInsensitive = caseInsensitive, multiline = multiline } pattern
+        |> Maybe.withDefault Regex.never
+
+plain : String -> Regex.Regex
+plain = with False False
+
+found : Regex.Regex -> String -> List ( Int, String, List (Maybe String) )
+found regex = Regex.find regex >> List.map (\{ index, match, submatches } -> ( index, match, submatches ))
+
+all : Regex.Regex -> String -> List String
+all regex = Regex.find regex >> List.map .match
+"""
+    shows definitions [
+        // From its documentation.
+        "Regex.split (plain \" *, *\") \"tom,99,90,85\"", "[\"tom\",\"99\",\"90\",\"85\"]"
+        "Regex.replace (plain \"[aeiou]\") (\\_ -> \"\") \"The quick brown fox\"", "\"Th qck brwn fx\""
+        "Regex.replace (plain \"\\\\w+\") (.match >> String.reverse) \"deliver mined parts\"", "\"reviled denim strap\""
+        "Regex.find (plain \"[a-z]+-(\\\\d+)?\") \"ab-12 c-\"",
+        "[{ index = 0, match = \"ab-12\", number = 1, submatches = [Just \"12\"] },"
+        + "{ index = 6, match = \"c-\", number = 2, submatches = [Nothing] }]"
+        "Regex.splitAtMost 1 (plain \", *\") \"a, b,c\"", "[\"a\",\"b,c\"]"
+        "Regex.findAtMost 2 (plain \"[0-9]\") \"1 2 3\" |> List.map .number", "[1,2]"
+        "Regex.replaceAtMost 2 (plain \"[0-9]\") (.number >> negate >> String.fromInt) \"7 8 9\"", "\"-1 -2 9\""
+        "List.map (Regex.contains (plain \"b$\")) [ \"ab\", \"ab\\n\", \"\" ]", "[True,False,False]"
+        "Regex.contains Regex.never \"\"", "False"
+        // What .NET takes otherwise.
+        "String.words \"( a) * a** [b-a] (?>a) (?<=a)* a{2,1} \\\\ [ (?<n>a)\\\\k\" |> List.filterMap Regex.fromString",
+        "[]"
+        "all (plain \"\\\\d|\\\\s|\\\\w\") \"٣é1\\u{00A0}_\"", "[\"1\",\"\u00a0\",\"_\"]"
+        "all (plain \"\\\\bé?\\\\w+\") \"aé béb\"", "[\"a\",\"b\",\"éb\"]"
+        "all (with False True \"^.*$\") \"a\\rb\\nc\"", "[\"a\",\"b\",\"c\"]"
+        "all (with True False \"[k-m]é\") \"KÉ \\u{212A}é\"", "[\"KÉ\"]"
+        "all (with True False \"\\\\W\") \"k\\u{212A}s\\u{017F}\"", "[\"\u212a\",\"\u017f\"]"
+        "found (plain \"(?<year>\\\\d+)-(\\\\d+)\") \"in 2026-12\"", "[(3,\"2026-12\",[Just \"2026\",Just \"12\"])]"
+        "found (plain \"(a)|\\\\1b\") \"ab\"", "[(0,\"a\",[Just \"a\"]),(1,\"b\",[Nothing])]"
+        "all (plain \"[^]\") \"a\\n\"", "[\"a\",\"\\n\"]"
+        "all (plain \"[]|a{|\\\\x41|\\\\u0042|\\\\/\") \"a{AB/\"", "[\"a{\",\"A\",\"B\",\"/\"]"
+        // An empty match does not move on, but in a replacement.
+        "all (plain \"a*\") \"aab\"", "[\"aa\"]"
+        "Regex.replace (plain \"a*\") (\\_ -> \"x\") \"aab\"", "\"xxbx\""
+        "Regex.split (plain \"\") \"abc\"", "[\"\",\"abc\"]"
+        "[ plain \"a\" == plain \"a\", plain \"a\" == with True False \"a\" ]", "[True,False]"
     ]
 
 /// What a program notes down with these services, and a clock that skips the waiting.

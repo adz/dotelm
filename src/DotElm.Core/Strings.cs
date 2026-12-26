@@ -11,7 +11,7 @@ namespace DotElm.Core;
 /// </summary>
 public static class Strings
 {
-    static Rune At(string text, int index, out int length)
+    internal static Rune At(string text, int index, out int length)
     {
         if (char.IsHighSurrogate(text[index]) && index + 1 < text.Length && char.IsLowSurrogate(text[index + 1]))
         {

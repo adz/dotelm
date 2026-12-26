@@ -1,0 +1,3 @@
+https://github.com/elm/parser
+commit 1a09ea3bd07d83e7607746f81553000b80ececec
+Unmodified. SHA256SUMS covers every file except itself and this one.

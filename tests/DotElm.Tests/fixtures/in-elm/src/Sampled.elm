@@ -6,6 +6,7 @@ module Sampled exposing (said)
 import Array exposing (Array)
 import Bitwise
 import Dict exposing (Dict)
+import Parser exposing ((|.), (|=), Parser)
 import Set
 
 
@@ -42,7 +43,7 @@ said : Int -> String
 said n =
     [ numbers n, floats n, texts n, letters n, lists n, shapes n, records n, functions n ]
         ++ [ matches n, orders n, equals n, dicts n, arrays n, written n, sorts n ]
-        ++ [ givenFunctions n, joinedSteps n, changedRecords n, changedTrees n ]
+        ++ [ givenFunctions n, parsed n, joinedSteps n, changedRecords n, changedTrees n ]
         |> List.concat
         |> String.join "\n"
 
@@ -122,6 +123,64 @@ texts n =
         |> List.map (String.toInt >> Maybe.map number >> Maybe.withDefault "none")
         |> String.join ","
     , String.join "|" (String.words "a  b")
+    ]
+
+
+{-| A place, a row and a column after each parser, or the places of what is wrong.
+-}
+parsed : Int -> List String
+parsed n =
+    let
+        place parser =
+            Parser.succeed (\( row, column ) offset -> [ row, column, offset ])
+                |. parser
+                |= Parser.getPosition
+                |= Parser.getOffset
+
+        shown parser text =
+            case Parser.run parser text of
+                Ok places ->
+                    places |> List.map number |> String.join " "
+
+                Err problems ->
+                    problems
+                        |> List.map (\{ row, col } -> number row ++ " " ++ number col)
+                        |> String.join ", "
+                        |> (++) "wrong: "
+
+        withNumber text =
+            Parser.run Parser.int text |> Result.map number |> Result.withDefault "none"
+
+        inBase text =
+            Parser.run
+                (Parser.number
+                    { int = Just number
+                    , hex = Just number
+                    , octal = Just number
+                    , binary = Just number
+                    , float = Nothing
+                    }
+                )
+                text
+                |> Result.withDefault "none"
+
+        float text =
+            Parser.run Parser.float text |> Result.map String.fromFloat |> Result.withDefault "none"
+    in
+    [ shown (place (Parser.token "😀\nab")) "😀\nab"
+    , shown (place (Parser.token "ab")) "a"
+    , shown (place (Parser.chompUntil "42")) ("Is\n é😀 42" ++ number n)
+    , shown (place (Parser.chompUntil "no")) "a\n😀é b"
+    , shown (place (Parser.chompUntilEndOr "no")) "a\n😀é b"
+    , shown (place (Parser.chompWhile Char.isAlpha)) "ab1"
+    , shown (place (Parser.chompWhile (always True))) "é😀\n😀"
+    , shown (place (Parser.multiComment "{-" "-}" Parser.Nestable)) "{- a {- b\n -} -}"
+    , "7 007 12a 9223372036854775807 9223372036854775808 1.5 1e3 x"
+        |> String.words
+        |> List.map withNumber
+        |> String.join ","
+    , "0x1F 0xff 0o17 0b101 0 0xg 0x8000000000000000" |> String.words |> List.map inBase |> String.join ","
+    , "7 .5 1.5e-3 99999999999999999999.5 1e+ x" |> String.words |> List.map float |> String.join ","
     ]
 
 

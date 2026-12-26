@@ -881,6 +881,24 @@ let private borrowed catalog (package: string) : ModuleId list =
     else
         []
 
+/// Of modules with one name, a library's or project's own goes before those of other libraries, and those before the
+/// ones that come with the tool: a project that has a `Parser` need not know that elm/parser has one too. Every module
+/// imports some of elm/core, so there a second module with the name is a mistake.
+let private nearest catalog package (several: ModuleId list) =
+    let comesWithTool (id: ModuleId) =
+        [ "elm/"; "elm-explorations/"; "dotelm/" ]
+        |> List.exists (fun start -> id.Package.StartsWith(start, StringComparison.Ordinal))
+    let distance (id: ModuleId) =
+        if id.Package = package then 0
+        elif comesWithTool id then 2
+        else 1
+    if several |> List.exists (fun id -> id.Package = corePackage catalog) then
+        several
+    else
+        let closest = several |> List.map distance |> List.min
+        several |> List.filter (distance >> (=) closest)
+
+/// The modules that this package can import, by name.
 let private visible catalog (modules: Set<ModuleId>) (package: string) : Map<string list, ModuleId list> =
     let exposedBy id = [ for name in catalog.Packages[id].Exposed -> { Package = id; Name = name } ]
     let found =
@@ -895,7 +913,7 @@ let private visible catalog (modules: Set<ModuleId>) (package: string) : Map<str
                     if id.Package = package then id
             ]
             @ (catalog.Packages |> Map.toList |> List.collect (fst >> exposedBy))
-    found |> List.groupBy _.Name |> Map.ofList
+    found |> List.groupBy _.Name |> Map.ofList |> Map.map (fun _ -> nearest catalog package)
 
 let private imports catalog (source: SourceFile) (tree: Module) =
     let defaults = if source.Id.Package = corePackage catalog then [] else catalog.Profile.Defaults

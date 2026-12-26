@@ -670,7 +670,8 @@ type private Resolver(context: ModuleContext, written: Module) =
     let resolvedOperators = Dictionary<string, ResolvedOperator>()
     let operator (written: Identifier) : Result<ResolvedOperator, DiagnosticId list> =
         match resolvedOperators.TryGetValue written.Value with
-        | true, own ->
+        // A module can declare an operator again for its own type with the imported one, as elm/parser does.
+        | true, own when operators.Unqualified(written.Value).IsEmpty ->
             mentionOne written (OriginKey.Operator own.Name)
             match own.Function with
             | Reference.Local id -> uses.Add { Target = id; Delayed = depth > 0 }

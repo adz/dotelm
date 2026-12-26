@@ -21,7 +21,7 @@ let private catalog =
          |> Host.run
          |> Result.defaultWith (Diagnostics.text >> failwith))
 
-let private none: Native.Own = { Folders = []; Code = [] }
+let private none: Native.Own = { RepeatedImports = RepeatedImports.Refused; Folders = []; Code = [] }
 
 let private quickly folder library purpose =
     // Makes the compiler when it is not there yet.
@@ -84,11 +84,12 @@ type private Mine() =
         for KeyValue(path, text) in BoundaryTests.library do
             write $"things/{path}" text
     member val Library: Native.Own =
-        { Folders = [ Path.Combine(folder.FullName, "things") ]; Code = [ typeof<Things.Meter>.Assembly ] }
+        { none with Folders = [ Path.Combine(folder.FullName, "things") ]; Code = [ typeof<Things.Meter>.Assembly ] }
     member _.Write(part, text) = write part text
-    member this.Made text =
+    member _.MadeWith library text =
         write "src/Main.elm" $"module Main exposing (main)\n\nimport Task\nimport Things\nimport Wrong\n\n{text}\n"
-        quickly folder.FullName this.Library (Build.Purpose.Run "Main.main")
+        quickly folder.FullName library (Build.Purpose.Run "Main.main")
+    member this.Made text = this.MadeWith this.Library text
     interface IDisposable with
         member _.Dispose() = folder.Delete true
 
@@ -124,6 +125,27 @@ let ``a module of a library that nothing exposed leads to is not read`` () =
     use mine = new Mine()
     mine.Write("things/src/Old.elm", "module Old exposing (..)\n\nimport Nowhere\n\n\nold =\n    1 +\n")
     Assert.NotEqual(None, mine.Made "main = Things.note \"x\"" |> snd)
+
+/// A project can say that the last import of a type counts.
+[<Fact>]
+let ``a type named in two imports is refused, or the last one counts`` () =
+    use mine = new Mine()
+    for name, content in [ "One", "One"; "Two", "Two" ] do
+        mine.Write(
+            $"src/{name}.elm",
+            $"module {name} exposing (Id)\n\n\ntype alias Id =\n    {{ {content.ToLower()} : Int }}\n"
+        )
+    let text = "main = Task.succeed (idOf { two = 1 })\n\nidOf : Id -> Int\nidOf id = id.two"
+    let imports = "import One exposing (Id)\nimport Two exposing (Id)\n"
+    Assert.Equal(None, mine.Made(imports + text) |> snd)
+    let library = { mine.Library with RepeatedImports = RepeatedImports.LastCounts }
+    let sources, theirs = mine.MadeWith library (imports + text)
+    let catalog =
+        Catalogs.loadWith Project.libraries (Libraries.builtIn @ library.Folders)
+        |> Host.run
+        |> Result.defaultWith (Diagnostics.text >> failwith)
+        |> Bootstrap.withRepeatedImports library.RepeatedImports
+    same catalog (assemblies @ library.Code) sources (Build.Purpose.Run "Main.main") (Option.get theirs)
 
 /// .NET as it is stays inside the library.
 [<Fact>]

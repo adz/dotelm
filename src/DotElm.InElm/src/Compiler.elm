@@ -26,7 +26,7 @@ import Starting
 {-| For a program in C, `wanted` has the full name of the function that the part written by hand calls as `MAIN`, and
 after it those that work in memory of their own. For .NET it is `dotnet` with the name of the program's value, or
 `dotnet` alone when other .NET code calls all that the modules expose. The libraries then have files
-whose names start with `provided`.
+whose names start with `provided`. With `last-import-counts` before the name, a type can be named in two imports.
 
 A file has its path and its text. The answer says whether it is a program or what is wrong.
 
@@ -39,14 +39,19 @@ compiled wanted libraries files =
 
         Ok catalog ->
             let
+                start main =
+                    List.map named main |> List.head
+
                 answer =
                     case String.words wanted of
+                        "dotnet" :: "last-import-counts" :: main ->
+                            provided libraries |> Result.andThen (forDotNet (project True catalog) files (start main))
+
                         "dotnet" :: main ->
-                            provided libraries
-                                |> Result.andThen (forDotNet catalog files (List.map named main |> List.head))
+                            provided libraries |> Result.andThen (forDotNet (project False catalog) files (start main))
 
                         names ->
-                            project catalog files |> Result.andThen (inC (List.map named names))
+                            project False catalog files |> Result.andThen (inC (List.map named names))
             in
             case answer of
                 Ok text ->
@@ -83,32 +88,37 @@ pathsOf catalog sources =
     ofLibraries ++ List.map (\{ name, path } -> ( ( "app", name ), path )) sources |> Dict.fromList
 
 
-project : Catalog -> List ( String, String ) -> Result (List String) Project
-project catalog files =
+project : Bool -> Catalog -> List ( String, String ) -> Result (List String) Project
+project lastCounts catalog files =
     let
         sources =
             List.map written files
     in
-    Project.cores { isLibrary = False, lastCounts = False } catalog sources
+    Project.cores { isLibrary = False, lastCounts = lastCounts } catalog sources
         |> Result.map (\modules -> { catalog = catalog, paths = pathsOf catalog sources, modules = modules })
         |> Result.mapError (\( errors, faults ) -> List.map shown errors ++ faults)
 
 
-{-| A `main` that takes settings is started by a module that is written here.
+{-| A `main` that takes settings is started by a module that is written here. `read` makes a project of files.
 -}
-forDotNet : Catalog -> List ( String, String ) -> Maybe GlobalName -> Provided -> Result (List String) String
-forDotNet catalog files main given =
+forDotNet :
+    (List ( String, String ) -> Result (List String) Project)
+    -> List ( String, String )
+    -> Maybe GlobalName
+    -> Provided
+    -> Result (List String) String
+forDotNet read files main given =
     let
         withStart found =
             case main |> Maybe.andThen (\name -> startOf given name found) of
                 Just text ->
-                    project catalog (( Starting.path, text ) :: files)
+                    read (( Starting.path, text ) :: files)
                         |> Result.andThen (assembly (Just (named "Generated.Start.main")) given)
 
                 Nothing ->
                     assembly main given found
     in
-    project catalog files |> Result.andThen withStart
+    read files |> Result.andThen withStart
 
 
 startOf : Provided -> GlobalName -> Project -> Maybe String
@@ -215,7 +225,7 @@ inC wanted { catalog, modules } =
     let
         library =
             NativeLibrary.inElm
-                |> List.map (\name -> ( "Elm.Kernel.String." ++ name, named ("NativeText." ++ name) ))
+                |> List.map (Tuple.mapSecond named)
                 |> Dict.fromList
 
         short =

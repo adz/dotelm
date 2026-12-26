@@ -13,6 +13,7 @@ import Lookup exposing (Answer(..))
 import Reports exposing (Reports, report)
 import ResolveTypes exposing (Declared)
 import Resolved exposing (Binder, Binding(..), Expr(..), Group(..), Pattern(..), PatternForm, Reference(..))
+import Scope
 import Syntax
     exposing
         ( Associativity(..)
@@ -381,8 +382,9 @@ operatorOf env ((At range text) as written) state =
         mention key =
             Reports.mention (At range [ text ]) (OperatorKey key)
     in
-    case Dict.get text state.place.operators of
-        Just own ->
+    case ( Dict.get text state.place.operators, Scope.unqualified text env.imported.operators ) of
+        -- A module can declare an operator again for its own type with the imported one, as elm/parser does.
+        ( Just own, [] ) ->
             ( Ok own
             , case own.function of
                 Local id ->
@@ -392,7 +394,7 @@ operatorOf env ((At range text) as written) state =
                     state |> mention own.name
             )
 
-        Nothing ->
+        _ ->
             case damaged (\damage -> List.member text damage.operators) env.context of
                 [] ->
                     outsideOperator env written state

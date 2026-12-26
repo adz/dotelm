@@ -1,0 +1,21 @@
+-- What the JavaScript behind elm/parser promises. Sources are pinned by SHA-256.
+package elm/parser 1.1.0 in vendor/elm-parser
+
+module Parser 70634dfc528ec45617b52ecded7a8f0a5d339211db4c8d159b94ffd878557f4e
+module Parser.Advanced ca653aa79db42cd6d26db8d23682d80a77bcf55ffde925e3fe02297ade486a5a
+
+-- Places in a text count from 0 as `String.slice` does. Rows and columns count from 1, and a character is one column.
+Elm.Kernel.Parser.isSubString : String.String -> Basics.Int -> Basics.Int -> Basics.Int -> String.String -> (Basics.Int, Basics.Int, Basics.Int)
+    in Parser.Advanced.isSubString
+Elm.Kernel.Parser.isSubChar : (Char.Char -> Basics.Bool) -> Basics.Int -> String.String -> Basics.Int
+    in Parser.Advanced.isSubChar
+Elm.Kernel.Parser.isAsciiCode : Basics.Int -> Basics.Int -> String.String -> Basics.Bool
+    in Parser.Advanced.isAsciiCode
+Elm.Kernel.Parser.findSubString : String.String -> Basics.Int -> Basics.Int -> Basics.Int -> String.String -> (Basics.Int, Basics.Int, Basics.Int)
+    in Parser.Advanced.findSubString Parser.Advanced.chompUntilEndOr
+Elm.Kernel.Parser.chompBase10 : Basics.Int -> String.String -> Basics.Int
+    in Parser.Advanced.chompBase10
+Elm.Kernel.Parser.consumeBase : Basics.Int -> Basics.Int -> String.String -> (Basics.Int, Basics.Int)
+    in Parser.Advanced.consumeBase
+Elm.Kernel.Parser.consumeBase16 : Basics.Int -> String.String -> (Basics.Int, Basics.Int)
+    in Parser.Advanced.consumeBase16

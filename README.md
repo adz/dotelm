@@ -21,8 +21,8 @@ take wanted onShelf =
 or not yet proved with how much was tested. `dotelm mutate` breaks the code on purpose to find conditions too weak to
 notice, and `dotelm build --release` refuses to build until everything is proved or listed as an exception with a reason.
 
-**Status:** Elm programs compile and run with Elm's own packages unchanged: core, json, bytes, url, random, time, file and
-http. In ten small tests, seven run as fast as C# with collections that never change, or faster, as compiled Elm changes
+**Status:** Elm programs compile and run with Elm's own packages unchanged: core, json, bytes, url, parser, regex, random,
+time, file and http. In ten small tests, seven run as fast as C# with collections that never change, or faster, as compiled Elm changes
 values in place when nobody else can see them. The other three take 1.4 to 3 times as long. C# that changes its data in
 place is 2 to 47 times faster in nine of the ten; Elm wins where list functions become one loop
 ([running-speed.md](docs/running-speed.md)). There is no packaged release yet; on Linux,

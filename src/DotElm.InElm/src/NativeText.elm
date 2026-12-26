@@ -1,9 +1,16 @@
 module NativeText exposing
-    ( contains
+    ( chompBase10
+    , consumeBase
+    , consumeBase16
+    , contains
     , endsWith
     , filter
+    , findSubString
     , foldr
     , indexes
+    , isAsciiCode
+    , isSubChar
+    , isSubString
     , lines
     , map
     , split
@@ -17,7 +24,7 @@ module NativeText exposing
     )
 
 {-| Text functions in Elm, made of the few that are written in C: length, slice, append, cons, foldl and the character
-at a place.
+at a place. Those for elm/parser are at the end. What they promise is said in `Parsing.cs`, which has the same ones.
 There are only functions here: a value would be made after those of the program, which may need it.
 -}
 
@@ -290,3 +297,157 @@ wordsFrom text end place found =
 
     else
         wordsFrom text end (place - 1) found
+
+
+
+-- FOR ELM/PARSER
+
+
+isSubString : String -> Int -> Int -> Int -> String -> ( Int, Int, Int )
+isSubString part place row column text =
+    if String.slice place (place + String.length part) text == part then
+        after part (place + String.length part) row column
+
+    else
+        ( -1, row, column )
+
+
+findSubString : String -> Int -> Int -> Int -> String -> ( Int, Int, Int )
+findSubString part place row column text =
+    let
+        next =
+            find part text place
+    in
+    if next < 0 then
+        after (String.slice place (String.length text) text) -1 row column
+
+    else
+        after (String.slice place next text) next row column
+
+
+{-| This place with the row and column after the text.
+-}
+after : String -> Int -> Int -> Int -> ( Int, Int, Int )
+after passed place row column =
+    let
+        step c ( rows, columns ) =
+            if c == '\n' then
+                ( rows + 1, 1 )
+
+            else
+                ( rows, columns + 1 )
+
+        ( lastRow, lastColumn ) =
+            String.foldl step ( row, column ) passed
+    in
+    ( place, lastRow, lastColumn )
+
+
+isSubChar : (Char -> Bool) -> Int -> String -> Int
+isSubChar isGood place text =
+    case String.uncons (String.slice place (place + 2) text) of
+        Nothing ->
+            -1
+
+        Just ( c, _ ) ->
+            if not (isGood c) then
+                -1
+
+            else if c == '\n' then
+                -2
+
+            else if Char.toCode c > 0xFFFF then
+                place + 2
+
+            else
+                place + 1
+
+
+isAsciiCode : Int -> Int -> String -> Bool
+isAsciiCode code place text =
+    codeAt place text == code
+
+
+{-| The code of the character that starts here, or -1 at the end.
+-}
+codeAt : Int -> String -> Int
+codeAt place text =
+    case String.uncons (String.slice place (place + 1) text) of
+        Just ( c, _ ) ->
+            Char.toCode c
+
+        Nothing ->
+            -1
+
+
+chompBase10 : Int -> String -> Int
+chompBase10 place text =
+    if digitAt place text < 10 then
+        chompBase10 (place + 1) text
+
+    else
+        place
+
+
+{-| What the hexadecimal digit here stands for, or 16 when there is none.
+-}
+digitAt : Int -> String -> Int
+digitAt place text =
+    let
+        code =
+            codeAt place text
+    in
+    if code >= 0x30 && code <= 0x39 then
+        code - 0x30
+
+    else if code >= 0x41 && code <= 0x46 then
+        code - 0x41 + 10
+
+    else if code >= 0x61 && code <= 0x66 then
+        code - 0x61 + 10
+
+    else
+        16
+
+
+consumeBase16 : Int -> String -> ( Int, Int )
+consumeBase16 place text =
+    consumeBase 16 place text
+
+
+consumeBase : Int -> Int -> String -> ( Int, Int )
+consumeBase base start text =
+    consumeFrom base start text start (Just 0)
+
+
+{-| `read` is the number so far, or nothing once it is too large.
+-}
+consumeFrom : Int -> Int -> String -> Int -> Maybe Int -> ( Int, Int )
+consumeFrom base start text place read =
+    let
+        digit =
+            digitAt place text
+    in
+    if digit < base then
+        consumeFrom base start text (place + 1) (read |> Maybe.andThen (longer base digit))
+
+    else
+        case read of
+            Just number ->
+                ( place, number )
+
+            Nothing ->
+                if base == 10 && List.member (codeAt place text) [ 0x2E, 0x45, 0x65 ] then
+                    ( place, 0 )
+
+                else
+                    ( start, 0 )
+
+
+longer : Int -> Int -> Int -> Maybe Int
+longer base digit number =
+    if number <= (9223372036854775807 - digit) // base then
+        Just (number * base + digit)
+
+    else
+        Nothing

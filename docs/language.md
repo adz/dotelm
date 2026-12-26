@@ -30,6 +30,10 @@ warning instead, and then the last import counts here too. In `dotelm.json`, bes
 { "repeatedImports": "warn" }
 ```
 
+A project can have a module with the same name as one that comes with dotelm, such as `Parser`. An import then means the
+project's own, or else the one of a library that the project uses. Only the names of elm/core's modules cannot be used
+again (R003).
+
 The elm/\* packages in `vendor/` compile from unmodified source, except for their JavaScript implementations and effect
 managers. Both are replaced through the .NET boundary. As in Elm, only elm/\* packages may declare operators.
 JavaScript kernel code, elm/browser and elm/html are not supported. Ports pass Elm's static checks but have no runtime

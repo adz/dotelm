@@ -315,6 +315,11 @@ let ``only an authorised library declares operators`` () =
     equal "plus" (shown resolved.Value "g")
     let names = resolved.Value.Groups |> List.map (fun group -> group.Bindings |> List.map (fun binding -> binding.Id))
     Assert.Equal<int list>([ 0 ], names.Head)
+    // The imported one is meant inside, as in elm/parser.
+    let again = "module M exposing (..)\ninfix left 6 (+) = plus\nplus = (+)\n"
+    let resolved = Resolve.run { application [] again with AllowOperators = true } (parse again)
+    equal "" (Diagnostics.text resolved.Diagnostics)
+    equal "Basics.add" (shown resolved.Value "plus")
 
 [<Fact>]
 let ``signatures belong to the definition right after them`` () =

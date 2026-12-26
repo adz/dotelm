@@ -15,10 +15,14 @@ open DotElm.Compiler
 open DotElm.Compiler.Checking
 
 /// What the compiler in Elm is asked for.
-let wanted (purpose: Build.Purpose) =
+let wanted repeatedImports (purpose: Build.Purpose) =
+    let rule =
+        match repeatedImports with
+        | RepeatedImports.LastCounts -> "dotnet last-import-counts"
+        | RepeatedImports.Refused -> "dotnet"
     match purpose with
-    | Build.Purpose.Run main -> $"dotnet {main}"
-    | Build.Purpose.Call -> "dotnet"
+    | Build.Purpose.Run main -> $"{rule} {main}"
+    | Build.Purpose.Call -> rule
 
 /// The file for the text that the compiler wrote. `place` gives a debugger the file of a source path.
 let image
@@ -59,7 +63,7 @@ let build place name (project: string) (library: Native.Own) (sources: SourceFil
     let failed (reason: string) =
         Say.asideLine $"The quick compiler failed, so the slower one makes this program. Please report this: {reason}"
         None
-    match Native.assembly project library (wanted purpose) |> Host.run with
+    match Native.assembly project library (wanted library.RepeatedImports purpose) |> Host.run with
     | Ok(Some(text, assemblies)) ->
         try
             Some(Timing.step "writing the file" (fun () -> image place name library.Folders assemblies sources text))

@@ -14,6 +14,24 @@ The sources are Elm's own, unchanged. This is where their behaviour is not exact
 
 Two `Bytes` are equal when they hold the same bytes. In a browser the comparison says nothing useful.
 
+## elm/parser
+
+- `Parser.int` and `Parser.number` fail on a whole number that does not fit an `Int`, as they do on other text that is no number.
+  JavaScript gives a rounded number.
+- After `chompUntil` and `chompUntilEndOr` the column is that of the text they stop at, as their documentation says. In a browser it is
+  too far to the right by the length of that text.
+
+## elm/regex
+
+Patterns are JavaScript's, and .NET runs them. Letters, spaces, line ends and the numbers of groups are as in JavaScript, and what
+JavaScript refuses gives `Nothing`.
+
+- A repeated group that can match no characters, such as `(a|)*`, may match less than in a browser.
+- In a repeated group, a group inside it keeps what it matched last. JavaScript forgets it at each round.
+- `split` stops where the pattern matches no characters twice in one place. In a browser it never ends.
+- Two `Regex` are equal when they have the same pattern and options.
+- Native programs cannot use this package yet.
+
 ## elm/file
 
 A host gives an `IFiles`, which asks for files and takes downloads. As in a browser, choosing may never finish, and a download gives no

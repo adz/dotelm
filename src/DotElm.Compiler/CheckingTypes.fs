@@ -158,7 +158,8 @@ type OperatorMeaning =
     | AppliesRight
 
 /// An external that is also given functions or constructors, before its own arguments. A constructor with a record in it
-/// takes the fields instead, in the order of their names, because libraries cannot make records.
+/// takes the fields instead, in the order of their names, because libraries cannot make records. The name of a record
+/// type is a function that makes one of its fields in that order.
 type Gift = {
     /// With the gifts, where the external's own type has none.
     Scheme: Scheme

@@ -68,7 +68,7 @@ let private chain = [
 let ``a change is followed only as far as it can be noticed`` () =
     let project, first = start chain
     Assert.Empty first.Diagnostics
-    Assert.Equal(38, first.Statistics.Inferred.Length)
+    Assert.Equal(41, first.Statistics.Inferred.Length)
     Assert.Equal<string list>([], worked (project.Edit(List.take 1 chain)))
     Assert.Equal<string list>([ "A" ], worked (project.Edit [ a "value : Int\nvalue = 2\n" ]))
     Assert.Equal<string list>([ "A" ], worked (project.Edit [ a "-- Moved.\nvalue : Int\nvalue = 2\n" ]))
@@ -107,17 +107,23 @@ let ``modules can come and go`` () =
     )
     Assert.Equal<string list>([ "B"; "C" ], worked gone)
     Assert.Equal(answer first, answer (project.Edit(List.take 1 chain)))
-    // A module with the name of a library's makes every import of it ambiguous.
-    let clash =
+    // A module of one's own goes before a library's, but not before one of elm/core.
+    let own =
         project.Edit [
             put "Url" "module Url exposing (..)\nx = 1\n"
             put "D" "module D exposing (..)\nimport Url\ny = Url.x\n"
         ]
+    Assert.Empty(found own)
+    let clash =
+        project.Edit [
+            put "Set" "module Set exposing (..)\nx = 1\n"
+            put "D" "module D exposing (..)\nimport Set\ny = Set.x\n"
+        ]
     Assert.Equal<(string * string * string * string) list>(
-        [ "D.elm", "R003", "one module with this name", "'Url' in app, elm/url@1.0.0" ],
+        [ "D.elm", "R003", "one module with this name", "'Set' in app, elm/core@1.0.5" ],
         found clash
     )
-    let misnamed = project.Edit [ Remove(app "Url"); put "D" "module E exposing (..)\nalone = 1\n" ]
+    let misnamed = project.Edit [ Remove(app "Url"); Remove(app "Set"); put "D" "module E exposing (..)\nalone = 1\n" ]
     Assert.Equal<(string * string * string * string) list>([ "D.elm", "G003", "module D", "module E" ], found misnamed)
 
 [<Fact>]

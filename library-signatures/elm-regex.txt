@@ -1,0 +1,27 @@
+-- What the JavaScript behind elm/regex promises. Sources are pinned by SHA-256.
+package elm/regex 1.0.0 in vendor/elm-regex
+
+module Regex 748c81050fa699ae4692d2af3b514fab286392728a637585b7175878cc446f34
+
+Elm.Kernel.Regex.never : Regex.Regex
+    in Regex.never
+Elm.Kernel.Regex.fromStringWith : { caseInsensitive : Basics.Bool, multiline : Basics.Bool } -> String.String -> Maybe.Maybe Regex.Regex
+    in Regex.fromStringWith
+Elm.Kernel.Regex.contains : Regex.Regex -> String.String -> Basics.Bool
+    in Regex.contains
+
+-- More matches than any text has.
+Elm.Kernel.Regex.infinity : Basics.Int
+    in Regex.split Regex.find Regex.replace
+Elm.Kernel.Regex.splitAtMost : Basics.Int -> Regex.Regex -> String.String -> List.List String.String
+    in Regex.split Regex.splitAtMost
+
+-- `Match` makes one of its fields in the order of their names: where it is, its text, its number and its groups.
+Elm.Kernel.Regex.findAtMost : Basics.Int -> Regex.Regex -> String.String -> List.List { index : Basics.Int, match : String.String, number : Basics.Int, submatches : List.List (Maybe.Maybe String.String) }
+    given Match : (Basics.Int -> String.String -> Basics.Int -> List.List (Maybe.Maybe String.String) -> match)
+        -> Basics.Int -> Regex.Regex -> String.String -> List.List match
+    in Regex.find Regex.findAtMost
+Elm.Kernel.Regex.replaceAtMost : Basics.Int -> Regex.Regex -> ({ index : Basics.Int, match : String.String, number : Basics.Int, submatches : List.List (Maybe.Maybe String.String) } -> String.String) -> String.String -> String.String
+    given Match : (Basics.Int -> String.String -> Basics.Int -> List.List (Maybe.Maybe String.String) -> match)
+        -> Basics.Int -> Regex.Regex -> (match -> String.String) -> String.String -> String.String
+    in Regex.replace Regex.replaceAtMost

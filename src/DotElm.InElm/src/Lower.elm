@@ -491,10 +491,17 @@ firstTemporary =
     1073741824
 
 
-{-| A function that an external is given. A constructor gets a record's fields as arguments of their own.
+{-| A function that an external is given. A constructor gets a record's fields as arguments of their own. The name of a
+record type makes one of its fields, and its type is a function from the record to itself.
 -}
 type alias Supplied =
-    { form : List Type -> Core.Form, isConstructor : Bool, variables : List Type, kind : Type }
+    { given : Given, variables : List Type, kind : Type }
+
+
+type Given
+    = GivenDefinition (List Type -> Core.Form)
+    | GivenConstructor (List Type -> Core.Form)
+    | GivenRecord
 
 
 {-| A scheme's variables as temporary ones, and its type with those.
@@ -621,11 +628,12 @@ flattened kind =
 
 suppliedType : Supplied -> Type
 suppliedType supplied =
-    if supplied.isConstructor then
-        flattened supplied.kind
+    case supplied.given of
+        GivenDefinition _ ->
+            supplied.kind
 
-    else
-        supplied.kind
+        _ ->
+            flattened supplied.kind
 
 
 givenExternal : Tables -> Gift -> String -> Type -> Range -> State -> ( Core.Expr, State )
@@ -691,10 +699,10 @@ supply tables ( other, name ) solution =
                     )
                 |> Maybe.andThen (\offered -> Dict.get name offered.values)
 
-        ( ( form, isConstructor ), scheme ) =
+        ( given, scheme ) =
             case away of
                 Just info ->
-                    ( ( Core.Global info.name, False ), info.scheme )
+                    ( GivenDefinition (Core.Global info.name), info.scheme )
 
                 Nothing ->
                     localGiven tables name
@@ -702,12 +710,12 @@ supply tables ( other, name ) solution =
         ( ( variables, kind ), after ) =
             opened scheme solution
     in
-    ( { form = form, isConstructor = isConstructor, variables = variables, kind = kind }, after )
+    ( { given = given, variables = variables, kind = kind }, after )
 
 
-{-| A constructor or function of the module itself, with whether it is a constructor.
+{-| A constructor, record type or function of the module itself.
 -}
-localGiven : Tables -> String -> ( ( List Type -> Core.Form, Bool ), Scheme )
+localGiven : Tables -> String -> ( Given, Scheme )
 localGiven tables name =
     let
         casesIn info =
@@ -722,22 +730,43 @@ localGiven tables name =
     in
     case tables.source.types |> Dict.values |> List.concatMap casesIn |> List.head of
         Just ( owner, item ) ->
-            ( ( Core.Constructor
+            ( GivenConstructor
+                (Core.Constructor
                     { owner = owner, index = item.index, name = name, arity = List.length item.arguments }
-              , True
-              )
+                )
             , item.scheme
             )
 
         Nothing ->
-            case functionNamed tables name of
-                Just scheme ->
-                    ( ( Core.Global { home = tables.source.home, name = name }, False ), scheme )
+            case ( recordNamed tables name, functionNamed tables name ) of
+                ( Just scheme, _ ) ->
+                    ( GivenRecord, scheme )
 
-                Nothing ->
-                    ( ( \_ -> Core.Impossible ("the module has no " ++ name ++ " to give"), False )
+                ( Nothing, Just scheme ) ->
+                    ( GivenDefinition (Core.Global { home = tables.source.home, name = name }), scheme )
+
+                ( Nothing, Nothing ) ->
+                    ( GivenDefinition (\_ -> Core.Impossible ("the module has no " ++ name ++ " to give"))
                     , { variables = [], body = Unit }
                     )
+
+
+recordNamed : Tables -> String -> Maybe Scheme
+recordNamed tables name =
+    let
+        found info =
+            case info.shape of
+                Checked.Alias (Record fields rest) ->
+                    if info.name.name == name then
+                        Just { variables = info.parameters, body = Function (Record fields rest) (Record fields rest) }
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+    in
+    tables.source.types |> Dict.values |> List.filterMap found |> List.head
 
 
 functionNamed : Tables -> String -> Maybe Scheme
@@ -755,24 +784,48 @@ givenArgument solution range supplied state =
         kind =
             decided solution supplied.kind
 
-        ( plain, afterPlain ) =
-            state |> make kind range (supplied.form (supplied.variables |> List.map (decided solution)))
+        ( arguments, result ) =
+            split kind
+
+        plainly form =
+            state |> make kind range (form (supplied.variables |> List.map (decided solution)))
+
+        inParts bodyOf before =
+            let
+                ( parts, afterParts ) =
+                    before |> each (givenPart range) (arguments |> List.indexedMap Tuple.pair)
+
+                ( body, afterBody ) =
+                    bodyOf (List.map Tuple.second parts) afterParts
+            in
+            afterBody |> make (flattened kind) range (Core.Lambda (parts |> List.concatMap Tuple.first) body)
     in
-    if suppliedType supplied == supplied.kind then
-        ( plain, afterPlain )
+    case supplied.given of
+        GivenDefinition form ->
+            plainly form
 
-    else
-        let
-            ( arguments, result ) =
-                split kind
+        GivenConstructor form ->
+            if suppliedType supplied == supplied.kind then
+                plainly form
 
-            ( parts, afterParts ) =
-                afterPlain |> each (givenPart range) (arguments |> List.indexedMap Tuple.pair)
+            else
+                let
+                    ( plain, afterPlain ) =
+                        plainly form
+                in
+                afterPlain |> inParts (\items -> make result range (Core.Apply plain items))
 
-            ( body, afterBody ) =
-                afterParts |> make result range (Core.Apply plain (parts |> List.map Tuple.second))
-        in
-        afterBody |> make (flattened kind) range (Core.Lambda (parts |> List.concatMap Tuple.first) body)
+        GivenRecord ->
+            state
+                |> inParts
+                    (\items after ->
+                        case items of
+                            whole :: _ ->
+                                ( whole, after )
+
+                            [] ->
+                                make result range (Core.Impossible "a record is made of fields") after
+                    )
 
 
 {-| The parameters for one argument, and the argument made of them.

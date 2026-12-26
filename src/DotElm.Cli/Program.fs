@@ -725,24 +725,22 @@ let private runImage (image: byte array) (services: DotElm.Services) =
 
 let private runMain (options: Options) = options |> Map.tryFind "--main" |> Option.defaultValue "Main.main"
 
-/// Whether the compiler in Elm knows the rules and the packages of this project.
-let private isUsual (options: Options) =
-    not (options.ContainsKey "--libraries")
-    && (match Settings.read options["--project"] |> Host.run with
-        | Ok settings -> settings.RepeatedImports = RepeatedImports.Refused
-        | Error _ -> false)
-
 /// The program with what is said about its sources, unless the compiler in F# has to make it or say what is wrong.
 let private quickly (options: Options) place name sources purpose : KeptProgram.Program option =
-    if isUsual options && not (List.isEmpty sources) then
+    match Settings.read options["--project"] |> Host.run with
+    // The compiler in Elm only knows the packages that come with the tool.
+    | Ok settings when not (options.ContainsKey "--libraries" || List.isEmpty sources) ->
         let library: Native.Own = {
+            RepeatedImports = settings.RepeatedImports
             Folders = several "--library" options
             Code = assemblies options |> List.except (typeof<DotElm.Core.Order>.Assembly :: Libraries.builtInCode)
         }
         Assembled.build place name options["--project"] library sources purpose
-        |> Option.map (fun image -> { Notices = Bootstrap.noticesUnder RepeatedImports.Refused sources; Image = image })
-    else
-        None
+        |> Option.map (fun image -> {
+            Notices = Bootstrap.noticesUnder settings.RepeatedImports sources
+            Image = image
+        })
+    | _ -> None
 
 let private buildAssembly (options: Options) =
     let place = if options.ContainsKey "--short-paths" then id else place options["--project"]

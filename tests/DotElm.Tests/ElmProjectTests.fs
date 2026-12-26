@@ -127,6 +127,7 @@ let private randomImports random below index = [
                 "import Missing.Module"
                 "import Far.Away"
                 "import Url"
+                "import Set"
                 "import Elm.Kernel.List"
                 "import Elm.JsArray"
                 "import Bytes.Encode as Bytes"
@@ -212,13 +213,14 @@ let ``random projects check the same`` () =
                         else
                             randomModule random count index
                 }
-            // The name of a library's module.
-            if random.Next 5 = 0 then
-                {
-                    Id = { Package = "app"; Name = [ "Url" ] }
-                    Path = "src/Url.elm"
-                    Text = "module Url exposing (..)\nvalue = 1\n"
-                }
+            // The names of a library's module, which can be used again, and one of elm/core, which cannot.
+            for name in [ "Url"; "Set" ] do
+                if random.Next 5 = 0 then
+                    {
+                        Id = { Package = "app"; Name = [ name ] }
+                        Path = $"src/{name}.elm"
+                        Text = $"module {name} exposing (..)\nvalue = 1\n"
+                    }
         ]
         let reply = same { IsLibrary = random.Next 2 = 0; LastCounts = random.Next 2 = 0 } sources
         for diagnostic in reply.Diagnostics do

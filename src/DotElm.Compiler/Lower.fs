@@ -77,7 +77,14 @@ type private GiftInference() =
             // Nothing depends on a temporary variable that is still open here.
             if id <= highestCheckedVariable then Type.Variable id else Type.Unit)
 
-type private GivenFunction = { Reference: Type list -> Form; Variables: (int * Type) list; Type: Type }
+[<RequireQualifiedAccess>]
+type private Given =
+    | Definition of (Type list -> Form)
+    | Constructor of (Type list -> Form)
+    /// Its type is a function from the record to itself.
+    | Record
+
+type private GivenFunction = { Given: Given; Variables: (int * Type) list; Type: Type }
 
 let rec private flattenRecordArguments kind =
     match kind with
@@ -88,10 +95,10 @@ let rec private flattenRecordArguments kind =
     | _ -> kind
 
 let private givenFunctionType (supplied: GivenFunction) =
-    match supplied.Reference [] with
-    | Form.Constructor _ -> flattenRecordArguments supplied.Type
-    // every other form: only constructor gifts receive records as separate fields.
-    | _ -> supplied.Type
+    match supplied.Given with
+    | Given.Constructor _
+    | Given.Record -> flattenRecordArguments supplied.Type
+    | Given.Definition _ -> supplied.Type
 
 type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, source: CheckedModule) =
     let home = source.Source.Id
@@ -196,20 +203,24 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
                     { Type = owner; Index = case.Index; Name = name; Arity = case.Arguments.Length },
                     types
                 )
-            form, case.Scheme
+            Given.Constructor form, case.Scheme
         | None ->
-            let binder =
-                source.Groups
-                |> List.pick (fun group ->
-                    group.Bindings
-                    |> List.tryPick (fun binding ->
-                        match binding.Head with
-                        | BindingHead.Function(binder, _) when binder.Name = name -> Some binder
-                        | _ -> None))
-            (fun types -> Form.Global(binder.Global.Value, types)), source.Schemes[binder.Id]
+            match Map.tryFind { Module = home; Name = name } source.Types with
+            | Some { Shape = TypeShape.Alias(Type.Record _ as record); Parameters = parameters } ->
+                Given.Record, { Variables = parameters; Body = Type.Function(record, record) }
+            | _ ->
+                let binder =
+                    source.Groups
+                    |> List.pick (fun group ->
+                        group.Bindings
+                        |> List.tryPick (fun binding ->
+                            match binding.Head with
+                            | BindingHead.Function(binder, _) when binder.Name = name -> Some binder
+                            | _ -> None))
+                Given.Definition(fun types -> Form.Global(binder.Global.Value, types)), source.Schemes[binder.Id]
 
     let givenFunction (inference: GiftInference) (other, name) =
-        let form, scheme =
+        let given, scheme =
             match other with
             | Some id when id <> home ->
                 let info = interfaces[id].Values[name]
@@ -217,23 +228,25 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
                     match info.Kind with
                     | ValueKind.Definition -> Form.Global(info.Name, types)
                     | _ -> invalidOp $"{info.Name.Name} is no definition, so it cannot be given"
-                form, info.Scheme
+                Given.Definition form, info.Scheme
             | Some _
             | None -> localGiven name
         let variables = inference.Fresh scheme.Variables
-        { Reference = form; Variables = variables; Type = instantiate variables scheme.Body }
+        { Given = given; Variables = variables; Type = instantiate variables scheme.Body }
 
     let givenArgument (inference: GiftInference) range (supplied: GivenFunction) =
+        let kind = inference.Decide supplied.Type
         let plain =
-            make
-                (inference.Decide supplied.Type)
-                range
-                (supplied.Reference(supplied.Variables |> List.map (snd >> inference.Decide)))
-        if givenFunctionType supplied = supplied.Type then
-            plain
-        else
+            match supplied.Given with
+            | Given.Definition form
+            | Given.Constructor form ->
+                Some(make kind range (form (supplied.Variables |> List.map (snd >> inference.Decide))))
+            | Given.Record -> None
+        match plain with
+        | Some plain when givenFunctionType supplied = supplied.Type -> plain
+        | _ ->
             let parts =
-                (Arrows.split plain.Type |> fst)
+                (Arrows.split kind |> fst)
                 |> List.mapi (fun index argument ->
                     let parameter name kind = { Local = local (); Name = name; Type = kind }
                     let useParameter (parameter: Parameter) =
@@ -249,13 +262,12 @@ type private Lowering(meanings: Meanings, interfaces: Map<ModuleId, Interface>, 
                     | _ ->
                         let parameter = parameter $"given{index}" argument
                         [ parameter ], useParameter parameter)
-            make
-                (flattenRecordArguments plain.Type)
-                range
-                (Form.Lambda(
-                    List.collect fst parts,
-                    make (Arrows.split plain.Type |> snd) range (Form.Apply(plain, List.map snd parts))
-                ))
+            let arguments = List.map snd parts
+            let body =
+                match plain with
+                | Some plain -> make (Arrows.split kind |> snd) range (Form.Apply(plain, arguments))
+                | None -> List.head arguments
+            make (flattenRecordArguments kind) range (Form.Lambda(List.collect fst parts, body))
 
     let givenExternal (gift: Gift) view kind range : Expr =
         let inference = GiftInference()

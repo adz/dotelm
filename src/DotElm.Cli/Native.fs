@@ -78,6 +78,7 @@ let private explained (reason: string) =
             | "Bytes" -> "elm/bytes"
             | "File" -> "elm/file"
             | "Http" -> "elm/http"
+            | "Regex" -> "elm/regex"
             | _ -> name
         let names = [ for line in without -> named (line.Substring missing.Length) ]
         let names = names |> List.distinct |> String.concat ", "
@@ -197,8 +198,9 @@ let private written
     |> Flow.map Encoding.UTF8.GetString
     |> Activity.traceOn Timing.source "the compiler in Elm"
 
-/// The libraries of a project beside those that come with the tool: their folders, and the .NET code of some.
-type Own = { Folders: string list; Code: Assembly list }
+/// What a project has beside its sources: its rule for a type named in two imports, and the libraries that do not come
+/// with the tool, by their folders and the .NET code of some.
+type Own = { RepeatedImports: RepeatedImports; Folders: string list; Code: Assembly list }
 
 /// The text of a .NET program and the assemblies that it can need. Nothing when the compiler has not been made yet,
 /// which takes too long to wait for, or when it refuses the program.

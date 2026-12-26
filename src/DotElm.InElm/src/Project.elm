@@ -244,6 +244,36 @@ visibleTo catalog sources package =
         ++ List.concatMap exposedBy others
         ++ borrowed catalog package
         |> List.foldr add Dict.empty
+        |> Dict.map (\_ -> nearest catalog package)
+
+
+{-| Of modules with one name, a library's or project's own goes before those of other libraries, and those before the
+ones that come with the tool. Every module imports some of elm/core, so there a second one is a mistake.
+-}
+nearest : Catalog -> String -> List ModuleId -> List ModuleId
+nearest catalog package several =
+    let
+        comesWithTool id =
+            [ "elm/", "elm-explorations/", "dotelm/" ] |> List.any (\start -> String.startsWith start id.package)
+
+        distance id =
+            if id.package == package then
+                0
+
+            else if comesWithTool id then
+                2
+
+            else
+                1
+
+        closest =
+            several |> List.map distance |> List.minimum
+    in
+    if several |> List.any (\id -> id.package == catalog.profile.language.int.home.package) then
+        several
+
+    else
+        several |> List.filter (\id -> Just (distance id) == closest)
 
 
 {-| A library that comes with the tool and is made of a module that elm/core keeps to itself.
