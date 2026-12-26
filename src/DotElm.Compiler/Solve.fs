@@ -330,7 +330,9 @@ let private join left right arena =
         let flexible, rigid, rigidId = if a.Rigidity = Rigidity.Rigid then b, a, left else a, b, right
         let flexibleId = if rigidId = left then right else left
         let general = meet rigid.Constraint flexible.Constraint = Some rigid.Constraint
-        if general && (rigid.RecordOnly || not flexible.RecordOnly) && rigid.Level <= flexible.Level then
+        // As in Elm, a named variable may stand for the rest of a record without saying so. Only a type without values
+        // can then name something that is no record, because nothing makes a record out of its rest.
+        if general && rigid.Level <= flexible.Level then
             link flexibleId (Type.Variable rigidId) arena
             Outcome.Agreed
         else

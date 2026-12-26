@@ -181,7 +181,8 @@ module Definitions =
         | None -> None
 
 module Types =
-    /// Replaces variables. One that stands for a record's remainder is replaced by that record's fields.
+    /// Replaces variables. One that stands for a record's remainder is replaced by that record's fields. A type that
+    /// no value has can name something else there, as `Step { a | host : () }` can for `Step Int`: that adds no fields.
     let rec substitute (replace: int -> Type) kind =
         match kind with
         | Type.Variable id -> replace id
@@ -198,7 +199,8 @@ module Types =
             | Some(Type.Variable id) -> if fields.IsEmpty then Type.Variable id else Type.Record(fields, Some id)
             | Some(Type.Record(more, tail)) ->
                 Type.Record(Map.fold (fun all name item -> Map.add name item all) more fields, tail)
-            | Some _ -> invalidOp "a record's remainder became something that is no record"
+            | Some other when fields.IsEmpty -> other
+            | Some _ -> Type.Record(fields, None)
 
     let instantiate (variables: TypeVariable list) (arguments: Type list) kind =
         if variables.IsEmpty then

@@ -31,6 +31,16 @@ type Tree a
     | Node (Tree a) a (Tree a)
 
 
+{-| A step of a request that says in its type which parts it has. No value has the type `known`.
+-}
+type Step known
+    = Step (List String)
+
+
+type Kept known
+    = Kept { before : List String, next : { known | host : () } -> Int }
+
+
 type alias Point =
     { x : Int, y : Int, name : String }
 
@@ -43,7 +53,7 @@ said : Int -> String
 said n =
     [ numbers n, floats n, texts n, letters n, lists n, shapes n, records n, functions n ]
         ++ [ matches n, orders n, equals n, dicts n, arrays n, written n, sorts n ]
-        ++ [ givenFunctions n, parsed n, joinedSteps n, changedRecords n, changedTrees n ]
+        ++ [ phantoms n, givenFunctions n, parsed n, joinedSteps n, changedRecords n, changedTrees n ]
         |> List.concat
         |> String.join "\n"
 
@@ -1298,3 +1308,45 @@ summed ask code total =
 codes : String -> Int
 codes text =
     String.foldl (\unit total -> modBy 1000000007 (total * 31 + Char.toCode unit)) (String.length text) text
+
+
+phantoms : Int -> List String
+phantoms n =
+    let
+        (Step plain) =
+            sameStep (Step [ number n ])
+
+        (Step typed) =
+            sameStep (Step [ "any type" ] |> asInt)
+
+        (Kept { before }) =
+            sameAgain (Kept { before = [ "kept" ], next = \_ -> 1 })
+    in
+    plain ++ typed ++ before
+
+
+withHost : Step known -> Step { known | host : () }
+withHost (Step parts) =
+    Step ("host" :: parts)
+
+
+withoutHost : Step { known | host : () } -> Step known
+withoutHost (Step parts) =
+    Step (List.reverse parts)
+
+
+{-| Its type says nothing of a record, though what it goes through extends `known`.
+-}
+sameStep : Step known -> Step known
+sameStep step =
+    step |> withHost |> withoutHost
+
+
+asInt : Step Int -> Step Int
+asInt step =
+    step
+
+
+sameAgain : Kept known -> Kept known
+sameAgain (Kept data) =
+    Kept data

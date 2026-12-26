@@ -832,17 +832,14 @@ join left right arena =
             Clash
 
 
-{-| A free variable becomes a rigid one, if that promises all that is asked of the free one.
+{-| A free variable becomes a rigid one, if that promises all that is asked of the free one. As in Elm, a rigid one may
+stand for the rest of a record without saying so: only a type without values can then name something that is no record.
 -}
 joinRigid : Int -> Cells -> Int -> Cells -> Arena -> Outcome
 joinRigid rigidId rigid flexibleId flexible arena =
     case ( rigid, flexible ) of
-        ( Free level _ constraint recordOnly _, Free level2 _ constraint2 recordOnly2 _ ) ->
-            if
-                (meet constraint constraint2 == Just constraint)
-                    && (recordOnly || not recordOnly2)
-                    && (level <= level2)
-            then
+        ( Free level _ constraint _ _, Free level2 _ constraint2 _ _ ) ->
+            if meet constraint constraint2 == Just constraint && level <= level2 then
                 Agreed (arena |> write flexibleId (Linked (Variable rigidId)))
 
             else

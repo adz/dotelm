@@ -338,7 +338,8 @@ let ``an annotation's variables stand only for themselves`` () =
             let result = unify (rigid promised 1 arena) (limited needed 1 arena) arena
             Assert.True((result.IsOk = everyPromised), $"{promised} used as {needed}")
     let arena = arenaFrom 1
-    Assert.True((unify (rigid Constraint.Any 1 arena) (row 1 arena) arena).IsError)
+    // As in Elm: a named variable may stand for the rest of a record that no value ever has.
+    ok (unify (rigid Constraint.Any 1 arena) (row 1 arena) arena)
     let tail = fresh 1 Constraint.Any true Rigidity.Rigid arena
     Assert.True((unify (record (Some tail) [ "x", int ]) (closed [ "x", int; "y", int ]) arena).IsError)
     ok (unify (record (Some tail) [ "x", int ]) (record (Some(row 1 arena)) [ "x", int ]) arena)

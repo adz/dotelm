@@ -8,7 +8,8 @@ import Dict exposing (Dict)
 import Set exposing (Set)
 
 
-{-| Replaces variables. One that stands for the rest of a record is replaced by that record's fields.
+{-| Replaces variables. One that stands for the rest of a record is replaced by that record's fields. A type that no
+value has can name something else there, as `Step { a | host : () }` can for `Step Int`: that adds no fields.
 -}
 substitute : (Int -> Type) -> Type -> Type
 substitute replace kind =
@@ -51,8 +52,12 @@ joined fields rest =
         Just (Record more last) ->
             Record (Dict.union fields more) last
 
-        Just _ ->
-            unknown "the rest of a record is no record"
+        Just other ->
+            if Dict.isEmpty fields then
+                other
+
+            else
+                Record fields Nothing
 
         Nothing ->
             Record fields Nothing

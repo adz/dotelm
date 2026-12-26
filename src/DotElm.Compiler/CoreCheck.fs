@@ -46,48 +46,33 @@ let run (interfaces: Map<ModuleId, Interface>) (item: Module) : Problem list =
         | Type.Function(argument, result) ->
             wellFormed scope argument
             wellFormed scope result
-        | Type.Record(fields, tail) ->
+        | Type.Record(fields, _) ->
             for KeyValue(_, item) in fields do
                 wellFormed scope item
-            match tail with
-            | Some id when
-                (match Map.tryFind id scope.Types with
-                 | Some variable -> not variable.RecordOnly
-                 | None -> false)
-                ->
-                say "a record's remainder is not a record"
-            | _ -> ()
         | Type.Variable _
         | Type.Unit -> ()
 
+    // Whether a type is a record where one is wanted is not looked at: see Types.substitute.
     let rec satisfies scope (variable: TypeVariable) kind =
-        let shape =
-            not variable.RecordOnly
-            || (match kind with
-                | Type.Record _ -> true
-                | Type.Variable id -> scope.Types[id].RecordOnly
-                | _ -> false)
-        let inner constraint' = { variable with Constraint = constraint'; RecordOnly = false }
-        shape
-        && (match variable.Constraint, kind with
-            | Constraint.Any, _ -> true
-            | wanted, Type.Variable id ->
-                let has = scope.Types[id].Constraint
-                has = wanted
-                || (wanted = Constraint.Comparable && (has = Constraint.Number || has = Constraint.CompAppend))
-                || (wanted = Constraint.Appendable && has = Constraint.CompAppend)
-            | wanted, Type.Named(name, items) ->
-                match TypeText.primitive name, wanted, items with
-                | Some(Primitive.Int | Primitive.Float), (Constraint.Number | Constraint.Comparable), _ -> true
-                | Some Primitive.Char, Constraint.Comparable, _ -> true
-                | Some Primitive.String, (Constraint.Comparable | Constraint.Appendable | Constraint.CompAppend), _ ->
-                    true
-                | Some Primitive.List, Constraint.Appendable, _ -> true
-                | Some Primitive.List, (Constraint.Comparable | Constraint.CompAppend), [ item ] ->
-                    satisfies scope (inner Constraint.Comparable) item
-                | _ -> false
-            | Constraint.Comparable, Type.Tuple items -> items |> List.forall (satisfies scope variable)
-            | _ -> false)
+        let inner constraint' = { variable with Constraint = constraint' }
+        match variable.Constraint, kind with
+        | Constraint.Any, _ -> true
+        | wanted, Type.Variable id ->
+            let has = scope.Types[id].Constraint
+            has = wanted
+            || (wanted = Constraint.Comparable && (has = Constraint.Number || has = Constraint.CompAppend))
+            || (wanted = Constraint.Appendable && has = Constraint.CompAppend)
+        | wanted, Type.Named(name, items) ->
+            match TypeText.primitive name, wanted, items with
+            | Some(Primitive.Int | Primitive.Float), (Constraint.Number | Constraint.Comparable), _ -> true
+            | Some Primitive.Char, Constraint.Comparable, _ -> true
+            | Some Primitive.String, (Constraint.Comparable | Constraint.Appendable | Constraint.CompAppend), _ -> true
+            | Some Primitive.List, Constraint.Appendable, _ -> true
+            | Some Primitive.List, (Constraint.Comparable | Constraint.CompAppend), [ item ] ->
+                satisfies scope (inner Constraint.Comparable) item
+            | _ -> false
+        | Constraint.Comparable, Type.Tuple items -> items |> List.forall (satisfies scope variable)
+        | _ -> false
     /// The type of a definition used at these types.
     let used scope (what: string) (variables: TypeVariable list, kind) (types: Type list) =
         List.iter (wellFormed scope) types
