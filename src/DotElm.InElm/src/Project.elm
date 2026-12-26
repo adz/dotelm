@@ -72,7 +72,7 @@ check : Settings -> Catalog -> List Written -> Outcome
 check settings catalog written =
     let
         done =
-            run Everything False settings catalog written
+            run Everything False settings catalog written |> .done |> Dict.values
     in
     { errors = errorsOf done, interfaces = done |> List.filterMap offered }
 
@@ -81,7 +81,7 @@ check settings catalog written =
 -}
 mistakes : Settings -> Catalog -> List Written -> List Diagnostic
 mistakes settings catalog written =
-    run Reached False settings catalog written |> errorsOf
+    run Reached False settings catalog written |> .done |> Dict.values |> errorsOf
 
 
 errorsOf : List Done -> List Diagnostic
@@ -91,13 +91,39 @@ errorsOf done =
 
 {-| Every module as core, those of the libraries included, or the errors. The other list has what the compiler finds
 wrong with itself.
+
+`more` gives one more module of the project, which can only be written when the others are known, or a reason to go no
+further. None of the others can use it, so they are not checked again.
+
 -}
-cores : Settings -> Catalog -> List Written -> Result ( List Diagnostic, List String ) (List Core.Module)
-cores settings catalog written =
+cores :
+    Settings
+    -> Catalog
+    -> List Written
+    -> (List Core.Module -> Result String (Maybe Written))
+    -> Result ( List Diagnostic, List String ) (List Core.Module)
+cores settings catalog written more =
     let
-        done =
+        found =
             run Everything True settings catalog written
 
+        next modules =
+            case more modules of
+                Ok (Just one) ->
+                    withOne one found |> coresOf
+
+                Ok Nothing ->
+                    Ok modules
+
+                Err reason ->
+                    Err ( [], [ reason ] )
+    in
+    Dict.values found.done |> coresOf |> Result.andThen next
+
+
+coresOf : List Done -> Result ( List Diagnostic, List String ) (List Core.Module)
+coresOf done =
+    let
         add result ( made, faults ) =
             case result of
                 Ok core ->
@@ -119,6 +145,21 @@ cores settings catalog written =
         Err ( errors, problems )
 
 
+withOne : Written -> Run -> List Done
+withOne written { plan, views, done } =
+    let
+        source =
+            ownSource written
+
+        key =
+            keyOf source.home
+
+        extended =
+            { plan | modules = Dict.insert key (moduleOf plan.catalog views source) plan.modules }
+    in
+    group extended done [ key ] |> List.foldl (\( name, one ) -> Dict.insert name one) done |> Dict.values
+
+
 {-| Which modules to check: all, or the project's own and whatever those import, directly or not.
 -}
 type Extent
@@ -126,15 +167,32 @@ type Extent
     | Reached
 
 
-run : Extent -> Bool -> Settings -> Catalog -> List Written -> List Done
+{-| What a check knew and what came of it. `views` has the modules that each package can import.
+-}
+type alias Run =
+    { plan : Plan, views : Dict String (Dict (List String) (List ModuleId)), done : Dict Key Done }
+
+
+ownSource : Written -> Source
+ownSource { name, path, text } =
+    { home = { package = "app", name = name }, path = path, text = text, tree = Parsing.parse text }
+
+
+moduleOf : Catalog -> Dict String (Dict (List String) (List ModuleId)) -> Source -> Module
+moduleOf catalog views source =
+    let
+        seen =
+            Dict.get source.home.package views |> Maybe.withDefault Dict.empty
+    in
+    { source = source, visible = seen, edges = edgesOf catalog seen source }
+
+
+run : Extent -> Bool -> Settings -> Catalog -> List Written -> Run
 run extent needsCore settings catalog written =
     let
-        own { name, path, text } =
-            { home = { package = "app", name = name }, path = path, text = text, tree = Parsing.parse text }
-
         sources =
             (Dict.values catalog.packages |> List.concatMap (.sources >> Dict.values))
-                ++ List.map own written
+                ++ List.map ownSource written
                 |> List.map (\source -> ( keyOf source.home, source ))
                 |> Dict.fromList
 
@@ -144,23 +202,16 @@ run extent needsCore settings catalog written =
                 |> List.map (\package -> ( package, visibleTo catalog sources package ))
                 |> Dict.fromList
 
-        moduleOf _ source =
-            let
-                seen =
-                    Dict.get source.home.package views |> Maybe.withDefault Dict.empty
-            in
-            { source = source, visible = seen, edges = edgesOf catalog seen source }
-
         modules =
             case extent of
                 Everything ->
-                    Dict.map moduleOf sources
+                    Dict.map (\_ -> moduleOf catalog views) sources
 
                 Reached ->
                     sources
                         |> Dict.keys
                         |> List.filter (\( package, _ ) -> package == "app")
-                        |> ledTo (\key -> Dict.get key sources |> Maybe.map (moduleOf key)) Dict.empty
+                        |> ledTo (\key -> Dict.get key sources |> Maybe.map (moduleOf catalog views)) Dict.empty
 
         plan =
             { settings = settings, catalog = catalog, modules = modules, needsCore = needsCore }
@@ -168,7 +219,7 @@ run extent needsCore settings catalog written =
         wave groups before =
             groups |> List.concatMap (group plan before) |> List.foldl (\( key, done ) -> Dict.insert key done) before
     in
-    groupsOf plan |> wavesOf plan |> List.foldl wave Dict.empty |> Dict.values
+    { plan = plan, views = views, done = groupsOf plan |> wavesOf plan |> List.foldl wave Dict.empty }
 
 
 {-| The modules with these keys and all that they import, added to those that were found before.

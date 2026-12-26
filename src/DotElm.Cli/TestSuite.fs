@@ -94,7 +94,12 @@ let private ofAdapter (prepared: TestAdapter.Prepared) = {
 /// The worker processes of one run of the tests. Those of a shared program are used again by the next root.
 type private Sessions(settings: Options, surroundings: Surroundings) =
     let free = Collections.Concurrent.ConcurrentBag<TestWorker.Session>()
-    let start image references = new TestWorker.Session(image, references, settings.Limits, surroundings)
+    let mutable early: ChecksReplay.Early option = None
+    let start image references =
+        let ready = Threading.Interlocked.Exchange(&early, None)
+        new TestWorker.Session(image, references, settings.Limits, surroundings, ?early = ready)
+    /// Starts a process while the program is still being made.
+    member _.StartEarly() = early <- Some(TestWorker.startEarly settings.Limits surroundings)
     member _.Take(isShared, image, references) =
         match free.TryTake() with
         | true, session when isShared -> session
@@ -103,6 +108,7 @@ type private Sessions(settings: Options, surroundings: Surroundings) =
         if isShared then free.Add session else (session :> IDisposable).Dispose()
     interface IDisposable with
         member _.Dispose() =
+            early |> Option.iter (fun early -> (early :> IDisposable).Dispose())
             for session in free do
                 (session :> IDisposable).Dispose()
 
@@ -599,10 +605,13 @@ let private inOneProgram
             }
             root
     ]
+    sessions.StartEarly()
     Assembled.tests id "Tests" project library unlessRules sources
     |> Option.bind (fun image ->
-        let session = sessions.Take(true, image, references)
-        let known = session.Run []
+        let session, known =
+            Timing.step "starting it" (fun () ->
+                let session = sessions.Take(true, image, references)
+                session, session.Run [])
         sessions.Return(true, session)
         match known with
         | Ok known when isNull known["workerFailure"] && isNull known["fault"] ->

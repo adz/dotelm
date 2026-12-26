@@ -143,18 +143,31 @@ let private evaluate limits (values: ElmList<int64>) run =
 
 let serve console image limits = ChecksReplay.valueWorker console image (evaluate limits)
 
+let private arguments (limits: Verification.Limits) = [
+    "--internal-value-replay"
+    string limits.EvaluationMilliseconds
+    string limits.MemoryBytes
+    string limits.OutputBytes
+    string limits.FuzzMilliseconds
+    string limits.ShrinkMilliseconds
+]
+
+/// Starts a process for a program that is still being made.
+let startEarly (limits: Verification.Limits) surroundings =
+    new ChecksReplay.Early(arguments limits, limits.MemoryBytes, limits.OutputBytes, surroundings)
+
 /// Runs an image's tests in one worker process for as long as it stays healthy. A test that stops the process, or is
 /// stopped by a limit, takes that process with it. If others ran there before, it is tried once more in a new one,
 /// because the memory they left behind may be what stopped it.
-type Session(image: byte array, references: string list, limits: Verification.Limits, surroundings: Surroundings) =
-    let arguments = [
-        "--internal-value-replay"
-        string limits.EvaluationMilliseconds
-        string limits.MemoryBytes
-        string limits.OutputBytes
-        string limits.FuzzMilliseconds
-        string limits.ShrinkMilliseconds
-    ]
+type Session
+    (
+        image: byte array,
+        references: string list,
+        limits: Verification.Limits,
+        surroundings: Surroundings,
+        ?early: ChecksReplay.Early
+    ) =
+    let mutable early = early
     let mutable current: ChecksReplay.Worker option = None
     let mutable used = false
     let stop () =
@@ -170,13 +183,15 @@ type Session(image: byte array, references: string list, limits: Verification.Li
             let made =
                 new ChecksReplay.Worker(
                     image,
-                    arguments,
+                    arguments limits,
                     starting,
                     limits.MemoryBytes,
                     limits.OutputBytes,
                     references,
-                    surroundings
+                    surroundings,
+                    ?early = early
                 )
+            early <- None
             current <- Some made
             made
     let read (response: string) =

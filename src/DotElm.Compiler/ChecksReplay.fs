@@ -183,6 +183,22 @@ let private failureOf =
     | Ended.Stopped _ ->
         WorkerFailure.Crash "compiled evaluation stopped unexpectedly; recursion or indirect calls need a bound"
 
+/// What a process is told instead of a path, when it starts before there is an image.
+let private later = "-"
+
+/// A process that is started before its image is there, because starting takes a while. The first worker that needs one
+/// has it.
+type Early(arguments: string list, memoryBytes: int64, outputBytes: int, surroundings: Surroundings) =
+    let conversation =
+        Interlocked.Increment &processes |> ignore
+        new Conversation(settings (arguments.Head :: later :: arguments.Tail) memoryBytes outputBytes surroundings)
+    let mutable isFree = true
+    member internal _.Take() =
+        isFree <- false
+        conversation
+    interface IDisposable with
+        member _.Dispose() = if isFree then (conversation :> IDisposable).Dispose()
+
 /// A process that runs one generated image. After any failure every later attempt gives that failure.
 type Worker
     (
@@ -192,11 +208,12 @@ type Worker
         memoryBytes: int64,
         outputBytes: int,
         references: string list,
-        surroundings: Surroundings
+        surroundings: Surroundings,
+        ?early: Early
     ) =
     let folder = Files.now (Files.newFolder "dotelm-replay-")
+    let path = Path.Combine(folder, "Replay.dll")
     let conversation =
-        let path = Path.Combine(folder, "Replay.dll")
         Files.now (
             flow {
                 do! FileSystem.writeAllBytes path image
@@ -204,10 +221,16 @@ type Worker
                     do! FileSystem.copyFile reference (Path.Combine(folder, Path.GetFileName reference)) true
             }
         )
-        Interlocked.Increment &processes |> ignore
-        new Conversation(settings (arguments.Head :: path :: arguments.Tail) memoryBytes outputBytes surroundings)
+        match early with
+        | Some early -> early.Take()
+        | None ->
+            Interlocked.Increment &processes |> ignore
+            new Conversation(settings (arguments.Head :: path :: arguments.Tail) memoryBytes outputBytes surroundings)
     let mutable failed =
-        match conversation.Hear timeout with
+        let greeting = conversation.Hear timeout
+        let greeting =
+            if early.IsSome then greeting |> Result.bind (fun _ -> conversation.Ask(path, timeout)) else greeting
+        match greeting with
         | Ok "ready" -> None
         | Ok _ -> Some(WorkerFailure.Infrastructure "compiled replay worker sent an invalid greeting")
         | Error reason -> Some(failureOf reason)
@@ -279,6 +302,13 @@ type internal Workers(start: unit -> Worker) =
 /// The entry is a generated value of this exact calling convention, not a method found by reflection.
 let valueWorker (console: IConsole) image evaluate =
     let protocol = console.Out
+    let image =
+        if image = later then
+            protocol.WriteLine "ready"
+            protocol.Flush()
+            console.ReadLine()
+        else
+            image
     let folder = Path.GetDirectoryName(Path.GetFullPath image)
     AssemblyLoadContext.Default.add_Resolving (fun context name ->
         let path = Path.Combine(folder, name.Name + ".dll")

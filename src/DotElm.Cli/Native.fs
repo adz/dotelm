@@ -306,9 +306,10 @@ let assembly
         | None -> return None
         | Some(program, given, own) ->
             let! tests = if part = Project.Part.Everything then forRunning else Flow.succeed []
+            let provided = Timing.step "its .NET code" (fun () -> Library.load library.Code)
             let! place = FileSystem.getTempFileName |> Flow.mapError string
             return!
-                ask program place (lastCounts (given @ tests)) own (Library.load library.Code)
+                ask program place (lastCounts (given @ tests)) own provided
                 |> Flow.ensuring (FileSystem.deleteFile place |> Flow.recover (fun _ -> Flow.succeed ()))
     }
 

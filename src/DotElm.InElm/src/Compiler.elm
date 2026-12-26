@@ -58,21 +58,22 @@ compiled wanted libraries files =
                         "tests" :: settings ->
                             let
                                 read =
-                                    project (List.member "last-import-counts" settings) catalog
+                                    project (List.member "last-import-counts" settings) catalog files
 
                                 unlessRules =
                                     List.member "unless-rules" settings
                             in
-                            provided libraries |> Result.andThen (forTests unlessRules read files)
+                            provided libraries |> Result.andThen (forTests unlessRules read)
 
                         "dotnet" :: "last-import-counts" :: main ->
-                            provided libraries |> Result.andThen (forDotNet (project True catalog) files (start main))
+                            provided libraries |> Result.andThen (forDotNet (project True catalog files) (start main))
 
                         "dotnet" :: main ->
-                            provided libraries |> Result.andThen (forDotNet (project False catalog) files (start main))
+                            provided libraries |> Result.andThen (forDotNet (project False catalog files) (start main))
 
                         names ->
-                            project False catalog files |> Result.andThen (inC (List.map named names))
+                            project False catalog files (\_ _ -> Ok Nothing)
+                                |> Result.andThen (inC (List.map named names))
             in
             case answer of
                 Ok text ->
@@ -119,61 +120,72 @@ pathsOf catalog sources =
     ofLibraries ++ List.map (\{ name, path } -> ( ( "app", name ), path )) sources |> Dict.fromList
 
 
-project : Bool -> Catalog -> List ( String, String ) -> Result (List String) Project
-project lastCounts catalog files =
+{-| Writes one more file, if one is needed, when the paths and the modules of the others are known.
+-}
+type alias More =
+    Dict ( String, List String ) String -> List Module -> Result String (Maybe ( String, String ))
+
+
+project : Bool -> Catalog -> List ( String, String ) -> More -> Result (List String) Project
+project lastCounts catalog files more =
     let
         sources =
             List.map written files
+
+        generated =
+            List.map (\path -> written ( path, "" )) [ Starting.path, Suites.path ]
+
+        paths =
+            pathsOf catalog (generated ++ sources)
     in
-    Project.cores { isLibrary = False, lastCounts = lastCounts } catalog sources
-        |> Result.map (\modules -> { catalog = catalog, paths = pathsOf catalog sources, modules = modules })
+    Project.cores { isLibrary = False, lastCounts = lastCounts }
+        catalog
+        sources
+        (more paths >> Result.map (Maybe.map written))
+        |> Result.map (\modules -> { catalog = catalog, paths = paths, modules = modules })
         |> Result.mapError (\( errors, faults ) -> List.map shown errors ++ faults)
 
 
-{-| A `main` that takes settings is started by a module that is written here. `read` makes a project of files.
+{-| A `main` that takes settings is started by a module that is written here. `read` makes a project of the files and of
+what is written then.
 -}
-forDotNet :
-    (List ( String, String ) -> Result (List String) Project)
-    -> List ( String, String )
-    -> Maybe GlobalName
-    -> Provided
-    -> Result (List String) String
-forDotNet read files main given =
+forDotNet : (More -> Result (List String) Project) -> Maybe GlobalName -> Provided -> Result (List String) String
+forDotNet read main given =
     let
-        withStart found =
-            case main |> Maybe.andThen (\name -> startOf given name found) of
-                Just text ->
-                    read (( Starting.path, text ) :: files)
-                        |> Result.andThen (assembly (Just (named "Generated.Start.main")) given)
+        startIn modules =
+            main |> Maybe.andThen (\name -> startOf given name modules) |> Maybe.map (Tuple.pair Starting.path)
 
-                Nothing ->
-                    assembly main given found
+        started =
+            named "Generated.Start.main"
+
+        mainIn { modules } =
+            if exposed modules |> List.any (.name >> (==) started) then
+                Just started
+
+            else
+                main
     in
-    read files |> Result.andThen withStart
+    read (\_ modules -> Ok (startIn modules))
+        |> Result.andThen (\found -> assembly (mainIn found) given found)
 
 
 {-| The tests are only known once the types are, so the module that runs them is added after that.
 -}
-forTests :
-    Bool
-    -> (List ( String, String ) -> Result (List String) Project)
-    -> List ( String, String )
-    -> Provided
-    -> Result (List String) String
-forTests unlessRules read files given =
+forTests : Bool -> (More -> Result (List String) Project) -> Provided -> Result (List String) String
+forTests unlessRules read given =
     let
-        pathIn paths { package, name } =
-            Dict.get ( package, name ) paths |> Maybe.withDefault ""
-
-        withTests { paths, modules } =
-            if unlessRules && Suites.hasRules (pathIn paths) modules then
-                Err [ "The project has rules." ]
+        withTests paths modules =
+            let
+                pathOf { package, name } =
+                    Dict.get ( package, name ) paths |> Maybe.withDefault ""
+            in
+            if unlessRules && Suites.hasRules pathOf modules then
+                Err "The project has rules."
 
             else
-                read (( Suites.path, Suites.source (pathIn paths) modules ) :: files)
+                Ok (Just ( Suites.path, Suites.source pathOf modules ))
     in
-    read files
-        |> Result.andThen withTests
+    read withTests
         |> Result.andThen
             (\found ->
                 case exposed found.modules |> List.filter (.name >> (==) (named "Generated.Tests.program")) of
@@ -185,8 +197,8 @@ forTests unlessRules read files given =
             )
 
 
-startOf : Provided -> GlobalName -> Project -> Maybe String
-startOf { runs } name { modules } =
+startOf : Provided -> GlobalName -> List Module -> Maybe String
+startOf { runs } name modules =
     exposed modules
         |> List.filter (.name >> (==) name)
         |> List.head
