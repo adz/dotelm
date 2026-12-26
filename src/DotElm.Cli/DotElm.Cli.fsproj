@@ -4,6 +4,8 @@
     <AssemblyName>dotelm</AssemblyName>
     <!-- A check makes a lot of short-lived data on every core at once. One heap a core keeps the pauses short. -->
     <ServerGarbageCollection>true</ServerGarbageCollection>
+    <!-- Cleaning beside the work costs a check of 100,000 lines a fifth of its time, for pauses that nobody notices. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Collector.fs" />
