@@ -161,33 +161,6 @@ isFunction (Expr kind _ _) =
             False
 
 
-{-| A decision tree with the types of a call.
--}
-retyped : (Type -> Type) -> Tree -> Tree
-retyped kinds tree =
-    case tree of
-        Leaf branch places ->
-            Leaf branch (places |> List.map (retypedPlace kinds))
-
-        Switch place cases otherwise ->
-            Switch (retypedPlace kinds place)
-                (cases |> List.map (Tuple.mapSecond (retyped kinds)))
-                (otherwise |> Maybe.map (retyped kinds))
-
-        Stuck _ ->
-            tree
-
-
-retypedPlace : (Type -> Type) -> Place -> Place
-retypedPlace kinds place =
-    case place of
-        SubjectPlace ->
-            place
-
-        PartPlace inner step kind ->
-            PartPlace (retypedPlace kinds inner) step (kinds kind)
-
-
 knownOf : Module -> Bool -> Definition -> Known
 knownOf home isRecursive definition =
     case definition.body of
@@ -371,7 +344,7 @@ copied copy meanings (Expr written _ form) last =
                     last |> each (copiedBranch copy meanings) branches
             in
             copied copy meanings subject afterBranches
-                |> Tuple.mapFirst (\value -> Match value (retyped copy.kinds tree) newBranches)
+                |> Tuple.mapFirst (\value -> Match value (Core.retyped copy.kinds tree) newBranches)
                 |> here
 
         _ ->

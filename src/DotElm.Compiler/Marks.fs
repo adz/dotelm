@@ -341,7 +341,8 @@ let private isOnlyOverwritten local (part: Code) (codes: Code list) =
 /// A version of a method that gets an old node too.
 type private Version = { Method: Method; Original: Method; Spare: Spare }
 
-type private Marker(owned: Dictionary<int, Set<Local>>, makers: Dictionary<int, Set<Constructor * Type>>, firstId) =
+type private Marker
+    (owned: Dictionary<int, Set<Local>>, makers: Dictionary<int, Set<Constructor * Type>>, firstId, lowest: Local) =
     let versions = Dictionary<struct (int * Constructor * Type), Version>()
     let waiting = Queue<Version>()
     let mutable lastId: int = firstId
@@ -350,7 +351,7 @@ type private Marker(owned: Dictionary<int, Set<Local>>, makers: Dictionary<int, 
     /// The locals of the method that somebody keeps. Each is bound once, so this holds for every part of it.
     let mutable keeps: Set<Local> = Set.empty
     let mutable current = Unchecked.defaultof<Method>
-    let mutable last = 0
+    let mutable last = lowest
     let mutable spares: Spare list = []
     let inheriting = HashSet<Local>()
 
@@ -521,7 +522,8 @@ type private Marker(owned: Dictionary<int, Set<Local>>, makers: Dictionary<int, 
         if not (isMarkable parameter.Type) then
             made (this.Own(inside, value)) (Holding.Lent None)
         elif
-            isPath && not ((if parameter.Local < 0 then taken owned current body else keeps).Contains parameter.Local)
+            isPath
+            && not ((if parameter.Local < lowest then taken owned current body else keeps).Contains parameter.Local)
         then
             made (this.Look(inside, value)) (Holding.Lent(rootOf value))
         else
@@ -788,10 +790,29 @@ let private ownedIn (methods: Method list) =
             | _ -> ()
     owned
 
+/// The lowest number of a local. `Flat` made some up too, and those of this step must not be the same.
+let private lowestIn (methods: Method list) =
+    let mutable lowest = 0
+    let see (parameters: Parameter list) =
+        for parameter in parameters do
+            lowest <- min lowest parameter.Local
+    for method in methods do
+        see method.Captures
+        see method.Parameters
+        method.Body
+        |> iterate (fun code ->
+            match code.Op with
+            | Op.Let(parameter, _, _) -> see [ parameter ]
+            | Op.Match(_, _, branches) -> List.iter (fst >> see) branches
+            // every other form: it gives no value a name.
+            | _ -> ())
+    lowest
+
 /// The program with marks.
 let run (program: Program) : Program =
     let owned = ownedIn program.Methods
-    let marker = Marker(owned, makersIn program.Methods, program.Methods |> List.map _.Id |> List.fold max 0)
+    let lastId = program.Methods |> List.map _.Id |> List.fold max 0
+    let marker = Marker(owned, makersIn program.Methods, lastId, lowestIn program.Methods)
     let made = List<struct (Method * (Code * Set<Local>))>()
     for method in program.Methods do
         made.Add(struct (method, marker.Method(method, None)))

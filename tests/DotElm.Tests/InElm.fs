@@ -27,6 +27,8 @@ let private program =
                  entry "Inlining" "inline"
                  entry "Flattening" "flatten"
                  entry "Needed" "only"
+                 entry "Specialised" "run"
+                 entry "Unwrapped" "run"
                  entry "Classes" "write"
                  entry "Compiler" "compiled"
                  entry "Sampled" "said"

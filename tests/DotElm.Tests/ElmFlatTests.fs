@@ -97,6 +97,32 @@ let private sameNeeded (program: Flat.Program) =
     | Some difference -> failwith difference
     | None -> Assert.True(ours.Methods.Length < program.Methods.Length)
 
+/// Both make versions of the methods that take any record, and leave out the objects of types with one value.
+let private sameFinished (program: Flat.Program) =
+    let isRoot (method: Flat.Method) = method.Definition.IsSome && method.Id % 3 = 0
+    let isBound name = native.Value.Types.ContainsKey name
+    let compare name (given: obj list) (ours: unit -> obj) =
+        let takes, result = InElm.typesOf name "run"
+        // The F# version changes the methods themselves, so the other goes first.
+        let theirs = InElm.call name "run" (List.map2 ElmValues.toElm takes given)
+        match ElmValues.difference result "" (ours ()) theirs with
+        | Some difference -> failwith $"{name}: {difference}"
+        | None -> ()
+    let mutable special = program
+    compare "Specialised" [ List.map methodOf program.Methods ] (fun () ->
+        special <- Specialised.run program
+        List.map methodOf special.Methods)
+    let roots = [
+        for method in special.Methods do
+            if isRoot method then method.Id
+    ]
+    let bound = Set.ofSeq native.Value.Types.Keys
+    let mutable bare = special
+    compare "Unwrapped" [ bound; roots; programOf special ] (fun () ->
+        bare <- Unwrapped.run isBound isRoot special
+        programOf bare)
+    special.Methods.Length - program.Methods.Length, not (obj.ReferenceEquals(bare, special))
+
 /// `inElm` has the modules as values of the Elm version.
 let private sameAs inElm modules roots =
     let contents = Bootstrap.contents catalog.Value
@@ -109,6 +135,8 @@ let private sameAs inElm modules roots =
     | Some difference -> failwith difference
     | None ->
         sameNeeded ours
+        // These change the methods, so they get a program of their own.
+        Flat.build modules contents (fun view -> arity[view]) roots |> sameFinished |> ignore
         ours
 
 let private converted (modules: Map<ModuleId, Module>) =
@@ -265,3 +293,9 @@ let ``the compiler in Elm becomes the same methods`` () =
     let methods = program.Methods.Length
     let more = (InPlace.run program).Methods.Length - methods
     Assert.True(more > 10, $"{more} methods that are given a new record")
+    let roots = everything modules (fun name -> name.Module.Package = "app")
+    let versions, isBare =
+        let arity = arityOf modules
+        Flat.build modules (Bootstrap.contents catalog.Value) (fun view -> arity[view]) roots |> sameFinished
+    Assert.True(versions > 0, "no method got a version")
+    Assert.True(isBare, "no type was left out")

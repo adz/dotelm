@@ -380,3 +380,65 @@ let ``a flat array gives what Array gives, also when old ones are kept`` () =
         let running = startedFrom catalog modules emit "Flats" [ "work" ]
         running.Start()
         Assert.Equal("\"same\"", running.Show("Flats", "work"))
+
+/// Each of these holds functions of its own while it takes apart what calls give, so both steps that make up names for
+/// values have some in the same method. How many of each differs, so that numbers of the two meet somewhere.
+let private holding =
+    let one name functions choices =
+        let letters = [ for number in 1..functions -> $"found{number}" ]
+        let found letter = $"        {letter} id =\n            Dict.get id table |> Maybe.withDefault [ wanted ]\n"
+        let others number =
+            $"        others{number} =\n            case Dict.get (wanted ++ \"{number}\") table of\n"
+            + "                Just items ->\n                    items\n\n"
+            + "                Nothing ->\n                    Dict.keys table\n"
+        let results = [
+            for number in 1..choices do
+                for letter in letters -> $"List.concatMap {letter} others{number}"
+        ]
+        $"{name} table wanted =\n    let\n"
+        + String.concat "\n" (List.map found letters @ List.map others [ 1..choices ])
+        + "    in\n    "
+        + String.concat " ++ " results
+        + "\n"
+    let all = [ for number in 1..90 -> $"held{number}", (if number <= 30 then 3, 1 else 1, 3) ]
+    let calls = all |> List.map (fun (name, _) -> $"{name} start \"a\"") |> String.concat ", "
+    "module Holding exposing (..)\n\nimport Dict exposing (Dict)\n\n\n"
+    + "start =\n    Dict.fromList [ ( \"a1\", [ \"b\" ] ), ( \"b\", [ \"c\" ] ) ]\n\n\n"
+    + $"work =\n    [ {calls} ]\n\n\n"
+    + String.concat "\n\n" [ for name, (functions, choices) in all -> one name functions choices ]
+
+[<Fact>]
+let ``values that steps make up names for keep apart`` () =
+    let answer emit =
+        let running = started emit "Holding" holding [ "work" ]
+        running.Start()
+        running.Show("Holding", "work")
+    Assert.Contains("\"c\"", answer Emit.run)
+    Assert.Equal(answer Emit.run, answer Emit.finished)
+
+/// The locals that a method binds, which must all have numbers of their own.
+let private bound (method: Flat.Method) =
+    let found = ResizeArray [ for item in method.Captures @ method.Parameters -> item.Local ]
+    method.Body
+    |> Flat.iterate (fun code ->
+        match code.Op with
+        | Flat.Op.Let(parameter, _, _) -> found.Add parameter.Local
+        | Flat.Op.Match(_, _, branches) ->
+            for parameters, _ in branches do
+                for parameter in parameters do
+                    found.Add parameter.Local
+        | _ -> ())
+    List.ofSeq found
+
+[<Fact>]
+let ``every value in a finished program has a name of its own`` () =
+    let modules, _ = coreOf [ moduleOf holding ]
+    let roots = ElmFlatTests.everything modules (fun name -> name.Module.Package = "app")
+    let arity = ElmFlatTests.arityOf modules
+    let program = Flat.build modules (Bootstrap.contents catalog.Value) (fun view -> arity[view]) roots |> Marks.run
+    let shared = [
+        for method in program.Methods do
+            for local, count in List.countBy id (bound method) do
+                if count > 1 then $"{method.Name} {local}"
+    ]
+    Assert.Empty shared

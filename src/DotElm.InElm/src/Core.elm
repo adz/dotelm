@@ -254,6 +254,33 @@ mapChildren change form =
     children form |> List.map change |> withChildren form
 
 
+{-| A decision tree with other types.
+-}
+retyped : (Type -> Type) -> Tree -> Tree
+retyped kinds tree =
+    case tree of
+        Leaf branch places ->
+            Leaf branch (places |> List.map (retypedPlace kinds))
+
+        Switch place cases otherwise ->
+            Switch (retypedPlace kinds place)
+                (cases |> List.map (Tuple.mapSecond (retyped kinds)))
+                (otherwise |> Maybe.map (retyped kinds))
+
+        Stuck _ ->
+            tree
+
+
+retypedPlace : (Type -> Type) -> Place -> Place
+retypedPlace kinds place =
+    case place of
+        SubjectPlace ->
+            place
+
+        PartPlace inner step kind ->
+            PartPlace (retypedPlace kinds inner) step (kinds kind)
+
+
 
 -- MISTAKES OF THE COMPILER
 

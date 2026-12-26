@@ -345,8 +345,11 @@ rewritten program method =
 {-| The code without what is not needed. `used` has the locals that are.
 -}
 without : Program -> Method -> Set Int -> Code -> Code
-without program method used (Code kind site op) =
+without program method used code =
     let
+        (Code kind site op) =
+            code
+
         inside =
             without program method used
 
@@ -382,41 +385,5 @@ without program method used (Code kind site op) =
         Again items ->
             given program method.id items |> List.map inside |> Again |> same
 
-        External view types items ->
-            items |> List.map inside |> External view types |> same
-
-        Case item items ->
-            items |> List.map inside |> Case item |> same
-
-        Tuple items ->
-            items |> List.map inside |> Tuple |> same
-
-        ListOf items ->
-            items |> List.map inside |> ListOf |> same
-
-        Record items ->
-            Record (fields items) |> same
-
-        Update target items ->
-            Update (inside target) (fields items) |> same
-
-        Overwrite target items ->
-            Overwrite (inside target) (fields items) |> same
-
-        Reuse node item items ->
-            items |> List.map inside |> Reuse node item |> same
-
-        Part target step ->
-            Part (inside target) step |> same
-
-        Apply head items ->
-            Apply (inside head) (List.map inside items) |> same
-
-        Negate item ->
-            Negate (inside item) |> same
-
-        If condition yes no ->
-            If (inside condition) (inside yes) (inside no) |> same
-
         _ ->
-            same op
+            Flat.mapChildren inside code

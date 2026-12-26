@@ -128,6 +128,110 @@ children (Code _ _ op) =
             []
 
 
+{-| The same form with other parts, in the order that `children` lists them.
+-}
+withChildren : List Code -> Op -> Op
+withChildren items op =
+    let
+        named fields =
+            List.map2 (\( name, _ ) item -> ( name, item )) fields
+    in
+    case ( op, items ) of
+        ( Call id given _, _ ) ->
+            Call id given items
+
+        ( Again _, _ ) ->
+            Again items
+
+        ( External view types _, _ ) ->
+            External view types items
+
+        ( Case item _, _ ) ->
+            Case item items
+
+        ( Reuse local item _, _ ) ->
+            Reuse local item items
+
+        ( Tuple _, _ ) ->
+            Tuple items
+
+        ( ListOf _, _ ) ->
+            ListOf items
+
+        ( Record fields, _ ) ->
+            Record (named fields items)
+
+        ( Update _ fields, target :: rest ) ->
+            Update target (named fields rest)
+
+        ( Overwrite _ fields, target :: rest ) ->
+            Overwrite target (named fields rest)
+
+        ( Part _ step, [ target ] ) ->
+            Part target step
+
+        ( Apply _ _, head :: rest ) ->
+            Apply head rest
+
+        ( Negate _, [ item ] ) ->
+            Negate item
+
+        ( If _ _ _, [ condition, yes, no ] ) ->
+            If condition yes no
+
+        ( Let parameter _ _, [ value, body ] ) ->
+            Let parameter value body
+
+        ( Match _ tree branches, subject :: rest ) ->
+            Match subject tree (List.map2 (\( parameters, _ ) body -> ( parameters, body )) branches rest)
+
+        ( _, [] ) ->
+            op
+
+        _ ->
+            Impossible "code has other parts than it had"
+
+
+mapChildren : (Code -> Code) -> Code -> Code
+mapChildren change code =
+    let
+        (Code kind site op) =
+            code
+    in
+    case children code of
+        [] ->
+            code
+
+        items ->
+            Code kind site (op |> withChildren (List.map change items))
+
+
+{-| The code with a change to its own types, but not to those of its parts or of what it calls.
+-}
+retyped : (Type -> Type) -> Code -> Code
+retyped change (Code kind site op) =
+    Code (change kind) site <|
+        case op of
+            External view types items ->
+                External view (List.map change types) items
+
+            Let parameter value body ->
+                Let (retypedParameter change parameter) value body
+
+            Match subject tree branches ->
+                branches
+                    |> List.map (Tuple.mapFirst (List.map (retypedParameter change)))
+                    |> Match subject (Core.retyped change tree)
+
+            _ ->
+                op
+
+
+retypedParameter : (Type -> Type) -> Parameter -> Parameter
+retypedParameter change parameter =
+    { parameter | kind = change parameter.kind }
+
+
 {-| Goes through code and all its parts, each before its own parts.
 -}
 fold : (Code -> state -> state) -> Code -> state -> state
