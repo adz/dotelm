@@ -22,6 +22,8 @@ type Reached = {
     Starts: bool
     /// The texts in the tests' own code, such as names of files.
     TestTexts: HashSet<string>
+    /// The texts in all code that is reached.
+    Texts: HashSet<string>
     Methods: int
 }
 
@@ -192,7 +194,7 @@ type Program(own: string list, answers: (string * string * string) list) =
     /// `whole` are types of which every method counts.
     member _.From (starts: MethodDefinition seq) (whole: TypeDefinition seq) : Reached =
         let seen, waiting = Array.zeroCreate<bool> next.Count, Stack<int>()
-        let inTests = HashSet<string>()
+        let inTests, everywhere = HashSet<string>(), HashSet<string>()
         let mutable started = false
         let mutable sum, count = UInt128.Zero, 0
         let reach place =
@@ -212,5 +214,6 @@ type Program(own: string list, answers: (string * string * string) list) =
             count <- count + 1
             started <- started || launches[place]
             if ofTests[place] then inTests.UnionWith said[place]
+            everywhere.UnionWith said[place]
             Array.iter reach next[place]
-        { Fingerprint = sum.ToString "x32"; Starts = started; TestTexts = inTests; Methods = count }
+        { Fingerprint = sum.ToString "x32"; Starts = started; TestTexts = inTests; Texts = everywhere; Methods = count }

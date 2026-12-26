@@ -167,13 +167,15 @@ let private library =
         let isAny = BindingFlags.Static ||| BindingFlags.Public ||| BindingFlags.NonPublic
         target.Assembly.GetType(home).GetMethod("fromList", isAny).MakeGenericMethod types)
 
-/// What modules offer is large, and one module is imported by many.
-let private interfaces = Runtime.CompilerServices.ConditionalWeakTable<obj, obj>()
+/// What modules offer is large, and one module is imported by many. A type is in each expression that has it.
+/// Two programs with the same Elm code each have types of their own.
+let private known = remembered (fun (_: Type) -> Runtime.CompilerServices.ConditionalWeakTable<obj, obj>())
 
 /// An F# value as one of the type `target` in the Elm version.
 let rec toElm (target: Type) (value: obj) : obj =
     match value with
-    | :? Checking.Interface -> interfaces.GetValue(value, (fun _ -> converted target value))
+    | :? Checking.Interface
+    | :? Checking.Type -> (known target).GetValue(value, (fun _ -> converted target value))
     | _ -> converted target value
 
 and private converted target value =
@@ -240,17 +242,46 @@ let private numberOf (digits: string) =
     else
         Lexer.number digits
 
-/// The first place where a value of the Elm version is not what the F# one is, with both values.
-let rec difference (target: Type) (path: string) (ours: obj) (theirs: obj) : string option =
+/// Where two values differ, as the steps that lead there, and what is there.
+type private Difference = { Steps: string list; Said: string }
+
+let private below step found = found |> Option.map (fun it -> { it with Steps = step :: it.Steps })
+
+let private unlike said = Some { Steps = []; Said = said }
+
+/// The value in Elm of each type that was compared part by part. An expression has its type written out in full, and
+/// many have the same one. The equality that a program has for its own types is far quicker than going by the names of
+/// fields, so that is done once for each type.
+type private Types() =
+    let isEqual (one: obj) (other: obj) = Equality.Equal<ElmValue>(one :?> ElmValue, other :?> ElmValue, "", 0L)
+    let byPlace = Generic.Dictionary<obj, obj>(HashIdentity.Reference)
+    let byValue = Generic.Dictionary<Checking.Type, obj>(HashIdentity.Structural)
+    member _.IsSame(ours: Checking.Type, theirs: obj) =
+        match byPlace.TryGetValue ours with
+        | true, found -> obj.ReferenceEquals(found, theirs) || isEqual found theirs
+        | _ ->
+            match byValue.TryGetValue ours with
+            | true, found when isEqual found theirs ->
+                byPlace[ours] <- found
+                true
+            | _ -> false
+    member _.Add(ours: Checking.Type, theirs: obj) =
+        byPlace[ours] <- theirs
+        byValue[ours] <- theirs
+
+let rec private compared (same: Types) (target: Type) (ours: obj) (theirs: obj) =
     let several item ours theirs =
-        let ours, theirs = List.ofSeq ours, List.ofSeq theirs
-        if List.length ours <> List.length theirs then
-            let texts = ours |> List.map (sprintf "%A") |> String.concat "\n"
-            Some $"{path}: {ours.Length} and {theirs.Length} items\n{texts}\nElm:\n{theirs}"
+        let ours, theirs = Array.ofSeq ours, Array.ofSeq theirs
+        if ours.Length <> theirs.Length then
+            let texts = ours |> Array.map (sprintf "%A") |> String.concat "\n"
+            unlike $"{ours.Length} and {theirs.Length} items\n{texts}\nElm:\n{List.ofArray theirs}"
         else
             Seq.zip ours theirs
             |> Seq.indexed
-            |> Seq.tryPick (fun (index, (one, other)) -> difference item $"{path}[{index}]" one other)
+            |> Seq.tryPick (fun (index, (one, other)) ->
+                match compared same item one other with
+                | None -> None
+                | found -> below $"[{index}]" found)
     match shapeOf target with
     | Listed item -> several item (items ours) (listItems theirs)
     | Members item -> several item (items ours) (pairs (read theirs "Item0") [] |> List.map fst)
@@ -259,21 +290,32 @@ let rec difference (target: Type) (path: string) (ours: obj) (theirs: obj) : str
         match several key (Seq.map Array.head ours) (Seq.map fst theirs) with
         | None ->
             Seq.zip ours theirs
-            |> Seq.tryPick (fun (one, (key, other)) -> difference item $"{path}[{key}]" one[1] other)
+            |> Seq.tryPick (fun (one, (key, other)) ->
+                match compared same item one[1] other with
+                | None -> None
+                | found -> below $"[{key}]" found)
         | found -> found
     | Optional item ->
         match ours, word (theirs.GetType()) with
         | null, "Nothing" -> None
-        | null, _ -> Some $"{path}: nothing and {theirs}"
-        | _, "Nothing" -> Some $"{path}: {ours} and nothing"
-        | _ -> difference item path (unionCase ours |> snd |> Array.head) (read theirs "Item0")
-    | Record shape -> fields path shape (fieldValues shape (word target = "ElmTuple") ours) theirs
+        | null, _ -> unlike $"nothing and {theirs}"
+        | _, "Nothing" -> unlike $"{ours} and nothing"
+        | _ -> compared same item (unionCase ours |> snd |> Array.head) (read theirs "Item0")
+    | Record shape -> fields same shape (fieldValues shape (word target = "ElmTuple") ours) theirs
     | Cases cases ->
-        let case, values = caseOf target cases ours
-        if word (theirs.GetType()) <> case.Name then
-            Some $"{path}: {ours} and {theirs}"
-        else
-            fields $"{path}.{case.Name}" case values theirs
+        match ours with
+        | :? Checking.Type as kind when same.IsSame(kind, theirs) -> None
+        | _ ->
+            let case, values = caseOf target cases ours
+            if word (theirs.GetType()) <> case.Name then
+                unlike $"{ours} and {theirs}"
+            else
+                match fields same case values theirs, ours with
+                | None, (:? Checking.Type as kind) ->
+                    same.Add(kind, theirs)
+                    None
+                | None, _ -> None
+                | found, _ -> below $".{case.Name}" found
     | Plain ->
         match ours, theirs with
         | (:? NumericLiteral as number), (:? string as digits) when numberOf digits = number -> None
@@ -282,9 +324,18 @@ let rec difference (target: Type) (path: string) (ours: obj) (theirs: obj) : str
         | (:? Rune as character), (:? string as text) when string character = text -> None
         | null, _ -> None
         | _ when ours.Equals theirs -> None
-        | _ -> Some $"{path}: {ours} and {theirs}"
+        | _ -> unlike $"{ours} and {theirs}"
 
-and private fields path shape values theirs =
-    Seq.zip shape.Fields values
-    |> Seq.tryPick (fun (field, value) ->
-        difference field.FieldType $"{path}.{field.Name}" value (field.GetValue theirs))
+and private fields same shape values theirs =
+    let mutable found, index = None, 0
+    while found.IsNone && index < shape.Fields.Length do
+        let field = shape.Fields[index]
+        found <- compared same field.FieldType values[index] (field.GetValue theirs)
+        if found.IsSome then found <- below $".{field.Name}" found
+        index <- index + 1
+    found
+
+/// The first place where a value of the Elm version is not what the F# one is, with both values.
+let difference (target: Type) (path: string) (ours: obj) (theirs: obj) : string option =
+    compared (Types()) target ours theirs
+    |> Option.map (fun found -> path + String.concat "" found.Steps + ": " + found.Said)

@@ -442,3 +442,60 @@ let ``every value in a finished program has a name of its own`` () =
                 if count > 1 then $"{method.Name} {local}"
     ]
     Assert.Empty shared
+
+/// `start` and `add` are called from .NET, which may use the same value as often as it likes.
+let private hosted =
+    """module Hosted exposing (..)
+
+import Array exposing (Array)
+
+
+type alias Model =
+    { counts : Array Int, total : Int }
+
+
+type Tree
+    = Leaf
+    | Node Tree Int Tree
+
+
+start : Model
+start =
+    { counts = Array.repeat 3 0, total = 0 }
+
+
+add : Int -> Model -> Model
+add place model =
+    { model | counts = Array.set place 1 model.counts, total = model.total + 1 }
+
+
+tree : Tree
+tree =
+    Node Leaf 1 Leaf
+
+
+grow : Tree -> Tree
+grow found =
+    case found of
+        Leaf ->
+            Leaf
+
+        Node left value right ->
+            Node left (value + 1) right
+"""
+
+[<Fact>]
+let ``a value that other .NET code still has is not changed`` () =
+    let running = started Emit.finished "Hosted" hosted [ "start"; "add"; "tree"; "grow" ]
+    running.Start()
+    let home = running.Assembly.GetType "Hosted"
+    let shown (value: obj) =
+        typeof<Display>.GetMethod("Of").MakeGenericMethod(value.GetType()).Invoke(null, [| value |]) :?> string
+    let call name (given: obj list) = home.GetMethod(name: string).Invoke(null, List.toArray given)
+    let start, tree = home.GetProperty("start").GetValue null, home.GetProperty("tree").GetValue null
+    let before = running.Show("Hosted", "start"), running.Show("Hosted", "tree")
+    let once = call "add" [ 1L; start ]
+    call "add" [ 2L; once ] |> ignore
+    call "grow" [ tree ] |> ignore
+    Assert.Equal(before, (running.Show("Hosted", "start"), running.Show("Hosted", "tree")))
+    Assert.Equal<string>("{ counts = Array.fromList [0,1,0], total = 1 }", shown once)

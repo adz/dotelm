@@ -5,6 +5,7 @@ open System.IO
 open System.Reflection
 open DotElm.Compiler
 open DotElm.Compiler.Checking
+open DotElm.Compiler.Generate
 open DotElm.Tests.Libraries
 
 let private program =
@@ -40,8 +41,13 @@ let private program =
                  entry "ShownTypes" "declared"
                  entry "ShownTypes" "hint"
              ]
-             |> Generated.image (Bootstrap.contents catalog.Value) modules
-             |> Generated.Running
+             // Finished, as its users have it, and because the tests wait for it.
+             |> fun roots ->
+                 Emit.finished "Program" Generated.library (Bootstrap.contents catalog.Value) modules roots None
+         let program =
+             match program with
+             | Ok image -> Generated.Running image
+             | Error problems -> failwith (String.concat "\n" problems)
          program.Start()
          program)
 

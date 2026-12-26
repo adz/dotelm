@@ -65,9 +65,9 @@ let arityOf (modules: Map<ModuleId, Module>) =
                 | None -> view, (Arrows.split scheme.Body |> fst |> List.length)
     ]
 
-let private views = lazy (native.Value.Functions |> Seq.map _.Key |> Set.ofSeq)
+let internal views = lazy (native.Value.Functions |> Seq.map _.Key |> Set.ofSeq)
 
-/// Both steps, each on what F# makes of the one before.
+/// The three steps that shorten a program, each on what F# makes of the one before.
 let private shortened (modules: Map<ModuleId, Module>) =
     let compare home name (given: obj list) (expected: Map<ModuleId, Module>) =
         let takes, result = InElm.typesOf home name
@@ -130,26 +130,20 @@ let private sameFinished (program: Flat.Program) =
     compare "Marks" [ List.map methodOf needed.Methods ] (fun () -> List.map methodOf (Marks.run needed).Methods)
     special.Methods.Length - program.Methods.Length, not (obj.ReferenceEquals(bare, special))
 
-/// `inElm` has the modules as values of the Elm version.
-let private sameAs inElm modules roots =
+let private same modules roots =
     let contents = Bootstrap.contents catalog.Value
     let arity = arityOf modules
     let ours = Flat.build modules contents (fun view -> arity[view]) roots
     let given, result = InElm.typesOf "Flattening" "flatten"
-    let values: obj list = [ contents; arity; roots ]
-    let theirs = InElm.call "Flattening" "flatten" (inElm :: List.map2 ElmValues.toElm given.Tail values)
+    let values: obj list = [ List.ofSeq modules.Values; contents; arity; roots ]
+    let theirs = InElm.call "Flattening" "flatten" (List.map2 ElmValues.toElm given values)
     match ElmValues.difference result "" (programOf ours) theirs with
     | Some difference -> failwith difference
     | None ->
         sameNeeded ours
         // These change the methods, so they get a program of their own.
-        Flat.build modules contents (fun view -> arity[view]) roots |> sameFinished |> ignore
-        ours
-
-let private converted (modules: Map<ModuleId, Module>) =
-    ElmValues.toElm (fst (InElm.typesOf "Inlining" "inline")).Head (List.ofSeq modules.Values)
-
-let private same modules roots = sameAs (converted modules) modules roots
+        let versions, isBare = Flat.build modules contents (fun view -> arity[view]) roots |> sameFinished
+        ours, versions, isBare
 
 let everything (modules: Map<ModuleId, Module>) isRoot = [
     for KeyValue(_, item) in modules do
@@ -210,6 +204,7 @@ let rare =
         "equal a = Dict.fromList [ ( 1, a ) ] == Dict.empty"
         "updated r = { r | x = r.x + 1 }"
         "both r = ( updated r, x (Open r) )"
+        "versions = ( updated { x = List.length [] }, updated { x = List.length [], y = () } )"
         "apply f a = f a"
         "reversed items = List.foldl (::) [] (List.reverse items)"
         "firstLetter text = List.head (String.toList (String.dropLeft 2 text))"
@@ -273,7 +268,9 @@ let other =
 [<Fact>]
 let ``rare uses of functions, values and records become the same methods`` () =
     let modules, _ = coreOf [ moduleOf other; moduleOf rare ]
-    let program = same modules (everything modules (fun name -> name.Module.Package = "app"))
+    let program, versions, isBare = same modules (everything modules (fun name -> name.Module.Package = "app"))
+    Assert.True(versions > 0, "no method got a version")
+    Assert.True(isBare, "no type was left out")
     Assert.Contains(program.Methods, fun item -> not item.Captures.IsEmpty)
     Assert.Contains(program.Methods, _.Delayed)
     Assert.Contains(program.Contents, fun entry -> entry.Key.Name = "Dict")
@@ -282,27 +279,5 @@ let ``rare uses of functions, values and records become the same methods`` () =
 [<Fact>]
 let ``all that the libraries define becomes the same methods`` () =
     let modules, _ = coreOf []
-    let program = same modules (everything modules (fun _ -> true))
+    let program, _, _ = same modules (everything modules (fun _ -> true))
     Assert.True(program.Methods.Length > 500, $"{program.Methods.Length} methods")
-
-[<Fact>]
-let ``the compiler in Elm becomes the same methods`` () =
-    let files = Directory.GetFiles(Path.Combine(root, "src/DotElm.InElm/src"), "*.elm") |> Array.sort
-    let modules, _ = coreOf [ for path in files -> moduleOf (File.ReadAllText path) ]
-    // The steps in Elm go on from what the one before them made.
-    let given = ElmValues.toElm (fst (InElm.typesOf "Shortcuts" "shorten")).Head views.Value
-    let joined = InElm.call "Joining" "join" [ given; converted modules ]
-    let inElm = InElm.call "Inlining" "inline" [ InElm.call "Shortcuts" "shorten" [ given; joined ] ]
-    let program =
-        everything modules (fun name -> name.Module.Package = "app")
-        |> sameAs inElm (Joining.run native.Value modules |> Shortcuts.run native.Value |> Inlining.run)
-    Assert.True(program.Methods.Length > 1000)
-    let methods = program.Methods.Length
-    let more = (InPlace.run program).Methods.Length - methods
-    Assert.True(more > 10, $"{more} methods that are given a new record")
-    let roots = everything modules (fun name -> name.Module.Package = "app")
-    let versions, isBare =
-        let arity = arityOf modules
-        Flat.build modules (Bootstrap.contents catalog.Value) (fun view -> arity[view]) roots |> sameFinished
-    Assert.True(versions > 0, "no method got a version")
-    Assert.True(isBare, "no type was left out")

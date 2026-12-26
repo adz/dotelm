@@ -17,6 +17,7 @@ import Dict exposing (Dict)
 import Flat exposing (Method)
 import Flattening exposing (Layout)
 import Instructions exposing (Home, Outside)
+import Marks
 import Naming exposing (Names, generic, homeName, recordName, typeText)
 import Reached exposing (Reached)
 import Set
@@ -767,8 +768,17 @@ published env called =
                 [ "ldsfld $" ++ id ]
 
             else
-                List.indexedMap (\index _ -> "ldarg " ++ String.fromInt index) called.parameters
-                    ++ [ "call @" ++ id ++ types ]
+                (List.indexedMap taken called.parameters |> List.concat) ++ [ "call @" ++ id ++ types ]
+
+        taken index { kind } =
+            ("ldarg " ++ String.fromInt index)
+                :: (if called.isMarked && Marks.isMarkable kind then
+                        -- The caller may use it again.
+                        [ "call DotElm.Marks::Shared<" ++ typeText names kind ++ ">" ]
+
+                    else
+                        []
+                   )
     in
     method
         { attributes = attributes

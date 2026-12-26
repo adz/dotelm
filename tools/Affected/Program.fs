@@ -1,8 +1,10 @@
 /// Which tests can come out differently from when they last passed: those that reach code or files that changed.
 ///     affected show       says how many tests there are and how many are affected
-///     affected filter     prints them as a filter for dotnet test, "all" for too many, or nothing
+///     affected filter     prints them as a filter for dotnet test, "all" for every test, or nothing
 ///     affected why NAME   says what the tests with this in their name reach
 ///     affected passed     remembers that every test passes as it was at the last filter
+///     affected passed F   the same for the tests that passed in F, the results of `dotnet test --logger trx`
+/// The copies of this repository share what is remembered, as a test with the same fingerprint passes in each.
 module Affected.Program
 
 open System
@@ -12,11 +14,10 @@ open System.IO
 open System.Security.Cryptography
 open System.Text
 open System.Text.Json
+open System.Xml.Linq
 open Affected.Code
 
 let private folder = "tests/DotElm.Tests/bin/Debug/net10.0"
-/// A command line can't hold every name.
-let private most = 400
 
 let private combined (parts: string seq) =
     String.Join("\n", parts) |> Encoding.UTF8.GetBytes |> SHA256.HashData |> Convert.ToHexString
@@ -26,8 +27,8 @@ let private files () =
     let start = ProcessStartInfo("git", RedirectStandardOutput = true)
     for argument in [ "ls-files"; "-z"; "--cached"; "--others"; "--exclude-standard" ] do
         start.ArgumentList.Add argument
-    use git = Process.Start start
-    git.StandardOutput.ReadToEnd().Split('\000', StringSplitOptions.RemoveEmptyEntries)
+    use listing = Process.Start start
+    listing.StandardOutput.ReadToEnd().Split('\000', StringSplitOptions.RemoveEmptyEntries)
     |> Array.filter File.Exists
     |> Array.distinct
     |> Array.sort
@@ -38,6 +39,10 @@ let private contents paths =
 let private isCode (path: string) =
     (path.StartsWith "src/" || path.StartsWith "tests/" || path.StartsWith "tools/")
     && (path.EndsWith ".fs" || path.EndsWith ".cs")
+
+/// The compiler in Elm. Whatever uses it has to name its folder: here, or among the files of the installed tool.
+let private isInElm (path: string) = path.StartsWith "src/DotElm.InElm/"
+let private namesInElm (text: string) = text.Contains "DotElm.InElm" || text.Contains "native"
 
 let private isDocument (path: string) = path.EndsWith ".md" && not (path.Contains "/fixtures/")
 
@@ -57,9 +62,10 @@ let private tests () =
     let everywhere =
         combined [
             (let found = Program(libraries, []) in (found.From [] found.Types).Fingerprint)
-            files |> Array.filter (fun path -> not (isCode path || isDocument path)) |> contents
+            files |> Array.filter (fun path -> not (isCode path || isDocument path || isInElm path)) |> contents
         ]
     let sources = lazy (files |> Array.filter isCode |> contents)
+    let inElm = lazy (files |> Array.filter isInElm |> contents)
     let documents = lazy (files |> Array.filter isDocument |> contents)
     let tool = program.Types |> List.filter (fun item -> item.Module.Assembly.Name.Name = "dotelm")
     let client = lazy (files |> Array.filter (fun path -> path.StartsWith "src/DotElm.Cli.Client/") |> contents)
@@ -86,13 +92,18 @@ let private tests () =
                     found.Fingerprint
                     Convert.ToHexString attributes
                     if first.Starts then client.Value
+                    if found.Texts |> Seq.exists namesInElm then inElm.Value
                     if reads ".fs" || reads ".cs" then sources.Value
                     if reads ".md" || reads "docs" || reads "README" then documents.Value
                 ],
                 found.Methods
     ]
 
-let private kept = Path.Combine(folder, "passed.json")
+let private git (arguments: string list) =
+    use started = Process.Start(ProcessStartInfo("git", arguments, RedirectStandardOutput = true))
+    started.StandardOutput.ReadToEnd().Trim()
+
+let private kept = Path.Combine(git [ "rev-parse"; "--git-common-dir" ], "affected-passed.json")
 /// What `filter` saw. A file that changes while the tests run is not one that passed.
 let private running = Path.Combine(folder, "running.json")
 
@@ -103,29 +114,65 @@ let private escaped (name: string) =
         text.Append letter |> ignore
     text.ToString()
 
+/// The fingerprints that each test passed with, the newest first.
 let private remembered () =
     if File.Exists kept then
-        JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText kept)
+        JsonSerializer.Deserialize<Dictionary<string, string array>>(File.ReadAllText kept)
     else
         Dictionary()
 
-let private remember (all: (string * string * int) list) =
-    let now = Dictionary<string, string>()
-    for name, text, _ in all do
-        now[name] <- text
-    File.WriteAllText(running, JsonSerializer.Serialize now)
+/// A test is remembered as it was in this many versions.
+let private versions = 20
 
-let private printFilter (affected: string list) =
-    if affected.Length > most then
-        printfn "all"
-    elif not affected.IsEmpty then
-        affected |> List.map (fun name -> "FullyQualifiedName=" + escaped name) |> String.concat "|" |> printfn "%s"
+/// `isPassed` says of which tests to remember that they pass.
+let private remember isPassed =
+    let now = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText running)
+    let all = remembered ()
+    for KeyValue(name, text) in now do
+        if isPassed name then
+            let before =
+                match all.TryGetValue name with
+                | true, found -> found
+                | _ -> [||]
+            all[name] <- Array.append [| text |] before |> Array.distinct |> Array.truncate versions
+    // Another copy of the repository may read it at any time.
+    let written = Path.Combine(folder, "passed.json")
+    File.WriteAllText(written, JsonSerializer.Serialize all)
+    File.Move(written, kept, true)
+
+/// The tests of which every case passed.
+let private passedIn (results: string) =
+    let named name (item: XElement) = item.Name.LocalName = name
+    let value name (item: XElement) = item.Attribute(XName.Get name).Value
+    let items = XDocument.Load(results).Descendants() |> Array.ofSeq
+    let names =
+        dict [
+            for test in items |> Array.filter (named "UnitTest") do
+                let code = test.Elements() |> Seq.find (named "TestMethod")
+                value "id" test, value "className" code + "." + value "name" code
+        ]
+    // The name of a case has its arguments, and that of the test has not.
+    let cases =
+        items
+        |> Array.filter (named "UnitTestResult")
+        |> Array.map (fun item -> names[value "testId" item], value "outcome" item = "Passed")
+    let failed = cases |> Array.filter (snd >> not) |> Array.map fst |> Set.ofArray
+    Set.difference (cases |> Array.map fst |> Set.ofArray) failed
+
+/// Names either the tests to run or those to leave out, whichever are fewer: a command line can't hold every name.
+let private printFilter (affected: string list) (others: string list) =
+    let named sign separator names =
+        names |> List.map (fun name -> "FullyQualifiedName" + sign + escaped name) |> String.concat separator
+    if affected.IsEmpty then ()
+    elif others.IsEmpty then printfn "all"
+    elif affected.Length < others.Length then printfn "%s" (named "=" "|" affected)
+    else printfn "%s" (named "!=" "&" others)
 
 let private run arguments =
     let before, all = remembered (), tests ()
     let isAffected (name, now) =
         match before.TryGetValue name with
-        | true, old -> old <> now
+        | true, old -> not (Array.contains now old)
         | _ -> true
     let affected = [
         for name, now, _ in all do
@@ -136,8 +183,12 @@ let private run arguments =
         printfn $"{affected.Length} of {all.Length} tests are affected."
         0
     | [| "filter" |] ->
-        remember all
-        printFilter affected
+        File.WriteAllText(running, JsonSerializer.Serialize(dict [ for name, now, _ in all -> name, now ]))
+        let isLeft = Set.ofList affected
+        printFilter affected [
+            for name, _, _ in all do
+                if not (isLeft.Contains name) then name
+        ]
         0
     | [| "why"; part: string |] ->
         for name, now, methods in all do
@@ -151,8 +202,11 @@ let private run arguments =
 
 [<EntryPoint>]
 let main arguments =
-    if arguments = [| "passed" |] then
-        File.Move(running, kept, true)
+    match arguments with
+    | [| "passed" |] ->
+        remember (fun _ -> true)
         0
-    else
-        run arguments
+    | [| "passed"; results |] ->
+        remember (passedIn results).Contains
+        0
+    | _ -> run arguments

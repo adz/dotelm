@@ -907,8 +907,13 @@ type private Writer
          | (true, accessor), _ -> il.Emit(OpCodes.Call, methodAt accessor own)
          | _, (true, field) -> il.Emit(OpCodes.Ldsfld, field)
          | _ ->
-             for index in 0 .. item.Parameters.Length - 1 do
+             item.Parameters
+             |> List.iteri (fun index parameter ->
                  il.Emit(OpCodes.Ldarg, int16 index)
+                 // The caller may use it again.
+                 if item.IsMarked && Marks.isMarkable parameter.Type then
+                     let kind = this.Clr types parameter.Type
+                     il.Emit(OpCodes.Call, typeof<Marks>.GetMethod("Shared").MakeGenericMethod kind))
              il.Emit(OpCodes.Call, methodAt this.Builders[item.Id] own))
         il.Emit OpCodes.Ret
         if asProperty then home.DefineProperty(item.Name, PropertyAttributes.None, result, null).SetGetMethod made

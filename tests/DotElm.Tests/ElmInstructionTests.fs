@@ -214,10 +214,36 @@ let private asked isFinished modules (roots: GlobalName list) =
     ]
     program, given
 
-let private same isFinished modules roots =
-    let program, given = asked isFinished modules roots
+let private written given =
     let takes, _ = InElm.typesOf "Classes" "write"
-    let text = string (InElm.call "Classes" "write" (List.map2 ElmValues.toElm takes given))
+    string (InElm.call "Classes" "write" (List.map2 ElmValues.toElm takes given))
+
+/// The text of a finished program when each step in Elm goes on from what the one before it made.
+let private allInElm (modules: Map<ModuleId, Module>) (roots: GlobalName list) given =
+    let elm home name index (value: obj) = ElmValues.toElm (fst (InElm.typesOf home name)).[index] value
+    let views = ElmFlatTests.views.Value
+    let joined =
+        InElm.call "Joining" "join" [ elm "Joining" "join" 0 views; elm "Joining" "join" 1 (List.ofSeq modules.Values) ]
+    let short = InElm.call "Shortcuts" "shorten" [ elm "Shortcuts" "shorten" 0 views; joined ]
+    let modules' = Joining.run Generated.library modules |> Shortcuts.run Generated.library |> Inlining.run
+    let program =
+        InElm.call "Flattening" "flatten" [
+            InElm.call "Inlining" "inline" [ short ]
+            elm "Flattening" "flatten" 1 (Bootstrap.contents catalog.Value)
+            elm "Flattening" "flatten" 2 (ElmFlatTests.arityOf modules')
+            elm "Flattening" "flatten" 3 roots
+        ]
+    let finished =
+        InElm.call "Finishing" "finish" [
+            elm "Finishing" "finish" 0 (Set.ofSeq Generated.library.Types.Keys)
+            elm "Finishing" "finish" 1 roots
+            program
+        ]
+    string (InElm.call "Classes" "write" (List.mapi (elm "Classes" "write") (List.truncate 4 given) @ [ finished ]))
+
+let private same isFinished modules roots write =
+    let program, given = asked isFinished modules roots
+    let text: string = write given
     let theirs = partsOf text
     let image =
         let write = if isFinished then Emit.finished else Emit.run
@@ -262,7 +288,8 @@ let private sameFinished modules roots =
 
 [<Theory; InlineData false; InlineData true>]
 let ``rare uses of functions, values and records become the same program`` isFinished =
-    let program, image, written = same isFinished <|| rare ()
+    let modules, roots = rare ()
+    let program, image, written = same isFinished modules roots written
     Assert.True(program.Methods.Length > 100)
     if isFinished then sameFinished <|| rare ()
     let values image =
@@ -278,21 +305,19 @@ let ``rare uses of functions, values and records become the same program`` isFin
     Assert.Equal<string list>(expected, values written)
 
 /// Writing `rare` with the compiler that Elm wrote uses most of that compiler.
-[<Theory; InlineData false; InlineData true>]
-let ``the compiler in Elm writes itself, and what it wrote works`` isFinished =
+[<Fact>]
+let ``the compiler in Elm writes itself, and what it wrote works`` () =
     let files = Directory.GetFiles(Path.Combine(root, "src/DotElm.InElm/src"), "*.elm") |> Array.sort
     let modules, _ = coreOf [ for path in files -> moduleOf (File.ReadAllText path) ]
     let roots = ElmFlatTests.everything modules (fun name -> name.Module.Package = "app")
-    let program, _, written = same isFinished modules roots
+    let program, _, image = same true modules roots (allInElm modules roots)
     Assert.True(program.Methods.Length > 1000)
-    let running = Generated.Running written
+    let running = Generated.Running image
     running.Start()
     let write = running.Assembly.GetType("Classes").GetMethod("write")
-    let _, given = asked isFinished <|| rare ()
+    let _, given = asked true <|| rare ()
     let text (method: MethodInfo) =
         let takes = [ for item in method.GetParameters() -> item.ParameterType ]
         let given = List.map2 ElmValues.toElm takes given |> List.toArray
         string (method.Invoke(null, BindingFlags.DoNotWrapExceptions, null, given, null))
-    let takes, _ = InElm.typesOf "Classes" "write"
-    let expected = string (InElm.call "Classes" "write" (List.map2 ElmValues.toElm takes given))
-    Assert.Equal(expected, text write)
+    Assert.Equal(written given, text write)
