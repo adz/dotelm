@@ -10,6 +10,9 @@ open Xunit
 
 let private value found = found |> Host.run |> Result.defaultWith (fun problem -> failwith $"{problem}")
 
+let private errorsOf folder library part =
+    Told.errors folder library part |> Option.defaultWith (fun () -> failwith "the compiler in Elm did not answer")
+
 let private inProject (files: (string * string) list) work =
     let folder = Directory.CreateTempSubdirectory "dotelm-"
     try
@@ -34,8 +37,7 @@ let private same (files: (string * string) list) =
             |> value
             |> fun catalog -> Catalogs.forProject folder catalog |> value
         let ours = (Session.check sources catalog).Diagnostics
-        let theirs =
-            Told.errors folder library |> Option.defaultWith (fun () -> failwith "the compiler in Elm did not answer")
+        let theirs = errorsOf folder library Project.Part.Program
         Assert.Equal(Diagnostics.text ours, Diagnostics.text theirs)
         Assert.Equal(
             Diagnostics.json (Diagnostics.lineAt sources) ours,
@@ -89,3 +91,33 @@ let ``the settings of a project count`` () =
     let library =
         "elm.json", """{ "type": "package", "name": "a/b", "version": "1.0.0", "exposed-modules": [ "Out" ] }"""
     Assert.NotEqual<string list>(same foreign, same (library :: foreign))
+
+/// `--libraries` leaves the work to the compiler in F#, as the one in Elm only knows the packages of the tool.
+[<Fact>]
+let ``a check tells errors in rules and tests as the compiler in F# does`` () =
+    Native.compiler |> value |> ignore
+    let test body =
+        "module CountTests exposing (suite)\n\nimport Count\nimport Expect\nimport Test exposing (Test, test)\n\n\n"
+        + $"suite : Test\nsuite =\n    test \"one\" (\\_ -> Expect.equal 2 ({body}))\n"
+    let project body rule = [
+        source "Count" "next : Int -> Int\nnext number = number + 1"
+        "tests/CountTests.elm", test body
+        "checks/Rules.elm",
+        $"module Rules exposing (..)\n\nimport Count\n\n\ngrows : Int -> Bool\ngrows number = {rule}\n"
+    ]
+    let check folder more = VerificationTests.invoke ([ "check"; "--project"; folder; "--alone" ] @ more)
+    for body, rule, expected in
+        [
+            "Count.next 1", "Count.next 1 == 2", 0
+            "Count.next \"1\"", "Count.next 1 == 2", 1
+            "Count.next 1", "Count.last number", 1
+            "Fuzz.int", "Test.fuzz", 1
+        ] do
+        inProject (project body rule) (fun folder ->
+            let library: Native.Own = { RepeatedImports = RepeatedImports.Refused; Folders = []; Code = [] }
+            let found = errorsOf folder library Project.Part.Everything
+            Assert.Equal((body, expected = 1), (body, not found.IsEmpty))
+            let code, said, _ = check folder []
+            let slowCode, slowSaid, _ = check folder [ "--libraries"; Project.libraries ]
+            Assert.Equal((expected, slowSaid), (code, said))
+            Assert.Equal(expected, slowCode))

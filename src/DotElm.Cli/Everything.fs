@@ -44,6 +44,11 @@ let private mistake (diagnostic: Diagnostic) : Verification.Finding = {
     ExceptionReason = None
 }
 
+/// The answer for a project with these errors, in which nothing can be proved or tested yet.
+let withMistakes (problems: Diagnostic list) : Answer =
+    let nothing = TestSuite.nothing Verification.defaults
+    { Report = { nothing with Results = List.map mistake problems }; Says = true; Kept = 0 }
+
 /// Repeats kept recordings in the project. Modules are only lowered when the project has some.
 type RecordingCheck =
     Held.Held
@@ -101,11 +106,11 @@ type Checker
         | answer -> answer
 
     member _.Check(sources: SourceFile list) : Answer =
-        let nothing = TestSuite.nothing Verification.defaults
         let reply = update sources
         match (if reply.Diagnostics.IsEmpty then prove reply else Error reply.Diagnostics) with
-        | Error problems -> { Report = { nothing with Results = List.map mistake problems }; Says = true; Kept = 0 }
+        | Error problems -> withMistakes problems
         | Ok rules ->
+            let nothing = TestSuite.nothing Verification.defaults
             answers <- rules.Answers
             let report =
                 if List.exists TestAdapter.isSuite sources then

@@ -73,10 +73,10 @@ let private isLibrary (project: string) : Flow<Host, string, bool> = flow {
 }
 
 /// Every error in the project, or nothing when the compiler in F# has to look for them.
-let errors (project: string) (library: Native.Own) : Diagnostic list option =
+let errors (project: string) (library: Native.Own) (part: Project.Part) : Diagnostic list option =
     let asked = flow {
         let! isLibrary = isLibrary project
-        return! Native.errors project library isLibrary
+        return! Native.errors project library isLibrary part
     }
     match Host.run asked with
     | Ok found -> found |> Option.map read

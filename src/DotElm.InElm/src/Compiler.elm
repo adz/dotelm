@@ -281,7 +281,7 @@ arrows kind =
             0
 
 
-{-| A module has the name that its path says, after the last folder called `src`.
+{-| A module has the name that its path says, after the last folder called `src`, or after the one with checks or tests.
 -}
 written : ( String, String ) -> Project.Written
 written ( path, text ) =
@@ -302,7 +302,20 @@ written ( path, text ) =
                     []
                 |> List.reverse
     in
-    { name = name, path = path, text = text }
+    { name = withoutFolder folders name, path = path, text = text }
+
+
+withoutFolder : List String -> List String -> List String
+withoutFolder folders name =
+    case ( folders, name ) of
+        ( "checks" :: _, "checks" :: rest ) ->
+            rest
+
+        ( "tests" :: _, "tests" :: rest ) ->
+            rest
+
+        _ ->
+            name
 
 
 named : String -> GlobalName

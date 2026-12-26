@@ -627,6 +627,60 @@ let private stay (options: Options) catalog (checker: Everything.Checker) (place
     Resident.stay project (Resident.nameOf place.Key) check |> _.RunSynchronously(Host.live, stop.Token) |> ignore
     0
 
+/// What the compiler in Elm has to know of a project, unless the one in F# has to do the work.
+let private forElm (options: Options) (sources: SourceFile list) : Native.Own option =
+    match Settings.read options["--project"] |> Host.run with
+    // The compiler in Elm only knows the packages that come with the tool.
+    | Ok settings when not (options.ContainsKey "--libraries" || List.isEmpty sources) ->
+        Some {
+            RepeatedImports = settings.RepeatedImports
+            Folders = several "--library" options
+            Code = assemblies options |> List.except (typeof<DotElm.Core.Order>.Assembly :: Libraries.builtInCode)
+        }
+    | _ -> None
+
+/// The errors in a project with its checks and tests, if the compiler in Elm finds any. The one in F# takes several
+/// times as long, and is only needed for what comes after them.
+let private mistakesIn (options: Options) (sources: SourceFile list) : (string list * Everything.Answer) option =
+    forElm options sources
+    |> Option.bind (fun library ->
+        match Told.errors options["--project"] library Project.Part.Everything with
+        | None
+        | Some [] -> None
+        | Some errors -> Some(Bootstrap.noticesUnder library.RepeatedImports sources, Everything.withMistakes errors))
+
+/// The same, with the libraries. They are only needed when there is no mistake, but most programs have none, and
+/// loading them takes time.
+let private mistakesAndCatalog options sources =
+    flow {
+        let! looking = Flow.sync (fun () -> mistakesIn options sources) |> Flow.fork
+        let! catalog = Flow.sync (verificationCatalog options)
+        let! found = Fiber.join looking
+        return found, catalog
+    }
+    |> Flow.scoped
+    |> Host.get
+
+/// Says what one check finds, and gives the exit code. `stays` starts a process that goes on looking, if there may be
+/// one, and says whether it did.
+let private sayCheck (check: Resident.Check) say everywhere (stays: unit -> bool) =
+    let codeOf said =
+        match said with
+        | Resident.Code code -> Some code
+        | _ -> None
+    let first = check.First()
+    List.iter say first
+    let stays = stays ()
+    match List.tryPick codeOf first with
+    | Some code -> code
+    | None when stays && not everywhere ->
+        say Resident.Later
+        0
+    | None ->
+        let more = check.More(fun () -> true) |> Option.defaultValue [ Resident.Code 0 ]
+        List.iter say more
+        List.pick codeOf more
+
 let private checkEverything (options: Options) (surroundings: Surroundings) =
     let project = options["--project"]
     let sources = read (Project.checks project)
@@ -637,39 +691,29 @@ let private checkEverything (options: Options) (surroundings: Surroundings) =
     else
         let has = options.ContainsKey
         let everywhere = has "--all"
+        let goesOn = has "--watch" || has "--stay"
         let last = LastAnswer(options, sources)
-        let place = if has "--alone" || has "--watch" || has "--stay" then None else memoryOf options
+        let place = if has "--alone" || goesOn then None else memoryOf options
+        let stays () = place.IsSome && Resident.start () |> Host.get
+        let thorough catalog =
+            let checker = makeChecker options surroundings catalog
+            match memoryOf options with
+            | _ when has "--watch" ->
+                noticed catalog sources |> ignore
+                watchEverything checker project everywhere
+            | Some place when has "--stay" -> stay options catalog checker place
+            | _ -> sayCheck (checkOnce catalog checker sources everywhere) (tell last.Keep) everywhere stays
         let alone () =
-            match verificationCatalog options () with
-            | Error problems -> problem (Diagnostics.text problems)
-            | Ok catalog ->
-                let checker = makeChecker options surroundings catalog
-                match memoryOf options with
-                | _ when has "--watch" ->
-                    noticed catalog sources |> ignore
-                    watchEverything checker project everywhere
-                | Some place when has "--stay" -> stay options catalog checker place
-                | _ ->
-                    let say = tell last.Keep
-                    let check = checkOnce catalog checker sources everywhere
-                    let codeOf said =
-                        match said with
-                        | Resident.Code code -> Some code
-                        | _ -> None
-                    let first = check.First()
-                    List.iter say first
-                    let stays = place.IsSome && Resident.start () |> Host.get
-                    match List.tryPick codeOf first with
-                    | Some code -> code
-                    | None when stays && not everywhere ->
-                        say Resident.Later
-                        0
-                    | None ->
-                        let more = check.More(fun () -> true) |> Option.defaultValue [ Resident.Code 0 ]
-                        List.iter say more
-                        List.pick codeOf more
-        let isAgain = not (everywhere || has "--watch" || has "--stay")
-        match (if isAgain then last.Find() else None) with
+            match (if goesOn then None, verificationCatalog options () else mistakesAndCatalog options sources) with
+            | Some(notices, answer), _ ->
+                List.iter Say.asideLine notices
+                Say.text (Everything.text answer)
+                // The next check comes after an edit, and then finds one that remembers.
+                stays () |> ignore
+                Everything.exitCode answer
+            | None, Error problems -> problem (Diagnostics.text problems)
+            | None, Ok catalog -> thorough catalog
+        match (if everywhere || goesOn then None else last.Find()) with
         | Some(notices, words) ->
             List.iter Say.asideLine notices
             Say.text words
@@ -725,18 +769,6 @@ let private runImage (image: byte array) (services: DotElm.Services) =
 
 let private runMain (options: Options) = options |> Map.tryFind "--main" |> Option.defaultValue "Main.main"
 
-/// What the compiler in Elm has to know of a project, unless the one in F# has to do the work.
-let private forElm (options: Options) (sources: SourceFile list) : Native.Own option =
-    match Settings.read options["--project"] |> Host.run with
-    // The compiler in Elm only knows the packages that come with the tool.
-    | Ok settings when not (options.ContainsKey "--libraries" || List.isEmpty sources) ->
-        Some {
-            RepeatedImports = settings.RepeatedImports
-            Folders = several "--library" options
-            Code = assemblies options |> List.except (typeof<DotElm.Core.Order>.Assembly :: Libraries.builtInCode)
-        }
-    | _ -> None
-
 /// The program with what is said about its sources, unless the compiler in F# has to make it or say what is wrong.
 let private quickly (options: Options) place name sources purpose : KeptProgram.Program option =
     forElm options sources
@@ -752,7 +784,7 @@ let private errorsIn (options: Options) (sources: SourceFile list) : Result<Diag
     let quickly =
         forElm options sources
         |> Option.bind (fun library ->
-            Told.errors options["--project"] library
+            Told.errors options["--project"] library Project.Part.Program
             |> Option.map (fun errors -> Bootstrap.noticesUnder library.RepeatedImports sources, errors))
     match quickly with
     | Some(notices, errors) ->

@@ -102,11 +102,20 @@ let place root (path: string) : Flow<Host, FileSystemError, string> = flow {
         else path
 }
 
-/// Where a program is, and where its properties and tests are: those are not part of their modules' names.
-let private program, private everything = [ "src" ], [ "src"; "checks"; "tests" ]
+[<RequireQualifiedAccess; Struct>]
+type Part =
+    | Program
+    /// With its properties and tests.
+    | Everything
 
-let sourcesReader root = Reader(root, program)
-let checksReader root = Reader(root, everything)
+/// Where they are, which is not a part of their modules' names.
+let foldersOf part =
+    match part with
+    | Part.Program -> [ "src" ]
+    | Part.Everything -> [ "src"; "checks"; "tests" ]
+
+let sourcesReader root = Reader(root, foldersOf Part.Program)
+let checksReader root = Reader(root, foldersOf Part.Everything)
 
 /// Every Elm file under the project's `src`, named by where it is.
 let sources root = (sourcesReader root).Read()

@@ -181,12 +181,28 @@ let isFirst () =
     | Ok there -> not there
     | Error _ -> true
 
-/// What the compiler reads: everything of the packages and of the libraries in these folders, and the project's own.
-let private files (project: string) (libraries: string list) : Flow<Host, string, Given list * Given list> = flow {
+/// The packages that only tests may use.
+let private forTests: Flow<Host, string, Given list> = flow {
+    let at name = Path.Combine(Project.libraries, name)
+    let! signatures = under (at "verification-signatures") "library-signatures" "*.txt"
+    let! support = under (at "verification-support") "verification-support" "*.*"
+    return signatures @ support
+}
+
+/// The Elm files in this folder of the project, if there is one.
+let private ownIn (project: string) part : Flow<Host, string, Given list> = flow {
+    let folder = Path.Combine(Path.GetFullPath project, part)
+    let! there = FileSystem.directoryExists folder |> Flow.mapError string
+    if there then return! under folder part "*.elm" else return []
+}
+
+/// What the compiler reads: everything of the packages and of the libraries in these folders, and what the project has
+/// in these folders of its own.
+let private files project (libraries: string list) parts : Flow<Host, string, Given list * Given list> = flow {
     let! packages = packages
     let! libraries = libraries |> Flow.traverse library
-    let! own = under (Path.Combine(Path.GetFullPath project, "src")) "src" "*.elm"
-    return packages @ List.concat libraries, own
+    let! own = parts |> Flow.traverse (ownIn project)
+    return packages @ List.concat libraries, List.concat own
 }
 
 let private written
@@ -205,7 +221,7 @@ type Own = { RepeatedImports: RepeatedImports; Folders: string list; Code: Assem
 
 /// The compiler and all that it reads for a project. Nothing when it has not been made yet, which takes too long to
 /// wait for, or when a library is not right, which it takes for granted.
-let private ready project (library: Own) : Flow<Host, string, (string * Given list * Given list) option> = flow {
+let private ready project (library: Own) parts : Flow<Host, string, (string * Given list * Given list) option> = flow {
     let! _, program = place
     let! there = FileSystem.fileExists program |> Flow.mapError string
     let! areSound =
@@ -214,17 +230,19 @@ let private ready project (library: Own) : Flow<Host, string, (string * Given li
         else
             Flow.succeed there
     if areSound then
-        let! given, own = files project (Libraries.builtIn @ library.Folders)
+        let! given, own = files project (Libraries.builtIn @ library.Folders) parts
         return Some(program, given, own)
     else
         return None
 }
 
 /// Every error in a project, as `Told.elm` writes them. Nothing when the compiler is not ready for it.
-let errors (project: string) (library: Own) (isLibrary: bool) : Flow<Host, string, string option> = flow {
-    match! ready project library with
+let errors project (library: Own) isLibrary (part: Project.Part) : Flow<Host, string, string option> = flow {
+    match! ready project library (Project.foldersOf part) with
     | None -> return None
     | Some(program, given, own) ->
+        let! forTests = if part = Project.Part.Everything then forTests else Flow.succeed []
+        let given = given @ forTests
         let wanted = [
             "check"
             if isLibrary then "library"
@@ -252,7 +270,7 @@ let assembly (project: string) (library: Own) (wanted: string) : Flow<Host, stri
                 | other -> Flow.fail (refused "The compiler in Elm" other))
     }
     flow {
-        match! ready project library with
+        match! ready project library (Project.foldersOf Project.Part.Program) with
         | None -> return None
         | Some(program, given, own) ->
             let! place = FileSystem.getTempFileName |> Flow.mapError string
@@ -265,7 +283,7 @@ let assembly (project: string) (library: Own) (wanted: string) : Flow<Host, stri
 /// `main` is a `Terminal.Command`.
 let build (project: string) (libraries: string list) (main: string) (out: string) : Flow<Host, string, unit> = flow {
     let! compiler = compiler
-    let! given, own = files project libraries
+    let! given, own = files project libraries (Project.foldersOf Project.Part.Program)
     let! made =
         written compiler main given (own @ [ text ])
         |> Flow.mapError (refused "The compiler for native programs" >> explained)
