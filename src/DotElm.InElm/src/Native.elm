@@ -1365,6 +1365,10 @@ valueOf env ((Code _ _ op) as code) state =
         Impossible fault ->
             state |> problem fault
 
+        -- `Marks` makes the other forms, and that is for .NET only.
+        _ ->
+            state |> problem "a program for C has no marks"
+
 
 global : Int -> String
 global id =

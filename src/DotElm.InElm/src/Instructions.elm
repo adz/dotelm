@@ -25,7 +25,9 @@ import Core exposing (Constant(..), Parameter, Place(..), Step(..), Test(..), Tr
 import Dict exposing (Dict)
 import Flat exposing (Code(..), Given, Method, Op(..))
 import Flattening
+import Marks
 import Naming exposing (Names, caseText, generic, homeName, labelText, typeText)
+import Set
 import Syntax exposing (Range(..))
 
 
@@ -708,8 +710,35 @@ make env (Code kind at op) state =
         Case constructor items ->
             state |> values env items |> emit ("newobj " ++ caseText env.names constructor kind)
 
-        Reuse _ constructor items ->
-            state |> values env items |> emit ("newobj " ++ caseText env.names constructor kind)
+        Reuse local constructor items ->
+            if Dict.member (Checked.typeName constructor.owner) env.names.classes then
+                -- The class was written in C#, where its fields can't be changed.
+                state |> values env items |> emit ("newobj " ++ caseText env.names constructor kind)
+
+            else
+                reuse env kind local (caseText env.names constructor kind) items state
+
+        Change target fields ->
+            change env target fields state
+
+        Shared item ->
+            state |> value env item |> callMark "Shared" (typeText env.names (kindOf item))
+
+        SharedIf local item ->
+            state
+                |> value env item
+                |> pushPart env (Dict.get local state.slots |> Maybe.withDefault (Variable -1))
+                |> emit "ldfld DotElm.ElmPart::Shared"
+                |> callMark "SharedIf" (typeText env.names (kindOf item))
+
+        Sharing captures item ->
+            captures
+                |> List.foldl
+                    (\capture ->
+                        pushLocal capture.local >> callMark "Shared" (typeText env.names capture.kind) >> emit "pop"
+                    )
+                    state
+                |> value env item
 
         Flat.Tuple items ->
             state |> values env items |> emit ("newobj " ++ self)
@@ -906,12 +935,20 @@ outsideCall env at view given items state =
                         _ ->
                             binding.method
 
+                -- The library has a second version of these, which writes into an array without a mark.
+                version =
+                    if env.method.isMarked && Marks.isChange view then
+                        chosen ++ "Marked"
+
+                    else
+                        chosen
+
                 used =
                     order
                         |> List.map
                             (\id -> Dict.get id types |> Maybe.map (typeText env.names) |> Maybe.withDefault "?")
             in
-            placed |> point env at |> emit ("call " ++ chosen ++ generic used)
+            placed |> point env at |> emit ("call " ++ version ++ generic used)
 
         Nothing ->
             impossible ("no library provides " ++ view) state
@@ -1042,18 +1079,25 @@ update env target fields state =
             Dict.keys all |> List.foldl field after |> emit ("newobj " ++ self)
 
         _ ->
-            let
-                copy ( name, _ ) =
-                    case Dict.get name kept of
-                        Just local ->
-                            emit ("box " ++ self)
-                                >> load local
-                                >> emit ("callvirt " ++ labelText env.names (kindOf target) name ++ "::with_" ++ name)
+            copyOpen env (kindOf target) before kept fields after
 
-                        Nothing ->
-                            identity
-            in
-            fields |> List.foldl copy (load before after)
+
+{-| A record of which only some fields are known here is copied by itself, once for each field.
+-}
+copyOpen : Env -> Type -> Int -> Dict String Int -> List ( String, Code ) -> State -> State
+copyOpen env kind before kept fields state =
+    let
+        copy ( name, _ ) =
+            case Dict.get name kept of
+                Just local ->
+                    emit ("box " ++ typeText env.names kind)
+                        >> load local
+                        >> emit ("callvirt " ++ labelText env.names kind name ++ "::with_" ++ name)
+
+                Nothing ->
+                    identity
+    in
+    fields |> List.foldl copy (load before state)
 
 
 {-| Everything new is worked out before the first of it is written, as in `{ a | x = a.y, y = a.x }`.
@@ -1084,6 +1128,134 @@ overwrite env target fields state =
 
         _ ->
             update env target fields state
+
+
+callMark : String -> String -> State -> State
+callMark name kind =
+    emit ("call DotElm.Marks::" ++ name ++ "<" ++ kind ++ ">")
+
+
+{-| Where any record may come, .NET has to be told that it is a value that can have a mark.
+-}
+asPart : String -> State -> State
+asPart kind =
+    if String.startsWith "!!" kind then
+        emitAll [ "box " ++ kind, "call System.Runtime.CompilerServices.Unsafe::As<DotElm.ElmPart>" ]
+
+    else
+        identity
+
+
+pushPart : Env -> Slot -> State -> State
+pushPart env slot state =
+    let
+        kind =
+            case slot of
+                Argument index ->
+                    List.drop index env.arguments |> List.head |> Maybe.map (.kind >> typeText env.names)
+
+                Variable local ->
+                    List.drop (state.nextLocal - 1 - local) state.locals |> List.head
+    in
+    state |> push slot |> asPart (Maybe.withDefault "" kind)
+
+
+{-| Writes into the old value when nobody else has it, and else does what `copy` does. Leaves the value.
+-}
+writeOrCopy : (State -> State) -> List ( String, Int ) -> (State -> State) -> State -> State
+writeOrCopy old fields copy state =
+    let
+        ( isShared, next ) =
+            place state
+
+        ( isDone, after ) =
+            place next
+    in
+    after
+        |> old
+        |> emit "ldfld DotElm.ElmPart::Shared"
+        |> jump "brtrue" isShared
+        |> (\start ->
+                fields |> List.foldl (\( field, local ) -> old >> load local >> emit ("stfld " ++ field)) start
+           )
+        |> old
+        |> jump "br" isDone
+        |> mark isShared
+        |> copy
+        |> mark isDone
+
+
+{-| `self` is the class of the constructor, and the local has a value of that.
+-}
+reuse : Env -> Type -> Int -> String -> List Code -> State -> State
+reuse env kind local self items state =
+    let
+        ( kept, next ) =
+            Checked.each (keep env) items state
+
+        ( result, withResult ) =
+            newLocal (typeText env.names kind) next
+
+        ( old, ready ) =
+            newLocal self withResult
+
+        fields =
+            kept |> List.indexedMap (\index item -> ( self ++ "::Item" ++ String.fromInt index, item ))
+    in
+    ready
+        |> pushLocal local
+        |> emit ("call System.Runtime.CompilerServices.Unsafe::As<" ++ self ++ ">")
+        |> store old
+        |> writeOrCopy (load old) fields (\start -> kept |> List.foldl load start |> emit ("newobj " ++ self))
+        |> store result
+        |> load result
+
+
+change : Env -> Code -> List ( String, Code ) -> State -> State
+change env target fields state =
+    let
+        self =
+            typeText env.names (kindOf target)
+
+        ( before, next ) =
+            keep env target state
+    in
+    case kindOf target of
+        Checked.Record all Nothing ->
+            let
+                ( kept, after ) =
+                    keepAll env fields next
+
+                written =
+                    fields
+                        |> List.filterMap
+                            (\( name, _ ) -> Dict.get name kept |> Maybe.map (Tuple.pair (self ++ "::" ++ name)))
+
+                part ( name, kind ) =
+                    case Dict.get name kept of
+                        Just local ->
+                            load local
+
+                        Nothing ->
+                            load before
+                                >> emit ("ldfld " ++ self ++ "::" ++ name)
+                                >> callMark "Shared" (typeText env.names kind)
+            in
+            after
+                |> writeOrCopy (load before)
+                    written
+                    (\start -> Dict.toList all |> List.foldl part start |> emit ("newobj " ++ self))
+
+        _ ->
+            let
+                ( kept, after ) =
+                    next
+                        |> load before
+                        |> asPart self
+                        |> emit "callvirt DotElm.ElmPart::ShareParts"
+                        |> keepAll env fields
+            in
+            copyOpen env (kindOf target) before kept fields after
 
 
 {-| Goes from the value that is there to a part of it.
@@ -1175,15 +1347,23 @@ applied env at kind count state =
 
         types =
             takes ++ [ result ] |> List.map (typeText env.names) |> generic
+
+        -- `Give` is for a caller that keeps nothing of what it gives.
+        called =
+            if env.method.isMarked then
+                "Give"
+
+            else
+                "Call"
     in
     state
         |> point env at
         |> emit
             (if count == 1 then
-                "callvirt DotElm.Fn" ++ types ++ "::Call"
+                "callvirt DotElm.Fn" ++ types ++ "::" ++ called
 
              else
-                "call DotElm.Apply::Call" ++ String.fromInt count ++ types
+                "call DotElm.Apply::" ++ called ++ String.fromInt count ++ types
             )
 
 
@@ -1472,8 +1652,19 @@ oneTest env deciding known slot kind ( test, tree ) state =
 leaf : Env -> Deciding -> Dict String Slot -> Int -> List Place -> State -> State
 leaf env deciding known index places state =
     let
-        ( slots, ( _, next ) ) =
+        ( slots, ( found, ready ) ) =
             Checked.each (find env deciding) places ( known, state )
+
+        taking =
+            Dict.get index deciding.branches |> Maybe.map Tuple.first |> Maybe.withDefault []
+
+        next =
+            if Set.isEmpty env.method.inheriting then
+                ready
+
+            else
+                List.map3 (\parameter at slot -> inherit env deciding found parameter at slot) taking places slots
+                    |> List.foldl (\step -> step) ready
     in
     case ( Dict.get index deciding.shared, Dict.get index deciding.branches ) of
         ( Just ( start, locals ), _ ) ->
@@ -1488,6 +1679,65 @@ leaf env deciding known index places state =
 
         ( Nothing, Nothing ) ->
             impossible "a leaf without a branch" next
+
+
+{-| A part of a value with a mark gets one too, and so does what is further in.
+-}
+inherit : Env -> Deciding -> Dict String Slot -> Parameter -> Place -> Slot -> State -> State
+inherit env deciding known parameter at slot state =
+    case at of
+        PartPlace whole _ _ ->
+            if Set.member parameter.local env.method.inheriting then
+                let
+                    ( isShared, next ) =
+                        place state
+
+                    ( isDone, after ) =
+                        place next
+
+                    slotOf one =
+                        if one == SubjectPlace then
+                            deciding.root
+
+                        else
+                            Dict.get (placeKey one) known |> Maybe.withDefault (Variable -1)
+
+                    look one =
+                        if Marks.isMarkable (placeKind deciding one) then
+                            pushPart env (slotOf one)
+                                >> emit "ldfld DotElm.ElmPart::Shared"
+                                >> jump "brtrue" isShared
+
+                        else
+                            -- A list has no mark, so what was in one always gets its own.
+                            jump "br" isShared
+                in
+                around whole
+                    |> List.foldl look after
+                    |> jump "br" isDone
+                    |> mark isShared
+                    |> push slot
+                    |> callMark "Shared" (typeText env.names parameter.kind)
+                    |> emit "pop"
+                    |> mark isDone
+
+            else
+                state
+
+        SubjectPlace ->
+            state
+
+
+{-| The place and those that it is in.
+-}
+around : Place -> List Place
+around at =
+    case at of
+        PartPlace whole _ _ ->
+            at :: around whole
+
+        SubjectPlace ->
+            [ at ]
 
 
 {-| Goes to one of several constructors by its number.

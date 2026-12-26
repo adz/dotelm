@@ -184,12 +184,21 @@ let private differences ours theirs =
                 $"{name}, line {same}:\n    {part expected}\n  Elm:\n    {part actual}"
     ]
 
+let private finished (roots: GlobalName list) program =
+    let isRoot (method: Flat.Method) = method.Definition |> Option.exists (fun it -> List.contains it.Name roots)
+    program
+    |> Specialised.run
+    |> Unwrapped.run Generated.library.Types.ContainsKey isRoot
+    |> Needed.run isRoot
+    |> Marks.run
+
 /// The program that the F# compiler makes of these modules, and what Classes.write takes to write it.
-let private asked modules roots =
+let private asked isFinished modules (roots: GlobalName list) =
     let modules' = Joining.run Generated.library modules |> Shortcuts.run Generated.library |> Inlining.run
     let arity = ElmFlatTests.arityOf modules'
     let contents = Bootstrap.contents catalog.Value
-    let program = Flat.build modules' contents (fun view -> arity[view]) roots |> InPlace.run
+    let program = Flat.build modules' contents (fun view -> arity[view]) roots
+    let program = if isFinished then finished roots program else InPlace.run program
     let schemes =
         Map.ofList [
             for KeyValue(_, item) in modules' do
@@ -205,12 +214,16 @@ let private asked modules roots =
     ]
     program, given
 
-let private same modules roots =
-    let program, given = asked modules roots
+let private same isFinished modules roots =
+    let program, given = asked isFinished modules roots
     let takes, _ = InElm.typesOf "Classes" "write"
     let text = string (InElm.call "Classes" "write" (List.map2 ElmValues.toElm takes given))
     let theirs = partsOf text
-    let image = Generated.image (Bootstrap.contents catalog.Value) modules roots
+    let image =
+        let write = if isFinished then Emit.finished else Emit.run
+        match write "Program" Generated.library (Bootstrap.contents catalog.Value) modules roots None with
+        | Ok image -> image
+        | Error problems -> failwith (String.concat "\n" problems)
     let ours = Disassembly.parts (shortNames program roots) image |> List.filter (isOnlyOurs >> not)
     let different = differences ours theirs
     let more = Set.difference (theirs |> List.map fst |> Set.ofList) (ours |> List.map fst |> Set.ofList)
@@ -235,10 +248,23 @@ let private rare () =
     let modules, _ = coreOf [ moduleOf ElmFlatTests.other; moduleOf ElmFlatTests.rare ]
     modules, ElmFlatTests.everything modules (fun name -> name.Module.Package = "app")
 
-[<Fact>]
-let ``rare uses of functions, values and records become the same program`` () =
-    let program, image, written = same <|| rare ()
+/// All steps for a finished program together, from the same start as those in F#.
+let private sameFinished modules roots =
+    let modules = Joining.run Generated.library modules |> Shortcuts.run Generated.library |> Inlining.run
+    let arity = ElmFlatTests.arityOf modules
+    let start = Flat.build modules (Bootstrap.contents catalog.Value) (fun view -> arity[view]) roots
+    let takes, result = InElm.typesOf "Finishing" "finish"
+    let bound = Set.ofSeq Generated.library.Types.Keys
+    let given: obj list = [ bound; roots; ElmFlatTests.programOf start ]
+    let theirs = InElm.call "Finishing" "finish" (List.map2 ElmValues.toElm takes given)
+    let ours = ElmFlatTests.programOf (finished roots start)
+    ElmValues.difference result "" ours theirs |> Option.iter failwith
+
+[<Theory; InlineData false; InlineData true>]
+let ``rare uses of functions, values and records become the same program`` isFinished =
+    let program, image, written = same isFinished <|| rare ()
     Assert.True(program.Methods.Length > 100)
+    if isFinished then sameFinished <|| rare ()
     let values image =
         let running = Generated.Running(image: byte array)
         running.Start()
@@ -252,17 +278,17 @@ let ``rare uses of functions, values and records become the same program`` () =
     Assert.Equal<string list>(expected, values written)
 
 /// Writing `rare` with the compiler that Elm wrote uses most of that compiler.
-[<Fact>]
-let ``the compiler in Elm writes itself, and what it wrote works`` () =
+[<Theory; InlineData false; InlineData true>]
+let ``the compiler in Elm writes itself, and what it wrote works`` isFinished =
     let files = Directory.GetFiles(Path.Combine(root, "src/DotElm.InElm/src"), "*.elm") |> Array.sort
     let modules, _ = coreOf [ for path in files -> moduleOf (File.ReadAllText path) ]
     let roots = ElmFlatTests.everything modules (fun name -> name.Module.Package = "app")
-    let program, _, written = same modules roots
+    let program, _, written = same isFinished modules roots
     Assert.True(program.Methods.Length > 1000)
     let running = Generated.Running written
     running.Start()
     let write = running.Assembly.GetType("Classes").GetMethod("write")
-    let _, given = asked <|| rare ()
+    let _, given = asked isFinished <|| rare ()
     let text (method: MethodInfo) =
         let takes = [ for item in method.GetParameters() -> item.ParameterType ]
         let given = List.map2 ElmValues.toElm takes given |> List.toArray

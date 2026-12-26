@@ -166,6 +166,8 @@ let ``known answers are the same in C`` () =
         "Array.fromList [ Dict.empty, Dict.singleton 1.5 True ]",
         "Array.fromList [Dict.fromList [],Dict.fromList [(1.5,True)]]"
         "( \\x -> x, Debug.log \"shown\" 1 )", "(<function>,1)"
+        "( List.foldl (||) False [ False, True ], List.foldl (&&) True [ False, True ] )", "(True,False)"
+        "List.map2 (\\f x -> f x True) [ (||), (&&) ] [ False, False ]", "[True,False]"
     ]
     let cases = List.collect snd PrimitiveTests.known @ others
     let imports = PrimitiveTests.known |> List.map fst |> String.concat "\n"

@@ -96,6 +96,8 @@ create scope name isTop parameters result state =
             , keys = []
             , guarded = False
             , delayed = False
+            , inheriting = Set.empty
+            , isMarked = False
             }
     in
     ( id, { state | methods = Dict.insert id method state.methods, nextMethod = id + 1 } )

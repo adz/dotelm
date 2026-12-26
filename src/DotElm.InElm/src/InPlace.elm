@@ -957,6 +957,10 @@ inCode program around ((Code kind site op) as code) state =
         Impossible _ ->
             ( ( code, True ), state )
 
+        -- `Marks` makes the other forms, and that does the work of this step in another way.
+        _ ->
+            ( ( code, False ), state )
+
 
 {-| The value of a local, and what is around the code that has it. A pattern with only one constructor, as `(Set
 dict)`, comes as a part of a tree with a name. That part is new when the tree is.

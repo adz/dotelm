@@ -386,6 +386,13 @@ two name operand a b =
         "Bitwise.xor" ->
             Expression ("(V)((int32_t)" ++ a ++ " ^ (int32_t)" ++ b ++ ")")
 
+        -- Written with both sides these are a choice. As functions, they are given two values.
+        "Basics.and" ->
+            Expression ("(" ++ a ++ " && " ++ b ++ ")")
+
+        "Basics.or" ->
+            Expression ("(" ++ a ++ " || " ++ b ++ ")")
+
         "Basics.xor" ->
             Expression ("(" ++ a ++ " != " ++ b ++ ")")
 

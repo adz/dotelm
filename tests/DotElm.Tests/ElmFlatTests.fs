@@ -23,6 +23,8 @@ type Method = {
     Keys: Type list
     Guarded: bool
     Delayed: bool
+    Inheriting: Set<int>
+    IsMarked: bool
 }
 
 /// What Flattening.elm calls a program.
@@ -41,6 +43,8 @@ let private methodOf (item: Flat.Method) = {
     Keys = item.Keys
     Guarded = item.Guarded
     Delayed = item.Delayed
+    Inheriting = item.Inheriting
+    IsMarked = item.IsMarked
 }
 
 let internal programOf (program: Flat.Program) = {
@@ -97,7 +101,8 @@ let private sameNeeded (program: Flat.Program) =
     | Some difference -> failwith difference
     | None -> Assert.True(ours.Methods.Length < program.Methods.Length)
 
-/// Both make versions of the methods that take any record, and leave out the objects of types with one value.
+/// Both make versions of the methods that take any record, leave out the objects of types with one value, and find the
+/// same places where a value may be changed.
 let private sameFinished (program: Flat.Program) =
     let isRoot (method: Flat.Method) = method.Definition.IsSome && method.Id % 3 = 0
     let isBound name = native.Value.Types.ContainsKey name
@@ -121,6 +126,8 @@ let private sameFinished (program: Flat.Program) =
     compare "Unwrapped" [ bound; roots; programOf special ] (fun () ->
         bare <- Unwrapped.run isBound isRoot special
         programOf bare)
+    let needed = Needed.run isRoot bare
+    compare "Marks" [ List.map methodOf needed.Methods ] (fun () -> List.map methodOf (Marks.run needed).Methods)
     special.Methods.Length - program.Methods.Length, not (obj.ReferenceEquals(bare, special))
 
 /// `inElm` has the modules as values of the Elm version.

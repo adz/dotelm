@@ -29,6 +29,8 @@ let private program =
                  entry "Needed" "only"
                  entry "Specialised" "run"
                  entry "Unwrapped" "run"
+                 entry "Marks" "run"
+                 entry "Finishing" "finish"
                  entry "Classes" "write"
                  entry "Compiler" "compiled"
                  entry "Sampled" "said"

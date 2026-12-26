@@ -7,6 +7,7 @@ and `Linking` makes them.
 import Checked exposing (GlobalName, ModuleId, Type(..))
 import Core exposing (Parameter)
 import Dict exposing (Dict)
+import Set exposing (Set)
 import Types
 
 
@@ -25,7 +26,9 @@ type Code
 {-| A method is known by its number. What it captures is passed by the captured names, so a call has only the
 arguments that are written. `Again` starts the method over with other arguments. `Overwrite` is an `Update` that
 may write into the old record, and `Reuse` a `Case` that may write into the value that a local has. `InPlace`
-finds both. `Impossible` is a mistake of this compiler.
+finds both. `Marks` makes the rest: a `Change` is an `Update` that writes into the old record when that has no mark.
+`Shared` marks a value, `SharedIf` does when that of the local has a mark, and `Sharing` marks what the locals have.
+`Impossible` is a mistake of this compiler.
 -}
 type Op
     = Constant Core.Constant
@@ -41,7 +44,11 @@ type Op
     | Record (List ( String, Code ))
     | Update Code (List ( String, Code ))
     | Overwrite Code (List ( String, Code ))
+    | Change Code (List ( String, Code ))
     | Reuse Int Core.Case (List Code)
+    | Shared Code
+    | SharedIf Int Code
+    | Sharing (List Parameter) Code
     | Part Code Core.Step
     | Apply Code (List Code)
     | Negate Code
@@ -53,7 +60,8 @@ type Op
 
 {-| `owner` is the definition it is part of, and `isTop` says whether it is that definition itself. `keys` has the
 type variables and open records it is generic in. A `guarded` one may call itself in the end. A `delayed` one is a
-value that may be needed while it is being worked out.
+value that may be needed while it is being worked out. `Marks` sets `isMarked`, and
+`inheriting` to the locals that a match takes out of a value, which get a mark when that has one.
 -}
 type alias Method =
     { id : Int
@@ -68,6 +76,8 @@ type alias Method =
     , keys : List Type
     , guarded : Bool
     , delayed : Bool
+    , inheriting : Set Int
+    , isMarked : Bool
     }
 
 
@@ -105,6 +115,18 @@ children (Code _ _ op) =
 
         Overwrite target fields ->
             target :: List.map Tuple.second fields
+
+        Change target fields ->
+            target :: List.map Tuple.second fields
+
+        Shared target ->
+            [ target ]
+
+        SharedIf _ target ->
+            [ target ]
+
+        Sharing _ target ->
+            [ target ]
 
         Part target _ ->
             [ target ]
@@ -166,6 +188,18 @@ withChildren items op =
 
         ( Overwrite _ fields, target :: rest ) ->
             Overwrite target (named fields rest)
+
+        ( Change _ fields, target :: rest ) ->
+            Change target (named fields rest)
+
+        ( Shared _, [ target ] ) ->
+            Shared target
+
+        ( SharedIf local _, [ target ] ) ->
+            SharedIf local target
+
+        ( Sharing captures _, [ target ] ) ->
+            Sharing captures target
 
         ( Part _ step, [ target ] ) ->
             Part target step

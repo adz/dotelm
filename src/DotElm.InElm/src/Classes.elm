@@ -333,14 +333,14 @@ custom env layout =
         ++ needs names layout.keys
         ++ constructor 6147 [ "int32" ] [ ".locals ", "ldarg 0", "ldarg 1", "call DotElm.ElmUnion::.ctor", "ret" ]
         ++ (contents |> Maybe.map (listed names self layout) |> Maybe.withDefault [])
-        ++ List.concatMap (oneCase names name self layout (contents == Nothing)) info.cases
+        ++ List.concatMap (oneCase env names self layout (contents == Nothing)) info.cases
 
 
-oneCase : Names -> String -> String -> Layout -> Bool -> ( Core.Case, List Type ) -> List String
-oneCase names name parent layout isShown ( case_, kinds ) =
+oneCase : Env -> Names -> String -> Layout -> Bool -> ( Core.Case, List Type ) -> List String
+oneCase env names parent layout isShown ( case_, kinds ) =
     let
         called =
-            name ++ "/" ++ case_.name
+            Naming.className names layout.info.name ++ "/" ++ case_.name
 
         self =
             called ++ generic (own layout.keys)
@@ -353,7 +353,14 @@ oneCase names name parent layout isShown ( case_, kinds ) =
     in
     [ class 1048834 (List.length layout.keys) called, ".extends " ++ parent ]
         ++ needs names layout.keys
-        ++ fieldsOf 38
+        ++ fieldsOf
+            -- `Marks` finds values that nobody else can see, and those are changed.
+            (if List.any .isMarked env.program.methods then
+                6
+
+             else
+                38
+            )
             self
             fields
             [ "ldarg 0", "ldc.i4 " ++ String.fromInt case_.index, "call " ++ parent ++ "::.ctor" ]
@@ -475,8 +482,14 @@ closure env level called =
         parent =
             functionClass (List.length taken) ++ generic (List.map kindOf taken ++ [ result ])
 
-        given =
-            taken |> List.indexedMap (\index _ -> "ldarg " ++ String.fromInt (index + 1))
+        given isKept index item =
+            ("ldarg " ++ String.fromInt (index + 1))
+                :: (if isKept then
+                        [ "call DotElm.Marks::Shared<" ++ kindOf item ++ ">" ]
+
+                    else
+                        []
+                   )
 
         goesOn =
             if List.isEmpty rest then
@@ -484,6 +497,19 @@ closure env level called =
 
             else
                 "newobj " ++ closureName called (level + 1) ++ generic (own called.keys)
+
+        -- Whoever uses `Call` may keep what it gives. `Give` is for a caller that keeps nothing of it.
+        calling way isKept =
+            overriding way
+                (List.map kindOf taken)
+                result
+                (".locals "
+                    :: pointAt env called
+                    ++ List.concatMap (\( item, _ ) -> [ "ldarg 0", "ldfld " ++ self ++ "::" ++ item ]) held
+                    ++ List.concat (List.indexedMap (given isKept) taken)
+                    ++ [ goesOn, "ret" ]
+                )
+                ++ [ namesOf taken ]
     in
     [ class 1048832 (List.length called.keys) name, ".extends " ++ parent, ".source " ++ pathOf env called.home ]
         ++ needs names called.keys
@@ -494,16 +520,13 @@ closure env level called =
             else
                 []
            )
-        ++ overriding "Call"
-            (List.map kindOf taken)
-            result
-            (".locals "
-                :: pointAt env called
-                ++ List.concatMap (\( item, _ ) -> [ "ldarg 0", "ldfld " ++ self ++ "::" ++ item ]) held
-                ++ given
-                ++ [ goesOn, "ret" ]
-            )
-        ++ [ namesOf taken ]
+        ++ calling "Call" called.isMarked
+        ++ (if called.isMarked && List.isEmpty rest then
+                calling "Give" False
+
+            else
+                []
+           )
         ++ (if List.isEmpty rest then
                 []
 
