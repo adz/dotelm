@@ -118,12 +118,7 @@ let ``z3 shares repeated arithmetic rather than exponentially expanding text`` (
         model
             ($"p : Int -> Int -> Bool\np x y =\n    if x > 1 && y > 1 && x < 5000 && y < 5000 then\n        let\n            a0 = x * y\n{bindings}\n        in\n        a30 == y * x\n    else\n        True")
             [ ChecksInput.intType; ChecksInput.intType ]
-    let result =
-        ChecksZ3.solve
-            (ChecksTranslate.context definitions)
-            { Path = ChecksZ3.findZ3 ((TestSurroundings.current ()).Z3); Timeout = 2000 }
-            root
-            plan
+    let result = ChecksZ3.solve (ChecksTranslate.context definitions) (TestSurroundings.z3 ()) root plan
     Assert.True((result = ChecksOutcome.Valid), $"{result}")
 
 [<Fact>]
@@ -215,7 +210,7 @@ let private proveInductionBy clock text =
         |> Map.ofSeq
     let types = modules |> Map.values |> Seq.collect _.Types |> Seq.map (fun t -> t.Name, t) |> Map.ofSeq
     let root = definitions[{ Module = appModule "Safety"; Name = "p" }]
-    let z3 = { ChecksZ3.Z3.Path = ChecksZ3.findZ3 ((TestSurroundings.current ()).Z3); ChecksZ3.Z3.Timeout = 2000 }
+    let z3 = TestSurroundings.z3 ()
     let context = { ChecksTranslate.context definitions with Types = types; Clock = clock }
     ChecksInduction.prove context z3 None root
 let private proveInduction = proveInductionBy Elapsed.live
@@ -334,8 +329,6 @@ let ``different opaque evaluations do not prove disequality in either solver`` (
     match ChecksSymbolic.solve context 30000 root plan (fun () -> false) with
     | ChecksOutcome.Incomplete(_, _, reason) -> Assert.Contains("opaque", ChecksOutcome.Reason.text reason)
     | other -> failwithf "different opaque values have unestablished equality: %A" other
-    match
-        ChecksZ3.solve context { Path = ChecksZ3.findZ3 ((TestSurroundings.current ()).Z3); Timeout = 2000 } root plan
-    with
+    match ChecksZ3.solve context (TestSurroundings.z3 ()) root plan with
     | ChecksOutcome.Incomplete(_, _, reason) -> Assert.Contains("opaque", ChecksOutcome.Reason.text reason)
     | other -> failwithf "different opaque values have unestablished equality: %A" other

@@ -1,6 +1,7 @@
 /// A change is judged with only the part of the program that it can reach. That must give what the whole would.
 module DotElm.Tests.SlicesTests
 
+open System.IO
 open DotElm.Compiler
 open DotElm.Compiler.Core
 open DotElm.Compiler.Checking
@@ -146,7 +147,8 @@ let ``after each of many edits a checker that stays says word for word what a ne
             Generated.library,
             Bootstrap.contents catalog.Value,
             TestSurroundings.current (),
-            clock = TestSurroundings.calm
+            clock = TestSurroundings.calm,
+            patience = TestSurroundings.patience
         )
     let staying = made ()
     let texts = [ "Level", level; "Tank", tank; "Laws", laws ]
@@ -183,6 +185,29 @@ let ``after each of many edits a checker that stays says word for word what a ne
     Assert.True(tried > 15, string tried)
     Assert.True(fewer > tried / 2, $"{fewer} of {tried}")
 
+/// As on a computer with so much other work that a program needs a long time to start.
+[<Fact>]
+let ``a z3 that starts slowly gives the same answers to a checker with patience`` () =
+    let folder = Directory.CreateTempSubdirectory "dotelm-slow-z3-"
+    try
+        let surroundings = TestSurroundings.current ()
+        let slow = Path.Combine(folder.FullName, "z3")
+        File.WriteAllText(slow, $"#!/bin/sh\nsleep 1.5\nexec '{ChecksZ3.findZ3 surroundings.Z3}' \"$@\"\n")
+        File.SetUnixFileMode(slow, UnixFileMode.UserRead ||| UnixFileMode.UserExecute)
+        let said surroundings =
+            let checker =
+                Checks.Checker(
+                    Generated.library,
+                    Bootstrap.contents catalog.Value,
+                    surroundings,
+                    clock = TestSurroundings.calm,
+                    patience = TestSurroundings.patience
+                )
+            checker.Run(lower (program None), quick = true) |> words
+        Assert.Equal<string list>(said surroundings, said { surroundings with Z3 = Some slow })
+    finally
+        folder.Delete true
+
 [<Fact>]
 let ``a checker that stays notices a file that comes and one that goes`` () =
     let made () =
@@ -190,7 +215,8 @@ let ``a checker that stays notices a file that comes and one that goes`` () =
             Generated.library,
             Bootstrap.contents catalog.Value,
             TestSurroundings.current (),
-            clock = TestSurroundings.calm
+            clock = TestSurroundings.calm,
+            patience = TestSurroundings.patience
         )
     let staying = made ()
     let wrong =

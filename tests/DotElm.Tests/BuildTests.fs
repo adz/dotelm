@@ -24,7 +24,8 @@ let private calmChecker catalog =
         Generated.library,
         Bootstrap.contents catalog,
         TestSurroundings.current (),
-        clock = TestSurroundings.calm
+        clock = TestSurroundings.calm,
+        patience = TestSurroundings.patience
     )
 
 [<Fact>]

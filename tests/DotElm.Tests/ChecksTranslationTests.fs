@@ -29,8 +29,7 @@ let private model text =
 let private results definitions root plan =
     let context = ChecksTranslate.context definitions
     let diagram = ChecksSymbolic.solve context 30000 root plan (fun () -> false)
-    let z3 =
-        ChecksZ3.solve context { Path = ChecksZ3.findZ3 ((TestSurroundings.current ()).Z3); Timeout = 2000 } root plan
+    let z3 = ChecksZ3.solve context (TestSurroundings.z3 ()) root plan
     diagram, z3
 
 [<Theory>]

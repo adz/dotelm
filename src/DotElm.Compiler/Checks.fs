@@ -626,6 +626,12 @@ let private translationContext clock (inputs: ProofInputs) : ChecksTranslate.Con
     Clock = clock
 }
 
+let private solverFor path patience quick : ChecksZ3.Z3 = {
+    Path = path
+    Timeout = if quick then Limits.quickSolverMilliseconds else Limits.fullSolverMilliseconds
+    Patience = patience
+}
+
 let private solveDiagram request maximum (slot: Slot) =
     let context = { translationContext request.Clock request.Inputs with InputRules = Map.empty }
     match ChecksSymbolic.solve context maximum slot.Definition slot.Plan request.Expired with
@@ -2131,7 +2137,7 @@ module private ContractAnswers =
                 Opaque = proofs.Opaque
                 Contracts = known
         }
-        let solver: ChecksZ3.Z3 = { Path = proofs.SolverPath; Timeout = Limits.fullSolverMilliseconds }
+        let solver = solverFor proofs.SolverPath Used.patience false
         let isProvedForAll () =
             match ChecksInput.make proofs.Types (fst (arrows definition.Body.Type)) with
             | Ok plan when not plan.Bounded -> ChecksZ3.solve context solver definition plan = ChecksOutcome.Valid
@@ -2452,11 +2458,6 @@ module private OpenedProofs =
                 | _ -> result
         { report with Answers = report.Answers |> List.map restored }
 
-let private solverFor path quick : ChecksZ3.Z3 = {
-    Path = path
-    Timeout = if quick then Limits.quickSolverMilliseconds else Limits.fullSolverMilliseconds
-}
-
 /// After an edit, the answers that it cannot reach are those from before.
 module private Standing =
     /// The modules of the packages in which something changed.
@@ -2493,6 +2494,7 @@ type Checker
         contents: Map<GlobalName, GlobalName>,
         surroundings: Surroundings,
         ?clock: Elapsed.Elapsed,
+        ?patience: float,
         ?after: Checker
     ) =
     let clock = defaultArg clock Elapsed.live
@@ -2561,7 +2563,7 @@ type Checker
         ) : Report =
         let quick, started = defaultArg quick false, clock ()
         let expired () = quick && clock () - started >= Limits.quickMilliseconds
-        let solver = solverFor solverPath quick
+        let solver = solverFor solverPath (defaultArg patience Used.patience) quick
         let inputs = proofInputs environment modules inputRules
         let preparation = {
             Inputs = inputs

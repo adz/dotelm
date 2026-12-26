@@ -89,7 +89,8 @@ let ``a warm quick tier settles the diagram answers instead of exhausting its bu
             Generated.library,
             Bootstrap.contents catalog.Value,
             TestSurroundings.current (),
-            clock = TestSurroundings.calm
+            clock = TestSurroundings.calm,
+            patience = TestSurroundings.patience
         )
     checker.Run(lower sources) |> ignore
     let edited =
@@ -242,7 +243,8 @@ let ``recursive inputs rejected by quick compilation limits still report zero co
                 Generated.library,
                 Bootstrap.contents catalog.Value,
                 TestSurroundings.current (),
-                clock = TestSurroundings.calm
+                clock = TestSurroundings.calm,
+                patience = TestSurroundings.patience
             )
             .Run(lower [ laws ], quick = true)
             .Answers
@@ -388,7 +390,8 @@ let ``quick forwarding proofs compose current proved contracts without expanding
                 Generated.library,
                 Bootstrap.contents catalog.Value,
                 TestSurroundings.current (),
-                clock = TestSurroundings.calm
+                clock = TestSurroundings.calm,
+                patience = TestSurroundings.patience
             )
             .Run(lower sources, quick = true)
     Assert.DoesNotContain(report.Answers, fun a -> a.Verdict <> Checks.Verdict.Proved)
@@ -488,7 +491,8 @@ let ``cheap properties placed after an expensive one are still answered in the q
             Generated.library,
             Bootstrap.contents catalog.Value,
             TestSurroundings.current (),
-            clock = TestSurroundings.calm
+            clock = TestSurroundings.calm,
+            patience = TestSurroundings.patience
         )
     let report = checker.Run(lower [ laws ], quick = true)
     let verdict name = (report.Answers |> List.find (fun a -> a.Property.Name = name)).Verdict

@@ -19,7 +19,8 @@ let private quickChecker () =
         Generated.library,
         Bootstrap.contents catalog.Value,
         TestSurroundings.current (),
-        clock = TestSurroundings.calm
+        clock = TestSurroundings.calm,
+        patience = TestSurroundings.patience
     )
 
 [<Fact>]
@@ -418,12 +419,7 @@ let ``random function-argument programs never prove a compiled counterexample`` 
             let root = definitions[{ Module = appModule "Fuzz"; Name = "p" }]
             let plan = ChecksInput.make types (fst (Arrows.split root.Body.Type)) |> Result.defaultWith failwith
             let diagram = ChecksSymbolic.solve (ChecksTranslate.context definitions) 30000 root plan (fun () -> false)
-            let z3 =
-                ChecksZ3.solve
-                    (ChecksTranslate.context definitions)
-                    { Path = ChecksZ3.findZ3 ((TestSurroundings.current ()).Z3); Timeout = 2000 }
-                    root
-                    plan
+            let z3 = ChecksZ3.solve (ChecksTranslate.context definitions) (TestSurroundings.z3 ()) root plan
             if diagram = ChecksOutcome.Valid || z3 = ChecksOutcome.Valid then
                 proved <- proved + 1
                 for concrete in concretes do
@@ -853,7 +849,7 @@ module Compared =
                     if useZ3 then
                         ChecksZ3.solve
                             (ChecksTranslate.context definitions)
-                            { Path = ChecksZ3.findZ3 ((TestSurroundings.current ()).Z3); Timeout = 2000 }
+                            (TestSurroundings.z3 ())
                             definitions[name]
                             plan
                     else

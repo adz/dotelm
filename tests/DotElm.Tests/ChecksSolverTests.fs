@@ -78,11 +78,7 @@ let ``both solvers are measured on thirty two realistic rules and replay their a
                     if solver = "diagram" then
                         ChecksSymbolic.solve (ChecksTranslate.context definitions) 30000 root plan (fun () -> false)
                     else
-                        ChecksZ3.solve
-                            (ChecksTranslate.context definitions)
-                            { Path = ChecksZ3.findZ3 ((TestSurroundings.current ()).Z3); Timeout = 2000 }
-                            root
-                            plan
+                        ChecksZ3.solve (ChecksTranslate.context definitions) (TestSurroundings.z3 ()) root plan
                 match outcome with
                 | ChecksOutcome.Valid ->
                     answered <- answered + 1
@@ -108,7 +104,7 @@ let ``both solvers are measured on thirty two realistic rules and replay their a
 
 [<Fact>]
 let ``z3 stops after a fixed amount of work, so a busy machine does not change its answers`` () =
-    let settings = ChecksZ3.settings { Path = "z3"; Timeout = 150 }
+    let settings = ChecksZ3.settings { Path = "z3"; Timeout = 150; Patience = 6. }
     // Time is only a safety net, well beyond what that work takes.
     Assert.Equal<string list>([ "(set-option :rlimit 600000)"; "(set-option :timeout 900)" ], settings)
     let script =

@@ -10,7 +10,8 @@ let private checker () =
         Generated.library,
         Bootstrap.contents catalog.Value,
         TestSurroundings.current (),
-        clock = TestSurroundings.calm
+        clock = TestSurroundings.calm,
+        patience = TestSurroundings.patience
     )
 let private contracts text = lower [ source "Counter" ("module Counter exposing (increment)\n" + text) ]
 let private check text = (checker ()).Run(contracts text)

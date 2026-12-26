@@ -26,8 +26,9 @@ let missingNotice (path: string) =
         None
 
 /// `Timeout` is a budget in milliseconds of this machine when it is not busy. z3 is given it as work, so that the
-/// same question gets the same answer however busy the machine is; time only stops a z3 that hangs.
-type Z3 = { Path: string; Timeout: int }
+/// same question gets the same answer however busy the machine is; time only stops a z3 that hangs. `Patience` is how
+/// many times its budget that takes.
+type Z3 = { Path: string; Timeout: int; Patience: float }
 
 /// The budget of a question that must be settled if it can be. A smaller one is for an answer that has to be quick.
 let fullMilliseconds = 2000
@@ -36,7 +37,7 @@ let fullMilliseconds = 2000
 let private workPerMillisecond = 4000L
 
 /// When to stop a z3 that hangs, in milliseconds.
-let private patient (configuration: Z3) = int (float configuration.Timeout * Used.patience)
+let private patient (configuration: Z3) = int (float configuration.Timeout * configuration.Patience)
 
 let settings (configuration: Z3) = [
     $"(set-option :rlimit {int64 configuration.Timeout * workPerMillisecond})"

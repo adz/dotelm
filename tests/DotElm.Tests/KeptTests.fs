@@ -13,7 +13,8 @@ let private checker () =
         Generated.library,
         Bootstrap.contents catalog.Value,
         TestSurroundings.current (),
-        clock = TestSurroundings.calm
+        clock = TestSurroundings.calm,
+        patience = TestSurroundings.patience
     )
 
 let private verdict (report: Checks.Report) name =
