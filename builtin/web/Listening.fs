@@ -70,18 +70,32 @@ type Kestrel() =
         }
     }
 
-    let write (context: HttpContext) (response: Response) : Flow<unit, Axial.Never, unit> =
-        flow {
-            context.Response.StatusCode <- response.Status
-            for name, value in response.Headers do
-                context.Response.Headers.Append(name, value)
-            // Whoever asked may have gone by now.
-            do! doing (fun stop -> context.Response.WriteAsync(response.Body, stop))
-        }
-        |> Flow.recover (fun (_: exn) -> Flow.succeed ())
+    let tell what = Flow.sync (fun () -> Console.live.WriteErrorLine what)
+
+    let write (context: HttpContext) (response: Response) : Flow<unit, Axial.Never, unit> = flow {
+        let refused =
+            try
+                context.Response.StatusCode <- response.Status
+                for name, value in response.Headers do
+                    context.Response.Headers.Append(name, value)
+                None
+            with :? InvalidOperationException as problem ->
+                Some problem.Message
+        match refused with
+        | None ->
+            do!
+                doing (fun stop -> context.Response.WriteAsync(response.Body, stop))
+                // Whoever asked may have gone by now.
+                |> Flow.recover (fun _ -> Flow.succeed ())
+        // A header can only hold plain letters, and half an answer would say something else.
+        | Some reason ->
+            context.Response.Clear()
+            context.Response.StatusCode <- StatusCodes.Status500InternalServerError
+            do! tell $"{context.Request.Method} {context.Request.Path}: {reason}"
+    }
 
     interface IListen with
-        member _.Fault what = Flow.sync (fun () -> Console.live.WriteErrorLine what)
+        member _.Fault what = tell what
         member _.At(address, port, answer) = flow {
             let! address =
                 match IPAddress.TryParse address with
@@ -101,8 +115,11 @@ type Kestrel() =
             let close () =
                 doing (fun stop -> app.StopAsync stop)
                 |> Flow.timeout patience (TimeoutException() :> exn)
-                |> Flow.bind (fun () -> doing (fun _ -> app.DisposeAsync().AsTask()))
                 // It is stopped either way: an answer that took too long is cut off.
                 |> Flow.recover (fun _ -> Flow.succeed ())
-            do! Flow.scopeResource (Resource.create start close)
+                |> Flow.bind (fun () -> doing (fun _ -> app.DisposeAsync().AsTask()))
+                |> Flow.recover (fun _ -> Flow.succeed ())
+            // First of all, because one that cannot start has to be let go of too.
+            do! Flow.scopeResource (Resource.create (Flow.succeed ()) close)
+            do! start
         }

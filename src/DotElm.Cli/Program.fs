@@ -725,22 +725,41 @@ let private runImage (image: byte array) (services: DotElm.Services) =
 
 let private runMain (options: Options) = options |> Map.tryFind "--main" |> Option.defaultValue "Main.main"
 
-/// The program with what is said about its sources, unless the compiler in F# has to make it or say what is wrong.
-let private quickly (options: Options) place name sources purpose : KeptProgram.Program option =
+/// What the compiler in Elm has to know of a project, unless the one in F# has to do the work.
+let private forElm (options: Options) (sources: SourceFile list) : Native.Own option =
     match Settings.read options["--project"] |> Host.run with
     // The compiler in Elm only knows the packages that come with the tool.
     | Ok settings when not (options.ContainsKey "--libraries" || List.isEmpty sources) ->
-        let library: Native.Own = {
+        Some {
             RepeatedImports = settings.RepeatedImports
             Folders = several "--library" options
             Code = assemblies options |> List.except (typeof<DotElm.Core.Order>.Assembly :: Libraries.builtInCode)
         }
+    | _ -> None
+
+/// The program with what is said about its sources, unless the compiler in F# has to make it or say what is wrong.
+let private quickly (options: Options) place name sources purpose : KeptProgram.Program option =
+    forElm options sources
+    |> Option.bind (fun library ->
         Assembled.build place name options["--project"] library sources purpose
         |> Option.map (fun image -> {
-            Notices = Bootstrap.noticesUnder settings.RepeatedImports sources
+            Notices = Bootstrap.noticesUnder library.RepeatedImports sources
             Image = image
-        })
-    | _ -> None
+        }))
+
+/// Every error in these sources of a project, after what is only good to know of them.
+let private errorsIn (options: Options) (sources: SourceFile list) : Result<Diagnostic list, Diagnostic list> =
+    let quickly =
+        forElm options sources
+        |> Option.bind (fun library ->
+            Told.errors options["--project"] library
+            |> Option.map (fun errors -> Bootstrap.noticesUnder library.RepeatedImports sources, errors))
+    match quickly with
+    | Some(notices, errors) ->
+        List.iter Say.asideLine notices
+        Ok errors
+    | None ->
+        catalog options () |> Result.map (fun catalog -> (Session.check (noticed catalog sources) catalog).Diagnostics)
 
 let private buildAssembly (options: Options) =
     let place = if options.ContainsKey "--short-paths" then id else place options["--project"]
@@ -1036,17 +1055,16 @@ let rec private answer (surroundings: Surroundings) (arguments: string list) : i
                 if sources.IsEmpty then
                     problem $"""There are no Elm files under {Path.Combine(options["--project"], "src")}."""
                 else
-                    match catalog options () with
+                    match errorsIn options sources with
                     | Error problems -> problem (Diagnostics.text problems)
-                    | Ok catalog ->
-                        let reply = Session.check (noticed catalog sources) catalog
+                    | Ok errors ->
                         Say.text (
                             if format = "json" then
-                                Diagnostics.json (Diagnostics.lineAt sources) reply.Diagnostics
+                                Diagnostics.json (Diagnostics.lineAt sources) errors
                             else
-                                Diagnostics.text reply.Diagnostics
+                                Diagnostics.text errors
                         )
-                        if reply.Diagnostics.IsEmpty then 0 else 1
+                        if errors.IsEmpty then 0 else 1
             else
                 askRunning options (Service.checkProject options["--project"]) (show format)
         | _ -> problem (Usage.about command)

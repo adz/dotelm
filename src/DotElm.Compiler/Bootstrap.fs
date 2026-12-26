@@ -787,17 +787,18 @@ let extend (folder: string) (files: Map<string, string>) (catalog: Catalog) : Re
             Ok { catalog with Packages = catalog.Packages.Add(id, package) }
         | problems -> Error(Diagnostics.arrange problems))
 
-/// The same for a project with this elm.json, which may be a library whose own code is checked and proved.
-let forProject (manifest: string) (catalog: Catalog) =
-    let isLibrary =
-        try
-            use document = JsonDocument.Parse manifest
-            match document.RootElement.TryGetProperty "type" with
-            | true, kind -> kind.ValueKind = JsonValueKind.String && kind.GetString() = "package"
-            | _ -> false
-        with :? JsonException ->
-            false
-    { catalog with IsLibrary = isLibrary }
+/// Whether a project with this elm.json is a library, whose own code is checked and proved.
+let isLibrary (manifest: string) =
+    try
+        use document = JsonDocument.Parse manifest
+        match document.RootElement.TryGetProperty "type" with
+        | true, kind -> kind.ValueKind = JsonValueKind.String && kind.GetString() = "package"
+        | _ -> false
+    with :? JsonException ->
+        false
+
+/// The same for a project with this elm.json.
+let forProject manifest (catalog: Catalog) = { catalog with IsLibrary = isLibrary manifest }
 
 let withRepeatedImports repeated (catalog: Catalog) = { catalog with RepeatedImports = repeated }
 

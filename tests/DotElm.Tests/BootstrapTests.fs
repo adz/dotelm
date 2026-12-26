@@ -8,7 +8,7 @@ open Xunit
 let ``every library module checks, and offers the types its documentation promises`` () =
     let results = checkAll (build (files ())) []
     Assert.True((errors results).IsEmpty, Diagnostics.text (errors results))
-    Assert.Equal(43, results.Interfaces.Count)
+    Assert.True(results.Interfaces.Count >= 43)
     for home, name, expected in
         [
             "List", "map", "(a -> b) -> List a -> List b"

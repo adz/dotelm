@@ -110,6 +110,7 @@
     <Compile Include="RecursionTests.fs" />
     <Compile Include="Things.fs" />
     <Compile Include="BoundaryTests.fs" />
+    <Compile Include="ToldTests.fs" />
     <Compile Include="AssembledTests.fs" />
     <Compile Include="HandleTests.fs" />
     <Compile Include="BindTests.fs" />

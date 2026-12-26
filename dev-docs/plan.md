@@ -9,7 +9,9 @@ and to get an answer matters most, then the speed of programs.
 
 ## Next, in this order
 
-1. **Checks, tests and proofs in the compiler in Elm,** proofs last. F# code that will be replaced is not tidied.
+1. **Checks, tests and proofs in the compiler in Elm,** proofs last. `check --fresh` is there: 100,000 lines take 0.7 s in
+   place of 3.3. Next is what remembers between edits, for `check` and the editor. F# code that will be replaced is not
+   tidied.
 2. **Evaluation of how code with effects is written,** before any of it is built. Such code is marked and kept in files
    of its own, with no exceptions and no null, and changing data counts as an effect. Compared: `Task` as it is, lines
    that say what a function needs and how it fails, and forms that models know from other languages, each with and

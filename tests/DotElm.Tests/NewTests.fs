@@ -75,6 +75,15 @@ let ``an unchanged program starts without being made again, and any change makes
         // Under the second one's key, the first one's program: only one that is not made again says what it says.
         File.WriteAllBytes(kept shop, Array.append ofSecond[..31] ofFirst[32..])
         run () |> expect 0 "With delivery: 4700 cents"
+        // The compiler in Elm is put beside the libraries when it is made, which changes no program.
+        let made = Path.Combine(DotElm.Cli.Project.libraries, "native", "made")
+        Directory.CreateDirectory made |> ignore
+        let another = Path.Combine(made, $"another-{Guid.NewGuid():N}")
+        File.WriteAllText(another, "")
+        try
+            run () |> expect 0 "With delivery: 4700 cents"
+        finally
+            File.Delete another
         // Its settings are a part of it as well.
         File.WriteAllText(Path.Combine(shop, "dotelm.json"), "{ \"repeatedImports\": \"warn\" }")
         run () |> expect 0 "With transport: 4700 cents")

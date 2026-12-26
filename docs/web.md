@@ -84,6 +84,7 @@ add request =
 | `Web.notFound`, or no route fits | 404 |
 | `Web.refused 409 "Already paid."` | the status and the text |
 | `Web.problem "the disk is full"` | 500 and "Something went wrong." The text goes to the error output |
+| a header that is not plain letters, such as `/über` in a link | 500. What is wrong goes to the error output |
 | a fault in the program | 500. The fault goes to the error output, and the program goes on |
 
 ## What the server does by itself

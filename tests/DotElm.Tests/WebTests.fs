@@ -42,6 +42,8 @@ main =
         , Web.get (Path.s "fault" |> Path.slash Path.int) (\_ number -> deep number |> Task.succeed)
         , Web.get (Path.s "slow") (\_ -> Process.sleep 60000 |> Task.map (\_ -> Web.text "late"))
         , Web.get (Path.s "asked") asked
+        , Web.get (Path.s "far") (\_ -> Web.redirect "/über" |> Task.succeed)
+        , Web.get (Path.s "split") (\_ -> Web.text "" |> Web.withHeader "x-a" "1\r\nx-b: 2" |> Task.succeed)
         ]
 
 
@@ -170,6 +172,9 @@ let private withServer (work: HttpClient -> Tasks.Task) : Tasks.Task = task {
     // It ends by itself, also with an answer still under way.
     let! ended = Tasks.Task.WhenAny(running, Tasks.Task.Delay 20_000)
     Assert.Same(running, ended)
+    // Nobody can listen at a port that is still held.
+    use after = new TcpListener(IPAddress.Loopback, port)
+    after.Start()
 }
 
 let private form = "application/x-www-form-urlencoded"
@@ -222,6 +227,9 @@ let ``what was sent is read as a form or as JSON`` () =
         Assert.Contains("INT", wrong)
         let! status, _, _ = send client "POST" "/sum" "application/json" (String('1', 1_000_001)) []
         Assert.Equal(413, status)
+        // No text in UTF-8 has these.
+        use! response = client.PostAsync("/sum", new ByteArrayContent [| 0xC3uy; 0x28uy |])
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode)
     })
 
 [<Fact>]
@@ -255,6 +263,11 @@ let ``what goes wrong in one answer stays there`` () =
         let! status, page, _ = send client "GET" "/broken" "" "" []
         Assert.Equal(500, status)
         Assert.DoesNotContain("disk", page)
+        // A header cannot hold these, and HTTP has no way to say them.
+        for link in [ "/far"; "/split" ] do
+            let! status, page, response = send client "GET" link "" "" []
+            Assert.Equal((link, 500, ""), (link, status, page))
+            Assert.False(response.Headers.Contains "x-b")
         let! status, page, _ = send client "GET" "/fault/1" "" "" []
         Assert.Equal((500, ""), (status, page))
         let! _, page, _ = send client "GET" "/fault/0" "" "" []

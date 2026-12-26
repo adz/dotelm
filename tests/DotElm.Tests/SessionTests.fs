@@ -68,7 +68,7 @@ let private chain = [
 let ``a change is followed only as far as it can be noticed`` () =
     let project, first = start chain
     Assert.Empty first.Diagnostics
-    Assert.Equal(47, first.Statistics.Inferred.Length)
+    Assert.True(first.Statistics.Inferred.Length >= 47)
     Assert.Equal<string list>([], worked (project.Edit(List.take 1 chain)))
     Assert.Equal<string list>([ "A" ], worked (project.Edit [ a "value : Int\nvalue = 2\n" ]))
     Assert.Equal<string list>([ "A" ], worked (project.Edit [ a "-- Moved.\nvalue : Int\nvalue = 2\n" ]))

@@ -21,12 +21,16 @@ import Reports exposing (Diagnostic)
 import Set exposing (Set)
 import Shortcuts
 import Starting
+import Told
 
 
 {-| For a program in C, `wanted` has the full name of the function that the part written by hand calls as `MAIN`, and
 after it those that work in memory of their own. For .NET it is `dotnet` with the name of the program's value, or
 `dotnet` alone when other .NET code calls all that the modules expose. The libraries then have files
 whose names start with `provided`. With `last-import-counts` before the name, a type can be named in two imports.
+
+For `check` the answer is every error, as `Told` writes them, and no program. After it can come `last-import-counts`,
+and `library` for a project that is one.
 
 A file has its path and its text. The answer says whether it is a program or what is wrong.
 
@@ -44,6 +48,9 @@ compiled wanted libraries files =
 
                 answer =
                     case String.words wanted of
+                        "check" :: settings ->
+                            Ok (everyError settings catalog files)
+
                         "dotnet" :: "last-import-counts" :: main ->
                             provided libraries |> Result.andThen (forDotNet (project True catalog) files (start main))
 
@@ -59,6 +66,17 @@ compiled wanted libraries files =
 
                 Err faults ->
                     ( False, String.join "\n" faults )
+
+
+everyError : List String -> Catalog -> List ( String, String ) -> String
+everyError settings catalog files =
+    files
+        |> List.map written
+        |> Project.check
+            { isLibrary = List.member "library" settings, lastCounts = List.member "last-import-counts" settings }
+            catalog
+        |> .errors
+        |> Told.lines
 
 
 provided : List ( String, String ) -> Result (List String) Provided

@@ -174,7 +174,7 @@ typeAtomHere place state =
 
     else if is "{" state then
         skipAt place.baseline "{" state
-            |> andThen (\_ -> extension)
+            |> andThen (\_ -> extension place)
             |> andThen (typeFields place)
             |> andThen (located from)
 
@@ -197,13 +197,13 @@ groupedType from items =
 
 {-| The name in `{ name | ...`.
 -}
-extension : State -> Parsed (Maybe Name)
-extension state =
+extension : Place -> State -> Parsed (Maybe Name)
+extension place state =
     if isLowerName state && nextText state == "|" then
         lowerName state
             |> andThen
                 (\name after ->
-                    skip "|" after
+                    skipAt place.baseline "|" after
                         |> andThen
                             (\_ next ->
                                 if is "}" next then
@@ -740,7 +740,9 @@ termValue place state =
                         |> map ListExpression
 
                 "{" ->
-                    skipAt place.baseline "{" state |> andThen (\_ -> extension) |> andThen (recordExpression place)
+                    skipAt place.baseline "{" state
+                        |> andThen (\_ -> extension place)
+                        |> andThen (recordExpression place)
 
                 _ ->
                     notExpression state
@@ -1787,7 +1789,7 @@ describeWords nothing tokens =
                     { nothing | operators = [ name ] }
 
                 _ ->
-                    { nothing | unknownBindings = True }
+                    describeValue nothing "infix"
 
         (Token _ "port" _ _ _ _ _ _) :: (Token LowerName name _ _ _ _ _ _) :: _ ->
             describeValue nothing name

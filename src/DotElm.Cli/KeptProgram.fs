@@ -56,9 +56,22 @@ let private files folder pattern depth : Flow<Host, FileSystemError, FileSystemE
 }
 
 /// Files that only a build or an installation writes: their sizes and times say whether they are the same.
-let private stamps folder pattern depth =
-    files folder pattern depth
-    |> Flow.map (List.collect (fun file -> [ file.FullPath; string file.Size; string file.LastWriteTimeUtc.UtcTicks ]))
+let private stamped =
+    List.collect (fun (file: FileSystemEntry) -> [
+        file.FullPath
+        string file.Size
+        string file.LastWriteTimeUtc.UtcTicks
+    ])
+
+let private stamps folder pattern depth = files folder pattern depth |> Flow.map stamped
+
+/// The packages and libraries in this folder. The compiler in Elm is put beside them when it is made, which can be at
+/// any time. It makes the same programs, and its sources are here too.
+let private packages root =
+    let made = Path.Combine(root, "native", "made") + string Path.DirectorySeparatorChar
+    files root "*" SearchOption.AllDirectories
+    |> Flow.map (List.filter (fun file -> not (file.FullPath.StartsWith(made, StringComparison.Ordinal))))
+    |> Flow.map stamped
 
 /// Files that a person writes, by what they say.
 let private texts folder pattern depth = flow {
@@ -82,8 +95,7 @@ let key (origin: Origin) (sources: SourceFile list) : Flow<Host, FileSystemError
     let tool = AppContext.BaseDirectory
     let! compiler = stamps tool "*.dll" SearchOption.TopDirectoryOnly
     let! roots =
-        List.distinct [ Path.Combine(tool, "libraries"); Path.GetFullPath origin.Root ]
-        |> Flow.traverse (fun root -> stamps root "*" SearchOption.AllDirectories)
+        List.distinct [ Path.Combine(tool, "libraries"); Path.GetFullPath origin.Root ] |> Flow.traverse packages
     let! settings =
         [ "elm.json"; "dotelm.json" ] |> Flow.traverse (fun name -> texts project name SearchOption.TopDirectoryOnly)
     let! libraries = origin.Libraries |> Flow.traverse library

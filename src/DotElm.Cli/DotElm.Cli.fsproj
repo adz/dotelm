@@ -19,6 +19,7 @@
     <Compile Include="KeptProgram.fs" />
     <Compile Include="Provided.fs" />
     <Compile Include="Native.fs" />
+    <Compile Include="Told.fs" />
     <Compile Include="Assembled.fs" />
     <Compile Include="NewProject.fs" />
     <Compile Include="Format.fs" />

@@ -220,7 +220,10 @@ let private sources =
     lazy
         [|
             for folder in [ "vendor"; "src"; "builtin"; "examples"; "tests/elm" ] do
-                yield! Directory.GetFiles(Path.Combine(root, folder), "*.elm", SearchOption.AllDirectories)
+                // In an order of their own, so that the texts made at random are the same everywhere.
+                yield!
+                    Directory.GetFiles(Path.Combine(root, folder), "*.elm", SearchOption.AllDirectories)
+                    |> Array.sortWith (fun one other -> String.CompareOrdinal(one, other))
         |]
 
 [<Fact>]
@@ -262,6 +265,18 @@ let ``broken texts have the same mistakes`` () =
             same
                 $"pieces {number}"
                 (String.Join(separator, [ for _ in 1 .. random.Next 14 -> pieces[random.Next pieces.Length] ])))
+
+[<Fact>]
+let ``a bar that stands too far left is the same mistake`` () =
+    deeply (fun () ->
+        same "in a record" "x =\n    { a\n| b = 1 }\n"
+        same "in a type" "type alias X a =\n    { a\n| b : Int }\n")
+
+[<Fact>]
+let ``a broken operator is told of the same`` () =
+    deeply (fun () ->
+        for line in [ "infix left 9 (requires<<) = composeL"; "infix left 9 (<<"; "infix left 9 x"; "infix" ] do
+            same line ("module Main exposing (..)\n" + line + "\n"))
 
 [<Fact>]
 let ``long and deep texts have the same tree or the same mistake`` () =

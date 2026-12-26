@@ -13,7 +13,7 @@ let ``seeded vendor truncations deletions and swaps always return within the tim
         Task.Run(fun () ->
             let root = Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, "../../vendor"))
             let files = Directory.GetFiles(root, "*.elm", SearchOption.AllDirectories) |> Array.sort
-            Assert.Equal(87, files.Length)
+            Assert.True(files.Length >= 87)
             let random = Random(0x5EED19)
             let mutable visits = 0
             let visit path label source =

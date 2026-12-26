@@ -203,8 +203,41 @@ let private written
 /// with the tool, by their folders and the .NET code of some.
 type Own = { RepeatedImports: RepeatedImports; Folders: string list; Code: Assembly list }
 
-/// The text of a .NET program and the assemblies that it can need. Nothing when the compiler has not been made yet,
-/// which takes too long to wait for, or when it refuses the program.
+/// The compiler and all that it reads for a project. Nothing when it has not been made yet, which takes too long to
+/// wait for, or when a library is not right, which it takes for granted.
+let private ready project (library: Own) : Flow<Host, string, (string * Given list * Given list) option> = flow {
+    let! _, program = place
+    let! there = FileSystem.fileExists program |> Flow.mapError string
+    let! areSound =
+        if there && not library.Folders.IsEmpty then
+            Catalogs.areSound Project.libraries (Libraries.builtIn @ library.Folders)
+        else
+            Flow.succeed there
+    if areSound then
+        let! given, own = files project (Libraries.builtIn @ library.Folders)
+        return Some(program, given, own)
+    else
+        return None
+}
+
+/// Every error in a project, as `Told.elm` writes them. Nothing when the compiler is not ready for it.
+let errors (project: string) (library: Own) (isLibrary: bool) : Flow<Host, string, string option> = flow {
+    match! ready project library with
+    | None -> return None
+    | Some(program, given, own) ->
+        let wanted = [
+            "check"
+            if isLibrary then "library"
+            if library.RepeatedImports = RepeatedImports.LastCounts then "last-import-counts"
+        ]
+        return!
+            written program (String.concat " " wanted) given own
+            |> Flow.map Some
+            |> Flow.mapError (refused "The compiler in Elm")
+}
+
+/// The text of a .NET program and the assemblies that it can need. Nothing when the compiler is not ready for it, or
+/// when it refuses the program.
 let assembly (project: string) (library: Own) (wanted: string) : Flow<Host, string, (string * Assembly list) option> =
     let ask program place given own provided = flow {
         let! known = wholeFile (listOf program)
@@ -219,22 +252,13 @@ let assembly (project: string) (library: Own) (wanted: string) : Flow<Host, stri
                 | other -> Flow.fail (refused "The compiler in Elm" other))
     }
     flow {
-        let! _, program = place
-        let! there = FileSystem.fileExists program |> Flow.mapError string
-        // The compiler in Elm takes it for granted that a library's elm.json is right.
-        let! areSound =
-            if there && not library.Folders.IsEmpty then
-                Catalogs.areSound Project.libraries (Libraries.builtIn @ library.Folders)
-            else
-                Flow.succeed there
-        if areSound then
-            let! given, own = files project (Libraries.builtIn @ library.Folders)
+        match! ready project library with
+        | None -> return None
+        | Some(program, given, own) ->
             let! place = FileSystem.getTempFileName |> Flow.mapError string
             return!
                 ask program place given own (Library.load library.Code)
                 |> Flow.ensuring (FileSystem.deleteFile place |> Flow.recover (fun _ -> Flow.succeed ()))
-        else
-            return None
     }
 
 /// Makes the program `out` of the project's sources, which are known to have no errors. `libraries` are folders, and
