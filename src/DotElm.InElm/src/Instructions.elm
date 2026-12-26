@@ -1,0 +1,1694 @@
+module Instructions exposing (Binding, Home, Outside, Shape(..), write)
+
+{-| Chooses the .NET instructions for the body of each plain method.
+
+An instruction is one line of text. `@7` is the method with number 7 and `@7.get` what gives its value, `$7` is the
+field with that value, `^7` the class of the method as a function value, and `>3` the place with the line `3:`. A line
+`.line` says where the source of what follows is. The first line has the types of the locals.
+
+-}
+
+import Array exposing (Array)
+import Checked exposing (GlobalName, ModuleId, Scheme, Type(..), TypeName, typeName)
+import Core exposing (Constant(..), Parameter, Place(..), Step(..), Test(..), Tree(..))
+import Dict exposing (Dict)
+import Flat exposing (Code(..), Given, Method, Op(..))
+import Flattening exposing (Layout)
+import Syntax exposing (Range(..))
+
+
+{-| What .NET provides: the methods for what Elm has no body for, and the classes for types.
+-}
+type alias Outside =
+    { functions : Dict String Binding, classes : Dict TypeName String }
+
+
+{-| `literal` is called instead when the last argument is a whole number in the code. A `placed` one also wants to know
+where it is called.
+-}
+type alias Binding =
+    { method : String, literal : Maybe String, placed : Bool, parameters : List Shape, result : Shape }
+
+
+{-| One of a method's own type parameters, or a type made of others.
+-}
+type Shape
+    = Own Int
+    | Parts (List Shape)
+
+
+{-| Where the source of a module is.
+-}
+type alias Home =
+    { path : String, sites : List Range }
+
+
+{-| What a call of a method from outside needs. `order` has the variable of the signature that each of the method's own
+type parameters stands for, `variables` has all of the signature's, and `takes` the types that it gives the arguments.
+-}
+type alias Provided =
+    { binding : Binding, order : List Int, variables : List Int, takes : List Type }
+
+
+{-| What stays the same while one method is written.
+-}
+type alias Env =
+    { classes : Dict TypeName String
+    , externals : Dict String Provided
+    , methods : Dict Int Method
+    , types : Dict TypeName Layout
+    , method : Method
+    , arguments : List Parameter
+    , variables : Dict Int Int
+    , rows : List ( Type, Int )
+    , path : String
+    , sites : Array Range
+    , isMakingOnce : Bool
+    }
+
+
+type Slot
+    = Argument Int
+    | Variable Int
+
+
+{-| `lines` and `locals` have the last one first. `fixed` counts the values that are made once, in all methods.
+`isPointed` says that no instruction came after the last `.line`.
+-}
+type alias State =
+    { lines : List String
+    , locals : List String
+    , nextLocal : Int
+    , nextPlace : Int
+    , slots : Dict Int Slot
+    , depth : Int
+    , fixed : Int
+    , isPointed : Bool
+    }
+
+
+{-| The instructions of each method, by its number.
+-}
+write : Outside -> Dict String Scheme -> Dict ( String, List String ) Home -> Flattening.Program -> List ( Int, String )
+write outside schemes homes program =
+    let
+        externals =
+            outside.functions
+                |> Dict.toList
+                |> List.filterMap
+                    (\( view, binding ) ->
+                        Dict.get view schemes |> Maybe.map (\scheme -> ( view, external binding scheme ))
+                    )
+                |> Dict.fromList
+
+        methods =
+            program.methods |> List.map (\method -> ( method.id, method )) |> Dict.fromList
+
+        home method =
+            Dict.get ( method.home.package, method.home.name ) homes
+
+        sources =
+            homes |> Dict.map (\_ { sites } -> Array.fromList sites)
+
+        env method =
+            { classes = outside.classes
+            , externals = externals
+            , methods = methods
+            , types = program.types
+            , method = method
+            , arguments = method.captures ++ method.parameters
+            , variables = method.keys |> List.indexedMap variableAt |> List.filterMap identity |> Dict.fromList
+            , rows = method.keys |> List.indexedMap (\index key -> ( key, index ))
+            , path = home method |> Maybe.map .path |> Maybe.withDefault ""
+            , sites = sources |> Dict.get ( method.home.package, method.home.name ) |> Maybe.withDefault Array.empty
+            , isMakingOnce = False
+            }
+    in
+    program.methods
+        |> List.foldl
+            (\method ( found, fixed ) ->
+                let
+                    ( text, after ) =
+                        body (env method) fixed
+                in
+                ( ( method.id, text ) :: found, after )
+            )
+            ( [], 0 )
+        |> Tuple.first
+        |> List.reverse
+
+
+variableAt : Int -> Type -> Maybe ( Int, Int )
+variableAt index key =
+    case key of
+        Checked.Variable id ->
+            Just ( id, index )
+
+        _ ->
+            Nothing
+
+
+body : Env -> Int -> ( String, Int )
+body env fixed =
+    let
+        ( restart, start ) =
+            place
+                { lines = []
+                , locals = []
+                , nextLocal = 0
+                , nextPlace = 0
+                , slots =
+                    env.arguments |> List.indexedMap (\index { local } -> ( local, Argument index )) |> Dict.fromList
+                , depth = 0
+                , fixed = fixed
+                , isPointed = False
+                }
+
+        guarded =
+            if env.method.guarded then
+                guard env start
+
+            else
+                start
+
+        state =
+            guarded |> mark restart |> code env True env.method.body
+    in
+    ( (".locals " ++ String.join ";" (List.reverse state.locals)) :: List.reverse state.lines |> String.join "\n"
+    , state.fixed
+    )
+
+
+
+-- WRITING
+
+
+emit : String -> State -> State
+emit text state =
+    { state | lines = text :: state.lines, isPointed = False }
+
+
+emitAll : List String -> State -> State
+emitAll texts state =
+    texts |> List.foldl emit state
+
+
+place : State -> ( Int, State )
+place state =
+    ( state.nextPlace, { state | nextPlace = state.nextPlace + 1 } )
+
+
+mark : Int -> State -> State
+mark at state =
+    { state | lines = (String.fromInt at ++ ":") :: state.lines }
+
+
+jump : String -> Int -> State -> State
+jump instruction to =
+    emit (instruction ++ " >" ++ String.fromInt to)
+
+
+newLocal : String -> State -> ( Int, State )
+newLocal kind state =
+    ( state.nextLocal, { state | nextLocal = state.nextLocal + 1, locals = kind :: state.locals } )
+
+
+load : Int -> State -> State
+load local =
+    emit ("ldloc " ++ String.fromInt local)
+
+
+store : Int -> State -> State
+store local =
+    emit ("stloc " ++ String.fromInt local)
+
+
+push : Slot -> State -> State
+push slot =
+    case slot of
+        Argument index ->
+            emit ("ldarg " ++ String.fromInt index)
+
+        Variable local ->
+            load local
+
+
+pushLocal : Int -> State -> State
+pushLocal local state =
+    case Dict.get local state.slots of
+        Just slot ->
+            push slot state
+
+        Nothing ->
+            impossible ("no local " ++ String.fromInt local) state
+
+
+impossible : String -> State -> State
+impossible fault =
+    emit ("impossible " ++ fault)
+
+
+hold : Int -> Slot -> State -> State
+hold local slot state =
+    { state | slots = Dict.insert local slot state.slots }
+
+
+{-| Says where the source of the next instruction is, if nothing has said so just before.
+-}
+point : Env -> Int -> State -> State
+point env site state =
+    case Array.get site env.sites of
+        Just (Range _ line column _ lastLine lastColumn) ->
+            if line > 0 && not state.isPointed then
+                let
+                    first =
+                        min 65534 column
+
+                    last =
+                        if line == lastLine then
+                            max (first + 1) (min 65535 lastColumn)
+
+                        else
+                            min 65535 lastColumn
+
+                    text =
+                        [ line, first, lastLine, last ] |> List.map String.fromInt |> String.join " "
+                in
+                { state | lines = (".line " ++ text) :: state.lines, isPointed = True }
+
+            else
+                state
+
+        Nothing ->
+            state
+
+
+{-| Leaves what a fault says of its place: the definition, and its lines and columns in one number.
+-}
+placeOf : Env -> Int -> State -> State
+placeOf env at =
+    let
+        packed =
+            case Array.get at env.sites of
+                Just (Range _ line column _ lastLine lastColumn) ->
+                    line * 17592186044416 + min 4095 column * 4294967296 + lastLine * 4096 + min 4095 lastColumn
+
+                Nothing ->
+                    0
+    in
+    emitAll [ quoted (location env), "ldc.i8 " ++ String.fromInt packed ]
+
+
+location : Env -> String
+location env =
+    env.path ++ " " ++ String.join "." env.method.home.name ++ "." ++ env.method.owner
+
+
+quoted : String -> String
+quoted text =
+    "ldstr "
+        ++ (text
+                |> String.replace "\\" "\\\\"
+                |> String.replace "\n" "\\n"
+                |> String.replace "\u{000D}" "\\r"
+           )
+
+
+{-| A method that may call itself goes on with a new stack when this one is nearly full.
+-}
+guard : Env -> State -> State
+guard env state =
+    let
+        ( enough, after ) =
+            state |> emit "call DotElm.Stack::HasRoom" |> place
+
+        kinds =
+            List.map .kind env.arguments ++ [ env.method.result ] |> List.map (typeText env) |> String.join ","
+
+        start =
+            after |> jump "brtrue" enough
+    in
+    (if List.length env.arguments < 17 then
+        start
+            |> emit "ldnull"
+            |> emit ("ldftn " ++ methodText env env.method.id Dict.empty)
+            |> emit ("newobj System.Func<" ++ kinds ++ ">")
+            |> emitAll (env.arguments |> List.indexedMap (\index _ -> "ldarg " ++ String.fromInt index))
+            |> placeOf env (siteOf env.method.body)
+            |> emit ("call DotElm.Stack::Continue<" ++ kinds ++ ">")
+            |> emit "ret"
+
+     else
+        start |> placeOf env (siteOf env.method.body) |> emit "call DotElm.Faults::TooDeep" |> emit "throw"
+    )
+        |> mark enough
+
+
+siteOf : Code -> Int
+siteOf (Code _ at _) =
+    at
+
+
+kindOf : Code -> Type
+kindOf (Code kind _ _) =
+    kind
+
+
+
+-- NAMES
+
+
+generic : List String -> String
+generic items =
+    if List.isEmpty items then
+        ""
+
+    else
+        "<" ++ String.join "," items ++ ">"
+
+
+coreName : GlobalName -> String
+coreName name =
+    if String.startsWith "elm/core@" name.home.package then
+        name.name
+
+    else
+        ""
+
+
+typeText : Env -> Type -> String
+typeText env kind =
+    case kind of
+        Checked.Variable id ->
+            Dict.get id env.variables |> Maybe.map own |> Maybe.withDefault "?"
+
+        Checked.Record _ (Just _) ->
+            env.rows
+                |> List.filter (\( key, _ ) -> key == kind)
+                |> List.head
+                |> Maybe.map (Tuple.second >> own)
+                |> Maybe.withDefault "?"
+
+        Checked.Record fields Nothing ->
+            recordName (Dict.keys fields) ++ generic (Dict.values fields |> List.map (typeText env))
+
+        Checked.Unit ->
+            "DotElm.Unit"
+
+        Function argument result ->
+            "DotElm.Fn<" ++ typeText env argument ++ "," ++ typeText env result ++ ">"
+
+        Checked.Tuple items ->
+            "DotElm.ElmTuple" ++ generic (List.map (typeText env) items)
+
+        Named name items ->
+            case ( coreName name, items ) of
+                ( "Int", [] ) ->
+                    "int64"
+
+                ( "Float", [] ) ->
+                    "float64"
+
+                ( "Bool", [] ) ->
+                    "bool"
+
+                ( "Char", [] ) ->
+                    "System.Text.Rune"
+
+                ( "String", [] ) ->
+                    "string"
+
+                ( "List", [ item ] ) ->
+                    "DotElm.ElmList<" ++ typeText env item ++ ">"
+
+                _ ->
+                    className env name ++ generic (classTypes env name items)
+
+        Poison _ ->
+            "?"
+
+
+own : Int -> String
+own index =
+    "!!" ++ String.fromInt index
+
+
+recordName : List String -> String
+recordName names =
+    "Record" ++ (names |> List.map (\name -> "_" ++ name) |> String.concat)
+
+
+className : Env -> GlobalName -> String
+className env name =
+    Dict.get (typeName name) env.classes
+        |> Maybe.withDefault (homeName name.home ++ "/" ++ name.name)
+
+
+{-| The class that has a module's functions, values and types.
+-}
+homeName : ModuleId -> String
+homeName home =
+    let
+        name =
+            String.join "." home.name
+    in
+    if home.package == "app" then
+        name
+
+    else
+        (String.split "@" home.package
+            |> List.head
+            |> Maybe.withDefault ""
+            |> String.replace "/" "_"
+            |> String.replace "-" "_"
+        )
+            ++ "."
+            ++ name
+
+
+classTypes : Env -> GlobalName -> List Type -> List String
+classTypes env name items =
+    case ( Dict.member (typeName name) env.classes, Dict.get (typeName name) env.types ) of
+        ( False, Just layout ) ->
+            let
+                given =
+                    List.map2 (\{ id } item -> ( id, item )) layout.info.parameters items |> Dict.fromList
+            in
+            layout.keys |> List.map (Flat.substitute given >> typeText env)
+
+        _ ->
+            items |> List.map (typeText env)
+
+
+caseText : Env -> Core.Case -> Type -> String
+caseText env constructor kind =
+    let
+        types =
+            case kind of
+                Named name items ->
+                    classTypes env name items
+
+                _ ->
+                    [ "?" ]
+    in
+    className env constructor.owner ++ "/" ++ constructor.name ++ generic types
+
+
+{-| A method, or its class as a function value, with the types it is used at.
+-}
+usedAt : Env -> Int -> Given -> String
+usedAt env id given =
+    case Dict.get id env.methods of
+        Just { keys } ->
+            keys |> List.map (Flat.substitute given >> typeText env) |> generic
+
+        Nothing ->
+            "?"
+
+
+methodText : Env -> Int -> Given -> String
+methodText env id given =
+    "@" ++ String.fromInt id ++ usedAt env id given
+
+
+labelText : Env -> Type -> String -> String
+labelText env kind name =
+    case kind of
+        Checked.Record fields _ ->
+            "Has_"
+                ++ name
+                ++ generic
+                    [ Dict.get name fields |> Maybe.map (typeText env) |> Maybe.withDefault "?", typeText env kind ]
+
+        _ ->
+            "?"
+
+
+
+-- OUTSIDE
+
+
+external : Binding -> Scheme -> Provided
+external binding scheme =
+    let
+        ( takes, result ) =
+            taken (List.length binding.parameters) scheme.body []
+
+        filled =
+            takes
+                |> List.concatMap
+                    (\kind ->
+                        case kind of
+                            Checked.Record fields Nothing ->
+                                Dict.values fields
+
+                            _ ->
+                                [ kind ]
+                    )
+
+        found =
+            List.map2 Tuple.pair filled binding.parameters
+                |> List.foldl (\( kind, shape ) -> matched kind shape) Dict.empty
+                |> matched result binding.result
+    in
+    { binding = binding, order = Dict.values found, variables = List.map .id scheme.variables, takes = takes }
+
+
+{-| The arguments that fill this many parameters, where a record fills one for each field, and what is left.
+-}
+taken : Int -> Type -> List Type -> ( List Type, Type )
+taken count kind before =
+    case ( kind, count > 0 ) of
+        ( Function argument result, True ) ->
+            let
+                fills =
+                    case argument of
+                        Checked.Record fields Nothing ->
+                            Dict.size fields
+
+                        _ ->
+                            1
+            in
+            taken (count - fills) result (argument :: before)
+
+        _ ->
+            ( List.reverse before, kind )
+
+
+{-| Which variable each of a method's own type parameters is, by its place.
+-}
+matched : Type -> Shape -> Dict Int Int -> Dict Int Int
+matched kind shape found =
+    let
+        inside items parts =
+            if List.length items == List.length parts then
+                List.map2 Tuple.pair items parts |> List.foldl (\( item, part ) -> matched item part) found
+
+            else
+                found
+    in
+    case ( kind, shape ) of
+        ( Checked.Variable id, Own index ) ->
+            if Dict.member index found then
+                found
+
+            else
+                Dict.insert index id found
+
+        ( Function argument result, Parts parts ) ->
+            inside [ argument, result ] parts
+
+        ( Named _ items, Parts parts ) ->
+            inside items parts
+
+        ( Checked.Tuple items, Parts parts ) ->
+            inside items parts
+
+        _ ->
+            found
+
+
+
+-- CODE
+
+
+{-| Leaves the value of the code. As the last thing that a method does, `isLast`, it returns it.
+
+.NET follows an expression on its ordinary stack, so a deep one is put in a local now and then.
+
+-}
+code : Env -> Bool -> Code -> State -> State
+code env isLast (Code kind at op) state =
+    let
+        start =
+            point env at state
+    in
+    case op of
+        Again items ->
+            again env items start
+
+        If condition yes no ->
+            choice env isLast kind condition yes no start
+
+        Let parameter given rest ->
+            let
+                ( local, next ) =
+                    keep env given start
+            in
+            next |> hold parameter.local (Variable local) |> code env isLast rest
+
+        Match subject tree branches ->
+            match env isLast (Code kind at op) subject tree branches start
+
+        _ ->
+            let
+                made =
+                    if isWorthKeeping env kind op then
+                        once env (Code kind at op) start
+
+                    else
+                        make env (Code kind at op) start
+            in
+            if isLast then
+                emit "ret" made
+
+            else
+                made
+
+
+value : Env -> Code -> State -> State
+value env item state =
+    let
+        depth =
+            state.depth + 1
+
+        made =
+            code env False item { state | depth = depth }
+
+        after =
+            if modBy 24 depth == 0 then
+                let
+                    ( local, next ) =
+                        newLocal (typeText env (kindOf item)) made
+                in
+                next |> store local |> load local
+
+            else
+                made
+    in
+    { after | depth = depth - 1 }
+
+
+values : Env -> List Code -> State -> State
+values env items state =
+    items |> List.foldl (value env) state
+
+
+{-| Puts a value in a local of its own.
+-}
+keep : Env -> Code -> State -> ( Int, State )
+keep env item state =
+    let
+        ( local, next ) =
+            newLocal (typeText env (kindOf item)) state
+    in
+    ( local, next |> value env item |> store local )
+
+
+again : Env -> List Code -> State -> State
+again env items state =
+    let
+        held =
+            List.length env.method.captures
+
+        given =
+            items |> List.indexedMap (\index _ -> "starg " ++ String.fromInt (held + index)) |> List.reverse
+    in
+    state |> values env items |> emitAll given |> jump "br" 0
+
+
+{-| A value without anything unknown in it is made the first time that the program gets there. Two threads may both
+make it, and either one will do.
+-}
+once : Env -> Code -> State -> State
+once env item state =
+    let
+        fixed =
+            state.fixed + 1
+
+        field =
+            homeName env.method.home ++ "::" ++ env.method.name ++ ".once" ++ String.fromInt fixed
+
+        ( ready, next ) =
+            place { state | fixed = fixed }
+    in
+    next
+        |> emitAll [ "ldsfld " ++ field, "dup" ]
+        |> jump "brtrue" ready
+        |> emit "pop"
+        |> make { env | isMakingOnce = True } item
+        |> emitAll [ "dup", "stsfld " ++ field ]
+        |> mark ready
+
+
+isWorthKeeping : Env -> Type -> Op -> Bool
+isWorthKeeping env kind op =
+    let
+        isWorth items =
+            not (List.isEmpty items)
+                && not env.isMakingOnce
+                && not (List.isEmpty env.method.parameters)
+                && List.all isFixed items
+                && isClosed kind
+    in
+    case op of
+        Case _ items ->
+            isWorth items
+
+        ListOf items ->
+            isWorth items
+
+        _ ->
+            False
+
+
+isFixed : Code -> Bool
+isFixed (Code _ _ op) =
+    case op of
+        Constant _ ->
+            True
+
+        Case _ items ->
+            List.all isFixed items
+
+        Flat.Tuple items ->
+            List.all isFixed items
+
+        ListOf items ->
+            List.all isFixed items
+
+        _ ->
+            False
+
+
+isClosed : Type -> Bool
+isClosed kind =
+    case kind of
+        Named _ items ->
+            List.all isClosed items
+
+        Checked.Tuple items ->
+            List.all isClosed items
+
+        Function argument result ->
+            isClosed argument && isClosed result
+
+        Checked.Variable _ ->
+            False
+
+        Checked.Record _ _ ->
+            False
+
+        _ ->
+            True
+
+
+make : Env -> Code -> State -> State
+make env (Code kind at op) state =
+    let
+        self =
+            typeText env kind
+    in
+    case op of
+        Constant constant ->
+            constantOf env kind at constant state
+
+        Local local ->
+            pushLocal local state
+
+        Value id given ->
+            stored env id given state
+
+        Call id given items ->
+            state
+                |> captured env id
+                |> values env items
+                |> point env at
+                |> emit ("call " ++ methodText env id given)
+
+        Closure id given ->
+            closure env id given state
+
+        External view given items ->
+            outsideCall env at view given items state
+
+        Case constructor [] ->
+            state |> emit ("ldsfld " ++ caseText env constructor kind ++ "::Value")
+
+        Case constructor items ->
+            state |> values env items |> emit ("newobj " ++ caseText env constructor kind)
+
+        Reuse _ constructor items ->
+            state |> values env items |> emit ("newobj " ++ caseText env constructor kind)
+
+        Flat.Tuple items ->
+            state |> values env items |> emit ("newobj " ++ self)
+
+        ListOf items ->
+            list env kind items state
+
+        Flat.Record fields ->
+            record env self fields state
+
+        Update target fields ->
+            update env target fields state
+
+        Overwrite target fields ->
+            overwrite env target fields state
+
+        Part target step ->
+            state |> value env target |> stepInto env (kindOf target) step
+
+        Apply head items ->
+            apply env at head items state
+
+        Negate item ->
+            state
+                |> value env item
+                |> placeOf env at
+                |> point env at
+                |> emit ("call DotElm.Number::Negate<" ++ self ++ ">")
+
+        Impossible fault ->
+            impossible fault state
+
+        _ ->
+            impossible "control flow is not one value" state
+
+
+constantOf : Env -> Type -> Int -> Constant -> State -> State
+constantOf env kind at constant state =
+    case constant of
+        Number digits ->
+            number env kind at digits state
+
+        Bool isTrue ->
+            state |> emit (truth isTrue)
+
+        Char letter ->
+            rune letter state
+
+        Text text ->
+            state |> emit (quoted text)
+
+        Core.Unit ->
+            let
+                ( local, next ) =
+                    newLocal "DotElm.Unit" state
+            in
+            load local next
+
+
+truth : Bool -> String
+truth isTrue =
+    if isTrue then
+        "ldc.i4 1"
+
+    else
+        "ldc.i4 0"
+
+
+rune : String -> State -> State
+rune letter =
+    let
+        letterCode =
+            String.uncons letter |> Maybe.map (Tuple.first >> Char.toCode) |> Maybe.withDefault 0
+    in
+    emitAll [ "ldc.i4 " ++ String.fromInt letterCode, "newobj System.Text.Rune" ]
+
+
+{-| A number of a type that is known only when it runs is made from both forms it can have.
+-}
+number : Env -> Type -> Int -> String -> State -> State
+number env kind at digits state =
+    let
+        self =
+            typeText env kind
+    in
+    if self == "int64" then
+        state |> emit ("ldc.i8 " ++ digits)
+
+    else if self == "float64" then
+        state |> emit ("ldc.r8 " ++ digits)
+
+    else if isWhole digits && isInt digits then
+        state |> emitAll [ "ldc.i8 " ++ digits, "ldc.r8 " ++ digits, "call DotElm.Number::Literal<" ++ self ++ ">" ]
+
+    else
+        let
+            description =
+                if isWhole digits then
+                    digits
+
+                else
+                    "a fraction"
+        in
+        state
+            |> emitAll [ quoted description, "ldc.r8 " ++ digits ]
+            |> placeOf env at
+            |> emit ("call DotElm.Number::Large<" ++ self ++ ">")
+
+
+isWhole : String -> Bool
+isWhole digits =
+    digits |> String.all (\digit -> Char.isDigit digit || digit == '-')
+
+
+{-| Whether a whole number has a place in 64 bits.
+-}
+isInt : String -> Bool
+isInt digits =
+    let
+        ( size, largest ) =
+            if String.startsWith "-" digits then
+                ( String.dropLeft 1 digits, "9223372036854775808" )
+
+            else
+                ( digits, "9223372036854775807" )
+    in
+    String.length size < 19 || (String.length size == 19 && size <= largest)
+
+
+stored : Env -> Int -> Given -> State -> State
+stored env id given state =
+    case Dict.get id env.methods of
+        Just { delayed, keys } ->
+            if delayed || not (List.isEmpty keys) then
+                state |> emit ("call @" ++ String.fromInt id ++ ".get" ++ usedAt env id given)
+
+            else
+                state |> emit ("ldsfld $" ++ String.fromInt id)
+
+        Nothing ->
+            impossible ("no method " ++ String.fromInt id) state
+
+
+captured : Env -> Int -> State -> State
+captured env id state =
+    capturesOf env id |> List.foldl (.local >> pushLocal) state
+
+
+capturesOf : Env -> Int -> List Parameter
+capturesOf env id =
+    Dict.get id env.methods |> Maybe.map .captures |> Maybe.withDefault []
+
+
+closure : Env -> Int -> Given -> State -> State
+closure env id given state =
+    let
+        self =
+            "^" ++ String.fromInt id ++ usedAt env id given
+    in
+    if List.isEmpty (capturesOf env id) then
+        state |> emit ("ldsfld " ++ self ++ "::Instance")
+
+    else
+        state |> captured env id |> emit ("newobj " ++ self)
+
+
+outsideCall : Env -> Int -> String -> List Type -> List Code -> State -> State
+outsideCall env at view given items state =
+    case Dict.get view env.externals of
+        Just { binding, order, variables, takes } ->
+            let
+                placed =
+                    List.map2 Tuple.pair items takes
+                        |> List.foldl (passed env) state
+                        |> (if binding.placed then
+                                placeOf env at
+
+                            else
+                                identity
+                           )
+
+                types =
+                    List.map2 Tuple.pair variables given |> Dict.fromList
+
+                chosen =
+                    case ( binding.literal, items |> List.reverse |> List.head ) of
+                        ( Just literal, Just (Code _ _ (Constant (Number digits))) ) ->
+                            if isWhole digits then
+                                literal
+
+                            else
+                                binding.method
+
+                        _ ->
+                            binding.method
+
+                used =
+                    order
+                        |> List.map
+                            (\id -> Dict.get id types |> Maybe.map (typeText env) |> Maybe.withDefault "?")
+            in
+            placed |> point env at |> emit ("call " ++ chosen ++ generic used)
+
+        Nothing ->
+            impossible ("no library provides " ++ view) state
+
+
+{-| A record that the signature names goes in as its fields.
+-}
+passed : Env -> ( Code, Type ) -> State -> State
+passed env ( item, taking ) state =
+    let
+        made =
+            value env item state
+    in
+    case taking of
+        Checked.Record fields Nothing ->
+            let
+                self =
+                    typeText env (kindOf item)
+
+                ( whole, next ) =
+                    newLocal self made
+            in
+            Dict.keys fields
+                |> List.foldl (\name -> load whole >> emit ("ldfld " ++ self ++ "::" ++ name)) (store whole next)
+
+        _ ->
+            made
+
+
+{-| A short list is made from its end, and a longer one by way of an array.
+-}
+list : Env -> Type -> List Code -> State -> State
+list env kind items state =
+    let
+        self =
+            typeText env kind
+
+        count =
+            List.length items
+    in
+    if count <= 16 then
+        state
+            |> values env items
+            |> emit ("ldsfld " ++ self ++ "::Empty")
+            |> emitAll (List.repeat count ("newobj " ++ self))
+
+    else
+        let
+            item =
+                case kind of
+                    Named _ [ one ] ->
+                        typeText env one
+
+                    _ ->
+                        "?"
+
+            ( array, next ) =
+                state
+                    |> emitAll [ "ldc.i4 " ++ String.fromInt count, "newarr " ++ item ]
+                    |> newLocal (item ++ "[]")
+
+            put ( index, one ) =
+                load array >> emit ("ldc.i4 " ++ String.fromInt index) >> value env one >> emit ("stelem " ++ item)
+        in
+        items
+            |> List.indexedMap Tuple.pair
+            |> List.foldl put (store array next)
+            |> load array
+            |> emit ("call " ++ self ++ "::Of")
+
+
+
+-- RECORDS
+
+
+{-| The fields are worked out as they are written, and go in by their names.
+-}
+record : Env -> String -> List ( String, Code ) -> State -> State
+record env self fields state =
+    let
+        names =
+            List.map Tuple.first fields
+    in
+    if List.sort names == names then
+        state |> values env (List.map Tuple.second fields) |> emit ("newobj " ++ self)
+
+    else
+        let
+            ( kept, next ) =
+                keepAll env fields state
+        in
+        Dict.values kept |> List.foldl load next |> emit ("newobj " ++ self)
+
+
+keepAll : Env -> List ( String, Code ) -> State -> ( Dict String Int, State )
+keepAll env fields state =
+    fields
+        |> List.foldl
+            (\( name, item ) ( kept, before ) ->
+                keep env item before |> Tuple.mapFirst (\local -> Dict.insert name local kept)
+            )
+            ( Dict.empty, state )
+
+
+update : Env -> Code -> List ( String, Code ) -> State -> State
+update env target fields state =
+    let
+        self =
+            typeText env (kindOf target)
+
+        ( before, next ) =
+            keep env target state
+
+        ( kept, after ) =
+            keepAll env fields next
+    in
+    case kindOf target of
+        Checked.Record all Nothing ->
+            let
+                field name =
+                    case Dict.get name kept of
+                        Just local ->
+                            load local
+
+                        Nothing ->
+                            load before >> emit ("ldfld " ++ self ++ "::" ++ name)
+            in
+            Dict.keys all |> List.foldl field after |> emit ("newobj " ++ self)
+
+        _ ->
+            let
+                copy ( name, _ ) =
+                    case Dict.get name kept of
+                        Just local ->
+                            emit ("box " ++ self)
+                                >> load local
+                                >> emit ("callvirt " ++ labelText env (kindOf target) name ++ "::with_" ++ name)
+
+                        Nothing ->
+                            identity
+            in
+            fields |> List.foldl copy (load before after)
+
+
+{-| Everything new is worked out before the first of it is written, as in `{ a | x = a.y, y = a.x }`.
+-}
+overwrite : Env -> Code -> List ( String, Code ) -> State -> State
+overwrite env target fields state =
+    case kindOf target of
+        Checked.Record _ Nothing ->
+            let
+                self =
+                    typeText env (kindOf target)
+
+                ( before, next ) =
+                    keep env target state
+
+                ( kept, after ) =
+                    keepAll env fields next
+
+                put ( name, _ ) =
+                    case Dict.get name kept of
+                        Just local ->
+                            load before >> load local >> emit ("stfld " ++ self ++ "::" ++ name)
+
+                        Nothing ->
+                            identity
+            in
+            fields |> List.foldl put after |> load before
+
+        _ ->
+            update env target fields state
+
+
+{-| Goes from the value that is there to a part of it.
+-}
+stepInto : Env -> Type -> Step -> State -> State
+stepInto env kind step =
+    let
+        self =
+            typeText env kind
+    in
+    case step of
+        Item index ->
+            emit ("ldfld " ++ self ++ "::Item" ++ String.fromInt index)
+
+        Head ->
+            emit ("ldfld " ++ self ++ "::Head")
+
+        Tail ->
+            emit ("call " ++ self ++ "::get_Tail")
+
+        Core.Argument constructor index ->
+            let
+                owner =
+                    caseText env constructor kind
+            in
+            emitAll
+                [ "call System.Runtime.CompilerServices.Unsafe::As<" ++ owner ++ ">"
+                , "ldfld " ++ owner ++ "::Item" ++ String.fromInt index
+                ]
+
+        Label name ->
+            case kind of
+                Checked.Record _ (Just _) ->
+                    emitAll [ "box " ++ self, "callvirt " ++ labelText env kind name ++ "::get_" ++ name ]
+
+                _ ->
+                    emit ("ldfld " ++ self ++ "::" ++ name)
+
+
+
+-- FUNCTION VALUES
+
+
+{-| All arguments come before the first call, even when one call cannot take them all.
+-}
+apply : Env -> Int -> Code -> List Code -> State -> State
+apply env at head items state =
+    let
+        start =
+            value env head state
+    in
+    if List.length items <= 5 then
+        start |> values env items |> applied env at (kindOf head) (List.length items)
+
+    else
+        let
+            ( kept, next ) =
+                Checked.each (keep env) items start
+        in
+        inFives env at (kindOf head) kept next
+
+
+inFives : Env -> Int -> Type -> List Int -> State -> State
+inFives env at kind kept state =
+    let
+        now =
+            List.take 5 kept
+
+        rest =
+            List.drop 5 kept
+
+        next =
+            now |> List.foldl load state |> applied env at kind (List.length now)
+    in
+    if List.isEmpty rest then
+        next
+
+    else
+        inFives env at (firstArguments (List.length now) kind [] |> Tuple.second) rest next
+
+
+{-| Calls the function value below this many arguments.
+-}
+applied : Env -> Int -> Type -> Int -> State -> State
+applied env at kind count state =
+    let
+        ( takes, result ) =
+            firstArguments count kind []
+
+        types =
+            takes ++ [ result ] |> List.map (typeText env) |> generic
+    in
+    state
+        |> point env at
+        |> emit
+            (if count == 1 then
+                "callvirt DotElm.Fn" ++ types ++ "::Call"
+
+             else
+                "call DotElm.Apply::Call" ++ String.fromInt count ++ types
+            )
+
+
+firstArguments : Int -> Type -> List Type -> ( List Type, Type )
+firstArguments count kind before =
+    case ( kind, count > 0 ) of
+        ( Function one result, True ) ->
+            firstArguments (count - 1) result (one :: before)
+
+        _ ->
+            ( List.reverse before, kind )
+
+
+
+-- CHOICES
+
+
+{-| How each of several pieces of code ends, and what comes after them all.
+-}
+type alias Joined =
+    { branch : Code -> State -> State, finish : State -> State }
+
+
+join : Env -> Bool -> Type -> State -> ( Joined, State )
+join env isLast kind state =
+    if isLast then
+        ( { branch = code env True, finish = identity }, state )
+
+    else
+        let
+            ( result, next ) =
+                newLocal (typeText env kind) state
+
+            ( after, ready ) =
+                place next
+        in
+        ( { branch = \item -> value env item >> store result >> jump "br" after
+          , finish = mark after >> load result
+          }
+        , ready
+        )
+
+
+choice : Env -> Bool -> Type -> Code -> Code -> Code -> State -> State
+choice env isLast kind condition yes no state =
+    let
+        ( { branch, finish }, next ) =
+            state |> value env condition |> join env isLast kind
+    in
+    next |> choices env branch yes no |> finish
+
+
+{-| A chain of these is flat, however long.
+-}
+choices : Env -> (Code -> State -> State) -> Code -> Code -> State -> State
+choices env branch yes no state =
+    let
+        ( other, next ) =
+            place state
+
+        after =
+            next |> jump "brfalse" other |> branch yes |> mark other
+    in
+    case no of
+        Code _ _ (If condition yesNext noNext) ->
+            after |> value env condition |> choices env branch yesNext noNext
+
+        _ ->
+            branch no after
+
+
+{-| A match while it is written. A branch that several leaves lead to is `shared`: it is written once, after them all,
+and has a place and locals for its parameters.
+-}
+type alias Deciding =
+    { at : Int
+    , subject : Type
+    , root : Slot
+    , branches : Dict Int ( List Parameter, Code )
+    , shared : Dict Int ( Int, List Int )
+    , branch : Code -> State -> State
+    }
+
+
+match : Env -> Bool -> Code -> Code -> Tree -> List ( List Parameter, Code ) -> State -> State
+match env isLast (Code kind at _) subject tree branches state =
+    let
+        ( root, found ) =
+            case subject of
+                Code _ _ (Local local) ->
+                    ( Dict.get local state.slots |> Maybe.withDefault (Variable -1), state )
+
+                _ ->
+                    keep env subject state |> Tuple.mapFirst Variable
+
+        ( { branch, finish }, next ) =
+            join env isLast kind found
+
+        leads =
+            leaves tree Dict.empty
+
+        ( shared, ready ) =
+            branches
+                |> List.indexedMap Tuple.pair
+                |> List.filter (\( index, _ ) -> (Dict.get index leads |> Maybe.withDefault 0) > 1)
+                |> List.foldl (share env) ( Dict.empty, next )
+
+        deciding =
+            { at = at
+            , subject = kindOf subject
+            , root = root
+            , branches = branches |> List.indexedMap Tuple.pair |> Dict.fromList
+            , shared = shared
+            , branch = branch
+            }
+    in
+    ready |> decide env deciding Dict.empty tree |> sharedBranches deciding |> finish
+
+
+leaves : Tree -> Dict Int Int -> Dict Int Int
+leaves tree found =
+    case tree of
+        Leaf index _ ->
+            Dict.insert index (1 + (Dict.get index found |> Maybe.withDefault 0)) found
+
+        Switch _ cases otherwise ->
+            (cases |> List.map Tuple.second |> List.foldl leaves found)
+                |> (otherwise |> Maybe.map leaves |> Maybe.withDefault identity)
+
+        Stuck _ ->
+            found
+
+
+share :
+    Env
+    -> ( Int, ( List Parameter, Code ) )
+    -> ( Dict Int ( Int, List Int ), State )
+    -> ( Dict Int ( Int, List Int ), State )
+share env ( index, ( parameters, _ ) ) ( shared, state ) =
+    let
+        ( start, next ) =
+            place state
+
+        ( locals, after ) =
+            Checked.each (\parameter -> newLocal (typeText env parameter.kind)) parameters next
+    in
+    ( Dict.insert index ( start, locals ) shared, after )
+
+
+sharedBranches : Deciding -> State -> State
+sharedBranches deciding state =
+    deciding.shared
+        |> Dict.toList
+        |> List.foldl
+            (\( index, ( start, locals ) ) before ->
+                case Dict.get index deciding.branches of
+                    Just ( parameters, item ) ->
+                        List.map2 (\{ local } target -> hold local (Variable target)) parameters locals
+                            |> List.foldl (\step -> step) (mark start before)
+                            |> deciding.branch item
+
+                    Nothing ->
+                        before
+            )
+            state
+
+
+{-| What tells two places in one subject apart.
+-}
+placeKey : Place -> String
+placeKey at =
+    case at of
+        SubjectPlace ->
+            ""
+
+        PartPlace whole step _ ->
+            placeKey whole
+                ++ (case step of
+                        Item index ->
+                            "." ++ String.fromInt index
+
+                        Head ->
+                            ".h"
+
+                        Tail ->
+                            ".t"
+
+                        Core.Argument constructor index ->
+                            "." ++ constructor.name ++ String.fromInt index
+
+                        Label name ->
+                            "." ++ name
+                   )
+
+
+placeKind : Deciding -> Place -> Type
+placeKind deciding at =
+    case at of
+        SubjectPlace ->
+            deciding.subject
+
+        PartPlace _ _ kind ->
+            kind
+
+
+{-| Reads a place only when no test above it has done so already.
+-}
+find : Env -> Deciding -> Place -> ( Dict String Slot, State ) -> ( Slot, ( Dict String Slot, State ) )
+find env deciding at ( known, state ) =
+    case at of
+        SubjectPlace ->
+            ( deciding.root, ( known, state ) )
+
+        PartPlace whole step kind ->
+            let
+                key =
+                    placeKey at
+            in
+            case Dict.get key known of
+                Just slot ->
+                    ( slot, ( known, state ) )
+
+                Nothing ->
+                    let
+                        ( slot, ( before, next ) ) =
+                            find env deciding whole ( known, state )
+
+                        ( local, after ) =
+                            next
+                                |> push slot
+                                |> stepInto env (placeKind deciding whole) step
+                                |> newLocal (typeText env kind)
+                    in
+                    ( Variable local, ( Dict.insert key (Variable local) before, store local after ) )
+
+
+decide : Env -> Deciding -> Dict String Slot -> Tree -> State -> State
+decide env deciding known tree state =
+    case tree of
+        Leaf index places ->
+            leaf env deciding known index places state
+
+        Switch at cases otherwise ->
+            let
+                ( slot, ( found, next ) ) =
+                    find env deciding at ( known, state )
+
+                -- Without a default, the last case needs no test.
+                ( tested, fallback ) =
+                    case ( otherwise, List.reverse cases ) of
+                        ( Just rest, _ ) ->
+                            ( cases, rest )
+
+                        ( Nothing, ( _, last ) :: before ) ->
+                            ( List.reverse before, last )
+
+                        ( Nothing, [] ) ->
+                            ( [], Stuck "a match without cases" )
+            in
+            case tested of
+                ( CaseTest _, _ ) :: _ :: _ :: _ ->
+                    byTag env deciding found slot tested fallback next
+
+                _ ->
+                    tested
+                        |> List.foldl (oneTest env deciding found slot (placeKind deciding at)) next
+                        |> decide env deciding found fallback
+
+        Stuck fault ->
+            impossible fault state
+
+
+oneTest : Env -> Deciding -> Dict String Slot -> Slot -> Type -> ( Test, Tree ) -> State -> State
+oneTest env deciding known slot kind ( test, tree ) state =
+    let
+        ( other, next ) =
+            place state
+    in
+    next
+        |> push slot
+        |> testing env deciding.at kind test other
+        |> decide env deciding known tree
+        |> mark other
+
+
+leaf : Env -> Deciding -> Dict String Slot -> Int -> List Place -> State -> State
+leaf env deciding known index places state =
+    let
+        ( slots, ( _, next ) ) =
+            Checked.each (find env deciding) places ( known, state )
+    in
+    case ( Dict.get index deciding.shared, Dict.get index deciding.branches ) of
+        ( Just ( start, locals ), _ ) ->
+            List.map2 (\slot target -> push slot >> store target) slots locals
+                |> List.foldl (\step -> step) next
+                |> jump "br" start
+
+        ( Nothing, Just ( parameters, item ) ) ->
+            List.map2 (\{ local } slot -> hold local slot) parameters slots
+                |> List.foldl (\step -> step) next
+                |> deciding.branch item
+
+        ( Nothing, Nothing ) ->
+            impossible "a leaf without a branch" next
+
+
+{-| Goes to one of several constructors by its number.
+-}
+byTag : Env -> Deciding -> Dict String Slot -> Slot -> List ( Test, Tree ) -> Tree -> State -> State
+byTag env deciding known slot tested fallback state =
+    let
+        tagOf test =
+            case test of
+                CaseTest constructor ->
+                    constructor.index
+
+                _ ->
+                    -1
+
+        start ( test, tree ) before =
+            place before |> Tuple.mapFirst (\at -> ( tagOf test, at, tree ))
+
+        ( starts, named ) =
+            Checked.each start tested state
+
+        ( rest, next ) =
+            place named
+
+        byNumber =
+            starts |> List.map (\( tag, at, _ ) -> ( tag, at )) |> Dict.fromList
+
+        table =
+            List.range 0 (Dict.keys byNumber |> List.maximum |> Maybe.withDefault 0)
+                |> List.map
+                    (\tag -> ">" ++ String.fromInt (Dict.get tag byNumber |> Maybe.withDefault rest))
+                |> String.join " "
+    in
+    starts
+        |> List.foldl (\( _, at, tree ) -> mark at >> decide env deciding known tree)
+            (next
+                |> push slot
+                |> emitAll [ "ldfld DotElm.ElmUnion::Tag", "switch " ++ table ]
+                |> mark rest
+                |> decide env deciding known fallback
+            )
+
+
+{-| Tests the value that is there, and goes to the next test if it is something else.
+-}
+testing : Env -> Int -> Type -> Test -> Int -> State -> State
+testing env at kind test other =
+    case test of
+        CaseTest constructor ->
+            emitAll [ "ldfld DotElm.ElmUnion::Tag", "ldc.i4 " ++ String.fromInt constructor.index ]
+                >> jump "bne.un" other
+
+        NilTest ->
+            emit ("call " ++ typeText env kind ++ "::get_Tail") >> jump "brtrue" other
+
+        ConsTest ->
+            emit ("call " ++ typeText env kind ++ "::get_Tail") >> jump "brfalse" other
+
+        ConstantTest (Bool True) ->
+            jump "brfalse" other
+
+        ConstantTest (Bool False) ->
+            jump "brtrue" other
+
+        ConstantTest (Text text) ->
+            emitAll [ quoted text, "call string::Equals" ] >> jump "brfalse" other
+
+        ConstantTest (Char letter) ->
+            rune letter >> emit "call System.Text.Rune::op_Equality" >> jump "brfalse" other
+
+        ConstantTest (Number digits) ->
+            let
+                self =
+                    typeText env kind
+            in
+            if self == "int64" || self == "float64" then
+                number env kind at digits >> jump "bne.un" other
+
+            else
+                emitAll [ "ldc.i8 " ++ digits, "ldc.r8 " ++ digits, "call DotElm.Number::Is<" ++ self ++ ">" ]
+                    >> jump "brfalse" other
+
+        ConstantTest Core.Unit ->
+            impossible "a pattern cannot hold ()"

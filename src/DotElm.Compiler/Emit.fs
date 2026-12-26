@@ -119,12 +119,17 @@ type private Writer
             let parameters = made.DefineGenericParameters("A", "Self")
             let flags =
                 MethodAttributes.Public
-                ||| MethodAttributes.Abstract
                 ||| MethodAttributes.Virtual
                 ||| MethodAttributes.HideBySig
                 ||| MethodAttributes.NewSlot
             let get = made.DefineMethod($"get_{name}", flags, parameters[0], [||])
             let copy = made.DefineMethod($"with_{name}", flags, parameters[1], [| parameters[0] :> Clr |])
+            // Every record has its own, so these never run. .NET's writer leaves methods without code out of the
+            // table of source lines, and all that come after would have the lines of others.
+            for method in [ get; copy ] do
+                let il = method.GetILGenerator()
+                il.Emit OpCodes.Ldnull
+                il.Emit OpCodes.Throw
             let found = struct (made :> Clr, get :> MethodInfo, copy :> MethodInfo)
             labels[name] <- found
             found

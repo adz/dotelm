@@ -43,9 +43,16 @@ let private methodOf (item: Flat.Method) = {
     Delayed = item.Delayed
 }
 
+let internal programOf (program: Flat.Program) = {
+    Methods = List.map methodOf program.Methods
+    Values = program.Values |> List.map _.Id
+    Types = program.Types |> Seq.map (fun (KeyValue(name, layout)) -> name, box layout) |> Map.ofSeq
+    Contents = program.Contents |> Map.map (fun _ item -> item.Id)
+}
+
 let private native = lazy (Library.load [ typeof<DotElm.Core.Order>.Assembly ])
 
-let private arityOf (modules: Map<ModuleId, Module>) =
+let arityOf (modules: Map<ModuleId, Module>) =
     Map.ofList [
         for KeyValue(_, item) in modules do
             for KeyValue(view, scheme) in item.Externals do
@@ -98,13 +105,7 @@ let private sameAs inElm modules roots =
     let given, result = InElm.typesOf "Flattening" "flatten"
     let values: obj list = [ contents; arity; roots ]
     let theirs = InElm.call "Flattening" "flatten" (inElm :: List.map2 ElmValues.toElm given.Tail values)
-    let expected = {
-        Methods = List.map methodOf ours.Methods
-        Values = ours.Values |> List.map _.Id
-        Types = ours.Types |> Seq.map (fun (KeyValue(name, layout)) -> name, box layout) |> Map.ofSeq
-        Contents = ours.Contents |> Map.map (fun _ item -> item.Id)
-    }
-    match ElmValues.difference result "" expected theirs with
+    match ElmValues.difference result "" (programOf ours) theirs with
     | Some difference -> failwith difference
     | None ->
         sameNeeded ours
@@ -115,13 +116,13 @@ let private converted (modules: Map<ModuleId, Module>) =
 
 let private same modules roots = sameAs (converted modules) modules roots
 
-let private everything (modules: Map<ModuleId, Module>) isRoot = [
+let everything (modules: Map<ModuleId, Module>) isRoot = [
     for KeyValue(_, item) in modules do
         for definition in Definitions.ofModule item do
             if isRoot definition.Name then definition.Name
 ]
 
-let private rare =
+let rare =
     String.concat "\n" [
         "module M exposing (..)"
         "import Dict"
@@ -224,7 +225,7 @@ let private rare =
         ""
     ]
 
-let private other =
+let other =
     String.concat "\n" [
         "module N exposing (closed, open, own)"
         "hidden a = a + 1"

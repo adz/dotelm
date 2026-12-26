@@ -58,6 +58,8 @@
     <Compile Include="ElmCheckingTests.fs" />
     <Compile Include="ElmProjectTests.fs" />
     <Compile Include="ElmFlatTests.fs" />
+    <Compile Include="Disassembly.fs" />
+    <Compile Include="ElmInstructionTests.fs" />
     <Compile Include="NativeLetters.fs" />
     <Compile Include="GenerateTests.fs" />
     <Compile Include="MarksTests.fs" />
