@@ -109,13 +109,19 @@ let private step (name: string) (work: Flow<Host, string, 'made>) = Activity.tra
 /// `made` is a program in C, and `rest` the file with what is written by hand after it.
 let private compileC (effort: string) (made: string) (rest: string) (out: string) : Flow<Host, string, unit> = flow {
     let! rest = wholeFile (Path.Combine(code, rest))
-    let source, program = out + ".c", out + ".new"
-    do! FileSystem.writeAllText source (made + "\n" + rest) |> Flow.mapError string
-    let arguments = [ effort; "-w"; "-I"; code; "-o"; program; source; "-lm"; "-pthread" ]
-    do! runFirst [ "gcc"; "clang" ] arguments |> step "the C compiler"
-    // It gets its name when all of it is there, so a program that runs keeps its old file.
-    do! FileSystem.moveFile program out true |> Flow.mapError string
-    do! FileSystem.deleteFile source |> Flow.mapError string
+    // Its name is given out once, so that programs made at the same time do not write over each other.
+    let! source = FileSystem.getTempFileName |> Flow.mapError string
+    let program = $"{out}.{Path.GetFileName source}"
+    let drop path = FileSystem.deleteFile path |> Flow.recover (fun _ -> Flow.succeed ())
+    let arguments = [ effort; "-w"; "-I"; code; "-o"; program; "-x"; "c"; source; "-lm"; "-pthread" ]
+    do!
+        flow {
+            do! FileSystem.writeAllText source (made + "\n" + rest) |> Flow.mapError string
+            do! runFirst [ "gcc"; "clang" ] arguments |> step "the C compiler"
+            // It gets its name when all of it is there, so a program that runs keeps its old file.
+            do! FileSystem.moveFile program out true |> Flow.mapError string
+        }
+        |> Flow.ensuring (Flow.bind (fun () -> drop program) (drop source))
 }
 
 /// What the compiler's program is made of. The last two work in memory of their own, which is given back.
@@ -170,7 +176,9 @@ let compiler: Flow<Host, string, string> = flow {
     if not there then
         do! FileSystem.createDirectory (Path.GetDirectoryName program) |> Flow.mapError string
         let! made = bootstrapped own |> step "the compiler in Elm, for the first time"
-        do! FileSystem.writeAllText (listOf program) (Provided.text (Library.load provided)) |> Flow.mapError string
+        do!
+            Files.writeAtomic (listOf program) (Encoding.UTF8.GetBytes(Provided.text (Library.load provided)))
+            |> Flow.mapError string
         do! compileC "-O2" made "compiler.c" program
     return program
 }

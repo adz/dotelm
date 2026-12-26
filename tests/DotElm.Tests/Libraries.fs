@@ -9,6 +9,9 @@ open DotElm.Compiler
 open DotElm.Compiler.Checking
 
 let root = Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, "../.."))
+/// The compiler in Elm as a program. Making it takes a minute, so all tests wait for the same one.
+let quickCompiler = lazy (DotElm.Cli.Native.compiler |> DotElm.Cli.Host.run |> Result.defaultWith failwith)
+
 let files () =
     DotElm.Cli.Catalogs.read root [ "library-signatures" ]
     |> DotElm.Cli.Host.run

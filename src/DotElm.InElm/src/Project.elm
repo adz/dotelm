@@ -1,4 +1,4 @@
-module Project exposing (Outcome, Settings, Written, check, cores)
+module Project exposing (Outcome, Settings, Written, check, cores, mistakes)
 
 {-| Checks a whole project: finds out what depends on what, and checks each module after everything it imports.
 -}
@@ -72,9 +72,16 @@ check : Settings -> Catalog -> List Written -> Outcome
 check settings catalog written =
     let
         done =
-            run False settings catalog written
+            run Everything False settings catalog written
     in
     { errors = errorsOf done, interfaces = done |> List.filterMap offered }
+
+
+{-| Only the errors. Most programs use a small part of the libraries, and the rest is left alone.
+-}
+mistakes : Settings -> Catalog -> List Written -> List Diagnostic
+mistakes settings catalog written =
+    run Reached False settings catalog written |> errorsOf
 
 
 errorsOf : List Done -> List Diagnostic
@@ -89,7 +96,7 @@ cores : Settings -> Catalog -> List Written -> Result ( List Diagnostic, List St
 cores settings catalog written =
     let
         done =
-            run True settings catalog written
+            run Everything True settings catalog written
 
         add result ( made, faults ) =
             case result of
@@ -112,8 +119,15 @@ cores settings catalog written =
         Err ( errors, problems )
 
 
-run : Bool -> Settings -> Catalog -> List Written -> List Done
-run needsCore settings catalog written =
+{-| Which modules to check: all, or the project's own and whatever those import, directly or not.
+-}
+type Extent
+    = Everything
+    | Reached
+
+
+run : Extent -> Bool -> Settings -> Catalog -> List Written -> List Done
+run extent needsCore settings catalog written =
     let
         own { name, path, text } =
             { home = { package = "app", name = name }, path = path, text = text, tree = Parsing.parse text }
@@ -137,13 +151,45 @@ run needsCore settings catalog written =
             in
             { source = source, visible = seen, edges = edgesOf catalog seen source }
 
+        modules =
+            case extent of
+                Everything ->
+                    Dict.map moduleOf sources
+
+                Reached ->
+                    sources
+                        |> Dict.keys
+                        |> List.filter (\( package, _ ) -> package == "app")
+                        |> ledTo (\key -> Dict.get key sources |> Maybe.map (moduleOf key)) Dict.empty
+
         plan =
-            { settings = settings, catalog = catalog, modules = Dict.map moduleOf sources, needsCore = needsCore }
+            { settings = settings, catalog = catalog, modules = modules, needsCore = needsCore }
 
         wave groups before =
             groups |> List.concatMap (group plan before) |> List.foldl (\( key, done ) -> Dict.insert key done) before
     in
     groupsOf plan |> wavesOf plan |> List.foldl wave Dict.empty |> Dict.values
+
+
+{-| The modules with these keys and all that they import, added to those that were found before.
+-}
+ledTo : (Key -> Maybe Module) -> Dict Key Module -> List Key -> Dict Key Module
+ledTo find found keys =
+    case keys of
+        [] ->
+            found
+
+        key :: others ->
+            if Dict.member key found then
+                ledTo find found others
+
+            else
+                case find key of
+                    Just item ->
+                        ledTo find (Dict.insert key item found) (item.edges.targets ++ others)
+
+                    Nothing ->
+                        ledTo find found others
 
 
 {-| Modules that import one another go together, after everything that they import.

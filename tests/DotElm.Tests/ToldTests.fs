@@ -27,7 +27,7 @@ let private inProject (files: (string * string) list) work =
 /// What both say of a project: the errors as text and as JSON, which are what the command prints.
 let private same (files: (string * string) list) =
     // Makes the compiler when it is not there yet.
-    Native.compiler |> value |> ignore
+    DotElm.Tests.Libraries.quickCompiler.Force() |> ignore
     inProject files (fun folder ->
         let sources = Project.sources folder |> value
         let settings = Settings.read folder |> value
@@ -101,7 +101,7 @@ let ``the settings of a project count`` () =
 /// `--libraries` leaves the work to the compiler in F#, as the one in Elm only knows the packages of the tool.
 [<Fact>]
 let ``a check tells errors in rules and tests as the compiler in F# does`` () =
-    Native.compiler |> value |> ignore
+    DotElm.Tests.Libraries.quickCompiler.Force() |> ignore
     let test body =
         "module CountTests exposing (suite)\n\nimport Count\nimport Expect\nimport Test exposing (Test, test)\n\n\n"
         + $"suite : Test\nsuite =\n    test \"one\" (\\_ -> Expect.equal 2 ({body}))\n"
@@ -130,7 +130,7 @@ let ``a check tells errors in rules and tests as the compiler in F# does`` () =
 
 [<Fact>]
 let ``build and run tell errors without the compiler in F#, and in the same words`` () =
-    Native.compiler |> value |> ignore
+    DotElm.Tests.Libraries.quickCompiler.Force() |> ignore
     let files = [
         source "Main" "import Task\nimport Terminal\n\nmain : Task.Task String ()\nmain = Terminal.write 1"
         source "Other" "import Missing"

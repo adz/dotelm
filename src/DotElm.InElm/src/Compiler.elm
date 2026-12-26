@@ -72,10 +72,9 @@ everyError : List String -> Catalog -> List ( String, String ) -> String
 everyError settings catalog files =
     files
         |> List.map written
-        |> Project.check
+        |> Project.mistakes
             { isLibrary = List.member "library" settings, lastCounts = List.member "last-import-counts" settings }
             catalog
-        |> .errors
         |> Told.lines
 
 

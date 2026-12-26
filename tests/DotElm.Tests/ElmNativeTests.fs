@@ -300,7 +300,7 @@ let ``what is logged keeps its order on any number of cores`` () =
 [<Fact>]
 let ``the compiler in C makes the same compiler`` () =
     let text = compiled Native.wanted own
-    let program = Native.compiler |> Host.run |> Result.defaultWith failwith
+    let program = Libraries.quickCompiler.Value
     let again = run program (Native.wanted :: List.map fst (Map.toList (Libraries.files ())) @ "--" :: own)
     if text <> again then
         let place = Seq.zip text again |> Seq.tryFindIndex (fun (a, b) -> a <> b) |> Option.defaultValue 0
@@ -453,6 +453,25 @@ let private dotelmIn (path: string) folder (arguments: string list) =
     started.ExitCode, output + problems.Result
 
 let private dotelm folder arguments = dotelmIn (Environment.GetEnvironmentVariable "PATH") folder arguments
+
+/// The compiler itself is made this way too, and two commands can start doing that at the same moment.
+[<Fact>]
+let ``programs made at the same time do not disturb each other, nor files with a name like theirs`` () =
+    inFolder (fun folder ->
+        Directory.CreateDirectory(Path.Combine(folder, "shop/src")) |> ignore
+        let main =
+            "import Task\nimport Terminal\n\n\n"
+            + "main =\n    Terminal.command (Terminal.write \"42\" |> Task.map (\\_ -> 0))\n"
+        File.WriteAllText(Path.Combine(folder, "shop/src/Main.elm"), "module Main exposing (main)\n\n" + main)
+        let own = Path.Combine(folder, "app.c")
+        File.WriteAllText(own, "mine")
+        let build _ = dotelm folder [ "build"; "--project"; "shop"; "--target"; "native"; "--out"; "app" ]
+        for code, said in Array.Parallel.map build [| 1..4 |] do
+            Assert.True((code = 0), said)
+        Assert.Equal("42", run (Path.Combine(folder, "app")) [])
+        Assert.True(File.Exists own, "the build deleted a file of someone else")
+        Assert.Equal("mine", File.ReadAllText own)
+        Assert.Equal(2, Directory.GetFiles(folder).Length))
 
 /// With a library of its own, and with what cannot be made.
 [<Fact>]

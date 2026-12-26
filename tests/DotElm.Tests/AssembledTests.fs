@@ -25,7 +25,7 @@ let private none: Native.Own = { RepeatedImports = RepeatedImports.Refused; Fold
 
 let private quickly folder library purpose =
     // Makes the compiler when it is not there yet.
-    Native.compiler |> Host.run |> Result.defaultWith failwith |> ignore
+    DotElm.Tests.Libraries.quickCompiler.Force() |> ignore
     let sources = Project.sources folder |> Host.run |> Result.defaultWith (string >> failwith)
     sources, Assembled.build id "Program" folder library sources purpose
 
