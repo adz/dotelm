@@ -1,0 +1,116 @@
+// SEVERAL CORES
+// `List.map` of a function that turns out to be much work gives the items that are left to all cores. An Elm function
+// changes nothing that others can see, so nobody can tell. Each item works in the work area of its thread, which is
+// empty again after it.
+
+#define NOWHERE LONG_MAX
+typedef struct {
+  V function, count, grain, *items, *results;
+  Copier copies;
+  atomic_long next;
+} Job;
+
+static Job job;
+static long job_number;
+static int busy;
+static pthread_mutex_t job_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t job_is_there = PTHREAD_COND_INITIALIZER, job_is_done = PTHREAD_COND_INITIALIZER;
+
+static void take_part(int thread) {
+  is_spread = 1;
+  for (;;) {
+    // As long as it is not known which items these will be, they may come before those of any other thread.
+    atomic_store(&places[thread], 0);
+    V from = atomic_fetch_add(&job.next, job.grain), to = from + job.grain;
+    if (to > job.count) to = job.count;
+    for (V i = from; i < to; i++) {
+      atomic_store(&places[thread], i);
+      place = i;
+      V given[1] = { job.items[i] };
+      enter();
+      V made = ap(job.function, 1, given);
+      leave();
+      job.results[i] = job.copies(made);
+    }
+    if (to == job.count) break;
+  }
+  place = -1;
+  atomic_store(&places[thread], NOWHERE);
+  is_spread = 0;
+}
+
+static void* help(void* thread) {
+  long seen = 0;
+  pthread_mutex_lock(&job_lock);
+  for (;;) {
+    while (job_number == seen) pthread_cond_wait(&job_is_there, &job_lock);
+    seen = job_number;
+    busy++;
+    pthread_mutex_unlock(&job_lock);
+    take_part((intptr_t)thread);
+    pthread_mutex_lock(&job_lock);
+    if (!--busy) pthread_cond_signal(&job_is_done);
+  }
+}
+
+// A thread gets as much stack as the program itself has. One that can't be made is done without.
+static void start_threads(void) {
+  cpu_set_t cores;
+  int wanted = sched_getaffinity(0, sizeof cores, &cores) ? 1 : CPU_COUNT(&cores);
+  if (wanted > MOST_THREADS) wanted = MOST_THREADS;
+  struct rlimit stack;
+  size_t most = (size_t)1 << 30, size = getrlimit(RLIMIT_STACK, &stack) || stack.rlim_cur > most ? most : stack.rlim_cur;
+  pthread_attr_t with;
+  pthread_attr_init(&with);
+  pthread_attr_setstacksize(&with, size);
+  pthread_attr_setdetachstate(&with, PTHREAD_CREATE_DETACHED);
+  for (int i = 0; i < MOST_THREADS; i++) places[i] = NOWHERE;
+  for (threads = 1; threads < wanted; threads++) {
+    pthread_t made;
+    if (pthread_create(&made, &with, help, (void*)(intptr_t)threads)) break;
+  }
+}
+
+// Gives the results for the rest of a list. In a work area already, or in a program that carries out tasks, whose
+// memory moves, it is done by this thread alone.
+static __attribute__((noinline)) V spread(V function, V l, Copier copies) {
+  V first = 0, *last = &first;
+  V count = working || is_spread || is_limited ? 0 : list_length(l);
+  if (count < 2) {
+    for (; l; l = P(l)[1]) {
+      V given[1] = { P(l)[0] };
+      V* p = P(cons(ap(function, 1, given), 0));
+      *last = (V)p;
+      last = p + 1;
+    }
+    return first;
+  }
+  if (!threads) start_threads();
+  V* rows = malloc(count * 16);
+  if (!rows) fault("out of memory");
+  for (V i = 0; l; l = P(l)[1]) rows[i++] = P(l)[0];
+  pthread_mutex_lock(&job_lock);
+  // One that came too late for the last job may still find out that there is nothing left.
+  while (busy) pthread_cond_wait(&job_is_done, &job_lock);
+  job.function = function;
+  job.count = count;
+  job.grain = count / (threads * 8) + 1;
+  job.items = rows;
+  job.results = rows + count;
+  job.copies = copies;
+  job.next = 0;
+  job_number++;
+  pthread_cond_broadcast(&job_is_there);
+  pthread_mutex_unlock(&job_lock);
+  take_part(0);
+  pthread_mutex_lock(&job_lock);
+  while (busy) pthread_cond_wait(&job_is_done, &job_lock);
+  pthread_mutex_unlock(&job_lock);
+  for (V i = 0; i < count; i++) {
+    V* p = P(cons(rows[count + i], 0));
+    *last = (V)p;
+    last = p + 1;
+  }
+  free(rows);
+  return first;
+}

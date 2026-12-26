@@ -104,7 +104,7 @@ let private compileC (effort: string) (made: string) (rest: string) (out: string
     let! rest = wholeFile (Path.Combine(code, rest))
     let source, program = out + ".c", out + ".new"
     do! FileSystem.writeAllText source (made + "\n" + rest) |> Flow.mapError string
-    let arguments = [ effort; "-w"; "-I"; code; "-o"; program; source; "-lm" ]
+    let arguments = [ effort; "-w"; "-I"; code; "-o"; program; source; "-lm"; "-pthread" ]
     do! runFirst [ "gcc"; "clang" ] arguments
     // It gets its name when all of it is there, so a program that runs keeps its old file.
     do! FileSystem.moveFile program out true |> Flow.mapError string

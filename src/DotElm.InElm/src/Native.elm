@@ -419,6 +419,22 @@ copierOrNone kind state =
         copier kind state
 
 
+{-| What copies values of one of the types that something from outside is used at.
+-}
+copierAt : Int -> List Type -> State -> ( String, State )
+copierAt which kinds state =
+    case List.drop which kinds of
+        kind :: _ ->
+            if isWord kind then
+                ( "same", state )
+
+            else
+                copier kind state
+
+        [] ->
+            state |> problem "a function from outside is used without its types"
+
+
 {-| The C function that copies values of a type.
 -}
 copier : Type -> State -> ( String, State )
@@ -1089,7 +1105,17 @@ externalWith env view kinds items made state =
             case knownOf env function state of
                 ( Just { entry, takes, held }, next ) ->
                     if takes == count then
-                        ( name ++ "_by(" ++ commas (entry :: String.fromInt held :: made) ++ ")", next )
+                        (case NativeLibrary.call view Other made of
+                            NeedsCopies which _ ->
+                                next |> copierAt which kinds |> Tuple.mapFirst List.singleton
+
+                            _ ->
+                                ( [], next )
+                        )
+                            |> Tuple.mapFirst
+                                (\more ->
+                                    name ++ "_by(" ++ commas (entry :: String.fromInt held :: made ++ more) ++ ")"
+                                )
 
                     else
                         next |> external env view kinds made
@@ -1618,16 +1644,10 @@ external env view kinds items state =
                         around ("text_shown(" ++ name ++ ", " ++ (List.head rest |> Maybe.withDefault value) ++ ")")
                     )
 
-        ( NeedsCopies name, kind :: _, _ ) ->
-            let
-                ( copies, next ) =
-                    if isWord kind then
-                        ( "same", state )
-
-                    else
-                        copier kind state
-            in
-            ( name ++ "(" ++ commas (items ++ [ copies ]) ++ ")", next )
+        ( NeedsCopies which name, _, _ ) ->
+            state
+                |> copierAt which kinds
+                |> Tuple.mapFirst (\copies -> name ++ "(" ++ commas (items ++ [ copies ]) ++ ")")
 
         _ ->
             case ( view, items, Dict.get view env.library ) of

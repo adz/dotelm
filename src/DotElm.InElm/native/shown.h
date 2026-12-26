@@ -4,8 +4,8 @@
 // Longer texts end with an ellipsis, as on .NET.
 #define MOST_SHOWN 4000000
 
-static uint16_t* shown;
-static V shown_count, shown_room;
+static __thread uint16_t* shown;
+static __thread V shown_count, shown_room;
 
 static void show_unit(uint16_t unit) {
   if (shown_count > MOST_SHOWN) return;
@@ -65,6 +65,7 @@ static V logged(V name, V text, V value) {
   V line = append(append(name, text_ascii(": ")), text);
   size_t size;
   unsigned char* bytes = bytes_of_text(line, &size, 0);
+  wait_for_turn();
   fwrite(bytes, 1, size, stderr);
   fputc('\n', stderr);
   free(bytes);
@@ -74,6 +75,7 @@ static V logged(V name, V text, V value) {
 static V unfinished(V message) {
   size_t size;
   unsigned char* bytes = bytes_of_text(message, &size, 0);
+  wait_for_turn();
   fprintf(stderr, "fault: Debug.todo: %.*s\n", (int)size, bytes);
   exit(3);
 }

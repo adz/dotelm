@@ -62,7 +62,7 @@ flatten modules contents arity roots =
 
         keyed =
             withKeys layouts callers captured
-                |> Dict.map (\_ method -> { method | body = restarted method method.body })
+                |> eachMethod (\_ method -> { method | body = restarted method method.body })
 
         ( methods, values ) =
             ordered keyed
@@ -83,23 +83,32 @@ callersOf methods =
         add caller called given found =
             Dict.update called (\known -> Just (( caller, given ) :: (known |> Maybe.withDefault []))) found
 
-        calledIn caller (Code _ _ op) found =
+        calledIn (Code _ _ op) found =
             case op of
                 Flat.Call called given _ ->
-                    add caller called given found
+                    ( called, given ) :: found
 
                 Flat.Closure called given ->
-                    add caller called given found
+                    ( called, given ) :: found
 
                 Flat.Value called given ->
-                    add caller called given found
+                    ( called, given ) :: found
 
                 _ ->
                     found
     in
     methods
-        |> Dict.foldl (\id method found -> Flat.fold (calledIn id) method.body found) Dict.empty
+        |> eachMethod (\_ method -> Flat.fold calledIn method.body [])
+        |> Dict.foldl (\caller calls found -> calls |> List.foldr (\( called, given ) -> add caller called given) found)
+            Dict.empty
         |> Dict.map (\_ found -> List.reverse found)
+
+
+{-| A method is work enough to do apart from the others, so this goes by a list and not by `Dict.map`.
+-}
+eachMethod : (Int -> before -> after) -> Dict Int before -> Dict Int after
+eachMethod change methods =
+    methods |> Dict.toList |> List.map (\( id, method ) -> ( id, change id method )) |> Dict.fromList
 
 
 {-| Goes from each method to those that call it, and on from those that `step` has changed.
@@ -187,7 +196,7 @@ withCaptures : Callers -> Dict Int Method -> Dict Int Method
 withCaptures callers methods =
     let
         names =
-            methods |> Dict.map (\_ method -> namesOf method)
+            methods |> eachMethod (\_ method -> namesOf method)
 
         parameters =
             names |> Dict.foldl (\id own all -> Dict.foldl (nameIn id) all own.bound) Dict.empty
@@ -233,7 +242,7 @@ withCaptures callers methods =
                             )
             }
     in
-    methods |> Dict.map (\id method -> captured id method |> closed)
+    methods |> eachMethod (\id method -> captured id method |> closed)
 
 
 lost : Int -> Parameter
@@ -472,7 +481,7 @@ withKeys layouts callers methods =
                     Nothing
 
         keys =
-            methods |> Dict.map own |> propagate callers step (Dict.keys methods)
+            methods |> eachMethod own |> propagate callers step (Dict.keys methods)
     in
     methods
         |> Dict.map

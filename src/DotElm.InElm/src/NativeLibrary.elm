@@ -74,7 +74,7 @@ type Answer
     | NeedsEquality Bool
     | NeedsOrder String
     | NeedsOrderFunction String
-    | NeedsCopies String
+    | NeedsCopies Int String
     | NeedsText (String -> String)
     | Missing
 
@@ -212,10 +212,10 @@ one name a =
             applied "unfinished" [ a ]
 
         "Scheduler.succeed" ->
-            NeedsCopies "succeed"
+            NeedsCopies 0 "succeed"
 
         "Scheduler.fail" ->
-            NeedsCopies "fail"
+            NeedsCopies 0 "fail"
 
         "Basics.not" ->
             Expression ("!" ++ a)
@@ -452,7 +452,7 @@ two name operand a b =
             applied "cons" [ a, b ]
 
         "List.map" ->
-            applied "list_map" [ a, b ]
+            NeedsCopies 1 "list_map"
 
         "List.filter" ->
             applied "list_filter" [ a, b ]

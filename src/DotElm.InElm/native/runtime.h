@@ -1,11 +1,18 @@
 // What is written by hand for every program in C: memory, whole numbers, texts, function values and lists.
 // `Native.elm` writes the rest. A value takes one word: a number, or the address of its parts.
+#define _GNU_SOURCE
+#include <limits.h>
 #include <math.h>
+#include <pthread.h>
+#include <sched.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
+#include <unistd.h>
 
 typedef int64_t V;
 typedef struct { V n; uint16_t d[]; } S; // A text: its length and its UTF-16 units.
@@ -16,7 +23,21 @@ typedef struct { V n; uint16_t d[]; } S; // A text: its length and its UTF-16 un
 #define likely(x) __builtin_expect(!!(x), 1)
 #define unlikely(x) __builtin_expect(!!(x), 0)
 
+// The items of one list may be done by several threads. `places` has the item that each of them is at, and `place` the
+// one of this thread, or -1.
+#define MOST_THREADS 64
+static atomic_long places[MOST_THREADS];
+static int threads;
+static __thread long place = -1;
+
+// Waits until all items before this one are done. What can be seen from outside comes in the order of the items.
+static __attribute__((noinline, cold)) void wait_for_turn(void) {
+  for (int i = 0; place >= 0 && i < threads; i++)
+    while (atomic_load(&places[i]) < place) usleep(20);
+}
+
 static __attribute__((noreturn, cold)) void fault(const char* what) {
+  wait_for_turn();
   fprintf(stderr, "fault: %s\n", what);
   exit(3);
 }
@@ -29,8 +50,9 @@ static __attribute__((noreturn, cold)) void fault(const char* what) {
 #ifndef AREA
 #define AREA ((size_t)1 << 36)
 #endif
-static V *next_free, *free_end, *kept_free, *kept_end, *work;
-static int working, is_limited;
+static __thread V *next_free, *free_end, *kept_free, *kept_end, *work;
+static __thread int working, is_spread;
+static int is_limited;
 
 static __attribute__((noinline)) V* grow(size_t n) {
   if (working) fault("the work area is full");
@@ -61,8 +83,8 @@ static void* reserve(size_t size) {
 
 // When an area is left, what is still needed is copied out of it. A value that is used in several places is copied
 // once: the first word of the old one then has the address of the new one, and it has a mark, one bit for each word.
-static V* left;
-static uint64_t* marks;
+static __thread V* left;
+static __thread uint64_t* marks;
 #define LEFT(v) ((uint64_t)((v) - (V)left) < AREA)
 
 static void leaving(V* area, V* end) {
@@ -617,19 +639,31 @@ static V fold_range(V f, V state, V low, V high) { return fold_range_by(0, 0, f,
 #define fold_reversed_by(run, held, f, state, l) fold_by(run, held, f, state, reverse(l))
 #define fold_reversed(f, state, l) fold(f, state, reverse(l))
 
+#include "spread.h"
+
+// How many words the first items of a list may take before the others are given to all cores. This is about a tenth
+// of a millisecond, and to wake the threads takes less.
+#ifndef MUCH
+#define MUCH ((size_t)1 << 14)
+#endif
+
 // These make a list from its start: `last` is where the address of the next part goes.
-INSIDE V list_map_by(Run run, V held, V f, V l) {
-  V first = 0, *last = &first;
+INSIDE V list_map_by(Run run, V held, V f, V l, Copier copies) {
+  V first = 0, *last = &first, *before = next_free;
   for (; l; l = P(l)[1]) {
     V given[1] = { P(l)[0] };
     V* p = P(cons(call_by(run, held, f, 1, given), 0));
     *last = (V)p;
     last = p + 1;
+    if (unlikely((size_t)(next_free - before) > MUCH)) {
+      *last = spread(f, P(l)[1], copies);
+      break;
+    }
   }
   return first;
 }
 
-static V list_map(V f, V l) { return list_map_by(0, 0, f, l); }
+static V list_map(V f, V l, Copier copies) { return list_map_by(0, 0, f, l, copies); }
 
 INSIDE V list_filter_by(Run run, V held, V f, V l) {
   V first = 0, *last = &first;

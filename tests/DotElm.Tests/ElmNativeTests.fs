@@ -69,7 +69,7 @@ let private run (program: string) (arguments: string list) =
 let private builtWith options place (text: string) (rest: string) =
     let source, program = Path.Combine(place, "main.c"), Path.Combine(place, "main")
     File.WriteAllText(source, text + rest)
-    let usual = [ "-O1"; "-w"; "-I"; Path.Combine(root, folder, "native"); "-o"; program; source; "-lm" ]
+    let usual = [ "-O1"; "-w"; "-I"; Path.Combine(root, folder, "native"); "-o"; program; source; "-lm"; "-pthread" ]
     run "gcc" (options @ usual) |> ignore
     program
 
@@ -248,6 +248,55 @@ let ``a finished program leaves out work that nobody needs`` () =
     Assert.Equal("8,7,5", said.Invoke(null, [| 4L |]) :?> string)
 
 /// What the compiler makes of itself does not depend on what ran it.
+/// What a function of `Spread.elm` gives, writes to the error output, and ends with, on one core and then on all.
+let private onCores name =
+    let text =
+        compiled $"Spread.{name}" [
+            "tests/DotElm.Tests/fixtures/in-elm/src/Spread.elm"
+            $"{folder}/src/NativeText.elm"
+        ]
+    let writing = compiler.Value.Substring(0, compiler.Value.IndexOf "int main")
+    // Threads are used from the first item on, and the program says whether there were any.
+    let main = "int main(void) { start(); write_text(MAIN(0), stdout); printf(\"\\n%d\", threads); return 0; }\n"
+    inFolder (fun place ->
+        let program = builtWith [ "-DMUCH=64" ] place text ("\n" + writing + main)
+        [
+            for cores in [ "0"; $"0-{Environment.ProcessorCount - 1}" ] do
+                let info = ProcessStartInfo("taskset", [ "-c"; cores; program ])
+                info.RedirectStandardOutput <- true
+                info.RedirectStandardError <- true
+                use started = Process.Start info
+                let problems = started.StandardError.ReadToEndAsync()
+                let output = started.StandardOutput.ReadToEnd()
+                started.WaitForExit()
+                output.Split '\n' |> List.ofArray, problems.Result, started.ExitCode
+        ])
+
+[<Fact>]
+let ``a list is done by several cores without anyone seeing it`` () =
+    match onCores "made" with
+    | [ one, "", 0; all, "", 0 ] ->
+        Assert.Equal<string list>(List.take (one.Length - 1) one, List.take (all.Length - 1) all)
+        Assert.Equal("1", List.last one)
+        Assert.Equal(string Environment.ProcessorCount, List.last all)
+        // The first item: its sum, its word, and the last three numbers of each remainder by 7.
+        Assert.StartsWith("500,1000,1500,2000,2500,3000,4501500,2996,2989,2982,", one.Head)
+    | other -> failwith $"{other}"
+
+[<Fact>]
+let ``the first item that fails is the one that is told, on any number of cores`` () =
+    for output, problems, ended in onCores "failing" do
+        Assert.Equal(3, ended)
+        Assert.Equal("fault: Debug.todo: 60\n", problems)
+        Assert.Equal<string list>([ "" ], output)
+
+[<Fact>]
+let ``what is logged keeps its order on any number of cores`` () =
+    let expected = String.concat "" [ for item in 0..200 -> $"before: {item}\nafter: {item}\n" ]
+    for _, problems, ended in onCores "logging" do
+        Assert.Equal(expected, problems)
+        Assert.Equal(0, ended)
+
 [<Fact>]
 let ``the compiler in C makes the same compiler`` () =
     let text = compiled Native.wanted own

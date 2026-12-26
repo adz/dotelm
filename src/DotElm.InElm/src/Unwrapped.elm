@@ -131,16 +131,17 @@ seenOf roots program =
                 _ ->
                     found
 
-        inMethod method found =
+        inMethod method =
             (if Set.member method.id roots then
-                (method.result :: List.map .kind method.parameters) |> List.foldl namesIn found
+                (method.result :: List.map .kind method.parameters) |> List.foldl namesIn []
 
              else
-                found
+                []
             )
                 |> Flat.fold look method.body
+                |> Set.fromList
     in
-    program.methods |> List.foldl inMethod [] |> Set.fromList |> Set.toList |> within program.types
+    program.methods |> List.map inMethod |> List.foldl Set.union Set.empty |> Set.toList |> within program.types
 
 
 bare : Wrapped -> Type -> Type

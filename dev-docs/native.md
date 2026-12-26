@@ -47,7 +47,8 @@ finds, without proofs, for 100,000 lines on one core of an Intel i5-10310U:
 
 On .NET, Elm makes twice as much memory as F#, of many kinds of objects, and collecting it takes 360 ms against 107.
 Through C, each module is parsed and checked in a work area of at most 11 MB. Only the result is copied out, and the next
-module uses the area again. Without that it takes twice as long. Modules that do not import one another could be checked at once.
+module uses the area again. Without that it takes twice as long. Modules that do not import one another are checked at the
+same time ([below](#several-cores)).
 
 ### The compiler builds itself
 
@@ -89,6 +90,28 @@ After that they can have a shape of their own:
 Memory is taken in a row. After a step, what the program keeps is copied and the rest is given back at once. This is sound
 because an Elm value never refers to a newer one. A long calculation gives nothing back until its step ends. What should
 come in its place for data in blocks is in [plan.md](plan.md#next-in-this-order).
+
+### Several cores
+
+When the first items of a `List.map` have taken more than 128 KB of memory, the other items are given to all cores
+(`native/spread.h`). An Elm function changes nothing that others can see, so no program can tell, and nothing has to be
+marked in the code. Each item works in the work area of its thread. Its result is copied out, and the area is empty for
+the next item. A map inside another one stays on the core that it is on.
+
+What can be seen from outside keeps its order: an item that fails, or logs something, waits for all items before it. So the
+first item that fails is the one that is told, on any number of cores.
+
+This only helps where the work is in a `List.map`. A fold needs the result of the item before, and so does a loop that
+`Joining` made of a map and a fold. The compiler does its modules and methods with maps for that reason. For 100,000 lines,
+from the text to the finished .NET program as text, on a laptop with four cores:
+
+| | Time | Memory |
+| --- | --- | --- |
+| Folds, without work areas for methods | 3.5 s | 3,000 MB |
+| Maps, on one core | 2.9 s | 1,480 MB |
+| Maps, on four cores | 1.8 s | 1,570 MB |
+
+Programs that carry out tasks are not spread yet, because their memory moves between two steps.
 
 ### Records and trees changed in place
 

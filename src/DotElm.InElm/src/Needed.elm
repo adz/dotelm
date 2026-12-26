@@ -52,14 +52,14 @@ only roots methods =
             methods |> List.map (rewritten done)
 
         inReach =
-            reached (left |> List.map (\method -> ( method.id, method )) |> Dict.fromList) roots Set.empty
+            reached (left |> List.map (\method -> ( method.id, usesOf method )) |> Dict.fromList) roots Set.empty
     in
     left |> List.filter (\method -> Set.member method.id inReach)
 
 
 {-| What these methods get to, with what was found before.
 -}
-reached : Dict Int Method -> List Int -> Set Int -> Set Int
+reached : Dict Int Uses -> List Int -> Set Int -> Set Int
 reached methods waiting found =
     case waiting of
         [] ->
@@ -67,8 +67,8 @@ reached methods waiting found =
 
         id :: rest ->
             case ( Set.member id found, Dict.get id methods ) of
-                ( False, Just method ) ->
-                    reached methods (Set.foldl (::) rest (usesOf method).called) (Set.insert id found)
+                ( False, Just { called } ) ->
+                    reached methods (Set.foldl (::) rest called) (Set.insert id found)
 
                 _ ->
                     reached methods rest found
@@ -137,32 +137,32 @@ reaching uses found =
 settled : Dict Int (List Int) -> List Int -> Program -> Program
 settled callers waiting program =
     let
-        look id ( changed, before ) =
-            case Dict.get id before.methods of
-                Just method ->
-                    let
-                        spare =
-                            spareIn before method
-                    in
-                    if Set.size spare == Set.size (spareOf before id) then
-                        ( changed, before )
+        look method =
+            let
+                spare =
+                    spareIn program method
+            in
+            if Set.size spare == Set.size (spareOf program method.id) then
+                Nothing
 
-                    else
-                        ( Dict.get id callers |> Maybe.withDefault [] |> List.foldl Set.insert (Set.insert id changed)
-                        , { before | spare = Dict.insert id spare before.spare }
-                        )
+            else
+                Just ( method.id, spare )
 
-                Nothing ->
-                    ( changed, before )
+        changed =
+            waiting
+                |> List.filterMap (\id -> Dict.get id program.methods)
+                |> List.map look
+                |> List.filterMap identity
 
-        ( again, after ) =
-            waiting |> List.foldl look ( Set.empty, program )
+        withCallersOf ( id, _ ) found =
+            Dict.get id callers |> Maybe.withDefault [] |> List.foldl Set.insert (Set.insert id found)
     in
-    if Set.isEmpty again then
-        after
+    if List.isEmpty changed then
+        program
 
     else
-        settled callers (Set.toList again) after
+        { program | spare = changed |> List.foldl (\( id, spare ) -> Dict.insert id spare) program.spare }
+            |> settled callers (changed |> List.foldl withCallersOf Set.empty |> Set.toList)
 
 
 spareOf : Program -> Int -> Set Int
