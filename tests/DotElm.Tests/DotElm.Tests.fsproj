@@ -5,6 +5,8 @@
     <IsPackable>false</IsPackable>
     <!-- Many tests wait for work that needs a thread from the pool, and .NET adds threads to it slowly. -->
     <ThreadPoolMinThreads>64</ThreadPoolMinThreads>
+    <!-- No test waits for an answer in milliseconds, and the tests side by side take a third less time without it. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../PipeClient.fs" />

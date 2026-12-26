@@ -167,38 +167,55 @@ let private library =
         let isAny = BindingFlags.Static ||| BindingFlags.Public ||| BindingFlags.NonPublic
         target.Assembly.GetType(home).GetMethod("fromList", isAny).MakeGenericMethod types)
 
-/// What modules offer is large, and one module is imported by many. A type is in each expression that has it.
+/// What modules offer is large, and one module is imported by many.
 /// Two programs with the same Elm code each have types of their own.
 let private known = remembered (fun (_: Type) -> Runtime.CompilerServices.ConditionalWeakTable<obj, obj>())
 
-/// An F# value as one of the type `target` in the Elm version.
-let rec toElm (target: Type) (value: obj) : obj =
+/// The types converted so far for one value: a type is in each expression that has it. They are not in the table above,
+/// as .NET goes through all of a weak table each time it clears up memory, while every other test waits.
+type private Converted = Generic.Dictionary<struct (Type * obj), obj>
+
+let private byPlace =
+    { new Generic.IEqualityComparer<struct (Type * obj)> with
+        member _.Equals(struct (one, value), struct (other, otherValue)) =
+            obj.ReferenceEquals(one, other) && obj.ReferenceEquals(value, otherValue)
+        member _.GetHashCode(struct (target, value)) =
+            HashCode.Combine(target.GetHashCode(), Runtime.CompilerServices.RuntimeHelpers.GetHashCode value)
+    }
+
+let rec private convert (types: Converted) (target: Type) (value: obj) : obj =
     match value with
     // What an Elm function gave can go to the next one.
     | _ when target.IsInstanceOfType value -> value
-    | :? Checking.Interface
-    | :? Checking.Type -> (known target).GetValue(value, (fun _ -> converted target value))
-    | _ -> converted target value
+    | :? Checking.Interface -> (known target).GetValue(value, (fun _ -> converted types target value))
+    | :? Checking.Type ->
+        match types.TryGetValue(struct (target, value)) with
+        | true, found -> found
+        | _ ->
+            let made = converted types target value
+            types[struct (target, value)] <- made
+            made
+    | _ -> converted types target value
 
-and private converted target value =
+and private converted types target value =
     match shapeOf target with
-    | Listed item -> value |> items |> Seq.map (toElm item) |> Array.ofSeq |> listOf item
+    | Listed item -> value |> items |> Seq.map (convert types item) |> Array.ofSeq |> listOf item
     | Members item ->
-        let all = value |> items |> Seq.map (toElm item) |> Array.ofSeq |> listOf item
+        let all = value |> items |> Seq.map (convert types item) |> Array.ofSeq |> listOf item
         (library (struct (target, "elm_core.Set", item, null))).Invoke(null, [| all |])
     | Keyed(key, item) ->
         let pair = typedefof<ElmTuple<_, _>>.MakeGenericType(key, item)
-        let all = value |> items |> Seq.map (toElm pair) |> Array.ofSeq |> listOf pair
+        let all = value |> items |> Seq.map (convert types pair) |> Array.ofSeq |> listOf pair
         (library (struct (target, "elm_core.Dict", key, item))).Invoke(null, [| all |])
     | Optional item ->
         let case = target.GetNestedType(if isNull value then "Nothing" else "Just").MakeGenericType item
-        let given = if isNull value then [||] else [| toElm item (unionCase value |> snd |> Array.head) |]
+        let given = if isNull value then [||] else [| convert types item (unionCase value |> snd |> Array.head) |]
         let create = case.GetConstructors() |> Array.head
         create.Invoke given
-    | Record shape -> fieldValues shape (word target = "ElmTuple") value |> create shape
+    | Record shape -> fieldValues shape (word target = "ElmTuple") value |> create types shape
     | Cases cases ->
         let case, values = caseOf target cases value
-        create case values
+        create types case values
     | Plain ->
         match value with
         | :? int as whole -> box (int64 whole)
@@ -211,8 +228,11 @@ and private converted target value =
             | FloatingPoint(significand, exponent) -> $"{significand}e{exponent}"
         | _ -> value
 
-and private create shape values =
-    Array.map2 (fun (field: FieldInfo) value -> toElm field.FieldType value) shape.Fields values |> shape.Create
+and private create types shape values =
+    Array.map2 (fun (field: FieldInfo) value -> convert types field.FieldType value) shape.Fields values |> shape.Create
+
+/// An F# value as one of the type `target` in the Elm version.
+let toElm target value = convert (Converted byPlace) target value
 
 let private listItems (list: obj) = list.GetType().GetMethod("ToArray").Invoke(list, null) |> items |> List.ofSeq
 
