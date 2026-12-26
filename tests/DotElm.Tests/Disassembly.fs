@@ -246,3 +246,21 @@ let parts (named: string -> string option) (image: byte array) : (string * strin
             for handle in item.GetMethods() do
                 methodPart handle
     ]
+
+/// The sources that a debugger is sent to, with what identifies their text, and how many methods are in each.
+let sources (image: byte array) =
+    use file = new PEReader(ImmutableArray.Create<byte> image)
+    let entry =
+        file.ReadDebugDirectory() |> Seq.find (fun entry -> entry.Type = DebugDirectoryEntryType.EmbeddedPortablePdb)
+    use symbols = file.ReadEmbeddedPortablePdbDebugDirectoryData entry
+    let reader = symbols.GetMetadataReader()
+    [
+        for handle in reader.MethodDebugInformation do
+            let item = reader.GetMethodDebugInformation handle
+            if not item.Document.IsNil then
+                let document = reader.GetDocument item.Document
+                $"{reader.GetString document.Name} {Convert.ToHexString(reader.GetBlobBytes document.Hash)}"
+    ]
+    |> List.countBy id
+    |> List.sort
+    |> List.map (fun (name, count) -> $"{name} {count}")

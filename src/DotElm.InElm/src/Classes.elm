@@ -5,7 +5,8 @@ module Classes exposing (Request, write)
 Each class starts with `.class`, its attributes as .NET's number, how many types it is generic in, and its name. What
 follows belongs to it: `.extends`, `.implements`, `.needs` with what a type it is generic in has to be, `.field`, and
 `.method` with its attributes, how it is compiled, how many types it is generic in and its name. After a method come the
-types that it takes and returns, and its instructions, as `Instructions` has them.
+types that it takes and returns, and its instructions, as `Instructions` has them. `.source` is the file that the lines
+of the methods after it are in.
 
 -}
 
@@ -484,7 +485,7 @@ closure env level called =
             else
                 "newobj " ++ closureName called (level + 1) ++ generic (own called.keys)
     in
-    [ class 1048832 (List.length called.keys) name, ".extends " ++ parent ]
+    [ class 1048832 (List.length called.keys) name, ".extends " ++ parent, ".source " ++ pathOf env called.home ]
         ++ needs names called.keys
         ++ fieldsOf 38 self held [ "ldarg 0", "call " ++ parent ++ "::.ctor" ]
         ++ (if List.isEmpty held then
@@ -561,17 +562,25 @@ homeClasses env types written =
             written |> List.map (\item -> ( item.id, item )) |> Dict.fromList
 
         homes =
-            types |> List.map (\{ info } -> ( homeName info.name.home, [] )) |> Dict.fromList
+            types
+                |> List.map (\{ info } -> ( ( homeName info.name.home, pathOf env info.name.home ), [] ))
+                |> Dict.fromList
 
         parts called =
             Dict.get called.id texts |> Maybe.map (methodParts env called) |> Maybe.withDefault []
     in
     env.program.methods
         |> List.foldl
-            (\called -> Dict.update (homeName called.home) (Maybe.withDefault [] >> (::) (parts called) >> Just))
+            (\called ->
+                Dict.update ( homeName called.home, pathOf env called.home )
+                    (Maybe.withDefault [] >> (::) (parts called) >> Just)
+            )
             homes
         |> Dict.toList
-        |> List.concatMap (\( name, reversed ) -> class 1048961 0 name :: List.concat (List.reverse reversed))
+        |> List.concatMap
+            (\( ( name, path ), reversed ) ->
+                class 1048961 0 name :: (".source " ++ path) :: List.concat (List.reverse reversed)
+            )
 
 
 methodParts : Env -> Method -> Instructions.Written -> List String

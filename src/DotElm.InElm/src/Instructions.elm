@@ -1553,7 +1553,7 @@ testing env at kind test other =
             jump "brtrue" other
 
         ConstantTest (Text text) ->
-            emitAll [ quoted text, "call string::Equals" ] >> jump "brfalse" other
+            emitAll [ quoted text, "call string::Equals(String,String)" ] >> jump "brfalse" other
 
         ConstantTest (Char letter) ->
             rune letter >> emit "call System.Text.Rune::op_Equality" >> jump "brfalse" other

@@ -120,6 +120,7 @@
     <Compile Include="DocsTests.fs" />
     <Compile Include="ReplayTests.fs" />
     <ProjectReference Include="../DotElm.DebugHost/DotElm.DebugHost.csproj" />
+    <ProjectReference Include="../../src/DotElm.Assembler/DotElm.Assembler.csproj" />
     <ProjectReference Include="../../src/DotElm.Compiler/DotElm.Compiler.fsproj" />
     <ProjectReference Include="../../src/DotElm.Cli/DotElm.Cli.fsproj" />
     <ProjectReference Include="../../src/DotElm.Cli.Client/DotElm.Cli.Client.csproj" ReferenceOutputAssembly="false" />

@@ -1,6 +1,7 @@
 <Solution>
   <Project Path="src/DotElm.Compiler/DotElm.Compiler.fsproj" />
   <Project Path="src/DotElm.Runtime/DotElm.Runtime.csproj" />
+  <Project Path="src/DotElm.Assembler/DotElm.Assembler.csproj" />
   <Project Path="src/DotElm.Tasks/DotElm.Tasks.fsproj" />
   <Project Path="src/DotElm.Core/DotElm.Core.csproj" />
   <Project Path="src/DotElm.Programs/DotElm.Programs.fsproj" />

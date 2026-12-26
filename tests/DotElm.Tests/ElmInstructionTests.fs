@@ -6,6 +6,8 @@ open System.Collections.Generic
 open System.Globalization
 open System.IO
 open System.Reflection
+open System.Text.RegularExpressions
+open DotElm.Assembling
 open DotElm.Compiler
 open DotElm.Compiler.Checking
 open DotElm.Compiler.Core
@@ -39,7 +41,7 @@ let private className (kind: System.Type) =
     kind.FullName.Split('+') |> Array.map (fun part -> part.Split('`')[0]) |> String.concat "/"
 
 let private outside =
-    let methodName (method: MethodInfo) = $"{className method.DeclaringType}::{method.Name}"
+    let methodName (method: MethodInfo) = $"{className method.DeclaringType}::{Assembler.NameOf method}"
     lazy
         {
             Functions =
@@ -58,6 +60,9 @@ let private outside =
             Classes = Generated.library.Types |> Map.map (fun _ kind -> className kind)
         }
 
+/// The types that a method takes come after its name when it shares that name.
+let private sharedName = Regex(@"(?<=::[\w.]+)\([^)]*\)")
+
 /// With the places counted in instructions, as in the text of an assembly.
 let private counted (lines: string list) =
     let places = Dictionary<string, int>()
@@ -75,7 +80,7 @@ let private counted (lines: string list) =
             elif words.Length > 1 && words[1].StartsWith '>' then
                 String.concat " " (words[0] :: [ for place in words[1..] -> $">{places[place]}" ])
             elif not (Char.IsDigit line[0]) then
-                line
+                sharedName.Replace(line, "")
     ]
 
 /// The short forms that Elm has for the classes and members of a program.
@@ -139,6 +144,7 @@ let private partsOf (text: string) =
         | ".method" ->
             let own = lines |> List.takeWhile (starts >> not)
             lines <- List.skip own.Length lines
+            let own = own |> List.filter (fun line -> not (line.StartsWith ".source"))
             let head, code = own |> List.partition (fun line -> line[0] = '.' && not (line.StartsWith ".l"))
             let id = head |> List.tryPick (fun line -> if line.StartsWith ".id" then Some(line.Substring 4) else None)
             let isEmpty (line: string) = line.StartsWith ".id" || line = ".names "
@@ -146,6 +152,7 @@ let private partsOf (text: string) =
                 id |> Option.defaultValue $"{self}::{words[4]}",
                 line :: List.sort (List.filter (isEmpty >> not) head) @ counted code
             )
+        | ".source" -> ()
         | _ when isAbout line -> about <- line :: about
         | _ -> failwith $"unexpected: {line}"
     finish ()
@@ -154,7 +161,31 @@ let private partsOf (text: string) =
 /// The F# version names the assembly of the basic types with a field.
 let private isOnlyOurs (name: string, _) = name = "Image::System.Runtime" || name = "<Module>"
 
-let private same modules roots =
+let private libraries =
+    lazy
+        [|
+            for binding in Generated.library.Functions.Values do
+                binding.Method.DeclaringType.Assembly
+            for kind in Generated.library.Types.Values do
+                kind.Assembly
+            typeof<DotElm.ElmImage>.Assembly
+        |]
+        |> Array.distinct
+
+let private differences ours theirs =
+    let theirs = Map.ofList theirs
+    [
+        for name, expected in ours do
+            let actual = Map.tryFind name theirs |> Option.defaultValue []
+            if expected <> actual then
+                let same = Seq.zip expected actual |> Seq.takeWhile (fun (one, other) -> one = other) |> Seq.length
+                let part lines =
+                    lines |> List.skip (min same (max 0 (same - 3))) |> List.truncate 9 |> String.concat "\n    "
+                $"{name}, line {same}:\n    {part expected}\n  Elm:\n    {part actual}"
+    ]
+
+/// The program that the F# compiler makes of these modules, and what Classes.write takes to write it.
+let private asked modules roots =
     let modules' = Joining.run Generated.library modules |> Shortcuts.run Generated.library |> Inlining.run
     let arity = ElmFlatTests.arityOf modules'
     let contents = Bootstrap.contents catalog.Value
@@ -165,7 +196,6 @@ let private same modules roots =
                 for KeyValue(view, scheme) in item.Externals -> view, scheme
         ]
     let homes = modules' |> Map.map (fun _ item -> { Path = item.Path; Sites = List.ofSeq item.Sites })
-    let takes, _ = InElm.typesOf "Classes" "write"
     let given: obj list = [
         { Roots = roots; Main = None }
         outside.Value
@@ -173,37 +203,70 @@ let private same modules roots =
         homes
         ElmFlatTests.programOf program
     ]
+    program, given
+
+let private same modules roots =
+    let program, given = asked modules roots
+    let takes, _ = InElm.typesOf "Classes" "write"
     let text = string (InElm.call "Classes" "write" (List.map2 ElmValues.toElm takes given))
-    let theirs = partsOf text |> List.groupBy fst |> List.map (fun (name, all) -> name, List.map snd all) |> Map.ofList
-    let ours =
-        Generated.image contents modules roots
-        |> Disassembly.parts (shortNames program roots)
-        |> List.filter (isOnlyOurs >> not)
-    let different = [
-        for name, expected in ours do
-            let actual = Map.tryFind name theirs |> Option.defaultValue [] |> List.tryHead |> Option.defaultValue []
-            if expected <> actual then
-                let same = Seq.zip expected actual |> Seq.takeWhile (fun (one, other) -> one = other) |> Seq.length
-                let part lines =
-                    lines |> List.skip (min same (max 0 (same - 3))) |> List.truncate 9 |> String.concat "\n    "
-                $"{name}, line {same}:\n    {part expected}\n  Elm:\n    {part actual}"
-    ]
-    let more = Set.difference (theirs.Keys |> Set.ofSeq) (ours |> List.map fst |> Set.ofList)
+    let theirs = partsOf text
+    let image = Generated.image (Bootstrap.contents catalog.Value) modules roots
+    let ours = Disassembly.parts (shortNames program roots) image |> List.filter (isOnlyOurs >> not)
+    let different = differences ours theirs
+    let more = Set.difference (theirs |> List.map fst |> Set.ofList) (ours |> List.map fst |> Set.ofList)
     if not different.IsEmpty || not more.IsEmpty then
         let first = different |> List.truncate 14 |> String.concat "\n"
         let extra = more |> Seq.truncate 30 |> String.concat "\n  "
         failwith $"{different.Length} of {ours.Length} parts differ\n{first}\n{more.Count} only in Elm:\n  {extra}"
-    program.Methods.Length
+    let documents = modules |> Map.toList |> List.map (fun (_, item) -> item.Path, item) |> Map.ofList
+    let sourceOf path =
+        let item = documents[path]
+        Source(item.Document, item.SourceHash)
+    let written = Assembler.Write("Program", text, libraries.Value, sourceOf)
+    let read = Disassembly.parts (shortNames program roots) written
+    match differences ours read with
+    | [] -> ()
+    | wrong -> failwith (String.concat "\n" ($"{wrong.Length} parts differ in the file" :: List.truncate 8 wrong))
+    Assert.Equal<string list>([], Generated.verify written)
+    Assert.Equal<string list>(Disassembly.sources image, Disassembly.sources written)
+    program, image, written
 
-[<Fact>]
-let ``rare uses of functions, values and records become the same instructions`` () =
+let private rare () =
     let modules, _ = coreOf [ moduleOf ElmFlatTests.other; moduleOf ElmFlatTests.rare ]
-    let roots = ElmFlatTests.everything modules (fun name -> name.Module.Package = "app")
-    Assert.True(same modules roots > 100)
+    modules, ElmFlatTests.everything modules (fun name -> name.Module.Package = "app")
 
 [<Fact>]
-let ``the compiler in Elm becomes the same instructions`` () =
+let ``rare uses of functions, values and records become the same program`` () =
+    let program, image, written = same <|| rare ()
+    Assert.True(program.Methods.Length > 100)
+    let values image =
+        let running = Generated.Running(image: byte array)
+        running.Start()
+        [
+            for home in running.Assembly.GetTypes() |> Array.sortBy _.FullName do
+                for value in home.GetProperties(BindingFlags.Static ||| BindingFlags.Public) ->
+                    $"{home.FullName}.{value.Name} = {running.Show(home.FullName, value.Name)}"
+        ]
+    let expected = values image
+    Assert.NotEmpty expected
+    Assert.Equal<string list>(expected, values written)
+
+/// Writing `rare` with the compiler that Elm wrote uses most of that compiler.
+[<Fact>]
+let ``the compiler in Elm writes itself, and what it wrote works`` () =
     let files = Directory.GetFiles(Path.Combine(root, "src/DotElm.InElm/src"), "*.elm") |> Array.sort
     let modules, _ = coreOf [ for path in files -> moduleOf (File.ReadAllText path) ]
     let roots = ElmFlatTests.everything modules (fun name -> name.Module.Package = "app")
-    Assert.True(same modules roots > 1000)
+    let program, _, written = same modules roots
+    Assert.True(program.Methods.Length > 1000)
+    let running = Generated.Running written
+    running.Start()
+    let write = running.Assembly.GetType("Classes").GetMethod("write")
+    let _, given = asked <|| rare ()
+    let text (method: MethodInfo) =
+        let takes = [ for item in method.GetParameters() -> item.ParameterType ]
+        let given = List.map2 ElmValues.toElm takes given |> List.toArray
+        string (method.Invoke(null, BindingFlags.DoNotWrapExceptions, null, given, null))
+    let takes, _ = InElm.typesOf "Classes" "write"
+    let expected = string (InElm.call "Classes" "write" (List.map2 ElmValues.toElm takes given))
+    Assert.Equal(expected, text write)
