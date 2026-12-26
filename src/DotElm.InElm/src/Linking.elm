@@ -46,6 +46,7 @@ that something needs.
 -}
 type alias State =
     { methods : Dict Int Method
+    , nextMethod : Int
     , nextLocal : Int
     , nameCounts : Dict ( ( String, List String ), String ) Int
     , targets : Dict TypeName Target
@@ -80,7 +81,7 @@ create : Scope -> String -> Bool -> List Parameter -> Type -> State -> ( Int, St
 create scope name isTop parameters result state =
     let
         id =
-            Dict.size state.methods
+            state.nextMethod
 
         method =
             { id = id
@@ -97,7 +98,7 @@ create scope name isTop parameters result state =
             , delayed = False
             }
     in
-    ( id, { state | methods = Dict.insert id method state.methods } )
+    ( id, { state | methods = Dict.insert id method state.methods, nextMethod = id + 1 } )
 
 
 setBody : Int -> Code -> State -> State
@@ -873,6 +874,7 @@ link sources roots =
 
         ( contents, found ) =
             { methods = Dict.empty
+            , nextMethod = 0
             , nextLocal = 0
             , nameCounts = Dict.empty
             , targets = Dict.empty
