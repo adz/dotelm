@@ -186,6 +186,14 @@ let ``what a library depends on and exposes must be there`` () =
     says "a package's elm.json" (library.Add("elm.json", "{"))
     says "things/src/Cycle.elm" (library.Add("src/Cycle.elm", "foreign module Cycle exposing (..)\nx : \n"))
 
+/// Published packages have old tests and examples among their files, which import what is not there.
+[<Fact>]
+let ``a module of a library that nothing exposed leads to is not read`` () =
+    let old = library.Add("src/Old.elm", "module Old exposing (..)\n\nimport Nowhere\n\n\nold =\n    1 +\n")
+    Assert.Empty(problems old "module Main exposing (..)\nx = 1\n")
+    let used = old.Add("src/Cycle.elm", library["src/Cycle.elm"].Replace("exposing (", "exposing (Unknown, "))
+    Assert.NotEmpty(problems used "module Main exposing (..)\nx = 1\n")
+
 [<Fact>]
 let ``a main whose type is partly open runs`` () =
     for value in [ "1 + 2"; "[]"; "\\_ -> 1"; "( 1, max 1 2 )" ] do

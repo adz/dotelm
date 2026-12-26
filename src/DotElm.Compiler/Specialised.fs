@@ -15,7 +15,7 @@ open DotElm.Compiler.Generate.Flat
 /// A function that calls itself with ever larger types would have versions without end.
 let private mostVersions = 40
 
-let rec private isClosed kind =
+let rec isClosed kind =
     match kind with
     | Type.Variable _
     | Type.Record(_, Some _) -> false

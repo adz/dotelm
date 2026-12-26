@@ -125,6 +125,17 @@ let ``a function inside a helper for any record knows the types of that helper``
         running.Start()
         Assert.Equal("\"b c d\"", running.Show("Inner", "work"))
 
+/// The first has types without end, and the second a function that is made again for one record.
+[<Theory>]
+[<InlineData("Nested", "\"5 5 5\"")>]
+[<InlineData("Kept", "\"1777\"")>]
+let ``a program with unusual types is made and gives its answer`` name answer =
+    let text = File.ReadAllText(Path.Combine(root, $"tests/DotElm.Tests/fixtures/types/src/{name}.elm"))
+    for emit in [ Emit.run; Emit.finished ] do
+        let running = started emit name text [ "work" ]
+        running.Start()
+        Assert.Equal(answer, running.Show(name, "work"))
+
 [<Fact>]
 let ``a function for any record is valid .NET code when only .NET calls it`` () =
     let text =

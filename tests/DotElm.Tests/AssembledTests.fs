@@ -54,6 +54,7 @@ let private same catalog assemblies sources purpose theirs =
 [<InlineData("examples/modbus", "")>]
 [<InlineData("examples/rules", "")>]
 [<InlineData("src/DotElm.InElm", "")>]
+[<InlineData("tests/DotElm.Tests/fixtures/types", "")>]
 [<InlineData("tests/DotElm.Tests/fixtures/native", "Main.main")>]
 [<InlineData("tests/DotElm.Tests/fixtures/native", "Talk.main")>]
 let ``both compilers make the same program`` (folder: string) (main: string) =
@@ -117,6 +118,12 @@ let ``a program with a wrong library is left to the other compiler`` (path: stri
     Assert.Contains(right, text)
     mine.Write($"things/{path}", text.Replace(right, wrong))
     Assert.Equal(None, mine.Made "main = Things.note \"x\"" |> snd)
+
+[<Fact>]
+let ``a module of a library that nothing exposed leads to is not read`` () =
+    use mine = new Mine()
+    mine.Write("things/src/Old.elm", "module Old exposing (..)\n\nimport Nowhere\n\n\nold =\n    1 +\n")
+    Assert.NotEqual(None, mine.Made "main = Things.note \"x\"" |> snd)
 
 /// .NET as it is stays inside the library.
 [<Fact>]

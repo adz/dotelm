@@ -13,7 +13,7 @@ import Parsing
 import Reports
 import ResolveTypes
 import Set exposing (Set)
-import Syntax exposing (Declaration(..), Header(..), Import, Located(..), ManagerEntry(..), ModuleKind(..))
+import Syntax exposing (Declaration(..), Header(..), Import(..), Located(..), ManagerEntry(..), ModuleKind(..))
 
 
 type alias Catalog =
@@ -321,37 +321,51 @@ ownDraft files folder =
                 id =
                     name ++ "@" ++ version
             in
-            files
-                |> Dict.keys
-                |> List.filterMap (moduleIn (folder ++ "/src/"))
-                |> allOk (sourceIn files id folder)
-                |> Result.map
-                    (\sources ->
-                        { id = id
-                        , name = name
-                        , isPinned = False
-                        , manifest = manifest
-                        , entries = []
-                        , sources = sources |> List.map (\item -> ( item.home.name, item )) |> Dict.fromList
-                        }
-                    )
+            { id = id
+            , name = name
+            , isPinned = False
+            , manifest = manifest
+            , entries = []
+            , sources =
+                Json.field "exposed-modules" manifest
+                    |> Maybe.map Json.texts
+                    |> Maybe.withDefault []
+                    |> List.map names
+                    |> ledTo (sourceIn files id folder >> Result.toMaybe) Dict.empty
+            }
     in
     Dict.get (folder ++ "/elm.json") files
         |> Maybe.andThen Json.read
         |> Maybe.andThen
             (\manifest -> Maybe.map2 (drafted manifest) (text "name" manifest) (text "version" manifest))
-        |> Maybe.withDefault (Err (folder ++ "/elm.json"))
+        |> Result.fromMaybe (folder ++ "/elm.json")
 
 
-{-| The name of the module in a file below a folder.
+{-| These modules and all that they import from the same package. Published packages come with old tests that nobody can
+build, and nothing leads to those.
 -}
-moduleIn : String -> String -> Maybe (List String)
-moduleIn folder path =
-    if String.startsWith folder path && String.endsWith ".elm" path then
-        Just (path |> String.dropLeft (String.length folder) |> String.dropRight 4 |> String.split "/")
+ledTo : (List String -> Maybe Source) -> Dict (List String) Source -> List (List String) -> Dict (List String) Source
+ledTo find found waiting =
+    case waiting of
+        [] ->
+            found
 
-    else
-        Nothing
+        name :: rest ->
+            if Dict.member name found then
+                ledTo find found rest
+
+            else
+                case find name of
+                    Just source ->
+                        ledTo find (Dict.insert name source found) (importedBy source ++ rest)
+
+                    Nothing ->
+                        ledTo find found rest
+
+
+importedBy : Source -> List (List String)
+importedBy { tree } =
+    tree.imports |> List.map (\(At _ (Import (At _ name) _ _)) -> name)
 
 
 sourceIn : Dict String String -> String -> String -> List String -> Result String Source

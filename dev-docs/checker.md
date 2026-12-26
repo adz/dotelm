@@ -29,7 +29,9 @@ this checker's own output. Our error texts differ from Elm's on purpose. The typ
 - Imports always permit qualified access to exported members. `as Q` supplies the qualifier instead of the original name;
   exposing adds unqualified access, not access to private names. Repeated imports of the same canonical symbol are idempotent.
   Candidate sets, not “last import wins”, handle colliding imports and qualifiers. Local declarations beat imported names;
-  two distinct imported candidates for the same name are ambiguous **when used**, whether named in an exposing list or brought in by `(..)`. An unused collision alone is not an error.
+  two distinct imported candidates for the same name are ambiguous **when used**, whether named in an exposing list or
+  brought in by `(..)`. An unused collision alone is not an error. A type is the exception: one that an import names takes
+  the place of those that came before it with `(..)` or from the default imports, and a later `(..)` adds to it.
   Types named in several imports are stricter: naming one type from two modules is R022 at the second import, used or not.
   A project with `"repeatedImports": "warn"`, and every library, follows 0.19.1 instead (`Canonicalize.Environment.Foreign`):
   naming a type or an operator replaces what the name meant, and a later `(..)` adds to it.
@@ -55,7 +57,7 @@ this checker's own output. Our error texts differ from Elm's on purpose. The typ
   ```
 
   These are ordinary imports placed before the module's own. Importing `List` again adds to its default entry, and a name
-  clashing with one from `Basics` is as ambiguous as any other. The trusted core profile uses **no default module edges**, only Elm's primitive
+  clashing with one from `Basics` is as ambiguous as any other, unless it is a type that an import names. The trusted core profile uses **no default module edges**, only Elm's primitive
   type scope and its source imports. Otherwise checking `Basics` would create a prelude cycle. `List`'s type is intrinsic:
   it has no `type List` declaration in `List.elm`. Profiles are data; see `kernel-types.md`.
 
@@ -92,7 +94,8 @@ pure. Rejected: copying the entire environment at each unification, a global mut
   bindings after solving their dependency SCC, excluding variables reachable from the environment. Pure Elm has no ML value
   restriction: even an application-bound identity can be polymorphic. Destructured let bindings generalise their bound values
   without generalising captured lambda variables. Do not put all definitions into one monomorphic mega-group.
-- A recursive use of an unannotated member has its SCC's monotype. A use of an annotated member, even inside its own body,
+- A recursive use of an unannotated member by another one has its SCC's monotype. The annotated members are checked last,
+  and use the unannotated ones as general definitions, as in Elm. A use of an annotated member, even inside its own body,
   instantiates the annotation, so annotated definitions may recurse at another type. Elm 0.19.1 refuses that, and accepting it
   changes no program that Elm accepts. Annotations do not split
   an SCC: its unannotated members are still generalised together. Check a supplied

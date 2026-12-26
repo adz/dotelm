@@ -142,6 +142,34 @@ let private makes (kind: Type) constructor (code: Code) =
         | _ -> ())
     isSo
 
+/// Whether a call is among functions that call each other, and gives a type with a type variable inside it. Such calls
+/// can ask for larger types without end.
+let private isGrowing (methods: Method list) =
+    let methods = Array.ofList methods
+    let places = methods |> Seq.mapi (fun place method -> KeyValuePair(method.Id, place)) |> Dictionary
+    let calls =
+        methods
+        |> Array.map (fun method -> [
+            let found = HashSet<int>()
+            method.Body
+            |> iterate (fun code ->
+                match code.Op with
+                | Op.Call(called, _, _) when places.ContainsKey called.Id -> found.Add places[called.Id] |> ignore
+                | _ -> ())
+            yield! found
+        ])
+    let circles = Dictionary<int, int>()
+    for number, members in Graph.components methods.Length (fun place -> calls[place]) |> List.indexed do
+        for place in members do
+            circles[methods[place].Id] <- number
+    let isLarger kind =
+        match kind with
+        | Type.Variable _ -> false
+        | Type.Record(fields, Some _) when fields.IsEmpty -> false
+        | _ -> not (Specialised.isClosed kind)
+    fun (method: Method) (called: Method) (given: Given) ->
+        circles.TryGetValue called.Id = (true, circles[method.Id]) && Map.exists (fun _ kind -> isLarger kind) given
+
 /// The constructors that a method makes a value of, itself or in what it calls. It could be given an old node for one.
 let private makersIn (methods: Method list) =
     let made = Dictionary<int, Set<Constructor * Type>>()
@@ -152,6 +180,7 @@ let private makersIn (methods: Method list) =
         method.Body |> iterate (fun code -> if code.Op.IsAgain then isSo <- true)
         isSo
     let able = methods |> List.filter (isLoop >> not)
+    let isGrowing = isGrowing able
     let mutable isDone = false
     while not isDone do
         isDone <- true
@@ -161,7 +190,7 @@ let private makersIn (methods: Method list) =
             |> iterate (fun code ->
                 match code.Op with
                 | Op.Case(constructor, _ :: _) when not (isFixed code) -> found <- found.Add(constructor, code.Type)
-                | Op.Call(called, given, _) when called.Id <> method.Id ->
+                | Op.Call(called, given, _) when not (isGrowing method called given) ->
                     for constructor, kind in made[called.Id] do
                         found <- found.Add(constructor, substitute given kind)
                 | _ -> ())
@@ -692,8 +721,9 @@ type private Marker
         | Op.Part _
         | Op.External(GetItem, _, _) -> shared (this.Look(around, code))
         | Op.Value _ -> shared code
-        | Op.Closure(method, _) ->
-            let captures = method.Captures |> List.filter (_.Type >> isMarkable)
+        | Op.Closure(method, given) ->
+            let captures =
+                method.Captures |> List.map (retypedParameter (substitute given)) |> List.filter (_.Type >> isMarkable)
             for capture in captures do
                 give around capture.Local
             if captures.IsEmpty then code else here (Op.Sharing(captures, code))

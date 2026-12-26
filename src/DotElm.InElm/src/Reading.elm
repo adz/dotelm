@@ -174,9 +174,6 @@ isKeyword word =
         "port" ->
             True
 
-        "effect" ->
-            True
-
         "where" ->
             True
 
@@ -190,12 +187,6 @@ isKeyword word =
             True
 
         "type" ->
-            True
-
-        "alias" ->
-            True
-
-        "infix" ->
             True
 
         "if" ->

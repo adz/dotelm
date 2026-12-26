@@ -454,7 +454,9 @@ type private Inference(resolved: ResolvedModule) =
                     let kind = fresh level
                     pattern level shape kind
                     kind)
-        for binding, kind in List.zip item.Bindings kinds do
+        // Those with a signature come last: by then the others are general, and can be used at the types it names.
+        let signed, others = List.zip item.Bindings kinds |> List.partition (fst >> usable >> Option.isSome)
+        let body (binding: Binding<unit>, kind) =
             let scope =
                 match binding.Head, usable binding with
                 | BindingHead.Function(binder, arguments), Some scheme ->
@@ -475,10 +477,9 @@ type private Inference(resolved: ResolvedModule) =
                 condition.Result
                 |> Option.iter (fun result -> entries[result.Id] <- Entry.Single types[binding.Body.Id])
                 check scope condition.Body bool
-        for binding in item.Bindings do
-            match binding.Head with
-            | BindingHead.Function(binder, _) -> settleBinder outer (List.ofSeq taint) binder
-            | BindingHead.Destructure shape -> List.iter (settleBinder outer (List.ofSeq taint)) (binders shape)
+        List.iter body others
+        item.Bindings |> List.collect (_.Head >> boundBy) |> List.iter (settleBinder outer (List.ofSeq taint))
+        List.iter body signed
         taint <- enclosing
 
     and define level arguments body expected =
@@ -503,7 +504,7 @@ type private Inference(resolved: ResolvedModule) =
                     walk rest result
             walk arguments expected
 
-    and binders shape : Binder list =
+    and binders (shape: Pattern<unit>) : Binder list =
         match shape.Form with
         | PatternForm.Bind binder -> [ binder ]
         | PatternForm.Alias(inner, binder) -> binders inner @ [ binder ]
@@ -516,6 +517,11 @@ type private Inference(resolved: ResolvedModule) =
         | PatternForm.Unit
         | PatternForm.Nil
         | PatternForm.Broken _ -> []
+
+    and boundBy head =
+        match head with
+        | BindingHead.Function(binder, _) -> [ binder ]
+        | BindingHead.Destructure shape -> binders shape
 
     /// An operator is always given both sides, so what it stands for must take two arguments.
     let operatorTargets () =

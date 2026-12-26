@@ -1360,15 +1360,52 @@ group outer (Group item) state =
         ( prepared, ready ) =
             { state | taint = [] } |> each (prepare outer inner) item.bindings
 
-        ( typed, read ) =
-            ready |> each (binding inner) (List.map2 Tuple.pair item.bindings prepared)
+        all =
+            List.map2 Tuple.pair item.bindings prepared
+
+        ( others, read ) =
+            ready |> each (binding inner) (all |> List.filter (Tuple.second >> isSigned >> not))
 
         settled =
             item.bindings
                 |> List.concatMap (\(Binding { head }) -> boundBy head)
                 |> List.foldl (settleBinder outer (List.reverse read.taint)) read
+
+        ( signed, last ) =
+            settled |> each (binding inner) (all |> List.filter (Tuple.second >> isSigned))
     in
-    ( Group { recursive = item.recursive, bindings = typed }, { settled | taint = state.taint } )
+    ( Group { recursive = item.recursive, bindings = inOrder (List.map isSigned prepared) signed others }
+    , { last | taint = state.taint }
+    )
+
+
+isSigned : Prepared -> Bool
+isSigned prepared =
+    case prepared of
+        Signed _ _ _ ->
+            True
+
+        SignedAtTop _ _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| The definitions as they were written, from those with a signature and the others. Those with one are read last: by
+then the others are general, and can be used at the types that it names.
+-}
+inOrder : List Bool -> List item -> List item -> List item
+inOrder signs signed others =
+    case ( signs, signed, others ) of
+        ( True :: rest, first :: more, _ ) ->
+            first :: inOrder rest more others
+
+        ( False :: rest, _, first :: more ) ->
+            first :: inOrder rest signed more
+
+        _ ->
+            []
 
 
 prepare : Scope -> Scope -> Binding () -> State -> ( Prepared, State )

@@ -16,7 +16,9 @@ import Checked exposing (Type(..), TypeName, typeName)
 import Core exposing (Case, Parameter, Place(..), Step(..), Test(..), Tree(..))
 import Dict exposing (Dict)
 import Flat exposing (Code(..), Given, Method, Op(..))
+import Graph
 import Set exposing (Set)
+import Specialised
 
 
 getItem : String
@@ -364,8 +366,14 @@ makersIn methods =
                     )
                     Dict.empty
 
+        isEndless =
+            isGrowing (able |> List.map (Tuple.mapSecond (Tuple.second >> List.map Tuple.first)))
+
         known =
-            Dict.fromList able
+            able
+                |> List.map
+                    (\( id, ( made, calls ) ) -> ( id, ( made, calls |> List.filter (isEndless id >> not) ) ))
+                |> Dict.fromList
 
         grown all id =
             case Dict.get id known of
@@ -414,6 +422,40 @@ makersIn methods =
                 settle again after
     in
     settle (Set.fromList (List.map Tuple.first able)) Dict.empty
+
+
+{-| Whether a call is among functions that call each other, and gives a type with a type variable inside it. Such calls
+can ask for larger types without end. Each function comes with those that it calls.
+-}
+isGrowing : List ( Int, List Int ) -> Int -> ( Int, Given ) -> Bool
+isGrowing calls =
+    let
+        places =
+            calls |> List.indexedMap (\place ( id, _ ) -> ( id, place )) |> Dict.fromList
+
+        circles =
+            calls
+                |> List.map (Tuple.second >> List.filterMap (\called -> Dict.get called places))
+                |> Graph.components
+                |> List.indexedMap (\number members -> members |> List.map (\place -> ( place, number )))
+                |> List.concat
+                |> Dict.fromList
+
+        circleOf id =
+            places |> Dict.get id |> Maybe.andThen (\place -> Dict.get place circles)
+
+        isLarger kind =
+            case kind of
+                Variable _ ->
+                    False
+
+                Checked.Record fields (Just _) ->
+                    not (Dict.isEmpty fields)
+
+                _ ->
+                    not (Specialised.isClosed kind)
+    in
+    \id ( called, given ) -> circleOf id == circleOf called && List.any isLarger (Dict.values given)
 
 
 {-| Whether each way through the code builds a value of the constructor, in a call of another method at the latest. The
@@ -1405,8 +1447,8 @@ ownCode env around ((Code kind site op) as code) state =
         Value _ _ ->
             ( shared code, state )
 
-        Closure id _ ->
-            closure env around id code state
+        Closure id given ->
+            closure env around ( id, given ) code state
 
         Call id given all ->
             call env around code id given all state
@@ -1501,11 +1543,15 @@ ownCode env around ((Code kind site op) as code) state =
             ( Code kind site (Impossible "a program is marked once"), state )
 
 
-closure : Env -> Around -> Int -> Code -> State -> ( Code, State )
-closure env around id ((Code kind site _) as code) state =
+closure : Env -> Around -> ( Int, Given ) -> Code -> State -> ( Code, State )
+closure env around ( id, given ) ((Code kind site _) as code) state =
     let
         captures =
-            Dict.get id env.methods |> Maybe.map .captures |> Maybe.withDefault [] |> List.filter (.kind >> isMarkable)
+            Dict.get id env.methods
+                |> Maybe.map .captures
+                |> Maybe.withDefault []
+                |> List.map (Flat.retypedParameter (Flat.substitute given))
+                |> List.filter (.kind >> isMarkable)
     in
     ( if List.isEmpty captures then
         code

@@ -15,6 +15,23 @@ let private parsed source =
     | Ok tree -> tree
     | Error errors -> failwith (errors |> List.map string |> String.concat "\n")
 
+/// Elm gives these words a meaning only in some places. Published packages use them as names.
+[<Theory>]
+[<InlineData("effect")>]
+[<InlineData("alias")>]
+[<InlineData("infix")>]
+let ``a word that is not reserved can name anything`` word =
+    let source =
+        "module Example exposing (..)\n\n"
+        + $"type alias Holder =\n    {{ {word} : Int }}\n\n"
+        + $"{word} : Int -> Int\n{word} left =\n    left\n\n"
+        + $"other {word} =\n    let\n        inner = {word}\n    in\n    {{ {word} = inner }}\n\n"
+        + $"last value =\n    case value of\n        Just {word} -> {word}\n        Nothing -> value.{word}\n"
+    let tree = parsed source
+    Assert.Equal(5, tree.Declarations.Length)
+    let again = tree |> Printer.printModule |> parsed
+    Assert.True((SyntaxAssertions.withoutPositions tree = SyntaxAssertions.withoutPositions again))
+
 [<Theory>]
 [<InlineData("١")>]
 [<InlineData("１")>]

@@ -78,9 +78,9 @@ return, and a triple-quoted string ends at the next `"""`. Operators in the tabl
 start with `-` unless `--` starts a line comment.
 
 `<lower-name>` in syntax is a lower-name token that is not one of the keywords:
-`module port effect where exposing import as type alias infix if then else let
-in case of`. `foreign`, `left`, `right`, `non`, `requires`, `ensures` and
-`invariant` are ordinary names. Reserved operator tokens are `=`, `:`, `->`,
+`module port where exposing import as type if then else let in case of`.
+`effect`, `alias`, `infix`, `foreign`, `left`, `right`, `non`, `requires`,
+`ensures` and `invariant` are ordinary names. Reserved operator tokens are `=`, `:`, `->`,
 `|`, `.` and `..`; `<operator>` is any maximal run of operator characters whose
 text is not one of those six. `--` starts a line comment and `{-` starts a block
 comment before an operator is read. A name starts with a lower letter, upper or

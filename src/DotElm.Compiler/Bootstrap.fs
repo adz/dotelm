@@ -762,18 +762,25 @@ let extend (folder: string) (files: Map<string, string>) (catalog: Catalog) : Re
     |> Result.bind (fun { Manifest = manifest; Needs = needs; Bound = bound } ->
         let id = $"{manifest.Name}@{manifest.Version}"
         let problems = ResizeArray<Diagnostic>()
-        let sources =
-            Map.ofList [
-                for KeyValue(file, text) in files do
-                    if
-                        file.StartsWith("src/", StringComparison.Ordinal)
-                        && file.EndsWith(".elm", StringComparison.Ordinal)
-                    then
-                        let id = { Package = id; Name = file.Substring(4, file.Length - 8).Split '/' |> List.ofArray }
-                        match Parser.parseModule text with
-                        | Error errors -> problems.AddRange(Diagnostics.syntax $"{folder}/{file}" errors)
-                        | Ok tree -> id, ({ Id = id; Path = $"{folder}/{file}"; Text = text }, tree)
-            ]
+        // Only what an exposed module leads to is read: published packages come with old tests that nobody can build.
+        let rec read (sources: Map<ModuleId, SourceFile * Module>) seen waiting =
+            match waiting with
+            | [] -> sources
+            | name :: rest when Set.contains name seen -> read sources seen rest
+            | name :: rest ->
+                let seen, file = Set.add name seen, $"""src/{String.Join("/", (name: string list))}.elm"""
+                match Map.tryFind file files with
+                | None -> read sources seen rest
+                | Some text ->
+                    match Parser.parseModule text with
+                    | Error errors ->
+                        problems.AddRange(Diagnostics.syntax $"{folder}/{file}" errors)
+                        read sources seen rest
+                    | Ok tree ->
+                        let id, path = { Package = id; Name = name }, $"{folder}/{file}"
+                        let imported = tree.Imports |> List.map _.Value.Name.Value
+                        read (sources.Add(id, ({ Id = id; Path = path; Text = text }, tree))) seen (imported @ rest)
+        let sources = read Map.empty Set.empty (List.map names manifest.Exposed)
         match List.ofSeq problems with
         | [] ->
             let package = unpinned manifest bound needs sources files["elm.json"]

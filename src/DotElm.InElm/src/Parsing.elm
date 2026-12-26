@@ -1462,7 +1462,11 @@ declaration inForeign before state =
             typeDeclaration inForeign state
 
         "infix" ->
-            infixDeclaration state
+            if isAssociativity (nextText state) && nextText (dropToken state) /= "=" then
+                infixDeclaration state
+
+            else
+                valueDeclaration top state
 
         "port" ->
             portDeclaration state

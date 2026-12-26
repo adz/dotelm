@@ -520,6 +520,19 @@ f value =
     """) [ "f", "a -> a" ]
 
 [<Fact>]
+let ``functions without a signature are general for the signed ones that they call`` () =
+    let one = "one : (a -> a) -> List a -> List a\none change items = help change items\n"
+    let help = "help change items = if True then one change items else List.map change items\n"
+    for text in [ one + help; help + one ] do
+        infers text [ "one", "(a -> a) -> List a -> List a"; "help", "(a -> a) -> List a -> List a" ]
+    infers
+        ("f : a -> ( List a, List Int )\nf value =\n    let\n"
+         + "        signed : b -> List b\n        signed item = free item\n"
+         + "        free item = if True then [ item ] else signed item\n"
+         + "    in\n    ( signed value, free 1 )")
+        [ "f", "a -> (List a, List Int)" ]
+
+[<Fact>]
 let ``a signature stays as written, whatever else the module works out`` () =
     infers
         "one = identity (identity 1)\ntwo = identity (identity True)\nf : (a -> b) -> a -> b\nf g x = g x\nthree = identity (identity 's')"

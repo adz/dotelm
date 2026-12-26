@@ -9,14 +9,11 @@ module Parser =
             [
                 "module"
                 "port"
-                "effect"
                 "where"
                 "exposing"
                 "import"
                 "as"
                 "type"
-                "alias"
-                "infix"
                 "if"
                 "then"
                 "else"
@@ -26,6 +23,7 @@ module Parser =
                 "of"
             ]
         )
+    let private isAssociativity word = word = "left" || word = "right" || word = "non"
     let private reserved = System.Collections.Generic.HashSet<string>([ "="; ":"; "->"; "|"; "."; ".." ])
     let private commaOrRound = set [ ","; ")" ]
     let private commaOrSquare = set [ ","; "]" ]
@@ -735,9 +733,7 @@ module Parser =
                 | _ -> 0
             let infixContinuation =
                 if
-                    tokens[startIndex].Text = "infix"
-                    && List.contains (text ()) [ "left"; "right"; "non" ]
-                    && (peek 1).Kind = Lexer.Kind.Number
+                    tokens[startIndex].Text = "infix" && isAssociativity (text ()) && (peek 1).Kind = Lexer.Kind.Number
                 then
                     (current ()).Range.Start.Line
                 else
@@ -851,7 +847,7 @@ module Parser =
             match text () with
             | "type" -> typeDeclaration ()
             | "invariant" when isInvariantStart () -> invariantDeclaration ()
-            | "infix" -> infixDeclaration ()
+            | "infix" when isAssociativity (peek 1).Text && (peek 2).Text <> "=" -> infixDeclaration ()
             | "port" ->
                 let start = (current ()).Range.Start
                 skip "port"

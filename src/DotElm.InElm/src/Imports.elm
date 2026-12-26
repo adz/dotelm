@@ -21,7 +21,6 @@ type alias Imported =
     , operators : Scope OperatorInfo
     , qualifiers : Dict String ModuleId
     , uncertain : Dict String (List String)
-    , refused : Set String
     , reports : Reports
     }
 
@@ -59,7 +58,6 @@ read context imports reports =
             , operators = Scope.empty
             , qualifiers = Dict.empty
             , uncertain = Dict.empty
-            , refused = repeats |> List.map .name |> Set.fromList
             , reports = repeats |> List.foldl tell reports
             }
 
@@ -146,16 +144,11 @@ exposeValue text candidate imported =
     { imported | values = Scope.expose text candidate imported.values }
 
 
-{-| A type named in an import. One that was refused is told once, where it is imported, and not again wherever it is
-used.
+{-| A type named in an import takes the place of one that came with (..) or with every module.
 -}
-exposeType : Context -> String -> Candidate TypeInfo -> Imported -> Imported
-exposeType context text candidate imported =
-    if context.lastCounts || Set.member text imported.refused then
-        { imported | types = Scope.replace text candidate imported.types }
-
-    else
-        { imported | types = Scope.expose text candidate imported.types }
+exposeType : String -> Candidate TypeInfo -> Imported -> Imported
+exposeType text candidate imported =
+    { imported | types = Scope.replace text candidate imported.types }
 
 
 exposeOperator : Context -> String -> Candidate OperatorInfo -> Imported -> Imported
@@ -424,13 +417,13 @@ exposeFrom context contract (At range item) imported =
             case Dict.get text contract.types of
                 Just info ->
                     imported
-                        |> exposeType context text (known info)
+                        |> exposeType text (known info)
                         |> exposeMembers contract range text constructors info
 
                 Nothing ->
                     imported
                         |> telling (reportUnexposed context contract.home range "type" (shown text))
-                            (\id -> exposeType context text (Unusable (name text) [ id ]))
+                            (\id -> exposeType text (Unusable (name text) [ id ]))
 
 
 {-| The values that come with a type: the constructors of a custom one, or the one that makes a record.
@@ -559,7 +552,7 @@ exposeUnread context unread (At _ item) imported =
                     unread.surface |> Maybe.map (\surface -> Set.member text surface.values) |> Maybe.withDefault True
 
                 next =
-                    imported |> exposeType context text (unusable unread text) |> doubted
+                    imported |> exposeType text (unusable unread text) |> doubted
             in
             if mayBeValue then
                 next |> exposeValue text (unusable unread text)

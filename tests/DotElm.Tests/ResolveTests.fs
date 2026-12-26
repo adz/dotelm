@@ -91,6 +91,19 @@ let ``two things with one name are ambiguous only where the name is used`` () =
     let body = app "Body" "type Body = Body Int\n"
     accepts [ body ] "import Body as Body exposing (Body)\nf : Body -> Body\nf x = x\ng = Body.Body 1" |> ignore
 
+/// As in Elm: a type that an import names takes the place of what came with (..) or with every module.
+[<Fact>]
+let ``a type that an import names is meant, not one that came along`` () =
+    let own, other = app "Own" "type Order = First\ntype Sub = Second\n", app "Other" "type Sub = Third\n"
+    for imports in
+        [ "import Own exposing (Order, Sub)"; "import Other exposing (..)\nimport Own exposing (Order, Sub)" ] do
+        let resolved = accepts [ own; other ] $"{imports}\nf : Order -> Sub\nf x = Own.Second"
+        match (definition "f" resolved).Annotation with
+        | Some { Body = Type.Function(Type.Named(first, []), Type.Named(second, [])) } ->
+            for name in [ first; second ] do
+                equal "Own" (String.Join(".", name.Module.Name))
+        | found -> failwith $"{found}"
+
 [<Fact>]
 let ``a type is imported by name once, or the last import counts`` () =
     let a, b = app "A" "type T = T Int\n", app "B" "type T = T Bool\n"

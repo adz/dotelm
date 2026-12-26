@@ -307,10 +307,8 @@ type private Resolver(context: ModuleContext, written: Module) =
         for item in repeated do
             let written = $"'{item.Name}' from {item.Before} and from {item.After}"
             report "R022" item.Range "one import of each type name" written [] |> ignore
-    let refused = repeated |> List.map _.Name |> Set.ofList
-    // A name that was refused is told once, where it is imported, and not again wherever it is used.
-    let exposeType text candidate =
-        if lastCounts || refused.Contains text then types.Replace(text, candidate) else types.Expose(text, candidate)
+    // A type that an import names takes the place of one that came with (..) or with every module.
+    let exposeType text candidate = types.Replace(text, candidate)
     let exposeOperator text candidate =
         if lastCounts then operators.Replace(text, candidate) else operators.Expose(text, candidate)
 

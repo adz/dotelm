@@ -1,4 +1,4 @@
-module Specialised exposing (run)
+module Specialised exposing (isClosed, run)
 
 {-| Makes a version of a function that takes any record with certain fields, for each record that a finished program
 gives it. A function without an annotation often is one.
