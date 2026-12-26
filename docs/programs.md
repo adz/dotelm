@@ -217,10 +217,11 @@ before it answers, so that nothing that was answered is forgotten:
 ## The libraries
 
 `dotelm inspect --project . look` lists every module, and `look '{"module":"FileSystem"}'` shows one. Apart from
-`List`, `Dict`, `String` and the others of `elm/core`, these are for the work outside:
+`List`, `Dict`, `String` and the others of `elm/core`, these come with the tool:
 
 | Module | For |
 | --- | --- |
+| `FlatArray` | an array in one block, for many changes one after another; `Array` when old versions are kept |
 | `Terminal` | arguments, lines from standard input, output and errors |
 | `FileSystem` | files that are never half written |
 | `Task` | one thing after another, and what to do when it fails |

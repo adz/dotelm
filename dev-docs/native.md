@@ -100,6 +100,10 @@ From the same text to everything that a check finds, without the proofs, on one 
 | Elm on .NET | 1,068 ms | 1,776 MB |
 | Elm through C, `-O2`, a new process that reads and checks the libraries too | 544 ms | 92 MB kept |
 
+On 26 December 2026 the two on .NET were timed again, with the collector that the tool uses: F# 979 ms, Elm 1,616 ms. Elm
+makes twice as much memory, and collecting it takes 360 ms of that against 107. Its objects are of many kinds: list cells
+and pairs are 12% each. Changing values in place makes 13% less and is not faster here.
+
 The C program was tried outside this repository. Its interfaces are the same, byte for byte, as those of F#. Each module
 is parsed and checked in a work area of at most 11 MB. Only the result is copied out, and the next module uses the area
 again. Without that the same program takes 1,020 ms and 1,361 MB: most of the time went to memory that nothing needs.

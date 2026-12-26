@@ -158,6 +158,34 @@ let changed (change: Code -> Code) (code: Code) =
         | Op.Match(subject, tree, branches) -> Op.Match(change subject, tree, named branches)
     { code with Op = operation }
 
+let retypedParameter change (parameter: Parameter) = { parameter with Type = change parameter.Type }
+
+let rec private retypedPlace change place =
+    match place with
+    | Place.Subject -> place
+    | Place.Part(whole, step, kind) -> Place.Part(retypedPlace change whole, step, change kind)
+
+let rec private retypedTree change tree =
+    match tree with
+    | Tree.Leaf(branch, places) -> Tree.Leaf(branch, List.map (retypedPlace change) places)
+    | Tree.Switch(place, cases, otherwise) ->
+        let cases = cases |> List.map (fun (test, tree) -> test, retypedTree change tree)
+        Tree.Switch(retypedPlace change place, cases, Option.map (retypedTree change) otherwise)
+
+/// The code with a change to its own types, but not to those of the codes in it.
+let retyped (change: Type -> Type) (code: Code) =
+    let operation =
+        match code.Op with
+        | Op.External(view, types, items) -> Op.External(view, List.map change types, items)
+        | Op.Let(parameter, value, body) -> Op.Let(retypedParameter change parameter, value, body)
+        | Op.Match(subject, tree, branches) ->
+            let branches =
+                branches |> List.map (fun (parameters, body) -> List.map (retypedParameter change) parameters, body)
+            Op.Match(subject, retypedTree change tree, branches)
+        // every other form: it has no types of its own, or only those given to a method.
+        | operation -> operation
+    { code with Type = change code.Type; Op = operation }
+
 let rec after count kind =
     match kind with
     | _ when count = 0 -> kind

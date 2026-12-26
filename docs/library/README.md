@@ -22,6 +22,7 @@ the command line: `dotelm docs`, `dotelm docs Dict`, `dotelm docs Dict.get`, `do
 | [File.Download](File.Download.md) | Gives a file to whoever uses a host's program. |
 | [File.Select](File.Select.md) | Asks whoever uses a host's program to choose files. |
 | [FileSystem](FileSystem.md) | Files with text. |
+| [FlatArray](FlatArray.md) | An array in one block of memory, for programs that change many items one after another |
 | [Http](Http.md) | Send HTTP requests. |
 | [Jobs](Jobs.md) | Several loops and jobs in one program, and what goes between them. |
 | [Json.Decode](Json.Decode.md) | Reads JSON into values. |

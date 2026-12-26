@@ -10,10 +10,9 @@ open DotElm.Cli.Host
 open DotElm.Programs
 
 /// The ones that come with the tool, which every program may use.
-let builtIn = [
-    for name in [ "connection"; "control"; "filesystem"; "messages"; "modbus"; "schema"; "settings"; "terminal" ] ->
-        Path.Combine(AppContext.BaseDirectory, "libraries", "builtin", name)
-]
+let builtIn =
+    [ "connection"; "control"; "filesystem"; "flat-array"; "messages"; "modbus"; "schema"; "settings"; "terminal" ]
+    |> List.map (fun name -> Path.Combine(AppContext.BaseDirectory, "libraries", "builtin", name))
 
 let builtInCode = [
     typeof<DotElm.Connection.Raw>.Assembly

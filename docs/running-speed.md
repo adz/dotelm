@@ -79,6 +79,13 @@ into, and copies the whole array to save a version.
 | After every 100 changes | 81 ns | 1,014 ns |
 | After every 10 changes | 94 ns | 9,310 ns |
 
+`FlatArray` has its items in one block. Finding the primes up to 2,000,000 takes about 50 ms with it, 530 with `Array` and
+22 with an array in C#. A change copies the whole block when an old version is kept, as in C#, so `Array` is the
+better one for that.
+
+A type with one case that has one value, such as `type Id = Id Int`, costs nothing: a finished program has the number
+itself. It stays an object where .NET code or `Debug.toString` can see it, and in a type that has itself inside.
+
 It makes no difference whether a helper has a type annotation. A finished program has a version of such a helper for each
 record it is used with, so one in a `let` that takes "any record with `counts`" changes the array in place too.
 Counting a million times in the array of a record took 479 ms before that, and takes about 40 now.

@@ -55,20 +55,6 @@ let private takingAnyRecord (methods: Method list) =
             if not (found.Contains method.Id) && leads method then found.Add method.Id |> ignore
     found
 
-let private typedParameter known (parameter: Parameter) = { parameter with Type = substitute known parameter.Type }
-
-let rec private typedPlace known place =
-    match place with
-    | Place.Subject -> place
-    | Place.Part(whole, step, kind) -> Place.Part(typedPlace known whole, step, substitute known kind)
-
-let rec private typedTree known tree =
-    match tree with
-    | Tree.Leaf(branch, places) -> Tree.Leaf(branch, List.map (typedPlace known) places)
-    | Tree.Switch(place, cases, otherwise) ->
-        let cases = cases |> List.map (fun (test, tree) -> test, typedTree known tree)
-        Tree.Switch(typedPlace known place, cases, Option.map (typedTree known) otherwise)
-
 type private Version = { Method: Method; Original: Method; Known: Given }
 
 type private Specialiser(chosen: HashSet<int>, firstId) =
@@ -89,7 +75,7 @@ type private Specialiser(chosen: HashSet<int>, firstId) =
         | _ ->
             counts[original.Id] <- count + 1
             lastId <- lastId + 1
-            let parameters = original.Parameters |> List.map (typedParameter known)
+            let parameters = original.Parameters |> List.map (retypedParameter (substitute known))
             let made =
                 Method(
                     lastId,
@@ -98,7 +84,7 @@ type private Specialiser(chosen: HashSet<int>, firstId) =
                     original.Owner,
                     parameters,
                     substitute known original.Result,
-                    Captures = List.map (typedParameter known) original.Captures,
+                    Captures = List.map (retypedParameter (substitute known)) original.Captures,
                     Guarded = original.Guarded
                 )
             versions[key] <- made
@@ -122,23 +108,15 @@ type private Specialiser(chosen: HashSet<int>, firstId) =
                 method, given
 
     let rec typed known (code: Code) =
-        let code = { changed (typed known) code with Type = substitute known code.Type }
-        let operation =
-            match code.Op with
-            | Op.Call(method, given, items) ->
-                let method, given = called known method given
-                Op.Call(method, given, items)
-            | Op.Closure(method, given) -> Op.Closure(called known method given)
-            | Op.Value(method, given) -> Op.Value(called known method given)
-            | Op.External(view, types, items) -> Op.External(view, List.map (substitute known) types, items)
-            | Op.Let(parameter, value, body) -> Op.Let(typedParameter known parameter, value, body)
-            | Op.Match(subject, tree, branches) ->
-                let branches =
-                    branches |> List.map (fun (parameters, body) -> List.map (typedParameter known) parameters, body)
-                Op.Match(subject, typedTree known tree, branches)
-            // every other form: it has no types of its own.
-            | operation -> operation
-        { code with Op = operation }
+        let code = code |> changed (typed known) |> retyped (substitute known)
+        match code.Op with
+        | Op.Call(method, given, items) ->
+            let method, given = called known method given
+            { code with Op = Op.Call(method, given, items) }
+        | Op.Closure(method, given) -> { code with Op = Op.Closure(called known method given) }
+        | Op.Value(method, given) -> { code with Op = Op.Value(called known method given) }
+        // every other form: it refers to no method itself.
+        | _ -> code
 
     member _.Run(methods: Method list) =
         for method in methods do

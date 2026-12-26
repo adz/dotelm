@@ -1151,7 +1151,14 @@ let private reach isFinished library contents modules (roots: GlobalName list) (
         fun (method: Method) -> method.Definition |> Option.exists (fun definition -> names.Contains definition.Name)
     let program = Flat.build modules contents arity entries
     let program =
-        if isFinished then program |> Specialised.run |> Needed.run isEntry |> Marks.run else InPlace.run program
+        if isFinished then
+            program
+            |> Specialised.run
+            |> Unwrapped.run library.Types.ContainsKey isEntry
+            |> Needed.run isEntry
+            |> Marks.run
+        else
+            InPlace.run program
     let used = SortedDictionary<string, struct (Module * string * int)>(StringComparer.Ordinal)
     for item in program.Methods do
         item.Body

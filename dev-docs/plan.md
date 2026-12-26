@@ -96,13 +96,14 @@ On 24 December 2026. A line leaves this list when it is built and described in `
 
 **Next, in this order**
 
-1. A serial port: first in Axial's network package, then in `Connection`, then `Modbus` over it. Tested with a pair of
+1. Data laid out flat, decided by the owner on 26 December 2026: the source stays pure and the compiler chooses how values
+   lie in memory. By hand in C#, 200 records changed 5,000 times take 1.1 ms flat and 16 as linked objects, and trees as a
+   compiler makes them 30 ms against 166; plain C takes 1.3 and 134. In order: an array in one block and wrappers without
+   an object (built), lists of records, trees. If lists of records do not get within twice the time by hand, stop and tell
+   the owner. Every step is compared with the program that has plain objects. The layout is the same for C, where a block
+   counts its holders: with one it may be changed, with none it is given back at once, also inside a long step.
+2. A serial port: first in Axial's network package, then in `Connection`, then `Modbus` over it. Tested with a pair of
    linked ports on one computer and with the serial chip of a small virtual machine.
-2. An array in one block, for programs that change a lot between two shares. Tried on 26 December 2026 with the block
-   that `Array` is made of, as ordinary Elm without an effect: 6 to 8 ns per change, against 65 to 70 for `Array` and 1.6
-   in C#. A sieve to 2 million takes 41 ms, 510 with `Array` and 22 in C#. A shared block is copied whole, so with a
-   version kept after every 1,000 changes `Array` is faster. An effect would add one thing: an error when something else
-   still has the array, where this one copies without a word. The owner decides on the library and its name.
 3. Evaluation: how often is a program that an AI writes wrong, in dotelm, C#, F# and Blood? One control project that grows in ten
    steps against a pretend Modbus plant that fails in many ways, and an ordinary application with several users at once.
    What counts is unsafe moments, "done" while something is wrong, and old rules broken by a new change. The control project

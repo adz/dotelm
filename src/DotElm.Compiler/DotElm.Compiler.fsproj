@@ -38,6 +38,7 @@
     <Compile Include="Inlining.fs" />
     <Compile Include="Joining.fs" />
     <Compile Include="Specialised.fs" />
+    <Compile Include="Unwrapped.fs" />
     <Compile Include="Needed.fs" />
     <Compile Include="InPlace.fs" />
     <Compile Include="Marks.fs" />

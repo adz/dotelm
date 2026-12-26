@@ -14,12 +14,14 @@ let private text = File.ReadAllText(Path.Combine(root, "tests/elm/marks/Holders.
 let private seeds = [ 1..150 ]
 let private names = "special" :: [ for seed in seeds -> $"work{seed}" ]
 
-let private started emit home text names =
-    let modules = GenerateTests.lower [ GenerateTests.source home text ]
+let private startedFrom catalog modules emit home names =
     let roots: GlobalName list = [ for name in names -> { Module = GenerateTests.appModule home; Name = name } ]
-    match emit "Program" Generated.library (Bootstrap.contents GenerateTests.catalog.Value) modules roots None with
+    match emit "Program" Generated.library (Bootstrap.contents catalog) modules roots None with
     | Error(problems: string list) -> failwith (String.concat "\n" problems)
     | Ok image -> Generated.Running(GenerateTests.verified image)
+
+let private started emit home text names =
+    startedFrom GenerateTests.catalog.Value (GenerateTests.lower [ GenerateTests.source home text ]) emit home names
 
 let private answers emit =
     let works = seeds |> List.map (fun seed -> $"\n\n\nwork{seed} : String\nwork{seed} =\n    work {seed * 7919}\n")
@@ -90,3 +92,243 @@ next model =
     ( { model | total = model.total + 1 }, model.inner )
 """
     started Emit.finished "Anything" text [ "next" ] |> ignore
+
+/// Types with one case that has one value, in the ways that could go wrong when a finished program leaves them out.
+let private wrappers =
+    """module Wrappers exposing (..)
+
+import Dict
+
+
+type Id = Id Int
+
+
+type Box a = Box a
+
+
+type Tagged tag a = Tagged a
+
+
+type Parser a = Parser (String -> Maybe ( a, String ))
+
+
+type Chain = Chain (List Chain)
+
+
+type Shown = Shown Int
+
+
+type Counter = Counter { count : Int, last : Id }
+
+
+type Outer = Outer (Box (Tagged Id (List Id)))
+
+
+number : Id -> Int
+number (Id n) =
+    n
+
+
+mapBox : (a -> b) -> Box a -> Box b
+mapBox change (Box item) =
+    Box (change item)
+
+
+next : Counter -> Counter
+next (Counter counter) =
+    Counter { counter | count = counter.count + 1, last = Id counter.count }
+
+
+run : Parser a -> String -> Maybe ( a, String )
+run (Parser parse) text =
+    parse text
+
+
+character : Parser Char
+character =
+    Parser String.uncons
+
+
+both : Parser a -> Parser b -> Parser ( a, b )
+both first second =
+    Parser
+        (\text ->
+            case run first text of
+                Just ( one, rest ) ->
+                    run second rest |> Maybe.map (\( two, end ) -> ( ( one, two ), end ))
+
+                Nothing ->
+                    Nothing
+        )
+
+
+depth : Chain -> Int
+depth (Chain inner) =
+    1 + List.foldl (depth >> max) 0 inner
+
+
+total : Outer -> Int
+total outer =
+    case outer of
+        Outer (Box (Tagged [])) ->
+            0
+
+        Outer (Box (Tagged ((Id 7) :: _))) ->
+            -1
+
+        Outer (Box (Tagged ids)) ->
+            List.sum (List.map number ids)
+
+
+work : String
+work =
+    let
+        ids =
+            List.map Id (List.range 1 5)
+
+        counter =
+            Counter { count = 0, last = Id 9 }
+
+        later =
+            next (next counter)
+
+        named =
+            Dict.fromList [ ( 1, Box (Id 4) ), ( 2, Box (Id 5) ) ]
+    in
+    String.join " "
+        [ String.fromInt (total (Outer (Box (Tagged ids))))
+        , String.fromInt (total (Outer (Box (Tagged (Id 7 :: ids)))))
+        , String.fromInt (total (Outer (Box (Tagged []))))
+        , if ids == List.map Id [ 1, 2, 3, 4, 5 ] && Box (Id 1) /= Box (Id 2) && counter /= later then "same" else "not"
+        , if next counter == next counter then "again" else "not"
+        , String.fromInt (depth (Chain [ Chain [], Chain [ Chain [] ] ]))
+        , run (both character character) "abc" |> Maybe.map (\( _, rest ) -> rest) |> Maybe.withDefault "none"
+        , mapBox (\(Id n) -> Shown (n * 2)) (Box (Id 21)) |> Debug.toString
+        , Dict.get 2 named |> Maybe.map (\(Box id) -> number id) |> Maybe.withDefault 0 |> String.fromInt
+        ]
+"""
+
+[<Fact>]
+let ``a finished program without the objects of wrappers gives the same`` () =
+    let shown emit =
+        let running = started emit "Wrappers" wrappers [ "work" ]
+        running.Start()
+        running.Show("Wrappers", "work")
+    let expected = "\"15 -1 0 same again 3 c Box (Shown 42) 5\""
+    Assert.Equal(expected, shown Emit.run)
+    Assert.Equal(expected, shown Emit.finished)
+
+/// `Array` is made of the same blocks, so what is kept is compared with a list, which is not.
+let private flatArrays =
+    """module Flats exposing (..)
+
+import Array exposing (Array)
+import FlatArray exposing (FlatArray)
+
+
+type alias Both =
+    { flat : FlatArray Int, tree : Array Int, seed : Int, kept : List ( FlatArray Int, List Int ) }
+
+
+scattered : Int -> Int
+scattered n =
+    modBy 1000003 (n * 7919 + 12345)
+
+
+step : Int -> Both -> Both
+step _ both =
+    let
+        seed =
+            scattered both.seed
+
+        place =
+            modBy 23 seed - 2
+
+        changed =
+            { both | seed = seed }
+    in
+    case modBy 9 (seed // 7) of
+        0 ->
+            { changed | flat = FlatArray.push seed both.flat, tree = Array.push seed both.tree }
+
+        1 ->
+            { changed | kept = ( both.flat, Array.toList both.tree ) :: List.take 5 both.kept }
+
+        2 ->
+            { changed
+                | flat = FlatArray.slice (modBy 2 seed) -1 both.flat
+                , tree = Array.slice (modBy 2 seed) -1 both.tree
+            }
+
+        3 ->
+            { changed
+                | flat = FlatArray.append both.flat both.flat |> FlatArray.slice 0 20
+                , tree = Array.append both.tree both.tree |> Array.slice 0 20
+            }
+
+        4 ->
+            { changed | flat = FlatArray.map (\n -> n + 1) both.flat, tree = Array.map (\n -> n + 1) both.tree }
+
+        5 ->
+            { changed | flat = FlatArray.indexedMap (+) both.flat, tree = Array.indexedMap (+) both.tree }
+
+        _ ->
+            { changed | flat = FlatArray.set place seed both.flat, tree = Array.set place seed both.tree }
+
+
+same : ( FlatArray Int, Array Int ) -> Bool
+same ( flat, tree ) =
+    (FlatArray.toList flat == Array.toList tree)
+        && (FlatArray.length flat == Array.length tree)
+        && (FlatArray.isEmpty flat == Array.isEmpty tree)
+        && List.all (\n -> FlatArray.get n flat == Array.get n tree) (List.range -2 25)
+        && (flat == FlatArray.fromList (Array.toList tree))
+
+
+isKept : ( FlatArray Int, List Int ) -> Bool
+isKept ( flat, items ) =
+    FlatArray.toList flat == items
+
+
+work : String
+work =
+    let
+        start =
+            { flat = FlatArray.initialize 5 identity, tree = Array.initialize 5 identity, seed = 1, kept = [] }
+
+        go count both =
+            if count == 0 then
+                "same"
+
+            else if same ( both.flat, both.tree ) && List.all isKept both.kept then
+                go (count - 1) (step count both)
+
+            else
+                "different with " ++ String.fromInt count ++ " to go"
+    in
+    if FlatArray.isEmpty (FlatArray.repeat -3 'a') && FlatArray.empty == FlatArray.fromList [ 'a' ] |> not then
+        go 3000 start
+
+    else
+        "wrong at the edges"
+"""
+
+[<Fact>]
+let ``a flat array gives what Array gives, also when old ones are kept`` () =
+    let files =
+        Map.ofList [
+            for path in [ "elm.json"; "src/FlatArray.elm" ] do
+                path, File.ReadAllText(Path.Combine(root, "builtin/flat-array", path))
+        ]
+    let catalog =
+        Bootstrap.extend "flat-array" files GenerateTests.catalog.Value
+        |> Result.defaultWith (Diagnostics.text >> failwith)
+    let snapshot, reply =
+        Session.empty catalog |> Session.update 0L [ Session.Replace(GenerateTests.source "Flats" flatArrays) ]
+    if not reply.Diagnostics.IsEmpty then failwith (Diagnostics.text reply.Diagnostics)
+    let modules =
+        Session.modules snapshot |> Map.map (fun _ item -> Lower.run (Bootstrap.meanings catalog) reply.Interfaces item)
+    for emit in [ Emit.run; Emit.finished ] do
+        let running = startedFrom catalog modules emit "Flats" [ "work" ]
+        running.Start()
+        Assert.Equal("\"same\"", running.Show("Flats", "work"))

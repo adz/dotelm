@@ -849,11 +849,21 @@ let offeredSources catalog : (SourceFile * Module) list =
 
 let private corePackage catalog = catalog.Profile.Primitives[Primitive.Int].Module.Package
 
+/// A library that comes with the tool and is made of a module that elm/core keeps to itself.
+let private borrowed catalog (package: string) : ModuleId list =
+    if package.Split('@')[0] = "dotelm/flat-array" then
+        [ { Package = corePackage catalog; Name = [ "Elm"; "JsArray" ] } ]
+    else
+        []
+
 let private visible catalog (modules: Set<ModuleId>) (package: string) : Map<string list, ModuleId list> =
     let exposedBy id = [ for name in catalog.Packages[id].Exposed -> { Package = id; Name = name } ]
     let found =
         match Map.tryFind package catalog.Packages with
-        | Some own -> [ for KeyValue(id, _) in own.Sources -> id ] @ (own.Needs |> Seq.collect exposedBy |> List.ofSeq)
+        | Some own ->
+            [ for KeyValue(id, _) in own.Sources -> id ]
+            @ (own.Needs |> Seq.collect exposedBy |> List.ofSeq)
+            @ borrowed catalog package
         | None ->
             [
                 for id in modules do
