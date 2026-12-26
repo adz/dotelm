@@ -53,6 +53,7 @@ sign and no proof.
 | [Getting started](docs/getting-started.md) | Set up, prove a module, find a missing condition, build |
 | [Library reference](docs/library/README.md) | Every module and function, with types and examples; also `dotelm docs` |
 | [Programs](docs/programs.md) | A whole small program: input, output, files and tests |
+| [Web pages](docs/web.md) | A program that answers browsers: pages, forms and JSON |
 | [The language](docs/language.md) | What source is accepted, and exactly what it means |
 | [Grammar](docs/grammar.md) | The complete EBNF grammar of a source file, tied to the parser |
 | [Control programs](docs/control.md) | Fixed scans, safe outputs on a fault, and a pretend machine to test against |

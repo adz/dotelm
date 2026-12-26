@@ -58,3 +58,5 @@ the command line: `dotelm docs`, `dotelm docs Dict`, `dotelm docs Dict.get`, `do
 | [Url.Parser](Url.Parser.md) | Turns the path of a web address into a value. |
 | [Url.Parser.Query](Url.Parser.Query.md) | Reads what comes after the ? of a web address. |
 | [VirtualDom](VirtualDom.md) | What Html is made of. A package of your own may need it. |
+| [Web](Web.md) | A web server: routes, forms, pages and JSON. |
+| [Web.Path](Web.Path.md) | Paths that match requests and make links. |

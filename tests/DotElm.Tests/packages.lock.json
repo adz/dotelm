@@ -126,6 +126,7 @@
           "DotElm.Runtime": "[1.0.0, )",
           "DotElm.Start": "[1.0.0, )",
           "DotElm.Terminal": "[1.0.0, )",
+          "DotElm.Web": "[1.0.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
       },
@@ -207,6 +208,14 @@
         "type": "Project",
         "dependencies": {
           "DotElm.Core": "[1.0.0, )"
+        }
+      },
+      "dotelm.web": {
+        "type": "Project",
+        "dependencies": {
+          "Axial.Console": "[0.19.1, )",
+          "DotElm.Core": "[1.0.0, )",
+          "FSharp.Core": "[10.1.204, )"
         }
       },
       "example.files": {

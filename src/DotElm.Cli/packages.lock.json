@@ -126,6 +126,14 @@
           "DotElm.Core": "[1.0.0, )"
         }
       },
+      "dotelm.web": {
+        "type": "Project",
+        "dependencies": {
+          "Axial.Console": "[0.19.1, )",
+          "DotElm.Core": "[1.0.0, )",
+          "FSharp.Core": "[10.1.204, )"
+        }
+      },
       "Axial": {
         "type": "CentralTransitive",
         "requested": "[0.19.1, )",

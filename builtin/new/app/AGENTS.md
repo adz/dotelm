@@ -15,6 +15,7 @@ This is Elm, compiled by dotelm to .NET. There is no browser and no `Html`.
 All of it is in `docs/`, for reading and searching:
 
 - `docs/programs.md`: a whole program, with input, files, tests and settings.
+- `docs/web.md`: pages, forms and JSON over HTTP.
 - `docs/library/`: a page for each module that you can use, with every type, description and example, such as
   `docs/library/Dict.md`. `docs/library/README.md` lists them.
 - `docs/language.md`: what the language accepts and exactly what it means, such as how large an `Int` gets.

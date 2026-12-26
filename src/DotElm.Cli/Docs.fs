@@ -146,6 +146,8 @@ let private purposes =
         "Url.Builder", "Makes a web address."
         "Url.Parser", "Turns the path of a web address into a value."
         "Url.Parser.Query", "Reads what comes after the ? of a web address."
+        "Web", "A web server: routes, forms, pages and JSON."
+        "Web.Path", "Paths that match requests and make links."
         "VirtualDom", "What Html is made of. A package of your own may need it."
     ]
 

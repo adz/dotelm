@@ -11,7 +11,18 @@ open DotElm.Programs
 
 /// The ones that come with the tool, which every program may use.
 let builtIn =
-    [ "connection"; "control"; "filesystem"; "flat-array"; "messages"; "modbus"; "schema"; "settings"; "terminal" ]
+    [
+        "connection"
+        "control"
+        "filesystem"
+        "flat-array"
+        "messages"
+        "modbus"
+        "schema"
+        "settings"
+        "terminal"
+        "web"
+    ]
     |> List.map (fun name -> Path.Combine(AppContext.BaseDirectory, "libraries", "builtin", name))
 
 let builtInCode = [
@@ -20,6 +31,7 @@ let builtInCode = [
     typeof<DotElm.Files.Disk>.Assembly
     typeof<DotElm.Start.ISettings>.Assembly
     typeof<DotElm.Terminal.ITerminal>.Assembly
+    typeof<DotElm.Web.IListen>.Assembly
 ]
 
 /// When something that a build could read was last written. What builds write themselves does not count.

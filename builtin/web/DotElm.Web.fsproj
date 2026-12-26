@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Axial.Guardrails" PrivateAssets="all" />
+    <PackageReference Include="Axial.Console" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="Listening.fs" />
+    <Compile Include="Web.fs" />
+    <ProjectReference Include="../../src/DotElm.Core/DotElm.Core.csproj" />
+  </ItemGroup>
+</Project>

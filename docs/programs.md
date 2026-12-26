@@ -224,6 +224,7 @@ before it answers, so that nothing that was answered is forgotten:
 | `FlatArray` | an array in one block, for many changes one after another; `Array` when old versions are kept |
 | `Terminal` | arguments, lines from standard input, output and errors |
 | `FileSystem` | files that are never half written |
+| `Web` | a web server: pages, forms and JSON ([web.md](web.md)) |
 | `Task` | one thing after another, and what to do when it fails |
 | `Time`, `Process` | the time, and waiting |
 | `Http` | requests to other computers |
