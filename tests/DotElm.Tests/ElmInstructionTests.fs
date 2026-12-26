@@ -17,7 +17,15 @@ open Xunit
 type Shape =
     | Own of int
     | Parts of Shape list
-type Binding = { Method: string; Literal: string option; Placed: bool; Parameters: Shape list; Result: Shape }
+type Binding = {
+    Method: string
+    Literal: string option
+    Placed: bool
+    Needs: string list
+    Parameters: Shape list
+    Result: Shape
+}
+type Request = { Roots: GlobalName list; Main: obj option }
 type Outside = { Functions: Map<string, Binding>; Classes: Map<GlobalName, string> }
 type Home = { Path: string; Sites: SourceRange list }
 
@@ -40,6 +48,7 @@ let private outside =
                     Method = methodName binding.Method
                     Literal = Option.map methodName binding.WithLiteral
                     Placed = binding.Placed
+                    Needs = List.map className binding.Needs
                     Parameters = [
                         for item in Array.truncate binding.Filled (binding.Method.GetParameters()) ->
                             shapeOf item.ParameterType
@@ -50,8 +59,7 @@ let private outside =
         }
 
 /// With the places counted in instructions, as in the text of an assembly.
-let private counted (text: string) =
-    let lines = text.Split '\n' |> List.ofArray
+let private counted (lines: string list) =
     let places = Dictionary<string, int>()
     let mutable count = 0
     for line in lines.Tail do
@@ -94,10 +102,57 @@ let private shortNames (program: Flat.Program) (roots: GlobalName list) =
             let count = Seq.initInfinite ((+) 2) |> Seq.find (fun count -> not (names.ContainsKey $"{full}'{count}"))
             names[if names.ContainsKey full then $"{full}'{count}" else full] <- $"@{item.Id}"
         names[$"{home}/{item.Name}"] <- $"^{item.Id}"
+        for level in 1 .. (item.Parameters.Length - 1) / 5 do
+            names[$"{home}/{item.Name}'{level + 1}"] <- $"^{item.Id}.{level}"
     fun name ->
         match names.TryGetValue name with
         | true, short -> Some short
         | _ -> None
+
+/// The same parts as `Disassembly.parts` has, from the text that Elm writes.
+let private partsOf (text: string) =
+    let parts = ResizeArray<string * string list>()
+    let mutable self = ""
+    let mutable about = []
+    let mutable lines = text.Split '\n' |> List.ofArray
+    let isAbout (line: string) =
+        [ ".extends"; ".implements"; ".needs"; ".overrides"; ".property" ] |> List.exists line.StartsWith
+    let starts (line: string) =
+        [ ".class "; ".field "; ".method "; ".overrides "; ".property " ] |> List.exists line.StartsWith
+    let finish () = if self <> "" then parts.Add(self, List.sort about)
+    while not lines.IsEmpty do
+        let line = lines.Head
+        let words = line.Split ' '
+        lines <- lines.Tail
+        match words[0] with
+        | ".class" ->
+            finish ()
+            self <- String.Join(" ", words[3..])
+            about <- [ $".class {words[1]} {words[2]}" ]
+        | ".field" ->
+            let name = $"{self}::{words[3]}"
+            match lines with
+            | next :: rest when next.StartsWith ".id" ->
+                lines <- rest
+                parts.Add(next.Substring 4, [ line ])
+            | _ -> parts.Add(name, [ line ])
+        | ".method" ->
+            let own = lines |> List.takeWhile (starts >> not)
+            lines <- List.skip own.Length lines
+            let head, code = own |> List.partition (fun line -> line[0] = '.' && not (line.StartsWith ".l"))
+            let id = head |> List.tryPick (fun line -> if line.StartsWith ".id" then Some(line.Substring 4) else None)
+            let isEmpty (line: string) = line.StartsWith ".id" || line = ".names "
+            parts.Add(
+                id |> Option.defaultValue $"{self}::{words[4]}",
+                line :: List.sort (List.filter (isEmpty >> not) head) @ counted code
+            )
+        | _ when isAbout line -> about <- line :: about
+        | _ -> failwith $"unexpected: {line}"
+    finish ()
+    List.ofSeq parts
+
+/// The F# version names the assembly of the basic types with a field.
+let private isOnlyOurs (name: string, _) = name = "Image::System.Runtime" || name = "<Module>"
 
 let private same modules roots =
     let modules' = Joining.run Generated.library modules |> Shortcuts.run Generated.library |> Inlining.run
@@ -110,26 +165,34 @@ let private same modules roots =
                 for KeyValue(view, scheme) in item.Externals -> view, scheme
         ]
     let homes = modules' |> Map.map (fun _ item -> { Path = item.Path; Sites = List.ofSeq item.Sites })
-    let takes, result = InElm.typesOf "Instructions" "write"
-    let given: obj list = [ outside.Value; schemes; homes; ElmFlatTests.programOf program ]
-    let theirs = InElm.call "Instructions" "write" (List.map2 ElmValues.toElm takes given)
-    let texts = Dictionary<int, string>()
-    for item in result.GetMethod("ToArray").Invoke(theirs, null) :?> Array do
-        let part name = item.GetType().GetField(name: string).GetValue item
-        texts[int (part "Item0" :?> int64)] <- string (part "Item1")
-    let ours = Generated.image contents modules roots |> Disassembly.methods (shortNames program roots) |> Map.ofList
+    let takes, _ = InElm.typesOf "Classes" "write"
+    let given: obj list = [
+        { Roots = roots; Main = None }
+        outside.Value
+        schemes
+        homes
+        ElmFlatTests.programOf program
+    ]
+    let text = string (InElm.call "Classes" "write" (List.map2 ElmValues.toElm takes given))
+    let theirs = partsOf text |> List.groupBy fst |> List.map (fun (name, all) -> name, List.map snd all) |> Map.ofList
+    let ours =
+        Generated.image contents modules roots
+        |> Disassembly.parts (shortNames program roots)
+        |> List.filter (isOnlyOurs >> not)
     let different = [
-        for item in program.Methods do
-            let expected = Map.tryFind $"@{item.Id}" ours |> Option.defaultValue [ "no such method" ]
-            let actual = counted texts[item.Id]
+        for name, expected in ours do
+            let actual = Map.tryFind name theirs |> Option.defaultValue [] |> List.tryHead |> Option.defaultValue []
             if expected <> actual then
                 let same = Seq.zip expected actual |> Seq.takeWhile (fun (one, other) -> one = other) |> Seq.length
-                let part lines = lines |> List.skip (max 0 (same - 3)) |> List.truncate 8 |> String.concat "\n    "
-                $"{item.Home.Id.Name}.{item.Name}, line {same}:\n    {part expected}\n  Elm:\n    {part actual}"
+                let part lines =
+                    lines |> List.skip (min same (max 0 (same - 3))) |> List.truncate 9 |> String.concat "\n    "
+                $"{name}, line {same}:\n    {part expected}\n  Elm:\n    {part actual}"
     ]
-    if not different.IsEmpty then
-        let first = different |> List.truncate 12 |> String.concat "\n"
-        failwith $"{different.Length} of {program.Methods.Length} methods differ\n{first}"
+    let more = Set.difference (theirs.Keys |> Set.ofSeq) (ours |> List.map fst |> Set.ofList)
+    if not different.IsEmpty || not more.IsEmpty then
+        let first = different |> List.truncate 14 |> String.concat "\n"
+        let extra = more |> Seq.truncate 30 |> String.concat "\n  "
+        failwith $"{different.Length} of {ours.Length} parts differ\n{first}\n{more.Count} only in Elm:\n  {extra}"
     program.Methods.Length
 
 [<Fact>]

@@ -1,0 +1,899 @@
+module Classes exposing (Request, write)
+
+{-| Writes a program of plain methods as the text of a .NET assembly.
+
+Each class starts with `.class`, its attributes as .NET's number, how many types it is generic in, and its name. What
+follows belongs to it: `.extends`, `.implements`, `.needs` with what a type it is generic in has to be, `.field`, and
+`.method` with its attributes, how it is compiled, how many types it is generic in and its name. After a method come the
+types that it takes and returns, and its instructions, as `Instructions` has them.
+
+-}
+
+import Array exposing (Array)
+import Checked exposing (Constraint(..), GlobalName, ModuleId, Scheme, Type(..), TypeName, VariableInfo, typeName)
+import Core exposing (Parameter)
+import Dict exposing (Dict)
+import Flat exposing (Method)
+import Flattening exposing (Layout)
+import Instructions exposing (Home, Outside)
+import Naming exposing (Names, generic, homeName, recordName, typeText)
+import Reached exposing (Reached)
+import Set
+import Syntax exposing (Range)
+
+
+{-| `roots` are what .NET code can use, and `main` is the program's value, with the type variables of its definition.
+-}
+type alias Request =
+    { roots : List GlobalName, main : Maybe ( GlobalName, List VariableInfo ) }
+
+
+type alias Env =
+    { outside : Outside
+    , program : Flattening.Program
+    , methods : Dict Int Method
+    , sites : Dict ( String, List String ) (Array Range)
+    , homes : Dict ( String, List String ) Home
+    , roots : List TypeName
+    }
+
+
+write : Request -> Outside -> Dict String Scheme -> Dict ( String, List String ) Home -> Flattening.Program -> String
+write request outside schemes homes program =
+    let
+        reached =
+            Reached.inside (\name -> Dict.member name outside.classes || isBasic name) program.types program.methods
+
+        env =
+            { outside = outside
+            , program = program
+            , methods = program.methods |> List.map (\called -> ( called.id, called )) |> Dict.fromList
+            , sites = homes |> Dict.map (\_ { sites } -> Array.fromList sites)
+            , homes = homes
+            , roots = List.map typeName request.roots
+            }
+
+        types =
+            Set.toList reached.types |> List.filterMap (\name -> Dict.get name program.types)
+    in
+    [ Set.toList reached.labels |> List.concatMap label
+    , Set.toList reached.records |> List.concatMap record
+    , homeClasses env types (Instructions.write outside schemes homes program)
+    , types |> List.concatMap (custom env)
+    , Set.toList reached.closures
+        |> List.filterMap (\id -> Dict.get id env.methods)
+        |> List.concatMap (closure env 0)
+    , program.methods
+        |> List.filter (\called -> isStored called && not (List.isEmpty called.keys))
+        |> List.concatMap (storage env)
+    , image env request reached
+    ]
+        |> List.concat
+        |> String.join "\n"
+
+
+isBasic : TypeName -> Bool
+isBasic ( ( package, _ ), name ) =
+    String.startsWith "elm/core@" package && List.member name [ "Int", "Float", "Bool", "Char", "String", "List" ]
+
+
+isStored : Method -> Bool
+isStored called =
+    called.isTop && List.isEmpty called.parameters
+
+
+hasAccessor : Method -> Bool
+hasAccessor called =
+    isStored called && (called.delayed || not (List.isEmpty called.keys))
+
+
+inClass : Env -> List Type -> Names
+inClass env =
+    Naming.inClass env.outside.classes env.program.types
+
+
+inMethod : Env -> List Type -> Names
+inMethod env =
+    Naming.inMethod env.outside.classes env.program.types
+
+
+
+-- PARTS
+
+
+class : Int -> Int -> String -> String
+class attributes count name =
+    ".class " ++ String.fromInt attributes ++ " " ++ String.fromInt count ++ " " ++ name
+
+
+field : Int -> String -> String -> String
+field attributes kind name =
+    ".field " ++ String.fromInt attributes ++ " " ++ kind ++ " " ++ name
+
+
+{-| `compiled` is .NET's number for how it is compiled: 8 is never inlined, and 256 is inlined where possible.
+-}
+type alias Signature =
+    { attributes : Int, compiled : Int, count : Int, name : String, takes : List String, returns : String }
+
+
+method : Signature -> List String -> List String
+method { attributes, compiled, count, name, takes, returns } code =
+    (".method "
+        ++ (List.map String.fromInt [ attributes, compiled, count ] |> String.join " ")
+        ++ " "
+        ++ name
+    )
+        :: (".takes " ++ String.join ";" takes)
+        :: (".returns " ++ returns)
+        :: code
+
+
+{-| A method that a class has in place of the one of the class it extends.
+-}
+overriding : String -> List String -> String -> List String -> List String
+overriding name takes returns =
+    method { attributes = 198, compiled = 0, count = 0, name = name, takes = takes, returns = returns }
+
+
+constructor : Int -> List String -> List String -> List String
+constructor attributes takes =
+    method { attributes = attributes, compiled = 0, count = 0, name = ".ctor", takes = takes, returns = "void" }
+
+
+{-| Fields, and the constructor that sets them in their order after what `first` does.
+-}
+fieldsOf : Int -> String -> List ( String, String ) -> List String -> List String
+fieldsOf attributes self fields first =
+    let
+        set index ( name, _ ) =
+            [ "ldarg 0", "ldarg " ++ String.fromInt (index + 1), "stfld " ++ self ++ "::" ++ name ]
+    in
+    List.map (\( name, kind ) -> field attributes kind name) fields
+        ++ constructor 6150
+            (List.map Tuple.second fields)
+            (".locals " :: first ++ (List.indexedMap set fields |> List.concat) ++ [ "ret" ])
+
+
+{-| A static field that holds the only value there is of a class.
+-}
+only : String -> String -> List String
+only self name =
+    field 54 self name
+        :: method { attributes = 6161, compiled = 0, count = 0, name = ".cctor", takes = [], returns = "void" }
+            [ ".locals ", "newobj " ++ self, "stsfld " ++ self ++ "::" ++ name, "ret" ]
+
+
+{-| Whether another value has the same in all fields.
+-}
+same : String -> List ( String, String ) -> List String
+same self fields =
+    let
+        compared ( name, kind ) =
+            [ "ldarg 2"
+            , "ldarg 0"
+            , "ldfld " ++ self ++ "::" ++ name
+            , "ldloc 0"
+            , "ldfld " ++ self ++ "::" ++ name
+            , "call DotElm.Equality::Add<" ++ kind ++ ">"
+            , "brfalse >0"
+            ]
+    in
+    [ ".locals " ++ self, "ldarg 1", "isinst " ++ self, "stloc 0", "ldloc 0", "brfalse >0" ]
+        ++ List.concatMap compared fields
+        ++ [ "ldc.i4 1", "ret", "0:", "ldc.i4 0", "ret" ]
+        |> overriding "Same" [ "DotElm.ElmValue", "DotElm.Equality" ] "bool"
+
+
+show : List String -> List String
+show code =
+    overriding "Show" [ "DotElm.Display" ] "void" (".locals " :: code ++ [ "ret" ])
+
+
+shownText : String -> List String
+shownText text =
+    [ "ldarg 1", "ldstr " ++ text, "call DotElm.Display::Text" ]
+
+
+{-| What each type has to be that a class or method is generic in: an open record has some labels.
+-}
+needs : Names -> List Type -> List String
+needs names keys =
+    let
+        need index kind =
+            case kind of
+                Record fields (Just _) ->
+                    Dict.keys fields
+                        |> List.map
+                            (\name -> ".needs " ++ String.fromInt index ++ " " ++ Naming.labelText names kind name)
+
+                _ ->
+                    []
+    in
+    keys |> List.indexedMap need |> List.concat
+
+
+own : List a -> List String
+own keys =
+    keys |> List.indexedMap (\index _ -> "!" ++ String.fromInt index)
+
+
+
+-- RECORDS
+
+
+{-| The interface of every record with this label: how to read it, and how to make a copy with another value.
+
+Every record has its own, so these never run. They have code because .NET's own writer would else leave them out of the
+table of source lines.
+
+-}
+label : String -> List String
+label name =
+    let
+        never =
+            [ ".locals ", "ldnull", "throw" ]
+
+        part called takes returns =
+            method { attributes = 454, compiled = 0, count = 0, name = called, takes = takes, returns = returns } never
+    in
+    class 161 2 ("Has_" ++ name) :: part ("get_" ++ name) [] "!0" ++ part ("with_" ++ name) [ "!0" ] "!1"
+
+
+record : List String -> List String
+record names =
+    let
+        types =
+            own names
+
+        self =
+            recordName names ++ generic types
+
+        fields =
+            List.map2 Tuple.pair names types
+
+        contract ( name, kind ) =
+            "Has_" ++ name ++ "<" ++ kind ++ "," ++ self ++ ">"
+
+        read ( name, _ ) =
+            [ "ldarg 0", "ldfld " ++ self ++ "::" ++ name ]
+
+        shared ( name, kind ) =
+            read ( name, kind ) ++ [ "call DotElm.Marks::Shared<" ++ kind ++ ">", "pop" ]
+
+        shown index ( name, kind ) =
+            [ "ldarg 1"
+            , if index == 0 then
+                "ldc.i4 1"
+
+              else
+                "ldc.i4 0"
+            , "ldstr " ++ name
+            ]
+                ++ read ( name, kind )
+                ++ [ "call DotElm.Display::Field<" ++ kind ++ ">" ]
+
+        having ( name, kind ) =
+            let
+                part called takes returns code =
+                    method
+                        { attributes = 486, compiled = 0, count = 0, name = called, takes = takes, returns = returns }
+                        (".locals " :: code)
+                        ++ [ ".overrides " ++ contract ( name, kind ) ++ "::" ++ called ]
+
+                copied ( other, otherKind ) =
+                    if other == name then
+                        [ "ldarg 1" ]
+
+                    else
+                        read ( other, otherKind )
+            in
+            part ("get_" ++ name) [] kind (read ( name, kind ) ++ [ "ret" ])
+                ++ part ("with_" ++ name) [ kind ] self (List.concatMap copied fields ++ [ "newobj " ++ self, "ret" ])
+    in
+    [ class 1048833 (List.length names) (recordName names), ".extends DotElm.ElmPart" ]
+        ++ List.map (\one -> ".implements " ++ contract one) fields
+        ++ fieldsOf 6 self fields [ "ldarg 0", "call DotElm.ElmPart::.ctor" ]
+        ++ same self fields
+        ++ overriding "ShareParts" [] "void" (".locals " :: List.concatMap shared fields ++ [ "ret" ])
+        ++ show
+            (if List.isEmpty names then
+                shownText "{}"
+
+             else
+                (List.indexedMap shown fields |> List.concat) ++ shownText " }"
+            )
+        ++ List.concatMap having fields
+
+
+
+-- CUSTOM TYPES
+
+
+custom : Env -> Layout -> List String
+custom env layout =
+    let
+        info =
+            layout.info
+
+        names =
+            inClass env layout.keys
+
+        name =
+            Naming.className names info.name
+
+        self =
+            name ++ generic (own layout.keys)
+
+        contents =
+            Dict.get (typeName info.name) env.program.contents |> Maybe.andThen (\id -> Dict.get id env.methods)
+    in
+    [ class 1048706 (List.length layout.keys) name, ".extends DotElm.ElmUnion" ]
+        ++ needs names layout.keys
+        ++ constructor 6147 [ "int32" ] [ ".locals ", "ldarg 0", "ldarg 1", "call DotElm.ElmUnion::.ctor", "ret" ]
+        ++ (contents |> Maybe.map (listed names self layout) |> Maybe.withDefault [])
+        ++ List.concatMap (oneCase names name self layout (contents == Nothing)) info.cases
+
+
+oneCase : Names -> String -> String -> Layout -> Bool -> ( Core.Case, List Type ) -> List String
+oneCase names name parent layout isShown ( case_, kinds ) =
+    let
+        called =
+            name ++ "/" ++ case_.name
+
+        self =
+            called ++ generic (own layout.keys)
+
+        fields =
+            kinds |> List.indexedMap (\index kind -> ( "Item" ++ String.fromInt index, typeText names kind ))
+
+        shown ( item, kind ) =
+            [ "ldarg 1", "ldarg 0", "ldfld " ++ self ++ "::" ++ item, "call DotElm.Display::Argument<" ++ kind ++ ">" ]
+    in
+    [ class 1048834 (List.length layout.keys) called, ".extends " ++ parent ]
+        ++ needs names layout.keys
+        ++ fieldsOf 38
+            self
+            fields
+            [ "ldarg 0", "ldc.i4 " ++ String.fromInt case_.index, "call " ++ parent ++ "::.ctor" ]
+        ++ (if List.isEmpty kinds then
+                only self "Value"
+
+            else
+                []
+           )
+        ++ (if isShown then
+                same self fields
+                    ++ show (shownText case_.name ++ List.concatMap shown fields)
+                    ++ (if List.isEmpty kinds then
+                            overriding "get_IsWordy" [] "bool" [ ".locals ", "ldc.i4 0", "ret" ]
+
+                        else
+                            []
+                       )
+
+            else
+                []
+           )
+
+
+{-| A collection is equal, and shown, by what its own function lists.
+-}
+listed : Names -> String -> Layout -> Method -> List String
+listed names self layout listing =
+    let
+        given =
+            case List.map .kind listing.parameters of
+                [ Named _ items ] ->
+                    List.map2 Tuple.pair items layout.info.parameters
+                        |> List.filterMap
+                            (\( item, parameter ) ->
+                                case item of
+                                    Variable id ->
+                                        Just ( id, Variable parameter.id )
+
+                                    _ ->
+                                        Nothing
+                            )
+                        |> Dict.fromList
+
+                _ ->
+                    Dict.empty
+
+        text =
+            Flat.substitute given >> typeText names
+
+        lists =
+            "call @" ++ String.fromInt listing.id ++ generic (List.map text listing.keys)
+
+        result =
+            text listing.result
+    in
+    overriding "Same"
+        [ "DotElm.ElmValue", "DotElm.Equality" ]
+        "bool"
+        [ ".locals "
+        , "ldarg 2"
+        , "ldarg 0"
+        , lists
+        , "ldarg 1"
+        , "castclass " ++ self
+        , lists
+        , "call DotElm.Equality::Add<" ++ result ++ ">"
+        , "ret"
+        ]
+        ++ show
+            [ "ldarg 1"
+            , "ldstr " ++ layout.info.name.name
+            , "ldarg 0"
+            , lists
+            , "call DotElm.Display::Contents<" ++ result ++ ">"
+            ]
+
+
+
+-- FUNCTION VALUES
+
+
+{-| A class for a method as a function value. One with more arguments than a function class can take gives another that
+holds the first few.
+-}
+closure : Env -> Int -> Method -> List String
+closure env level called =
+    let
+        names =
+            inClass env called.keys
+
+        name =
+            closureName called level
+
+        self =
+            name ++ generic (own called.keys)
+
+        kindOf : Parameter -> String
+        kindOf =
+            .kind >> typeText names
+
+        held =
+            called.captures
+                ++ List.take (level * 5) called.parameters
+                |> List.indexedMap (\index item -> ( "held" ++ String.fromInt index, kindOf item ))
+
+        waiting =
+            List.drop (level * 5) called.parameters
+
+        taken =
+            List.take 5 waiting
+
+        rest =
+            List.drop 5 waiting
+
+        result =
+            rest |> List.foldr (\item to -> Function item.kind to) called.result |> typeText names
+
+        parent =
+            functionClass (List.length taken) ++ generic (List.map kindOf taken ++ [ result ])
+
+        given =
+            taken |> List.indexedMap (\index _ -> "ldarg " ++ String.fromInt (index + 1))
+
+        goesOn =
+            if List.isEmpty rest then
+                "call @" ++ String.fromInt called.id ++ generic (own called.keys)
+
+            else
+                "newobj " ++ closureName called (level + 1) ++ generic (own called.keys)
+    in
+    [ class 1048832 (List.length called.keys) name, ".extends " ++ parent ]
+        ++ needs names called.keys
+        ++ fieldsOf 38 self held [ "ldarg 0", "call " ++ parent ++ "::.ctor" ]
+        ++ (if List.isEmpty held then
+                only self "Instance"
+
+            else
+                []
+           )
+        ++ overriding "Call"
+            (List.map kindOf taken)
+            result
+            (".locals "
+                :: pointAt env called
+                ++ List.concatMap (\( item, _ ) -> [ "ldarg 0", "ldfld " ++ self ++ "::" ++ item ]) held
+                ++ given
+                ++ [ goesOn, "ret" ]
+            )
+        ++ [ namesOf taken ]
+        ++ (if List.isEmpty rest then
+                []
+
+            else
+                closure env (level + 1) called
+           )
+
+
+closureName : Method -> Int -> String
+closureName { id } level =
+    if level == 0 then
+        "^" ++ String.fromInt id
+
+    else
+        "^" ++ String.fromInt id ++ "." ++ String.fromInt level
+
+
+functionClass : Int -> String
+functionClass count =
+    if count == 1 then
+        "DotElm.Fn"
+
+    else
+        "DotElm.Fn" ++ String.fromInt count
+
+
+namesOf : List Parameter -> String
+namesOf parameters =
+    ".names " ++ (parameters |> List.map .name |> String.join " ")
+
+
+sitesOf : Env -> Method -> Array Range
+sitesOf env { home } =
+    Dict.get ( home.package, home.name ) env.sites |> Maybe.withDefault Array.empty
+
+
+pointAt : Env -> Method -> List String
+pointAt env called =
+    Instructions.siteOf called.body
+        |> Instructions.pointAt (sitesOf env called)
+        |> Maybe.map List.singleton
+        |> Maybe.withDefault []
+
+
+
+-- MODULES
+
+
+{-| A class for each module, with its functions and values. The custom types are inside it, so a module of only types
+has one too.
+-}
+homeClasses : Env -> List Layout -> List Instructions.Written -> List String
+homeClasses env types written =
+    let
+        texts =
+            written |> List.map (\item -> ( item.id, item )) |> Dict.fromList
+
+        homes =
+            types |> List.map (\{ info } -> ( homeName info.name.home, [] )) |> Dict.fromList
+
+        parts called =
+            Dict.get called.id texts |> Maybe.map (methodParts env called) |> Maybe.withDefault []
+    in
+    env.program.methods
+        |> List.foldl
+            (\called -> Dict.update (homeName called.home) (Maybe.withDefault [] >> (::) (parts called) >> Just))
+            homes
+        |> Dict.toList
+        |> List.concatMap (\( name, reversed ) -> class 1048961 0 name :: List.concat (List.reverse reversed))
+
+
+methodParts : Env -> Method -> Instructions.Written -> List String
+methodParts env called { fields, code } =
+    let
+        id =
+            String.fromInt called.id
+
+        isPublic =
+            called.isTop && List.member (typeName { home = called.home, name = called.name }) env.roots
+
+        name =
+            if isPublic then
+                called.name ++ ".own"
+
+            else
+                called.name
+
+        names =
+            inMethod env called.keys
+
+        result =
+            typeText names called.result
+
+        about =
+            needs names called.keys ++ [ namesOf (called.captures ++ called.parameters) ]
+
+        define short compiled text lines =
+            method
+                { attributes = 147
+                , compiled = compiled
+                , count = List.length called.keys
+                , name = text
+                , takes = List.map (.kind >> typeText names) (called.captures ++ called.parameters)
+                , returns = result
+                }
+                ((".id " ++ short) :: about ++ lines)
+    in
+    List.map (\( once, kind ) -> field 19 kind once) fields
+        ++ (if isStored called then
+                (if List.isEmpty called.keys then
+                    [ field 19 result name, ".id $" ++ id ]
+
+                 else
+                    []
+                )
+                    ++ define ("@" ++ id) 8 (called.name ++ ".make") code
+                    ++ (if List.isEmpty called.keys && called.delayed then
+                            field 19 "int32" (called.name ++ ".state")
+                                :: define ("@" ++ id ++ ".get") 0 (called.name ++ ".get") (accessor env called)
+
+                        else if hasAccessor called then
+                            define ("@" ++ id ++ ".get") 0 name (accessor env called)
+
+                        else
+                            []
+                       )
+
+            else if called.isTop || called.guarded then
+                define ("@" ++ id) 0 name code
+
+            else
+                define ("@" ++ id) 256 name code
+           )
+        ++ (if isPublic then
+                published env called
+
+            else
+                []
+           )
+
+
+{-| A value that is worked out when first asked for. Of one with one type, only `Start` asks for the first time, on one
+thread, so finding the work begun means that the value needs itself.
+-}
+accessor : Env -> Method -> List String
+accessor env called =
+    let
+        types =
+            called.keys |> List.indexedMap (\index _ -> "!!" ++ String.fromInt index) |> generic
+
+        id =
+            String.fromInt called.id
+
+        ( state, kept ) =
+            if List.isEmpty called.keys then
+                ( homeName called.home ++ "::" ++ called.name ++ ".state", "$" ++ id )
+
+            else
+                ( "^" ++ id ++ types ++ "::State", "^" ++ id ++ types ++ "::Value" )
+
+        set value =
+            [ "ldc.i4 " ++ value, "volatile.", "stsfld " ++ state ]
+
+        begun =
+            if List.isEmpty called.keys then
+                [ "ldsfld " ++ state, "brfalse >1" ]
+                    ++ (Instructions.siteOf called.body
+                            |> Instructions.placeText (pathOf env called.home) (sitesOf env called) called
+                       )
+                    ++ [ "call DotElm.Faults::NeedsItself", "throw", "1:" ]
+                    ++ set "1"
+
+            else
+                []
+    in
+    [ ".locals ", "volatile.", "ldsfld " ++ state, "ldc.i4 2", "beq >0" ]
+        ++ begun
+        ++ [ "call @" ++ id ++ types, "stsfld " ++ kept ]
+        ++ set "2"
+        ++ [ "0:", "ldsfld " ++ kept, "ret" ]
+
+
+pathOf : Env -> ModuleId -> String
+pathOf env home =
+    Dict.get ( home.package, home.name ) env.homes |> Maybe.map .path |> Maybe.withDefault ""
+
+
+{-| Where a value is kept that is another one for each type.
+-}
+storage : Env -> Method -> List String
+storage env called =
+    let
+        names =
+            inClass env called.keys
+    in
+    class 1048960 (List.length called.keys) ("^" ++ String.fromInt called.id)
+        :: needs names called.keys
+        ++ [ field 22 "int32" "State", field 22 (typeText names called.result) "Value" ]
+
+
+{-| What .NET code outside the program uses: a method or property that starts the program first if nothing has.
+-}
+published : Env -> Method -> List String
+published env called =
+    let
+        names =
+            inMethod env called.keys
+
+        types =
+            called.keys |> List.indexedMap (\index _ -> "!!" ++ String.fromInt index) |> generic
+
+        id =
+            String.fromInt called.id
+
+        isProperty =
+            isStored called && List.isEmpty called.keys
+
+        ( attributes, name ) =
+            if isProperty then
+                ( 2198, "get_" ++ called.name )
+
+            else
+                ( 150, called.name )
+
+        gives =
+            if hasAccessor called then
+                [ "call @" ++ id ++ ".get" ++ types ]
+
+            else if isStored called then
+                [ "ldsfld $" ++ id ]
+
+            else
+                List.indexedMap (\index _ -> "ldarg " ++ String.fromInt index) called.parameters
+                    ++ [ "call @" ++ id ++ types ]
+    in
+    method
+        { attributes = attributes
+        , compiled = 0
+        , count = List.length called.keys
+        , name = name
+        , takes = List.map (.kind >> typeText names) called.parameters
+        , returns = typeText names called.result
+        }
+        (needs names called.keys
+            ++ [ namesOf called.parameters, ".locals " ]
+            ++ pointAt env called
+            ++ [ "volatile."
+               , "ldsfld Image::state"
+               , "brtrue >0"
+               , "newobj Image"
+               , "callvirt DotElm.ElmImage::Start"
+               , "0:"
+               ]
+            ++ gives
+            ++ [ "ret" ]
+        )
+        ++ (if isProperty then
+                [ ".property " ++ called.name ]
+
+            else
+                []
+           )
+
+
+
+-- THE PROGRAM
+
+
+{-| What a host knows of a program: how to start it, what it needs, and its `main`.
+-}
+image : Env -> Request -> Reached -> List String
+image env request reached =
+    let
+        gets id =
+            case Dict.get id env.methods of
+                Just called ->
+                    if hasAccessor called then
+                        [ "call @" ++ String.fromInt id ++ ".get", "pop" ]
+
+                    else
+                        [ "call @" ++ String.fromInt id, "stsfld $" ++ String.fromInt id ]
+
+                Nothing ->
+                    []
+    in
+    [ class 1048833 0 "Image", ".extends DotElm.ElmImage", field 19 "int32" "state" ]
+        ++ constructor 6150 [] [ ".locals ", "ldarg 0", "call DotElm.ElmImage::.ctor", "ret" ]
+        ++ overriding "Start"
+            []
+            "void"
+            [ ".locals ", "ldarg 0", "ldsflda Image::state", "call DotElm.Host::Start", "ret" ]
+        ++ overriding "Fill" [] "void" (".locals " :: List.concatMap gets env.program.values ++ [ "ret" ])
+        ++ overriding "get_Needs" [] "DotElm.Need[]" (".locals " :: services env reached ++ [ "ret" ])
+        ++ overriding "get_Main" [] "object" (".locals " :: main env request ++ [ "ret" ])
+
+
+services : Env -> Reached -> List String
+services env reached =
+    let
+        needed =
+            Dict.toList reached.uses
+                |> List.concatMap
+                    (\( view, use ) ->
+                        Dict.get view env.outside.functions
+                            |> Maybe.map .needs
+                            |> Maybe.withDefault []
+                            |> List.map (\service -> ( view, service, use ))
+                    )
+
+        one index ( view, service, use ) =
+            [ "dup"
+            , "ldc.i4 " ++ String.fromInt index
+            , "ldtoken " ++ service
+            , "call System.Type::GetTypeFromHandle"
+            , "ldstr " ++ (String.split " " view |> List.reverse |> List.head |> Maybe.withDefault view)
+            , "ldstr " ++ pathOf env use.home ++ " " ++ homeName use.home ++ "." ++ use.owner
+            , "ldc.i8 "
+                ++ Instructions.packed
+                    (Dict.get ( use.home.package, use.home.name ) env.sites |> Maybe.withDefault Array.empty)
+                    use.site
+            , "newobj DotElm.Need"
+            , "stelem DotElm.Need"
+            ]
+    in
+    [ "ldc.i4 " ++ String.fromInt (List.length needed), "newarr DotElm.Need" ]
+        ++ (needed |> List.indexedMap one |> List.concat)
+
+
+{-| A type that nothing decides, such as the error of a task that cannot fail, can be anything.
+-}
+main : Env -> Request -> List String
+main env request =
+    let
+        found ( name, variables ) =
+            env.program.methods
+                |> List.filter (\called -> called.isTop && called.home == name.home && called.name == name.name)
+                |> List.head
+                |> Maybe.map (Tuple.pair variables)
+    in
+    case request.main |> Maybe.andThen found of
+        Just ( variables, called ) ->
+            let
+                names =
+                    inMethod env []
+
+                basic name =
+                    Named { home = { package = "elm/core@1.0.5", name = [ "Basics" ] }, name = name } []
+
+                anything key =
+                    case key of
+                        Variable variableId ->
+                            case List.filter (.id >> (==) variableId) variables |> List.map .constraint of
+                                [ Number ] ->
+                                    ( variableId, basic "Int" )
+
+                                [ Comparable ] ->
+                                    ( variableId, basic "Int" )
+
+                                [ Appendable ] ->
+                                    ( variableId, basic "String" )
+
+                                [ CompAppend ] ->
+                                    ( variableId, basic "String" )
+
+                                _ ->
+                                    ( variableId, Unit )
+
+                        _ ->
+                            ( -1, Unit )
+
+                given =
+                    called.keys |> List.map anything |> Dict.fromList
+
+                result =
+                    Flat.substitute given called.result |> typeText names
+
+                id =
+                    String.fromInt called.id
+            in
+            (if hasAccessor called then
+                "call @" ++ id ++ ".get" ++ generic (List.map (Flat.substitute given >> typeText names) called.keys)
+
+             else
+                "ldsfld $" ++ id
+            )
+                :: (if List.member result [ "int64", "float64", "bool", "System.Text.Rune", "DotElm.Unit" ] then
+                        [ "box " ++ result ]
+
+                    else
+                        []
+                   )
+
+        Nothing ->
+            [ "ldnull" ]

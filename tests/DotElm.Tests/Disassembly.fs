@@ -156,8 +156,40 @@ let private naming (named: string -> string option) (reader: MetadataReader) (na
         | _ -> short (names.Type handle)
     called, short, token
 
-/// Each static method, by its class and name. `named` gives the short form of a class or member, if it has one.
-let methods (named: string -> string option) (image: byte array) : (string * string list) list =
+/// The locals of a method, its instructions, and where their source is.
+let private code
+    (file: PEReader)
+    (symbols: MetadataReader)
+    (names: Names)
+    (short: string -> string)
+    token
+    (handle: MethodDefinitionHandle)
+    =
+    let reader = file.GetMetadataReader()
+    let item = reader.GetMethodDefinition handle
+    let body = file.GetMethodBody item.RelativeVirtualAddress
+    let locals =
+        if body.LocalSignature.IsNil then
+            ImmutableArray.Empty
+        else
+            reader.GetStandaloneSignature(body.LocalSignature).DecodeLocalSignature(names, null)
+    let points =
+        symbols.GetMethodDebugInformation(handle.ToDebugInformationHandle()).GetSequencePoints()
+        |> Seq.map (fun point ->
+            point.Offset, $".line {point.StartLine} {point.StartColumn} {point.EndLine} {point.EndColumn}")
+        |> Map.ofSeq
+    let found = instructions reader token body
+    let position = found |> Seq.mapi (fun index (offset, _, _) -> offset, index) |> Map.ofSeq
+    [
+        ".locals " + String.Join(";", locals |> Seq.map short)
+        for offset, text, targets in found do
+            yield! Option.toList (Map.tryFind offset points)
+            String.concat " " (text :: [ for target in targets -> $">{position[target]}" ])
+    ]
+
+/// The parts of an assembly: each class, field and method, with all that is said of it. `named` gives the short form of
+/// a class or member, if it has one.
+let parts (named: string -> string option) (image: byte array) : (string * string list) list =
     use file = new PEReader(ImmutableArray.Create<byte>(image: byte array))
     let reader = file.GetMetadataReader()
     let entry =
@@ -166,28 +198,51 @@ let methods (named: string -> string option) (image: byte array) : (string * str
     let symbols = symbols.GetMetadataReader()
     let names = Names reader
     let called, short, token = naming named reader names
+    let classOf handle = short (names.Defined handle)
+    let needs (items: GenericParameterHandleCollection) = [
+        for handle in items do
+            let item = reader.GetGenericParameter handle
+            for constraint' in item.GetConstraints() do
+                let kind = names.Type (reader.GetGenericParameterConstraint constraint').Type
+                $".needs {item.Index} {short kind}"
+    ]
+    let methodPart (handle: MethodDefinitionHandle) =
+        let item = reader.GetMethodDefinition handle
+        let signature = item.DecodeSignature(names, null)
+        let given = [ for parameter in item.GetParameters() -> reader.GetString (reader.GetParameter parameter).Name ]
+        let head = $".method {int item.Attributes} {int item.ImplAttributes} {item.GetGenericParameters().Count}"
+        called[MetadataTokens.GetRowNumber handle],
+        [
+            $"{head} {reader.GetString item.Name}"
+            if not given.IsEmpty then ".names " + String.Join(" ", given)
+            yield! needs (item.GetGenericParameters()) |> List.sort
+            ".returns " + short signature.ReturnType
+            ".takes " + String.Join(";", signature.ParameterTypes |> Seq.map short)
+            yield! code file symbols names short token handle
+        ]
     [
-        for handle in reader.MethodDefinitions do
-            let item = reader.GetMethodDefinition handle
-            if item.RelativeVirtualAddress <> 0 then
-                let body = file.GetMethodBody item.RelativeVirtualAddress
-                let locals =
-                    if body.LocalSignature.IsNil then
-                        ImmutableArray.Empty
-                    else
-                        reader.GetStandaloneSignature(body.LocalSignature).DecodeLocalSignature(names, null)
-                let points =
-                    symbols.GetMethodDebugInformation(handle.ToDebugInformationHandle()).GetSequencePoints()
-                    |> Seq.map (fun point ->
-                        point.Offset, $".line {point.StartLine} {point.StartColumn} {point.EndLine} {point.EndColumn}")
-                    |> Map.ofSeq
-                let found = instructions reader token body
-                let position = found |> Seq.mapi (fun index (offset, _, _) -> offset, index) |> Map.ofSeq
-                called[MetadataTokens.GetRowNumber handle],
-                [
-                    ".locals " + String.Join(";", locals |> Seq.map short)
-                    for offset, text, targets in found do
-                        yield! Option.toList (Map.tryFind offset points)
-                        String.concat " " (text :: [ for target in targets -> $">{position[target]}" ])
-                ]
+        for handle in reader.TypeDefinitions do
+            let item = reader.GetTypeDefinition handle
+            let self = classOf handle
+            self,
+            List.sort [
+                $".class {int item.Attributes} {item.GetGenericParameters().Count}"
+                if not item.BaseType.IsNil && names.Type item.BaseType <> "System.Object" then
+                    ".extends " + short (names.Type item.BaseType)
+                for handle in item.GetInterfaceImplementations() do
+                    ".implements " + short (names.Type (reader.GetInterfaceImplementation handle).Interface)
+                yield! needs (item.GetGenericParameters())
+                for handle in item.GetMethodImplementations() do
+                    let item = reader.GetMethodImplementation handle
+                    $".overrides {token item.MethodDeclaration}"
+                for handle in item.GetProperties() do
+                    ".property " + reader.GetString (reader.GetPropertyDefinition handle).Name
+            ]
+            for handle in item.GetFields() do
+                let field = reader.GetFieldDefinition handle
+                let kind = short (field.DecodeSignature(names, null))
+                token (FieldDefinitionHandle.op_Implicit handle),
+                [ $".field {int field.Attributes} {kind} {reader.GetString field.Name}" ]
+            for handle in item.GetMethods() do
+                methodPart handle
     ]
