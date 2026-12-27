@@ -23,6 +23,7 @@ dotnet test DotElm.slnx --no-build --no-restore -v q -m:1 -nr:false --logger "co
 scripts/scores.sh
 dotnet build tests/DotElm.Speed -c Release -v q -m:1 -nr:false -p:UseSharedCompilation=false -warnaserror
 dotnet tests/DotElm.Speed/bin/Release/net10.0/DotElm.Speed.dll
+dotnet tests/DotElm.Speed/bin/Release/net10.0/DotElm.Speed.dll memory
 scripts/test-install.sh
 """
 

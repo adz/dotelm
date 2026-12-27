@@ -11,6 +11,7 @@ import Proof.InputsTests
 import Proof.OpenedTests
 import Proof.PromisesTests
 import Proof.RulesTests
+import Proof.SamplingTests
 import Proof.SolverTests
 import Proof.TranslateTests
 import Proof.TypeRulesTests
@@ -32,6 +33,7 @@ failing _ =
     , ( "Opened", Proof.OpenedTests.all )
     , ( "Promises", Proof.PromisesTests.all )
     , ( "Rules", Proof.RulesTests.all )
+    , ( "Sampling", Proof.SamplingTests.all )
     , ( "Solver", Proof.SolverTests.all )
     , ( "Translate", Proof.TranslateTests.all )
     , ( "TypeRules", Proof.TypeRulesTests.all )

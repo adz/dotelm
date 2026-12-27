@@ -11,6 +11,7 @@
     <Compile Include="Rules.fs" />
     <Compile Include="Folder.fs" />
     <Compile Include="Opened.fs" />
+    <Compile Include="Memory.fs" />
     <Compile Include="Program.fs" />
     <Content Include="Programs.elm" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="../../src/DotElm.Cli/DotElm.Cli.fsproj" />

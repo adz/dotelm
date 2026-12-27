@@ -54,6 +54,14 @@ edit, which needs a compiler that keeps what it worked out.
 | Prove 1,000 rules that need the solver, for the first time | 5 s |
 | The same after an edit that changes none of them | 1 s |
 
+`DotElm.Speed memory` asks the compiler, each time in a new process, about the same application, and fails when one
+question takes more memory than this:
+
+| Question | Limit |
+| --- | --- |
+| Type-check everything, list the modules, or write the documentation | 400 MB |
+| Write the .NET program | 600 MB |
+
 Full proofs run off the feedback path; resident hosts schedule them. The CLI's full proof option runs in the foreground.
 The proof subset, budgets and trust basis are in [checks.md](../docs/checks.md); measurements are in
 [prover.md](prover.md). Record the machine and measured times for every limit; use medians to allow for noise.

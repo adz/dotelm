@@ -331,6 +331,7 @@ A full check is deliberately incomplete. Reaching a limit gives an unproved answ
 
 - Recursive enumeration: 512 shapes and 20,000 parts. Full sampling: 4,096 cases and a 2,000 ms aggregate deadline per
   property, plus the worker's per-evaluation timeout. Quick sampling keeps its shared deadline.
+- A case whose calls go deeper than there is room for (F007). How deep that is depends on the computer.
 - Shrinking: 1,024 compiled attempts. Induction: eight arguments, sixteen constructor cases and a two-second step-query
   budget, with the expression and solver limits still applying.
 - 128 core nesting and symbolic evaluation levels; 200,000 expanded expressions before compiled sampling and 20,000 during

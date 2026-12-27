@@ -1,4 +1,4 @@
-module Proof.Sampling exposing (Found, Ready, confirmed, ready, sampled)
+module Proof.Sampling exposing (Found, Ready, Trouble(..), confirmed, ready, replayOf, sampled)
 
 {-| Runs a rule on many cases, as part of a real program. When a case fails, it looks for a smaller one that fails too.
 -}
@@ -270,23 +270,35 @@ run rule milliseconds cases =
         |> Asking.map replayOf
 
 
+{-| How deep calls can go before F007 depends on the computer, and on how busy it is. So that says nothing about the
+rule, as little as a case that takes too long, and the case does not count as one that ran.
+-}
 replayOf : String -> Replay
 replayOf answer =
     case String.split " " answer of
-        ran :: met :: rest ->
-            { ran = String.toInt ran |> Maybe.withDefault 0
-            , met = String.toInt met |> Maybe.withDefault 0
-            , trouble =
-                case rest of
-                    [] ->
-                        NoTrouble
+        first :: second :: rest ->
+            let
+                ran =
+                    String.toInt first |> Maybe.withDefault 0
 
-                    "failed" :: reason ->
-                        Failed (String.join " " reason)
+                met =
+                    String.toInt second |> Maybe.withDefault 0
+            in
+            case rest of
+                [] ->
+                    { ran = ran, met = met, trouble = NoTrouble }
 
-                    _ ->
-                        Unavailable (rest |> List.drop 1 |> String.join " ")
-            }
+                "failed" :: "F007:" :: _ ->
+                    { ran = ran - 1
+                    , met = met - 1
+                    , trouble = Unavailable "a case needs calls that go too deep; recursion needs a bound"
+                    }
+
+                "failed" :: reason ->
+                    { ran = ran, met = met, trouble = Failed (String.join " " reason) }
+
+                _ ->
+                    { ran = ran, met = met, trouble = Unavailable (rest |> List.drop 1 |> String.join " ") }
 
         _ ->
             { ran = 0, met = 0, trouble = Unavailable answer }
