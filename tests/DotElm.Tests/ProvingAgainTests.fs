@@ -199,3 +199,14 @@ let ``an answer that names a line of another module follows it`` () =
                 source)
     Assert.Contains("at src/Middle.elm:9", (calling moved).Diagnostic.Found)
     Assert.Equal((1, 2), staying.Work)
+
+[<Fact>]
+let ``work that asks nothing ends when it may not go on`` () =
+    let mutable asked = 0
+    let go () =
+        asked <- asked + 1
+        asked < 3
+    let work = Axial.Flow.sleep (TimeSpan.FromMinutes 10.) |> Axial.Flow.map (fun () -> "done")
+    Assert.Equal(Error "It was stopped.", Proving.whileAllowed go work |> Host.run)
+    Assert.Equal(3, asked)
+    Assert.Equal(Ok "done", Proving.whileAllowed (fun () -> true) (Axial.Flow.succeed "done") |> Host.run)

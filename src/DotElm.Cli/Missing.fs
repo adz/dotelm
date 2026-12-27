@@ -121,6 +121,7 @@ let look
     let already = [ "searched", String.concat "\n" searched ]
     let wanted = $"missing --count={settings.Count} --seed={settings.Seed}"
     Proving.conversation known go surroundings project library sources already wanted others
+    |> Proving.whileAllowed go
     |> Flow.map (fun text ->
         let found = read text
         let failing = tests |> Option.map _.Failing |> Option.defaultValue []

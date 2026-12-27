@@ -122,6 +122,18 @@ let ``another takes its place when obj is deleted`` () =
         Assert.Equal(Some 0, answered)
         Assert.Equal(second, File.ReadAllText(Resident.noteOf folder)))
 
+/// Two commands right after each other each start one. If the second drove out the first, every next command would find
+/// one that is only beginning.
+[<Fact>]
+let ``one that comes later leaves the first in its place`` () =
+    inProject (fun folder _ ->
+        leaveOne folder
+        let note = File.ReadAllText(Resident.noteOf folder)
+        let exit, said = tool [ "check"; "--project"; folder; "--stay" ]
+        Assert.Equal((0, ""), (exit, said))
+        Assert.Equal(note, File.ReadAllText(Resident.noteOf folder))
+        Assert.True(isRunning note))
+
 [<Fact>]
 let ``none is left with --alone`` () =
     inProject (fun folder _ ->
@@ -130,3 +142,49 @@ let ``none is left with --alone`` () =
         Assert.Contains("no rule or test notices if", said)
         Thread.Sleep 3000
         Assert.False(File.Exists(Resident.noteOf folder)))
+
+/// One that stays in this process, whose search goes on until `ends` is set.
+let private withSearch (work: string -> ManualResetEventSlim -> unit) =
+    inProject (fun folder _ ->
+        use ends = new ManualResetEventSlim(false)
+        let mutable found = None
+        let check _ : Resident.Check * (unit -> bool) =
+            {
+                First = fun () -> [ Resident.Text "All holds." ]
+                More =
+                    fun go ->
+                        while go () && not (ends.Wait 10) do
+                            ()
+                        if ends.IsSet then found <- Some [ Resident.Text "Nothing is missing."; Resident.Code 0 ]
+                        found
+                Found = fun () -> found
+            },
+            (fun () -> true)
+        Directory.CreateDirectory(Path.GetDirectoryName(Resident.noteOf folder)) |> ignore
+        let staying = Tasks.Task.Run(fun () -> Resident.stay folder "searching" check |> Host.run |> ignore)
+        waitUntil "one that stays" (fun () -> File.Exists(Resident.noteOf folder))
+        work folder ends
+        ends.Set()
+        File.Delete(Resident.noteOf folder)
+        Assert.True(staying.Wait 30000))
+
+let private askedNow folder =
+    let said = ResizeArray()
+    let code = Resident.ask folder "searching" false said.Add |> Host.get
+    code, List.ofSeq said
+
+[<Fact>]
+let ``whoever asks while a search goes on hears at once what is known`` () =
+    withSearch (fun folder ends ->
+        // The first question is its own, at the start.
+        for _ in 1..2 do
+            let asking = Tasks.Task.Run(fun () -> askedNow folder)
+            let isAnswered = asking.Wait 15000
+            ends.IsSet |> Assert.False
+            Assert.True(isAnswered, "It waited for the end of the search.")
+            let code, said = asking.Result
+            Assert.Equal((Some 0, [ Resident.Text "All holds."; Resident.Later ]), (code, said))
+        ends.Set()
+        let expected = [ Resident.Text "All holds."; Resident.Text "Nothing is missing."; Resident.Code 0 ]
+        let _, said = askedNow folder
+        Assert.Equal<Resident.Said list>(expected, said))

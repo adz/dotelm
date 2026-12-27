@@ -72,8 +72,14 @@ let pipeOf (note: string) = note.Replace(' ', '-')
 let private noteIn project : Flow<Host, 'problem, string> =
     FileSystem.readAllText (noteOf project) |> Flow.recover (fun _ -> Flow.succeed "")
 
-/// The questions so far, those that were dealt with, and when the last one was.
-type private Asked = { Mine: int ref; Done: int ref; Last: TimeSpan ref }
+/// A search that goes on: what was said before it, whether its program is still that of the files, and what it finds.
+type private Search = { First: Said list; IsSame: unit -> bool; Ended: Deferred<NetworkError, Said list option> }
+
+/// The questions so far, those that were dealt with, when the last one was, and the search that goes on.
+type private Asked = { Mine: int ref; Done: int ref; Last: TimeSpan ref; Search: Search option ref }
+
+/// How long someone who asks waits for a search that goes on already. In a small project that is enough.
+let private Moment = TimeSpan.FromSeconds 1.
 
 /// Answers one question. Whoever asked can leave as soon as the first answer is known; the search goes on until someone
 /// asks about another program. `isSame` says whether the files are still those that are searched.
@@ -88,17 +94,54 @@ let private answered (asked: Asked) (check: Check) (isSame: unit -> bool) everyw
             if not everywhere then do! say [ Later ]
             let goesOn (stop: Threading.CancellationToken) =
                 not stop.IsCancellationRequested && (asked.Mine.Value = mine || isSame ())
-            let! more = Flow.fromBlocking (fun stop -> check.More(fun () -> goesOn stop))
+            let! ended = Deferred.make ()
+            asked.Search.Value <- Some { First = first; IsSame = isSame; Ended = ended }
+            let! more =
+                Flow.fromBlocking (fun stop -> check.More(fun () -> goesOn stop))
+                |> Flow.onExit (fun exit ->
+                    Flow.sync (fun () ->
+                        asked.Search.Value <- None
+                        let found =
+                            match exit with
+                            | Exit.Success found -> found
+                            | Exit.Failure _ -> None
+                        Deferred.succeedNow found ended |> ignore))
             if everywhere then do! say (Option.defaultValue [ Code 0 ] more)
+}
+
+/// Says what is known of the program that is being searched, without disturbing that. False when it is another program.
+let private toldMeanwhile (asked: Asked) say = flow {
+    match asked.Search.Value with
+    | None -> return false
+    | Some search ->
+        let! isSame = Flow.fromBlocking (fun _ -> search.IsSame())
+        if isSame then
+            do! say search.First
+            let! found = Deferred.await search.Ended |> Flow.timeoutToOk Moment None
+            do! say (Option.defaultValue [ Later ] found)
+        return isSame
+}
+
+/// Whether a checker with this name answers for the project.
+let private isThere project (name: string) : Flow<Host, NetworkError, bool> = flow {
+    let! note = noteIn project
+    if note.StartsWith(name + " ") then
+        return!
+            Network.connect (Network.local (pipeOf note))
+            |> Flow.map (fun _ -> true)
+            |> Flow.scoped
+            |> Flow.recover (fun _ -> Flow.succeed false)
+    else
+        return false
 }
 
 /// Stays until nobody has asked for a while or its note is gone. `check` is given whether to search everywhere, and
 /// gives with a check whether the files are still the same.
-let stay (project: string) (name: string) (check: bool -> Check * (unit -> bool)) : Flow<Host, NetworkError, unit> =
+let private stayAlone project (name: string) (check: bool -> Check * (unit -> bool)) : Flow<Host, NetworkError, unit> =
     flow {
         let! turn = Semaphore.make 1
         let! begun = Clock.elapsed
-        let asked = { Mine = ref 0; Done = ref 0; Last = ref begun }
+        let asked = { Mine = ref 0; Done = ref 0; Last = ref begun; Search = ref None }
         let note = $"{name} {Environment.ProcessId}"
         let! listener = Network.listen (Network.local (pipeOf note))
         do!
@@ -127,7 +170,12 @@ let stay (project: string) (name: string) (check: bool -> Check * (unit -> bool)
                         said
                         |> Flow.traverse (fun part -> Network.writeLine (written part) connection)
                         |> Flow.map ignore
-                    do! deal question say
+                    let! isTold = if question = "all" then Flow.succeed false else toldMeanwhile asked say
+                    if isTold then
+                        let! now = Clock.elapsed
+                        asked.Last.Value <- now
+                    else
+                        do! deal question say
                 | None -> ()
             }
             // Someone who left does not need the rest.
@@ -147,6 +195,12 @@ let stay (project: string) (name: string) (check: bool -> Check * (unit -> bool)
         if found = note then do! FileSystem.deleteFile (noteOf project) |> Flow.recover (fun _ -> Flow.succeed ())
     }
     |> Flow.scoped
+
+/// The same, unless one with this name is there already. That one knows more than a new one.
+let stay (project: string) (name: string) (check: bool -> Check * (unit -> bool)) = flow {
+    let! isThere = isThere project name
+    if not isThere then do! stayAlone project name check
+}
 
 /// Asks the checker of the project, when one with this name runs, and gives each thing it says to `say` at once. None
 /// when there is no such checker, or when it was lost before it said how it ended.

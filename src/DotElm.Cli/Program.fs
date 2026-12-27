@@ -552,7 +552,8 @@ let private stay (options: Options) surroundings (place: Remembered.Place) =
     let project, library = options["--project"], libraryOf options
     use checker = makeChecker options surroundings library true
     let reader = Project.checksReader project
-    let read () = reader.Read() |> Host.run
+    /// It keeps what it read, and someone can ask while a search looks whether its files are still the same.
+    let read () = lock reader (fun () -> reader.Read() |> Host.run)
     /// The last program that was searched to the end, and what that gave.
     let mutable searched: (SourceFile list * Resident.Said list) option = None
     let check everywhere : Resident.Check * (unit -> bool) =

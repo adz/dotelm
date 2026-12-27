@@ -183,6 +183,16 @@ let answerOf (line: string) : Checks.Answer =
         }
     }
 
+/// Ends the work soon after `go` no longer says that it may go on, also while the compiler is thinking and asks
+/// nothing.
+let whileAllowed (go: unit -> bool) (work: Flow<Host, string, 'result>) : Flow<Host, string, 'result> =
+    let rec watch () = flow {
+        do! Flow.sleep (TimeSpan.FromMilliseconds 25.)
+        let! goesOn = Flow.fromBlocking (fun _ -> go ())
+        if goesOn then return! watch () else return! Flow.fail "It was stopped."
+    }
+    work |> Flow.race (watch ())
+
 /// Lets `talk` have a conversation with the compiler about a project, for as long as `go` says so, and answers what it
 /// asks. `others` makes the answers to what is not about rules, given how to make a program of its text.
 let private answered
