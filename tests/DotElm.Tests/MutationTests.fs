@@ -46,6 +46,9 @@ let private fixtureSources (name: string) =
     |> Array.map (fun path -> { moduleOf (File.ReadAllText path) with Path = Path.GetRelativePath(folder, path) })
     |> List.ofArray
 
+/// What the search finds in the sample. The tests that look at it share one search, because that is slow.
+let private sampleFound = lazy (look (fixtureSources "sample") 200 217)
+
 let private invoke arguments =
     let code, output, errors = Screen.capture (fun () -> Program.main (List.toArray arguments))
     code, output, errors
@@ -76,7 +79,7 @@ let ``each change gets the answer about its own program`` () =
 [<Fact>]
 let ``what was searched before gets no changes, however much it is`` () =
     let sources = fixtureSources "sample"
-    let first = look sources 200 217
+    let first = sampleFound.Value
     let others = [ for number in 1..40_000 -> string (1_000_000_000_000L + int64 number) ]
     let again = lookBeyond (Set.union first.Searched (Set.ofList others)) sources 200 217
     let missed (found: Missing.Found) =
@@ -86,7 +89,7 @@ let ``what was searched before gets no changes, however much it is`` () =
 
 [<Fact>]
 let ``a caught change tells for what it was caught, and an invalid one why`` () =
-    let found = look (fixtureSources "sample") 200 217
+    let found = sampleFound.Value
     let lines = (Missing.text (settingsOf 200 217) found).Split '\n'
     let after (part: string) = [
         for line, next in Array.pairwise lines do
@@ -104,7 +107,7 @@ let ``a caught change tells for what it was caught, and an invalid one why`` () 
 
 [<Fact>]
 let ``changes cover conditions and every required mutation kind`` () =
-    let found = look (fixtureSources "sample") 200 217
+    let found = sampleFound.Value
     let kinds = found.Changes |> List.map _.Kind |> Set.ofList
     for kind in
         [
@@ -150,51 +153,38 @@ capped n =
     Assert.Contains(ofCapped, fun change -> change.Outcome = Missing.Missed)
     Assert.DoesNotContain(ofCapped, fun change -> change.Outcome = Missing.SurvivedUnknown)
 
+/// Its rule counts through a list, which only a full proof can decide.
 let private queue =
     source
         "Queue"
-        """module Queue exposing (Action(..), Event(..), State(..), next, nobodyIsForgotten)
+        """module Queue exposing (Event(..), State(..), next, nobodyIsForgotten)
 type State = Idle | Holding Int
-type Event = Asked Int | Ready | Gone Int
-type Action = Answer Int | Refuse Int | Log
-next : Event -> State -> ( State, List Action )
+type Event = Ready | Gone Int
+next : Event -> State -> ( State, List Int )
 next event state =
     case ( event, state ) of
-        ( Asked who, Idle ) -> ( Holding who, [ Log ] )
-        ( Asked who, _ ) -> ( state, [ Refuse who ] )
-        ( Ready, Holding who ) -> ( Idle, [ Answer who, Log ] )
+        ( Ready, Holding who ) -> ( Idle, [ who ] )
         ( Gone gone, Holding who ) -> if gone == who then ( Idle, [] ) else ( state, [] )
         _ -> ( state, [] )
 nobodyIsForgotten : Int -> Event -> State -> Bool
 nobodyIsForgotten who event state =
     let
-        ( after, actions ) = next event state
+        ( after, answered ) = next event state
     in
     if event == Gone who then
-        waiting who after == 0 && ended who actions == 0
+        waiting who after == 0
     else
-        waiting who state + asks who event == waiting who after + ended who actions
+        waiting who state == waiting who after + times who answered
 waiting : Int -> State -> Int
 waiting who state =
     case state of
         Idle -> 0
         Holding held -> one (held == who)
-asks : Int -> Event -> Int
-asks who event =
-    case event of
-        Asked new -> one (new == who)
-        _ -> 0
-ended : Int -> List Action -> Int
-ended who actions =
-    case actions of
+times : Int -> List Int -> Int
+times who answered =
+    case answered of
         [] -> 0
-        action :: rest -> ends who action + ended who rest
-ends : Int -> Action -> Int
-ends who action =
-    case action of
-        Answer answered -> one (answered == who)
-        Refuse refused -> one (refused == who)
-        Log -> 0
+        first :: rest -> one (first == who) + times who rest
 one : Bool -> Int
 one yes = if yes then 1 else 0"""
 

@@ -767,14 +767,17 @@ inGiven program around items state =
         names =
             numbered |> List.filter (Tuple.second >> Tuple.second >> isName)
 
-        others index =
-            List.filter (\( other, _ ) -> other /= index) >> List.map (Tuple.second >> Tuple.second)
+        besideAll =
+            besides program around (List.map Tuple.second items)
+
+        besideNames =
+            besides program around (List.map (Tuple.second >> Tuple.second) names)
 
         ( worked, afterWork ) =
             state
                 |> each
                     (\( index, ( _, item ) ) ->
-                        inCode program (needing program (others index numbered) around) item
+                        inCode program (besideAll item) item
                             >> Tuple.mapFirst (Tuple.pair index)
                     )
                     (numbered |> List.filter (Tuple.second >> Tuple.second >> isName >> not))
@@ -783,12 +786,36 @@ inGiven program around items state =
             afterWork
                 |> each
                     (\( index, ( isRead, item ) ) ->
-                        inName program (needing program (others index names) around) isRead item
+                        inName program (besideNames item) isRead item
                             >> Tuple.mapFirst (Tuple.pair index)
                     )
                     names
     in
     ( worked ++ withNames |> List.sortBy Tuple.first |> List.map Tuple.second, next )
+
+
+{-| The surroundings of one of these items: all others are still needed. What each of them names is worked out
+once, because a list can have thousands.
+-}
+besides : Program -> Around -> List Code -> Code -> Around
+besides program around items =
+    let
+        localsIn code =
+            mentions program code Set.empty
+
+        users =
+            items |> List.foldl (localsIn >> count) Dict.empty
+
+        count locals found =
+            locals |> Set.foldl (\local -> Dict.update local (Maybe.withDefault 0 >> (+) 1 >> Just)) found
+
+        everything =
+            users |> Dict.foldl (\local _ -> Set.insert local) around.later
+
+        isOnlyHere local =
+            Dict.get local users == Just 1 && not (Set.member local around.later)
+    in
+    \code -> { around | later = localsIn code |> Set.filter isOnlyHere |> Set.foldl Set.remove everything }
 
 
 isName : Code -> Bool

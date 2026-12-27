@@ -1293,51 +1293,70 @@ itemsOf env around items state =
         lent =
             chosen isLent items
 
-        first index (( isOwn, item ) as one) ( made, before ) =
+        -- An item that is worked out later may still look at what an earlier one was lent.
+        first ( ( isOwn, item ) as one, needed ) ( made, lentBefore, before ) =
             if isHandedOver one then
-                ( Nothing :: made, before )
+                ( Nothing :: made, lentBefore, before )
 
             else
                 let
-                    others =
-                        chosen (isHandedOver >> not) (List.drop (index + 1) items)
-                            ++ handedOver
-                            ++ chosen isLent (List.take index items)
-
                     inside =
-                        needing env others around
+                        { around | later = Set.union lentBefore needed }
+
+                    ( code, next ) =
+                        if isOwn then
+                            ownCode env inside item before
+
+                        else
+                            lookAt env inside item before
                 in
-                (if isOwn then
-                    ownCode env inside item before
+                ( Just code :: made
+                , if isLent one then
+                    mentions env.methods item lentBefore
 
-                 else
-                    lookAt env inside item before
+                  else
+                    lentBefore
+                , next
                 )
-                    |> Tuple.mapFirst (\code -> Just code :: made)
 
-        second ( index, ( _, item ), found ) ( made, before ) =
+        second ( ( _, item ), needed, found ) ( made, before ) =
             case found of
                 Just code ->
                     ( code :: made, before )
 
                 Nothing ->
-                    ownCode env
-                        (needing env (chosen isHandedOver (List.drop (index + 1) items) ++ lent) around)
-                        item
-                        before
+                    ownCode env { around | later = needed } item before
                         |> Tuple.mapFirst (\code -> code :: made)
 
-        ( firsts, after ) =
-            items
-                |> List.indexedMap first
-                |> List.foldl (\step -> step) ( [], state )
+        ( firsts, _, after ) =
+            neededAfter env (isHandedOver >> not) (needing env handedOver around) items
+                |> List.map2 Tuple.pair items
+                |> List.foldl first ( [], Set.empty, state )
     in
-    List.map3 (\index one found -> ( index, one, found ))
-        (List.range 0 (List.length items - 1))
+    List.map3 (\one needed found -> ( one, needed, found ))
         items
+        (neededAfter env isHandedOver (needing env lent around) items)
         (List.reverse firsts)
         |> List.foldl second ( [], after )
         |> Tuple.mapFirst List.reverse
+
+
+{-| For each item what is still needed after it: by the code around, and by the later items that are chosen. This
+goes through the items once, because a list can have thousands.
+-}
+neededAfter : Env -> (( Bool, Code ) -> Bool) -> Around -> List ( Bool, Code ) -> List (Set Int)
+neededAfter env isChosen around items =
+    let
+        before one ( found, needed ) =
+            ( needed :: found
+            , if isChosen one then
+                mentions env.methods (Tuple.second one) needed
+
+              else
+                needed
+            )
+    in
+    items |> List.foldr before ( [], around.later ) |> Tuple.first
 
 
 ownItems : Env -> Around -> List Code -> State -> ( List Code, State )

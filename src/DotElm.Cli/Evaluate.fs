@@ -364,7 +364,7 @@ let private compileAnswer (prepared: Prepared) (diagnostics: Diagnostic list) : 
             ]
         | found -> objectOf [ "expression", text prepared.Expression; "errors", arrayOf found ]
 
-let private resultAnswer (prepared: Prepared) (project: string) (library: Native.Own) (node: JsonNode) : JsonNode =
+let private resultAnswer (prepared: Prepared) (typeOfResult: unit -> string option) (node: JsonNode) : JsonNode =
     if not (isNull node["value"]) then
         let truncated = not (isNull node["truncated"]) && node["truncated"].GetValue<bool>()
         let bytes = if isNull node["bytes"] then 0 else node["bytes"].GetValue<int>()
@@ -375,7 +375,7 @@ let private resultAnswer (prepared: Prepared) (project: string) (library: Native
                 "truncated", truth truncated
                 "bytes", number bytes
             ]
-            @ (match typeOf project library prepared with
+            @ (match typeOfResult () with
                | Some kind -> [ "type", text kind ]
                | None -> [])
         )
@@ -462,7 +462,8 @@ type Runner(seconds: int, memoryBytes: int64, surroundings: Surroundings) =
 
     /// Evaluates an expression in a module of a project, in a process of its own. The answer is a JSON object with
     /// `value`/`truncated`/`bytes` and its `type`, or `fault` (mapped to the expression when it is there), or `errors`
-    /// (mapped to places in the expression), or `error`.
+    /// (mapped to places in the expression), or `error`. Asking for the type is as slow as making the program, so
+    /// `withType` is only for who shows it.
     member this.Evaluate
         (
             project: string,
@@ -470,7 +471,8 @@ type Runner(seconds: int, memoryBytes: int64, surroundings: Surroundings) =
             sources: SourceFile list,
             moduleName: string,
             expression: string,
-            limits: Verification.Limits
+            limits: Verification.Limits,
+            withType: bool
         ) : Result<string, string> =
         match prepare moduleName expression sources with
         | Error problem -> Error problem
@@ -490,6 +492,7 @@ type Runner(seconds: int, memoryBytes: int64, surroundings: Surroundings) =
                     | Ok() ->
                         let answer =
                             this.Ask(folder, "Program", limits.OutputBytes, Some prepared.Module, Some prepared.Name)
-                        Ok((resultAnswer prepared project library answer).ToJsonString encoding)
+                        let typeOfResult () = if withType then typeOf project library prepared else None
+                        Ok((resultAnswer prepared typeOfResult answer).ToJsonString encoding)
                 finally
                     Files.now (FileSystem.deleteDirectory folder true)

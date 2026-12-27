@@ -316,7 +316,7 @@ let private faultAnswer (fault: JsonNode) : JsonNode =
 
 let private runOne (runner: Evaluate.Runner) (state: State) (moduleName: string) (expression: string) =
     let limits = Verification.defaults.Limits
-    match runner.Evaluate(state.Project, state.Library, state.Sources, moduleName, expression, limits) with
+    match runner.Evaluate(state.Project, state.Library, state.Sources, moduleName, expression, limits, true) with
     | Error problem -> object' [ "expression", text expression; "error", text problem ]
     | Ok answer ->
         let node =

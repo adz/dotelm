@@ -29,6 +29,27 @@ let ``a program is made and verifies`` (folder: string) (main: string) =
     let image = made |> Result.defaultWith (Diagnostics.text >> failwith)
     Assert.Empty(Generated.verify image)
 
+/// For each row the compiler once looked at all others again: 2,000 took 1.6 GB, and this many more than there is.
+[<Theory>]
+[<InlineData("rows a = ( a, [ {0} ] )", "{ level = @, isHigh = Just True }")>]
+[<InlineData("rows a = put a { count = a, all = [] }\n\nput a model = { model | all = [ {0} ] }", "{ level = a + @ }")>]
+let ``a list of thousands of rows is no problem`` (text: string) (row: string) =
+    let rows = [ for number in 1..8000 -> row.Replace("@", string number) ] |> String.concat ", "
+    let folder = Directory.CreateTempSubdirectory "dotelm-assembled"
+    try
+        let path = Path.Combine(folder.FullName, "src", "Rows.elm")
+        Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
+        File.WriteAllText(path, "module Rows exposing (rows)\n\n" + text.Replace("{0}", rows) + "\n")
+        let _, made = quickly folder.FullName Libraries.own Assembled.Call
+        Assert.Equal(
+            "",
+            match made with
+            | Ok _ -> ""
+            | Error problems -> Diagnostics.text problems
+        )
+    finally
+        folder.Delete true
+
 /// A `main` that takes every kind of setting.
 let private settings =
     """main : { size : Int, name : String, rate : Float, isOn : Bool, most : Maybe Int } -> Task.Task x ()

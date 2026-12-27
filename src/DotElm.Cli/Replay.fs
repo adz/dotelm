@@ -430,7 +430,8 @@ let private evaluate (context: Context) (expression: string) : RunResult =
             context.State.Sources,
             moduleName,
             expression,
-            Verification.defaults.Limits
+            Verification.defaults.Limits,
+            false
         )
     with
     | Error message -> Refused message
@@ -544,7 +545,7 @@ let private faultText (fault: JsonNode) (number: int) (time: string) (state: str
         )
 
 [<Literal>]
-let private chunkSize = 250
+let private chunkSize = 1000
 
 [<Literal>]
 let private outputChunkSize = 50
