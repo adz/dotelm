@@ -284,15 +284,28 @@ rangeEnd (Range _ _ _ finish _ _) =
     finish
 
 
+{-| Only the nearest comment can stand right above something, for any other has that one below it.
+-}
 above : Parsing.Report -> String -> Int -> String
 above report text place =
     let
+        nearer comment found =
+            if commentEnd comment <= place then
+                Just comment
+
+            else
+                found
+
         standsAbove comment =
-            commentEnd comment <= place && isBlank (String.slice (commentEnd comment) place text)
+            if isBlank (String.slice (commentEnd comment) place text) then
+                Just comment
+
+            else
+                Nothing
     in
     documents report.comments
-        |> List.filter standsAbove
-        |> List.head
+        |> List.foldl nearer Nothing
+        |> Maybe.andThen standsAbove
         |> Maybe.map (insideComment text)
         |> Maybe.withDefault ""
 

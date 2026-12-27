@@ -468,12 +468,20 @@ equalParts env from kinds state =
 
 
 equalityBody : Env -> Type -> State -> State
-equalityBody env kind state =
+equalityBody env kind given =
+    let
+        state =
+            if hasFloat env [ kind ] Set.empty then
+                given
+
+            else
+                given |> add (Choice "a == b" [ Line "return 1" ] [])
+    in
     case ( contentsOf env kind, shapeOf env kind ) of
-        ( Just ( method, given, listed ), _ ) ->
+        ( Just ( method, arguments, listed ), _ ) ->
             let
                 ( name, next ) =
-                    instance method given Dict.empty state
+                    instance method arguments Dict.empty state
 
                 ( same, last ) =
                     next |> equal env listed (name ++ "(a)") (name ++ "(b)")
@@ -509,6 +517,50 @@ equalityBody env kind state =
 
         ( Nothing, _ ) ->
             state |> problem ("no equality for " ++ keyOf kind) |> Tuple.second
+
+
+{-| Whether values of these types can hold a `Float`, as far as can be seen. One that is not a number is not even
+equal to itself, so without any, two values in the same place in memory are equal.
+-}
+hasFloat : Env -> List Type -> Set String -> Bool
+hasFloat env waiting seen =
+    case waiting of
+        [] ->
+            False
+
+        kind :: others ->
+            if
+                Set.member (keyOf kind) seen
+                    || List.member (primitive kind) [ "Int", "Char", "Bool", "Order", "String" ]
+            then
+                hasFloat env others seen
+
+            else if primitive kind == "Float" || isVariable kind then
+                True
+
+            else
+                let
+                    now =
+                        Set.insert (keyOf kind) seen
+                in
+                case ( contentsOf env kind, shapeOf env kind ) of
+                    ( Just ( _, _, listed ), _ ) ->
+                        hasFloat env (listed :: others) now
+
+                    ( Nothing, Row items ) ->
+                        hasFloat env (items ++ others) now
+
+                    ( Nothing, Cells item ) ->
+                        hasFloat env (item :: others) now
+
+                    ( Nothing, Cases cases ) ->
+                        hasFloat env (List.concatMap Tuple.second cases ++ others) now
+
+                    ( Nothing, Word ) ->
+                        hasFloat env others now
+
+                    ( Nothing, _ ) ->
+                        True
 
 
 {-| What to do for each case that has parts, for a value `a` that is known to have some.

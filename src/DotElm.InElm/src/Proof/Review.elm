@@ -38,6 +38,7 @@ import Core
 import Dict exposing (Dict)
 import Hashes
 import Json
+import Letters
 import Proof.Model as Model exposing (Answer, Modules, Rule, Verdict(..))
 import Proof.Primitives as Primitives
 import Proof.Rules as Rules
@@ -286,7 +287,7 @@ jsonString text =
                     else
                         String.fromChar letter
     in
-    "\"" ++ String.foldr (\letter rest -> escape letter ++ rest) "" text ++ "\""
+    "\"" ++ Letters.each escape text ++ "\""
 
 
 hex4 : Int -> String

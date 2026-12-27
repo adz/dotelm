@@ -1,4 +1,4 @@
-module Letters exposing (isDigit, isLetter, isLower, isNumber, isUpper)
+module Letters exposing (each, isDigit, isLetter, isLower, isNumber, isUpper)
 
 {-| What kind of character a code is, as Unicode says. A script made the table for those beyond 127.
 -}
@@ -1902,3 +1902,11 @@ starts =
     , 1645952
     ]
         |> Array.fromList
+
+
+{-| The text with something else written for each letter. The pieces are joined once: adding them one by one would copy
+all the others each time.
+-}
+each : (Char -> String) -> String -> String
+each write text =
+    text |> String.toList |> List.map write |> String.concat

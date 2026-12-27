@@ -3,6 +3,7 @@ module Printing exposing (printExpression)
 {-| Expressions and declarations as Elm text, with parentheses wherever they make the tree clear.
 -}
 
+import Letters
 import Numbers
 import Syntax exposing (..)
 
@@ -146,8 +147,8 @@ positiveInt text fallback =
 {-| Text with the characters that a quoted literal cannot hold escaped.
 -}
 escaped : String -> String
-escaped text =
-    String.foldr (\letter rest -> escapedLetter letter ++ rest) "" text
+escaped =
+    Letters.each escapedLetter
 
 
 escapedLetter : Char -> String

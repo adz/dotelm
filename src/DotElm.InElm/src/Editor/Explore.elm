@@ -49,7 +49,12 @@ viewMentions page =
 
 mentionAt : Page -> Int -> Maybe Mention
 mentionAt page offset =
-    viewMentions page
+    viewMentions page |> mentionAmong offset
+
+
+mentionAmong : Int -> List Mention -> Maybe Mention
+mentionAmong offset mentions =
+    mentions
         |> List.filter (\item -> has offset item.range)
         |> List.sortBy
             (\item ->
@@ -305,13 +310,13 @@ localText state page offset binding =
             )
 
 
-hoverText : State -> Page -> Int -> Mention -> Symbol -> Maybe String
-hoverText state page offset mention symbol =
+hoverText : State -> (GlobalName -> Maybe String) -> Page -> Int -> Mention -> Symbol -> Maybe String
+hoverText state schemeFor page offset mention symbol =
     case symbol of
         GlobalSymbol (ValueKey name) ->
             case mention.meaning of
                 Global (ValueKey _) ->
-                    schemeOf state name
+                    schemeFor name
                         |> Maybe.map
                             (\kind ->
                                 let
@@ -358,13 +363,29 @@ hoverText state page offset mention symbol =
 
 hover : State -> Page -> Int -> Maybe ( String, Maybe String, Range )
 hover state page offset =
-    case at state page offset of
-        Just ( viewPage, mention, symbol ) ->
+    hoverAmong state (schemeOf state) (viewMentions page) page offset
+
+
+{-| The same for several places in a module: its mentions in order, and the types, are found once.
+-}
+hoverAmong :
+    State
+    -> (GlobalName -> Maybe String)
+    -> List Mention
+    -> Page
+    -> Int
+    -> Maybe ( String, Maybe String, Range )
+hoverAmong state schemeFor mentions page offset =
+    case mentionAmong offset mentions of
+        Just mention ->
             let
+                symbol =
+                    symbolOf state page.home mention.meaning
+
                 documented =
                     declarationOf state symbol |> Maybe.andThen (documentation state)
             in
-            hoverText state viewPage offset mention symbol
+            hoverText state schemeFor page offset mention symbol
                 |> Maybe.map (\text -> ( text, documented, mention.range ))
 
         Nothing ->
@@ -588,13 +609,27 @@ outlineRange item =
 
 declared : State -> Page -> List Declared
 declared state page =
+    let
+        mentions =
+            viewMentions page
+
+        ownScheme =
+            schemesIn page
+
+        schemeFor name =
+            if name.home == page.home then
+                ownScheme name.name
+
+            else
+                schemeOf state name
+    in
     outline state page
         |> List.concatMap outlineFlatten
         |> List.map
             (\item ->
                 let
                     ( text, doc ) =
-                        case hover state page (rangeStart (outlineRange item)) of
+                        case hoverAmong state schemeFor mentions page (rangeStart (outlineRange item)) of
                             Just ( foundText, foundDoc, _ ) ->
                                 ( foundText, foundDoc )
 

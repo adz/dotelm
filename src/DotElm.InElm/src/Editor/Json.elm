@@ -87,7 +87,7 @@ escapeChar letter =
 
 encodeString : String -> String
 encodeString text =
-    "\"" ++ String.foldr (\letter rest -> escapeChar letter ++ rest) "" text ++ "\""
+    "\"" ++ Letters.each escapeChar text ++ "\""
 
 
 encodeArray : List String -> String

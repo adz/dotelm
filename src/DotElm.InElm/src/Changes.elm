@@ -49,12 +49,15 @@ lines files =
         ofFile ( path, source ) =
             case readable source of
                 Just env ->
-                    possible path source
-                        |> List.filterMap (\change -> editIn env change |> Maybe.map (Tuple.pair change))
-                        |> unique
+                    possible path source |> List.filterMap (told env) |> unique
 
                 Nothing ->
                     []
+
+        -- The whole file with the change in it is left out, for there can be thousands of changes.
+        told env change =
+            editIn env change
+                |> Maybe.map (\{ before, after } -> ( change, { before = before, after = after } ))
     in
     files
         |> List.concatMap ofFile
@@ -62,7 +65,7 @@ lines files =
         |> String.concat
 
 
-lineOf : ( Change, Edit ) -> String
+lineOf : ( Change, { before : String, after : String } ) -> String
 lineOf ( change, { before, after } ) =
     let
         (Range start line column finish _ _) =
@@ -153,7 +156,9 @@ escaped text =
         |> String.replace "\u{000D}" "\\r"
 
 
-unique : List ( Change, Edit ) -> List ( Change, Edit )
+unique :
+    List ( Change, { before : String, after : String } )
+    -> List ( Change, { before : String, after : String } )
 unique changes =
     let
         step (( { range }, { after } ) as change) ( seen, kept ) =

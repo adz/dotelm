@@ -227,9 +227,14 @@ firstJust step items =
 -- WHAT IS DECLARED AND ITS TYPES
 
 
-variablesOf : Typed -> Dict Int VariableInfo
-variablesOf typed =
-    typed.variables |> List.map (\item -> ( item.id, item )) |> Dict.fromList
+{-| A module can have tens of thousands of variables, and a type has a few.
+-}
+variablesAmong : Set Int -> Typed -> Dict Int VariableInfo
+variablesAmong ids typed =
+    typed.variables
+        |> List.filter (\item -> Set.member item.id ids)
+        |> List.map (\item -> ( item.id, item ))
+        |> Dict.fromList
 
 
 schemesOf : Typed -> Dict Int Scheme
@@ -237,9 +242,9 @@ schemesOf typed =
     typed.schemes |> Dict.fromList
 
 
-variableOf : Typed -> Int -> VariableInfo
-variableOf typed id =
-    Dict.get id (variablesOf typed)
+variableIn : Dict Int VariableInfo -> Int -> VariableInfo
+variableIn known id =
+    Dict.get id known
         |> Maybe.withDefault { id = id, constraint = Unconstrained, recordOnly = False }
 
 
@@ -251,7 +256,7 @@ writtenAll typed kinds =
                 |> List.foldl (\kind found -> Types.mentioned kind found) Set.empty
 
         variables =
-            Set.toList ids |> List.map (variableOf typed)
+            Set.toList ids |> List.map (variableIn (variablesAmong ids typed))
     in
     TypeText.monoAll variables kinds
 
@@ -278,11 +283,14 @@ writtenScheme typed scheme =
         ids =
             Types.mentioned body Set.empty
 
+        others =
+            variablesAmong ids typed
+
         variables =
             Set.toList ids
                 |> List.map
                     (\id ->
-                        Dict.get id own |> Maybe.withDefault (variableOf typed id)
+                        Dict.get id own |> Maybe.withDefault (variableIn others id)
                     )
     in
     TypeText.mono variables body
@@ -565,42 +573,56 @@ aroundCase offset subject branches names =
 
 schemeOf : State -> GlobalName -> Maybe String
 schemeOf state name =
-    findPage state name.home
-        |> Maybe.andThen
-            (\page ->
-                case page.resolved of
+    findPage state name.home |> Maybe.andThen (\page -> schemesIn page name.name)
+
+
+{-| The types of what a module declares, by name. Whoever wants several asks `schemesIn page` once: to find one it goes
+through the whole module.
+-}
+schemesIn : Page -> String -> Maybe String
+schemesIn page =
+    case ( page.resolved, page.typed ) of
+        ( Just resolved, Just typed ) ->
+            let
+                schemes =
+                    schemesOf typed
+
+                declared =
+                    around -1 typed.groups |> Tuple.second |> List.foldr add Dict.empty
+
+                add ( binder, kind ) found =
+                    case binder.global of
+                        Just { home, name } ->
+                            if home == page.home then
+                                Dict.insert name ( binder.id, kind ) found
+
+                            else
+                                found
+
+                        Nothing ->
+                            found
+
+                written ( id, kind ) =
+                    case Dict.get id schemes of
+                        Just scheme ->
+                            writtenScheme typed scheme
+
+                        Nothing ->
+                            writtenType typed kind
+            in
+            \name ->
+                case Dict.get name resolved.statics of
+                    Just info ->
+                        Just (schemeText info.scheme)
+
                     Nothing ->
-                        Nothing
+                        Dict.get name declared |> Maybe.map written
 
-                    Just resolved ->
-                        case Dict.get name.name resolved.statics of
-                            Just info ->
-                                Just (schemeText info.scheme)
+        ( Just resolved, Nothing ) ->
+            \name -> Dict.get name resolved.statics |> Maybe.map (.scheme >> schemeText)
 
-                            Nothing ->
-                                case page.typed of
-                                    Nothing ->
-                                        Nothing
-
-                                    Just typed ->
-                                        around -1 typed.groups
-                                            |> Tuple.second
-                                            |> firstJust
-                                                (\( binder, kind ) ->
-                                                    if binder.global /= Just name then
-                                                        Nothing
-
-                                                    else
-                                                        Just
-                                                            (case Dict.get binder.id (schemesOf typed) of
-                                                                Just scheme ->
-                                                                    writtenScheme typed scheme
-
-                                                                Nothing ->
-                                                                    writtenType typed kind
-                                                            )
-                                                )
-            )
+        ( Nothing, _ ) ->
+            \_ -> Nothing
 
 
 conditionsOf : State -> GlobalName -> List String

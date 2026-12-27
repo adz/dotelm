@@ -50,11 +50,11 @@ answer settings catalog written question =
 {-| All that the running compiler tells after an edit, from one check: every error as `Told` writes them, the notices,
 and without errors the types of what the modules in `changed` declare. `Nothing` stands for every module of the project.
 -}
-service : Settings -> Catalog -> List Written -> List String -> Maybe (List String) -> String
-service settings catalog written notices changed =
+service : Settings -> Catalog -> List Written -> Project.Run -> List String -> Maybe (List String) -> String
+service settings catalog written run notices changed =
     let
         analysis =
-            Project.editor Project.Reached settings catalog written
+            Project.analysisOf run
 
         state =
             stateOf settings catalog written analysis
@@ -89,6 +89,9 @@ type names no records, but writes out each with all that it has inside, which ca
 typesIn : State -> Page -> List String
 typesIn state page =
     let
+        schemeIn =
+            schemesIn page
+
         signatures =
             page.tree.declarations |> List.filterMap signature |> Dict.fromList
 
@@ -103,7 +106,7 @@ typesIn state page =
         typeOf (Outline { name, kind }) =
             if kind == ValueKind || kind == FunctionKind then
                 Dict.get name signatures
-                    |> orElse (\_ -> schemeOf state { home = page.home, name = name } |> Maybe.map onOneLine)
+                    |> orElse (\_ -> schemeIn name |> Maybe.map onOneLine)
                     |> Maybe.map (\written -> String.join "." (page.home.name ++ [ name ]) ++ " : " ++ written)
 
             else

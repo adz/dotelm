@@ -65,3 +65,13 @@ let ``small programs have the errors that they always had`` () =
                 let text lines = String.concat "\n  " lines
                 Some $"{files}\n expected\n  {text expected}\n found\n  {text found}")
     Assert.True(Array.isEmpty wrong, $"{wrong.Length} programs:\n" + String.concat "\n\n" (Array.truncate 5 wrong))
+
+/// Each letter once copied all that came after it, so the errors of a project without a main module took 7 GB.
+[<Fact>]
+let ``a long text is written at once`` () =
+    let text = String.replicate 400_000 "a"
+    // The first call makes the compiler, which takes most of a minute.
+    InElm.call "Editor.Json" "encodeString" [ "a" ] |> ignore
+    let started = System.Diagnostics.Stopwatch.StartNew()
+    Assert.Equal($"\"{text}\"", InElm.call "Editor.Json" "encodeString" [ text ] :?> string)
+    Assert.True(started.Elapsed < System.TimeSpan.FromSeconds 2., $"It took {started.Elapsed}.")

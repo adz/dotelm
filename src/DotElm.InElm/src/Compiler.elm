@@ -169,6 +169,14 @@ talk wanted libraries files =
                 Err fault ->
                     Ends False fault
 
+        [ "stay" ] ->
+            case Catalog.read (Dict.fromList libraries) of
+                Ok catalog ->
+                    staying options catalog files
+
+                Err fault ->
+                    Ends False fault
+
         [ "missing" ] ->
             case Catalog.read (Dict.fromList libraries) of
                 Ok catalog ->
@@ -179,6 +187,111 @@ talk wanted libraries files =
 
         _ ->
             compiled wanted libraries files |> (\( isGood, text ) -> Ends isGood text)
+
+
+{-| Checks the project once, and then tells after any edits what `service` tells. The answers it waits for are the words
+of `service`, and after them the path and the text of every file that isn't as it was at the start. `--without=` has the
+paths of those that are gone. The part in C asks each time in a copy of the program, so what was checked at the start
+stays as it is.
+-}
+staying : List String -> Catalog -> List ( String, String ) -> Reply
+staying options catalog files =
+    let
+        settings =
+            settingsOf options
+
+        start =
+            Project.reached settings catalog (List.map written files)
+
+        startNotices =
+            files |> List.map (\file -> ( Tuple.first file, noticesIn file )) |> Dict.fromList
+
+        noticesIn file =
+            Commented.noticesUnder settings.lastCounts [ file ]
+
+        answer given =
+            case given of
+                question :: changed ->
+                    let
+                        ( asked, paths ) =
+                            String.words question |> List.partition (String.startsWith "--")
+
+                        gone =
+                            asked
+                                |> List.filterMap (after "--without=")
+                                |> List.concatMap (String.split "," >> List.map spaced)
+
+                        rewritten =
+                            pairs changed
+
+                        now =
+                            Project.runAgain (gone |> List.map (\path -> written ( path, "" ) |> .name))
+                                (List.map written rewritten)
+                                start
+
+                        current =
+                            gone
+                                |> List.foldl Dict.remove (Dict.fromList files)
+                                |> Dict.union (Dict.fromList rewritten)
+                                |> Dict.toList
+
+                        notices =
+                            gone
+                                |> List.foldl Dict.remove startNotices
+                                |> Dict.union
+                                    (rewritten
+                                        |> List.map (\file -> ( Tuple.first file, noticesIn file ))
+                                        |> Dict.fromList
+                                    )
+                                |> Dict.values
+                                |> List.concat
+                    in
+                    paths
+                        |> List.drop 1
+                        |> List.map spaced
+                        |> wantedPages asked
+                        |> Editor.service settings catalog (List.map written current) now notices
+                        |> Ends True
+
+                [] ->
+                    Ends False "Nothing was asked."
+    in
+    Asks "ready" answer
+
+
+after : String -> String -> Maybe String
+after start text =
+    if String.startsWith start text then
+        Just (String.dropLeft (String.length start) text)
+
+    else
+        Nothing
+
+
+{-| A path in a list of words has no spaces.
+-}
+spaced : String -> String
+spaced =
+    String.replace "%20" " "
+
+
+pairs : List value -> List ( value, value )
+pairs values =
+    case values of
+        first :: second :: others ->
+            ( first, second ) :: pairs others
+
+        _ ->
+            []
+
+
+wantedPages : List String -> List String -> Maybe (List String)
+wantedPages options paths =
+    if List.member "--all-types" options then
+        Nothing
+
+    else
+        Just paths
 
 
 missing : List String -> Catalog -> List ( String, String ) -> List ( String, String ) -> Reply
@@ -460,14 +573,15 @@ forService options settings catalog files changed =
         notices =
             Commented.noticesUnder settings.lastCounts files
 
-        wanted =
-            if List.member "--all-types" options then
-                Nothing
-
-            else
-                Just (List.map (String.replace "%20" " ") changed)
+        sources =
+            List.map written files
     in
-    Editor.service settings catalog (List.map written files) notices wanted
+    Editor.service settings
+        catalog
+        sources
+        (Project.reached settings catalog sources)
+        notices
+        (changed |> List.map spaced |> wantedPages options)
 
 
 provided : List ( String, String ) -> Result (List String) Provided

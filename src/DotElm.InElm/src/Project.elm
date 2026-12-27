@@ -3,12 +3,16 @@ module Project exposing
     , Extent(..)
     , Outcome
     , Page
+    , Run
     , Settings
     , Written
+    , analysisOf
     , check
     , cores
     , editor
     , mistakes
+    , reached
+    , runAgain
     )
 
 {-| Checks a whole project: finds out what depends on what, and checks each module after everything it imports.
@@ -129,33 +133,45 @@ type alias Analysis =
 -}
 editor : Extent -> Settings -> Catalog -> List Written -> Analysis
 editor extent settings catalog written =
-    let
-        found =
-            run extent False settings catalog written
+    run extent False settings catalog written |> analysisOf
 
+
+{-| The check of what a project reaches, from which `runAgain` can go on.
+-}
+reached : Settings -> Catalog -> List Written -> Run
+reached =
+    run Reached False
+
+
+{-| What an editor can ask about a check.
+-}
+analysisOf : Run -> Analysis
+analysisOf found =
+    let
         pages =
             found.done
-            |> Dict.values
-            |> List.map (\done ->
-                let
-                    { home, path, text, tree } =
-                        done.source
-                in
-                { home = home
-                , path = path
-                , text = text
-                , tree = tree
-                , errors = done.errors
-                , dependency = done.dependency
-                , origins = done.originsByKey
-                , mentions = done.mentions
-                , resolved = Maybe.map .resolved done.examined
-                , typed = Maybe.map .typed done.examined
-                , context = Maybe.map .context done.examined
-                , targets = done.targets
-                }
-            )
-            |> List.sortBy (\page -> ( page.home.package, page.home.name ))
+                |> Dict.values
+                |> List.map
+                    (\done ->
+                        let
+                            { home, path, text, tree } =
+                                done.source
+                        in
+                        { home = home
+                        , path = path
+                        , text = text
+                        , tree = tree
+                        , errors = done.errors
+                        , dependency = done.dependency
+                        , origins = done.originsByKey
+                        , mentions = done.mentions
+                        , resolved = Maybe.map .resolved done.examined
+                        , typed = Maybe.map .typed done.examined
+                        , context = Maybe.map .context done.examined
+                        , targets = done.targets
+                        }
+                    )
+                |> List.sortBy (\page -> ( page.home.package, page.home.name ))
     in
     { pages = pages
     , interfaces = found.done |> Dict.values |> List.filterMap offered
@@ -267,7 +283,11 @@ type Extent
 {-| What a check knew and what came of it. `views` has the modules that each package can import.
 -}
 type alias Run =
-    { plan : Plan, views : Dict String (Dict (List String) (List ModuleId)), done : Dict Key Done }
+    { plan : Plan
+    , sources : Dict Key Source
+    , views : Dict String (Dict (List String) (List ModuleId))
+    , done : Dict Key Done
+    }
 
 
 ownSource : Written -> Source
@@ -298,18 +318,19 @@ viewOf { package, name } =
 run : Extent -> Bool -> Settings -> Catalog -> List Written -> Run
 run extent needsCore settings catalog written =
     let
-        sources =
-            (Dict.values catalog.packages |> List.concatMap (.sources >> Dict.values))
-                ++ List.map ownSource written
+        libraries =
+            Dict.values catalog.packages
+                |> List.concatMap (.sources >> Dict.values)
                 |> List.map (\source -> ( keyOf source.home, source ))
                 |> Dict.fromList
 
+        sources =
+            written
+                |> List.map ownSource
+                |> List.foldl (\source -> Dict.insert (keyOf source.home) source) libraries
+
         views =
-            Set.fromList ("app" :: Dict.keys catalog.packages)
-                |> Set.toList
-                |> List.map (\package -> ( package, visibleTo settings.listed catalog sources package ))
-                |> (::) ( "generated", visibleTo Nothing catalog sources "app" )
-                |> Dict.fromList
+            viewsOf settings catalog sources
 
         modules =
             case extent of
@@ -325,11 +346,7 @@ run extent needsCore settings catalog written =
                             else
                                 []
                     in
-                    sources
-                        |> Dict.keys
-                        |> List.filter (\( package, _ ) -> package == "app")
-                        |> List.append listing
-                        |> ledTo (\key -> Dict.get key sources |> Maybe.map (moduleOf catalog views)) Dict.empty
+                    reachedFrom listing (\key -> Dict.get key sources |> Maybe.map (moduleOf catalog views)) sources
 
         plan =
             { settings = settings, catalog = catalog, modules = modules, needsCore = needsCore }
@@ -337,7 +354,166 @@ run extent needsCore settings catalog written =
         wave groups before =
             groups |> List.concatMap (group plan before) |> List.foldl (\( key, done ) -> Dict.insert key done) before
     in
-    { plan = plan, views = views, done = groupsOf plan |> wavesOf plan |> List.foldl wave Dict.empty }
+    { plan = plan
+    , sources = sources
+    , views = views
+    , done = groupsOf plan |> wavesOf plan |> List.foldl wave Dict.empty
+    }
+
+
+viewsOf : Settings -> Catalog -> Dict Key Source -> Dict String (Dict (List String) (List ModuleId))
+viewsOf settings catalog sources =
+    Set.fromList ("app" :: Dict.keys catalog.packages)
+        |> Set.toList
+        |> List.map (\package -> ( package, visibleTo settings.listed catalog sources package ))
+        |> (::) ( "generated", visibleTo Nothing catalog sources "app" )
+        |> Dict.fromList
+
+
+{-| The project's own modules, those in the listing, and all that they lead to.
+-}
+reachedFrom : List Key -> (Key -> Maybe Module) -> Dict Key Source -> Dict Key Module
+reachedFrom listing find sources =
+    sources
+        |> Dict.keys
+        |> List.filter (\( package, _ ) -> package == "app")
+        |> List.append listing
+        |> ledTo find Dict.empty
+
+
+{-| What `run` gives for the project after these files were written anew and those with these names were deleted. A
+module is only checked again when it changed, or when what a module that it imports offers did. It is for a check
+without core, of what the project reaches.
+-}
+runAgain : List (List String) -> List Written -> Run -> Run
+runAgain deleted written before =
+    let
+        { settings, catalog } =
+            before.plan
+
+        rewritten =
+            written |> List.map ownSource |> List.map (\source -> ( keyOf source.home, source )) |> Dict.fromList
+
+        sources =
+            deleted
+                |> List.foldl (\name -> Dict.remove ( "app", name )) before.sources
+                |> Dict.union rewritten
+
+        -- What an import means depends on which modules there are, and not on what is in them.
+        isSameSet =
+            List.isEmpty deleted && Dict.size sources == Dict.size before.sources
+
+        views =
+            if isSameSet then
+                before.views
+
+            else
+                viewsOf settings catalog sources
+
+        find key =
+            case ( isSameSet && not (Dict.member key rewritten), Dict.get key before.plan.modules ) of
+                ( True, Just item ) ->
+                    Just item
+
+                _ ->
+                    Dict.get key sources |> Maybe.map (moduleOf catalog views)
+
+        modules =
+            reachedFrom [] find sources
+
+        plan =
+            { settings = settings, catalog = catalog, modules = modules, needsCore = False }
+
+        isKept key =
+            isSameSet && not (Dict.member key rewritten)
+    in
+    { plan = plan
+    , sources = sources
+    , views = views
+    , done =
+        groupsOf plan
+            |> wavesOf plan
+            |> List.foldl (waveAgain plan isKept before.done)
+                { done = Dict.empty, offers = Set.empty, places = Set.empty }
+            |> .done
+    }
+
+
+{-| What is done so far. `offers` has the modules that offer something else than before, and `places` those that say of
+something that it is declared elsewhere.
+-}
+type alias Again =
+    { done : Dict Key Done, offers : Set Key, places : Set Key }
+
+
+waveAgain : Plan -> (Key -> Bool) -> Dict Key Done -> List (List Key) -> Again -> Again
+waveAgain plan isKept earlier groups now =
+    let
+        sameAs key item one =
+            if List.any (\home -> Set.member home now.offers) item.edges.targets then
+                Nothing
+
+            else if List.any (\home -> Set.member home now.places) item.edges.targets then
+                -- Only errors tell where something else is declared.
+                if List.isEmpty one.errors then
+                    Just { one | examined = one.examined |> Maybe.map (withPlaces item) }
+
+                else
+                    Nothing
+
+            else
+                Just one
+
+        withPlaces item examined =
+            let
+                context =
+                    examined.context
+
+                origins =
+                    context.origins
+                        |> Dict.map (\key old -> Dict.get key now.done |> Maybe.map .origins |> Maybe.withDefault old)
+            in
+            { examined | context = { context | origins = origins } }
+
+        reused members =
+            case members of
+                [ key ] ->
+                    if isKept key then
+                        Maybe.map2 (sameAs key) (Dict.get key plan.modules) (Dict.get key earlier)
+                            |> Maybe.andThen identity
+                            |> Maybe.map (Tuple.pair key)
+
+                    else
+                        Nothing
+
+                -- Those that import one another have an error, and are looked at again.
+                _ ->
+                    Nothing
+
+        sorted members ( old, new ) =
+            case reused members of
+                Just one ->
+                    ( one :: old, new )
+
+                Nothing ->
+                    ( old, members :: new )
+
+        ( kept, wanted ) =
+            groups |> List.foldl sorted ( [], [] )
+
+        checked =
+            wanted |> List.concatMap (group plan now.done)
+
+        differs part ( key, done ) =
+            Maybe.map part (Dict.get key earlier) /= Just (part done)
+
+        changed part =
+            checked |> List.filter (differs part) |> List.map Tuple.first |> Set.fromList
+    in
+    { done = (kept ++ checked) |> List.foldl (\( key, done ) -> Dict.insert key done) now.done
+    , offers = changed .dependency |> Set.union now.offers
+    , places = changed .origins |> Set.union now.places
+    }
 
 
 {-| The modules with these keys and all that they import, added to those that were found before.
