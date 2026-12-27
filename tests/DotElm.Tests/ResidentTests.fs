@@ -84,8 +84,13 @@ let ``the next check is answered by the checker that stayed, and as well as by a
 let ``what the search found is told by the check after it`` () =
     inProject (fun folder _ ->
         leaveOne folder
-        let _, said = tool [ "check"; "--project"; folder ]
-        Assert.Contains("no rule or test notices if", said))
+        // While it still searches, a check only says so.
+        let isTold () =
+            let _, said = tool [ "check"; "--project"; folder ]
+            said.Contains "no rule or test notices if"
+            || (Assert.Contains("Now looking for rules that are missing.", said)
+                false)
+        waitUntil "what the search found" isTold)
 
 let private isRunning note =
     let access = Pipes.PipeOptions.CurrentUserOnly
