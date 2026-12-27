@@ -744,11 +744,14 @@ let private onLargeStack (work: unit -> unit) =
 let ``every repository Elm source is accepted by the grammar recogniser`` () =
     onLargeStack (fun () ->
         let rules = parseRules ()
-        let failures = [
-            for path, text in repositorySources () do
-                if not (acceptsGrammar rules text) then path
-        ]
-        Assert.True(failures.IsEmpty, String.Join("\n", failures |> Seq.truncate 40)))
+        // The recogniser is in this file.
+        let means = [ grammarBlock (); File.ReadAllText(Path.Combine(__SOURCE_DIRECTORY__, __SOURCE_FILE__)) ]
+        SeenBefore.withNew "grammar" means (repositorySources ()) snd (fun sources ->
+            let failures = [
+                for path, text in sources do
+                    if not (acceptsGrammar rules text) then path
+            ]
+            Assert.True(failures.IsEmpty, String.Join("\n", failures |> Seq.truncate 40))))
 
 [<Fact>]
 let ``wrong sources are refused by both parser and grammar`` () =

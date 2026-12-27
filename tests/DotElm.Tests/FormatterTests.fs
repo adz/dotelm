@@ -113,6 +113,21 @@ let private assertSafe text =
             Assert.Equal(None, again.Problem)
             Assert.Equal(outcome.Text, again.Text)
 
+/// What the formatter's answer depends on, besides the text.
+let private means () =
+    let formatter = (TestSurroundings.current ()).Formatter |> Option.defaultValue ""
+    let program = if File.Exists formatter then Convert.ToHexString(File.ReadAllBytes formatter) else formatter
+    [
+        program
+        File.ReadAllText(Path.Combine(root, "src/DotElm.Cli/Format.fs"))
+        File.ReadAllText(Path.Combine(__SOURCE_DIRECTORY__, __SOURCE_FILE__))
+        yield! SeenBefore.compilerParts [ "Formatted"; "Commented" ]
+    ]
+
+let private allSafe name (files: string seq) =
+    let texts = [ for file in files -> File.ReadAllText file ]
+    SeenBefore.withNew name (means ()) texts id (List.iter assertSafe)
+
 let private elm (lines: string list) = String.concat "\n" lines
 
 [<Fact>]
@@ -166,8 +181,7 @@ let ``formatting every repo Elm file keeps its tree and comments and is idempote
         ]
         |> List.sort
     Assert.NotEmpty files
-    for file in files do
-        assertSafe (File.ReadAllText file)
+    allSafe "formatter-repository" files
 
 [<Fact>]
 let ``formatting every corpus case keeps its tree and comments and is idempotent`` () =
@@ -181,8 +195,7 @@ let ``formatting every corpus case keeps its tree and comments and is idempotent
         |> Array.filter (fun (index, _) -> index % 5 = 0)
         |> Array.map snd
     Assert.NotEmpty files
-    for file in files do
-        assertSafe (File.ReadAllText file)
+    allSafe "formatter-corpus" files
 
 let private basePrograms = [
     elm [ "module Basic exposing (value)"; ""; "import List"; ""; "value : Int"; "value ="; "    List.sum [ 1, 2, 3 ]" ]

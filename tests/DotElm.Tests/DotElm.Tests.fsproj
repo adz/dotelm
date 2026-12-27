@@ -14,6 +14,7 @@
     <Compile Include="Screen.fs" />
     <Compile Include="TestSurroundings.fs" />
     <Compile Include="Libraries.fs" />
+    <Compile Include="SeenBefore.fs" />
     <Compile Include="Generated.fs" />
     <Compile Include="Proofs.fs" />
     <Compile Include="InElm.fs" />

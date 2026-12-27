@@ -7,7 +7,13 @@ While you work, use `mise run affected`. It builds, and runs only the tests that
 pass. `tools/Affected` reads the built assemblies, finds all the code that each test can reach, and leaves a test out only
 when none of that code changed, and none of the files that it could read. A comment, or a line that moved, affects only
 the tests that read source files. What passed is remembered in the shared Git folder, so another worktree with the same
-code does not repeat it. Run `mise run check` before a release: only that covers the scores, the speed and
+code does not repeat it.
+
+Tests that go through every Elm file of the repository, or of the corpus, look only at files they have not seen pass
+(`SeenBefore.fs`). Everything else that the answer depends on counts too, such as the grammar or the parser.
+`scripts/forget-seen.sh` makes them look at all files again, and `mise run check` begins its tests with that.
+
+Run `mise run check` before a release: only that covers the scores, the speed and
 installing.
 
 | Part | Proof |
