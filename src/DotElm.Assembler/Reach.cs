@@ -75,7 +75,14 @@ public sealed class Reach
             isAfterPlace = false;
             if (line.IsEmpty || line.StartsWith(".line ") || line.StartsWith(".local ") || line.StartsWith(".names"))
                 continue;
-            if (line.StartsWith(".source "))
+            if (line.StartsWith(".type "))
+            {
+                var type = line[6..];
+                var space = type.IndexOf(' ');
+                parts[type[..space].ToString()] = part = new Part();
+                Say(part, type[space..]);
+            }
+            else if (line.StartsWith(".source "))
                 source = $"ldstr {line[8..]} ";
             else if (line.StartsWith(".class "))
             {
@@ -136,7 +143,7 @@ public sealed class Reach
         {
             var end = line.IndexOfAny(between);
             var word = end < 0 ? line : line[..end];
-            if (word.Length > 1 && word[0] is '^' or '@' or '$' && char.IsAsciiDigit(word[1]))
+            if (word.Length > 1 && word[0] is '^' or '@' or '$' or '%' && char.IsAsciiDigit(word[1]))
             {
                 words.Append('#').Append(word[1..].TrimStart("0123456789"));
                 part.Names.Add(word.ToString());

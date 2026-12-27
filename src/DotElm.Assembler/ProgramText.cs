@@ -58,6 +58,7 @@ sealed class ProgramText
 {
     readonly string text;
     readonly List<ClassText> classes = [];
+    readonly List<Piece> types = [];
     MethodText? method;
     FieldText? field;
     Piece source;
@@ -65,10 +66,11 @@ sealed class ProgramText
 
     ProgramText(string text) => this.text = text;
 
-    public static List<ClassText> Read(string text)
+    /// <summary>The classes, and by its number each type that the text gives in full only once.</summary>
+    public static (List<ClassText> Classes, List<Piece> Types) Read(string text)
     {
         var reading = new ProgramText(text);
-        for (var start = 0; start < text.Length; )
+        for (var start = reading.Types(); start < text.Length; )
         {
             var end = text.IndexOf('\n', start);
             if (end < 0)
@@ -77,7 +79,21 @@ sealed class ProgramText
             start = end + 1;
         }
         reading.EndCode(text.Length);
-        return reading.classes;
+        return (reading.classes, reading.types);
+    }
+
+    /// <summary>Reads the types, which come first and in the order of their numbers. Gives where they end.</summary>
+    int Types()
+    {
+        var start = 0;
+        while (text.AsSpan(start).StartsWith(".type "))
+        {
+            var end = text.IndexOf('\n', start);
+            var type = text.IndexOf(' ', start + ".type ".Length) + 1;
+            types.Add(new Piece(type, end - type));
+            start = end + 1;
+        }
+        return start;
     }
 
     void EndCode(int at)

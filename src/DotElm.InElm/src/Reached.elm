@@ -7,11 +7,12 @@ import Checked exposing (ModuleId, Type(..), TypeName, typeName)
 import Dict exposing (Dict)
 import Flat exposing (Code(..), Given, Method, Op)
 import Flattening exposing (Layout)
+import Naming exposing (Names)
 import Set exposing (Set)
 
 
 {-| `records` has the names of the fields of each record, and `labels` those that any record may have. `closures` are
-the methods that are used as function values.
+the methods that are used as function values, and `known` has the types that get a number.
 -}
 type alias Reached =
     { records : Set (List String)
@@ -19,6 +20,7 @@ type alias Reached =
     , types : Set TypeName
     , closures : Set Int
     , uses : Dict String Use
+    , known : Naming.Known
     }
 
 
@@ -30,14 +32,23 @@ type alias Use =
 
 {-| `isOutside` says which types have a class already.
 -}
-inside : (TypeName -> Bool) -> Dict TypeName Layout -> List Method -> Reached
-inside isOutside types methods =
+inside : (TypeName -> Bool) -> Names -> Dict TypeName Layout -> List Method -> Reached
+inside isOutside names types methods =
     let
         empty =
-            { records = Set.empty, labels = Set.empty, types = Set.empty, closures = Set.empty, uses = Dict.empty }
+            { records = Set.empty
+            , labels = Set.empty
+            , types = Set.empty
+            , closures = Set.empty
+            , uses = Dict.empty
+            , known = Dict.empty
+            }
 
         all kinds found =
-            kinds |> List.foldl (seen isOutside types) found
+            kinds |> List.foldl one found
+
+        one kind found =
+            { found | known = Naming.noted names kind found.known } |> seen isOutside types kind
 
         keys =
             methods |> List.map (\method -> ( method.id, method.keys )) |> Dict.fromList

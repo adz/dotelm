@@ -159,3 +159,47 @@ let ``what is moved or added elsewhere changes nothing`` () =
 
 [<Fact>]
 let ``a value that does not exist has none`` () = Assert.False((Reach "").From("Shop.PriceTests", "prices").HasValue)
+
+/// A function that takes a type which the text gives in full only once.
+let private taking number (kind: string) =
+    let types = [ for index in 0 .. number - 1 -> $".type %%{index} DotElm.ElmList<string>\n" ]
+    let text = [
+        $".type %%{number} {kind}"
+        ".class 1048961 0 M"
+        ".method 22 0 0 sum"
+        $".takes %%{number}"
+        ".returns int64"
+        ".locals "
+        "ret"
+    ]
+    (Reach(String.concat "" types + String.concat "\n" text).From("M", "sum")).Value
+
+[<Fact>]
+let ``another type counts, and the number that it has does not`` () =
+    let start = taking 0 "Record_a_b<int64,string>"
+    Assert.Equal(start, taking 3 "Record_a_b<int64,string>")
+    Assert.NotEqual(start, taking 0 "Record_a_b<float64,string>")
+
+/// Each record has the one before it twice, so written in full the last type would have 4,096 parts.
+[<Fact>]
+let ``the text of a program stays short however large its types are`` () =
+    let depth = 12
+    let level index =
+        if index = 0 then
+            "level0 : { left : Int, right : Int }\nlevel0 =\n    { left = 1, right = 2 }\n"
+        else
+            $"level{index} =\n    {{ left = level{index - 1}, right = level{index - 1} }}\n"
+    let price = "module Shop.Price exposing (..)\n\n\n" + String.concat "\n\n" (List.init depth level)
+    let path = String.replicate (depth - 1) ".left"
+    let tests =
+        "module Shop.PriceTests exposing (deep)\n\nimport Expect\nimport Shop.Price as Price\n"
+        + "import Test exposing (Test, test)\n\n\ndeep : Test\ndeep =\n"
+        + $"    test \"deep\" <| \\_ -> Price.level{depth - 1}{path}.left |> Expect.equal 1\n"
+    inProject price tests (fun folder ->
+        let found =
+            Assembled.tests id "Tests" folder own false (sourcesIn folder)
+            |> Result.defaultWith (fun refusal -> failwith $"{refusal}")
+        let longest = found.Text.Split '\n' |> Array.map _.Length |> Array.max
+        Assert.True(longest < 2000, $"a line has {longest} characters")
+        let answers = outcomes (TestSuite.nothingPassed ()) folder |> fst |> List.map snd
+        Assert.Equal<string list>([ "V001" ], answers))

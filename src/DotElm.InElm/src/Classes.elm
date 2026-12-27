@@ -38,6 +38,7 @@ type alias Env =
     , sites : Dict ( String, List String ) (Array Range)
     , homes : Dict ( String, List String ) Home
     , roots : Set TypeName
+    , known : Naming.Known
     }
 
 
@@ -53,7 +54,11 @@ write :
 write request outside schemes homes program =
     let
         reached =
-            Reached.inside (\name -> Dict.member name outside.classes || isBasic name) program.types program.methods
+            Reached.inside
+                (\name -> Dict.member name outside.classes || isBasic name)
+                (Naming.inClass outside.classes program.types Dict.empty [])
+                program.types
+                program.methods
 
         env =
             { outside = outside
@@ -63,6 +68,7 @@ write request outside schemes homes program =
             , sites = homes |> Dict.map (\_ { sites } -> Array.fromList sites)
             , homes = homes
             , roots = request.roots |> List.map typeName |> Set.fromList
+            , known = reached.known
             }
 
         types =
@@ -81,9 +87,13 @@ write request outside schemes homes program =
 
 assembly : Request -> Env -> Reached -> List Layout -> String
 assembly request env reached types =
-    [ Set.toList reached.labels |> List.concatMap label
+    [ Dict.toList reached.known
+        |> List.map (\( text, number ) -> ( number, ".type " ++ Naming.numbered number ++ " " ++ text ))
+        |> List.sort
+        |> List.map Tuple.second
+    , Set.toList reached.labels |> List.concatMap label
     , Set.toList reached.records |> List.concatMap record
-    , homeClasses env types (Instructions.write env.outside env.schemes env.homes env.program)
+    , homeClasses env types (Instructions.write env.outside env.schemes env.homes env.known env.program)
     , types |> List.concatMap (custom env)
     , Set.toList reached.closures
         |> List.filterMap (\id -> Dict.get id env.methods)
@@ -114,12 +124,12 @@ hasAccessor called =
 
 inClass : Env -> List Type -> Names
 inClass env =
-    Naming.inClass env.outside.classes env.program.types
+    Naming.inClass env.outside.classes env.program.types env.known
 
 
 inMethod : Env -> List Type -> Names
 inMethod env =
-    Naming.inMethod env.outside.classes env.program.types
+    Naming.inMethod env.outside.classes env.program.types env.known
 
 
 

@@ -4,10 +4,13 @@ module Naming exposing
     , className
     , classTypes
     , generic
+    , Known
     , homeName
     , inClass
     , inMethod
     , labelText
+    , noted
+    , numbered
     , recordName
     , typeText
     )
@@ -24,7 +27,8 @@ import Flattening exposing (Layout)
 
 {-| `classes` has the .NET class of each type that a library has one for, and `types` those of the program. `variables`
 and `rows` have the place of each type variable and open record among the types that the class or method is generic in,
-and `own` is what stands before that place.
+and `own` is what stands before that place. `known` has the number of each type that the text of the program gives in
+full only once.
 -}
 type alias Names =
     { classes : Dict TypeName String
@@ -32,26 +36,32 @@ type alias Names =
     , variables : Dict Int Int
     , rows : List ( Type, Int )
     , own : String
+    , known : Known
     }
 
 
-inMethod : Dict TypeName String -> Dict TypeName Layout -> List Type -> Names
+type alias Known =
+    Dict String Int
+
+
+inMethod : Dict TypeName String -> Dict TypeName Layout -> Known -> List Type -> Names
 inMethod =
     within "!!"
 
 
-inClass : Dict TypeName String -> Dict TypeName Layout -> List Type -> Names
+inClass : Dict TypeName String -> Dict TypeName Layout -> Known -> List Type -> Names
 inClass =
     within "!"
 
 
-within : String -> Dict TypeName String -> Dict TypeName Layout -> List Type -> Names
-within own classes types keys =
+within : String -> Dict TypeName String -> Dict TypeName Layout -> Known -> List Type -> Names
+within own classes types known keys =
     { classes = classes
     , types = types
     , variables = keys |> List.indexedMap variableAt |> List.filterMap identity |> Dict.fromList
     , rows = keys |> List.indexedMap (\index key -> ( key, index ))
     , own = own
+    , known = known
     }
 
 
@@ -83,11 +93,81 @@ coreName name =
         ""
 
 
+{-| A type is a word, or a class and the types that it is given.
+-}
+type Shape
+    = Word String
+    | Given String (List Type)
+
+
 typeText : Names -> Type -> String
 typeText names kind =
+    case shape names kind of
+        Word word ->
+            word
+
+        Given class [] ->
+            class
+
+        Given class items ->
+            let
+                text =
+                    class ++ generic (List.map (typeText names) items)
+            in
+            Dict.get text names.known |> Maybe.map numbered |> Maybe.withDefault text
+
+
+numbered : Int -> String
+numbered number =
+    "%" ++ String.fromInt number
+
+
+{-| Gives a number to each part of this type that is longer than a number and the same everywhere. The text of a part
+has the numbers of the parts in it, so it stays short however large the type is.
+-}
+noted : Names -> Type -> Known -> Known
+noted names kind known =
+    note names kind known |> Tuple.second
+
+
+note : Names -> Type -> Known -> ( String, Known )
+note names kind known =
+    case shape names kind of
+        Word word ->
+            ( word, known )
+
+        Given class [] ->
+            ( class, known )
+
+        Given class items ->
+            let
+                step item ( texts, found ) =
+                    note names item found |> Tuple.mapFirst (\part -> part :: texts)
+
+                ( parts, next ) =
+                    List.foldl step ( [], known ) items
+
+                text =
+                    class ++ generic (List.reverse parts)
+            in
+            case Dict.get text next of
+                Just number ->
+                    ( numbered number, next )
+
+                Nothing ->
+                    -- A type variable is known only inside its method or class.
+                    if String.length text < 24 || String.contains "?" text || String.contains "!" text then
+                        ( text, next )
+
+                    else
+                        ( numbered (Dict.size next), Dict.insert text (Dict.size next) next )
+
+
+shape : Names -> Type -> Shape
+shape names kind =
     case kind of
         Checked.Variable id ->
-            Dict.get id names.variables |> Maybe.map (placed names) |> Maybe.withDefault "?"
+            Dict.get id names.variables |> Maybe.map (placed names) |> Maybe.withDefault "?" |> Word
 
         Checked.Record _ (Just _) ->
             names.rows
@@ -95,44 +175,45 @@ typeText names kind =
                 |> List.head
                 |> Maybe.map (Tuple.second >> placed names)
                 |> Maybe.withDefault "?"
+                |> Word
 
         Checked.Record fields Nothing ->
-            recordName (Dict.keys fields) ++ generic (Dict.values fields |> List.map (typeText names))
+            Given (recordName (Dict.keys fields)) (Dict.values fields)
 
         Checked.Unit ->
-            "DotElm.Unit"
+            Word "DotElm.Unit"
 
         Function argument result ->
-            "DotElm.Fn<" ++ typeText names argument ++ "," ++ typeText names result ++ ">"
+            Given "DotElm.Fn" [ argument, result ]
 
         Checked.Tuple items ->
-            "DotElm.ElmTuple" ++ generic (List.map (typeText names) items)
+            Given "DotElm.ElmTuple" items
 
         Named name items ->
             case ( coreName name, items ) of
                 ( "Int", [] ) ->
-                    "int64"
+                    Word "int64"
 
                 ( "Float", [] ) ->
-                    "float64"
+                    Word "float64"
 
                 ( "Bool", [] ) ->
-                    "bool"
+                    Word "bool"
 
                 ( "Char", [] ) ->
-                    "System.Text.Rune"
+                    Word "System.Text.Rune"
 
                 ( "String", [] ) ->
-                    "string"
+                    Word "string"
 
-                ( "List", [ item ] ) ->
-                    "DotElm.ElmList<" ++ typeText names item ++ ">"
+                ( "List", [ _ ] ) ->
+                    Given "DotElm.ElmList" items
 
                 _ ->
-                    className names name ++ generic (classTypes names name items)
+                    Given (className names name) (classTypes names name items)
 
         Poison _ ->
-            "?"
+            Word "?"
 
 
 recordName : List String -> String
@@ -168,7 +249,7 @@ homeName home =
             ++ name
 
 
-classTypes : Names -> GlobalName -> List Type -> List String
+classTypes : Names -> GlobalName -> List Type -> List Type
 classTypes names name items =
     case ( Dict.member (typeName name) names.classes, Dict.get (typeName name) names.types ) of
         ( False, Just layout ) ->
@@ -176,10 +257,10 @@ classTypes names name items =
                 given =
                     List.map2 (\{ id } item -> ( id, item )) layout.info.parameters items |> Dict.fromList
             in
-            layout.keys |> List.map (Flat.substitute given >> typeText names)
+            layout.keys |> List.map (Flat.substitute given)
 
         _ ->
-            items |> List.map (typeText names)
+            items
 
 
 caseText : Names -> Core.Case -> Type -> String
@@ -188,7 +269,7 @@ caseText names constructor kind =
         types =
             case kind of
                 Named name items ->
-                    classTypes names name items
+                    classTypes names name items |> List.map (typeText names)
 
                 _ ->
                     [ "?" ]

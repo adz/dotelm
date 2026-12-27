@@ -118,8 +118,14 @@ type alias State =
 
 {-| The instructions of each method, by its number.
 -}
-write : Outside -> Dict String Scheme -> Dict ( String, List String ) Home -> Flattening.Program -> List Written
-write outside schemes homes program =
+write :
+    Outside
+    -> Dict String Scheme
+    -> Dict ( String, List String ) Home
+    -> Naming.Known
+    -> Flattening.Program
+    -> List Written
+write outside schemes homes known program =
     let
         externals =
             outside.functions
@@ -140,7 +146,7 @@ write outside schemes homes program =
             homes |> Dict.map (\_ { sites } -> Array.fromList sites)
 
         env method =
-            { names = Naming.inMethod outside.classes program.types method.keys
+            { names = Naming.inMethod outside.classes program.types known method.keys
             , externals = externals
             , methods = methods
             , method = method
@@ -432,7 +438,7 @@ fits outside types binding scheme =
             taken (List.length binding.parameters) scheme.body []
 
         names =
-            Naming.inMethod outside.classes types (List.map Checked.Variable order)
+            Naming.inMethod outside.classes types Dict.empty (List.map Checked.Variable order)
     in
     (binding.count == List.length scheme.variables)
         && (binding.count == List.length order)
@@ -483,7 +489,7 @@ unfit outside types view binding scheme =
             taken (List.length binding.parameters) scheme.body []
 
         names =
-            Naming.inMethod outside.classes types (List.map Checked.Variable order)
+            Naming.inMethod outside.classes types Dict.empty (List.map Checked.Variable order)
 
         method =
             shownMethod binding.method

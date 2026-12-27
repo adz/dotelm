@@ -25,9 +25,9 @@ public static class Assembler
         Func<string, Source> sourceOf
     )
     {
-        var classes = ProgramText.Read(text);
+        var (classes, types) = ProgramText.Read(text);
         var rows = new MetadataBuilder();
-        var references = new References(rows, libraries);
+        var references = new References(rows, libraries, [.. types.Select(type => type.Of(text).ToString())]);
         var identity = rows.ReserveGuid();
         rows.AddModule(0, rows.GetOrAddString(name + ".dll"), identity.Handle, default, default);
         rows.AddAssembly(

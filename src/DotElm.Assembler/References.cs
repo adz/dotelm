@@ -23,9 +23,15 @@ sealed class References
     public Dictionary<string, TypeDefinitionHandle> Classes { get; } = [];
     public Dictionary<string, Own> Members { get; } = [];
 
-    public References(MetadataBuilder rows, IReadOnlyList<Assembly> libraries)
+    /// <summary>What <c>%7</c> stands for: a type that the text gives in full once, and its signature.</summary>
+    readonly string[] texts;
+    readonly byte[]?[] signatures;
+
+    public References(MetadataBuilder rows, IReadOnlyList<Assembly> libraries, string[] texts)
     {
         this.rows = rows;
+        this.texts = texts;
+        signatures = new byte[]?[texts.Length];
         outside = new Outside(rows, libraries);
         knownMembers = members.GetAlternateLookup<ReadOnlySpan<char>>();
         knownTypes = types.GetAlternateLookup<ReadOnlySpan<char>>();
@@ -94,6 +100,8 @@ sealed class References
             to.WriteByte(isMethods ? (byte)0x1e : (byte)0x13);
             to.WriteCompressedInteger(int.Parse(text[(isMethods ? 2 : 1)..]));
         }
+        else if (text[0] == '%')
+            to.WriteBytes(Signature(int.Parse(text[1..])));
         else if (Basic(text) is { } basic)
             to.WriteByte(Outside.Basic[basic]);
         else
@@ -111,6 +119,15 @@ sealed class References
             if (!given.IsEmpty)
                 All(to, given);
         }
+    }
+
+    byte[] Signature(int number)
+    {
+        if (signatures[number] is { } made)
+            return made;
+        var to = new BlobBuilder();
+        Encode(to, texts[number]);
+        return signatures[number] = to.ToArray();
     }
 
     /// <summary>How many types there are, and each of them.</summary>
@@ -176,7 +193,7 @@ sealed class References
         EntityHandle made;
         if (Basic(text) is { } basic)
             made = outside.Type(basic);
-        else if (text[0] == '!' || text[^1] is '>' or ']')
+        else if (text[0] is '!' or '%' || text[^1] is '>' or ']')
         {
             var to = new BlobBuilder();
             Encode(to, text);
@@ -209,7 +226,7 @@ sealed class References
         var colon = text.IndexOf("::");
         var owner = colon < 0 ? text : text[..colon];
         Split(colon < 0 ? ".ctor" : text[(colon + 2)..], out var name, out var types);
-        Split(owner, out var home, out var around);
+        Split(owner[0] == '%' ? texts[int.Parse(owner[1..])] : owner, out var home, out var around);
         if (ownClasses.ContainsKey(home))
         {
             var own = Members[$"{home}::{name}"];
