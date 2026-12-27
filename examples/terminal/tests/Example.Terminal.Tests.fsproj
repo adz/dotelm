@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><IsTestProject>true</IsTestProject><IsPackable>false</IsPackable></PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../../tests/DotElm.Tests/Libraries.fs" Link="Libraries.fs" />
     <Compile Include="TerminalTests.fs" />
     <ProjectReference Include="../../../packages/terminal/DotElm.Terminal.csproj" />
     <ProjectReference Include="../../../src/DotElm.Cli/DotElm.Cli.fsproj" />

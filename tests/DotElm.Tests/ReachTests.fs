@@ -7,11 +7,8 @@ open System.IO
 open DotElm.Assembling
 open DotElm.Cli
 open DotElm.Cli.Host
-open DotElm.Compiler
-open DotElm.Compiler.Checking
+open DotElm.Tests.Libraries
 open Xunit
-
-let private none: Native.Own = { RepeatedImports = RepeatedImports.Refused; Folders = []; Code = []; Listed = None }
 
 let private assemblies = typeof<DotElm.Core.Order>.Assembly :: DotElm.Cli.Libraries.officialCode
 
@@ -63,7 +60,7 @@ counts =
 """
 
 let private inProject (price: string) (tests: string) (work: string -> 'answer) =
-    DotElm.Tests.Libraries.quickCompiler.Force() |> ignore
+    quickCompiler.Force() |> ignore
     let folder = Directory.CreateTempSubdirectory "dotelm-reach"
     try
         for path, text in [ "src/Shop/Price.elm", price; "tests/Shop/PriceTests.elm", tests ] do
@@ -74,25 +71,28 @@ let private inProject (price: string) (tests: string) (work: string -> 'answer) 
     finally
         folder.Delete true
 
+let private sourcesIn folder = Project.checks folder |> Host.run |> Result.defaultWith (string >> failwith)
+
 /// The fingerprints of `prices` and `counts` in a project with these two modules.
 let private reached price tests =
     inProject price tests (fun folder ->
-        let sources = Project.checks folder |> Host.run |> Result.defaultWith (string >> failwith)
-        let text =
-            Assembled.tests id "Tests" folder none false sources
-            |> Option.defaultWith (fun () -> failwith "refused")
-            |> fun (_, text, _) -> text
-        let reach = Reach text
+        let found =
+            Assembled.tests id "Tests" folder own false (sourcesIn folder)
+            |> Result.defaultWith (fun refusal -> failwith $"{refusal}")
+        let reach = Reach found.Text
         let from name = reach.From("Shop.PriceTests", name)
         Assert.True((from "prices").HasValue && (from "counts").HasValue)
         (from "prices").Value, (from "counts").Value)
 
 let private before = lazy (reached price tests)
 
-/// What stays the same after an edit of the module that is tested: `prices` and `counts`.
-let private afterEdit (old: string) (changed: string) =
+let private edited (old: string) (changed: string) =
     Assert.Contains(old, price)
-    let prices, counts = reached (price.Replace(old, changed)) tests
+    price.Replace(old, changed)
+
+/// What stays the same after an edit of the module that is tested: `prices` and `counts`.
+let private afterEdit old changed =
+    let prices, counts = reached (edited old changed) tests
     prices = fst before.Value, counts = snd before.Value
 
 [<Fact>]
@@ -104,29 +104,45 @@ let ``only the tests that reach a change get another fingerprint`` () =
 let ``a change behind a function that is passed on counts`` () =
     Assert.Equal((false, true), afterEdit "((+) price)" "((*) price)")
 
-/// What each test gives, in words. `passed` holds the tests that need not run again.
+/// What each test gives, in words, and how many did not run. `passed` holds the tests that need not run again.
 let private outcomes passed folder =
-    TestSuite.alone none assemblies folder false passed (TestSurroundings.current ())
-    |> Option.map (fun (report, _) ->
-        [ for item in report.Results -> item.Diagnostic.Id, item.Diagnostic.Code ], report.Work.Reused)
+    let sources = sourcesIn folder
+    let surroundings = TestSurroundings.current ()
+    let report =
+        match TestSuite.remembering own assemblies folder false passed surroundings sources with
+        | Some(report, _) -> report
+        | None -> failwith "The project has rules."
+    [ for item in report.Results -> item.Diagnostic.Id, item.Diagnostic.Code ], Option.defaultValue 0 report.Work.Reused
 
 [<Fact>]
 let ``leaving out what a change can't reach never changes the answer`` () =
+    let changes = [
+        "300", "301"
+        "300", "299 + 1"
+        "500", "501"
+        "Small ->",
+        "Small ->\n            200\n\n        Large ->\n            500\n\n\nunused size =\n    case size of\n        Small ->"
+        "((+) price)", "((*) price)"
+        "((+) price)", "((-) price)"
+        "List.sum", "List.product"
+        "[ delivery size ]", "[ delivery size, 0 ]"
+        "[ delivery size ]", "[ delivery Large ]"
+        "count + 1", "count + 2"
+        "count + 1", "1 + count"
+        "count + 1", "count"
+    ]
     inProject price tests (fun folder ->
         let passed = TestSuite.nothingPassed ()
         outcomes passed folder |> ignore
-        let mutable compared, reused = 0, 0
-        for change in Mutations.generate price do
-            File.WriteAllText(Path.Combine(folder, "src", "Shop", "Price.elm"), change.Source)
-            match outcomes (TestSuite.nothingPassed ()) folder, outcomes passed folder with
-            | Some(all, _), Some(some, left) ->
-                Assert.Equal<(string * string) list>(all, some)
-                compared <- compared + 1
-                reused <- reused + Option.defaultValue 0 left
-            | None, None -> ()
-            | other -> failwith $"{other}"
+        let mutable reused = 0
+        for old, changed in changes do
+            File.WriteAllText(Path.Combine(folder, "src", "Shop", "Price.elm"), edited old changed)
+            let all, _ = outcomes (TestSuite.nothingPassed ()) folder
+            let some, left = outcomes passed folder
+            Assert.Equal<(string * string) list>(all, some)
+            reused <- reused + left
         // Otherwise this would say nothing.
-        Assert.True(compared > 8 && reused > 4, $"{compared} programs, {reused} tests left out"))
+        Assert.True(reused > 6, $"{reused} tests left out"))
 
 [<Fact>]
 let ``what is moved or added elsewhere changes nothing`` () =

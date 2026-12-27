@@ -46,7 +46,7 @@ let ``a build tells what each step took, and makes the same program`` () =
         | (0, "build", all) :: parts ->
             Assert.All(parts, fun (depth, _, _) -> Assert.Equal(2, depth))
             let names = [ for _, name, _ in parts -> name ]
-            Assert.Equal<string list>([ "its .NET code"; "the compiler in Elm"; "writing the file" ], names)
+            Assert.Equal<string list>([ "the compiler in Elm (2 times)"; "its .NET code"; "writing the file" ], names)
             // Each may be rounded up by half a millisecond.
             Assert.InRange(parts |> List.sumBy (fun (_, _, time) -> time), 1, all + parts.Length)
         | other -> failwith $"{other}"
@@ -67,8 +67,8 @@ let ``a check tells how long proofs and tests took`` () =
             ("module ShelfTests exposing (suite)\n\nimport Expect\nimport Shelf\nimport Test exposing (Test)\n\n"
              + "suite : Test\nsuite =\n    Test.test \"more\" (\\_ -> Expect.equal 1 (Shelf.more 0))\n")
         let _, told = run [ "check"; "--alone"; "--timings"; "--project"; folder.FullName ]
-        let names = [ for depth, name, _ in stepsIn told -> depth, name ]
-        for step in [ 2, "the packages for tests"; 2, "proving the rules"; 2, "the tests"; 4, "running them" ] do
+        let names = [ for _, name, _ in stepsIn told -> name ]
+        for step in [ "the tests"; "running them"; "their program" ] do
             Assert.Contains(step, names)
     finally
         folder.Delete true

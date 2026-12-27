@@ -9,8 +9,7 @@ open Axial
 open Axial.FileSystem
 open DotElm.Cli.Host
 open DotElm.Cli.RecordingFile
-open DotElm.Compiler
-open DotElm.Compiler.Checking
+open DotElm.Cli.Sources
 open DotElm.Programs
 
 type private KeptFile = {
@@ -125,87 +124,18 @@ let private evaluateKeptFile project state runner file =
     | Error message -> recordingFinding file.Relative (identifierOf file) file.Logic "V002" message ""
     | Ok recording -> keptFinding project file (Replay.evaluateState state runner file.Logic recording)
 
-let private logicKey (graph: Core.Functions.Graph) (modules: Map<ModuleId, Core.Module>) (logicName: string) =
-    match logicName.LastIndexOf '.' with
-    | mark when mark > 0 && mark < logicName.Length - 1 ->
-        let moduleName = logicName.Substring(0, mark)
-        let functionName = logicName.Substring(mark + 1)
-        let parts = moduleName.Split '.' |> List.ofArray
-        match modules |> Map.tryFindKey (fun id _ -> id.Package = Project.package && id.Name = parts) with
-        | Some id ->
-            let name = { Module = id; Name = functionName }
-            let code = if graph.Definitions.ContainsKey name then (graph.Fingerprint [ name ]).ToString("x32") else ""
-            let owner = modules[id]
-            let conditions =
-                owner.Conditions
-                |> List.filter (fun condition -> condition.Function.Name = functionName)
-                |> List.map (fun condition ->
-                    match condition.Kind with
-                    | Requires -> "requires:" + condition.Text
-                    | Ensures -> "ensures:" + condition.Text)
-                |> String.concat "\n"
-            let stateType =
-                owner.Definitions
-                |> List.collect snd
-                |> List.tryFind (fun definition -> definition.Name.Name = functionName)
-                |> Option.bind (fun definition -> Arrows.split definition.Body.Type |> fst |> List.tryItem 1)
-            let invariants =
-                match stateType with
-                | None -> ""
-                | Some target ->
-                    modules
-                    |> Map.toSeq
-                    |> Seq.filter (fun (moduleId, _) -> moduleId.Package = Project.package)
-                    |> Seq.collect (fun (_, module') -> module'.Invariants)
-                    |> Seq.filter (fun invariant -> invariant.Target = target)
-                    |> Seq.map (fun invariant -> invariant.Text)
-                    |> String.concat "\n"
-            $"{code}\n{conditions}\n{invariants}"
-        | None -> ""
-    | _ -> ""
-
-/// Repeats recordings under `tests/recordings` and keeps answers by logic fingerprint, so watch does not repeat
-/// them when nothing they call changed.
-type Checker
-    (project: string, catalog: Bootstrap.Catalog, assemblies: Reflection.Assembly list, surroundings: Surroundings) =
-    let mutable cache: Map<string, string * string * Verification.Finding list> = Map.empty
-    member _.Check
-        (held: Held.Held)
-        (reply: DotElm.Compiler.Checking.Session.Reply)
-        (modules: unit -> Map<ModuleId, Core.Module>)
-        : Verification.Finding list =
+/// Repeats recordings under `tests/recordings`.
+type Checker(project: string, library: Native.Own, assemblies: Reflection.Assembly list, surroundings: Surroundings) =
+    member _.Check(sources: SourceFile list) : Verification.Finding list =
         match Host.run (keptFiles project) with
         | Error message -> [
             recordingFinding "tests/recordings" "recordings" "" "V002" $"The recordings could not be read: {message}" ""
           ]
         | Ok files when files.IsEmpty -> []
         | Ok files ->
-            let modules = modules ()
-            let definitions =
-                modules
-                |> Map.toSeq
-                |> Seq.collect (fun (_, owner) -> Core.Definitions.ofModule owner)
-                |> Seq.map (fun definition -> definition.Name, definition)
-                |> Map.ofSeq
-            let graph = Core.Functions.Graph definitions
-            let pending =
-                files
-                |> List.filter (fun file ->
-                    let key = logicKey graph modules file.Logic
-                    match Map.tryFind file.Relative cache with
-                    | Some(cachedKey, content, _) when cachedKey = key && content = file.Content -> false
-                    | _ -> true)
-            if not pending.IsEmpty then
-                use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L, surroundings)
-                let state = Replay.stateFor project catalog assemblies held reply surroundings
-                for file in pending do
-                    let key = logicKey graph modules file.Logic
-                    let findings = [ evaluateKeptFile project state runner file ]
-                    cache <- cache.Add(file.Relative, (key, file.Content, findings))
-            files
-            |> List.choose (fun file ->
-                Map.tryFind file.Relative cache |> Option.map (fun (_, _, findings) -> findings))
-            |> List.concat
+            use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L, surroundings)
+            let state = Replay.stateFor project library assemblies sources surroundings
+            files |> List.map (evaluateKeptFile project state runner)
 
 let private approveDifference project state runner file recording =
     match Replay.newOutputs state runner file.Logic recording with
@@ -254,7 +184,7 @@ let matchesKept (project: string) (selection: string) : bool =
 /// Writes new outputs for kept recordings whose decisions changed, only when the whole recording then passes.
 let approve
     (project: string)
-    (catalog: Bootstrap.Catalog)
+    (library: Native.Own)
     (assemblies: Reflection.Assembly list)
     (surroundings: Surroundings)
     (selection: string option)
@@ -266,7 +196,7 @@ let approve
         if chosen.IsEmpty then
             Ok([], [])
         else
-            match Replay.stateFromProject project catalog assemblies surroundings with
+            match Replay.stateFromProject project library assemblies surroundings with
             | Error message -> Error message
             | Ok state ->
                 use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L, surroundings)

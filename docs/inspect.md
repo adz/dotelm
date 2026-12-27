@@ -19,7 +19,7 @@ The answer includes the value `5` with type `Int`. Private names in the selected
 | `check` | none | Whether the program is right: types, rules and tests in one report, and what no rule or test would notice |
 | `prove` | `rule`, or none | One Bool rule as text, or all exposed Bool rules under `checks/` and `tests/` |
 | `test` | `test`, `count`, `seed` (optional) | Whether the Elm tests passed, and what did not ([test.md](test.md)) |
-| `mutate` | `count`, `seed`, `full` (optional) | Code changes caught by conditions, missed changes and prover bugs |
+| `mutate` | `count`, `seed` (optional) | Code changes caught by conditions, and missed changes |
 | `format` | `text`, or `files` | Formatted text, or files formatted in place with the changed paths |
 
 ## Before changing a function

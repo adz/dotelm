@@ -47,6 +47,9 @@ static __attribute__((noreturn, cold)) void fault(const char* what) {
 // and all of that is given back at once when its result has been copied out.
 
 #define CHUNK (1 << 20)
+#ifndef LARGE
+#define LARGE ((size_t)1 << 25)
+#endif
 #ifndef AREA
 #define AREA ((size_t)1 << 36)
 #endif
@@ -116,11 +119,20 @@ static void enter(void) {
   working = 1;
 }
 
+// How much of the area the last work took.
+static __thread size_t worked;
+
 static void leave(void) {
   leaving(work, next_free);
+  worked = (next_free - work) * 8;
   next_free = kept_free;
   free_end = kept_end;
   working = 0;
+}
+
+// After the copying. Each thread has an area, and one that once was large would keep its memory from all others.
+static void give_back(void) {
+  if (worked > LARGE) madvise(work, worked, MADV_DONTNEED);
 }
 
 // NUMBERS

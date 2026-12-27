@@ -52,7 +52,7 @@ total shapes =
 name { width } = width
 """
 
-type private Session(files: (string * string) list, arguments: string list, parameters: string -> obj) =
+type private EditorSession(files: (string * string) list, arguments: string list, parameters: string -> obj) =
     let folder = Directory.CreateTempSubdirectory("dotelm #").FullName
     do
         File.WriteAllText(Path.Combine(folder, "elm.json"), "{}")
@@ -91,7 +91,10 @@ type private Session(files: (string * string) list, arguments: string list, para
                 [
                     for item in found.GetProperty("diagnostics").EnumerateArray() do
                         let start = item.GetProperty("range").GetProperty "start"
-                        $"""{start.GetProperty("line").GetInt32()}:{start.GetProperty("character").GetInt32()} {item.GetProperty("code").GetString()}"""
+                        let line = start.GetProperty("line").GetInt32()
+                        let character = start.GetProperty("character").GetInt32()
+                        let code = item.GetProperty("code").GetString()
+                        $"""{line}:{character} {code}"""
                 ]
         ]
         |> List.sort
@@ -103,7 +106,7 @@ type private Session(files: (string * string) list, arguments: string list, para
 let private both = [ "Shapes.elm", shapes; "Main.elm", main ]
 let private rooted (folder: string) : obj = {| processId = 1; rootUri = Uri(folder).AbsoluteUri; capabilities = {| |} |}
 let private ready files =
-    let session = new Session(files, [], rooted)
+    let session = new EditorSession(files, [], rooted)
     session.Initialize() |> ignore
     session.Editor.Notify("initialized", {| |})
     session
@@ -244,8 +247,12 @@ let ``files and the project have outlines`` () =
     let rec write (item: JsonElement) =
         let line (name: string) (side: string) = item.GetProperty(name).GetProperty(side).GetProperty("line").GetInt32()
         let inside = [ for child in item.GetProperty("children").EnumerateArray() -> write child ]
-        $"""{item.GetProperty("name").GetString()} {line "range" "start"}-{line "range" "end"}@{line "selectionRange" "start"}"""
-        + (if inside.IsEmpty then "" else $"""({String.Join(", ", inside)})""")
+        let name = item.GetProperty("name").GetString()
+        let start = line "range" "start"
+        let finish = line "range" "end"
+        let selection = line "selectionRange" "start"
+        let joined = String.Join(", ", inside)
+        $"{name} {start}-{finish}@{selection}" + (if inside.IsEmpty then "" else $"({joined})")
     Assert.Equal<string list>(
         [
             "Shape 5-7@5(Circle 6-6@6, Square 7-7@7)"
@@ -261,7 +268,9 @@ let ``files and the project have outlines`` () =
         [ "Main.size"; "Shapes.Size" ],
         [
             for item in found.EnumerateArray() ->
-                $"""{item.GetProperty("containerName").GetString()}.{item.GetProperty("name").GetString()}"""
+                let container = item.GetProperty("containerName").GetString()
+                let name = item.GetProperty("name").GetString()
+                $"{container}.{name}"
         ]
         |> List.sort
     )
@@ -512,7 +521,7 @@ let ``requests are answered about the latest text, or not at all`` () =
 [<Fact>]
 let ``the project is found from a file, and watched if the editor can`` () =
     use session =
-        new Session(
+        new EditorSession(
             both,
             [],
             fun _ -> {|

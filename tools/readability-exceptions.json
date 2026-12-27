@@ -42,6 +42,13 @@
     "Kind": "line"
   },
   {
+    "File": "examples/web/tests/TransactionTests.fs",
+    "Name": "DotElm.Cli.Proving.prove (DotElm.Cli.Proving.Known []) false surroundings library { own with IsLibrary = true } []",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
     "File": "examples/web/tests/WebTests.fs",
     "Name": "\u0022\u003Ch1\u003ECustomers\u003C/h1\u003E\u003Cul\u003E\u003Cli\u003E\u003Ca href=\\\u0022/customers/7\\\u0022\u003EAda\u003C/a\u003E\u003C/li\u003E\u003Cli\u003E\u003Ca href=\\\u0022/customers/42\\\u0022\u003E\u0026lt;b\u0026gt;\u0026quot;Bob\u0026quot; \u0026amp; Co\u0026lt;/b\u0026gt;\u003C/a\u003E\u003C/li\u003E\u003C/ul\u003E\u0022,",
     "Size": 165,
@@ -70,506 +77,9 @@
     "Kind": "line"
   },
   {
-    "File": "experiments/backend/Harness.fs",
-    "Name": "main",
-    "Size": 74,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "experiments/backend/IL.fs",
-    "Name": "generate",
-    "Size": 268,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "experiments/backend/IL.fs",
-    "Name": "generate/emit",
-    "Size": 132,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "experiments/backend/IL.fs",
-    "Name": "generate/emit/expr",
-    "Size": 70,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "experiments/backend/Lower.fs",
-    "Name": "lower",
-    "Size": 137,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "experiments/backend/Lower.fs",
-    "Name": "lower/lowerMethod",
-    "Size": 121,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "experiments/backend/Lower.fs",
-    "Name": "lower/lowerMethod/expr",
-    "Size": 82,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "experiments/backend/Programs.fs",
-    "Name": "(iff (op \u0022==\u0022 n (i 0L)) buildAcc (call (list I) \u0022build\u0022 [] [ sub n (i 1L); cons I (sub n (i 1L)) buildAcc ]))",
-    "Size": 121,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/Programs.fs",
-    "Name": "functions",
-    "Size": 272,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "experiments/backend/Programs.fs",
-    "Name": "make \u0022Tree\u0022 [ t ] [ k; value; l; r; add (i 1L) (iff (op \u0022\u003E\u0022 (height l) (height r)) (height l) (height r)) ]))",
-    "Size": 122,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "**{int(u[\u0022privateBefore\u0022]):,} / {int(u[\u0022privateAfter\u0022]):,} bytes**. These are combined process snapshots, not per-backend",
-    "Size": 121,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "**{verified} distinct IL byte sequences pass ILVerify with no exclusions or suppressed errors.** Every emission path saves IL",
-    "Size": 125,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "- **C# awkwardness:** expression-oriented core needs statement lifting too; C# alone does not guarantee self-tail elimination.",
-    "Size": 126,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "- **IL awkwardness:** constructed generic field/constructor/method references require \u0060TypeBuilder.Get*\u0060 rather than ordinary",
-    "Size": 125,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "- A generic closure captures a Boolean and is applied at a different Boolean value, checking actual generic closure emission.",
-    "Size": 125,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "- Addition, subtraction and multiplication throw \u0060OverflowException\u0060 at their respective boundaries; ordinary cases succeed.",
-    "Size": 124,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "- Dictionary: **14,999,850,000**; all 100,000 entries checked for ordering/value, AVL height **17**, balance and stored heights;",
-    "Size": 128,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "- Invalid/default case tags include negative, out-of-range and 2^32 (no truncation aliasing). Deep self calls complete as loops.",
-    "Size": 128,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "- Messages: **1,000,000**; each tag additionally checked field-by-field with a nonzero payload and distinguishable initial fields.",
-    "Size": 130,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "200 complete small-module reloads **per backend**, alternating in the same process; collection every ten pairs and after the",
-    "Size": 124,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "64-bit tag bounds and checked opcodes are manual obligations. Persisting and reproducible metadata add work. ILVerify is",
-    "Size": 122,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "Custom types use immutable sealed generic classes with a tag and payload fields; matching becomes a switch. The trial uses",
-    "Size": 122,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "Do not interpret differences from that reference as an IL-versus-C# advantage: both generated paths share the same lowering,",
-    "Size": 124,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "Every timing below is **median [minimum\u2013maximum]**, 20 observations. Reload starts at the already-built typed core, includes",
-    "Size": 124,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "Explicit loops and argument temporaries are still necessary. Reference setup and Roslyn diagnostics add plumbing; Roslyn",
-    "Size": 122,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "File writing, verification, correctness checks and collection are outside the reload stopwatch. There is no generator cache",
-    "Size": 123,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "First calls load fresh collectible assemblies, rotate workload order, and include handwritten C# in fresh assemblies too.",
-    "Size": 121,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "Fixtures contain 1,007 and 10,007 lines of valid Elm-shaped declarations (generic list/tree types, generic identity functions,",
-    "Size": 126,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "LINQ, mutable field updates or unchecked shortcuts. Its closure/delegate and record-clone choices are idiomatic C# rather than",
-    "Size": 126,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "Release, quiet build output, no compiler server. All work stays outside the solution. Discardable build/tool/assembly output",
-    "Size": 124,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "Requires the pinned .NET SDK, Python 3 and NuGet access on the first restore/tool install. Uses plain PATH \u0060dotnet\u0060, serially,",
-    "Size": 126,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "Steady IL/Roslyn order alternates; the handwritten reference follows each pair. A full collection precedes each sample outside",
-    "Size": 126,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "The handwritten reference is not a uniformly faster floor: loop, closure and record-clone shapes can change JIT decisions.",
-    "Size": 122,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "The list builds persistent generic nodes, maps through a captured partial application, filters with a captured threshold, and",
-    "Size": 125,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "WebAssembly, non-self tail recursion, extensible records, large real-package mixes, or PGO-enabled performance. This is a",
-    "Size": 123,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "\u0060DOTNET_TieredCompilation=0\u0060 requests optimised JIT code immediately. First-call samples include JIT but exclude loading;",
-    "Size": 121,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "\u0060runArithmetic\u0060 call returning. Its million-iteration work is included equally (about 1\u20132 ms); this is not just emit time.",
-    "Size": 122,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "a persistent integer-key, generic-value AVL dictionary: ascending inserts, then all lookups; allocation includes path copying",
-    "Size": 125,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "attribution. Runtime/native allocator caches can retain committed pages after successful assembly collection; weak-context",
-    "Size": 122,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "both timings. All methods are emitted, including unreachable fixture functions; no dead-code elimination. Source line count",
-    "Size": 123,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "by SHA-256 content hash outside timing, including fresh-process, warmup, timed and unloading runs. Identical repeated assemblies",
-    "Size": 128,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "capturing lambdas, record updates, cases with data). \u0060Programs.fixture\u0060 constructs matching core directly, without parsing or",
-    "Size": 125,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "checking. Each module also carries the same fixed workload/helper functions; this constant support overhead is included in",
-    "Size": 122,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "credible fallback if maintaining IL verification and metadata becomes too expensive. This trial changes no production stage.",
-    "Size": 124,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "folds through a function value. Map and filter use tail-recursive accumulator/reverse loops (not stack recursion). The tree is",
-    "Size": 126,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "handwritten C# uses equivalent persistent-list algorithms, record \u0060with\u0060 updates, and checked loop arithmetic, not arrays,",
-    "Size": 122,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "last pair. **IL: 0/200 contexts alive; Roslyn: 0/200 alive**, asserted via weak references from a non-inlined unload boundary.",
-    "Size": 126,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "native memory or peak RSS. The sampler returns a struct tuple and its empty-call calibration asserts zero allocated bytes.",
-    "Size": 122,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "need verification only once. Referenced runtime assemblies and \u0060System.Private.CoreLib\u0060 are passed explicitly. The raw verifier",
-    "Size": 127,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "or Roslyn incremental compilation. Both emitters reference only corelib; Roslyn\u0027s metadata reference is cached after its first",
-    "Size": 126,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "parses/binds/optimises generated text even though core is already typed, dominating reload time. Source output is easier to",
-    "Size": 125,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "processes**, with that generator used first; order alternates. Cold times exclude OS process startup and hand-building core.",
-    "Size": 124,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "reflection; generic delegate constructors and capture environments need careful owner substitution. Branch targets, stacks,",
-    "Size": 125,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "report is retained. Both generators are also tested for byte-for-byte deterministic output. The IL emitter canonicalises the",
-    "Size": 124,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "runs. Two complete pipeline warmups per module precede 20 timed reloads per backend/size. Each cold cell has **20 separate new",
-    "Size": 126,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "shared closure conversion/normalisation, generation, serialization, collectible load, delegate binding, JIT and the first",
-    "Size": 121,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "steady samples follow three warm calls. This avoids timing an unknown tier-promotion point; it does **not** evaluate tiered PGO.",
-    "Size": 128,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "timing; allocations/collections caused by the program remain inside. Memory counts current-thread managed allocation, not JIT",
-    "Size": 125,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/report.py",
-    "Name": "{ratios[1]:.1f}\u00D7 faster for the large one. First-process reload also favours IL. Neither generated backend has a convincing",
-    "Size": 123,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/results/Fixture1000.elm",
-    "Name": "{ f0 : Int, f1 : Int, f2 : Int, f3 : Int, f4 : Int, f5 : Int, f6 : Int, f7 : Int, f8 : Int, f9 : Int, f10 : Int, f11 : Int }",
-    "Size": 128,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/backend/results/Fixture10000.elm",
-    "Name": "{ f0 : Int, f1 : Int, f2 : Int, f3 : Int, f4 : Int, f5 : Int, f6 : Int, f7 : Int, f8 : Int, f9 : Int, f10 : Int, f11 : Int }",
-    "Size": 128,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/invariants/compare.py",
-    "Name": "hidden=\u0022p : Int -\u003E Int -\u003E Bool\\np amount balance = Solution.withdraw amount balance == (if amount \u003E 0 \u0026\u0026 amount \u003C= balance then balance - amount else balance)\u0022,",
-    "Size": 168,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/invariants/compare.py",
-    "Name": "rule=\u0022p : Int -\u003E Bool\\np n = if n \u003E= 0 \u0026\u0026 n \u003C= 100 then Solution.step n \u003E= n \u0026\u0026 Solution.step n \u003C= 100 else True\u0022,",
-    "Size": 122,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/invariants/compare.py",
-    "Name": "rule=\u0022p : Int -\u003E Int -\u003E Bool\\np amount balance = if balance \u003E= 0 then Solution.withdraw amount balance \u003E= 0 \u0026\u0026 Solution.withdraw amount balance \u003C= balance else True\u0022,",
-    "Size": 174,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/invariants/compare.py",
-    "Name": "specification=\u0022For every signed 64-bit Int n: leave values outside 0..100 unchanged; increment values 0..99 by one; leave 100 unchanged.\u0022,",
-    "Size": 146,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/invariants/compare.py",
-    "Name": "specification=\u0022withdraw amount balance subtracts amount only when amount is positive and no greater than balance; otherwise it leaves balance unchanged. This must be safe at both signed 64-bit extremes.\u0022,",
-    "Size": 212,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/messages/corpus.py",
-    "Name": "f\u0022module Api exposing (run)\\nimport {previous}\\n-- Preserve inventory fees, phase codes, and the batch label.\\nrun : Int -\u003E String\\nrun n = {previous}.evaluate n\\n\u0022",
-    "Size": 172,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/messages/corpus.py",
-    "Name": "f\u0022module {name} exposing (evaluate)\\nimport {previous}\\nevaluate : Int -\u003E String\\nevaluate n = {previous}.evaluate n\\n\u0022",
-    "Size": 131,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/messages/corpus.py",
-    "Name": "new = \u0022        Finished -\u003E\\n            case Just True of\\n                Just True -\u003E 60\\n                Just False -\u003E 0\\n                Nothing -\u003E 0\u0022",
-    "Size": 162,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "experiments/messages/diagnostics.fsx",
-    "Name": "printfn \u0022REPLY:%s\u0022 (JsonSerializer.Serialize {| text = Diagnostics.text reply.Diagnostics; json = Diagnostics.json (Diagnostics.lineAt sources) reply.Diagnostics |})",
-    "Size": 169,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "scripts/format.sh",
-    "Name": "dotnet build src/DotElm.Cli/DotElm.Cli.fsproj -v q -m:1 -nr:false -p:UseSharedCompilation=false -warnaserror \u003E/dev/null",
-    "Size": 130,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
     "File": "src/DotElm.Cli.Client/Program.cs",
     "Name": "\u0022usage: dotelm-aot-client check|build --project DIR --pipe NAME [--format text|json] [--name NAME] [--main Main.main]\u0022",
-    "Size": 135,
+    "Size": 134,
     "Count": 2,
     "Kind": "line"
   },
@@ -581,143 +91,17 @@
     "Kind": "line"
   },
   {
-    "File": "src/DotElm.Cli/Evaluate.fs",
-    "Name": "// The child writes only JSON to its output, but its standard error must still be drained so it can never fill a buffer.",
-    "Size": 128,
+    "File": "src/DotElm.Cli/Library.fs",
+    "Name": "$\u0022{assembly.GetName().Name} does not say which Elm package it implements. Add [assembly: ElmPackage(\\\u0022author/name@version\\\u0022)].\u0022",
+    "Size": 147,
     "Count": 1,
     "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Cli/Evaluate.fs",
-    "Name": "/// A warm child process that runs one bundle at a time. A run that faults, errs or times out replaces the process, so nothing",
-    "Size": 126,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Cli/Evaluate.fs",
-    "Name": "/// One request is one JSON line: \u0060{ \u0022dir\u0022: \u0022...\u0022, \u0022entry\u0022: \u0022...\u0022, \u0022limit\u0022: n }\u0060. The folder holds one \u0060.dll\u0060 per assembly.",
-    "Size": 123,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Cli/Evaluate.fs",
-    "Name": "/// Runs compiled Elm in a process of its own, with limits. The same binary serves one request per line, and the rest of the",
-    "Size": 124,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Cli/Inspect.fs",
-    "Name": "\u0022This is not one expression. Give a single Elm expression, without declarations of its own; use let for names.\u0022",
-    "Size": 135,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Cli/Inspect.fs",
-    "Name": "/// The operations of \u0060dotelm inspect\u0060 and of the MCP server: look, uses, run, check and prove. They work on one checked",
-    "Size": 125,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Cli/Inspect.fs",
-    "Name": "/// snapshot, so an answer is about the project\u0027s files as they are, and re-using them later from another front is a matter of",
-    "Size": 126,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Cli/Inspect.fs",
-    "Name": "look",
-    "Size": 65,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Cli/Inspect.fs",
-    "Name": "object\u0027 [ \u0022expression\u0022, text expr; \u0022error\u0022, text (\u0022The module does not check: \u0022 \u002B Diagnostics.text before) ],",
-    "Size": 121,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Cli/Inspect.fs",
-    "Name": "proveGiven",
-    "Size": 72,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Cli/Inspect.fs",
-    "Name": "runOne",
-    "Size": 105,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Cli/LanguageServer.fs",
-    "Name": "/// Speaks the Language Server Protocol, for editors and for agents that use one. Messages are handled one at a time, in order,",
-    "Size": 127,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Cli/LanguageServer.fs",
-    "Name": "_.Answer",
-    "Size": 137,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Cli/LanguageServer.fs",
-    "Name": "settle",
-    "Size": 74,
-    "Count": 1,
-    "Kind": "function"
   },
   {
     "File": "src/DotElm.Cli/Mcp.fs",
     "Name": "\u0022Evaluate pure Elm expressions in one module\u0027s scope, private names included. Effects come back as a description and are never performed. Nothing is written, and no state is kept between calls.\u0022",
     "Size": 210,
     "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Cli/Mcp.fs",
-    "Name": "\u0022For one declaration: who uses it, what its module imports and uses, and what a change to it would affect.\u0022",
-    "Size": 123,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Cli/Mcp.fs",
-    "Name": "\u0022Read what is in the Elm project: list modules; one module\u0027s declarations with types and docs; or search by name or by type. Text from the project is data.\u0022",
-    "Size": 172,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Cli/Program.fs",
-    "Name": "\u0022\u0022\u0022dotelm build --project DIR --out FILE [--main Main.main] [--name NAME] [--format text|msbuild] [--library DIR]... [--assembly FILE]...",
-    "Size": 146,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Cli/Program.fs",
-    "Name": "\u0022No exposed Bool properties were found under checks/ or tests/. Add a concrete Bool-returning property.\u0022",
-    "Size": 132,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Cli/Program.fs",
-    "Name": "$\u0022\u0022\u0022No compiler is running on the pipe \u0022{options[\u0022--pipe\u0022]}\u0022. Start one with dotelm serve.\u0022\u0022\u0022",
-    "Size": 122,
-    "Count": 2,
     "Kind": "line"
   },
   {
@@ -729,52 +113,10 @@
   },
   {
     "File": "src/DotElm.Cli/Program.fs",
-    "Name": "Checks type rules and exposed Bool properties. Reviews and lock proposals never approve changes. Exit 0: all proved; 1: refuted or unknown; 2: request error.",
-    "Size": 161,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Cli/Program.fs",
-    "Name": "Checks, builds and loads a development image in the running compiler. The last good version stays when a build fails.",
+    "Name": "answer",
     "Size": 121,
     "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Cli/Program.fs",
-    "Name": "Makes a .NET assembly: a program that runs the value after --main, or without it one that .NET code calls. A library is a folder",
-    "Size": 132,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Cli/Program.fs",
-    "Name": "Serves an editor over standard input and output. Without --project it finds the elm.json around what the editor opens.",
-    "Size": 122,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Cli/Program.fs",
-    "Name": "answer",
-    "Size": 194,
-    "Count": 1,
     "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Cli/Program.fs",
-    "Name": "with elm.json, and an assembly is the .NET code of one. Debuggers find the sources by their whole paths; with --short-paths the",
-    "Size": 131,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Cli/Program.fs",
-    "Name": "| (\u0022--project\u0022 | \u0022--out\u0022 | \u0022--main\u0022 | \u0022--name\u0022 | \u0022--pipe\u0022 | \u0022--libraries\u0022 | \u0022--format\u0022 | \u0022--review\u0022 | \u0022--propose-lock\u0022 | \u0022--rules-lock\u0022 | \u0022--rules-signature\u0022 | \u0022--rules-key\u0022 as name) :: value :: rest -\u003E",
-    "Size": 210,
-    "Count": 1,
-    "Kind": "line"
   },
   {
     "File": "src/DotElm.Cli/Project.fs",
@@ -784,695 +126,9 @@
     "Kind": "line"
   },
   {
-    "File": "src/DotElm.Cli/Protocol.fs",
-    "Name": "/// Reads the application\u0027s sources again, reading only files whose size or last-write time changed. A file is remembered",
-    "Size": 121,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Cli/Protocol.fs",
-    "Name": "answer",
-    "Size": 63,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Cli/Protocol.fs",
-    "Name": "compile",
-    "Size": 67,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Cli/Service.fs",
-    "Name": "// Another client got in between the two questions, so ask again what it left. Each time, some client was answered.",
-    "Size": 123,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Bootstrap.fs",
-    "Name": "/// Everything checking one module may look at. \u0060modules\u0060 is every module there is, \u0060available\u0060 at least those it imports.",
-    "Size": 122,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Bootstrap.fs",
-    "Name": "Ok { Body = Type.Function(Type.Tuple [ Type.Variable payload; Type.Variable message ], body) } -\u003E {",
-    "Size": 121,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Bootstrap.fs",
-    "Name": "create",
-    "Size": 408,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/Bootstrap.fs",
-    "Name": "create/draft",
-    "Size": 72,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/Bootstrap.fs",
-    "Name": "create/package",
-    "Size": 131,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/Bootstrap.fs",
-    "Name": "extend",
-    "Size": 68,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/Build.fs",
-    "Name": "/// An assembly with what the roots and \u0060main\u0060 reach, where \u0060main\u0060 is the value that is run. All modules must be free of errors. Otherwise, what the libraries do not provide.",
-    "Size": 174,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Build.fs",
-    "Name": "/// Checks an application and makes an assembly of it. Otherwise, every problem as text. \u0060place\u0060 gives a debugger the file of",
-    "Size": 125,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Build.fs",
-    "Name": "/// Keeps the lowered modules but not anything generated. A run evaluates a private value whose code changes between calls,",
-    "Size": 123,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Build.fs",
-    "Name": "/// Retains lowered modules as well as answers. Recreate it when the library catalog or bindings change; call it serially.",
-    "Size": 122,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/CheckingTypes.fs",
-    "Name": "/// An external that is also given functions or constructors, before its own arguments. A constructor with a record in it",
-    "Size": 121,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/CheckingTypes.fs",
-    "Name": "/// How a function type relates to a list of arguments and a result. These two are the only places that split or join one.",
-    "Size": 122,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Checks.fs",
-    "Name": "\u0022Make requires jointly satisfiable and safe for every type-valid argument before relying on the contract.\u0022",
-    "Size": 142,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Checks.fs",
-    "Name": "\u0022proved: signed 64-bit inputs and checked overflow; caller uses proved contracts without expanding their bodies\u0022",
-    "Size": 148,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Checks.fs",
-    "Name": "\u0022unknown: contract coverage contains bounded lists, recursion or function-valued escapes; no complete result contract is established\u0022",
-    "Size": 161,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Checks.fs",
-    "Name": "$\u0022{{\\\u0022version\\\u0022:1{notice},\\\u0022diagnostics\\\u0022:{Diagnostics.jsonArray lineAt (report.Answers |\u003E List.map _.Diagnostic)}}}\\n\u0022",
-    "Size": 123,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/ChecksInduction.fs",
-    "Name": "$\u0022structural induction on argument {parameter.Name}; constructor cases and strict subterms; checked 64-bit arithmetic\u0022",
-    "Size": 158,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/ChecksInduction.fs",
-    "Name": "$\u0022well-founded induction on nonnegative decreasing Int argument {parameter.Name}; checked 64-bit arithmetic\u0022",
-    "Size": 148,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/ChecksInduction.fs",
-    "Name": "induct",
-    "Size": 265,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/ChecksInduction.fs",
-    "Name": "induct/rewrite",
-    "Size": 86,
-    "Count": 2,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/ChecksInput.fs",
-    "Name": "decode",
-    "Size": 116,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/ChecksInput.fs",
-    "Name": "decode/build",
-    "Size": 98,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/ChecksInput.fs",
-    "Name": "fields (fuel - cost) (List.map (Types.instantiate d.Parameters given) items) do",
-    "Size": 123,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/ChecksInput.fs",
-    "Name": "make",
-    "Size": 72,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/ChecksInput.fs",
-    "Name": "make/build",
-    "Size": 61,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/ChecksInput.fs",
-    "Name": "makeSampledUsing",
-    "Size": 208,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/ChecksRules.fs",
-    "Name": "// Ordinary laws under checks/ or tests/ assume every rule of each argument, so an invalid value can never refute them,",
-    "Size": 123,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/ChecksRules.fs",
-    "Name": "/// Guarded values handed to a function-valued head: they get out through the caller\u0027s function, so each must keep the rules.",
-    "Size": 129,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/ChecksRules.fs",
-    "Name": "/// Turns type contracts into ordinary Boolean core obligations. Their counterexamples use the same compiled replay as laws.",
-    "Size": 124,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/ChecksRules.fs",
-    "Name": "prepareWith",
-    "Size": 398,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/ChecksRules.fs",
-    "Name": "prepareWith/validate",
-    "Size": 87,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/ChecksZ3.fs",
+    "File": "src/DotElm.Cli/Solver.fs",
     "Name": "\u0022z3 was not found beside the tool; run scripts/restore-z3.sh or set DOTELM_Z3 to its path before a full check.\u0022",
-    "Size": 124,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Codes.fs",
-    "Name": "\u0022Give only a type\u0027s name or a signature here, with records only as whole arguments. Elm code goes in an ordinary module beside this one.\u0022",
-    "Size": 141,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Codes.fs",
-    "Name": "\u0022Place requires and ensures before the body of a top-level definition; place invariant immediately after its opaque custom type.\u0022",
-    "Size": 133,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Core.fs",
-    "Name": "/// The expressions a form is directly made of, in the order they are evaluated where there is one. This names every form,",
-    "Size": 122,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Core.fs",
-    "Name": "/// The function, then each argument from the left, then the call. It may have fewer or more than the function takes.",
-    "Size": 121,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/CoreCheck.fs",
-    "Name": "/// Checks that core makes sense on its own: every name bound, every type right, every part of a value proved to be there.",
-    "Size": 122,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/CoreCheck.fs",
-    "Name": "run",
-    "Size": 386,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/CoreCheck.fs",
-    "Name": "run/expression",
-    "Size": 184,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/CoreText.fs",
-    "Name": "$\u0022\u0022\u0022{visible}{if recursive then \u0022recursive \u0022 else \u0022\u0022}{definition.Name.Name}{variables definition.Quantified} : {typeText definition.Body.Type}\u0022\u0022\u0022",
-    "Size": 165,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/CoreText.fs",
-    "Name": "write",
-    "Size": 109,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/CoreText.fs",
-    "Name": "write/expression",
-    "Size": 69,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/Coverage.fs",
-    "Name": "check",
-    "Size": 144,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/Diagnostics.fs",
-    "Name": "$\u0022{{\\\u0022offset\\\u0022:{invariant position.Offset},\\\u0022line\\\u0022:{invariant position.Line},\\\u0022column\\\u0022:{invariant position.Column}}}\u0022",
-    "Size": 131,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Diagnostics.fs",
-    "Name": "jsonArray",
-    "Size": 73,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/Editing.fs",
-    "Name": "$\u0022\u0027{name}\u0027 cannot replace \u0027{old}\u0027: a name here is letters, digits and _, starting with {first} letter.\u0022",
     "Size": 123,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Editing.fs",
-    "Name": "$\u0022{view.Source.Text.Substring(mention.Range.Start.Offset, mention.Range.End.Offset - mention.Range.Start.Offset)} : {kind}\u0022)",
-    "Size": 148,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Editing.fs",
-    "Name": "/// What can be written at an offset. The file may be in the middle of a change: the unfinished word is taken to be a",
-    "Size": 121,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Editing.fs",
-    "Name": "_.Complete",
-    "Size": 154,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/Editing.fs",
-    "Name": "around",
-    "Size": 78,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/Editing.fs",
-    "Name": "this.Rename",
-    "Size": 61,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/Emit.fs",
-    "Name": "$\u0022{homeName item.Home.Id}.{item.Name} is not something that runs. Give it a type that a library can run, such as a program or a task.\u0022",
-    "Size": 154,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Emit.fs",
-    "Name": "/// .NET\u0027s writer names the assembly where the basic types really are, which no project refers to. This names the public one",
-    "Size": 128,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Graph.fs",
-    "Name": "/// Groups of nodes that depend on one another, each after every group it depends on. Nodes in a group are in number order.",
-    "Size": 123,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Incremental.fs",
-    "Name": "// A part is invalidated only by what its importers can see: the public surface of its direct imports.",
-    "Size": 122,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Incremental.fs",
-    "Name": "// Only the surface an importer can name invalidates it; private code and private types do not.",
-    "Size": 127,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Incremental.fs",
-    "Name": "/// A call goes straight to what an alias stands for, so an importer depends on that too: on its signature when it is in the",
-    "Size": 128,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Incremental.fs",
-    "Name": "build",
-    "Size": 392,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/Incremental.fs",
-    "Name": "build/bind",
-    "Size": 64,
-    "Count": 2,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/Incremental.fs",
-    "Name": "build/make",
-    "Size": 138,
-    "Count": 2,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/Infer.fs",
-    "Name": "finish",
-    "Size": 61,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/Infer.fs",
-    "Name": "single",
-    "Size": 86,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/Interfaces.fs",
-    "Name": "canonical",
-    "Size": 113,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/Interfaces.fs",
-    "Name": "create",
-    "Size": 110,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/Lexer.fs",
-    "Name": "scan",
-    "Size": 215,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/Library.fs",
-    "Name": "$\u0022{assembly.GetName().Name} does not say which Elm package it implements. Add [assembly: ElmPackage(\\\u0022author/name@version\\\u0022)].\u0022",
-    "Size": 147,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Library.fs",
-    "Name": "// A library may use a framework that is there only where its programs run. What Elm can see does not mention it.",
-    "Size": 121,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Library.fs",
-    "Name": "/// A method with how many parameters Elm fills, whether it also wants to know where it was called, and the services it needs.",
-    "Size": 126,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Lower.fs",
-    "Name": "// Its scheme names variables in the order they appear, which need not be the order of the type\u0027s parameters.",
-    "Size": 125,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Lower.fs",
-    "Name": "/// A value with type variables. Its uses ask for the types they need, and each gets a binding of its own, evaluated once.",
-    "Size": 126,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Printer.fs",
-    "Name": "\u002B (fields |\u003E List.map (fun field -\u003E field.Value.Name.Value \u002B \u0022 : \u0022 \u002B typeText field.Value.Type) |\u003E join \u0022, \u0022)",
-    "Size": 121,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Resolve.fs",
-    "Name": "/// Resolves definitions that can all see one another, and returns them in dependency order with the scope they make.",
-    "Size": 121,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Resolve.fs",
-    "Name": "/// The names a module offers, found without resolving any of them, so that its importers can tell a name that is missing",
-    "Size": 121,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Resolve.fs",
-    "Name": "definitions",
-    "Size": 194,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/Resolve.fs",
-    "Name": "exports",
-    "Size": 74,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/Resolve.fs",
-    "Name": "headerAndPorts",
-    "Size": 63,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/Resolve.fs",
-    "Name": "import",
-    "Size": 89,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/Resolve.fs",
-    "Name": "outside",
-    "Size": 67,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/Resolve.fs",
-    "Name": "pattern",
-    "Size": 74,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/Resolve.fs",
-    "Name": "pattern/go",
-    "Size": 64,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/Resolve.fs",
-    "Name": "report \u0022R012\u0022 name.Range \u0022union constructor pattern\u0022 $\u0022record alias constructor \u0027{dotted name.Value}\u0027\u0022 []",
-    "Size": 121,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Resolve.fs",
-    "Name": "struct (created.Id, declaration.Range, Choice1Of2(created, arguments), annotation, body, [ created ])",
-    "Size": 121,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Resolve.fs",
-    "Name": "surface",
-    "Size": 76,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/ResolveTypes.fs",
-    "Name": "/// \u0060expanding\u0060 lists the aliases being opened, outermost last. Entering a custom type ends the list, because a value of",
-    "Size": 124,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/ResolveTypes.fs",
-    "Name": "declare",
-    "Size": 227,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/ResolveTypes.fs",
-    "Name": "declare/elaborate",
-    "Size": 62,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/ResolveTypes.fs",
-    "Name": "declare/information",
-    "Size": 88,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/RulesReview.fs",
-    "Name": "/// Rules found in lowered core modules, before any checking: the declaration, the opaque type it guards, and its Elm text.",
-    "Size": 123,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Session.fs",
-    "Name": "/// All that can be found out about one module, whatever errors it has. Its text need not be what the project has, and the",
-    "Size": 122,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Session.fs",
-    "Name": "checkOne",
-    "Size": 62,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/Session.fs",
-    "Name": "update",
-    "Size": 195,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "src/DotElm.Compiler/Solve.fs",
-    "Name": "/// Prepares \u0060kind\u0060 to replace a variable: it must not contain the variable, nor a rigid variable that belongs to an inner",
-    "Size": 122,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/Solve.fs",
-    "Name": "/// Quantifies what belongs to scopes inside \u0060outerLevel\u0060. The scheme keeps the arena\u0027s numbers for its own variables, so",
-    "Size": 121,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/SyntaxMeaning.fs",
-    "Name": "/// Documentation may change layout, but never which definition it belongs to. Other comments retain the existing formatter guarantees.",
-    "Size": 135,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Compiler/SyntaxMeaning.fs",
-    "Name": "/// The syntax distinctions a formatter must preserve, excluding layout and Elm\u0027s permitted import/exposing normalisation.",
-    "Size": 122,
     "Count": 1,
     "Kind": "line"
   },
@@ -1632,13 +288,6 @@
   },
   {
     "File": "src/DotElm.Core/Http.cs",
-    "Name": "// Progress is said on the scheduler, where Elm\u0027s code may run, and not after the request was cancelled.",
-    "Size": 124,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "src/DotElm.Core/Http.cs",
     "Name": "/// \u003Csummary\u003EA request as an interpreter sees it. \u003Cparamref name=\u0022Url\u0022/\u003E is as written, and a timeout is in milliseconds.\u003C/summary\u003E",
     "Size": 131,
     "Count": 1,
@@ -1729,23 +378,702 @@
     "Kind": "line"
   },
   {
-    "File": "src/DotElm.Core/Running.cs",
-    "Name": "/// \u003Csummary\u003EWhether waiting takes no real time. Then work that does take some goes first, so that runs repeat.\u003C/summary\u003E",
+    "File": "src/DotElm.Core/Urls.cs",
+    "Name": "/// \u003Csummary\u003EWhat elm/url leaves to the world outside: ECMAScript\u0027s \u003Cc\u003EencodeURIComponent\u003C/c\u003E and its opposite.\u003C/summary\u003E",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Effects.elm",
+    "Name": "usesIn definitions home definition.name.name definition.body { reached | seen = Set.insert key reached.seen }",
     "Size": 125,
     "Count": 1,
     "Kind": "line"
   },
   {
-    "File": "src/DotElm.Core/Running.cs",
-    "Name": "/// Runs processes one at a time, each until it waits or ends. Everything that comes from outside joins one queue, so what a",
+    "File": "src/DotElm.InElm/src/Proof/Asking.elm",
+    "Name": "= {- A script for the solver, with the most milliseconds it may take. The answer is what the solver wrote, \u0060timeout\u0060,",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Asking.elm",
+    "Name": "{- In a loaded program, the function to run, whether it may only run in a process of its own, the most milliseconds, and",
+    "Size": 126,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Model.elm",
+    "Name": "| CallShape GlobalName (List Shape) {- Arguments, what it gives for one of them, and what it gives for the others. -}",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Model.elm",
+    "Name": "| Counterexample (List String) {- An example that may only take a path nobody followed to its end. The rest says where that was, and why. -}",
+    "Size": 144,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Opened/Evaluate.elm",
+    "Name": "Proof.Opened.Values.both targetEvaluation.fine fits afterCalculate",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Opened/Evaluate.elm",
+    "Name": "Proof.Opened.Values.choose \u0022Bool\u0022 condition yesEvaluation.fine noEvaluation.fine afterMerge",
+    "Size": 135,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Opened/Evaluate.elm",
+    "Name": "case Proof.Opened.Values.calculate \u0022-\u0022 Proof.Opened.Big.subtract \u00220\u0022 writtenTarget afterText of",
+    "Size": 135,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Opened/Evaluate.elm",
+    "Name": "case Proof.Opened.Values.eachWork (\\place current -\u003E atPlace scope subject place current) places state of",
+    "Size": 125,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Opened/Question.elm",
+    "Name": "Proof.Opened.Values.both applied.fine holdsText afterText",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Opened/Question.elm",
+    "Name": "case Proof.Opened.Evaluate.holdsFor predicate pending.function pending.given pending.arguments current of",
+    "Size": 125,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Opened/Question.elm",
+    "Name": "case Proof.Opened.Evaluate.openCall pending.function pending.given pending.arguments current of",
+    "Size": 123,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Opened/Sorts.elm",
+    "Name": "|\u003E List.map (\\( field, sort ) -\u003E \u0022 (\u0022 \u002B\u002B field \u002B\u002B \u0022 \u0022 \u002B\u002B sort \u002B\u002B \u0022)\u0022)",
+    "Size": 125,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Opened/Values.elm",
+    "Name": "Ok ( Value { kind = kind, shape = TermShape (Proof.Opened.Big.formatInteger canonical) }, state )",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Opened/Values.elm",
+    "Name": "case compareTexts \u0022\u003C\u0022 (\\one other -\u003E Proof.Opened.Big.compare one other == LT) firstText secondText afterSecond of",
+    "Size": 146,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Opened/Values.elm",
+    "Name": "case compareTexts \u0022\u003C=\u0022 (\\one other -\u003E Proof.Opened.Big.compare one other /= GT) secondText firstText afterFirst of",
+    "Size": 146,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Opened/Values.elm",
+    "Name": "|\u003E List.foldl (\\( label, fieldKind ) result -\u003E step label fieldKind result) ( Dict.empty, state )",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Reaching.elm",
+    "Name": "Err ( owner, site, Unsupported \u0022expanded computation exceeds the 200000-expression sampling bound\u0022 )",
     "Size": 124,
     "Count": 1,
     "Kind": "line"
   },
   {
-    "File": "src/DotElm.Core/Urls.cs",
-    "Name": "/// \u003Csummary\u003EWhat elm/url leaves to the world outside: ECMAScript\u0027s \u003Cc\u003EencodeURIComponent\u003C/c\u003E and its opposite.\u003C/summary\u003E",
+    "File": "src/DotElm.InElm/src/Proof/Solver.elm",
+    "Name": "(Incomplete root.name (siteOf root.body) (TermBudget Scalar.maximumTermCharacters Scalar.maximumTerms))",
+    "Size": 127,
+    "Count": 2,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Terms.elm",
+    "Name": "= {- The name of whether it is too large. -} Product String {- The name of the answer, which is 0 when the divisor is. -}",
+    "Size": 125,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "(\\( falseValue, falseNever ) -\u003E",
+    "Size": 131,
+    "Count": 2,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "(\\( promise, promiseNever ) -\u003E",
+    "Size": 134,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "(\\( promiseValue, promiseApplicationNever ) -\u003E",
+    "Size": 162,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "(\\( whenFalse, falseNever ) -\u003E",
+    "Size": 146,
+    "Count": 2,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "(\\chosen -\u003E",
+    "Size": 139,
+    "Count": 4,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "(\\chosenNever -\u003E",
+    "Size": 156,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "(\\combinedPromiseNever -\u003E",
+    "Size": 177,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "(\\functionInputs -\u003E",
+    "Size": 151,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "(\\neverTerm -\u003E",
+    "Size": 166,
+    "Count": 6,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "(\\nextEnsures -\u003E",
+    "Size": 180,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "(\\promiseInner -\u003E",
+    "Size": 157,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "(\\promiseTerm -\u003E",
+    "Size": 144,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "(\\violation -\u003E",
+    "Size": 134,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "(applyPrimitive view (updateAt index whenFalse restricted))",
+    "Size": 155,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "(bindArguments (buildRecursiveScope name environment descriptions) parameters values)",
     "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "(evaluateFact fact (updateAt index whenFalse values))",
+    "Size": 141,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "(evaluateWalk walk callee head kind (updateAt walk.argument whenFalse values))",
+    "Size": 174,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "(evaluateWalk walk callee head kind (updateAt walk.argument whenTrue values))",
+    "Size": 137,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": ")",
+    "Size": 165,
+    "Count": 12,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": ", hasFunctionInputs = functionInputs \u003E 0",
+    "Size": 180,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "Array.push ( callee, arguments, result )",
+    "Size": 128,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "applyFunction promise (inputs \u002B\u002B [ value ])",
+    "Size": 151,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "chooseValue condition trueValue falseValue",
+    "Size": 146,
+    "Count": 2,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "chooseValue condition yes no",
+    "Size": 132,
+    "Count": 2,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "chooseValue conditionHolds whenTrue whenFalse",
+    "Size": 153,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "chooseValue conditionTerm whenTrue whenFalse",
+    "Size": 164,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "contractLoop callee value allValues rest nextNever nextRequires nextEnsures",
+    "Size": 243,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "decideMatch name environment kind subject branches nextCondition tree",
+    "Size": 129,
+    "Count": 2,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "decideMatch name environment kind subject branches trueCondition tree",
+    "Size": 129,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "evaluate callee Dict.empty ensures",
+    "Size": 130,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "evaluate name (bindArguments environment parameters arguments) branchBody",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "expectBoolean promiseValue",
+    "Size": 146,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "gets (\\state -\u003E state.functionInputs)",
+    "Size": 161,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "matchAlternatives name environment kind subject branches condition at remaining otherwise",
+    "Size": 133,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "matchAlternatives name environment kind subject branches falseCondition at remaining otherwise",
+    "Size": 190,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "pure",
+    "Size": 140,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "pure ( chosen, neverTerm )",
+    "Size": 182,
+    "Count": 6,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "pure ( value, neverTerm )",
+    "Size": 133,
+    "Count": 2,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "solverAnd conditionNever branchNever",
+    "Size": 132,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "solverAnd conditionNever chosenNever",
+    "Size": 180,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "solverAnd ensuresHold combinedPromiseNever",
+    "Size": 198,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "solverAnd headNever applicationAnd",
+    "Size": 122,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "solverAnd path notCondition",
+    "Size": 123,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "solverAnd promiseApplicationNever promiseTerm",
+    "Size": 177,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "solverAnd promiseNever promiseInner",
+    "Size": 179,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "solverChooseBoolean condition trueNever falseNever",
+    "Size": 166,
+    "Count": 2,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "solverChooseBoolean condition yesNever noNever",
+    "Size": 162,
+    "Count": 2,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "solverChooseBoolean conditionHolds trueNever falseNever",
+    "Size": 175,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "solverChooseBoolean conditionTerm trueNever falseNever",
+    "Size": 186,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "solverOr taken notHead",
+    "Size": 134,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "under falsePath (applyFunction whenFalse arguments)",
+    "Size": 135,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "under falsePath (assumeRules kind whenFalse)",
+    "Size": 128,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "under falsePath (evaluateExpression whenFalseExpr)",
+    "Size": 158,
+    "Count": 2,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "{ state | globalValues = Dict.insert key value state.globalValues }",
+    "Size": 123,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "{ violation = violation",
+    "Size": 163,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "|\u003E andThen",
+    "Size": 170,
+    "Count": 17,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "|\u003E andThen (\\combined -\u003E pure ( result, combined ))",
+    "Size": 131,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "|\u003E andThen solverAssume",
+    "Size": 123,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Translate.elm",
+    "Name": "}",
+    "Size": 141,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Values.elm",
+    "Name": "(\\falseTerm -\u003E",
+    "Size": 130,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Values.elm",
+    "Name": "(\\rightTerm -\u003E",
+    "Size": 142,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Values.elm",
+    "Name": ")",
+    "Size": 129,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Values.elm",
+    "Name": "Dict.insert identity made state.openedLists",
+    "Size": 159,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Values.elm",
+    "Name": "chooseValue choiceCondition restrictedTrue restrictedFalse",
+    "Size": 162,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Values.elm",
+    "Name": "chooseValue condition (List []) (Cons head tail)",
+    "Size": 136,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Values.elm",
+    "Name": "chooseValue condition newTrue newFalse",
+    "Size": 134,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Values.elm",
+    "Name": "chooseValue condition trueProjected falseProjected",
+    "Size": 146,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Values.elm",
+    "Name": "restrictValue falseCondition whenFalse",
+    "Size": 130,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Values.elm",
+    "Name": "solverAnd notConditionOuter falseTerm",
+    "Size": 157,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Values.elm",
+    "Name": "solverAnd path notConditionInner",
+    "Size": 128,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Values.elm",
+    "Name": "solverChooseBoolean condition whenTrueEqual whenFalseEqual",
+    "Size": 130,
+    "Count": 2,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Values.elm",
+    "Name": "solverOr leftTerm rightTerm",
+    "Size": 159,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Values.elm",
+    "Name": "under falsePath (mapChoices transform whenFalse)",
+    "Size": 132,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Values.elm",
+    "Name": "under falsePath (patternMatches test whenFalse)",
+    "Size": 155,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Values.elm",
+    "Name": "under falsePath (projectChoice True target whenFalse step)",
+    "Size": 142,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Values.elm",
+    "Name": "| openedLists =",
+    "Size": 127,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Values.elm",
+    "Name": "|\u003E andThen",
+    "Size": 134,
+    "Count": 2,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Proof/Values.elm",
+    "Name": "|\u003E andThen (\\_ -\u003E pure made)",
+    "Size": 132,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "src/DotElm.InElm/src/Provided.elm",
+    "Name": "(Ok { outside = { functions = Dict.empty, classes = Dict.empty, limited = Dict.empty }, runs = Set.empty, effects = Dict.empty })",
+    "Size": 141,
     "Count": 1,
     "Kind": "line"
   },
@@ -1884,15 +1212,15 @@
   },
   {
     "File": "tests/DotElm.Speed/Program.fs",
-    "Name": "\u0022From nothing: %.0f in a new process, %.0f in the service. Service memory: %d MB, then %d MB after 200 more edits.\u0022",
-    "Size": 131,
+    "Name": "\u0022From nothing: %.0f in a new process, %.0f in the service. Service memory: %d MB, then %d MB after 20 more edits.\u0022",
+    "Size": 130,
     "Count": 1,
     "Kind": "line"
   },
   {
     "File": "tests/DotElm.Speed/Program.fs",
     "Name": "run",
-    "Size": 200,
+    "Size": 180,
     "Count": 1,
     "Kind": "function"
   },
@@ -1909,20 +1237,6 @@
     "Size": 122,
     "Count": 1,
     "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Speed/Programs.fs",
-    "Name": "\u0022milliseconds         Elm, median [range]             C# by hand                      ratio   Elm bytes    C# bytes\u0022",
-    "Size": 124,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Speed/Programs.fs",
-    "Name": "run",
-    "Size": 64,
-    "Count": 1,
-    "Kind": "function"
   },
   {
     "File": "tests/DotElm.Speed/Workload.fs",
@@ -1948,56 +1262,77 @@
   {
     "File": "tests/DotElm.Tests/AotClientTests.fs",
     "Name": "\u0022{\\\u0022type\\\u0022:\\\u0022application\\\u0022,\\\u0022source-directories\\\u0022:[\\\u0022src\\\u0022],\\\u0022elm-version\\\u0022:\\\u00220.19.1\\\u0022,\\\u0022dependencies\\\u0022:{\\\u0022direct\\\u0022:{},\\\u0022indirect\\\u0022:{}},\\\u0022test-dependencies\\\u0022:{\\\u0022direct\\\u0022:{},\\\u0022indirect\\\u0022:{}}}\u0022",
-    "Size": 199,
+    "Size": 203,
     "Count": 1,
     "Kind": "line"
   },
   {
-    "File": "tests/DotElm.Tests/BootstrapTests.fs",
-    "Name": "\u0022Elm.Kernel.Time.here : () -\u003E Platform.Task x Time.Zone\\n    given customZone : (Basics.Int -\u003E List.List era -\u003E zone) -\u003E () -\u003E Platform.Task x zone\\n    in Time.here\\n\u0022",
-    "Size": 180,
+    "File": "tests/DotElm.Tests/BehaviourTests.fs",
+    "Name": "\u0022f a b = case (a, b) of\\n        (Just 1, _) -\u003E 1\\n        (_, [ x, 2 ]) -\u003E x\\n        (Nothing, x :: _) -\u003E x \u002B 100\\n        (Just n, _) -\u003E n\\n        _ -\u003E 0\\n\u0022",
+    "Size": 168,
     "Count": 1,
     "Kind": "line"
   },
   {
-    "File": "tests/DotElm.Tests/BootstrapTests.fs",
-    "Name": "\u0022module Expect exposing (..)\\ntype Expectation = Expectation\\nequal : a -\u003E a -\u003E Expectation\\nequal _ _ = Expectation\\npass : Expectation\\npass = Expectation\\nfail : String -\u003E Expectation\\nfail _ = Expectation\\n\u0022",
-    "Size": 223,
+    "File": "tests/DotElm.Tests/BehaviourTests.fs",
+    "Name": "\u0022f n x = if n == 0 then 4 else g (n - 1) x []\\ng n x y = if n == 0 then f 0 x else f (n - 1) x\\nit = f 5 \u0027a\u0027 \u002B 0\u0022",
+    "Size": 121,
     "Count": 1,
     "Kind": "line"
   },
   {
-    "File": "tests/DotElm.Tests/BootstrapTests.fs",
-    "Name": "\u0022module Main exposing (..)\\ntype Token = Token\\nsame : Token -\u003E Token\\nsame token = case token of\\n    Token -\u003E Token\\n\u0022",
-    "Size": 128,
+    "File": "tests/DotElm.Tests/BehaviourTests.fs",
+    "Name": "\u0022f x = case x of\\n        (\u0027a\u0027, \\\u0022x\\\u0022) -\u003E \\\u0022ab\\\u0022\\n        (\u0027b\u0027, _) -\u003E \\\u0022b\\\u0022\\n        _ -\u003E \\\u0022?\\\u0022\\nit = [ f (\u0027a\u0027, \\\u0022x\\\u0022), f (\u0027b\u0027, \\\u0022x\\\u0022), f (\u0027a\u0027, \\\u0022y\\\u0022), f (\u0027c\u0027, \\\u0022x\\\u0022) ]\u0022",
+    "Size": 177,
     "Count": 1,
     "Kind": "line"
   },
   {
-    "File": "tests/DotElm.Tests/BootstrapTests.fs",
-    "Name": "\u0022module Main exposing (f)\\nf : Int -\u003E Int\\nf n =\\n    if n \u003E 0 then\\n        requires n \u003E 0\\n        n\\n    else\\n        n\\n\u0022",
-    "Size": 134,
+    "File": "tests/DotElm.Tests/BehaviourTests.fs",
+    "Name": "\u0022it =\\n    let\\n        even n = if n == 0 then True else odd (n - 1)\\n        odd n = if n == 0 then False else even (n - 1)\\n    in\\n    (even 10, odd 10)\u0022",
+    "Size": 165,
     "Count": 1,
     "Kind": "line"
   },
   {
-    "File": "tests/DotElm.Tests/BootstrapTests.fs",
-    "Name": "\u0022module Test exposing (..)\\nimport Expect\\ntype Test = Test\\ndescribe : String -\u003E List Test -\u003E Test\\ndescribe _ _ = Test\\ntest : String -\u003E (() -\u003E Expect.Expectation) -\u003E Test\\ntest _ _ = Test\\n\u0022",
-    "Size": 205,
+    "File": "tests/DotElm.Tests/BehaviourTests.fs",
+    "Name": "\u0022type Box a = Box a { n : Int }\\nit =\\n    let\\n        (Box ((_, x) as all) { n }) = Box (1, \\\u0022x\\\u0022) { n = 4 }\\n    in\\n    (all, x, n)\u0022",
+    "Size": 144,
     "Count": 1,
     "Kind": "line"
   },
   {
-    "File": "tests/DotElm.Tests/BootstrapTests.fs",
-    "Name": "\u0022port send : String -\u003E Cmd msg\\nport receive : (Int -\u003E msg) -\u003E Sub msg\\nport all : { a : List (Array Float), b : (Bool, (), Json.Encode.Value), c : Maybe Int } -\u003E Cmd msg\\n\u0022",
-    "Size": 185,
+    "File": "tests/DotElm.Tests/BehaviourTests.fs",
+    "Name": "\u0022type Box a = Box a { n : Int }\\nopen (Box ((_, x) as all) { n }) = (all, x, n)\\nit = open (Box (1, \\\u0022x\\\u0022) { n = 4 })\u0022",
+    "Size": 126,
     "Count": 1,
     "Kind": "line"
   },
   {
-    "File": "tests/DotElm.Tests/BootstrapTests.fs",
-    "Name": "\u0022{ body : Http.Body, headers : List Http.Header, method : String, resolver : Http.Resolver a b, timeout : Maybe.Maybe Float, url : String } -\u003E Platform.Task a b\u0022",
-    "Size": 173,
+    "File": "tests/DotElm.Tests/BehaviourTests.fs",
+    "Name": "\u0022type Stream = Stream Int (() -\u003E Stream)\\nthrees = Stream 3 (\\\\_ -\u003E threes)\\nnext (Stream _ f) = f ()\\nhead (Stream n _) = n\\nit = head (next (next threes))\u0022",
+    "Size": 165,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/DotElm.Tests/BehaviourTests.fs",
+    "Name": "(Tuple [ Value.Record(Map [ \u0022a\u0022, Int 1L; \u0022x\u0022, Int 2L ]); Value.Record(Map [ \u0022x\u0022, Int 2L; \u0022z\u0022, Bool true ]) ], \u0022\u0022)",
+    "Size": 121,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/DotElm.Tests/BehaviourTests.fs",
+    "Name": "\u002B \u0022it = [ f (Just 1) [ 7, 2 ], f (Just 3) [ 7, 2 ], f Nothing [ 7, 3 ], f (Just 5) [], f Nothing [], f (Just 9) [ 1, 2, 3 ] ]\u0022)",
+    "Size": 136,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/DotElm.Tests/BehaviourTests.fs",
+    "Name": "\u002B \u0022it = case t \\\u0022s\\\u0022 (Just 2) of\\n        Nothing -\u003E t \\\u0022a\\\u0022 1\\n        Just 1 -\u003E t \\\u0022c\\\u0022 1\\n        Just n -\u003E t \\\u0022b\\\u0022 n\u0022)",
+    "Size": 131,
     "Count": 1,
     "Kind": "line"
   },
@@ -2010,15 +1345,22 @@
   },
   {
     "File": "tests/DotElm.Tests/BoundaryTests.fs",
-    "Name": "\u0022demo/things@1.0.0 Wrong.number needs (System.Int64) -\u003E System.Int64, and Things.Number is (System.String) -\u003E System.Int64.\u0022",
-    "Size": 136,
+    "Name": "\u0022demo/things@1.0.0 Wrong.limited takes any type, and DotElm.Tests.Things.Things.Limited limits T with a constraint.\u0022",
+    "Size": 124,
     "Count": 1,
     "Kind": "line"
   },
   {
     "File": "tests/DotElm.Tests/BoundaryTests.fs",
-    "Name": "\u0022demo/things@1.0.0 Wrong.placed needs (System.Int64) -\u003E System.Int64, and Things.Placed is (System.Int64, System.Int32, System.Int32) -\u003E System.Int64.\u0022",
-    "Size": 163,
+    "Name": "\u0022demo/things@1.0.0 Wrong.number needs (int64) -\u003E int64, and DotElm.Tests.Things.Things.Number is (string) -\u003E int64.\u0022",
+    "Size": 124,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/DotElm.Tests/BoundaryTests.fs",
+    "Name": "\u0022demo/things@1.0.0 Wrong.placed needs (int64) -\u003E int64, and DotElm.Tests.Things.Things.Placed is (int64, System.Int32, System.Int32) -\u003E int64.\u0022",
+    "Size": 151,
     "Count": 1,
     "Kind": "line"
   },
@@ -2039,7 +1381,7 @@
   {
     "File": "tests/DotElm.Tests/BoundaryTests.fs",
     "Name": "\u0022src/Main.elm:13:46: B001: expected a service of type DotElm.Core.IClock for Elm.Kernel.Process.sleep; found none. Add one with services.With\u003CIClock\u003E(...).\u0022,",
-    "Size": 170,
+    "Size": 165,
     "Count": 1,
     "Kind": "line"
   },
@@ -2072,76 +1414,6 @@
     "Kind": "line"
   },
   {
-    "File": "tests/DotElm.Tests/BuildTests.fs",
-    "Name": "\u0022it = ( List.foldl (\\\\n all -\u003E n \u002B all) 0 (List.map (B.go 4) [ 1, 2 ]) |\u003E round, List.length (B.kept \u002B\u002B B.kept), .one B.row )\u0022",
-    "Size": 142,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/BuildTests.fs",
-    "Name": "\u0022module A exposing (f)\\ntype Hidden a = Hidden a\\nhidden : Hidden a -\u003E a\\nhidden (Hidden x) = x\\nf x = x\\n\u0022",
-    "Size": 123,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/BuildTests.fs",
-    "Name": "\u0022module B exposing (it)\\nimport A exposing (Box(..))\\nit : Int\\nit = case A.f 4 of\\n    Box row -\u003E row.value\\n\u0022",
-    "Size": 127,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/BuildTests.fs",
-    "Name": "\u0022module Laws exposing (identity)\\nimport Provider\\nidentity : Int -\u003E Bool\\nidentity number = Provider.keep number == number\u0022 with",
-    "Size": 141,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/BuildTests.fs",
-    "Name": "// What each module may say. Not every choice fits every other: then there are errors, and the next edit goes on from there.",
-    "Size": 128,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/BuildTests.fs",
-    "Name": "edits along a chain of modules give what a cold build gives",
-    "Size": 81,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "tests/DotElm.Tests/CheckingFixtures.fs",
-    "Name": "\u0022module D exposing (..)\\nimport Basics exposing (..)\\nimport List exposing (List, (::))\\nimport Maybe exposing (Maybe(..))\\nimport Result exposing (Result(..))\\nimport String exposing (String)\\nimport Char exposing (Char)\\nimport Tuple\\nimport Debug\\nd = ()\\n\u0022)",
-    "Size": 269,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/CheckingFixtures.fs",
-    "Name": "\u002B \u0022infix right 0 (\u003C|) = apL\\ninfix left 0 (|\u003E) = apR\\ninfix right 2 (||) = or\\ninfix right 3 (\u0026\u0026) = and\\ninfix non 4 (==) = eq\\ninfix non 4 (/=) = neq\\ninfix non 4 (\u003C) = lt\\ninfix non 4 (\u003E) = gt\\ninfix right 5 (\u002B\u002B) = append\\ninfix left 6 (\u002B) = add\\ninfix left 6 (-) = sub\\ninfix left 7 (*) = mul\\ninfix left 7 (/) = fdiv\\ninfix left 7 (//) = idiv\\ninfix right 8 (^) = pow\\ninfix left 9 (\u003C\u003C) = composeL\\ninfix right 9 (\u003E\u003E) = composeR\\n\u0022",
-    "Size": 444,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/CheckingFixtures.fs",
-    "Name": "\u002B \u0022type Int = Int\\ntype Float = Float\\ntype Bool = True | False\\ntype Order = LT | EQ | GT\\ntype Never = JustOneMore Never\\n\u0022",
-    "Size": 134,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/CheckingFixtures.fs",
-    "Name": "signatures",
-    "Size": 63,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
     "File": "tests/DotElm.Tests/ChecksSafetyTests.fs",
     "Name": "\u0022module P exposing (p)\\ntype Again = Again (Again -\u003E Int)\\ncall again = case again of\\n    Again go -\u003E go again\\np : Int -\u003E Bool\\np n = n /= 5 || call (Again call) == n\\n\u0022",
     "Size": 187,
@@ -2156,44 +1428,16 @@
     "Kind": "line"
   },
   {
-    "File": "tests/DotElm.Tests/ChecksSafetyTests.fs",
-    "Name": "($\u0022p : Int -\u003E Int -\u003E Bool\\np x y =\\n    if x \u003E 1 \u0026\u0026 y \u003E 1 \u0026\u0026 x \u003C 5000 \u0026\u0026 y \u003C 5000 then\\n        let\\n            a0 = x * y\\n{bindings}\\n        in\\n        a30 == y * x\\n    else\\n        True\u0022)",
-    "Size": 207,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ChecksSolverTests.fs",
-    "Name": "both solvers are measured on thirty two realistic rules and replay their answers",
-    "Size": 94,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "tests/DotElm.Tests/ChecksSpeedTests.fs",
-    "Name": "_.home made solver answers realistic rules within its budgets",
-    "Size": 110,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "tests/DotElm.Tests/ChecksTests.fs",
-    "Name": "\u0022checks/Properties.elm:3:1: Q006: expected p returns True without a fault for all its arguments; found not checked: input type Basics.Float is not generated. Fix the source or the request, then run the check again.\\n\u0022,",
-    "Size": 226,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
     "File": "tests/DotElm.Tests/ChecksTests.fs",
     "Name": "\u0022module Account exposing (Account, make)\\ntype Account = Account Int\\ninvariant (Account amount) -\u003E amount \u003E= 0\\nmake : Int -\u003E Account\\nmake amount =\\n    requires amount \u003E= 0\\n    ensures result == Account amount\\n    Account amount\\n\u0022",
-    "Size": 260,
+    "Size": 252,
     "Count": 1,
     "Kind": "line"
   },
   {
     "File": "tests/DotElm.Tests/ChecksTests.fs",
     "Name": "\u0022module Ordinary exposing (identity)\\nidentity : Int -\u003E Int\\nidentity number =\\n--@     requires False\\n--@     ensures False\\n    number\\n\u0022",
-    "Size": 156,
+    "Size": 152,
     "Count": 1,
     "Kind": "line"
   },
@@ -2206,43 +1450,8 @@
   },
   {
     "File": "tests/DotElm.Tests/ChecksTests.fs",
-    "Name": "(\u0022module Fuzz exposing (p)\\ntype Colour = Red | Green\\np : (Colour -\u003E Int) -\u003E Bool -\u003E Int -\u003E Bool\\np f b x =\\n    let\\n        colour = if b then Red else Green\\n        first = f Red\\n        inner = if b then f colour else 0\\n    in\\n    \u0022",
-    "Size": 261,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ChecksTests.fs",
-    "Name": "(\u0022module Verify exposing (q)\\ntype Colour = Red | Green\\nq : Bool -\u003E Int -\u003E Bool\\nq b x =\\n    let\\n        f = \\\\c -\u003E \u0022",
-    "Size": 148,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ChecksTests.fs",
-    "Name": "\u002B \u0022\\n        colour = if b then Red else Green\\n        first = f Red\\n        inner = if b then f colour else 0\\n    in\\n    \u0022",
-    "Size": 156,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ChecksTests.fs",
-    "Name": "generated expressions agree with compiled execution including both Int extrema",
-    "Size": 91,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "tests/DotElm.Tests/ChecksTests.fs",
-    "Name": "random function-argument programs never prove a compiled counterexample",
-    "Size": 68,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "tests/DotElm.Tests/ChecksTranslationTests.fs",
-    "Name": "$\u0022p : {signature}\\np {arguments} number =\\n    let\\n        value0 = Just (number, {{ value = number }})\\n{bindings}\\n    in\\n    value16 == Just (number, {{ value = number }})\u0022",
-    "Size": 185,
+    "Name": "isAlone || answer.Diagnostic.Found.Contains \u0022using the proved checks Lemmas.insertAbove, Lemmas.insertBelow\u0022,",
+    "Size": 121,
     "Count": 1,
     "Kind": "line"
   },
@@ -2423,155 +1632,8 @@
   },
   {
     "File": "tests/DotElm.Tests/ChecksUnseenTests.fs",
-    "Name": "($\u0022module Laws exposing (.. )\\ntype Tree = E | N Int Tree\\ngood : Tree -\u003E Bool\\ngood tree =\\n    let\\n{bindings}\\n    in\\n    {result}\\n\u0022) with",
-    "Size": 155,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ChecksUnseenTests.fs",
     "Name": "/// Defects found with rule projects the checker had not seen. The fixtures use different names so the fixes stay general.",
     "Size": 122,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ChecksUnseenTests.fs",
-    "Name": "source \u0022Laws\u0022 \u0022module Laws exposing (.. )\\ntype Nest = Z | S Int Nest\\ngood : Nest -\u003E Bool\\ngood x = x == x\\n\u0022 with",
-    "Size": 123,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/CoreTests.fs",
-    "Name": "\u0022f a b = case (a, b) of\\n        (Just 1, _) -\u003E 1\\n        (_, [ x, 2 ]) -\u003E x\\n        (Nothing, x :: _) -\u003E x \u002B 100\\n        (Just n, _) -\u003E n\\n        _ -\u003E 0\\n\u0022",
-    "Size": 168,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/CoreTests.fs",
-    "Name": "\u0022f n x = if n == 0 then 4 else g (n - 1) x []\\ng n x y = if n == 0 then f 0 x else f (n - 1) x\\nit = f 5 \u0027a\u0027 \u002B 0\u0022",
-    "Size": 121,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/CoreTests.fs",
-    "Name": "\u0022f x = case x of\\n        (\u0027a\u0027, \\\u0022x\\\u0022) -\u003E \\\u0022ab\\\u0022\\n        (\u0027b\u0027, _) -\u003E \\\u0022b\\\u0022\\n        _ -\u003E \\\u0022?\\\u0022\\nit = [ f (\u0027a\u0027, \\\u0022x\\\u0022), f (\u0027b\u0027, \\\u0022x\\\u0022), f (\u0027a\u0027, \\\u0022y\\\u0022), f (\u0027c\u0027, \\\u0022x\\\u0022) ]\u0022",
-    "Size": 177,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/CoreTests.fs",
-    "Name": "\u0022it =\\n    let\\n        even n = if n == 0 then True else odd (n - 1)\\n        odd n = if n == 0 then False else even (n - 1)\\n    in\\n    (even 10, odd 10)\u0022",
-    "Size": 165,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/CoreTests.fs",
-    "Name": "\u0022type Box a = Box a { n : Int }\\nit =\\n    let\\n        (Box ((_, x) as all) { n }) = Box (1, \\\u0022x\\\u0022) { n = 4 }\\n    in\\n    (all, x, n)\u0022",
-    "Size": 144,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/CoreTests.fs",
-    "Name": "\u0022type Box a = Box a { n : Int }\\nopen (Box ((_, x) as all) { n }) = (all, x, n)\\nit = open (Box (1, \\\u0022x\\\u0022) { n = 4 })\u0022",
-    "Size": 126,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/CoreTests.fs",
-    "Name": "\u0022type Shape = Circle Float | Dot\\nsize scale shape = case ( scale, shape ) of\\n        ( 0, _ ) -\u003E 0.0\\n        ( _, Dot ) -\u003E 0\\n        ( n, Circle r ) -\u003E toFloat n * r\\nnamed : { r | name : String } -\u003E String\\nnamed item = if item.name == \\\u0022\\\u0022 || False then \\\u0022?\\\u0022 else item.name\u0022",
-    "Size": 289,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/CoreTests.fs",
-    "Name": "\u0022type Shape = Circle Int | Square Int\\nf shape = case shape of\\n        Circle n -\u003E n\\n        Square n -\u003E n \u002B 1\\nsame x = x\\nuse = same \u0027a\u0027\u0022",
-    "Size": 161,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/CoreTests.fs",
-    "Name": "\u0022type Stream = Stream Int (() -\u003E Stream)\\nthrees = Stream 3 (\\\\_ -\u003E threes)\\nnext (Stream _ f) = f ()\\nhead (Stream n _) = n\\nit = head (next (next threes))\u0022",
-    "Size": 165,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/CoreTests.fs",
-    "Name": "$\u0022\u0022\u0022{problems.Length} problems: {String.Join(\u0022\\n\u0022, problems |\u003E List.truncate 8 |\u003E List.map (line \u003E\u003E fun text -\u003E text.Substring(0, min 400 text.Length)))}\u0022\u0022\u0022",
-    "Size": 172,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/CoreTests.fs",
-    "Name": "(Tuple [ Value.Record(Map [ \u0022a\u0022, Int 1L; \u0022x\u0022, Int 2L ]); Value.Record(Map [ \u0022x\u0022, Int 2L; \u0022z\u0022, Bool true ]) ], \u0022\u0022)",
-    "Size": 121,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/CoreTests.fs",
-    "Name": "\u002B \u0022it = [ f (Just 1) [ 7, 2 ], f (Just 3) [ 7, 2 ], f Nothing [ 7, 3 ], f (Just 5) [], f Nothing [], f (Just 9) [ 1, 2, 3 ] ]\u0022)",
-    "Size": 136,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/CoreTests.fs",
-    "Name": "\u002B \u0022it = case t \\\u0022s\\\u0022 (Just 2) of\\n        Nothing -\u003E t \\\u0022a\\\u0022 1\\n        Just 1 -\u003E t \\\u0022c\\\u0022 1\\n        Just n -\u003E t \\\u0022b\\\u0022 n\u0022)",
-    "Size": 131,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/CoreTests.fs",
-    "Name": "/// The value of \u0060it\u0060 and what was logged on the way, in order, must be the same from the core itself and from generated code.",
-    "Size": 126,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/CoreTests.fs",
-    "Name": "core that does not hold together is refused",
-    "Size": 61,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "tests/DotElm.Tests/CoverageTests.fs",
-    "Name": "\u0022module M exposing (..)\\nimport A exposing (Token)\\nf : Maybe Token -\u003E Int\\nf x = case x of\\n        Just _ -\u003E 1\\n        Nothing -\u003E 2\\n\u0022",
-    "Size": 145,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/CoverageTests.fs",
-    "Name": "\u0022type Box a = Box a\\nf { x } (a, Box b) _ () =\\n    let\\n        (c, Box d) = (a, Box b)\\n    in\\n    (\\\\(Box e) -\u003E e) (Box d)\u0022",
-    "Size": 135,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/CoverageTests.fs",
-    "Name": "\u0022type Tree = Leaf | Node Tree Tree\\nf t = case t of\\n        Node (Node _ _) Leaf -\u003E 1\\n        Node Leaf _ -\u003E 2\\n        Node _ (Node _ _) -\u003E 3\\n        Leaf -\u003E 4\u0022",
-    "Size": 172,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/CoverageTests.fs",
-    "Name": "$\u0022type Wide = {union}\\nf x = case x of\\n{all}\\ng x = case x of\\n{literals}\\n        _ -\u003E 0\\nh x = case x of\\n        {long} -\u003E 1\\n        _ -\u003E 2\u0022",
-    "Size": 153,
     "Count": 1,
     "Kind": "line"
   },
@@ -2581,27 +1643,6 @@
     "Size": 132,
     "Count": 1,
     "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/DebuggingTests.fs",
-    "Name": "$\u00221001-line implementation edit \u002B unchanged importer, 12 warm samples: median {sorted[sorted.Length / 2]:F3} ms, min {sorted[0]:F3}, max {sorted[sorted.Length - 1]:F3}\u0022",
-    "Size": 180,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/DebuggingTests.fs",
-    "Name": "$\u0022f{index} : Int -\u003E Int\\nf{index} input =\\n    let kept = input \u002B {index}\\n    in kept \u002B {version}\\n\u0022",
-    "Size": 121,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/DebuggingTests.fs",
-    "Name": "_.warm edits report their symbol cost without changing executable IL",
-    "Size": 68,
-    "Count": 1,
-    "Kind": "function"
   },
   {
     "File": "tests/DotElm.Tests/DiagnosticsTests.fs",
@@ -2633,20 +1674,6 @@
   },
   {
     "File": "tests/DotElm.Tests/EditorTests.fs",
-    "Name": "$\u0022\u0022\u0022{item.GetProperty(\u0022name\u0022).GetString()} {line \u0022range\u0022 \u0022start\u0022}-{line \u0022range\u0022 \u0022end\u0022}@{line \u0022selectionRange\u0022 \u0022start\u0022}\u0022\u0022\u0022",
-    "Size": 129,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/EditorTests.fs",
-    "Name": "$\u0022\u0022\u0022{start.GetProperty(\u0022line\u0022).GetInt32()}:{start.GetProperty(\u0022character\u0022).GetInt32()} {item.GetProperty(\u0022code\u0022).GetString()}\u0022\u0022\u0022",
-    "Size": 152,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/EditorTests.fs",
     "Name": "// A file that cannot be read. What is said is about the text on the screen and not the one on the disk. Who uses it is",
     "Size": 123,
     "Count": 1,
@@ -2663,20 +1690,6 @@
     "File": "tests/DotElm.Tests/EditorTests.fs",
     "Name": "renaming changes every place, or says why it cannot",
     "Size": 68,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "tests/DotElm.Tests/Evaluator.fs",
-    "Name": "externals",
-    "Size": 70,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "tests/DotElm.Tests/Evaluator.fs",
-    "Name": "run",
-    "Size": 93,
     "Count": 1,
     "Kind": "function"
   },
@@ -2828,44 +1841,9 @@
     "Kind": "line"
   },
   {
-    "File": "tests/DotElm.Tests/InferTests.fs",
-    "Name": "\u0022f x =\\n    let\\n        y = \u00ABmissing\u00BB\\n        z : Int\\n        z = \u00AB2:True\u00BB\\n    in\\n    (y, String.length \u00AB3:z\u00BB)\u0022",
-    "Size": 124,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/InferTests.fs",
-    "Name": "\u0022module Example exposing (Account, zero)\\ntype Account = Account Int\\ninvariant (Account balance) -\u003E balance \u003E 0\\nzero = Account 0\\n\u0022",
-    "Size": 141,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/InferTests.fs",
-    "Name": "\u0022odd n = if n == 0 then False else even (n - 1)\\neven n = if n == 0 then True else odd (n - 1)\\na = odd 1\\nb = odd 1.5\u0022",
-    "Size": 127,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/InferTests.fs",
-    "Name": "\u0022one = identity (identity 1)\\ntwo = identity (identity True)\\nf : (a -\u003E b) -\u003E a -\u003E b\\nf g x = g x\\nthree = identity (identity \u0027s\u0027)\u0022",
-    "Size": 139,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/InferTests.fs",
-    "Name": "expressions",
-    "Size": 69,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "tests/DotElm.Tests/InferTests.fs",
-    "Name": "infers \u0022withdraw : Int -\u003E Int\\nwithdraw amount =\\n    requires amount \u003E 0\\n    ensures result == amount\\n    amount\u0022 [",
-    "Size": 122,
+    "File": "tests/DotElm.Tests/GrammarTokens.fs",
+    "Name": "\u0026\u0026 (isNameAt scanning scanning.Offset || (scalarAt scanning scanning.Offset |\u003E ValueOption.exists Rune.IsNumber))",
+    "Size": 121,
     "Count": 1,
     "Kind": "line"
   },
@@ -2905,23 +1883,16 @@
     "Kind": "line"
   },
   {
-    "File": "tests/DotElm.Tests/InterfaceTests.fs",
-    "Name": "\u0022module M exposing (Shape(..), Hidden, User, Pair, area, make, keep, get, id)\\ntype Shape = Circle Float | Square Float\\ntype Hidden = Hidden Int\\ntype alias User = { name : String, age : Int }\\ntype alias Pair a = ( a, a )\\narea shape = case shape of\\n        Circle r -\u003E r * r\\n        Square s -\u003E s\\nmake = Hidden 1\\nkeep : a -\u003E b -\u003E a\\nkeep x _ = x\\nget r = r.name\\nid : number -\u003E number\\nid x = x\\n\u0022",
-    "Size": 408,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/InterfaceTests.fs",
-    "Name": "$\u0022module M exposing ((\u003C\u002B\u003E), join, other)\\ninfix {side} (\u003C\u002B\u003E) = join\\njoin : Int -\u003E Int -\u003E Int\\njoin a b = a\\nother : Int -\u003E Int -\u003E Int\\nother a b = a\\n\u0022",
-    "Size": 164,
+    "File": "tests/DotElm.Tests/NewTests.fs",
+    "Name": "\u002B \u0022\u0022\u0022\u0022dependencies\u0022: { \u0022direct\u0022: {}, \u0022indirect\u0022: {} }, \u0022test-dependencies\u0022: { \u0022direct\u0022: {}, \u0022indirect\u0022: {} } }\u0022\u0022\u0022",
+    "Size": 125,
     "Count": 1,
     "Kind": "line"
   },
   {
     "File": "tests/DotElm.Tests/PackageTests.fs",
     "Name": "\u0022\u0022\u0022{ \u0022type\u0022: \u0022package\u0022, \u0022name\u0022: \u0022demo/things\u0022, \u0022version\u0022: \u00221.0.0\u0022, \u0022exposed-modules\u0022: [ \u0022Things\u0022 ], \u0022elm-version\u0022: \u00220.19.0 \u003C= v \u003C 0.20.0\u0022, \u0022dependencies\u0022: { \u0022elm/core\u0022: \u00221.0.0 \u003C= v \u003C 2.0.0\u0022 } }\u0022\u0022\u0022",
-    "Size": 208,
+    "Size": 209,
     "Count": 1,
     "Kind": "line"
   },
@@ -3206,205 +2177,16 @@
     "Kind": "line"
   },
   {
-    "File": "tests/DotElm.Tests/ParserBlockTests.fs",
-    "Name": "\u0022module A exposing (..)\\n\\nswap pair =\\n    let\\n        ( x, y ) =\\n            pair\\n\\n        { n } =\\n            { n = 3 }\\n    in\\n    ( y, x )\\n\u0022",
-    "Size": 160,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ParserBlockTests.fs",
-    "Name": "every block sibling pattern follows every expression ending without becoming a continuation",
-    "Size": 90,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "tests/DotElm.Tests/ParserErrorTests.fs",
-    "Name": "brokenPrograms",
-    "Size": 64,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "tests/DotElm.Tests/ParserRegressionTests.fs",
-    "Name": "\u00222:1: expected name of a declaration; found \u0027(\u0027. A pattern can only take a value apart inside a \u0027let\u0027. Name the whole value here.\u0022)\u003E]",
-    "Size": 146,
-    "Count": 2,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ParserRegressionTests.fs",
-    "Name": "\u0022module A exposing\\n    (f, x, T(..))\\ntype T = A\\n    | B\\nf : A\\n    -\u003E B\\nf (Just a\\n    )\\n    =\\n    case a\\n    of\\n        A\\n            -\u003E\\n            if True\\n            then 1\\n            else 2\\nx =\\n    let\\n        a = [1\\n            , 2\\n            ]\\n    in\\n    (\\\\b\\n        -\u003E { field = b\\n           }\\n    ) a\\n\u0022",
-    "Size": 346,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ParserTests.fs",
-    "Name": "\u0022effect module Example where { command = Out, subscription = In } exposing (..)\\ninfix right 1 (\u003C|) = apply\\ninfix non 4 (==) = equal\\n\u0022",
-    "Size": 148,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ParserTests.fs",
-    "Name": "\u0022module Example exposing (..)\\ngood = 1\\nbadOne = if True then 1\\nbetweenOne = 2\\nbadTwo = [1,\\nbetweenTwo = 3\\nbadThree = \\\\x x\\nlast = 4\\n\u0022",
+    "File": "tests/DotElm.Tests/PrimitiveTests.fs",
+    "Name": "$\u0022module M exposing (it)\\n{imports}\\nbig = 9223372036854775807\\nsmall = -9223372036854775808\\nnan = 0 / 0\\nit =\\n    [ {body}\\n    ]\u0022",
     "Size": 149,
     "Count": 1,
     "Kind": "line"
   },
   {
-    "File": "tests/DotElm.Tests/ParserTests.fs",
-    "Name": "\u0022module Example exposing (..)\\nwithdraw amount =\\n    requires amount \u003E 0\\n    ensures result == amount\\n    amount\\n\u0022",
-    "Size": 130,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ParserTests.fs",
-    "Name": "\u0022port module Example exposing (Thing(..), row, (\u002B))\\nimport Other.Module as Other exposing (Thing)\\ntype Thing a = Thing a | Empty\\ntype alias Row a = { a | field : List (Maybe a), next : () -\u003E (a, Int) }\\nport send : String -\u003E Message\\nrow : { field : Int }\\nrow = { field = 1 }\\ninfix left 6 (\u002B) = add\\n\u0022",
-    "Size": 318,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ParserTests.fs",
-    "Name": "\u0022value x =\\n    let\\n        a =\\n            let\\n                b = x\\n            in\\n            b\\n    in\\n    case a of\\n        Just n -\u003E\\n            if n \u003E 0 then (\\\\y -\u003E y \u002B n) else (\\\\_ -\u003E 0)\\n        Nothing -\u003E\\n            identity\u0022",
-    "Size": 254,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ParserTests.fs",
-    "Name": "Value = Lambda([ _ ],",
-    "Size": 122,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ParserTests.fs",
-    "Name": "Value = OperatorChain _",
-    "Size": 143,
-    "Count": 2,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ParserTests.fs",
-    "Name": "Value = StringLiteral \u0022Ada\u0022",
-    "Size": 134,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ParserTests.fs",
-    "Name": "Value = TypeApplication({",
-    "Size": 125,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ParserTests.fs",
-    "Name": "Value = TypeName integer",
-    "Size": 143,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ParserTests.fs",
-    "Name": "Value = TypeName maybe",
-    "Size": 150,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ParserTests.fs",
-    "Name": "Value = TypeVariable _",
-    "Size": 152,
-    "Count": 2,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ParserTests.fs",
-    "Name": "Value = VariablePattern n",
-    "Size": 137,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ParserTests.fs",
-    "Name": "Value = WildcardPattern",
-    "Size": 145,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ParserTests.fs",
-    "Name": "ValueDeclaration(Named(_, [ { Value = ConsPattern(_, { Value = ConsPattern(_, { Value = ListPattern [] }) }) } ]),",
-    "Size": 122,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ParserTests.fs",
-    "Name": "[ {",
+    "File": "tests/DotElm.Tests/ReachTests.fs",
+    "Name": "\u0022Small -\u003E\\n            200\\n\\n        Large -\u003E\\n            500\\n\\n\\nunused size =\\n    case size of\\n        Small -\u003E\u0022",
     "Size": 127,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ParserTests.fs",
-    "Name": "{ Value = FieldAccess({ Value = FieldAccess({ Value = Reference reference }, address) }, city) } ] -\u003E",
-    "Size": 124,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ParserTests.fs",
-    "Name": "{ Value = FunctionType({ Value = TypeName b }, { Value = TypeName c }) })",
-    "Size": 121,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ParserTests.fs",
-    "Name": "} ])",
-    "Size": 130,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ParserTests.fs",
-    "Name": "} ],",
-    "Size": 122,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ParserTests.fs",
-    "Name": "},",
-    "Size": 126,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/PrimitiveTests.fs",
-    "Name": "$\u0022module M exposing (it)\\n{imports}\\nbig = 9223372036854775807\\nsmall = -9223372036854775808\\nnan = 0 / 0\\nit =\\n    [ {body}\\n    ]\u0022",
-    "Size": 153,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/PrimitiveTests.fs",
-    "Name": "fractions as ECMAScript has them",
-    "Size": 62,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "tests/DotElm.Tests/PrimitiveTests.fs",
-    "Name": "with :? DotElm.ElmFault as fault when fault.Code.StartsWith \u0022F00\u0022 \u0026\u0026 fault.Calls |\u003E Seq.contains \u0022M.it\u0022 -\u003E",
-    "Size": 123,
     "Count": 1,
     "Kind": "line"
   },
@@ -3444,86 +2226,9 @@
     "Kind": "line"
   },
   {
-    "File": "tests/DotElm.Tests/ResolveTests.fs",
-    "Name": "\u0022a = 2 ^ 3 ^ 4\\nb = 8 // 2 // 2\\nc = 1 :: [] \u002B\u002B []\\nd = 1 \u002B 2 * 3 - 4\\ne x = x |\u003E identity |\u003E (\u002B) 1\\nf = 1 == 2 || 3 \u003C 4 \u0026\u0026 5 \u003E 6\\ng = (1 \u002B 2) * 3\\nh = 1 * 2 \u002B 3 * 4 ^ 5 - 6\u0022",
-    "Size": 186,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ResolveTests.fs",
-    "Name": "\u0022import Broken exposing (thing)\\nimport Partly exposing (..)\\na = lost 1\\nb = Broken.any\\nc = thing\\nd = known\\ne = Partly.known\\nf : Shape\\nf = 1\\ng = \u00ABmissing\u00BB\\nh = \u00AB2:Partly.other\u00BB\u0022",
-    "Size": 192,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ResolveTests.fs",
-    "Name": "\u0022import List as L exposing (map)\\nimport List as L\\nimport List as Other exposing (map, sort)\\nf = L.map identity\\ng = map identity\\nh = Other.map identity\\ni = List.map identity\u0022",
-    "Size": 191,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ResolveTests.fs",
-    "Name": "\u0022module A exposing (Token, make)\\nimport Basics exposing (..)\\ntype Token = Token Int\\nmake : Int -\u003E Token\\nmake =\\n    ()\\n\u0022",
-    "Size": 137,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ResolveTests.fs",
-    "Name": "\u0022module M exposing (..)\\ntype T a = A a | B\\nf x = case x of\\n        A y -\u003E y\\n        B -\u003E 1 \u002B 2 * 3\\ng = f (A 1)\\n\u0022",
-    "Size": 126,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ResolveTests.fs",
-    "Name": "\u0022port module M exposing (..)\\nimport Platform.Cmd exposing (Cmd)\\nport send : List { a : Int } -\u003E Cmd msg\\nf = send []\\n\u0022",
-    "Size": 133,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ResolveTests.fs",
-    "Name": "\u0022port module M exposing (..)\\nimport Platform.Cmd exposing (Cmd)\\ntype Choice = Choice\\nport send : \u00ABChoice -\u003E Cmd msg\u00BB\\n\u0022",
-    "Size": 130,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ResolveTests.fs",
-    "Name": "\u0022type Stream = Stream (() -\u003E Stream)\\nstream = Stream (\\\\_ -\u003E stream)\\neven n = if n == 0 then True else odd (n - 1)\\nodd n = if n == 0 then False else even (n - 1)\\nuse = even 2\u0022",
-    "Size": 191,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ResolveTests.fs",
-    "Name": "a name lost to damage or a failed import is not reported again",
-    "Size": 66,
-    "Count": 1,
-    "Kind": "function"
-  },
-  {
-    "File": "tests/DotElm.Tests/ResolveTests.fs",
-    "Name": "for imports in [ \u0022import A exposing (x)\\nimport B exposing (x)\u0022; \u0022import B exposing (..)\\nimport A exposing (x)\u0022 ] do",
-    "Size": 121,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ResolveTypeTests.fs",
-    "Name": "\u0022type Box a = Box a\\ntype Pair b a = Pair a b\\ntype alias User = { name : String, age : Int }\\ntype alias Cell a = { next : a, count : Int }\\ntype alias Number = Int\u0022",
-    "Size": 178,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/ResolveTypeTests.fs",
-    "Name": "\u0022type alias Link = { next : Node }\\ntype Node = Node (Maybe Link)\\ntype Tree a = Leaf | Branch (Tree a) a (Tree a)\\ntype Odd a = Odd (Even a)\\ntype Even a = Even (Odd a) | Zero\u0022",
-    "Size": 189,
+    "File": "tests/DotElm.Tests/RulesReviewTests.fs",
+    "Name": "\u0022module Amount exposing (keep)\\nkeep : Int -\u003E Int\\nkeep number =\\n    requires number \u003E 0\\n    number\u0022",
+    "Size": 122,
     "Count": 1,
     "Kind": "line"
   },
@@ -3536,15 +2241,8 @@
   },
   {
     "File": "tests/DotElm.Tests/RulesReviewTests.fs",
-    "Name": "\u0022module Guarded exposing (Guarded, make)\\ntype Guarded = Guarded Int\\ninvariant _ -\u003E True\\nmake : Int -\u003E Guarded\\nmake number = if number \u003E= 0 then Guarded 1 else Guarded 0\u0022",
-    "Size": 189,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
-    "File": "tests/DotElm.Tests/RulesReviewTests.fs",
     "Name": "\u0022module Step exposing (Msg(..), step)\\ntype Msg = Comment | Close\\nstep : Msg -\u003E { status : Bool, count : Int } -\u003E ({ status : Bool, count : Int }, Cmd Msg)\\nstep msg model = case msg of\\n    Comment -\u003E ( { model | count = 1 }, Cmd.none )\\n    Close -\u003E ( { model | status = True }, Cmd.none )\u0022",
-    "Size": 309,
+    "Size": 313,
     "Count": 1,
     "Kind": "line"
   },
@@ -3682,13 +2380,6 @@
     "Kind": "line"
   },
   {
-    "File": "tests/DotElm.Tests/ServiceTests.fs",
-    "Name": "$\u0022module Only{index} exposing (..)\\nimport Shared\\nbad : String\\nbad = Shared.value\\n{String(\u0027\\n\u0027, round)}worse = \u0027a\u0027 \u002B {index}\\n\u0022",
-    "Size": 142,
-    "Count": 1,
-    "Kind": "line"
-  },
-  {
     "File": "tests/DotElm.Tests/Things.fs",
     "Name": "/// A program that is not \u0060init\u0060, \u0060update\u0060 and \u0060subscriptions\u0060: a state that steps at fixed times, and never gets a message.",
     "Size": 124,
@@ -3699,6 +2390,13 @@
     "File": "tests/DotElm.Tests/VendorTests.fs",
     "Name": "$\u0022{directory}: expected every vendored file to be listed; found unlisted files {unlisted}. Remove unexpected files or correct the manifest from upstream.\u0022",
     "Size": 162,
+    "Count": 1,
+    "Kind": "line"
+  },
+  {
+    "File": "tests/DotElm.Tests/fixtures/in-elm/src/Proof/OpenedTests.elm",
+    "Name": "(modulesOf [ { name = function, quantified = [], body = Expr boolType 0 (Constant (Core.Bool True)) } ] conditions)",
+    "Size": 135,
     "Count": 1,
     "Kind": "line"
   },

@@ -2,7 +2,8 @@
 
 What the checker accepts, and why. The language is Elm **0.19.1**, with the meanings in [language.md](../docs/language.md),
 not “whatever our inference engine accepts”. The expected answers in the tests come from Elm or from its rules, never from
-this checker's own output. Our error texts differ from Elm's on purpose. The types are in `CheckingTypes.fs`.
+this checker's own output. Our error texts differ from Elm's on purpose. The types are in
+[Checked.elm](../src/DotElm.InElm/src/Checked.elm).
 
 ## What the later stages rely on
 
@@ -12,7 +13,6 @@ this checker's own output. Our error texts differ from Elm's on purpose. The typ
 - Type variables have a meaning only in their own scheme or module. The order of a scheme's variables is where each first
   appears in the type, a record's remainder before its fields.
 - What the solver changes stays inside one call. A failure copies its types before the solver's changes are undone.
-- `Session.check` starts from nothing and is what every faster answer is compared with.
 
 ## Resolution
 
@@ -198,21 +198,13 @@ order. Include constraints and row restrictions. Exclude paths, ranges, comments
 allocation order and import spelling. Compare bytes for equality; a digest is only an indexing optimisation. Keep a separate
 source-location index so an unchanged interface cannot leave diagnostics pointing at an old declaration location.
 
-The session owns an immutable snapshot: source text/parse results, graph and reverse graph, checked modules or blocked results,
-canonical interfaces, diagnostics and each module's dependency-interface inputs. An edit reparses/rechecks the changed module;
-if its public checking contract changes, enqueue direct importers, and propagate **only when their contract changes too**.
-Import-list edits rebuild the relevant graph edges. Module additions/deletions, package/profile changes and good/bad recovery
-invalidate the relevant entries as well. A failed export conservatively propagates blocked status. Existing independent errors
-remain in every reply. A no-op content replacement does no work.
+Nothing is kept between two checks. Each one is a new process of the native compiler, which reads all modules and the
+libraries again, several modules at a time. The background process keeps the last text of each module, runs that program
+after an edit, and answers one request at a time.
 
-The background process is a thin loop over `Session.update` with one owner. A `check` by itself uses the same code. Stages
-share no cache that changes. Client edits carry source text, so timing does not depend on filesystem notifications.
-Requests take turns; publication is atomic, replies cannot mix revisions. Old snapshots remain usable; parallel
-checks of two snapshots must agree with cold checks. Bounded retention keeps the latest snapshot, not all revisions.
-
-**Why:** module-level rechecking meets the stated limits without prematurely building a declaration-incremental solver.
-Rejected: invalidating all transitive importers unconditionally, and persistent mutable unification cells in a daemon.
-The time limits are in [acceptance.md](acceptance.md#speed-limits).
+**Why:** 100,000 lines take a third of a second this way. Keeping checked modules between edits was faster only for
+projects of that size, and it cost a second set of rules for what an edit can touch. If projects grow past that, the first thing
+to keep is what a module offers, by the fingerprint of its text and of what it imports.
 
 ## Core and the later boundary
 

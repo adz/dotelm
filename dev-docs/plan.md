@@ -9,35 +9,29 @@ and to get an answer matters most, then the speed of programs.
 
 ## Next, in this order
 
-1. **Checks, tests and proofs in the compiler in Elm,** proofs last. `check --fresh` is there: 100,000 lines take 0.7 s in
-   place of 3.3. The first `check`, `build` and `run` get their errors there too. After an edit the F# compiler that stays
-   is still a little faster at telling a mistake: 0.15 s against 0.19 for a small project, and 0.31 against 0.45 for
-   100,000 lines. The compiler in Elm itself needs 0.02 and 0.29 s of that, all libraries read again, and the rest is the
-   .NET tool around it. Preparing the machine code of all its assemblies together, or another garbage collector, does not
-   make that start faster. A small native program in front of the compiler might. The first `check` with rules or tests
-   needs nothing of the F# compiler. Next are the check after an edit, the search for missing rules, and the editor.
-   F# code that will be replaced is not tidied.
-2. **Evaluation of how code with effects is written,** before any of it is built. Such code is marked and kept in files
-   of its own, with no exceptions and no null, and changing data counts as an effect. Compared: `Task` as it is, lines
-   that say what a function needs and how it fails, and forms that models know from other languages, each with and
-   without a short introduction. What counts is right the first time, tries, time, planted mistakes found and ways round
-   the marks.
-3. **Derive:** the compiler makes the reading and writing of a type, for settings, JSON, database rows and messages. A
-   `Schema` written by hand stays for what lives long. Settings for `main` then stop being a special case. Designed
-   first.
-4. **Work shared by fingerprint,** over all cores and then over several computers. Each step has a version of its own in
+1. **Fast answers about a change to this repository.** Each test's record says what it really used, and a test whose
+   program is the same as before does not run. Those most likely to fail go first. Tests that depend on time, the network
+   or other programs always run, and a daily full run finds what was left out wrongly. The aim is two minutes.
+2. **Code with effects in Elm,** in files of its own that are marked: steps in order, errors with types, things that are
+   always closed, and time limits. No exceptions and no null, and changing data counts as an effect. First the smallest
+   core, whose design the owner sees before it is built. Then the .NET side of the web server is written in it, then
+   clock, files, network, processes and HTTP one at a time, and at last the tool itself, the remaining F#.
+3. **Work shared by fingerprint,** over all cores and then over several computers. Each step has a version of its own in
    the fingerprint, so that a change to one keeps the results of the others. The first trial shares proofs between two
    copies.
-5. **A trial of a data store that keeps its answers up to date:** tables, and pure functions over them that only pass on
+4. **Data laid out flat,** written once, in the compiler in Elm. The source stays pure and the compiler chooses how
+   values lie in memory. An array in one block and wrappers without an object are built; lists of records are next,
+   then trees. If lists of records do not get within twice the time by hand, stop and tell the owner.
+5. **Derive:** the compiler makes the reading and writing of a type, for settings, JSON, database rows and messages. A
+   `Schema` written by hand stays for what lives long. Settings for `main` then stop being a special case. Designed
+   first.
+6. **A trial of a data store that keeps its answers up to date:** tables, and pure functions over them that only pass on
    changes. Events on disk say what was decided, and the tables can be made again from them. With 100,000 orders, and
    with a million entities, each with its events in order and its faults to itself.
-6. **Results in the right place from the start** in native programs, in place of a copy out of a work area. Copying
+7. **Results in the right place from the start** in native programs, in place of a copy out of a work area. Copying
    takes 8% of the compiler's time, which is the most that this can save there.
-7. **The formatter in Elm.** elm-format does not know the additions of this language.
-8. **A web server, a database, events and pages** as libraries, with one small application that needs them all.
-9. **Data laid out flat,** written once, in the compiler in Elm. The source stays pure and the compiler chooses how
-    values lie in memory. An array in one block and wrappers without an object are built; lists of records are next,
-    then trees. If lists of records do not get within twice the time by hand, stop and tell the owner.
+8. **The formatter in Elm.** elm-format does not know the additions of this language.
+9. **A web server, a database, events and pages** as libraries, with one small application that needs them all.
 10. **A serial port** in `Connection`, on Axial's network package, then `Modbus` over it. Tested with a pair of linked
     ports on one computer and with the serial chip of a small virtual machine.
 11. **A harder evaluation:** one control project that grows in ten steps against a pretend Modbus plant that fails in

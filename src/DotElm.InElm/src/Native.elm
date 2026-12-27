@@ -1237,9 +1237,15 @@ textIn letters state =
             )
 
 
+{-| What C can have ready stays as it is, however long, because a row that is ready may not use a name.
+-}
 keptValue : Env -> Code -> State -> ( String, State )
 keptValue env code =
-    valueOf env code >> kept
+    if isFixed env code then
+        valueOf env code
+
+    else
+        valueOf env code >> kept
 
 
 {-| Writes what must happen first, and gives the value as an expression that changes nothing.

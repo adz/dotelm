@@ -42,7 +42,7 @@ missing cases and others) improved on it, so none was kept.
 | G002 | Delay the recursive reference inside a function. |
 | G003 | Rename the module, or move its file. |
 | K001 | Add a reviewed signature for this authorised kernel reference. |
-| K002 | Correct the signature catalog before checking sources. |
+| K002 | Correct what the package says of itself: its signatures or its elm.json. |
 | F001 | an Int between -9223372036854775808 and 9223372036854775807 |
 | F002 | a divisor other than 0 |
 | F003 | an Int to a power of 0 or more |
@@ -78,7 +78,7 @@ missing cases and others) improved on it, so none was kept.
 | S001 | Invalid JSON. |
 | S002 | Unsupported protocol version. |
 | S003 | Stale version. |
-| S004 | A library does not load. |
+| S004 | A library does not load, the project as a whole is wrong, or the compiler itself failed. The message says which. |
 | S005 | The project's files cannot be read, or it has none. |
 
 Q007 marks a proof that would hold whatever the code did: a check in `checks/` that uses no function from `src/`, or an

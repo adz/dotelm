@@ -11,32 +11,14 @@ open Example.Web
 open Microsoft.Data.Sqlite
 open DotElm
 open DotElm.Core
-open DotElm.Compiler
-open DotElm.Compiler.Checking
+open DotElm.Tests
+open DotElm.Tests.Libraries
 open Xunit
 
-let private root =
-    let rec up folder =
-        if File.Exists(Path.Combine(folder, "DotElm.slnx")) then folder else up (Path.GetDirectoryName folder)
-    up AppContext.BaseDirectory
 let private web = Path.Combine(root, "examples", "web")
-let private catalog =
-    lazy
-        (match DotElm.Cli.Catalogs.loadWith root [ Path.Combine(web, "library") ] |> DotElm.Cli.Host.run with
-         | Ok catalog -> catalog
-         | Error problems -> failwith (Diagnostics.text problems))
+let private library = withLibraries [ Path.Combine(web, "library") ] [ typeof<WebApp>.Assembly ]
 let private app = File.ReadAllText(Path.Combine(web, "app", "src", "Main.elm"))
-let private make text =
-    Build.program
-        "Web"
-        catalog.Value
-        [ typeof<Order>.Assembly; typeof<WebApp>.Assembly ]
-        [ { Id = { Package = "app"; Name = [ "Main" ] }; Path = "src/Main.elm"; Text = text } ]
-        (Build.Purpose.Run "Main.main")
-let private load text =
-    match make text with
-    | Ok image -> Host.Load(new MemoryStream(image))
-    | Error problems -> failwith problems
+let private load text = loadedWith library [ source "Main" text ] "Main.main"
 let private compiled = lazy load app
 
 type private Database() =
@@ -161,9 +143,9 @@ let ``equal runs give equal answers`` () =
 /// Replaces one piece of the app and gives the errors.
 let private errors (before: string) (after: string) =
     Assert.Equal(2, app.Split(before).Length)
-    match make (app.Replace(before, after)) with
+    match programWith library [ source "Main" (app.Replace(before, after)) ] "Main.main" with
     | Ok _ -> failwith "this should not have been made"
-    | Error problems -> problems
+    | Error problems -> DotElm.Cli.Diagnostics.text problems
 
 [<Fact>]
 let ``wrong links and handlers do not compile`` () =
@@ -178,9 +160,7 @@ let ``wrong links and handlers do not compile`` () =
     errors "Web.get note showNote" "Web.get note showCustomer" |> says "T001"
     errors "Web.get Path.top listCustomers" "Web.get Path.top \"customers\"" |> says "T001"
     // A function that waits for a part is ordinary Elm.
-    match make (app + "\n\nlinkTo : Int -> String\nlinkTo =\n    Path.link customer\n") with
-    | Ok _ -> ()
-    | Error problems -> failwith problems
+    load (app + "\n\nlinkTo : Int -> String\nlinkTo =\n    Path.link customer\n") |> ignore
 
 [<Fact>]
 let ``nothing listens until everything is there`` () =

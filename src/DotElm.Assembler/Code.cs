@@ -21,6 +21,9 @@ sealed class Code(MetadataBuilder rows, References references)
     int highest = -1;
 
     public List<Point> Points { get; } = [];
+
+    /// <summary>What the source calls some of the locals, by their numbers.</summary>
+    public SortedDictionary<int, string> Names { get; } = [];
     public ReadOnlySpan<byte> Bytes => bytes.AsSpan(0, length);
     public int Deepest => deepest;
 
@@ -29,6 +32,7 @@ sealed class Code(MetadataBuilder rows, References references)
         (length, depth, deepest) = (0, 0, 0);
         jumps.Clear();
         Points.Clear();
+        Names.Clear();
         for (var place = 0; place <= highest; place++)
             (places[place], depths[place]) = (-1, -1);
         highest = -1;
@@ -118,6 +122,11 @@ sealed class Code(MetadataBuilder rows, References references)
             case ".line":
                 var numbers = new Numbers(rest);
                 Points.Add(new Point(length, numbers.Next(), numbers.Next(), numbers.Next(), numbers.Next()));
+                return true;
+            case ".local":
+                var named = new Numbers(rest);
+                // One local can stand for a name in each of several branches. A debugger shows the first.
+                Names.TryAdd(named.Next(), named.Rest.ToString());
                 return true;
             case "ldarg":
                 Numbered(0x02, 0x0e, 0x09, int.Parse(rest), 1);

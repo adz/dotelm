@@ -1,0 +1,272 @@
+/// The rules of a project. The compiler in Elm says what to ask of the solver and which samples to run, and this does
+/// it.
+/// An answer of the solver depends on nothing but the question, so no question is asked twice.
+module DotElm.Cli.Proving
+
+open System
+open System.Collections.Concurrent
+open System.IO
+open System.Reflection
+open System.Runtime.Loader
+open System.Security.Cryptography
+open System.Text
+open System.Threading
+open Axial
+open Axial.FileSystem
+open DotElm
+open DotElm.Assembling
+open DotElm.Cli.Sources
+open DotElm.Cli.Host
+open DotElm.Programs
+
+let private hashOf (text: string) = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes text)).Substring(0, 32)
+
+/// What the solver said before, by the question. Only what a run used is kept after it.
+type Known(before: (string * string) seq) =
+    let known = ConcurrentDictionary<string, string>()
+    let used = ConcurrentDictionary<string, string>()
+    let mutable found = 0
+    do
+        for question, answer in before do
+            known[question] <- answer
+    member _.Find(question: string, ask: unit -> string * bool) : string =
+        let key = hashOf question
+        match known.TryGetValue key with
+        | true, answer ->
+            used[key] <- answer
+            Interlocked.Increment &found |> ignore
+            answer
+        | _ ->
+            let answer, stands = ask ()
+            if stands then
+                known[key] <- answer
+                used[key] <- answer
+            answer
+    /// Starts a new run, after which what the runs before used is only kept when it is used again.
+    member _.Forget() = used.Clear()
+    /// How many questions the solver did not have to answer.
+    member _.Found = found
+    member _.Used: (string * string) list = [ for entry in used -> entry.Key, entry.Value ]
+
+let private solverMemoryMegabytes = 512
+
+let private solved path patience (milliseconds: int) (script: string) =
+    let limit = int (float milliseconds * patience) + 100
+    // It ends with 1 after an error, and what that means is for the compiler to say.
+    match Tools.runAccepting [ 0; 1 ] limit path [ "-in"; $"-memory:{solverMemoryMegabytes}" ] script with
+    | None -> "timeout", false
+    | Some(Ok reply) -> Encoding.UTF8.GetString reply, true
+    | Some(Error(Tools.Problem.Refused errors)) -> "failed z3 failed: " + errors, false
+    | Some(Error(Tools.Problem.Interrupted reason)) -> "failed z3 could not run: " + reason, false
+    | Some(Error(Tools.Problem.NotStarted _)) ->
+        $"failed z3 was not found at {path}; run scripts/restore-z3.sh or set DOTELM_Z3 to its path", false
+
+/// A program with rules, in this process and in others.
+type private Loaded = { Assembly: Assembly; Context: AssemblyLoadContext; Workers: RuleRuns.Workers }
+
+let private batchOf limit (ask: int64 array array -> Result<RuleRuns.Batch, string>) (cases: int64 array array) =
+    let started = Elapsed.live ()
+    let rec go ran met together =
+        if ran = cases.Length || (ran > 0 && Elapsed.live () - started > limit) then
+            $"{ran} {met}"
+        else
+            match ask (Array.truncate together (Array.skip ran cases)) with
+            | Error reason -> $"{ran} {met} unavailable {reason}"
+            | Ok batch ->
+                let ran, met = ran + batch.Ran, met + batch.Met
+                match batch.Failure with
+                | Some reason -> $"{ran} {met} failed {reason}"
+                | None -> go ran met (min 256 (together * 2))
+    go 0 0 1
+
+/// The answers to what the compiler asks about a project. `others` answers what is not about rules.
+type private Answering
+    (
+        solver: string,
+        patience: float,
+        known: Known,
+        imageOf: string -> byte array,
+        others: string -> string -> string,
+        surroundings: Surroundings
+    ) =
+    let programs = ConcurrentDictionary<string, Loaded>()
+    /// Programs are loaded side by side, so each number is given out once and not taken from how many there are.
+    let mutable numbers = 0
+    /// The module that the compiler made for the rules, whose name nothing in the project has.
+    let homeOf (assembly: Assembly) =
+        assembly.GetTypes()
+        |> Array.map _.Name
+        |> Array.find (fun name -> name.StartsWith("DotElmChecks", StringComparison.Ordinal))
+    let load (text: string) =
+        try
+            let image = imageOf text
+            let context = new AssemblyLoadContext("checks", true)
+            use stream = new MemoryStream(image)
+            let assembly = context.LoadFromStream stream
+            let program = assembly.GetType("Image").GetConstructor(Type.EmptyTypes).Invoke([||]) :?> ElmImage
+            program.Start()
+            let workers = new RuleRuns.Workers(fun () -> RuleRuns.startWorker image (homeOf assembly) 1000 surroundings)
+            let number = string (Interlocked.Increment &numbers)
+            programs[number] <- { Assembly = assembly; Context = context; Workers = workers }
+            number
+        with error ->
+            "failed " + error.Message
+    let run (program: string) (name: string) isApart (limit: int) (cases: string) =
+        let loaded = programs[program]
+        let cases =
+            cases.Split ';'
+            |> Array.map (fun case -> if case = "" then [||] else case.Split ',' |> Array.map Int64.Parse)
+        let home, rule = name.Substring(0, name.LastIndexOf '.'), name.Substring(name.LastIndexOf '.' + 1)
+        if isApart then
+            let worker = loaded.Workers.Take()
+            let client = RuleRuns.Client(worker, rule, 1000)
+            let answer = batchOf (int64 limit) client.AttemptMany cases
+            loaded.Workers.Give worker
+            answer
+        else
+            // A value of the program is made when it is first asked for, and only one thread may be making it.
+            lock loaded.Assembly (fun () ->
+                batchOf (int64 limit) (RuleRuns.runHere loaded.Assembly home rule >> Ok) cases)
+    member _.Answer(question: string) =
+        let words = question.Split(' ', 3)
+        match words[0] with
+        | "solve" ->
+            let script = Told.plain words[2]
+            known.Find(script, fun () -> solved solver patience (int words[1]) script)
+        | "pause" -> ""
+        | "load" -> load (Told.plain (question.Substring 5))
+        | "run" ->
+            let words = question.Split(' ', 6)
+            run words[1] words[2] (words[3] = "apart") (int words[4]) words[5]
+        | other -> others other (Told.plain (question.Substring(other.Length + 1)))
+    interface IDisposable with
+        member _.Dispose() =
+            for loaded in programs.Values do
+                (loaded.Workers :> IDisposable).Dispose()
+                loaded.Context.Unload()
+
+/// One line of the compiler's last word about rules.
+let answerOf (line: string) : Checks.Answer =
+    let fields = line.Split '\t'
+    let name (text: string) : GlobalName =
+        let words = text.Split(' ', 3)
+        { Module = { Package = words[0]; Name = List.ofArray (words[1].Split '.') }; Name = words[2] }
+    let optional read text = if text = "" then None else Some(read (Told.plain text))
+    let property = name fields[1]
+    {
+        Property = property
+        Verdict =
+            match fields[2] with
+            | "proved" -> Checks.Verdict.Proved
+            | "refuted" -> Checks.Verdict.Refuted
+            | _ -> Checks.Verdict.Unknown
+        Counterexample = optional id fields[18]
+        Samples = int fields[14]
+        Met = int fields[15]
+        Bound = optional int fields[16]
+        Reason = optional Checks.Reason.Unsupported fields[17]
+        Lemmas = [
+            if fields[19] <> "" then
+                for text in fields[19].Split ';' do
+                    name text
+        ]
+        StandsAlone = false
+        Diagnostic = {
+            Id = $"{Told.plain fields[4]}:{fields[5]}:{fields[3]}:{property.Name}"
+            Code = fields[3]
+            Path = Told.plain fields[4]
+            Range = Told.range (List.ofArray fields[5..10])
+            Expected = Told.plain fields[11]
+            Found = Told.plain fields[12]
+            Hint = Told.plain fields[13]
+            Related = []
+        }
+    }
+
+/// Holds the compiler's conversation about a project, for as long as `go` says so, and gives its last word. `others`
+/// makes the answers to what is not about rules, given how to make a program of its text.
+let conversation
+    (known: Known)
+    (go: unit -> bool)
+    (surroundings: Surroundings)
+    (project: string)
+    (library: Native.Own)
+    (sources: SourceFile list)
+    (texts: (string * string) list)
+    (wanted: string)
+    (others: (string -> byte array) -> string -> string -> string)
+    : Flow<Host, string, string> =
+    let mutable answering: Answering option = None
+    let answer assemblies (questions: string list) = flow {
+        let asked =
+            match answering with
+            | Some asked -> asked
+            | None ->
+                let imageOf = Assembled.image id "PropertyChecks" library.Folders assemblies sources
+                let solver = Solver.findZ3 surroundings.Z3
+                let made = new Answering(solver, Used.patience, known, imageOf, others imageOf, surroundings)
+                answering <- Some made
+                made
+        if go () then
+            return questions |> List.toArray |> OwnThreads.map (OwnThreads.perProcessor id) asked.Answer |> List.ofArray
+        else
+            return! Flow.fail "It was stopped."
+    }
+    Native.talk project library Project.Part.Everything texts wanted answer
+    |> Flow.ensuring (Flow.sync (fun () -> answering |> Option.iter (fun asked -> (asked :> IDisposable).Dispose())))
+
+let private onlyRules _ (what: string) (_: string) = "failed nobody knows what this asks: " + what
+
+/// The answers about rules in the compiler's last word, and what comes after them, or the errors in the project.
+let private report (known: Known) before (surroundings: Surroundings) (text: string) =
+    if text.StartsWith("error\t", StringComparison.Ordinal) then
+        Error(Told.read text)
+    else
+        let lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries) |> List.ofArray
+        let answers, rest = lines |> List.partition _.StartsWith("answer\t", StringComparison.Ordinal)
+        let report: Checks.Report = {
+            Answers = List.map answerOf answers
+            Replayed = 0
+            Reused = known.Found - before
+            Notice = Solver.missingNotice (Solver.findZ3 surroundings.Z3)
+        }
+        Ok(report, rest)
+
+/// Every rule of a project and whether it holds, or the errors in it. With `isQuick` it only takes the time that nobody
+/// notices.
+let prove
+    (known: Known)
+    isQuick
+    surroundings
+    project
+    library
+    sources
+    : Flow<Host, string, Result<Checks.Report, Diagnostic list>> =
+    let before = known.Found
+    let wanted = if isQuick then "prove --quick" else "prove"
+    conversation known (fun () -> true) surroundings project library sources [] wanted onlyRules
+    |> Flow.map (report known before surroundings >> Result.map fst)
+
+/// What to read about the rules after a change, and the rules as they are now, for the next review.
+type Review = { Text: string; Rules: string }
+
+/// The same with a review: `earlier` is what an earlier one gave as its rules, and `title` says what that was.
+let review
+    isQuick
+    surroundings
+    project
+    library
+    sources
+    (title: string)
+    (earlier: string)
+    : Flow<Host, string, Result<Checks.Report * Review, Diagnostic list>> =
+    let known = Known []
+    let texts = [ "review-title", title; "earlier-rules", earlier ]
+    let wanted = if isQuick then "prove --review --quick" else "prove --review"
+    conversation known (fun () -> true) surroundings project library sources texts wanted onlyRules
+    |> Flow.map (
+        report known 0 surroundings
+        >> Result.map (fun (report, rest) ->
+            let words = (List.exactlyOne rest).Split '\t'
+            report, { Text = Told.plain words[1]; Rules = Told.plain words[2] })
+    )

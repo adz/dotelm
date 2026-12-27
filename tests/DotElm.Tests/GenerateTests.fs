@@ -4,63 +4,9 @@ open System
 open System.Diagnostics
 open System.Reflection.Metadata
 open DotElm
-open DotElm.Compiler
-open DotElm.Compiler.Checking
-open DotElm.Compiler.Core
-open DotElm.Compiler.Generate
+open DotElm.Tests.Generated
 open DotElm.Tests.Libraries
 open Xunit
-
-let internal catalog = Libraries.catalog
-let internal lower (application: SourceFile list) = fst (coreOf application)
-let internal appModule name = { Package = "app"; Name = [ name ] }
-let internal source name text = { Id = appModule name; Path = $"src/{name}.elm"; Text = text }
-let internal verified image =
-    match Generated.verify image with
-    | [] -> image
-    | problems -> failwith (String.Join("\n", List.truncate 10 problems))
-let internal compile (files: SourceFile list) =
-    let modules = lower files
-    let roots = [
-        for KeyValue(id, item) in modules do
-            if id.Package = "app" then
-                for _, members in item.Definitions do
-                    for definition in members -> definition.Name
-    ]
-    Generated.image (Bootstrap.contents catalog.Value) modules roots |> verified
-let internal program body =
-    let running = Generated.Running(compile [ source "M" ("module M exposing (..)\n" + body) ])
-    running.Start()
-    running
-let private incrementalProgram body =
-    let modules = lower [ source "M" ("module M exposing (..)\n" + body) ]
-    let roots = [
-        for _, definitions in modules[appModule "M"].Definitions do
-            for definition in definitions -> definition.Name
-    ]
-    Generated.Running(Generated.bundle (Bootstrap.contents catalog.Value) modules roots)
-
-let internal shows (expected: string) body =
-    Assert.Equal(expected, (program body).Show("M", "it"))
-    let running = incrementalProgram body
-    try
-        running.Start()
-        Assert.Equal(expected, running.Show("M", "it"))
-    finally
-        running.Context.Unload()
-
-let internal fault body =
-    let error = Assert.Throws<ElmFault>(fun () -> (program body).Value("M", "it") |> ignore)
-    let running = incrementalProgram body
-    try
-        let incremental =
-            Assert.Throws<ElmFault>(fun () ->
-                running.Start()
-                running.Value("M", "it") |> ignore)
-        Assert.Equal(error.Message, incremental.Message)
-    finally
-        running.Context.Unload()
-    error.Message
 
 [<Fact>]
 let ``conditions leave every emitted instruction byte unchanged`` () =
@@ -76,13 +22,13 @@ let ``conditions leave every emitted instruction byte unchanged`` () =
                         reader.GetMethodBody(method.RelativeVirtualAddress).GetILBytes() |> Array.toList
         ]
     let plain =
-        compile [
+        image [
             source
                 "M"
                 "module M exposing (Account, keep)\ntype Account = Account Int\nkeep : Int -> Account\nkeep number = Account number"
         ]
     let conditioned =
-        compile [
+        image [
             source
                 "M"
                 "module M exposing (Account, keep)\ntype Account = Account Int\ninvariant (Account number) -> number >= 0\nkeep : Int -> Account\nkeep number =\n    requires number >= 0\n    ensures result == Account number\n    Account number"
@@ -90,49 +36,24 @@ let ``conditions leave every emitted instruction byte unchanged`` () =
     Assert.Equal<(string * byte list) list>(instructions plain, instructions conditioned)
 
 [<Fact>]
-let ``every pure library module becomes a verified assembly`` () =
-    let modules = lower []
-    let pure' =
-        set [
-            "Basics"
-            "List"
-            "Maybe"
-            "Result"
-            "String"
-            "Char"
-            "Tuple"
-            "Bitwise"
-            "Debug"
-            "Dict"
-            "Set"
-            "Array"
-            "Elm.JsArray"
-        ]
-    let roots = [
-        for KeyValue(id, item) in modules do
-            if pure'.Contains(String.Join(".", id.Name)) then
-                for _, members in item.Definitions do
-                    for definition in members -> definition.Name
-    ]
-    Assert.True(roots.Length > 250, $"{roots.Length}")
-    Generated.image (Bootstrap.contents catalog.Value) modules roots |> verified |> ignore
-
-[<Fact>]
 let ``a large application becomes a verified assembly, the same each time`` () =
     let files = DotElm.Speed.Workload.application |> List.truncate 12 |> List.map (fun (name, text) -> source name text)
-    Assert.Equal<byte array>(compile files, compile files)
+    Assert.Equal<byte array>(image files, image files)
 
 [<Fact>]
 let ``the verifier is really asked`` () =
-    let image = compile [ source "M" "module M exposing (..)\nf x = x + 1\nit = f 2" ]
-    // `ldarg 0` becomes `nop`s in every method that starts with it, so that something is missing from the stack.
+    let image = image [ source "M" "module M exposing (..)\nf x = x + 1\nit = f 2" ]
+    use reader = new System.Reflection.PortableExecutable.PEReader(new IO.MemoryStream(image))
+    let metadata = reader.GetMetadataReader()
     let broken = Array.copy image
-    for index in 0 .. broken.Length - 5 do
-        if
-            broken[index] = 0xFEuy && broken[index + 1] = 0x09uy && broken[index + 2] = 0uy && broken[index + 3] = 0uy
-        then
-            for offset in 0..3 do
-                broken[index + offset] <- 0uy
+    // Where a method first takes its argument, it does nothing instead, so that something is missing from the stack.
+    for handle in metadata.MethodDefinitions do
+        let method = metadata.GetMethodDefinition handle
+        if metadata.GetString method.Name = "f" then
+            let code = reader.GetMethodBody(method.RelativeVirtualAddress).GetILBytes()
+            let start = image.AsSpan().IndexOf(ReadOnlySpan code)
+            let takesArgument = 2uy
+            broken[start + Array.findIndex ((=) takesArgument) code] <- 0uy
     Assert.NotEmpty(Generated.verify broken)
 
 [<Fact>]
@@ -313,16 +234,8 @@ let ``faults say what went wrong and where`` () =
     Assert.Contains("F006: expected finished code; found Debug.todo: later.", fault "it = Debug.todo \"later\" + 1")
 
 [<Fact>]
-let ``what a library does not provide is said before anything runs`` () =
-    let modules = lower [ source "M" "module M exposing (it)\nimport Process\nit = Process.sleep 1" ]
-    let library = { Generated.library with Functions = Generated.library.Functions.Remove "Elm.Kernel.Process.sleep" }
-    match Emit.run "Program" library Map.empty modules [ { Module = appModule "M"; Name = "it" } ] None with
-    | Error problems -> Assert.Contains("No library provides Elm.Kernel.Process.sleep.", problems)
-    | Ok _ -> failwith "nothing provides it"
-
-[<Fact>]
 let ``images can be replaced and unloaded`` () =
-    let image = compile [ source "M" "module M exposing (..)\nit = List.map (\\x -> { v = x }) [ 1, 2 ]" ]
+    let image = image [ source "M" "module M exposing (..)\nit = List.map (\\x -> { v = x }) [ 1, 2 ]" ]
     let once () =
         let running = Generated.Running image
         running.Start()
@@ -350,22 +263,12 @@ let ``elm/core passes its own tests`` () =
     let root = IO.Path.GetFullPath(IO.Path.Combine(__SOURCE_DIRECTORY__, "../.."))
     let read folder = [
         for path in IO.Directory.GetFiles(folder, "*.elm", IO.SearchOption.AllDirectories) |> Array.sort ->
-            let name =
-                IO.Path.ChangeExtension(IO.Path.GetRelativePath(folder, path), null).Split
-                    IO.Path.DirectorySeparatorChar
-                |> List.ofArray
-            {
-                Id = { Package = "app"; Name = name }
-                Path = IO.Path.GetRelativePath(root, path)
-                Text = IO.File.ReadAllText path
-            }
+            let name = IO.Path.ChangeExtension(IO.Path.GetRelativePath(folder, path), null)
+            source (name.Replace(IO.Path.DirectorySeparatorChar, '.')) (IO.File.ReadAllText path)
     ]
     let files =
         read (IO.Path.Combine(root, "vendor/elm-core/tests/tests")) @ read (IO.Path.Combine(root, "tests/elm/support"))
-    let modules = lower files
-    let roots = [ for name in [ "reports"; "broken" ] -> { Module = appModule "Reports"; Name = name } ]
-    let running = Generated.Running(Generated.image (Bootstrap.contents catalog.Value) modules roots |> verified)
-    running.Start()
+    let running = running files
     let all = reportsOf running "reports"
     Assert.Equal(
         "",
@@ -389,7 +292,7 @@ let ``elm/core passes its own tests`` () =
 [<Fact>]
 let ``folding a reversed list builds no reversed list`` () =
     let body = "module M exposing (..)\nit = List.foldl (+) 0 (List.reverse (List.range 1 200000))"
-    let running = Generated.Running(compile [ source "M" body ])
+    let running = Generated.Running(image [ source "M" body ])
     let before = GC.GetAllocatedBytesForCurrentThread()
     // Starting works out the module's values.
     running.Start()
@@ -434,7 +337,7 @@ let ``looking at every place in a text copies nothing`` () =
         + "    Just c -> if c == 'a' then count (i + 1) text else -1\n"
         + "    Nothing -> i\n"
         + "it = count 0 (String.repeat 20000 \"a\")"
-    let running = Generated.Running(compile [ source "M" body ])
+    let running = Generated.Running(image [ source "M" body ])
     let before = GC.GetAllocatedBytesForCurrentThread()
     running.Start()
     let bytes = GC.GetAllocatedBytesForCurrentThread() - before
@@ -454,7 +357,7 @@ let ``counting the characters of a text makes no list`` () =
         ("half = String.slice 0 1 \"\\u{1F648}\"\n"
          + "it = ( half |> String.toList |> List.length, half ++ half |> String.toList |> List.length )")
     let body = "module M exposing (..)\nit : Int\nit = String.repeat 100000 \"a\" |> String.toList |> List.length"
-    let running = Generated.Running(compile [ source "M" body ])
+    let running = Generated.Running(image [ source "M" body ])
     let before = GC.GetAllocatedBytesForCurrentThread()
     running.Start()
     let bytes = GC.GetAllocatedBytesForCurrentThread() - before
@@ -471,7 +374,7 @@ let ``values that differ at once are compared without making anything`` () =
         + "wrong = kind 3\nitems = [ 1 ]\n"
         + "step n = kind (modBy 2 n + 1) /= Name && wrong /= Number && items /= [] && [] /= items\n"
         + "it : Int\nit = count 100000 0"
-    let running = Generated.Running(compile [ source "M" body ])
+    let running = Generated.Running(image [ source "M" body ])
     let before = GC.GetAllocatedBytesForCurrentThread()
     running.Start()
     let bytes = GC.GetAllocatedBytesForCurrentThread() - before
@@ -524,7 +427,7 @@ let ``arithmetic with a literal gives the same numbers and faults as without one
         cases
         |> List.mapi (fun index (operator, _, literal) ->
             $"f{index} : Int -> Int\nf{index} n = n {operator} {literal}\n")
-    let image = compile [ source "M" ("module M exposing (..)\n" + String.Join("", functions)) ]
+    let image = image [ source "M" ("module M exposing (..)\n" + String.Join("", functions)) ]
     use reader = new System.Reflection.PortableExecutable.PEReader(new IO.MemoryStream(image))
     let metadata = reader.GetMetadataReader()
     let called =
@@ -573,7 +476,7 @@ let ``a value that is the same each time is made once`` () =
         // A record is changed in place, so one that is kept would be wrong the second time.
         + "fresh n = let one = { a = 1, b = 2 } in let more = { one | a = one.a + n } in more.a + more.b\n"
         + "it : ( Int, List Int )\nit = ( go 300000 0, List.map fresh [ 1, 1 ] )"
-    let running = Generated.Running(compile [ source "M" body ])
+    let running = Generated.Running(image [ source "M" body ])
     let before = GC.GetAllocatedBytesForCurrentThread()
     running.Start()
     let bytes = GC.GetAllocatedBytesForCurrentThread() - before

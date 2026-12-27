@@ -103,6 +103,25 @@ let ``a kept program that is damaged is made again`` () =
             run ()
             Assert.Equal(whole.Length, File.ReadAllBytes(kept shop).Length))
 
+/// Every module imports elm/core without saying so, and there is no line that could be quoted for that.
+[<Fact>]
+let ``an elm.json without elm/core gives one error at the name of the module`` () =
+    inFolder (fun folder ->
+        Directory.CreateDirectory(Path.Combine(folder, "src")) |> ignore
+        File.WriteAllText(
+            Path.Combine(folder, "elm.json"),
+            """{ "type": "application", "source-directories": [ "src" ], "elm-version": "0.19.1", """
+            + """"dependencies": { "direct": {}, "indirect": {} }, "test-dependencies": { "direct": {}, "indirect": {} } }"""
+        )
+        File.WriteAllText(Path.Combine(folder, "src", "A.elm"), "module A exposing (x)\nx = 1\n")
+        let code, output, _ = dotelm folder [ "check"; "--project"; "."; "--fresh"; "--format"; "json" ]
+        Assert.Equal(1, code)
+        use answer = System.Text.Json.JsonDocument.Parse output
+        let found = Assert.Single(answer.RootElement.GetProperty("diagnostics").EnumerateArray())
+        Assert.Equal("R001", found.GetProperty("code").GetString())
+        Assert.Equal("module A exposing (x)", found.GetProperty("source").GetString())
+        Assert.Equal(8, found.GetProperty("range").GetProperty("start").GetProperty("column").GetInt32()))
+
 [<Fact>]
 let ``a change in a library makes the program again`` () =
     inFolder (fun folder ->
@@ -395,7 +414,11 @@ main settings =
         run () |> expect 1 "Give limit such a type"
         let number = "main : Settings -> Int\nmain settings =\n    settings.stopPort\n"
         write "src/Main.elm" (main.Substring(0, main.IndexOf "main : Settings") + number)
-        run () |> expect 1 "Main.main is not something that runs.")
+        run () |> expect 1 "Main.main is not something that runs. Give what it returns a type"
+        write "src/Main.elm" "module Main exposing (main)\n\n\nmain : Int\nmain =\n    1\n"
+        run () |> expect 1 "Main.main is not something that runs. Give it a type that a library can run"
+        write "src/Main.elm" "module Main exposing (other)\n\n\nother : Int\nother =\n    1\n"
+        run () |> expect 1 "There is no exposed value Main.main.")
 
 /// Many programs save by emptying the file and then writing it.
 [<Fact>]
@@ -452,3 +475,10 @@ let ``a file that cannot be read or written is a message`` () =
             File.WriteAllText(Path.Combine(library, "obj"), "")
             File.WriteAllText(Path.Combine(shop, "dotelm.json"), "{ \"libraries\": [ \"../plant\" ] }")
             told shop [ "check"; "--project"; "." ] "Plant.csproj could not be built")
+
+/// Only a library may have .NET code of its own, and each question about it has to say that it is one.
+[<Fact>]
+let ``a library with .NET code is checked and described as a project of its own`` () =
+    let library = Path.Combine(DotElm.Tests.Libraries.root, "packages", "control")
+    dotelm library [ "check"; "--project"; "."; "--alone" ] |> expect 0 "the types fit"
+    dotelm library [ "docs"; "Control"; "--project"; "." ] |> expect 0 "Control"

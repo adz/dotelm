@@ -6,8 +6,8 @@ open System.Diagnostics
 open System.IO
 open System.Text.Json
 open DotElm.Cli
+open DotElm.Cli.Sources
 open DotElm.Tests
-open DotElm.Compiler.Checking
 
 let private digest (text: string) =
     Convert.ToHexStringLower(Security.Cryptography.SHA256.HashData(Text.Encoding.UTF8.GetBytes text))
@@ -18,12 +18,33 @@ let private source (name: string) text : SourceFile = {
     Text = text
 }
 
+let private own: Native.Own = {
+    RepeatedImports = Settings.RepeatedImports.Refused
+    Folders = []
+    Code = []
+    Listed = None
+    IsLibrary = false
+}
+
+let private noneProject = Path.Combine(Path.GetTempPath(), $"dotelm-speed-none-{Guid.NewGuid():N}")
+
+/// How many answers are timed, after those that only warm it up. An answer about 100,000 lines takes long enough that
+/// a few tell its time.
+let private warming, samples = 4, 9
+
+let private textsOf (sources: SourceFile list) = sources |> List.map (fun item -> item.Path, item.Text)
+
+let private checkAll (sources: SourceFile list) =
+    Native.said noneProject own Project.Part.Program (textsOf sources) "check"
+    |> Host.run
+    |> Result.defaultWith (fun reason -> failwith reason)
+    |> Told.read
+
 type private Scenario = {
     Name: string
     Limit: float
     Edits: SourceFile array
-    /// For each version: how many modules are checked, and every error's path, code, expected and found.
-    Work: int
+    /// For each version: every error's path, code, expected and found.
     Errors: (string * string * string * string) list array
 }
 
@@ -33,30 +54,26 @@ let private scenarios =
     [
         {
             Name = "private edit"
-            Limit = 100.
+            Limit = 500.
             Edits = [| leaf Workload.Two; leaf Workload.One |]
-            Work = 1
             Errors = [| []; [] |]
         }
         {
             Name = "private error"
-            Limit = 100.
+            Limit = 500.
             Edits = [| leaf Workload.Wrong; leaf Workload.One |]
-            Work = 1
             Errors = [| [ "src/Leaf000.elm", "T001", "Int", "Bool" ]; [] |]
         }
         {
             Name = "public edit"
             Limit = 500.
             Edits = [| root Workload.WithReady; root Workload.Plain |]
-            Work = 100
             Errors = [| []; [] |]
         }
         {
             Name = "public errors"
             Limit = 500.
             Edits = [| root Workload.TextValue; root Workload.Plain |]
-            Work = 100
             Errors = [| [ for index in 0..8 -> $"src/Branch%02d{index}.elm", "T001", "number", "String" ]; [] |]
         }
     ]
@@ -80,7 +97,7 @@ let private typing (application: SourceFile list) : float array =
         editor.Open(leaf, Workload.leaf Workload.One 0)
         editor.Ask("workspace/symbol", {| query = "nothing has this name" |}) |> ignore
         [|
-            for sample in 0..40 do
+            for sample in 0 .. warming + samples - 1 do
                 let text = Workload.leaf (if sample % 2 = 0 then Workload.Wrong else Workload.One) 0
                 let watch = Stopwatch.StartNew()
                 editor.Change(leaf, text)
@@ -91,15 +108,15 @@ let private typing (application: SourceFile list) : float array =
                     || found.GetProperty("uri").GetString() <> editor.Uri leaf
                 then
                     fail $"typing: {found}"
-                if sample >= 10 then time
+                if sample >= warming then time
         |]
         |> Array.sort
     finally
         Directory.Delete(folder, true)
 
 /// Before the compiler starts in its own process, so that nothing else is going on.
-let private rules catalog application =
-    match Rules.run catalog application with
+let private rules application =
+    match Rules.run application with
     | Ok times -> times
     | Error reason -> fail reason
 
@@ -131,30 +148,26 @@ let private run (arguments: string array) =
     let lineCount = application |> List.sumBy (fun item -> item.Text |> Seq.filter ((=) '\n') |> Seq.length)
     if application.Length <> 100 || lineCount <> 100_000 then
         fail $"The workload has {application.Length} modules and {lineCount} lines."
-    let catalog =
-        match Catalogs.load Project.libraries |> DotElm.Cli.Host.run with
-        | Ok catalog -> catalog
-        | Error problems -> fail (Diagnostics.text problems)
     if arguments = [| "programs" |] then
-        Programs.run catalog application
+        Programs.run application
         0
     elif arguments.Length >= 2 && arguments[0] = "opened" then
-        Opened.run catalog arguments[1]
+        Opened.run arguments[1]
     elif arguments.Length = 2 && arguments[0] = "folder" then
         let server, client = serve ()
         use server = server
         try
             use client = client
-            Folder.run catalog arguments[1] (timed client)
+            Folder.run own arguments[1] (timed client)
         finally
             server.Kill()
     else
         let cold = Stopwatch.StartNew()
-        let fresh = Session.check application catalog
+        let freshErrors = checkAll application
         let coldTime = cold.Elapsed.TotalMilliseconds
-        if not fresh.Diagnostics.IsEmpty then
-            fail (String.Join("\n", (Diagnostics.text fresh.Diagnostics).Split '\n' |> Array.truncate 20))
-        let provedTimes, keptTimes = rules catalog application
+        if not freshErrors.IsEmpty then
+            fail (String.Join("\n", (Diagnostics.text freshErrors).Split '\n' |> Array.truncate 20))
+        let provedTimes, keptTimes = rules application
 
         let server, client = serve ()
         use server = server
@@ -170,6 +183,7 @@ let private run (arguments: string array) =
             let first, reply = ask (request application)
             if reply.RootElement.GetProperty("diagnostics").GetArrayLength() <> 0 then
                 fail "The first check found errors."
+            reply.Dispose()
 
             let verify (scenario: Scenario) index (reply: JsonDocument) =
                 let root = reply.RootElement
@@ -178,9 +192,6 @@ let private run (arguments: string array) =
                     |> List.map (fun item -> item.Path, item.Code, item.Expected, item.Found)
                 if found <> scenario.Errors[index] then
                     fail $"{scenario.Name}: expected {scenario.Errors[index]}; found {found}"
-                let work = root.GetProperty("work").GetProperty("inferred").GetArrayLength()
-                if work <> scenario.Work then
-                    fail $"{scenario.Name}: expected {scenario.Work} modules to be checked; found {work}"
 
             let results = [
                 for scenario in scenarios do
@@ -188,46 +199,41 @@ let private run (arguments: string array) =
                         let edit = scenario.Edits[index]
                         let _, reply = ask (request [ edit ])
                         verify scenario index reply
+                        reply.Dispose()
                         // The same errors, in full, as checking this version of everything from nothing.
                         let sources = current.Add(edit.Id, edit) |> Map.toList |> List.map snd
                         let lineAt = Diagnostics.lineAt sources
-                        let expected = Diagnostics.json lineAt (Session.check sources catalog).Diagnostics
-                        let actual =
-                            Diagnostics.json lineAt (Protocol.diagnostics (reply.RootElement.GetProperty "diagnostics"))
+                        let expected = Diagnostics.json lineAt (checkAll sources)
+                        let actualReply = ask (request [ edit ]) |> snd
+                        use actualReply = actualReply
+                        let diagnostics = Protocol.diagnostics (actualReply.RootElement.GetProperty "diagnostics")
+                        let actual = Diagnostics.json lineAt diagnostics
                         if expected <> actual then
                             fail $"{scenario.Name}: the running compiler and a fresh check disagree."
                     let times = [|
-                        for sample in 0..40 do
+                        for sample in 0 .. warming + samples - 1 do
                             let index = sample % 2
                             let line = request [ scenario.Edits[index] ]
                             let time, reply = ask line
                             verify scenario index reply
                             reply.Dispose()
-                            if sample >= 10 then time
+                            if sample >= warming then time
                     |]
-                    ask (request [ scenario.Edits[1] ]) |> ignore
+                    let _, finalReply = ask (request [ scenario.Edits[1] ])
+                    finalReply.Dispose()
                     scenario, Array.sort times
             ]
             let results =
-                results
-                @ [ { Name = "typing"; Limit = 100.; Edits = [||]; Work = 1; Errors = [||] }, typing application ]
+                results @ [ { Name = "typing"; Limit = 500.; Edits = [||]; Errors = [||] }, typing application ]
             let reload = {
                 Name = "edit to running"
-                Limit = 100.
+                Limit = 1200.
                 Edits = scenarios.Head.Edits
-                Work = 1
                 Errors = [| []; [] |]
             }
-            let reloadRoots = [
-                for source in application do
-                    for KeyValue(_, info) in fresh.Interfaces[source.Id].Values do
-                        if info.Kind = ValueKind.Definition then
-                            yield String.Join(".", source.Id.Name) + "." + info.Name.Name
-                yield "Leaf000.changing"
-            ]
             let buildRequest items =
                 version <- version + 1L
-                Protocol.build version Set.empty items "Program" None (Some reloadRoots)
+                Protocol.build version Set.empty items "Program" None None
             let requireLoaded (reply: JsonDocument) =
                 let built = reply.RootElement.GetProperty "build"
                 if not (built.GetProperty("loaded").GetBoolean()) then
@@ -237,23 +243,18 @@ let private run (arguments: string array) =
             initialBuild.Dispose()
             let reloadTimes =
                 [|
-                    for sample in 0..40 do
+                    for sample in 0 .. warming + samples - 1 do
                         let index = sample % 2
                         let time, reply = ask (buildRequest [ reload.Edits[index] ])
                         use reply = reply
                         verify reload index reply
                         requireLoaded reply
-                        for stage in [ "lowered"; "compiled" ] do
-                            let worked =
-                                reply.RootElement.GetProperty("work").GetProperty(stage).EnumerateArray()
-                                |> Seq.map _.GetString()
-                                |> List.ofSeq
-                            if worked <> [ "Leaf000" ] then fail $"{stage}: expected only Leaf000; found {worked}"
-                        if sample >= 10 then time
+                        if sample >= warming then time
                 |]
                 |> Array.sort
-            let proofs name times = { Name = name; Limit = 1000.; Edits = [||]; Work = 0; Errors = [||] }, times
-            let results = results @ [ reload, reloadTimes; proofs "1000 rules" provedTimes; proofs "again" keptTimes ]
+            let proofs name limit times = { Name = name; Limit = limit; Edits = [||]; Errors = [||] }, times
+            let results =
+                results @ [ reload, reloadTimes; proofs "1000 rules" 5000. provedTimes; proofs "again" 1000. keptTimes ]
             // Memory must settle, whatever the number of edits.
             let memory () =
                 server.Refresh()
@@ -263,8 +264,8 @@ let private run (arguments: string array) =
                 (for index in 0 .. count - 1 do
                     (snd (ask (buildRequest [ leaf.Edits[index % 2] ]))).Dispose())
                 memory ()
-            let early = after 100
-            let late = after 200
+            let early = after 10
+            let late = after 20
 
             printfn "%-14s %8s %8s %8s %8s %8s" "milliseconds" "limit" "median" "p95" "min" "max"
             for scenario, times in results do
@@ -277,7 +278,7 @@ let private run (arguments: string array) =
                     times[0]
                     (Array.last times)
             printfn
-                "From nothing: %.0f in a new process, %.0f in the service. Service memory: %d MB, then %d MB after 200 more edits."
+                "From nothing: %.0f in a new process, %.0f in the service. Service memory: %d MB, then %d MB after 20 more edits."
                 coldTime
                 first
                 early

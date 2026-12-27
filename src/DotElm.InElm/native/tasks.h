@@ -77,21 +77,32 @@ static void begin(void) {
   is_limited = 1;
 }
 
-static void tidy(V* task, V* waiting) {
+// From here on values are made in the other area. Gives the end of the old one, for `left_behind`.
+static V* change_area(void) {
   V *old = areas[current], *end = next_free;
   current = !current;
   next_free = areas[current];
   free_end = next_free + AREA / 8;
   leaving(old, end);
-  *task = copy_task(*task);
-  *waiting = copy_task(*waiting);
-  V needed = next_free - areas[current];
+  return end;
+}
+
+// After the copying: nothing uses the old area any more.
+static void left_behind(V* end) {
+  V *old = areas[!current], needed = next_free - areas[current];
   enough = needed * 2 > FEW ? needed * 2 : FEW;
 #ifdef SPOIL
   // For tests: whatever was forgotten to copy is then wrong at once.
   memset(old, 0x7B, (end - old) * 8);
 #endif
   if (end - old > 1 << 21) madvise(old, (end - old) * 8, MADV_DONTNEED);
+}
+
+static void tidy(V* task, V* waiting) {
+  V* end = change_area();
+  *task = copy_task(*task);
+  *waiting = copy_task(*waiting);
+  left_behind(end);
 }
 
 // Gives a task that is done or has failed. `waiting` has the same form as a task: the function for the next result, and

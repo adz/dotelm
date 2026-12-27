@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Runtime.Loader;
 using System.Text;
 using System.Threading;
@@ -387,6 +389,11 @@ public static class Host
     static readonly object starting = new();
     static readonly HashSet<string> imageAssemblies = new();
 
+    /// <summary>Why a program could not start. Its first value that failed looks half done after that, so trying again
+    /// would
+    /// blame something else.</summary>
+    static readonly ConditionalWeakTable<Assembly, ExceptionDispatchInfo> failures = new();
+
     internal static bool IsImageAssembly(string name)
     {
         // Incremental module images are called directly, without their own Start.
@@ -401,8 +408,19 @@ public static class Host
         {
             if (state != 0)
                 return;
-            imageAssemblies.Add(image.GetType().Assembly.FullName);
-            image.Fill();
+            var program = image.GetType().Assembly;
+            if (failures.TryGetValue(program, out var failure))
+                failure.Throw();
+            imageAssemblies.Add(program.FullName);
+            try
+            {
+                image.Fill();
+            }
+            catch (Exception problem)
+            {
+                failures.AddOrUpdate(program, ExceptionDispatchInfo.Capture(problem));
+                throw;
+            }
             Volatile.Write(ref state, 1);
         }
     }

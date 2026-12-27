@@ -90,7 +90,7 @@ sealed class ProgramText
     void Line(int start, int end)
     {
         var line = text.AsSpan(start, end - start);
-        if (line[0] != '.' || isCode && line.StartsWith(".line"))
+        if (line[0] != '.' || isCode && (line.StartsWith(".line") || line.StartsWith(".local ")))
             return;
         EndCode(start);
         var space = line.IndexOf(' ');

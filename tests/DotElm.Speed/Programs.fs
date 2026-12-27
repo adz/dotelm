@@ -5,9 +5,8 @@ open System
 open System.Diagnostics
 open System.IO
 open System.Runtime.Loader
-open DotElm.Compiler
-open DotElm.Compiler.Checking
-open DotElm.Compiler.Generate
+open DotElm.Cli
+open DotElm.Cli.Sources
 
 let private expected = [
     "runArithmetic", 503993435L
@@ -23,6 +22,14 @@ let private expected = [
     "runText", 200167780L
 ]
 
+let private own: Native.Own = {
+    RepeatedImports = Settings.RepeatedImports.Refused
+    Folders = []
+    Code = []
+    Listed = None
+    IsLibrary = false
+}
+
 let private summary (samples: float list) =
     let sorted = samples |> List.sort |> Array.ofList
     $"%8.2f{sorted[sorted.Length / 2]} [%.2f{sorted[0]} to %.2f{sorted[sorted.Length - 1]}]"
@@ -37,25 +44,9 @@ let private timed work =
     clock.Stop()
     result, clock.Elapsed.TotalMilliseconds, GC.GetAllocatedBytesForCurrentThread() - before
 
-/// Ways to lower all modules, and to make an assembly with every definition of the application.
-let private assemble catalog (files: SourceFile list) =
-    let snapshot, reply = Session.empty catalog |> Session.update 1L (List.map Session.Replace files)
-    if not reply.Diagnostics.IsEmpty then failwith (Diagnostics.text reply.Diagnostics)
-    let library = Library.load [ typeof<DotElm.Core.Order>.Assembly ]
-    let lower () =
-        Session.modules snapshot
-        |> Map.map (fun _ item -> Core.Lower.run (Bootstrap.meanings catalog) reply.Interfaces item)
-    let roots = [
-        for KeyValue(id, item) in lower () do
-            if id.Package = "app" then
-                for _, members in item.Definitions do
-                    for definition in members -> definition.Name
-    ]
-    let make modules =
-        match Emit.finished "Program" library (Bootstrap.contents catalog) modules roots None with
-        | Ok image -> image
-        | Error problems -> failwith (String.Join("\n", problems))
-    lower, make
+let private assemble folder (sources: SourceFile list) =
+    let texts = sources |> List.map (fun item -> item.Path, item.Text)
+    Assembled.withTexts "Program" folder own sources texts |> Result.defaultWith (Diagnostics.text >> failwith)
 
 /// Times one program and those in C# by hand that do the same, taking turns, and prints a line.
 let private compare (image: System.Reflection.Assembly) (name: string) (answer: int64) =
@@ -105,34 +96,37 @@ let private compare (image: System.Reflection.Assembly) (name: string) (answer: 
     let compared = $"%-18s{name} %-32s{summary (List.ofSeq mine)} %-32s{other} %-5s{ratio}"
     printfn $"{compared} %8s{fastest} %6s{distance} %d{myBytes} %d{theirBytes}"
 
-let run catalog (application: SourceFile list) =
+let run (application: SourceFile list) =
     let home = { Package = "app"; Name = [ "Programs" ] }
-    let source = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Programs.elm"))
-    let lower, make = assemble catalog [ { Id = home; Path = "Programs.elm"; Text = source } ]
-    let context = AssemblyLoadContext("programs", true)
-    let image = context.LoadFromStream(new MemoryStream(make (lower ())))
-    (Activator.CreateInstance(image.GetType "Image") :?> DotElm.ElmImage).Start()
-    printfn
-        "%-18s%-32s %-32s %-5s %8s %6s bytes"
-        "milliseconds"
-        " Elm, median [range]"
-        " C# by hand"
-        "ratio"
-        "in place"
-        "ratio"
-    for name, answer in expected do
-        compare image name answer
-    let lower, make = assemble catalog application
-    let rounds = [
-        for _ in 0..5 ->
-            let modules, lowering, _ = timed lower
-            let image, making, _ = timed (fun () -> make modules)
-            image.Length, lowering, making
-    ]
-    let show name pick =
-        let times = List.map pick rounds
-        printfn $"%-18s{name} {summary (List.tail times)}, first time %.0f{times.Head}"
-    let size, _, _ = rounds.Head
-    printfn $"\nAll 100,000 lines as one assembly of {size / 1024} KB"
-    show "to core" (fun (_, time, _) -> time)
-    show "to .NET" (fun (_, _, time) -> time)
+    let text = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Programs.elm"))
+    let source: SourceFile = { Id = home; Path = "Programs.elm"; Text = text }
+    let folder = Directory.CreateTempSubdirectory("dotelm-speed-programs-").FullName
+    try
+        let image = assemble folder [ source ]
+        let context = AssemblyLoadContext("programs", true)
+        let assembly = context.LoadFromStream(new MemoryStream(image))
+        (Activator.CreateInstance(assembly.GetType "Image") :?> DotElm.ElmImage).Start()
+        printfn
+            "%-18s%-32s %-32s %-5s %8s %6s bytes"
+            "milliseconds"
+            " Elm, median [range]"
+            " C# by hand"
+            "ratio"
+            "in place"
+            "ratio"
+        for name, answer in expected do
+            compare assembly name answer
+        let rounds = [
+            for _ in 0..5 ->
+                let watch = Stopwatch.StartNew()
+                let made = assemble folder application
+                watch.Elapsed.TotalMilliseconds, made.Length
+        ]
+        let show name pick =
+            let times = List.map pick rounds
+            printfn $"%-18s{name} {summary (List.tail times)}, first time %.0f{times.Head}"
+        let _, size = rounds.Head
+        printfn $"\nAll 100,000 lines as one assembly of {size / 1024} KB"
+        show "to .NET" fst
+    finally
+        Directory.Delete(folder, true)

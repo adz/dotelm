@@ -11,9 +11,7 @@ open Axial.Console
 open Axial.FileSystem
 open DotElm.Cli.Host
 open DotElm.Cli.RecordingFile
-open DotElm.Compiler
-open DotElm.Compiler.Checking
-open DotElm.Compiler.Generate
+open DotElm.Cli.Sources
 open DotElm.Programs
 
 type Verdict =
@@ -37,60 +35,109 @@ type private ChunkResult =
     | ChunkFault of JsonNode
     | ChunkRefused of string
 
-type private Context = {
-    State: Inspect.State
-    Runner: Evaluate.Runner
-    Logic: Logic
-    Recording: Recording
-    mutable Cache: Build.Cache
-}
+type private Context = { State: Inspect.State; Runner: Evaluate.Runner; Logic: Logic; Recording: Recording }
 
-let rec private functionArguments (syntax: Located<TypeSyntax>) =
-    match syntax.Value with
-    | FunctionType(argument, rest) -> argument :: functionArguments rest
-    | _ -> []
+let private dotted (parts: string list) = String.Join(".", parts)
 
-let private refusal (source: SourceFile) (functionName: string) (logicName: string) =
-    match (Parser.parsePartial source.Text).Tree with
-    | None -> None
-    | Some tree ->
-        let aliases =
-            tree.Declarations
-            |> List.choose (fun declaration ->
-                match declaration.Value with
-                | TypeAlias(identifier, _, syntax) -> Some(identifier.Value, syntax)
-                | _ -> None)
-            |> Map.ofList
-        let rec isRecord seen (syntax: Located<TypeSyntax>) =
-            match syntax.Value with
-            | RecordType _ -> true
-            | TypeName(name) ->
-                match List.tryLast name.Value with
-                | Some last when not (Set.contains last seen) ->
-                    aliases |> Map.tryFind last |> Option.exists (isRecord (Set.add last seen))
-                | _ -> false
-            | TypeApplication(head, _) -> isRecord seen head
-            | _ -> false
-        let annotation =
-            tree.Declarations
-            |> List.tryPick (fun declaration ->
-                match declaration.Value with
-                | TypeAnnotation(identifier, syntax) when identifier.Value = functionName -> Some syntax
-                | _ -> None)
-        match annotation with
-        | Some syntax ->
-            match functionArguments syntax with
-            | first :: _ :: _ :: _ when isRecord Set.empty first ->
-                Some(
-                    $"The logic '{logicName}' takes settings as a separate record argument; "
-                    + "put them inside inputs as inputs.settings and keep inputs -> state -> ( state, outputs )."
-                )
+let private textOf (node: JsonNode) (name: string) =
+    if isNull node || isNull node[name] then "" else node[name].GetValue<string>()
+
+let private encodePath (path: string) = path.Replace(" ", "%20")
+
+let private declarations (state: Inspect.State) (source: SourceFile) : Result<JsonNode list, string> =
+    let wish = $"editor declared {encodePath source.Path}"
+    match Host.run (Native.said state.Project state.Library Project.Part.Program [] wish) with
+    | Error problem -> Error problem
+    | Ok answer ->
+        try
+            match JsonNode.Parse answer with
+            | :? JsonArray as items ->
+                Ok [
+                    for item in items do
+                        if not (isNull item) then yield item
+                ]
+            | _ -> Ok []
+        with :? JsonException ->
+            Error "The compiler's declaration answer could not be read."
+
+let private aliasBodies (declarations: JsonNode list) : Map<string, string> =
+    declarations
+    |> List.choose (fun declaration ->
+        let item = declaration["item"]
+        if isNull item then
+            None
+        elif textOf item "kind" = "type" then
+            let written = textOf declaration "type"
+            match written.IndexOf(" = ", StringComparison.Ordinal) with
+            | mark when mark >= 0 -> Some(textOf item "name", written.Substring(mark + 3))
             | _ -> None
-        | None -> None
+        else
+            None)
+    |> Map.ofList
+
+let private splitArrows (text: string) : string list =
+    let parts = ResizeArray<string>()
+    let mutable depth = 0
+    let mutable start = 0
+    let mutable index = 0
+    while index < text.Length do
+        match text[index] with
+        | '('
+        | '['
+        | '{' ->
+            depth <- depth + 1
+            index <- index + 1
+        | ')'
+        | ']'
+        | '}' ->
+            depth <- depth - 1
+            index <- index + 1
+        | '-' when index + 1 < text.Length && text[index + 1] = '>' && depth = 0 ->
+            parts.Add(text.Substring(start, index - start))
+            start <- index + 2
+            index <- index + 2
+        | _ -> index <- index + 1
+    parts.Add(text.Substring start)
+    List.ofSeq parts
+
+let rec private isRecord (aliases: Map<string, string>) (seen: Set<string>) (typeText: string) : bool =
+    let trimmed = typeText.Trim()
+    if trimmed.StartsWith("{", StringComparison.Ordinal) then
+        true
+    else
+        let token = trimmed.Split([| ' '; '('; ')'; ',' |], StringSplitOptions.RemoveEmptyEntries) |> Array.tryHead
+        match token with
+        | None -> false
+        | Some word ->
+            let mark = word.LastIndexOf '.'
+            let name = if mark >= 0 then word.Substring(mark + 1) else word
+            if Set.contains name seen then
+                false
+            else
+                match Map.tryFind name aliases with
+                | Some body -> isRecord aliases (Set.add name seen) body
+                | None -> false
+
+let private refusal (declarations: JsonNode list) (functionDeclaration: JsonNode) (logicName: string) =
+    let written = textOf functionDeclaration "type"
+    let firstLine = written.Split('\n')[0]
+    match firstLine.IndexOf(" : ", StringComparison.Ordinal) with
+    | mark when mark >= 0 ->
+        let kind = firstLine.Substring(mark + 3)
+        match splitArrows kind with
+        | first :: _ :: _ :: _ :: _ when isRecord (aliasBodies declarations) Set.empty first ->
+            Some(
+                $"The logic '{logicName}' takes settings as a separate record argument; "
+                + "put them inside inputs as inputs.settings and keep inputs -> state -> ( state, outputs )."
+            )
+        | _ -> None
+    | _ -> None
 
 let private moduleOf (state: Inspect.State) (name: string) : ModuleId option =
     let parts = name.Split '.' |> List.ofArray
-    state.Held.Sources |> Map.keys |> Seq.tryFind (fun id -> id.Package = Project.package && id.Name = parts)
+    state.Sources
+    |> List.tryFind (fun source -> source.Id.Package = Project.package && source.Id.Name = parts)
+    |> Option.map _.Id
 
 let private findLogic (state: Inspect.State) (logicName: string) : Result<Logic, string> =
     match logicName.LastIndexOf '.' with
@@ -100,25 +147,27 @@ let private findLogic (state: Inspect.State) (logicName: string) : Result<Logic,
         match moduleOf state moduleName with
         | None -> Error $"There is no module '{moduleName}' in the project."
         | Some id ->
-            let found =
-                state.Answers.Declared id
-                |> List.tryFind (fun item ->
-                    (item.Item.Kind = Editing.Kind.Function || item.Item.Kind = Editing.Kind.Value)
-                    && item.Item.Name = functionName)
-            match found with
-            | None -> Error $"There is no logic '{logicName}' in the module '{moduleName}'."
-            | Some _ ->
-                match refusal state.Held.Sources[id] functionName logicName with
-                | Some message -> Error message
-                | None -> Ok { Module = id; Name = functionName; FullName = logicName }
+            let source = state.Sources |> List.find (fun item -> item.Id = id)
+            match declarations state source with
+            | Error problem -> Error problem
+            | Ok items ->
+                let found =
+                    items
+                    |> List.tryFind (fun declaration ->
+                        let item = declaration["item"]
+                        not (isNull item)
+                        && (textOf item "kind" = "function" || textOf item "kind" = "value")
+                        && textOf item "name" = functionName)
+                match found with
+                | None -> Error $"There is no logic '{logicName}' in the module '{moduleName}'."
+                | Some functionDeclaration ->
+                    match refusal items functionDeclaration logicName with
+                    | Some message -> Error message
+                    | None -> Ok { Module = id; Name = functionName; FullName = logicName }
     | _ -> Error "Give the logic as Module.name, such as Tank.scan."
 
 let private moduleErrors (state: Inspect.State) (diagnostics: Diagnostic list) =
-    let names =
-        state.Held.Sources
-        |> Map.toSeq
-        |> Seq.map (fun (id, source) -> source.Path, String.Join(".", id.Name))
-        |> Map.ofSeq
+    let names = state.Sources |> List.map (fun source -> source.Path, String.Join(".", source.Id.Name)) |> Map.ofList
     diagnostics
     |> List.groupBy _.Path
     |> List.map (fun (path, items) ->
@@ -137,15 +186,21 @@ let private assemblyOf (folder: string) : Flow<Host, string, Reflection.Assembly
         return if wanted then Some found else None
 }
 
-let private prepareProject (project: string) : Flow<Host, string, Bootstrap.Catalog * Reflection.Assembly list> = flow {
+let private prepareProject (project: string) : Flow<Host, string, Native.Own * Reflection.Assembly list> = flow {
     let! settings = Settings.read project
-    let! libraries =
-        Catalogs.loadWith Project.libraries (Libraries.official @ settings.Libraries)
-        |> Flow.mapError (fun problems -> Diagnostics.text problems)
-    let! catalog = Catalogs.forProject project libraries |> Flow.mapError (fun problems -> Diagnostics.text problems)
+    let! listed = Catalogs.listed project settings.Libraries
+    let! isLibrary = Catalogs.isLibrary project
     let! assemblies = settings.Libraries |> Flow.traverse assemblyOf
     let builtIns = typeof<DotElm.Core.Order>.Assembly :: Libraries.officialCode
-    return catalog, builtIns @ List.choose id assemblies
+    let code = List.choose id assemblies
+    let library: Native.Own = {
+        RepeatedImports = settings.RepeatedImports
+        Folders = settings.Libraries
+        Code = code
+        Listed = listed
+        IsLibrary = isLibrary
+    }
+    return library, builtIns @ code
 }
 
 let private comparisonExpression (logicName: string) (start: string) (firstNumber: int) (scans: (int * Scan) list) =
@@ -357,6 +412,8 @@ let private classify (context: Context) (node: JsonNode) : RunResult =
         let value = str node["value"]
         let truncated = not (isNull node["truncated"]) && node["truncated"].GetValue<bool>()
         Value(value, truncated)
+    elif not (isNull node["fault"]) then
+        Fault node["fault"]
     elif not (isNull node["errors"]) then
         let errors = node["errors"] :?> JsonArray
         let first = errors[0]
@@ -365,9 +422,23 @@ let private classify (context: Context) (node: JsonNode) : RunResult =
         Refused(str node["error"])
 
 let private evaluate (context: Context) (expression: string) : RunResult =
-    let node, cache = Inspect.runOne context.State context.Runner context.Logic.Module expression context.Cache true
-    context.Cache <- cache
-    classify context node
+    let moduleName = dotted context.Logic.Module.Name
+    match
+        context.Runner.Evaluate(
+            context.State.Project,
+            context.State.Library,
+            context.State.Sources,
+            moduleName,
+            expression,
+            Verification.defaults.Limits
+        )
+    with
+    | Error message -> Refused message
+    | Ok answer ->
+        try
+            classify context (JsonNode.Parse answer)
+        with :? JsonException ->
+            Refused "The replay result could not be read."
 
 let private compareChunk (context: Context) (startState: string) (firstNumber: int) (scans: Scan list) : ChunkResult =
     let numbered = scans |> List.mapi (fun index scan -> firstNumber + index, scan)
@@ -503,7 +574,6 @@ let private createContext state runner logic recording = {
     Runner = runner
     Logic = logic
     Recording = recording
-    Cache = Build.empty
 }
 
 let evaluateState
@@ -512,14 +582,11 @@ let evaluateState
     (logicName: string)
     (recording: Recording)
     : Result<Verdict, string> =
-    if not state.Diagnostics.IsEmpty then
-        Error(moduleErrors state state.Diagnostics)
-    else
-        match findLogic state logicName with
-        | Error problem -> Error problem
-        | Ok logic ->
-            let context = createContext state runner logic recording
-            compareAfter context 1 recording.Start recording.Scans
+    match findLogic state logicName with
+    | Error problem -> Error problem
+    | Ok logic ->
+        let context = createContext state runner logic recording
+        compareAfter context 1 recording.Start recording.Scans
 
 let rec private outputsAfter (context: Context) (stateText: string) (scans: Scan list) (outputs: string list) =
     match scans with
@@ -552,39 +619,28 @@ let newOutputs state runner logicName recording : Result<string list, string> =
         outputsAfter context recording.Start recording.Scans []
 
 let stateFor
-    project
-    catalog
-    assemblies
-    (held: Held.Held)
-    (reply: DotElm.Compiler.Checking.Session.Reply)
+    (project: string)
+    (library: Native.Own)
+    (assemblies: Reflection.Assembly list)
+    (sources: SourceFile list)
     (surroundings: Surroundings)
     : Inspect.State =
-    {
-        Project = project
-        Catalog = (fun () -> Ok catalog)
-        Held = held
-        Files = Project.sourcesReader project
-        AllFiles = Project.checksReader project
-        Assemblies = assemblies
-        Surroundings = surroundings
-        Library = Library.load assemblies
-        Interfaces = reply.Interfaces
-        BuildCache = Build.empty
-        Diagnostics = reply.Diagnostics
-        Answers = Editing.Answers(held.Snapshot, Project.package)
-        Guarded = lazy Map.empty
-        Checker = None
-        Whole = None
-    }
+    { Project = project; Library = library; Assemblies = assemblies; Sources = sources; Surroundings = surroundings }
 
-let stateFromProject project catalog assemblies surroundings : Result<Inspect.State, string> =
-    match Inspect.start project assemblies (fun () -> Ok catalog) surroundings with
-    | Error problems -> Error(Diagnostics.text problems)
-    | Ok initial ->
-        match Inspect.scan initial with
-        | Error problem -> Error problem
-        | Ok state when not state.Diagnostics.IsEmpty -> Error(moduleErrors state state.Diagnostics)
-        | Ok state -> Ok state
+let stateFromProject
+    project
+    (library: Native.Own)
+    (assemblies: Reflection.Assembly list)
+    (surroundings: Surroundings)
+    : Result<Inspect.State, string> =
+    match Host.run (Project.sources project) with
+    | Error problem -> Error(string problem)
+    | Ok sources ->
+        let state = stateFor project library assemblies sources surroundings
+        match Host.run (Native.errors project library Project.Part.Program) with
+        | Error message -> Error message
+        | Ok problems when not problems.IsEmpty -> Error(moduleErrors state problems)
+        | Ok _ -> Ok state
 
 let private usage = "Usage: dotelm replay FILE --project DIR --logic Module.name"
 
@@ -608,8 +664,8 @@ let private execute file project logicName surroundings : Result<Verdict, string
     | Ok recording ->
         match Host.run (prepareProject project) with
         | Error message -> Error message
-        | Ok(catalog, assemblies) ->
-            match stateFromProject project catalog assemblies surroundings with
+        | Ok(library, assemblies) ->
+            match stateFromProject project library assemblies surroundings with
             | Error message -> Error message
             | Ok state ->
                 use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L, surroundings)

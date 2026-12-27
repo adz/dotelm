@@ -1,0 +1,67 @@
+/// What the compiler in Elm must go on doing: its own tests in Elm, and the errors in many small programs.
+module DotElm.Tests.InElmTests
+
+open System.IO
+open System.Text.Json
+open System.Text.RegularExpressions
+open DotElm.Tests.Libraries
+open Xunit
+
+[<Fact>]
+let ``the tests in Elm of the compiler hold`` () = Assert.Equal("", InElm.call "ProofTests" "failing" [ "" ] :?> string)
+
+/// The files as one text, as `CheckedPrograms.elm` reads them.
+let private written (files: (string * string) seq) =
+    files |> Seq.map (fun (path, text) -> $"{path}\u001F{text}\u001E") |> String.concat ""
+
+/// The names of all modules that there are change with every library, so they are left out.
+let private withoutNames (errors: string) =
+    let line = Regex.Replace(errors, "These can be imported: [^\t\n]*", "These can be imported")
+    line.Split '\n' |> Array.filter ((<>) "")
+
+/// The programs and their errors come from the tests of an earlier compiler, which was written in F#.
+[<Fact>]
+let ``small programs have the errors that they always had`` () =
+    let catalog =
+        let files =
+            DotElm.Cli.Catalogs.read root [ "library-signatures" ]
+            |> DotElm.Cli.Host.run
+            |> Result.defaultWith (string >> failwith)
+        let under folder place = [
+            for path in Directory.GetFiles(Path.Combine(root, folder), "*", SearchOption.AllDirectories) do
+                if path.EndsWith ".elm" || path.EndsWith "elm.json" then
+                    let part = Path.GetRelativePath(Path.Combine(root, folder), path).Replace('\\', '/')
+                    $"{place}/{part}", File.ReadAllText path
+        ]
+        let forTests = "src/DotElm.Cli/verification/tests"
+        let name = "elm-explorations-test"
+        InElm.call "CheckedPrograms" "catalog" [
+            written [
+                yield! Map.toSeq files
+                yield! under "packages/terminal" "packages/terminal"
+                // Some files of the library for tests have a version of ours, which comes later and so counts.
+                yield! under $"vendor/{name}/src" $"vendor/{name}/src"
+                yield $"library-signatures/{name}.txt", File.ReadAllText(Path.Combine(root, forTests, $"{name}.txt"))
+                yield $"vendor/{name}/elm.json", File.ReadAllText(Path.Combine(root, forTests, "elm.json"))
+                yield! under $"{forTests}/Test" $"vendor/{name}/src/Test"
+            ]
+        ]
+    let lines = File.ReadAllLines(Path.Combine(__SOURCE_DIRECTORY__, "fixtures", "checked-programs.jsonl"))
+    let wrong =
+        lines
+        |> Array.Parallel.choose (fun line ->
+            use case = JsonDocument.Parse line
+            let files = [
+                for file in case.RootElement.GetProperty("files").EnumerateArray() ->
+                    file[0].GetString(), file[1].GetString()
+            ]
+            let expected = [|
+                for error in case.RootElement.GetProperty("errors").EnumerateArray() -> error.GetString()
+            |]
+            let found = InElm.call "CheckedPrograms" "errors" [ catalog; written files ] :?> string |> withoutNames
+            if found = expected then
+                None
+            else
+                let text lines = String.concat "\n  " lines
+                Some $"{files}\n expected\n  {text expected}\n found\n  {text found}")
+    Assert.True(Array.isEmpty wrong, $"{wrong.Length} programs:\n" + String.concat "\n\n" (Array.truncate 5 wrong))

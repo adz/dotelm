@@ -8,13 +8,12 @@ open System.Text.Json
 open Axial
 open Axial.FileSystem
 open DotElm.Cli.Host
-open DotElm.Compiler
 
 /// The file beside elm.json, a JSON array of { "property": "Module.name", "reason": "..." }.
 [<Literal>]
 let FileName = "release-exceptions.json"
 
-let private qualified (name: Checking.GlobalName) = String.concat "." (name.Module.Name @ [ name.Name ])
+let private qualified (name: Sources.GlobalName) = String.concat "." (name.Module.Name @ [ name.Name ])
 
 let private approved (text: string) : Result<Map<string, string>, string> =
     try

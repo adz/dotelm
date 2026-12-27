@@ -1,4 +1,15 @@
-module Project exposing (Extent(..), Outcome, Settings, Written, check, cores, mistakes)
+module Project exposing
+    ( Analysis
+    , Extent(..)
+    , Outcome
+    , Page
+    , Settings
+    , Written
+    , check
+    , cores
+    , editor
+    , mistakes
+    )
 
 {-| Checks a whole project: finds out what depends on what, and checks each module after everything it imports.
 -}
@@ -12,6 +23,7 @@ import Context exposing (Context)
 import Core
 import Dict exposing (Dict)
 import Graph
+import Infer exposing (Typed)
 import Lower
 import Parsing
 import Reports exposing (Diagnostic, Related)
@@ -58,6 +70,11 @@ dotted =
     String.join "."
 
 
+idOfKey : Key -> ModuleId
+idOfKey ( package, name ) =
+    { package = package, name = name }
+
+
 {-| `origins` says where the module declares its values. `core` is there when it is asked for and the module has no
 errors.
 -}
@@ -66,6 +83,83 @@ type alias Done =
     , origins : Dict String Related
     , errors : List Diagnostic
     , core : Maybe (Result (List String) Core.Module)
+    , source : Source
+    , mentions : List Mention
+    , originsByKey : List ( OriginKey, Related )
+    , examined : Maybe Examined
+    , targets : List ModuleId
+    }
+
+
+type alias Examined =
+    { resolved : ResolvedModule
+    , typed : Typed
+    , context : Context
+    }
+
+
+{-| One module as the editor can see it, whatever errors it has.
+-}
+type alias Page =
+    { home : ModuleId
+    , path : String
+    , text : String
+    , tree : Parsing.Report
+    , errors : List Diagnostic
+    , dependency : Dependency
+    , origins : List ( OriginKey, Related )
+    , mentions : List Mention
+    , resolved : Maybe ResolvedModule
+    , typed : Maybe Typed
+    , context : Maybe Context
+    , targets : List ModuleId
+    }
+
+
+{-| Every module, the interfaces and all errors, for an editor's questions.
+-}
+type alias Analysis =
+    { pages : List Page
+    , interfaces : List Interface
+    , errors : List Diagnostic
+    }
+
+
+{-| Modules for an editor, including what could be read and typed despite errors.
+-}
+editor : Extent -> Settings -> Catalog -> List Written -> Analysis
+editor extent settings catalog written =
+    let
+        found =
+            run extent False settings catalog written
+
+        pages =
+            found.done
+            |> Dict.values
+            |> List.map (\done ->
+                let
+                    { home, path, text, tree } =
+                        done.source
+                in
+                { home = home
+                , path = path
+                , text = text
+                , tree = tree
+                , errors = done.errors
+                , dependency = done.dependency
+                , origins = done.originsByKey
+                , mentions = done.mentions
+                , resolved = Maybe.map .resolved done.examined
+                , typed = Maybe.map .typed done.examined
+                , context = Maybe.map .context done.examined
+                , targets = done.targets
+                }
+            )
+            |> List.sortBy (\page -> ( page.home.package, page.home.name ))
+    in
+    { pages = pages
+    , interfaces = found.done |> Dict.values |> List.filterMap offered
+    , errors = errorsOf (Dict.values found.done)
     }
 
 
@@ -425,13 +519,24 @@ isCore catalog source =
     source.home.package == catalog.profile.language.int.home.package
 
 
+{-| What a module imports without saying so. Nobody wrote these, so what is wrong with one is told at the name of the
+module.
+-}
 defaultsOf : Catalog -> Source -> List Import
 defaultsOf catalog source =
-    if isCore catalog source then
-        []
+    let
+        at range (Import (At _ parts) alias items) =
+            Import (At range parts) alias items
+    in
+    case ( isCore catalog source, source.tree.header ) of
+        ( True, _ ) ->
+            []
 
-    else
-        catalog.profile.defaults
+        ( False, Just (At _ (Header _ (At range _) _)) ) ->
+            catalog.profile.defaults |> List.map (at range)
+
+        ( False, Nothing ) ->
+            catalog.profile.defaults
 
 
 edgesOf : Catalog -> Dict (List String) (List ModuleId) -> Source -> Edges
@@ -440,9 +545,8 @@ edgesOf catalog seen source =
         nameOf (Import name _ _) =
             name
 
-        imports =
-            (defaultsOf catalog source |> List.map nameOf)
-                ++ (source.tree.imports |> List.map (\(At _ item) -> nameOf item))
+        written =
+            source.tree.imports |> List.map (\(At _ item) -> nameOf item)
 
         one ((At _ parts) as name) ( found, reports ) =
             if List.take 2 parts == [ "Elm", "Kernel" ] then
@@ -456,12 +560,31 @@ edgesOf catalog seen source =
                     Err wrong ->
                         ( found, reports |> wrong )
 
-        ( targets, problems ) =
-            if source.tree.header == Nothing then
-                ( [], Reports.empty source.path )
+        -- They are all of elm/core, so when that is not listed the first says it for the others.
+        untilWrong name ( found, wrongs ) =
+            if List.isEmpty wrongs then
+                case target catalog source.home seen name of
+                    Ok home ->
+                        ( keyOf home :: found, [] )
+
+                    Err wrong ->
+                        ( found, [ wrong ] )
 
             else
-                imports |> List.foldl one ( [], Reports.empty source.path )
+                ( found, wrongs )
+
+        ( targets, problems ) =
+            case source.tree.header of
+                Nothing ->
+                    ( [], Reports.empty source.path )
+
+                Just _ ->
+                    let
+                        ( known, wrongs ) =
+                            defaultsOf catalog source |> List.map nameOf |> List.foldl untilWrong ( [], [] )
+                    in
+                    written
+                        |> List.foldl one ( known, List.foldl (<|) (Reports.empty source.path) wrongs )
     in
     { targets = List.reverse targets, errors = Reports.arranged problems }
 
@@ -559,7 +682,16 @@ group plan before members =
         imported key =
             case ( cycle, List.member key members ) of
                 ( Just error, True ) ->
-                    Just ( key, stopped (blocked key Nothing [ error.id ]) [] )
+                    Dict.get key plan.modules
+                        |> Maybe.map
+                            (\item ->
+                                ( key
+                                , stopped item.source
+                                    (List.map idOfKey item.edges.targets)
+                                    (blocked key Nothing [ error.id ])
+                                    []
+                                )
+                            )
 
                 _ ->
                     Dict.get key before |> Maybe.map (Tuple.pair key)
@@ -572,9 +704,18 @@ group plan before members =
     members |> List.filterMap (\key -> Dict.get key plan.modules |> Maybe.map (one key))
 
 
-stopped : Dependency -> List Diagnostic -> Done
-stopped dependency errors =
-    { dependency = dependency, origins = Dict.empty, errors = errors, core = Nothing }
+stopped : Source -> List ModuleId -> Dependency -> List Diagnostic -> Done
+stopped source targets dependency errors =
+    { dependency = dependency
+    , origins = Dict.empty
+    , errors = errors
+    , core = Nothing
+    , source = source
+    , mentions = []
+    , originsByKey = []
+    , examined = Nothing
+    , targets = targets
+    }
 
 
 blocked : Key -> Maybe Surface -> List String -> Dependency
@@ -614,7 +755,10 @@ checkOne plan before imported cycle item =
     in
     case Resolve.resolve context tree of
         Nothing ->
-            stopped (blocked (keyOf home) Nothing (List.map .id syntax)) syntax
+            stopped item.source
+                (List.map idOfKey item.edges.targets)
+                (blocked (keyOf home) Nothing (List.map .id syntax))
+                syntax
 
         Just resolved ->
             let
@@ -630,6 +774,11 @@ checkOne plan before imported cycle item =
 
                 else
                     Nothing
+            , source = item.source
+            , mentions = resolved.mentions
+            , originsByKey = resolved.origins
+            , examined = Just { resolved = resolved, typed = found.typed, context = context }
+            , targets = List.map idOfKey item.edges.targets
             }
 
 
@@ -651,7 +800,18 @@ coreOf plan before source context found =
         interfaceOf ( key, done ) =
             offered done |> Maybe.map (Tuple.pair key)
     in
-    offered { dependency = found.dependency, origins = Dict.empty, errors = [], core = Nothing } |> Maybe.map lowered
+    offered
+        { dependency = found.dependency
+        , origins = Dict.empty
+        , errors = []
+        , core = Nothing
+        , source = source
+        , mentions = []
+        , originsByKey = []
+        , examined = Nothing
+        , targets = []
+        }
+        |> Maybe.map lowered
 
 
 create : String -> String -> Range -> String -> String -> List Related -> Diagnostic
@@ -735,7 +895,17 @@ contextOf { settings, catalog } imported { source, visible, edges } problems syn
     , defaults = defaultsOf catalog source
     , language = language
     , headers = headers
-    , hidden = Set.empty
+    , hidden =
+        library
+            |> Maybe.andThen
+                (\{ exposed, bound } ->
+                    if List.member source.home.name exposed then
+                        Just (bound |> List.map (Tuple.pair source.home.package) |> Set.fromList)
+
+                    else
+                        Nothing
+                )
+            |> Maybe.withDefault Set.empty
     , primitives =
         if isCore catalog source then
             headers |> Dict.values |> List.map (\info -> ( info.name.name, info )) |> Dict.fromList

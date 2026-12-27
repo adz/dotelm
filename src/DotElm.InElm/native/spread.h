@@ -31,6 +31,7 @@ static void take_part(int thread) {
       V made = ap(job.function, 1, given);
       leave();
       job.results[i] = job.copies(made);
+      give_back();
     }
     if (to == job.count) break;
   }
@@ -53,16 +54,38 @@ static void* help(void* thread) {
   }
 }
 
-// A thread gets as much stack as the program itself has. One that can't be made is done without.
+// A function that calls itself goes as deep as what it is given, such as a list or an expression. The memory for it is only
+// taken when it is used.
+#define STACK ((size_t)1 << 30)
+
+typedef struct { int (*program)(int, char**); int count; char** given; int code; } Beginning;
+
+static void* on_deep_stack(void* given) {
+  Beginning* it = given;
+  it->code = it->program(it->count, it->given);
+  return 0;
+}
+
+// Runs the whole program on a thread with that much stack, whatever the shell gives a program.
+static int deeply(int (*program)(int, char**), int count, char** given) {
+  Beginning it = { program, count, given, 0 };
+  pthread_attr_t with;
+  pthread_attr_init(&with);
+  pthread_attr_setstacksize(&with, STACK);
+  pthread_t made;
+  if (pthread_create(&made, &with, on_deep_stack, &it)) return program(count, given);
+  pthread_join(made, 0);
+  return it.code;
+}
+
+// One that can't be made is done without.
 static void start_threads(void) {
   cpu_set_t cores;
   int wanted = sched_getaffinity(0, sizeof cores, &cores) ? 1 : CPU_COUNT(&cores);
   if (wanted > MOST_THREADS) wanted = MOST_THREADS;
-  struct rlimit stack;
-  size_t most = (size_t)1 << 30, size = getrlimit(RLIMIT_STACK, &stack) || stack.rlim_cur > most ? most : stack.rlim_cur;
   pthread_attr_t with;
   pthread_attr_init(&with);
-  pthread_attr_setstacksize(&with, size);
+  pthread_attr_setstacksize(&with, STACK);
   pthread_attr_setdetachstate(&with, PTHREAD_CREATE_DETACHED);
   for (int i = 0; i < MOST_THREADS; i++) places[i] = NOWHERE;
   for (threads = 1; threads < wanted; threads++) {

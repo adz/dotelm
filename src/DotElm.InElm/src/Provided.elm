@@ -6,15 +6,16 @@ tab between them.
 -}
 
 import Checked exposing (TypeName)
-import Dict
+import Dict exposing (Dict)
 import Instructions exposing (Binding, Outside, Shape(..))
 import Set exposing (Set)
 
 
-{-| A program can be a value of the types in `runs`.
+{-| A program can be a value of the types in `runs`. `effects` has the functions that do more than work something out,
+and what they do.
 -}
 type alias Provided =
-    { outside : Outside, runs : Set TypeName }
+    { outside : Outside, runs : Set TypeName, effects : Dict String (List String) }
 
 
 read : String -> Result String Provided
@@ -22,11 +23,11 @@ read text =
     String.lines text
         |> List.filter ((/=) "")
         |> List.foldl (\line found -> Result.andThen (add line) found)
-            (Ok { outside = { functions = Dict.empty, classes = Dict.empty }, runs = Set.empty })
+            (Ok { outside = { functions = Dict.empty, classes = Dict.empty, limited = Dict.empty }, runs = Set.empty, effects = Dict.empty })
 
 
 add : String -> Provided -> Result String Provided
-add line ({ outside, runs } as before) =
+add line ({ outside, runs, effects } as before) =
     case String.split "\t" line of
         [ "type", package, name, class, use ] ->
             let
@@ -34,13 +35,14 @@ add line ({ outside, runs } as before) =
                     nameOf package name
             in
             Ok
-                { outside = { outside | classes = Dict.insert known class outside.classes }
-                , runs =
-                    if use == "runs" then
-                        Set.insert known runs
+                { before
+                    | outside = { outside | classes = Dict.insert known class outside.classes }
+                    , runs =
+                        if use == "runs" then
+                            Set.insert known runs
 
-                    else
-                        runs
+                        else
+                            runs
                 }
 
         [ "function", view, method, literal, place, needs, count, shapes ] ->
@@ -61,6 +63,12 @@ add line ({ outside, runs } as before) =
 
                 _ ->
                     Err line
+
+        [ "limited", view, method, parameter ] ->
+            Ok { before | outside = { outside | limited = Dict.insert view ( method, parameter ) outside.limited } }
+
+        [ "effect", view, names ] ->
+            Ok { before | effects = Dict.insert view (listed names) effects }
 
         [ "assembly", _ ] ->
             Ok before

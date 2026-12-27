@@ -10,7 +10,7 @@ import Infer exposing (Typed)
 import Numbers exposing (decimal, isWhole)
 import Reports exposing (Diagnostic, Reports)
 import Resolve exposing (ResolvedModule)
-import Resolved exposing (Binding(..), Expr(..), Group(..), Head(..), Pattern(..))
+import Resolved exposing (Binding(..), Condition(..), Expr(..), Group(..), Head(..), Pattern(..))
 import Syntax exposing (Range)
 
 
@@ -443,13 +443,16 @@ check context resolved typed =
     (expressions env bodies reports).errors |> List.reverse
 
 
-{-| Checks what definitions take apart, and adds their bodies to what is waiting.
+{-| Checks what definitions take apart, and adds their bodies and conditions to what is waiting.
 -}
 definitions : Env -> List (Group Type) -> ( List (Expr Type), Reports ) -> ( List (Expr Type), Reports )
 definitions env groups before =
     let
-        one (Binding { head, body }) ( waiting, reports ) =
-            ( body :: waiting
+        conditionBody (Condition { body }) =
+            body
+
+        one (Binding { head, body, conditions }) ( waiting, reports ) =
+            ( body :: List.map conditionBody conditions ++ waiting
             , case head of
                 Resolved.Function _ arguments ->
                     arguments |> List.foldl (irrefutable env) reports

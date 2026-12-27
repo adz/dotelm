@@ -3,13 +3,15 @@ module DotElm.Tests.BindTests
 
 open System
 open System.IO
+open System.Text.Json.Nodes
 open System.Threading
 open DotElm
 open DotElm.Core
 open DotElm.Cli
 open DotElm.Cli.Bind
-open DotElm.Compiler
-open DotElm.Compiler.Checking
+open DotElm.Cli.Sources
+open DotElm.Tests.Generated
+open DotElm.Tests.Libraries
 open Xunit
 
 let private library = Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, "../../examples/files/library"))
@@ -316,30 +318,36 @@ main =
 """
 
 /// Builds and runs a program against the example's .NET code. A failed expectation is written to the error output.
-let private runs catalog text =
-    let image =
-        Build.program
-            "Bound"
-            (catalog |> Result.defaultWith (Diagnostics.text >> failwith))
-            [ typeof<Order>.Assembly; typeof<Example.Files.FilesBindings>.Assembly ]
-            [ { Id = { Package = "app"; Name = [ "Main" ] }; Path = "src/Main.elm"; Text = text } ]
-            (Build.Purpose.Run "Main.main")
-        |> Result.defaultWith failwith
+let private runs (library: Native.Own) text =
+    let image = Generated.finishedWith library [ source "Main" text ] "Main.main"
     use stop = new CancellationTokenSource(TimeSpan.FromSeconds 30.)
     Host.Run(Host.Load(new MemoryStream(image)), Services.None, stop.Token).GetAwaiter().GetResult()
 
+let private writeLibrary (root: string) =
+    let folder = Path.Combine(root, "files")
+    Directory.CreateDirectory(Path.Combine(folder, "src")) |> ignore
+    folder
+
 /// The library's files without its list, and with the generated module exposed, as only this test may see it.
-let private exposingFiles () =
-    let manifest = File.ReadAllText(Path.Combine(library, "elm.json")).Replace("[\"Storage\"]", "[\"Files\"]")
-    let files =
-        Map.ofList [ "elm.json", manifest; "src/Files.elm", File.ReadAllText(Path.Combine(library, "src/Files.elm")) ]
-    Bootstrap.extend "files" files Libraries.catalog.Value
+let private withExposingFiles (action: Native.Own -> 'answer) =
+    let root = Directory.CreateTempSubdirectory("dotelm-bind-")
+    try
+        let folder = writeLibrary root.FullName
+        let manifest = File.ReadAllText(Path.Combine(library, "elm.json")).Replace("[\"Storage\"]", "[\"Files\"]")
+        File.WriteAllText(Path.Combine(folder, "elm.json"), manifest)
+        File.WriteAllText(
+            Path.Combine(folder, "src", "Files.elm"),
+            File.ReadAllText(Path.Combine(library, "src", "Files.elm"))
+        )
+        action (Libraries.withLibraries [ folder ] [ typeof<Example.Files.FilesBindings>.Assembly ])
+    finally
+        root.Delete true
 
 [<Fact>]
 let ``an Elm program uses what was bound, and every exception is a failure it can read`` () =
     let folder = Directory.CreateTempSubdirectory "dotelm-bind-"
     try
-        Assert.Equal(0, runs (exposingFiles ()) (program folder.FullName))
+        withExposingFiles (fun ownLibrary -> Assert.Equal(0, runs ownLibrary (program folder.FullName)))
     finally
         folder.Delete true
 
@@ -347,7 +355,7 @@ let ``an Elm program uses what was bound, and every exception is a failure it ca
 let ``a program sees the library's own record, not the generated module`` () =
     let folder = Directory.CreateTempSubdirectory "dotelm-storage-"
     try
-        let catalog = Libraries.withLibrary library
+        let catalog = Libraries.withLibraries [ library ] [ typeof<Example.Files.FilesBindings>.Assembly ]
         let path = Path.Combine(folder.FullName, "note.txt")
         let app =
             $"""module Main exposing (main)
@@ -378,36 +386,39 @@ main =
 let ``a library may not expose the module that dotelm bind writes`` () =
     let folder = Directory.CreateTempSubdirectory "dotelm-exposed-"
     try
-        Directory.CreateDirectory(Path.Combine(folder.FullName, "src")) |> ignore
+        let folder = writeLibrary folder.FullName
         for file in [ "files.bind.json"; "src/Files.elm"; "src/Storage.elm" ] do
-            File.Copy(Path.Combine(library, file), Path.Combine(folder.FullName, file))
+            File.Copy(Path.Combine(library, file), Path.Combine(folder, file))
         let manifest =
             File.ReadAllText(Path.Combine(library, "elm.json")).Replace("[\"Storage\"]", "[\"Storage\", \"Files\"]")
-        File.WriteAllText(Path.Combine(folder.FullName, "elm.json"), manifest)
-        match Libraries.withLibrary folder.FullName with
-        | Ok _ -> failwith "the library was accepted"
-        | Error problems ->
-            Assert.Equal<string list>([ "R020" ], problems |> List.map _.Code)
-            Assert.Contains("exposed module Files, which dotelm bind writes from files.bind.json", problems.Head.Found)
+        File.WriteAllText(Path.Combine(folder, "elm.json"), manifest)
+        let libraryOwn = Libraries.withLibraries [ folder ] [ typeof<Example.Files.FilesBindings>.Assembly ]
+        let answer = Native.said nowhere.Value libraryOwn Project.Part.Everything [] "check" |> Host.run
+        let message =
+            match answer with
+            | Ok text -> text
+            | Error problem -> problem
+        Assert.Contains("R020", message)
+        Assert.Contains("exposed module Files, which dotelm bind writes from files.bind.json", message)
     finally
         folder.Delete true
 
 /// What is wrong with the library when it has this exposed module beside the generated one, and a program uses it.
-let private offering text =
-    let manifest = File.ReadAllText(Path.Combine(library, "elm.json")).Replace("[\"Storage\"]", "[\"Offer\"]")
-    let files =
-        Map.ofList [
-            "elm.json", manifest
-            "files.bind.json", File.ReadAllText list
-            "src/Files.elm", File.ReadAllText(Path.Combine(library, "src/Files.elm"))
-            "src/Offer.elm", text
-        ]
-    let catalog =
-        Bootstrap.extend "files" files Libraries.catalog.Value |> Result.defaultWith (Diagnostics.text >> failwith)
-    let app = "module Main exposing (main)\n\nimport Offer\n\n\nmain : Int\nmain =\n    1\n"
-    let source = { Id = { Package = "app"; Name = [ "Main" ] }; Path = "src/Main.elm"; Text = app }
-    (Session.check [ source ] catalog).Diagnostics
-    |> List.map (fun problem -> $"{problem.Path}:{problem.Range.Start.Line} {problem.Code} {problem.Found}")
+let private offering (text: string) =
+    let folder = Directory.CreateTempSubdirectory("dotelm-offer-")
+    try
+        let folder = writeLibrary folder.FullName
+        let manifest = File.ReadAllText(Path.Combine(library, "elm.json")).Replace("[\"Storage\"]", "[\"Offer\"]")
+        File.WriteAllText(Path.Combine(folder, "elm.json"), manifest)
+        for file in [ "files.bind.json"; "src/Files.elm" ] do
+            File.Copy(Path.Combine(library, file), Path.Combine(folder, file))
+        File.WriteAllText(Path.Combine(folder, "src", "Offer.elm"), text)
+        let libraryOwn = Libraries.withLibraries [ folder ] [ typeof<Example.Files.FilesBindings>.Assembly ]
+        let app = "module Main exposing (main)\n\nimport Offer\n\n\nmain : Int\nmain =\n    1\n"
+        Libraries.errorsWith libraryOwn [ source "Main" app ]
+        |> List.map (fun problem -> $"{problem.Path}:{problem.Range.Start.Line} {problem.Code} {problem.Found}")
+    finally
+        folder.Delete true
 
 [<Fact>]
 let ``no .NET type of a generated module is in what a library exposes`` () =
@@ -430,10 +441,29 @@ let ``no .NET type of a generated module is in what a library exposes`` () =
 [<Fact>]
 let ``the effects a program can reach are listed with a place that uses them, and no others`` () =
     let effects text =
-        let catalog = exposingFiles () |> Result.defaultWith (Diagnostics.text >> failwith)
-        let assemblies = [ typeof<Order>.Assembly; typeof<Example.Files.FilesBindings>.Assembly ]
-        let source = { Id = { Package = "app"; Name = [ "Main" ] }; Path = "src/Main.elm"; Text = text }
-        Build.effects catalog assemblies [ source ] (Build.Purpose.Run "Main.main") |> Result.defaultWith failwith
+        withExposingFiles (fun libraryOwn ->
+            let mainSource = source "Main" text
+            match
+                Native.assembly
+                    nowhere.Value
+                    libraryOwn
+                    Project.Part.Program
+                    [ (mainSource.Path, mainSource.Text) ]
+                    "effects Main.main"
+                |> Host.run
+            with
+            | Error problem -> failwith problem
+            | Ok(Error _) -> failwith "The program has errors."
+            | Ok(Ok(answer, _)) ->
+                let found = (JsonNode.Parse answer).AsArray()
+                [
+                    for item in found ->
+                        item["name"].GetValue<string>(),
+                        item["kind"].GetValue<string>() = "service",
+                        item["function"].GetValue<string>(),
+                        item["owner"].GetValue<string>(),
+                        item["line"].GetValue<int>()
+                ])
     let header = "module Main exposing (main)\n\nimport Files\nimport Task\nimport Time\n\n\n"
     let unused = "\n\n\nunused =\n    Files.variable \"HOME\"\n"
     let main =
@@ -444,10 +474,12 @@ let ``the effects a program can reach are listed with a place that uses them, an
             "files", false, "Files.readText", "Main.main", 9
         ],
         effects (header + main + unused)
-        |> List.map (fun found -> found.Name, found.IsService, found.Function, found.Owner, found.Range.Start.Line)
     )
     let timed = effects (header + "main =\n    Time.now |> Task.map (\\_ -> Files.larger 1 2)\n")
-    Assert.Equal<(string * bool) list>([ "IClock", true ], timed |> List.map (fun found -> found.Name, found.IsService))
+    Assert.Equal<(string * bool) list>(
+        [ "IClock", true ],
+        timed |> List.map (fun (name, isService, _, _, _) -> name, isService)
+    )
 
 [<Fact>]
 let ``a pure method cannot be given an effect`` () =

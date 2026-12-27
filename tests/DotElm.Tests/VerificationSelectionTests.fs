@@ -2,7 +2,7 @@ module DotElm.Tests.VerificationSelectionTests
 
 open System
 open System.Text.Json.Nodes
-open DotElm.Compiler
+open DotElm.Cli.Sources
 open DotElm.Tests.VerificationTests
 open Xunit
 
@@ -191,20 +191,20 @@ let ``mutate counts a change that only a test notices as caught and leaves the t
         let code, output, errors = invoke [ "mutate"; "--project"; folder; "--count"; "40"; "--format"; "json" ]
         Assert.True((code = 0), output + errors)
         let report = JsonNode.Parse output
-        let mutants = report["mutants"].AsArray()
+        let mutants = report["changes"].AsArray()
         let text (item: JsonNode) (name: string) = item[name].GetValue<string>()
-        Assert.All(mutants, fun mutant -> Assert.Equal("src/Price.elm", text mutant "File"))
+        Assert.All(mutants, fun mutant -> Assert.Equal("src/Price.elm", text mutant "path"))
         let outcomes line =
             mutants
-            |> Seq.filter (fun mutant -> mutant["Line"].GetValue<int>() = line)
-            |> Seq.map (fun mutant -> text mutant "Outcome", text mutant "Detail")
+            |> Seq.filter (fun mutant -> mutant["line"].GetValue<int>() = line)
+            |> Seq.map (fun mutant -> text mutant "outcome", text mutant "detail")
             |> Set.ofSeq
         // The test at 201 sees the amount taken off, and nothing sees `unused`.
         Assert.Contains(("KILLED-BY-TEST", "Spec.suite/price/high"), outcomes 6)
-        Assert.Contains(("MISSED", ""), outcomes 13)
+        Assert.Contains(("MISSED", "differs for Price.unused 0"), outcomes 13)
         Assert.DoesNotContain(outcomes 13, fun (outcome, _) -> outcome = "KILLED-BY-TEST")
-        Assert.DoesNotContain(mutants, fun mutant -> text mutant "Detail" = "Spec.suite/price/already%20wrong")
-        Assert.Contains("already%20wrong", report["baselineFailures"].ToJsonString()))
+        Assert.DoesNotContain(mutants, fun mutant -> text mutant "detail" = "Spec.suite/price/already%20wrong")
+        Assert.Contains("already%20wrong", report["failingBefore"].ToJsonString()))
 
 [<Theory>]
 [<InlineData("Test.test \"unit\" (\\_ -> Expect.equal 8 (Price.unused 1))", true, "1 test: 1 passed")>]

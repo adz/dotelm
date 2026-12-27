@@ -8,14 +8,11 @@ open Example.Web
 open Microsoft.Data.Sqlite
 open DotElm
 open DotElm.Core
-open DotElm.Compiler
-open DotElm.Compiler.Checking
+open DotElm.Tests
+open DotElm.Tests.Libraries
 open Xunit
 
-let private root =
-    let rec up folder =
-        if File.Exists(Path.Combine(folder, "DotElm.slnx")) then folder else up (Path.GetDirectoryName folder)
-    up AppContext.BaseDirectory
+let private library = Path.Combine(root, "examples", "web", "library")
 
 /// Runs the statements that the table `script` lists.
 let private program =
@@ -38,20 +35,7 @@ statement row =
 """
 
 let private image =
-    lazy
-        (let catalog =
-            DotElm.Cli.Catalogs.loadWith root [ Path.Combine(root, "examples", "web", "library") ]
-            |> DotElm.Cli.Host.run
-            |> Result.defaultWith (Diagnostics.text >> failwith)
-         let bytes =
-             Build.program
-                 "Script"
-                 catalog
-                 [ typeof<Order>.Assembly; typeof<WebApp>.Assembly ]
-                 [ { Id = { Package = "app"; Name = [ "Main" ] }; Path = "src/Main.elm"; Text = program } ]
-                 (Build.Purpose.Run "Main.main")
-             |> Result.defaultWith failwith
-         Host.Load(new MemoryStream(bytes)))
+    lazy (loadedWith (withLibraries [ library ] [ typeof<WebApp>.Assembly ]) [ source "Main" program ] "Main.main")
 
 type private Database() =
     let path = Path.Combine(Path.GetTempPath(), $"elm-transaction-{Guid.NewGuid():N}.db")
@@ -177,31 +161,14 @@ let ``a program stopped halfway leaves nothing behind and no transaction open`` 
 
 [<Fact>]
 let ``the protocol's rules are proved`` () =
-    let library = Path.Combine(root, "examples", "web", "library")
-    let sources = [
-        for part in [ "src"; "checks" ] do
-            let folder = Path.Combine(library, part)
-            for path in Directory.GetFiles(folder, "*.elm", SearchOption.AllDirectories) |> Array.sort do
-                let name = Path.ChangeExtension(Path.GetRelativePath(folder, path), null)
-                {
-                    Id = { Package = "app"; Name = List.ofArray (name.Split Path.DirectorySeparatorChar) }
-                    Path = $"{part}/{name}.elm"
-                    Text = File.ReadAllText path
-                }
-    ]
+    quickCompiler.Force() |> ignore
+    let surroundings = DotElm.Tests.TestSurroundings.current ()
     let report =
-        DotElm.Cli.Catalogs.load root
-        |> Axial.Flow.bind (DotElm.Cli.Catalogs.forProject library)
+        DotElm.Cli.Proving.prove (DotElm.Cli.Proving.Known []) false surroundings library { own with IsLibrary = true } []
         |> DotElm.Cli.Host.run
-        |> Result.bind (fun catalog ->
-            Build.properties
-                catalog
-                [ typeof<Order>.Assembly ]
-                (fst (DotElm.Cli.Host.readSurroundings ()))
-                false
-                sources)
-        |> Result.defaultWith (Diagnostics.text >> failwith)
+        |> Result.defaultWith failwith
+        |> Result.defaultWith (DotElm.Cli.Diagnostics.text >> failwith)
     let answers = List.ofSeq report.Answers
     Assert.Equal(5, answers.Length)
     for answer in answers do
-        Assert.True((answer.Verdict = Checks.Verdict.Proved), answer.Diagnostic.Found)
+        Assert.True((answer.Verdict = DotElm.Cli.Checks.Verdict.Proved), answer.Diagnostic.Found)

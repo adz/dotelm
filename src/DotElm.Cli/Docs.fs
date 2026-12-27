@@ -1,10 +1,12 @@
-/// What the modules of the libraries and of a project offer, from their source: the types as someone wrote them and the
-/// comments above them. Nothing is checked for it, so it also answers when a project has mistakes.
+/// What the modules of the libraries and of a project offer, from the compiler in Elm.
 module DotElm.Cli.Docs
 
 open System
+open System.IO
 open System.Text.RegularExpressions
-open DotElm.Compiler
+open Axial
+open Axial.FileSystem
+open DotElm.Cli.Host
 
 /// Something a module exposes. `Written` is its type or its declaration.
 type Entry = { Name: string; Written: string; About: string }
@@ -12,105 +14,6 @@ type Entry = { Name: string; Written: string; About: string }
 type Page = { Module: string; Package: string; About: string; Entries: Entry list }
 
 let private oneLine text = Regex.Replace(text, @"\s+", " ").Trim()
-
-let private slice (text: string) (range: SourceRange) =
-    text.Substring(range.Start.Offset, range.End.Offset - range.Start.Offset)
-
-/// The inside of a documentation comment.
-let private inside (text: string) (comment: Located<Comment>) =
-    let whole = (slice text comment.Range).Trim()
-    whole.Substring(3, whole.Length - 5).Trim()
-
-let private documents (tree: Module) =
-    tree.Comments |> List.filter (fun comment -> comment.Value.Kind = DocumentationComment)
-
-/// The comment right above a place.
-let private above (tree: Module) (text: string) (place: Position) =
-    documents tree
-    |> List.tryFind (fun comment ->
-        let stop = comment.Range.End.Offset
-        stop <= place.Offset && String.IsNullOrWhiteSpace(text.Substring(stop, place.Offset - stop)))
-    |> Option.map (inside text)
-    |> Option.defaultValue ""
-
-/// What a module says of itself. Lists of names in it (`@docs`) are for a site that has them, and so are headings that
-/// only stand above such a list.
-let private aboutModule (tree: Module) (text: string) =
-    let after = tree.Header.Range.End.Offset
-    let first =
-        [ for item in tree.Imports -> item.Range.Start.Offset ]
-        @ [ for item in tree.Declarations -> item.Range.Start.Offset ]
-        |> List.fold min text.Length
-    let own =
-        documents tree
-        |> List.tryFind (fun comment -> comment.Range.Start.Offset >= after && comment.Range.End.Offset <= first)
-    match own with
-    | None -> ""
-    | Some comment ->
-        let named = Regex.Replace(inside text comment, @"^@docs(.*,[ ]*\n)*.*$", "", RegexOptions.Multiline)
-        Regex.Replace(named + "\n#", @"^#.*\n\s*(?=#)", "", RegexOptions.Multiline).TrimEnd('#', '\n', ' ')
-
-/// The declarations of a module by name, a type apart from a value.
-let private declared (tree: Module) (text: string) =
-    let entry (declaration: Located<Declaration>) name written = {
-        Name = name
-        Written = written
-        About = above tree text declaration.Range.Start
-    }
-    let annotated =
-        Map.ofList [
-            for declaration in tree.Declarations do
-                match declaration.Value with
-                | TypeAnnotation(name, kind) ->
-                    name.Value, entry declaration name.Value (oneLine (slice text kind.Range))
-                | _ -> ()
-        ]
-    let values =
-        (annotated, tree.Declarations)
-        ||> List.fold (fun found declaration ->
-            match declaration.Value with
-            | ValueDeclaration(Named(name, _), _)
-            | ConditionedValue(Named(name, _), _, _) when not (found.ContainsKey name.Value) ->
-                found.Add(name.Value, entry declaration name.Value "")
-            | InfixDeclaration(_, _, operator, name) ->
-                match annotated.TryFind name.Value with
-                | Some known -> found.Add($"({operator.Value})", { known with Name = $"({operator.Value})" })
-                | None -> found
-            | _ -> found)
-    let types =
-        Map.ofList [
-            for declaration in tree.Declarations do
-                match declaration.Value with
-                | TypeAlias(name, _, _) -> name.Value, (entry declaration name.Value (slice text declaration.Range), "")
-                | CustomType(name, parameters, _) ->
-                    let head = "type " + String.Join(" ", name.Value :: List.map _.Value parameters)
-                    name.Value, (entry declaration name.Value (slice text declaration.Range), head)
-                | _ -> ()
-        ]
-    values, types
-
-/// The page of a module, in the order in which it exposes things.
-let page (text: string) (tree: Module) : Page =
-    let values, types = declared tree text
-    let typed isOpen name =
-        types.TryFind name
-        |> Option.map (fun (entry, head) -> if isOpen || head = "" then entry else { entry with Written = head })
-    let entries =
-        match tree.Header.Value.Exposing.Value with
-        | ExposeAll -> (types.Keys |> Seq.choose (typed true) |> List.ofSeq) @ List.ofSeq values.Values
-        | Explicit items ->
-            items
-            |> List.choose (fun item ->
-                match item.Value with
-                | ExposedValue name -> values.TryFind name.Value
-                | ExposedOperator name -> values.TryFind $"({name.Value.Trim('(', ')')})"
-                | ExposedType(name, isOpen) -> typed isOpen name.Value)
-    {
-        Module = String.Join(".", tree.Header.Value.Name.Value)
-        Package = ""
-        About = aboutModule tree text
-        Entries = entries
-    }
 
 /// What Elm's own packages are for. Their comments begin with other things, and their sources stay as they are.
 let private purposes =
@@ -171,8 +74,6 @@ let private line (entry: Entry) =
     elif entry.Written = "" then entry.Name
     else $"{entry.Name} : {entry.Written}"
 
-let private wide (names: string list) = names |> List.fold (fun most name -> max most name.Length) 0
-
 /// Where a module comes from, with `command` for how a command looks. Every project lists elm/core.
 let private origin command (page: Page) =
     match page.Package with
@@ -181,99 +82,6 @@ let private origin command (page: Page) =
     | package -> [ $"In the package {package}. To use it: " + command $"dotelm install {package}" ]
 
 let private purpose (page: Page) = purposes.TryFind page.Module |> Option.defaultWith (fun () -> brief page.About)
-
-/// Every module, with what it is for.
-let index (pages: Page list) =
-    let width = wide (pages |> List.map _.Module)
-    [
-        for page in pages do
-            (page.Module.PadRight width + "  " + purpose page).TrimEnd()
-        ""
-        "dotelm docs MODULE        what a module has"
-        "dotelm docs MODULE.name   all about one of them"
-        "dotelm docs --search TEXT the names, types and descriptions with these words"
-    ]
-
-/// What one module has, a line for each.
-let private contents (page: Page) = [
-    page.Module
-    yield! origin id page
-    ""
-    if page.About <> "" then
-        page.About
-        ""
-    for entry in page.Entries do
-        line entry
-]
-
-let private whole (page: Page) (entry: Entry) = [
-    if isType entry then entry.Written else $"{page.Module}.{line entry}"
-    if entry.About <> "" then
-        ""
-        entry.About
-]
-
-/// What someone asked for: a module, or a name with its module or without. Or else what is like it.
-let ask (pages: Page list) (wanted: string) : Result<string list, string> =
-    let named (name: string) (entry: Entry) = entry.Name = name || entry.Name = $"({name})"
-    match pages |> List.tryFind (fun page -> page.Module = wanted) with
-    | Some page -> Ok(contents page)
-    | None ->
-        let within = pages |> List.tryFind (fun page -> wanted.StartsWith(page.Module + ".", StringComparison.Ordinal))
-        let name, among =
-            match within with
-            | Some page -> wanted.Substring(page.Module.Length + 1), [ page ]
-            | None -> wanted, pages
-        let found = [
-            for page in among do
-                for entry in page.Entries do
-                    if named name entry then page, entry
-        ]
-        match found, within with
-        | [], Some page ->
-            let names = page.Entries |> List.map _.Name |> String.concat ", "
-            Error $"{page.Module} has no {name}. It has: {names}."
-        | [], None ->
-            let modules = pages |> List.map (fun page -> List.ofArray (page.Module.Split '.'))
-            let like = Suggestions.forModule (List.ofArray (wanted.Split '.')) modules
-            Error $"There is nothing called {wanted}. {like}"
-        | found, _ ->
-            found |> List.map (fun (page, entry) -> whole page entry) |> List.reduce (fun a b -> a @ "" :: b) |> Ok
-
-/// The most that a search gives.
-[<Literal>]
-let private Most = 30
-
-/// Everything with all these words in its name, its type or its description, the best first.
-let search (pages: Page list) (wanted: string) : string list =
-    let has (text: string) (word: string) = text.Contains(word, StringComparison.OrdinalIgnoreCase)
-    let isOfType = wanted.Contains "->"
-    let words =
-        if isOfType then [ oneLine wanted ] else List.ofArray (wanted.Split(' ', StringSplitOptions.RemoveEmptyEntries))
-    let place (page: Page) (entry: Entry) =
-        let name = $"{page.Module}.{entry.Name}"
-        if words |> List.forall (has name) then Some 0
-        elif words |> List.forall (has (name + " " + oneLine entry.Written)) then Some 1
-        elif isOfType then None
-        elif words |> List.forall (has (name + " " + brief entry.About)) then Some 2
-        elif words |> List.forall (has $"{name} {entry.Written} {entry.About}") then Some 3
-        else None
-    let found =
-        [
-            for page in pages do
-                for entry in page.Entries do
-                    match place page entry with
-                    | Some place ->
-                        place, (if isType entry then $"{page.Module}: {line entry}" else $"{page.Module}.{line entry}")
-                    | None -> ()
-        ]
-        |> List.sortBy fst
-        |> List.map snd
-    [
-        if found.IsEmpty then $"Nothing has {wanted}."
-        yield! List.truncate Most found
-        if found.Length > Most then $"and {found.Length - Most} more"
-    ]
 
 /// A link as Elm's package site has it (`Maybe#withDefault`, `Url-Parser`, `/packages/elm/time/latest`), for our pages.
 let private link (target: string) =
@@ -330,3 +138,80 @@ let contentsPage (pages: Page list) : string =
         @ rows
         @ [ "" ]
     )
+
+// ---- Asking the compiler in Elm
+
+let private optionValue (name: string) (words: string list) =
+    let rec find =
+        function
+        | option :: value :: _ when option = name -> Some value
+        | _ :: rest -> find rest
+        | [] -> None
+    find words
+
+let private withoutOption (name: string) (words: string list) =
+    let rec drop found =
+        function
+        | option :: _ :: rest when option = name -> drop found rest
+        | item :: rest -> drop (item :: found) rest
+        | [] -> List.rev found
+    drop [] words
+
+type private Building = { Name: string; Package: string; About: string; Entries: Entry list }
+
+let private toPage (building: Building) = {
+    Module = building.Name
+    Package = building.Package
+    About = building.About
+    Entries = List.rev building.Entries
+}
+
+let private parsePages (answer: string) : Page list =
+    let step (current, pages) (text: string) =
+        match text.Split('\t', StringSplitOptions.None) with
+        | [| "page"; name; package; about |] ->
+            let pages =
+                match current with
+                | Some building -> toPage building :: pages
+                | None -> pages
+            Some { Name = Told.plain name; Package = Told.plain package; About = Told.plain about; Entries = [] }, pages
+        | [| "entry"; name; written; about |] ->
+            match current with
+            | Some building ->
+                let entry = { Name = Told.plain name; Written = Told.plain written; About = Told.plain about }
+                Some { building with Entries = entry :: building.Entries }, pages
+            | None -> current, pages
+        | _ -> current, pages
+    let current, pages = answer.Split('\n', StringSplitOptions.RemoveEmptyEntries) |> Array.fold step (None, [])
+    let pages =
+        match current with
+        | Some building -> toPage building :: pages
+        | None -> pages
+    List.rev pages
+
+let private writePages (folder: string) (pages: Page list) : Result<string, string> =
+    let written = flow {
+        do! FileSystem.createDirectory folder
+        do! FileSystem.writeAllText (Path.Combine(folder, "README.md")) (contentsPage pages)
+        for page in pages do
+            do! FileSystem.writeAllText (Path.Combine(folder, page.Module + ".md")) (markdown page)
+    }
+    match Host.run written with
+    | Ok() -> Ok ""
+    | Error reason -> Error $"{folder} could not be written: {reason}"
+
+/// What `dotelm docs` answers: the index, a module or name, a search, or the pages in a folder.
+let answer (project: string) (library: DotElm.Cli.Native.Own) (words: string list) : Result<string, string> =
+    let chosenProject = optionValue "--project" words |> Option.defaultValue project
+    let outFolder = optionValue "--out" words
+    let cleaned = words |> withoutOption "--project" |> withoutOption "--library" |> withoutOption "--out"
+    match outFolder with
+    | None ->
+        let wish = if List.isEmpty cleaned then "docs" else "docs " + String.concat " " cleaned
+        DotElm.Cli.Native.said chosenProject library Project.Part.Program [] wish
+        |> Host.run
+        |> Result.mapError (fun reason -> reason.TrimEnd())
+    | Some folder ->
+        DotElm.Cli.Native.said chosenProject library Project.Part.Program [] "docpages"
+        |> Host.run
+        |> Result.bind (fun text -> writePages folder (parsePages text))

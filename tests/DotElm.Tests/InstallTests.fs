@@ -5,17 +5,15 @@ open System
 open System.IO
 open DotElm.Cli
 open DotElm.Cli.Host
-open DotElm.Compiler
-open DotElm.Compiler.Checking
+open DotElm.Cli.Sources
 open DotElm.Tests.Libraries
 open Xunit
 
 let private application =
     """{ "type": "application", "dependencies": { "direct": { "elm/core": "1.0.5" }, "indirect": {} } }"""
 
-/// The errors of a project whose only module is this one, from both compilers.
+/// The errors of a project whose only module is this one.
 let private errors (manifest: string) (text: string) =
-    quickCompiler.Force() |> ignore
     let folder = (Directory.CreateTempSubdirectory "dotelm-install").FullName
     try
         Directory.CreateDirectory(Path.Combine(folder, "src")) |> ignore
@@ -23,19 +21,13 @@ let private errors (manifest: string) (text: string) =
         File.WriteAllText(Path.Combine(folder, "src/Main.elm"), text)
         let value flow = flow |> Host.run |> Result.defaultWith (fun problem -> failwith $"%A{problem}")
         let library: Native.Own = {
-            RepeatedImports = RepeatedImports.Refused
+            RepeatedImports = Settings.RepeatedImports.Refused
             Folders = []
             Code = []
             Listed = Catalogs.listed folder [] |> value
+            IsLibrary = false
         }
-        let theirs = Told.errors folder library Project.Part.Program |> Option.get
-        let catalog = Catalogs.loadWith Project.libraries Libraries.official |> Host.run
-        let catalog = catalog |> Result.defaultWith (Diagnostics.text >> failwith)
-        let catalog = Catalogs.forProject folder catalog |> value
-        let sources = Project.sources folder |> value
-        let _, reply = Held.follow catalog sources (Held.empty catalog)
-        Assert.Equal<Diagnostic list>(reply.Diagnostics, theirs)
-        theirs
+        Native.errors folder library Project.Part.Program |> value
     finally
         Directory.Delete(folder, true)
 
@@ -65,7 +57,14 @@ let ``a package for tests is listed as one, and one that is not there says what 
     let always, forTests = Map.ofList [ "elm/json", "1.1.4" ], Map.ofList [ "elm-explorations/test", "1.2.1" ]
     let text = Install.added always forTests [ "elm-explorations/test"; "elm/json" ] application
     let text = text |> Result.defaultWith failwith
-    Assert.Equal<string list option>(Some [ "elm/core"; "elm/json"; "elm-explorations/test" ], Bootstrap.listed text)
+    let folder = Directory.CreateTempSubdirectory("dotelm-install").FullName
+    try
+        File.WriteAllText(Path.Combine(folder, "elm.json"), text)
+        let listed =
+            Catalogs.listed folder [] |> Host.run |> Result.defaultWith (fun problem -> failwith $"%A{problem}")
+        Assert.Equal<string list option>(Some [ "elm/core"; "elm/json"; "elm-explorations/test" ], listed)
+    finally
+        Directory.Delete(folder, true)
     let package = Install.added always forTests [ "elm/json" ] """{ "type": "package", "dependencies": {} }"""
     Assert.Contains("1.1.4 <= v < 2.0.0", package |> Result.defaultWith failwith)
     match Install.added always forTests [ "elm/jsn" ] application with

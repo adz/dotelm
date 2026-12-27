@@ -108,7 +108,7 @@ hint code =
             "Add a reviewed signature for this authorised kernel reference."
 
         "K002" ->
-            "Correct the signature catalog before checking sources."
+            "Correct what the package says of itself: its signatures or its elm.json."
 
         _ ->
             ""

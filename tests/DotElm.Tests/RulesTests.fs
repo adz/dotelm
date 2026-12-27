@@ -1,34 +1,24 @@
 module DotElm.Tests.RulesTests
 
-open DotElm.Compiler
-open DotElm.Compiler.Checking
-open DotElm.Tests.GenerateTests
+open System.IO
+open DotElm.Cli
+open DotElm.Cli.Sources
+open DotElm.Tests.Libraries
 open Xunit
 
-let private checker () =
-    Checks.Checker(
-        Generated.library,
-        Bootstrap.contents catalog.Value,
-        TestSurroundings.current (),
-        clock = TestSurroundings.calm,
-        patience = TestSurroundings.patience
-    )
-let private contracts text = lower [ source "Counter" ("module Counter exposing (increment)\n" + text) ]
-let private check text = (checker ()).Run(contracts text)
+let private contracts text = [ source "Counter" ("module Counter exposing (increment)\n" + text) ]
+let private check text = Proofs.run (contracts text)
 
 let private attackSources fixture =
-    let root = System.IO.Path.Combine(__SOURCE_DIRECTORY__, "fixtures", fixture)
-    System.IO.Directory.GetFiles(root, "*.elm", System.IO.SearchOption.AllDirectories)
+    let root = Path.Combine(__SOURCE_DIRECTORY__, "fixtures", fixture)
+    Directory.GetFiles(root, "*.elm", SearchOption.AllDirectories)
     |> Array.sort
-    |> Array.map (fun path -> {
-        source (System.IO.Path.GetFileNameWithoutExtension path) (System.IO.File.ReadAllText path) with
-            Path = System.IO.Path.GetRelativePath(root, path)
-    })
+    |> Array.map (fun path -> { moduleOf (File.ReadAllText path) with Path = Path.GetRelativePath(root, path) })
     |> List.ofArray
 
 [<Fact>]
 let ``piped calls with a shared start never hide the broken first call`` () =
-    let report = (checker ()).Run(lower (attackSources "prove-attacks4"))
+    let report = Proofs.run (attackSources "prove-attacks4")
     for caller in [ "hidden"; "hiddenFrom" ] do
         let calls = report.Answers |> List.filter (fun answer -> answer.Property.Name.StartsWith(caller + "/requires"))
         Assert.Equal(2, calls.Length)
@@ -36,7 +26,7 @@ let ``piped calls with a shared start never hide the broken first call`` () =
 
 [<Fact>]
 let ``four piped calls have four obligations combining every required condition`` () =
-    let report = (checker ()).Run(lower (attackSources "prove-attacks3"))
+    let report = Proofs.run (attackSources "prove-attacks3")
     let calls = report.Answers |> List.filter (fun answer -> answer.Property.Name.StartsWith("chained/requires"))
     Assert.Equal(4, calls.Length)
     Assert.Contains(calls, fun answer -> answer.Verdict = Checks.Verdict.Refuted)
@@ -123,7 +113,7 @@ let ``generated call programs keep every obligation and never hide a broken call
     let code =
         "module GeneratedCalls exposing (bump)\nbump : Int -> Int -> Int\nbump ignored number =\n    requires number >= 0\n    requires number < 100\n    ensures result == number + 1\n    number + 1\n"
         + definitions
-    let report = (checker ()).Run(lower [ source "GeneratedCalls" code ])
+    let report = Proofs.run [ source "GeneratedCalls" code ]
     for index, program in programs |> List.indexed do
         let calls =
             report.Answers |> List.filter (fun answer -> answer.Property.Name.StartsWith($"sample{index}/requires"))
@@ -147,7 +137,7 @@ let ``same named invariant types in different modules keep both obligations`` ()
         source
             "Second"
             "module Second exposing (Box, zero)\ntype Box = Box Int\ninvariant (Box number) -> number >= 0\nzero : Box\nzero = Box 0"
-    let report = (checker ()).Run(lower [ owner; other ])
+    let report = Proofs.run [ owner; other ]
     let answers =
         report.Answers
         |> List.filter (fun answer -> answer.Property.Module = owner.Id && answer.Property.Name.StartsWith "make/")
@@ -168,15 +158,9 @@ let ``polymorphic conditions type check and explain the missing proof in plain w
         source
             "GenericFirst"
             "module GenericFirst exposing (first)\nfirst : List a -> Maybe a\nfirst items =\n    ensures result /= Nothing\n    List.head items"
-    let modules = lower (genericFirst :: files)
-    let owner = modules[appModule "First"]
-    let same = Core.Definitions.ofModule owner |> List.find (fun definition -> definition.Name.Name = "same")
-    let arguments, result = Arrows.split same.Body.Type
-    let predicate = owner.Conditions |> List.find (fun condition -> condition.Function.Name = "same")
-    Assert.Equal<Type list>(arguments @ [ result ], fst (Arrows.split predicate.Predicate.Type))
-    let report = (checker ()).Run modules
+    let report = Proofs.run (genericFirst :: files)
     for name in [ "same/ensures1"; "first/ensures1" ] do
-        let answer = report.Answers |> List.find (fun answer -> answer.Property.Name = name)
+        let answer = Proofs.answer report name
         Assert.Equal(Checks.Verdict.Unknown, answer.Verdict)
         Assert.Contains("every possible argument type", answer.Diagnostic.Found)
         Assert.DoesNotContain("input type '", answer.Diagnostic.Found)
@@ -278,7 +262,7 @@ let ``cross module requires retain provider source places without mixing site ta
         source
             "Caller"
             "module Caller exposing (bad, good)\nimport Provider\nbad : Int -> Int\nbad number = Provider.keep number\ngood : Int -> Int\ngood number = if number > 0 then Provider.keep number else 0"
-    let report = (checker ()).Run(lower [ provider; caller ])
+    let report = Proofs.run [ provider; caller ]
     let bad = report.Answers |> List.find (fun answer -> answer.Property.Name = "bad/requires1 of Provider.keep")
     Assert.Equal(Checks.Verdict.Refuted, bad.Verdict)
     Assert.Equal(caller.Path, bad.Diagnostic.Path)
@@ -310,17 +294,16 @@ let ``contract predicates must be safe and jointly satisfiable`` () =
 
 [<Fact>]
 let ``conditions in computed local functions give actionable errors`` () =
-    let source =
+    let sourceText =
         "increment number =\n    let\n        local argument =\n            requires argument > 0\n            argument\n    in\n    local number"
-    match Parser.parseModule source with
-    | Error errors ->
-        Assert.Contains(errors, fun error -> error.Expected.Contains "top-level" && error.Hint.Contains "local")
-    | Ok _ -> failwith "Accepted conditions on a local function"
+    match errorsOf [ source "Counter" ("module Counter exposing (..)\n\n" + sourceText) ] with
+    | [] -> failwith "Accepted conditions on a local function"
+    | errors -> Assert.Contains(errors, fun error -> error.Expected.Contains "top-level" && error.Hint.Contains "local")
 
 [<Fact>]
 let ``rules of contracted results assume requires while calls still have obligations`` () =
-    let modules =
-        lower [
+    let report =
+        Proofs.run [
             source
                 "Amount"
                 """module Amount exposing (Amount, make)
@@ -333,7 +316,6 @@ make number =
     Amount number
 """
         ]
-    let report = (checker ()).Run modules
     let answer = report.Answers |> List.find (fun answer -> answer.Property.Name = "make/Amount.invariant1")
     Assert.True(answer.Verdict = Checks.Verdict.Proved, Checks.text report)
 
@@ -355,7 +337,7 @@ let ``contract callers name the current transitive prerequisite instead of trust
                 Path = "checks/Laws.elm"
         }
     ]
-    let resident = checker ()
+    let known = Proving.Known []
     for condition, expected in
         [
             "result == number", Checks.Verdict.Proved
@@ -363,7 +345,7 @@ let ``contract callers name the current transitive prerequisite instead of trust
             "result == number", Checks.Verdict.Proved
         ] do
         // A full check goes by the code of `keep` alone, which makes the law true whatever `keep` promises.
-        let report = resident.Run(lower (sources condition), quick = true)
+        let report = Proofs.runWith known true own (sources condition)
         let law = report.Answers |> List.find (fun answer -> answer.Property.Name = "identity")
         Assert.True(law.Verdict = expected, Checks.text report)
         if expected = Checks.Verdict.Unknown then
@@ -374,8 +356,8 @@ let ``contract callers name the current transitive prerequisite instead of trust
 
 [<Fact>]
 let ``argument rules guard requires before a predicate can inspect invalid data`` () =
-    let modules =
-        lower [
+    let report =
+        Proofs.run [
             source
                 "Count"
                 """module Count exposing (Count, keep)
@@ -389,14 +371,13 @@ keep count =
     count
 """
         ]
-    let report = (checker ()).Run modules
     Assert.Contains(report.Answers, fun answer -> answer.Property.Name = "keep/ensures1")
     Assert.All(report.Answers, fun answer -> Assert.True(answer.Verdict = Checks.Verdict.Proved, Checks.text report))
 
 [<Fact>]
 let ``source conditions support all arities and check partial applications`` () =
-    let modules =
-        lower [
+    let report =
+        Proofs.run [
             source
                 "Numbers"
                 """module Numbers exposing (add, three, four, half)
@@ -417,7 +398,6 @@ half : Int -> Int
 half = add 1
 """
         ]
-    let report = (checker ()).Run modules
     for name in [ "add/ensures1"; "three/ensures1"; "four/ensures1" ] do
         Assert.Contains(
             report.Answers,
@@ -444,24 +424,24 @@ let private functionLaw = {
 
 [<Fact>]
 let ``function results range over exactly the type rules rather than invalid generators`` () =
-    let report = (checker ()).Run(lower [ count "number >= 0"; functionLaw ])
+    let report = Proofs.run [ count "number >= 0"; functionLaw ]
     let answer = report.Answers |> List.find (fun answer -> answer.Property.Name = "property")
     Assert.True(answer.Verdict = Checks.Verdict.Proved, Checks.text report)
 
 [<Fact>]
 let ``function generator outputs that fault a type predicate are discarded not program failures`` () =
-    let report = (checker ()).Run(lower [ count "9223372036854775807 - number >= 0"; functionLaw ])
+    let report = Proofs.run [ count "9223372036854775807 - number >= 0"; functionLaw ]
     let answer = report.Answers |> List.find (fun answer -> answer.Property.Name = "property")
     Assert.True(answer.Verdict = Checks.Verdict.Proved, Checks.text report)
 
 [<Fact>]
 let ``a fault is not an inhabitation witness for a function result type`` () =
-    let report = (checker ()).Run(lower [ count "9223372036854775807 + 1 > 0"; functionLaw ])
+    let report = Proofs.run [ count "9223372036854775807 + 1 > 0"; functionLaw ]
     Assert.DoesNotContain(report.Answers, fun answer -> answer.Verdict = Checks.Verdict.Proved)
     Assert.Contains(report.Answers, fun answer -> answer.Diagnostic.Found.Contains "consistency")
 
 let private run text =
-    (checker ()).Run(lower [ source "Account" ("module Account exposing (Account, open, good, bad, wrap)\n" + text) ])
+    Proofs.run [ source "Account" ("module Account exposing (Account, open, good, bad, wrap)\n" + text) ]
 
 [<Fact>]
 let ``invariants discover every condition and prove each result obligation`` () =
@@ -503,33 +483,33 @@ let ``caller proofs follow provider validity and only reuse current answers`` ()
             "Client"
             "module Client exposing (relay)\nimport Box exposing (Box)\nrelay : Int -> Box\nrelay number = Box.make number"
     ]
-    let resident = checker ()
+    let known = Proving.Known []
+    let check value = Proofs.runWith known false own (sources value)
     let relay (report: Checks.Report) =
         report.Answers |> List.find (fun answer -> answer.Property.Name = "relay/Box.invariant1")
-    let first = resident.Run(lower (sources "1"))
+    let first = check "1"
     Assert.True((relay first).Verdict = Checks.Verdict.Proved, Checks.text first)
-    let second = resident.Run(lower (sources "(-1)"))
+    let second = check "(-1)"
     Assert.Equal(
         Checks.Verdict.Refuted,
         (second.Answers |> List.find (fun answer -> answer.Property.Name = "make/Box.invariant1")).Verdict
     )
     Assert.Equal(Checks.Verdict.Refuted, (relay second).Verdict)
     Assert.True((relay second).Counterexample.IsSome)
-    let third = resident.Run(lower (sources "1"))
+    let third = check "1"
     Assert.Equal(Checks.Verdict.Proved, (relay third).Verdict)
-    let unchanged = resident.Run(lower (sources "1"))
+    let unchanged = check "1"
     Assert.Equal(Checks.Verdict.Proved, (relay unchanged).Verdict)
     Assert.True(unchanged.Reused > 0)
 
 [<Fact>]
 let ``several ruled types do not invent unrelated result obligations`` () =
-    let modules =
-        lower [
+    let report =
+        Proofs.run [
             source
                 "Types"
                 "module Types exposing (First, Second, first, second)\ntype First = First Int\ninvariant (First number) -> number >= 0\ntype Second = Second Bool\ninvariant (Second flag) -> flag\nfirst : First\nfirst = First 1\nsecond : Second\nsecond = Second True"
         ]
-    let report = (checker ()).Run modules
     Assert.Equal<string list>(
         [ "first/First.invariant1"; "second/Second.invariant1" ],
         report.Answers |> List.map _.Property.Name
@@ -546,13 +526,13 @@ let ``contradictory rules cannot vacuously prove any producer`` () =
 
 [<Fact>]
 let ``the same predicates validate incoming data and bounded step examples check`` () =
-    let root = System.IO.Path.GetFullPath(System.IO.Path.Combine(__SOURCE_DIRECTORY__, "../../examples/rules"))
+    let root = Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, "../../examples/rules"))
     let files =
         [ "src/Validation.elm"; "src/Account.elm"; "src/Step.elm"; "checks/Steps.elm" ]
         |> List.map (fun path ->
-            let text = System.IO.File.ReadAllText(System.IO.Path.Combine(root, path))
-            { source (System.IO.Path.GetFileNameWithoutExtension path) text with Path = path })
-    let report = (checker ()).Run(lower files)
+            let text = File.ReadAllText(Path.Combine(root, path))
+            { moduleOf text with Path = path })
+    let report = Proofs.run files
     let incoming = report.Answers |> List.filter (fun answer -> answer.Property.Name.StartsWith "fromInt/")
     Assert.Equal(2, incoming.Length)
     for answer in incoming do
@@ -568,34 +548,28 @@ let ``the same predicates validate incoming data and bounded step examples check
 [<Fact>]
 let ``rules on transparent or foreign declared types are explicit errors`` () =
     let text = "module Public exposing (Thing(..))\ntype Thing = Thing Int\ninvariant _ -> True\nvalue = Thing 0"
-    let tree =
-        match Parser.parseModule text with
-        | Ok tree -> tree
-        | Error errors -> failwithf "%A" errors
-    let context = CheckingFixtures.application [] text
-    let report = Checker.checkModule context tree
+    let errors = errorsOf [ source "Public" text ]
     Assert.Contains(
-        report.Diagnostics,
+        errors,
         fun diagnostic -> diagnostic.Expected.Contains "opaque" && diagnostic.Hint.Contains "opaque"
     )
 
 [<Fact>]
 let ``application Contract and Rule types have no proof meaning`` () =
-    let modules =
-        lower [
+    let report =
+        Proofs.run [
             source
                 "Ordinary"
                 "module Ordinary exposing (Contract(..), Rule, contract, rule)\ntype Contract = Contract\ntype alias Rule value = value -> Bool\ncontract : Contract\ncontract = Contract\nrule : Rule Int\nrule _ = False"
         ]
-    Assert.Empty((checker ()).Run(modules).Answers)
+    Assert.Empty(report.Answers)
 
 [<Fact>]
 let ``an invariant naming its own helpers keeps a cheap value obligation quick`` () =
-    let modules =
-        lower [
-            source
-                "Bst"
-                """module Bst exposing (Tree, bst, empty)
+    let sources = [
+        source
+            "Bst"
+            """module Bst exposing (Tree, bst, empty)
 type Tree = E | T Tree Int Int Tree
 invariant t -> case t of
     E -> True
@@ -615,20 +589,19 @@ allAbove k t = case t of
     E -> True
     T l k2 _ r -> k2 > k && allAbove k l && allAbove k r
 """
-        ]
-    let report = (checker ()).Run(modules, quick = true)
+    ]
+    let report = Proofs.quick sources
     let answer = report.Answers |> List.find (fun answer -> answer.Property.Name = "empty/Tree.invariant1")
     Assert.True(answer.Verdict = Checks.Verdict.Proved, Checks.text report)
 
 [<Fact>]
 let ``a polymorphic ensures with no requires names only the missing proof`` () =
-    let modules =
-        lower [
+    let report =
+        Proofs.run [
             source
                 "Generic"
                 "module Generic exposing (wrongFirst)\nwrongFirst : a -> a -> Bool\nwrongFirst left right =\n    ensures result == (left == right)\n    left == right\n"
         ]
-    let report = (checker ()).Run modules
     let answer = report.Answers |> List.find (fun answer -> answer.Property.Name = "wrongFirst/ensures1")
     Assert.Equal(Checks.Verdict.Unknown, answer.Verdict)
     Assert.Contains("every possible argument type", answer.Diagnostic.Found)

@@ -10,9 +10,8 @@ open System.Threading
 open Axial
 open Axial.FileSystem
 open Axial.Network
-open DotElm.Compiler
 open DotElm.Programs
-open DotElm.Compiler.Checking
+open DotElm.Cli.Sources
 
 type private Options = Map<string, string>
 /// Stands between the values of an option that may be given several times.
@@ -27,11 +26,11 @@ let private options (arguments: string list) : Options option =
     let rec read (found: Options) arguments =
         match arguments with
         | [] -> Some found
-        | ("--fresh" | "--full" | "--background" | "--short-paths" as name) :: rest
+        | ("--fresh" | "--full" | "--short-paths" as name) :: rest
         | ("--release" | "--watch" | "--all" | "--alone" | "--stay" as name) :: rest -> read (found.Add(name, "")) rest
         | ("--library" | "--assembly" as name) :: value :: rest -> read (add name value found) rest
         | ("--project" | "--out" | "--main" | "--name" | "--target" | "--pipe" as name) :: value :: rest
-        | ("--libraries" | "--format" | "--count" | "--seed" | "--test" as name) :: value :: rest
+        | ("--format" | "--count" | "--seed" | "--test" as name) :: value :: rest
         | ("--review" | "--since" as name) :: value :: rest -> read (found.Add(name, value)) rest
         | _ -> None
     read Map.empty arguments
@@ -55,20 +54,6 @@ let private withLibraries (options: Options) : Result<Options, string> =
         }
         |> Host.run
 
-let private catalog (options: Options) () =
-    let loading = flow {
-        let root = options |> Map.tryFind "--libraries" |> Option.defaultValue Project.libraries
-        let! catalog = Catalogs.loadWith root (Libraries.official @ several "--library" options)
-        match Map.tryFind "--project" options with
-        | Some project -> return! Catalogs.forProject project catalog
-        | None -> return catalog
-    }
-    Timing.step "loading the libraries" (fun () -> Host.run loading)
-
-let private verificationCatalog options () =
-    let withTests catalog = Timing.step "the packages for tests" (fun () -> Project.withTests catalog)
-    catalog options () |> Result.bind withTests
-
 let private problem (message: string) =
     Say.asideLine (message.TrimEnd())
     2
@@ -77,15 +62,7 @@ let private problem (message: string) =
 let private read (sources: Flow<Host.Host, FileSystemError, SourceFile list>) =
     match Host.run sources with
     | Ok sources -> sources
-    | Error problem ->
-        Say.asideLine (string problem)
-        exit 2
-
-/// The same sources, after telling what is no error but should be known.
-let private noticed catalog (sources: SourceFile list) =
-    for notice in Bootstrap.notices catalog sources do
-        Say.asideLine notice
-    sources
+    | Error problem -> raise (Host.GivenUp(string problem))
 
 /// The whole path of a source, for a debugger.
 let private place project path = Project.place project path |> Host.run |> Result.defaultValue path
@@ -126,6 +103,45 @@ let private assemblies options =
            not (List.contains found (typeof<DotElm.Core.Order>.Assembly :: Libraries.officialCode))
            && found.IsDefined(typeof<DotElm.ElmPackageAttribute>, false)))
 
+/// What the compiler has to know of a project beside its files.
+let private libraryOf (options: Options) : Native.Own =
+    let known = flow {
+        let! settings = Settings.read options["--project"]
+        let! listed = Catalogs.listed options["--project"] settings.Libraries
+        let! isLibrary = Catalogs.isLibrary options["--project"]
+        return settings, listed, isLibrary
+    }
+    match Host.run known with
+    | Ok(settings, listed, isLibrary) -> {
+        RepeatedImports = settings.RepeatedImports
+        Folders = several "--library" options
+        Code = assemblies options |> List.except (typeof<DotElm.Core.Order>.Assembly :: Libraries.officialCode)
+        Listed = listed
+        IsLibrary = isLibrary
+      }
+    | Error reason -> raise (Host.GivenUp reason)
+
+/// The sources, after telling what is no error but should be known.
+let private noticed library sources =
+    Everything.notices library sources |> List.iter Say.asideLine
+    sources
+
+let private orFail (work: Flow<Host.Host, string, 'result>) =
+    match Host.run work with
+    | Ok result -> result
+    | Error reason -> raise (Host.GivenUp reason)
+
+/// Errors in the form asked for, and the exit code.
+let private sayErrors (options: Options) sources (errors: Diagnostic list) =
+    let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
+    Say.text (
+        match format with
+        | "json" -> Diagnostics.json (Diagnostics.lineAt sources) errors
+        | "msbuild" -> forMsBuild options["--project"] (Diagnostics.text errors)
+        | _ -> Diagnostics.text errors
+    )
+    if errors.IsEmpty then 0 else 1
+
 let private runInspect (surroundings: Surroundings) (arguments: string list) : int =
     let rec read (found: Options) arguments =
         match arguments with
@@ -136,7 +152,7 @@ let private runInspect (surroundings: Surroundings) (arguments: string list) : i
         | _ -> None
     let one (options: Options) tool (argumentsJson: string) format =
         let options = options |> withLibraries |> Result.defaultWith (problem >> exit)
-        match Inspect.start options["--project"] (assemblies options) (catalog options) surroundings with
+        match Inspect.start options["--project"] (libraryOf options) (assemblies options) surroundings with
         | Error problems -> problem (Diagnostics.text problems)
         | Ok state ->
             use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L, surroundings)
@@ -162,74 +178,26 @@ let private runInspect (surroundings: Surroundings) (arguments: string list) : i
             | _ -> problem (Usage.about "inspect")
     | _ -> problem (Usage.about "inspect")
 
-/// The pages of the libraries, and of a project's own modules when there is a project.
-let private docPages (options: Options) : Result<Docs.Page list, string> =
-    let own =
-        match Map.tryFind "--project" options with
-        | None -> []
-        | Some project ->
-            read (Project.sources project)
-            |> List.choose (fun source ->
-                (Parser.parsePartial source.Text).Tree |> Option.map (fun tree -> Docs.page source.Text tree))
-    catalog (options.Remove "--project") ()
-    |> Result.mapError Diagnostics.text
-    |> Result.map (fun catalog ->
-        own
-        @ [
-            for source, tree in Bootstrap.offeredSources catalog ->
-                { Docs.page source.Text tree with Package = Bootstrap.withoutVersion source.Id.Package }
-        ]
-        |> List.sortBy _.Module)
-
-/// Writes the pages in a folder.
-let private writeDocs (folder: string) pages =
-    let written = flow {
-        do! FileSystem.createDirectory folder
-        do! FileSystem.writeAllText (Path.Combine(folder, "README.md")) (Docs.contentsPage pages)
-        for page: Docs.Page in pages do
-            do! FileSystem.writeAllText (Path.Combine(folder, page.Module + ".md")) (Docs.markdown page)
-    }
-    match Host.run written with
-    | Ok() -> 0
-    | Error reason -> problem $"{folder} could not be written: {reason}"
-
 /// `docs`: what there is to use, a module or a name of one, or all of it as pages.
 let private docs (arguments: string list) =
-    let rec split (found: Options) names arguments =
+    let rec split (found: Options) words arguments =
         match arguments with
-        | ("--project" | "--search" | "--out" | "--libraries") as name :: value :: rest ->
-            split (found.Add(name, value)) names rest
-        | "--library" :: value :: rest -> split (add "--library" value found) names rest
-        | name :: rest when not (name.StartsWith("--", StringComparison.Ordinal)) -> split found (name :: names) rest
-        | [] when names.Length < 2 -> Some(found, List.tryHead names)
-        | _ -> None
-    let here (options: Options) =
-        if
-            not (options.ContainsKey "--project")
-            && (FileSystem.fileExists "elm.json" |> Host.run |> Result.defaultValue false)
-        then
-            options.Add("--project", ".")
-        else
-            options
-    match split Map.empty [] arguments with
-    | None -> problem (Usage.about "docs")
-    | Some(options, name) ->
-        match here options |> withLibraries |> Result.bind (fun options -> docPages options) with
-        | Error reason -> problem reason
-        | Ok pages ->
-            let say lines =
-                lines |> List.iter Say.line
-                0
-            match name, Map.tryFind "--search" options, Map.tryFind "--out" options with
-            | _, _, Some folder -> writeDocs folder pages
-            | _, Some words, _ -> say (Docs.search pages words)
-            | None, _, _ -> say (Docs.index pages)
-            | Some name, _, _ ->
-                match Docs.ask pages name with
-                | Ok lines -> say lines
-                | Error reason ->
-                    Say.asideLine reason
-                    1
+        | "--project" as name :: value :: rest -> split (found.Add(name, value)) words rest
+        | "--library" as name :: value :: rest -> split (add name value found) words rest
+        | word :: rest -> split found (word :: words) rest
+        | [] -> found, List.rev words
+    let options, words = split Map.empty [] arguments
+    let options = if options.ContainsKey "--project" then options else options.Add("--project", ".")
+    match withLibraries options with
+    | Error reason -> problem reason
+    | Ok options ->
+        match Docs.answer options["--project"] (libraryOf options) words with
+        | Ok text ->
+            Say.text text
+            0
+        | Error reason ->
+            Say.asideLine reason
+            1
 
 let private showBuild format reply =
     use document = JsonDocument.Parse(reply: string)
@@ -245,35 +213,7 @@ let private showBuild format reply =
                 Say.line (error.GetString())
         if built.GetProperty("loaded").GetBoolean() then 0 else 1
 
-/// What the compiler in Elm has to know of a project, unless the one in F# has to do the work.
-let private forElm (options: Options) (sources: SourceFile list) : Native.Own option =
-    let known = flow {
-        let! settings = Settings.read options["--project"]
-        let! listed = Catalogs.listed options["--project"] settings.Libraries
-        return settings, listed
-    }
-    match Host.run known with
-    // The compiler in Elm only knows the packages that come with the tool.
-    | Ok(settings, listed) when not (options.ContainsKey "--libraries" || List.isEmpty sources) ->
-        Some {
-            RepeatedImports = settings.RepeatedImports
-            Folders = several "--library" options
-            Code = assemblies options |> List.except (typeof<DotElm.Core.Order>.Assembly :: Libraries.officialCode)
-            Listed = listed
-        }
-    | _ -> None
-
-/// The errors in this part of a project, with what is only good to know, if the compiler in Elm finds any. The one in
-/// F# takes several times as long.
-let private errorsInElm options part (sources: SourceFile list) : (string list * Diagnostic list) option =
-    forElm options sources
-    |> Option.bind (fun library ->
-        match Told.errors options["--project"] library part with
-        | None
-        | Some [] -> None
-        | Some errors -> Some(Bootstrap.noticesUnder library.RepeatedImports sources, errors))
-
-/// `mutate`: exits 1 only when a prover bug was found, so that weak conditions never block anyone.
+/// `mutate`: only informs, so that weak conditions never block anyone.
 let private mutate (options: Options) (surroundings: Surroundings) =
     let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
     let whole name fallback =
@@ -283,33 +223,24 @@ let private mutate (options: Options) (surroundings: Surroundings) =
             match Int32.TryParse value with
             | true, number -> Some number
             | _ -> None
-    match whole "--count" MutationTesting.defaults.Count, whole "--seed" MutationTesting.defaults.Seed with
+    match whole "--count" Missing.defaults.Count, whole "--seed" Missing.defaults.Seed with
     | _ when format <> "text" && format <> "json" -> problem (Usage.about "mutate")
     | None, _
     | _, None -> problem "--count and --seed take whole numbers."
+    | Some count, _ when count < 1 || count > 2000 -> problem "Mutation count must be between 1 and 2000."
     | Some count, Some seed ->
-        let sources = read (Project.checks options["--project"])
-        match verificationCatalog options () with
-        | Error problems -> problem (Diagnostics.text problems)
-        | Ok catalog ->
-            let library = Generate.Library.load [ typeof<DotElm.Core.Order>.Assembly ]
-            let tests =
-                TestSuite.forMutation
-                    options["--project"]
-                    (TestAdapter.Adapter(catalog, [ typeof<DotElm.Core.Order>.Assembly ]))
-                    sources
-                    surroundings
-            let settings = {
-                MutationTesting.defaults with
-                    Count = count
-                    Seed = seed
-                    Full = options.ContainsKey "--full"
-            }
-            match MutationTesting.run catalog library tests sources settings surroundings with
-            | Error reason -> problem reason
-            | Ok report ->
-                Say.text (if format = "json" then MutationTesting.json report else MutationTesting.text report)
-                if MutationTesting.hasBugs report then 1 else 0
+        let project, library = options["--project"], libraryOf options
+        let sources = read (Project.checks project)
+        match Native.errors project library Project.Part.Everything |> orFail with
+        | [] ->
+            let settings: Missing.Settings = { Count = count; Seed = seed }
+            let known, always = Proving.Known [], (fun () -> true)
+            let found =
+                Missing.look known always project library (assemblies options) sources surroundings settings Set.empty
+                |> orFail
+            Say.text (if format = "json" then Missing.json settings found else Missing.text settings found)
+            0
+        | errors -> problem (Diagnostics.text errors)
 
 let private test (options: Options) (surroundings: Surroundings) =
     let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
@@ -325,8 +256,7 @@ let private test (options: Options) (surroundings: Surroundings) =
         Say.text (if format = "json" then Verification.json report else Verification.text report)
         Verification.exitCode report
     let invalid message = render (TestSuite.invalid Verification.defaults selection message)
-    let allowed =
-        Set.ofList [ "--project"; "--test"; "--seed"; "--count"; "--format"; "--library"; "--libraries"; "--assembly" ]
+    let allowed = Set.ofList [ "--project"; "--test"; "--seed"; "--count"; "--format"; "--library"; "--assembly" ]
     if format <> "text" && format <> "json" then
         invalid "--format must be text or json."
     elif options.Keys |> Seq.exists (allowed.Contains >> not) then
@@ -335,39 +265,28 @@ let private test (options: Options) (surroundings: Surroundings) =
         match whole "--seed" 0, whole "--count" 100 with
         | Some seed, Some count ->
             let settings = { Verification.defaults with Seed = seed; Count = count }
-            let project, assemblies = options["--project"], assemblies options
-            match forElm options (read (Project.checks project)) with
-            | Some library ->
-                let prepare sources =
-                    match errorsInElm options Project.Part.Everything sources with
-                    | Some(_, errors) -> Error errors
-                    | None ->
-                        verificationCatalog options ()
-                        |> Result.bind (fun catalog -> TestAdapter.prepare catalog assemblies sources)
-                TestSuite.runQuick library assemblies prepare project surroundings selection settings |> render
-            | None ->
-                match verificationCatalog options () with
-                | Error problems -> invalid (Diagnostics.text problems)
-                | Ok catalog -> TestSuite.run catalog assemblies surroundings project selection settings |> render
+            let project = options["--project"]
+            let sources = read (Project.checks project)
+            TestSuite.run (libraryOf options) (assemblies options) surroundings project selection settings sources
+            |> render
         | _ -> invalid "--seed and --count must be signed 32-bit integers."
 
 /// The only command that writes snapshot files and approved recordings.
 let private approve (options: Options) (surroundings: Surroundings) =
-    match verificationCatalog options () with
-    | Error problems -> problem (Diagnostics.text problems)
-    | Ok catalog ->
-        let project = options["--project"]
-        let selection = Map.tryFind "--test" options
-        let sources = read (Project.checks project)
-        let assemblies = assemblies options
+    let project, library, assemblies = options["--project"], libraryOf options, assemblies options
+    let selection = Map.tryFind "--test" options
+    let sources = read (Project.checks project)
+    match Native.errors project library Project.Part.Everything |> orFail with
+    | _ :: _ as errors -> problem (Diagnostics.text errors)
+    | [] ->
         let runsSnapshots =
-            List.exists TestAdapter.isSuite sources
+            List.exists TestSuite.isSuite sources
             && (match selection with
                 | Some chosen -> not (Kept.matchesKept project chosen)
                 | None -> true)
         let snapshots =
             if runsSnapshots then
-                match TestSuite.approve catalog assemblies surroundings project selection with
+                match TestSuite.approve library assemblies surroundings project selection sources with
                 | Error reason -> Error reason
                 | Ok result -> Ok result
             else
@@ -375,7 +294,7 @@ let private approve (options: Options) (surroundings: Surroundings) =
         match snapshots with
         | Error reason -> problem ("A snapshot could not be written: " + reason)
         | Ok(writtenSnapshots, unfinishedSnapshots) ->
-            match Kept.approve project catalog assemblies surroundings selection with
+            match Kept.approve project library assemblies surroundings selection with
             | Error reason -> problem ("A recording could not be written: " + reason)
             | Ok(writtenRecordings, recordingFailures) ->
                 for snapshot in writtenSnapshots do
@@ -409,13 +328,12 @@ let private writeMaking (path: string) (content: byte array) code =
     | Ok() -> code
     | Error reason -> problem $"{path} could not be written: {reason}"
 
-/// `build --release` first runs the full check: it goes on only when every condition and check is proved or is an
-/// approved exception, and names each approved one. Anything that blocks is printed with what to do about it.
-/// The "before" side of a review: the project's rules, conditions and checks as they were at the git commit given by
-/// --since, reviewed from its files at that commit; without --since, nothing, so every rule is listed as new.
-let private reviewBefore (options: Options) catalog surroundings : Result<RulesReview.Entry array * string, string> =
+/// The rules, conditions and checks as they were at the git commit given by --since, reviewed from the project's files
+/// at
+/// that commit, and what to call them. Without --since there are none, so every rule is listed as new.
+let private reviewBefore (options: Options) library surroundings : Result<string * string, string> =
     match Map.tryFind "--since" options with
-    | None -> Ok([||], "every rule, as no --since commit was given")
+    | None -> Ok("[]", "every rule, as no --since commit was given")
     | Some reference ->
         let project = options["--project"]
         let git arguments =
@@ -435,62 +353,52 @@ let private reviewBefore (options: Options) catalog surroundings : Result<RulesR
             |> Result.bind (fun archive ->
                 Formats.Tar.TarFile.ExtractToDirectory(new MemoryStream(archive), folder, false)
                 let earlier = read (Project.checks folder)
-                match
-                    Build.review
-                        catalog
-                        [ typeof<DotElm.Core.Order>.Assembly ]
-                        surroundings
-                        false
-                        false
-                        [||]
-                        ""
-                        earlier
-                with
-                | Error problems ->
+                match Proving.review false surroundings folder library earlier "" "[]" |> Host.run with
+                | Error reason -> Error reason
+                | Ok(Error problems) ->
                     Error(
                         $"--since {reference}: the project at that commit does not check:\n"
                         + Diagnostics.text problems
                     )
-                | Ok(_, _, snapshot) -> RulesReview.parseSnapshot snapshot)
+                | Ok(Ok(_, review)) -> Ok review.Rules)
             |> Result.map (fun before -> before, $"changes since {reference}")
         finally
             Files.now (FileSystem.deleteDirectory folder true)
 
 /// The project's tests, when it has any: a release needs every one of them to run and pass.
-let private releaseTests (options: Options) catalog sources surroundings =
-    if not (List.exists TestAdapter.isSuite sources) then
+let private releaseTests (options: Options) library sources surroundings =
+    if not (List.exists TestSuite.isSuite sources) then
         true
     else
         let report =
-            TestSuite.run catalog (assemblies options) surroundings options["--project"] None Verification.defaults
+            let project, assemblies = options["--project"], assemblies options
+            TestSuite.run library assemblies surroundings project None Verification.defaults sources
         Say.aside (Verification.text report)
         let accepted = Verification.releaseDecision report
         if not accepted then Say.asideLine "Release blocked: a test did not pass."
         accepted
 
-let private releaseGate (options: Options) catalog surroundings =
-    let sources = read (Project.checks options["--project"])
-    match ReleaseGate.read options["--project"] |> Host.run with
+/// `build --release` first runs the full check: it goes on only when every condition and check is proved or is an
+/// approved exception, and names each approved one. Anything that blocks is printed with what to do about it.
+let private releaseGate (options: Options) surroundings =
+    let project, library = options["--project"], libraryOf options
+    let sources = read (Project.checks project)
+    match ReleaseGate.read project |> Host.run with
     | Error reason ->
         Say.asideLine reason
         false
     | Ok exceptions ->
-        match
-            Project.withTests catalog
-            |> Result.bind (fun catalog ->
-                Build.properties catalog (assemblies options) surroundings false sources
-                |> Result.map (fun report -> report, catalog))
-        with
+        match Proving.prove (Proving.Known []) false surroundings project library sources |> orFail with
         | Error problems ->
             Say.aside (Diagnostics.text problems)
             false
-        | Ok(report, catalog) ->
+        | Ok report ->
             Say.asideLine (ReleaseGate.evidence report)
             match ReleaseGate.judge report.Answers exceptions with
             | Ok approved ->
                 for line in approved do
                     Say.asideLine line
-                releaseTests options catalog sources surroundings
+                releaseTests options library sources surroundings
             | Error blocking ->
                 Say.asideLine "Release blocked:"
                 for line in blocking do
@@ -499,26 +407,22 @@ let private releaseGate (options: Options) catalog surroundings =
 
 let private purpose (options: Options) =
     match Map.tryFind "--main" options with
-    | Some main -> Build.Purpose.Run main
-    | None -> Build.Purpose.Call
+    | Some main -> Assembled.Run main
+    | None -> Assembled.Call
 
 /// `build --target native`.
-let private buildNative (options: Options) catalog =
+let private buildNative (options: Options) =
     let main = options |> Map.tryFind "--main" |> Option.defaultValue "Main.main"
-    let sources = read (Project.sources options["--project"]) |> noticed catalog
-    match Build.checkCommand catalog sources main with
-    | Error problems ->
-        Say.text problems
+    let library = libraryOf options
+    let sources = read (Project.sources options["--project"]) |> noticed library
+    if Native.isFirst () then
+        Say.asideLine "The first native program takes a minute or two: the compiler for it is made first."
+    match Native.build options["--project"] library main options["--out"] |> Host.run with
+    | Ok(Ok()) -> 0
+    | Ok(Error errors) -> sayErrors options sources errors
+    | Error reason ->
+        Say.asideLine (reason.TrimEnd())
         1
-    | Ok() ->
-        if Native.isFirst () then
-            Say.asideLine "The first native program takes a minute or two: the compiler for it is made first."
-        let libraries = Libraries.official @ several "--library" options
-        match Native.build options["--project"] libraries main options["--out"] |> Host.run with
-        | Ok() -> 0
-        | Error reason ->
-            Say.asideLine (reason.TrimEnd())
-            1
 
 /// `effects`: what the program can get to outside itself, whether or not a run goes that far.
 let private effects (options: Options) =
@@ -526,39 +430,33 @@ let private effects (options: Options) =
     if format <> "text" && format <> "json" then
         problem (Usage.about "effects")
     else
-        match catalog options () with
-        | Error problems -> problem (Diagnostics.text problems)
-        | Ok catalog ->
-            let sources = read (Project.sources options["--project"]) |> noticed catalog
-            match Build.effects catalog (assemblies options) sources (purpose options) with
-            | Error problems ->
-                Say.text problems
-                1
-            | Ok found when format = "json" ->
-                let items = JsonArray()
-                for effect in found do
-                    let item = JsonObject()
-                    item["kind"] <- (if effect.IsService then "service" else "effect")
-                    item["name"] <- effect.Name
-                    item["function"] <- effect.Function
-                    item["path"] <- effect.Path
-                    item["line"] <- effect.Range.Start.Line
-                    item["owner"] <- effect.Owner
-                    items.Add item
-                Say.line (items.ToJsonString())
-                0
-            | Ok found ->
-                if found.IsEmpty then Say.line "No effects."
-                for effect in found do
-                    let kind = if effect.IsService then "service " else ""
-                    let place = $"{effect.Path}:{effect.Range.Start.Line}"
-                    Say.line $"{kind}{effect.Name}: {effect.Function}, used by {effect.Owner} at {place}"
-                0
+        let library = libraryOf options
+        let sources = read (Project.sources options["--project"]) |> noticed library
+        let wanted =
+            match purpose options with
+            | Assembled.Run main -> $"effects {main}"
+            | Assembled.Call -> "effects"
+        match Native.assembly options["--project"] library Project.Part.Program [] wanted |> orFail with
+        | Error(Native.Errors errors) -> sayErrors options sources errors
+        | Error Native.HasRules -> invalidOp "Only tests are refused for the rules of a project."
+        | Error(Native.Mistake reason) -> raise (Host.Mistaken reason)
+        | Ok(said, _) when format = "json" ->
+            Say.line said
+            0
+        | Ok(said, _) ->
+            let found = JsonNode.Parse(said).AsArray()
+            if found.Count = 0 then Say.line "No effects."
+            for effect in found do
+                let text (name: string) = effect[name].ToString()
+                let kind = if text "kind" = "service" then "service " else ""
+                Say.line
+                    $"""{kind}{text "name"}: {text "function"}, used by {text "owner"} at {text "path"}:{text "line"}"""
+            0
 
 let private originOf (options: Options) main : KeptProgram.Origin = {
     Project = options["--project"]
     Main = main
-    Root = options |> Map.tryFind "--libraries" |> Option.defaultValue Project.libraries
+    Root = Project.libraries
     Libraries = several "--library" options
     Assemblies = several "--assembly" options
 }
@@ -596,29 +494,17 @@ type private LastAnswer(options: Options, sources: SourceFile list) =
             KeptProgram.keep origin made { Notices = notices; Image = Text.Encoding.UTF8.GetBytes words } |> Host.get
         | _ -> ()
 
-/// One check: its answer, and then the rules that are missing. The first comes from `quick` when that can give it. The
-/// checker with the compiler in F# is only made when it is needed.
-let private checkOnce
-    (quick: Quick.Checker option)
-    (slow: Lazy<Bootstrap.Catalog * Everything.Checker>)
-    (sources: SourceFile list)
-    everywhere
-    : Resident.Check =
-    let mutable isRead = false
-    let slowly () =
-        let catalog, checker = slow.Value
-        quick |> Option.iter (fun quick -> checker.Know quick.Proofs)
-        isRead <- true
-        Bootstrap.notices catalog sources, checker.Check sources
+/// One check: its answer, and then the rules that are missing.
+let private checkOnce library (checker: Everything.Checker) (sources: SourceFile list) everywhere : Resident.Check =
+    let mutable isRight = false
     let first () =
-        let notices, answer = quick |> Option.bind _.Check(sources) |> Option.defaultWith slowly
+        let answer = checker.Check sources
         let code = Everything.exitCode answer
-        let isRight = code = 0 && answer.Says
-        List.map Resident.Aside notices
+        isRight <- code = 0 && answer.Says
+        List.map Resident.Aside (Everything.notices library sources)
         @ Resident.Text(Everything.text answer) :: (if isRight then [] else [ Resident.Code code ])
     let more go =
-        if not isRead then slowly () |> ignore
-        match (snd slow.Value).Gaps(sources, Everything.changes, everywhere, go) with
+        match checker.Gaps(sources, Everything.changes, everywhere, go) with
         | Ok gaps when go () -> Some [ Resident.Text(Everything.gapsText gaps); Resident.Code 0 ]
         | Ok _ -> None
         | Error reason -> Some [ Resident.Aside reason; Resident.Code 2 ]
@@ -640,17 +526,11 @@ let private tell (keep: string list * string -> unit) =
         | Resident.Code _ -> ()
     say
 
-let private makeChecker (options: Options) (surroundings: Surroundings) catalog =
+let private makeChecker (options: Options) (surroundings: Surroundings) library =
     let project, assemblies = options["--project"], assemblies options
-    let recordings = Kept.Checker(project, catalog, assemblies, surroundings)
-    Everything.Checker(
-        project,
-        catalog,
-        assemblies,
-        surroundings,
-        recordings = recordings.Check,
-        ?memory = memoryOf options
-    )
+    let recordings = Kept.Checker(project, library, assemblies, surroundings)
+    let memory = memoryOf options
+    Everything.Checker(project, library, assemblies, surroundings, recordings = recordings.Check, ?memory = memory)
 
 let private watchEverything (checker: Everything.Checker) project everywhere =
     use stop = new DotElm.StopSignals()
@@ -660,8 +540,9 @@ let private watchEverything (checker: Everything.Checker) project everywhere =
     0
 
 /// Answers for as long as someone asks. Its files are read again for each question.
-let private stay (options: Options) quick slow (place: Remembered.Place) =
-    let project = options["--project"]
+let private stay (options: Options) surroundings (place: Remembered.Place) =
+    let project, library = options["--project"], libraryOf options
+    let checker = makeChecker options surroundings library
     let reader = Project.checksReader project
     let read () = reader.Read() |> Host.run
     /// The last program that was searched to the end, and what that gave.
@@ -669,7 +550,7 @@ let private stay (options: Options) quick slow (place: Remembered.Place) =
     let check everywhere : Resident.Check * (unit -> bool) =
         match read () with
         | Ok sources ->
-            let check = checkOnce quick slow sources everywhere
+            let check = checkOnce library checker sources everywhere
             let more go =
                 let found = check.More go
                 found |> Option.iter (fun found -> searched <- Some(sources, found))
@@ -682,18 +563,6 @@ let private stay (options: Options) quick slow (place: Remembered.Place) =
     use stop = new DotElm.StopSignals()
     Resident.stay project (Resident.nameOf place.Key) check |> _.RunSynchronously(Host.live, stop.Token) |> ignore
     0
-
-/// The errors in a project with its checks and tests, and the libraries. Those are only needed when there is no
-/// mistake, but most programs have none, and loading them takes time.
-let private mistakesAndCatalog options sources =
-    flow {
-        let! looking = Flow.sync (fun () -> errorsInElm options Project.Part.Everything sources) |> Flow.fork
-        let! catalog = Flow.sync (verificationCatalog options)
-        let! found = Fiber.join looking
-        return found, catalog
-    }
-    |> Flow.scoped
-    |> Host.get
 
 /// Says what one check finds, and gives the exit code. `stays` starts a process that goes on looking, if there may be
 /// one, and says whether it did.
@@ -715,18 +584,6 @@ let private sayCheck (check: Resident.Check) say everywhere (stays: unit -> bool
         List.iter say more
         List.pick codeOf more
 
-/// What the compiler in Elm makes of the project, if it can be asked.
-let private quickChecker (options: Options) surroundings sources =
-    forElm options sources
-    |> Option.map (fun library ->
-        Quick.Checker(options["--project"], library, assemblies options, surroundings, memoryOf options))
-    |> Option.bind _.Check(sources)
-
-let private slowChecker options surroundings =
-    match verificationCatalog options () with
-    | Ok catalog -> catalog, makeChecker options surroundings catalog
-    | Error problems -> failwith (Diagnostics.text problems)
-
 let private checkEverything (options: Options) (surroundings: Surroundings) =
     let project = options["--project"]
     let sources = read (Project.checks project)
@@ -741,45 +598,20 @@ let private checkEverything (options: Options) (surroundings: Surroundings) =
         let last = LastAnswer(options, sources)
         let place = if has "--alone" || goesOn then None else memoryOf options
         let stays () = place.IsSome && Resident.start () |> Host.get
-        let thorough catalog =
-            let checker = makeChecker options surroundings catalog
+        let alone () =
+            let library = libraryOf options
+            let checker = makeChecker options surroundings library
             if has "--watch" then
-                noticed catalog sources |> ignore
+                noticed library sources |> ignore
                 watchEverything checker project everywhere
             else
-                sayCheck (checkOnce None (lazy (catalog, checker)) sources everywhere) (tell last.Keep) everywhere stays
-        let all () =
-            match (if goesOn then None, verificationCatalog options () else mistakesAndCatalog options sources) with
-            | Some(notices, errors), _ ->
-                let answer = Everything.withMistakes errors
-                List.iter Say.asideLine notices
-                Say.text (Everything.text answer)
-                // The next check comes after an edit, and then finds one that remembers.
-                stays () |> ignore
-                Everything.exitCode answer
-            | None, Error problems -> problem (Diagnostics.text problems)
-            | None, Ok catalog -> thorough catalog
-        /// Only for whoever goes on with a process that stays: that looks for what is missing.
-        let alone () =
-            match (if everywhere || place.IsNone then None else quickChecker options surroundings sources) with
-            | None -> all ()
-            | Some(notices, answer) ->
-                match Everything.exitCode answer with
-                | 0 when not (stays ()) -> all ()
-                | code ->
-                    List.iter Say.asideLine notices
-                    Say.text (Everything.text answer)
-                    if code <> 0 then stays () |> ignore
-                    elif answer.Says then tell ignore Resident.Later
-                    code
+                sayCheck (checkOnce library checker sources everywhere) (tell last.Keep) everywhere stays
         match (if everywhere || goesOn then None else last.Find()), memoryOf options with
         | Some(notices, words), _ ->
             List.iter Say.asideLine notices
             Say.text words
             0
-        | None, Some place when has "--stay" ->
-            // It searches for missing rules with the compiler in F#, which would then check everything a second time.
-            stay options None (lazy slowChecker options surroundings) place
+        | None, Some place when has "--stay" -> stay options surroundings place
         | None, _ ->
             let running =
                 place
@@ -831,125 +663,58 @@ let private runImage (image: byte array) (services: DotElm.Services) =
 
 let private runMain (options: Options) = options |> Map.tryFind "--main" |> Option.defaultValue "Main.main"
 
-/// The program with what is said about its sources, unless the compiler in F# has to make it or say what is wrong.
-let private quickly (options: Options) place name sources purpose : KeptProgram.Program option =
-    forElm options sources
-    |> Option.bind (fun library ->
-        Assembled.build place name options["--project"] library sources purpose
-        |> Option.map (fun image -> {
-            Notices = Bootstrap.noticesUnder library.RepeatedImports sources
-            Image = image
-        }))
-
-/// Every error in these sources of a project, after what is only good to know of them.
-let private errorsIn (options: Options) (sources: SourceFile list) : Result<Diagnostic list, Diagnostic list> =
-    let quickly =
-        forElm options sources
-        |> Option.bind (fun library ->
-            Told.errors options["--project"] library Project.Part.Program
-            |> Option.map (fun errors -> Bootstrap.noticesUnder library.RepeatedImports sources, errors))
-    match quickly with
-    | Some(notices, errors) ->
-        List.iter Say.asideLine notices
-        Ok errors
-    | None ->
-        catalog options () |> Result.map (fun catalog -> (Session.check (noticed catalog sources) catalog).Diagnostics)
-
 let private buildAssembly (options: Options) =
     let place = if options.ContainsKey "--short-paths" then id else place options["--project"]
     let name = options |> Map.tryFind "--name" |> Option.defaultValue "Program"
-    let sources = read (Project.sources options["--project"])
-    let refuse problems =
-        Say.text (
-            if Map.tryFind "--format" options = Some "msbuild" then
-                forMsBuild options["--project"] problems
-            else
-                problems
-        )
-        1
-    let slowly () =
-        match catalog options () with
-        | Error problems -> problem (Diagnostics.text problems)
-        | Ok catalog ->
-            let sources = noticed catalog sources
-            match Build.programAt place name catalog (assemblies options) sources (purpose options) with
-            | Ok image -> writeMaking options["--out"] image 0
-            | Error problems -> refuse problems
-    match quickly options place name sources (purpose options) with
-    | Some program ->
-        List.iter Say.asideLine program.Notices
-        writeMaking options["--out"] program.Image 0
-    | None ->
-        match errorsInElm options Project.Part.Program sources with
-        | Some(notices, errors) ->
-            List.iter Say.asideLine notices
-            refuse (Diagnostics.text errors)
-        | None -> slowly ()
+    let library = libraryOf options
+    let sources = read (Project.sources options["--project"]) |> noticed library
+    match Assembled.build place name options["--project"] library sources (purpose options) with
+    | Ok image -> writeMaking options["--out"] image 0
+    | Error errors -> sayErrors options sources errors
 
-let private buildToRun (options: Options) catalog assemblies sources =
-    Build.programAt
-        (place options["--project"])
-        "Program"
-        catalog
-        assemblies
-        sources
-        (Build.Purpose.Run(runMain options))
+let private buildToRun (options: Options) library sources =
+    let place = place options["--project"]
+    Assembled.build place "Program" options["--project"] library sources (Assembled.Run(runMain options))
 
 /// The project's program: the kept one when nothing has changed, and otherwise a new one, which is kept.
-let private programToRun (options: Options) assemblies : Result<KeptProgram.Program, int> =
+let private programToRun (options: Options) : Result<KeptProgram.Program, int> =
     let origin = originOf options (runMain options)
     let sources = read (Project.sources options["--project"])
     // Without one, because a file cannot be read, making the program says which.
     let key () = KeptProgram.key origin sources |> Host.run |> Result.toOption
     let before = key ()
-    let keep program =
-        // A library may have changed while the compiler was reading.
-        match before with
-        | Some made when key () = before -> KeptProgram.keep origin made program |> Host.get
-        | _ -> ()
-        Ok program
-    let slowly () =
-        match catalog options () with
-        | Error problems -> Error(problem (Diagnostics.text problems))
-        | Ok catalog ->
-            let notices = Bootstrap.notices catalog sources |> List.ofSeq
-            match buildToRun options catalog assemblies sources with
-            | Error problems ->
-                List.iter Say.asideLine notices
-                Say.text problems
-                Error 1
-            | Ok image -> keep { Notices = notices; Image = image }
     match before |> Option.bind (fun key -> KeptProgram.find origin key |> Host.get) with
     | Some program -> Ok program
     | None ->
-        let place = place options["--project"]
-        match quickly options place "Program" sources (Build.Purpose.Run(runMain options)) with
-        | Some program -> keep program
-        | None ->
-            match errorsInElm options Project.Part.Program sources with
-            | Some(notices, errors) ->
-                List.iter Say.asideLine notices
-                Say.text (Diagnostics.text errors)
-                Error 1
-            | None -> slowly ()
+        let library = libraryOf options
+        let notices = Everything.notices library sources
+        match buildToRun options library sources with
+        | Error errors ->
+            List.iter Say.asideLine notices
+            Error(sayErrors options sources errors)
+        | Ok image ->
+            let program: KeptProgram.Program = { Notices = notices; Image = image }
+            // A library may have changed while the compiler was reading.
+            match before with
+            | Some made when key () = before -> KeptProgram.keep origin made program |> Host.get
+            | _ -> ()
+            Ok program
 
 /// `run`: the program, once or again whenever its code changes.
 let private run (options: Options) (surroundings: Surroundings) =
     let assemblies = assemblies options
     let services () = (servicesOf assemblies).With<DotElm.Start.ISettings>(settingsOf options surroundings)
     if options.ContainsKey "--watch" then
-        match catalog options () with
-        | Error problems -> problem (Diagnostics.text problems)
-        | Ok catalog ->
-            use stop = new DotElm.StopSignals()
-            let files = Project.sourcesReader options["--project"]
-            let build = buildToRun options catalog assemblies
-            RunAgain.watch services (files.Poll Say.aside) build Say.aside
-            |> _.RunSynchronously(Host.live, stop.Token)
-            |> ignore
-            stop.Code
+        use stop = new DotElm.StopSignals()
+        let library = libraryOf options
+        let files = Project.sourcesReader options["--project"]
+        let build sources = buildToRun options library sources |> Result.mapError Diagnostics.text
+        RunAgain.watch services (files.Poll Say.aside) build Say.aside
+        |> _.RunSynchronously(Host.live, stop.Token)
+        |> ignore
+        stop.Code
     else
-        match programToRun options assemblies with
+        match programToRun options with
         | Error code -> code
         | Ok program ->
             List.iter Say.asideLine program.Notices
@@ -957,7 +722,7 @@ let private run (options: Options) (surroundings: Surroundings) =
 
 /// `serve`: keeps the compiler for one project until Ctrl+C.
 let private serve (options: Options) =
-    match Protocol.startWith options["--project"] (assemblies options) (catalog options) with
+    match Protocol.start options["--project"] (libraryOf options) with
     | Error problems -> problem (Diagnostics.text problems)
     | Ok state ->
         use stop = new DotElm.StopSignals()
@@ -976,20 +741,12 @@ let private askRunning (options: Options) question (show: string -> int) =
     | Error lost -> problem (lost.ToString())
 
 let private serveEditor (options: Options) (surroundings: Surroundings) =
-    let libraries = options |> Map.tryFind "--libraries" |> Option.defaultValue Project.libraries
     use input = Host.live.Console.OpenStandardInput()
     use output = Host.live.Console.OpenStandardOutput()
-    // Only the Elm of a library matters while typing, so its .NET code is not built.
-    let forProject folder =
-        Settings.read folder
-        |> Host.run
-        |> Result.bind (fun settings ->
-            catalog (settings.Libraries |> List.fold (fun options folder -> add "--library" folder options) options) ()
-            |> Result.mapError Diagnostics.text)
-    LanguageServer.run input output (Map.tryFind "--project" options) libraries surroundings.Formatter forProject
+    LanguageServer.run input output (Map.tryFind "--project" options) surroundings.Formatter
 
 let private serveAgent (options: Options) (surroundings: Surroundings) =
-    match Inspect.start options["--project"] (assemblies options) (catalog options) surroundings with
+    match Inspect.start options["--project"] (libraryOf options) (assemblies options) surroundings with
     | Error problems -> problem (Diagnostics.text problems)
     | Ok state ->
         use input = Host.live.Console.OpenStandardInput()
@@ -997,9 +754,45 @@ let private serveAgent (options: Options) (surroundings: Surroundings) =
         use runner = new Evaluate.Runner(5, 256L * 1024L * 1024L, surroundings)
         Mcp.run input output (Inspect.Session(state, runner))
 
+/// `prove`: every rule, and with --review what changed in them.
+let private proveRules (options: Options) (surroundings: Surroundings) format =
+    let project, library = options["--project"], libraryOf options
+    let sources = read (Project.checks project)
+    let isQuick = not (options.ContainsKey "--full")
+    let answered () =
+        match Map.tryFind "--review" options with
+        | None ->
+            Proving.prove (Proving.Known []) isQuick surroundings project library sources
+            |> orFail
+            |> Result.map (fun report -> report, None)
+        | Some path ->
+            match reviewBefore options library surroundings with
+            | Error reason -> raise (Host.GivenUp reason)
+            | Ok(before, title) ->
+                Proving.review isQuick surroundings project library sources title before
+                |> orFail
+                |> Result.map (fun (report, review) -> report, Some(path, review.Text))
+    if sources |> List.countBy _.Id |> List.exists (fun (_, count) -> count > 1) then
+        problem "Module names must be unique across src/, checks/ and tests/. Rename a duplicate module."
+    else
+        match answered () with
+        | Error errors -> sayErrors options sources errors
+        | Ok(report, _) when report.Answers.IsEmpty ->
+            problem (
+                "No exposed Bool properties were found under checks/ or tests/. "
+                + "Add a concrete Bool-returning property."
+            )
+        | Ok(report, review) ->
+            Say.text (if format = "json" then Checks.json (Diagnostics.lineAt sources) report else Checks.text report)
+            let proved = report.Answers |> List.forall (fun answer -> answer.Verdict = Checks.Verdict.Proved)
+            let code = if proved then 0 else 1
+            match review with
+            | Some(path, text) -> writeMaking path (Text.Encoding.UTF8.GetBytes text) code
+            | None -> code
+
 let rec private answer (surroundings: Surroundings) (arguments: string list) : int =
     match arguments with
-    | [ "--internal-check-replay"; image; home ] -> ChecksReplay.worker Host.live.Console image home
+    | [ "--internal-check-replay"; image; home ] -> RuleRuns.worker Host.live.Console image home
     | [ "--internal-value-replay"; image; evaluation; memory; output; fuzz; shrink ] ->
         TestWorker.serve Host.live.Console image {
             EvaluationMilliseconds = Int32.Parse evaluation
@@ -1019,9 +812,13 @@ let rec private answer (surroundings: Surroundings) (arguments: string list) : i
     | command :: rest when rest |> List.takeWhile ((<>) "--") |> List.contains "--timings" ->
         let index = rest |> List.findIndex ((=) "--timings")
         Timings.told command (fun () -> answer surroundings (command :: List.removeAt index rest))
-    | [ "prepare" ] ->
-        match Native.compiler |> Host.run with
-        | Ok _ -> 0
+    | "prepare" :: rest when rest.IsEmpty || (rest.Length = 2 && rest.Head = "--keep") ->
+        let work =
+            match rest with
+            | [ _; path ] -> Native.keep path
+            | _ -> Native.compiler |> Flow.map ignore
+        match work |> Host.run with
+        | Ok() -> 0
         | Error reason ->
             Say.asideLine (reason.TrimEnd())
             1
@@ -1073,77 +870,19 @@ let rec private answer (surroundings: Surroundings) (arguments: string list) : i
                 problem "Native programs can only be made on Linux so far. Leave --target out for one that .NET runs."
             elif target = "dotnet" && not (options.ContainsKey "--release") then
                 buildAssembly options
+            else if options.ContainsKey "--release" && not (releaseGate options surroundings) then
+                1
+            elif target = "native" then
+                buildNative options
             else
-                match catalog options () with
-                | Error problems -> problem (Diagnostics.text problems)
-                | Ok catalog when options.ContainsKey "--release" && not (releaseGate options catalog surroundings) -> 1
-                | Ok catalog when target = "native" -> buildNative options catalog
-                | Ok _ -> buildAssembly options
+                buildAssembly options
         | "effects", Some options when options.ContainsKey "--project" -> effects options
         | "prove", Some options when options.ContainsKey "--project" ->
             let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"
-            let sources = read (Project.checks options["--project"])
             if format <> "text" && format <> "json" then
                 problem (Usage.about command)
-            elif options.ContainsKey "--background" && not (options.ContainsKey "--full") then
-                problem "Background analysis requires --full; it never delays a quick answer."
-            elif sources |> List.groupBy _.Id |> List.exists (fun (_, files) -> files.Length > 1) then
-                problem "Module names must be unique across src/, checks/ and tests/. Rename a duplicate module."
             else
-                let reviewing = options.ContainsKey "--review" || options.ContainsKey "--background"
-                match verificationCatalog options () with
-                | Error problems -> problem (Diagnostics.text problems)
-                | Ok catalog ->
-                    match if reviewing then reviewBefore options catalog surroundings else Ok([||], "") with
-                    | Error reason -> problem reason
-                    | Ok(before, title) ->
-                        let checkedRules =
-                            if reviewing then
-                                Build.review
-                                    catalog
-                                    [ typeof<DotElm.Core.Order>.Assembly ]
-                                    surroundings
-                                    (not (options.ContainsKey "--full"))
-                                    (options.ContainsKey "--background")
-                                    before
-                                    title
-                                    sources
-                                |> Result.map (fun (report, review, _) -> report, Some review)
-                            else
-                                Build.properties
-                                    catalog
-                                    [ typeof<DotElm.Core.Order>.Assembly ]
-                                    surroundings
-                                    (not (options.ContainsKey "--full"))
-                                    sources
-                                |> Result.map (fun report -> report, None)
-                        match checkedRules with
-                        | Error problems ->
-                            Say.text (
-                                if format = "json" then
-                                    Diagnostics.json (Diagnostics.lineAt sources) problems
-                                else
-                                    Diagnostics.text problems
-                            )
-                            1
-                        | Ok(report, _) when report.Answers.IsEmpty ->
-                            problem (
-                                "No exposed Bool properties were found under checks/ or tests/. "
-                                + "Add a concrete Bool-returning property."
-                            )
-                        | Ok(report, review) ->
-                            Say.text (
-                                if format = "json" then
-                                    Checks.json (Diagnostics.lineAt sources) report
-                                else
-                                    Checks.text report
-                            )
-                            let proved = report.Answers |> List.forall (fun it -> it.Verdict = Checks.Verdict.Proved)
-                            let code = if proved then 0 else 1
-                            match Map.tryFind "--review" options, review with
-                            | Some path, Some review ->
-                                writeMaking path (Text.Encoding.UTF8.GetBytes(review: string)) code
-                            | _ -> code
+                proveRules options surroundings format
         | "mutate", Some options when options.ContainsKey "--project" -> mutate options surroundings
         | "approve", Some options when options.ContainsKey "--project" -> approve options surroundings
         | "test", Some options when options.ContainsKey "--project" -> test options surroundings
@@ -1163,16 +902,11 @@ let rec private answer (surroundings: Surroundings) (arguments: string list) : i
                 if sources.IsEmpty then
                     problem $"""There are no Elm files under {Path.Combine(options["--project"], "src")}."""
                 else
-                    match errorsIn options sources with
-                    | Error problems -> problem (Diagnostics.text problems)
-                    | Ok errors ->
-                        Say.text (
-                            if format = "json" then
-                                Diagnostics.json (Diagnostics.lineAt sources) errors
-                            else
-                                Diagnostics.text errors
-                        )
-                        if errors.IsEmpty then 0 else 1
+                    let library = libraryOf options
+                    noticed library sources |> ignore
+                    Native.errors options["--project"] library Project.Part.Program
+                    |> orFail
+                    |> sayErrors options sources
             else
                 askRunning options (Service.checkProject options["--project"]) (show format)
         | _ -> problem (Usage.about command)
@@ -1184,4 +918,10 @@ let main arguments =
     match List.ofArray arguments with
     | ("serve" | "language-server" | "mcp") :: _ -> Collector.ensure variables
     | _ -> ()
-    answer surroundings (List.ofArray arguments)
+    try
+        answer surroundings (List.ofArray arguments)
+    with
+    | Host.GivenUp reason -> problem reason
+    | Host.Mistaken reason ->
+        Say.asideLine (reason.TrimEnd())
+        1

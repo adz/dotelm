@@ -1,128 +1,73 @@
-# Prover implementation
+# Prover
 
-User-facing answers, conditions, limits and release policy are in [checks.md](../docs/checks.md).
+How rules get their answers. What the answers mean, and the limits, is in [checks.md](../docs/checks.md).
 
-## Resident API and cache lifetime
+## A conversation
 
-`Checks.Checker(library, contents).Run(coreModules, quick = true)` returns answers and replay/reuse counts.
-Keep one checker per resident project, call it serially, and retain immutable core modules. Answers are cached against
-reached core modules and project type definitions, including source places. Unknown dependency discovery conservatively
-depends on all modules. Unrelated value-module changes do not discard successful answers. No generated objects,
-delegates or load contexts are cached. Quick unknowns can be replaced by `Run(coreModules)` without the quick aggregate
-budget; schedule that off the feedback path.
+The prover is Elm, in `src/DotElm.InElm/src/Proof`, and part of the compiler's program. It decides everything: what to
+ask, what an answer means, and what is said of a rule. It has no way to start a solver or run a program, so it asks:
 
-A proof is kept beside that, by function (`ChecksKept.fs`). It rests on the rule, the function, everything these reach,
-the invariants and types in them, and the ways to make a value of an opaque type. Source places and the numbers of local
-names are left out, so a proof survives edits elsewhere in its module, and its answer gets the new place. Proofs by
-induction are kept too, and the quick tier may use what the full one proved. Mutation testing starts from the proofs of
-the unchanged program, except with an audit, which proves everything itself. Only proofs are kept: a counterexample, an
-unknown, and that a condition can be met at all are worked out again.
+| Question | Answered with |
+| --- | --- |
+| `solve` a script within a time | what z3 says |
+| `load` a program, `run` a rule of it on these cases | how many cases ran, and the first that failed |
+| what `tests` say of a changed program | the first test that fails and did not before |
+| how much time has passed | milliseconds |
 
-`TestAdapter.Adapter` does the same for tests: it keeps the checked and lowered modules, so a mutant costs its own
-change. A test gets ten times what the slowest one needed on the unchanged code, at least one second and at most the
-usual limit, because a mutant may loop for ever.
+`Asking` is a value that says what to ask next and what to do with the answers. All questions that can be asked at once
+are asked at once, and `Proving.fs` answers them side by side. A test of the prover answers them with a function,
+without a solver.
 
+An answer of z3 depends on nothing but the question. So `Proving.Known` keeps each by a hash of its question, and
+`dotelm check` keeps those in `obj/`. A rule has other questions only when something it can get to has changed. The
+effort is counted in steps of z3 and not in time, so that a slow or busy computer gives the same answers. An answer that
+ran out of time is not kept.
 
-`Build.PropertySession(catalog, assemblies).Run(snapshot, reply)` retains lowering and answers beside a public `Session`
-snapshot/reply pair and returns source errors instead of checking broken modules.
-Recreate it on catalog/binding changes.
-`Build.properties` is the fresh-source convenience boundary. Cache lifetime is the session/checker, not a disk cache.
+## The order of work
 
-The checker emits typed list-of-Int input adapters, binds typed delegates in the compiler, and runs them without
-reflective invocation. Images contain only checked dependencies, not unrelated eager/foreign code. If a shared image's
-eager value faults, replay isolates each property's dependencies in a fresh image. Artifact generation is deterministic.
+1. **Promises:** `requires`, `ensures` and `invariant` become ordinary rules (`Contracts`, `Rules`), and a call becomes
+   a rule that its `requires` is met (`Promises`, `Duties`).
+2. **Opening calls** (`Opened`), in a full check only. This proves most of them.
+3. **One question** for each rule that is left (`Solver`, `Translate`): the rule is written out in place, and z3 looks
+   for values for which it is false. When slow operations are in it, as a product of two unknown numbers, a second
+   question goes with it. That one has any number in place of each such result, of which only some facts are known. A
+   proof there is a proof.
+4. **Samples** (`Sampling`), for what is still open, and for rules that assume something: they show whether that ever
+   holds. The samples run in the compiled program, in another process when they might not end.
+5. **Induction** (`Induction`), for rules about lists and types that contain themselves.
+6. **Lemmas** (`Lemmas`): what is open is tried again with the rules that were proved.
 
-Provider status is resolved afresh on every resident request, after rule consistency and bounded coverage are checked;
-cached caller results cannot outlive a change in a provider's answer.
-
-## Solvers and work scheduling
-
-The Microsoft.Z3 NuGet package was rejected: it ships Windows/macOS native libraries but not Linux's `libz3`.
-Its managed context fails here with `DllNotFoundException`. The z3 program is used instead, pinned to 4.16.0.
-The `scripts/restore-z3.sh` script restores the official release with a SHA-256 check. It is MIT-licensed, starts in
-about 9 ms, and a killed process really stops. The in-process Boolean-diagram solver answers common laws at sampling
-speed as the first tier, letting 1,000 fresh laws fit the 1 s gate. When its diagram budget runs out, the checker
-falls back on z3 with 64-bit bit-vectors including overflow. That fallback answers the rules of the `account` fixture. z3 is a
-separate process per query with a wall-clock timeout covering input transmission; on expiry the whole process tree is
-killed and reaped. SMT terms are shared with `define-fun`, bounded to 1 MiB of term text and 20,000 terms, and z3 has a
-256 MiB allocation limit. A query with a product, quotient or remainder of unknown numbers is first asked in linear
-arithmetic over whole numbers, with sums that go round at 64 bits, and with any number that keeps the facts in
-`ChecksFacts.fs` in place of each such result. No answer there but "unsatisfiable" counts: it means the rule holds for all
-those numbers, the right one among them. A test tries every fact on every number of five bits. Function inputs are sampled with typed lambdas; the z3 tier models arbitrary total extensional
-results, constrained by type rules. Counterexamples must still replay in compiled code; an abstract-function candidate
-alone is not a failure. Reached recursive, indirect or function-valued-data computations run in a killable worker,
-including mutually recursive calls. Direct nonrecursive functions passed to higher-order helpers remain supported.
-Unknowns after sampling state the number of generated cases.
-
-Each reached definition is compiled once; repeated references cost one compilation node, but retain the whole body's
-evaluation cost. Variable-input universal properties also have a 200-expanded-expression evaluation-work bound.
-Closed propositions try a bounded diagram before starting a replay worker. Rule-consistency searches need only one safe
-compiled witness, not every input, so they use the compilation bound without that evaluation-work screen.
-Quick checks order properties by input-word count, then compilation cost. Each gets up to eight samples and a bounded
-diagram attempt before another sampler starts: worker startup must not spend the deadline before cheap answers finish.
-Closed propositions need compiled replay only for a counterexample or when diagrams are incomplete.
-Unsettled diagram queries share the remaining time in z3. These limits prevent expensive work rather than treating
-a missed deadline as proof.
-Full checks omit the aggregate quick limits. Time spent checking/lowering a fresh project is outside the resident
-core-check boundary. User-visible work limits are listed in [checks.md](../docs/checks.md#limits).
-
-A bounded symbolic tree proof is not yet attempted: the shared shape-tag encoding is for compiled generation only;
-admitting it as an unbounded symbolic input would be unsound.
+A counterexample is only told after the compiled program failed with those very values. When it does not fail, the
+answer is unknown and says that the prover is wrong.
 
 ### Opening calls
 
-`ChecksOpened.fs` is asked first in a full check, before a case runs. It has its own translation, and shares only the
-table of primitives and `ChecksInduction.walks` with the older one.
-
 - Z3 gets the program's types as datatypes, and whole numbers with a limit instead of 64 bits.
 - A call of a function that calls itself becomes an uninterpreted function of its arguments. A function given as an
-  argument becomes a part of the name, with the values it holds as further arguments. Such a function is opened only when
-  it calls itself on a part of one argument (`walks`), because an equation such as `f x = 1 + f x` proves anything. Others
+  argument becomes a part of the name, with the values it holds as further arguments. Such a function is opened only
+  when it calls itself on a part of one argument, because an equation such as `f x = 1 + f x` proves anything. Others
   are written out in place, which gives an answer only when it ends on every path.
 - For each such function a second one, `_ends`, says whether the call ends without a fault. Every number that a term can
   have fits an Int, also where working it out is a fault: there it is 0. Two false proofs came from saying that a number
   fits while its sum did not.
-- All questions of a round go to Z3 in a few scripts, with a check after each step. Promises come first, in rounds, and
+- All questions of a round go to z3 in a few scripts, with a check after each step. Promises come first, in rounds, and
   a promise is used only after an earlier round has proved it. Then come the rules, and by induction those still open.
-- It only proves. Cases, the older prover and compiled replay find what is wrong.
+- It only proves. The other steps find what is wrong.
 
-`ChecksOpenedTests` holds rules that are false on purpose, and random rules that the compiled program judges as well. Run
-that test with other seeds and more rules after a change to the translation.
+`ChecksOpenedTests` holds rules that are false on purpose. A change to the translation needs more of them.
 
 The method is that of Liquid Haskell (opening where the case is known) and Inox (a check after each step), without what
 they need for values that change or functions as unknowns.
 
-On 24 December 2026, a program with 37 rules about lists and 11 promises went from 4 of 50 conditions proved in 12.5 s to
-42 in 5.0 s.
+## Missing rules
 
-## Measurements
+`Changes` lists small changes to the code, and `Missing` finds out which of them nothing notices: it proves the changed
+program and runs its tests. Only rules that can get to the change are asked again. For a change that everything passes,
+`Differing` looks for a value for which both programs differ. A test gets ten times what the slowest one needed on the
+unchanged code, at least one second and at most the usual limit, because a changed program may loop for ever.
 
-On an Intel i5-10310U, 8 logical CPUs, Linux x86_64, .NET 10.0.13, 31-sample medians for 1,000 fresh Int identity laws
-beside the standard 100,000-line application were 839.81 ms, and 48.97 ms with cached answers. Compiler/core were warm;
-timing includes dependency discovery, adapters, emit/load/JIT, compiled sampling, symbolic checks and complete answers,
-not source checking/lowering. The test enforces 1,000 ms for both medians. This is a simple-law throughput gate, not a
-claim that 1,000 arbitrarily difficult properties can all be proved in a second. Speed tests run without other test
-collections competing.
+## z3
 
-On the account properties (`tests/DotElm.Tests/fixtures/account`), the full tier settles four true rules
-and eleven false rules with compiled counterexamples. A contended quick tier may exhaust its time or work budget and
-says so; a full run replaces those unknowns. The two list rules stay bounded rather than proving arbitrary lists.
-`Maybe.map` with a known function is answered. The two-unknown multiplication rule is refuted by compiled sampling
-before any solver runs. The Boolean-diagram tier is measured in `ChecksSpeedTests`, and 1,000 rules at once
-in `tests/DotElm.Speed`.
-z3 is measured on the account rules because that is where the diagram tier runs out of work.
-
-### Why there are two solvers
-
-Measured on 23 December 2026, to see whether the diagrams could go. z3 alone passes the 180 prover tests and proves or
-refutes nothing wrongly. On projects of up to 24 rules it is as fast. With more rules, `prove --full` takes longer:
-
-| Rules | Both | z3 alone |
-| --- | --- | --- |
-| 50 | 1.3 s | 1.6 s |
-| 200 | 2.0 s | 3.4 s |
-| 1,000 | 5.4 s | 12.3 s |
-
-It also leaves one false rule of the `attacks` fixture unproved instead of refuted, because only the diagrams can tell
-that a recursion stops for the inputs in question. So the diagrams stay. The full tier asks its questions one at a time;
-asking them side by side would be the way to try this again.
+The program is used, pinned to 4.16.0, and not the Microsoft.Z3 package: that one has no library for Linux. The
+`scripts/restore-z3.sh` script gets the official release and checks its SHA-256 sum. It is MIT-licensed, starts in about
+9 ms, and a killed process really stops. Each question has a process of its own, with a limit for time and memory.

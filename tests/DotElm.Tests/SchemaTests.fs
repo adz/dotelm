@@ -5,9 +5,8 @@ open System
 open System.IO
 open System.Reflection
 open System.Text.Json.Nodes
-open DotElm.Core
-open DotElm.Compiler
-open DotElm.Compiler.Checking
+open DotElm.Cli
+open DotElm.Tests.Generated
 open DotElm.Tests.Libraries
 open Xunit
 
@@ -103,23 +102,19 @@ described indent =
     Json.Encode.encode indent (Schema.jsonSchema order)
 """
 
-let private withSchema =
-    lazy
-        (let files =
-            Map.ofList [
-                for path in [ "elm.json"; "src/Schema.elm" ] do
-                    path, File.ReadAllText(Path.Combine(root, "packages/schema", path))
-            ]
-         Bootstrap.extend "schema" files catalog.Value |> Result.defaultWith (Diagnostics.text >> failwith))
-
 let private built text =
-    let source = { Id = { Package = "app"; Name = [ "Shop" ] }; Path = "src/Shop.elm"; Text = text }
-    Build.program "Shop" withSchema.Value [ typeof<Order>.Assembly ] [ source ] Build.Purpose.Call
+    let appSource = source "Shop" text
+    Assembled.withTexts "Shop" nowhere.Value own [ appSource ] (textsOf [ appSource ])
 
-let private program = lazy (built shop |> Result.defaultWith failwith |> Assembly.Load |> _.GetType("Shop"))
+let private program =
+    lazy (built shop |> Result.defaultWith (DotElm.Cli.Diagnostics.text >> failwith) |> Generated.Running)
 
 let private call (name: string) (given: obj) =
-    program.Value.GetMethod(name).Invoke(null, BindingFlags.DoNotWrapExceptions, null, [| given |], null) :?> string
+    program.Value.Assembly
+        .GetType("Shop")
+        .GetMethod(name)
+        .Invoke(null, BindingFlags.DoNotWrapExceptions, null, [| given |], null)
+    :?> string
 
 [<Theory>]
 [<InlineData("""{"id":1,"customer-name":"A","paid":"cash"}""")>]

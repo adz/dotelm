@@ -54,3 +54,9 @@ let run (work: Flow<Host, 'problem, 'value>) : Result<'value, 'problem> =
 
 /// The same, for work that cannot fail.
 let get (work: Flow<Host, Never, 'value>) : 'value = run work |> Result.defaultWith Never.absurd
+
+/// The work cannot go on, for this reason, which the tool says at its end. Only for where no caller could do better.
+exception GivenUp of string
+
+/// The project as a whole is wrong for what was asked, for this reason, as when its `main` is nothing that runs.
+exception Mistaken of string

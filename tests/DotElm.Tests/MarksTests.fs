@@ -1,42 +1,47 @@
 /// A finished program writes into values that nobody else has. It must give what one that always copies gives.
 module DotElm.Tests.MarksTests
 
+open System
 open System.IO
+open System.Security.Cryptography
+open System.Text
 open DotElm
-open DotElm.Compiler
-open DotElm.Compiler.Checking
-open DotElm.Compiler.Core
-open DotElm.Compiler.Generate
+open DotElm.Tests.Generated
 open DotElm.Tests.Libraries
 open Xunit
 
-let private text = File.ReadAllText(Path.Combine(root, "tests/elm/marks/Holders.elm"))
-let private seeds = [ 1..150 ]
-let private names = "special" :: [ for seed in seeds -> $"work{seed}" ]
+let private started home text names =
+    let program = running [ source home text ]
+    names |> List.map (fun name -> program.Show(home, name))
 
-let private startedFrom catalog modules emit home names =
-    let roots: GlobalName list = [ for name in names -> { Module = GenerateTests.appModule home; Name = name } ]
-    match emit "Program" Generated.library (Bootstrap.contents catalog) modules roots None with
-    | Error(problems: string list) -> failwith (String.concat "\n" problems)
-    | Ok image -> Generated.Running(GenerateTests.verified image)
+/// The first characters of the hash of each line. The whole answers are 4 MB.
+let private hashes (answer: string) =
+    answer.Split "\\n"
+    |> Array.map (fun line -> Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes line)).Substring(0, 8))
+    |> List.ofArray
 
-let private started emit home text names =
-    startedFrom GenerateTests.catalog.Value (GenerateTests.lower [ GenerateTests.source home text ]) emit home names
-
-let private answers emit =
-    let works = seeds |> List.map (fun seed -> $"\n\n\nwork{seed} : String\nwork{seed} =\n    work {seed * 7919}\n")
-    let running = started emit "Holders" (text + System.String.Concat works) names
-    running.Start()
-    names |> List.map (fun name -> running.Show("Holders", name))
-
+/// Many programs that keep old values while they make new ones. What they have to give was written down when there was
+/// a
+/// compiler that never changed a value in place.
 [<Fact>]
 let ``a program that changes values in place gives what one that copies gives`` () =
-    let copied, changed = answers Emit.run, answers Emit.finished
-    for name, copied, changed in List.zip3 names copied changed do
-        if copied <> changed then
-            let lines (text: string) = text.Split "\\n"
-            let version = Array.zip (lines copied) (lines changed) |> Array.findIndex (fun (one, other) -> one <> other)
-            failwith $"Seed or program {name}, line {version}:\n{(lines copied)[version]}\n{(lines changed)[version]}"
+    let folder = Path.Combine(root, "tests/elm/marks")
+    let expected = [
+        for line in File.ReadAllLines(Path.Combine(folder, "holders-answers.txt")) ->
+            let words = line.Split ' ' |> List.ofArray
+            words.Head, words.Tail
+    ]
+    let works = [
+        for seed in 1 .. expected.Length - 1 -> $"\n\n\nwork{seed} : String\nwork{seed} =\n    work {seed * 7919}\n"
+    ]
+    let text = File.ReadAllText(Path.Combine(folder, "Holders.elm")) + String.Concat works
+    let answers = started "Holders" text (List.map fst expected)
+    for (name, expected), answer in List.zip expected answers do
+        let found = hashes answer
+        if found <> expected then
+            let version = List.zip expected found |> List.findIndex (fun (one, other) -> one <> other)
+            let line = answer.Split "\\n" |> Array.item version
+            failwith $"{name}, line {version}:\n{line}"
 
 /// Counts in the array of a record. The helper says nothing about its types, so it takes any record with these fields,
 /// and it reads the array twice.
@@ -67,15 +72,13 @@ work =
 
 [<Fact>]
 let ``a helper without annotation changes the array of a record in place`` () =
-    let taken emit =
-        let running = started emit "Counting" counting [ "work" ]
-        let before = System.GC.GetAllocatedBytesForCurrentThread()
-        running.Start()
-        let taken = System.GC.GetAllocatedBytesForCurrentThread() - before
-        Assert.Equal("\"40000\"", running.Show("Counting", "work"))
-        taken
-    let copied, changed = taken Emit.run, taken Emit.finished
-    Assert.True(changed * 4L < copied, $"{changed} bytes in place, and {copied} with copies")
+    let program = Generated.Running(image [ source "Counting" counting ])
+    let before = GC.GetAllocatedBytesForCurrentThread()
+    program.Start()
+    let taken = GC.GetAllocatedBytesForCurrentThread() - before
+    Assert.Equal("\"40000\"", program.Show("Counting", "work"))
+    // Each of the 20,000 steps would copy 8,000 bytes.
+    Assert.True(taken < 20_000_000L, $"{taken} bytes")
 
 /// `worth` takes any record with these fields, and the functions inside it use the types of what is in them.
 let private inner =
@@ -120,10 +123,7 @@ work =
 
 [<Fact>]
 let ``a function inside a helper for any record knows the types of that helper`` () =
-    for emit in [ Emit.run; Emit.finished ] do
-        let running = started emit "Inner" inner [ "work" ]
-        running.Start()
-        Assert.Equal("\"b c d\"", running.Show("Inner", "work"))
+    Assert.Equal<string list>([ "\"b c d\"" ], started "Inner" inner [ "work" ])
 
 /// The first has types without end, and the second a function that is made again for one record.
 [<Theory>]
@@ -131,10 +131,7 @@ let ``a function inside a helper for any record knows the types of that helper``
 [<InlineData("Kept", "\"1777\"")>]
 let ``a program with unusual types is made and gives its answer`` name answer =
     let text = File.ReadAllText(Path.Combine(root, $"tests/DotElm.Tests/fixtures/types/src/{name}.elm"))
-    for emit in [ Emit.run; Emit.finished ] do
-        let running = started emit name text [ "work" ]
-        running.Start()
-        Assert.Equal(answer, running.Show(name, "work"))
+    Assert.Equal<string list>([ answer ], started name text [ "work" ])
 
 [<Fact>]
 let ``a function for any record is valid .NET code when only .NET calls it`` () =
@@ -150,7 +147,7 @@ next : Counted a -> ( Counted a, { left : Int } )
 next model =
     ( { model | total = model.total + 1 }, model.inner )
 """
-    started Emit.finished "Anything" text [ "next" ] |> ignore
+    image [ source "Anything" text ] |> ignore
 
 /// Types with one case that has one value, in the ways that could go wrong when a finished program leaves them out.
 let private wrappers =
@@ -269,13 +266,8 @@ work =
 
 [<Fact>]
 let ``a finished program without the objects of wrappers gives the same`` () =
-    let shown emit =
-        let running = started emit "Wrappers" wrappers [ "work" ]
-        running.Start()
-        running.Show("Wrappers", "work")
     let expected = "\"15 -1 0 same again 3 c Box (Shown 42) 5\""
-    Assert.Equal(expected, shown Emit.run)
-    Assert.Equal(expected, shown Emit.finished)
+    Assert.Equal<string list>([ expected ], started "Wrappers" wrappers [ "work" ])
 
 /// `Array` is made of the same blocks, so what is kept is compared with a list, which is not.
 let private flatArrays =
@@ -374,23 +366,7 @@ work =
 
 [<Fact>]
 let ``a flat array gives what Array gives, also when old ones are kept`` () =
-    let files =
-        Map.ofList [
-            for path in [ "elm.json"; "src/FlatArray.elm" ] do
-                path, File.ReadAllText(Path.Combine(root, "packages/flat-array", path))
-        ]
-    let catalog =
-        Bootstrap.extend "flat-array" files GenerateTests.catalog.Value
-        |> Result.defaultWith (Diagnostics.text >> failwith)
-    let snapshot, reply =
-        Session.empty catalog |> Session.update 0L [ Session.Replace(GenerateTests.source "Flats" flatArrays) ]
-    if not reply.Diagnostics.IsEmpty then failwith (Diagnostics.text reply.Diagnostics)
-    let modules =
-        Session.modules snapshot |> Map.map (fun _ item -> Lower.run (Bootstrap.meanings catalog) reply.Interfaces item)
-    for emit in [ Emit.run; Emit.finished ] do
-        let running = startedFrom catalog modules emit "Flats" [ "work" ]
-        running.Start()
-        Assert.Equal("\"same\"", running.Show("Flats", "work"))
+    Assert.Equal<string list>([ "\"same\"" ], started "Flats" flatArrays [ "work" ])
 
 /// Each of these holds functions of its own while it takes apart what calls give, so both steps that make up names for
 /// values have some in the same method. How many of each differs, so that numbers of the two meet somewhere.
@@ -420,39 +396,11 @@ let private holding =
 
 [<Fact>]
 let ``values that steps make up names for keep apart`` () =
-    let answer emit =
-        let running = started emit "Holding" holding [ "work" ]
-        running.Start()
-        running.Show("Holding", "work")
-    Assert.Contains("\"c\"", answer Emit.run)
-    Assert.Equal(answer Emit.run, answer Emit.finished)
-
-/// The locals that a method binds, which must all have numbers of their own.
-let private bound (method: Flat.Method) =
-    let found = ResizeArray [ for item in method.Captures @ method.Parameters -> item.Local ]
-    method.Body
-    |> Flat.iterate (fun code ->
-        match code.Op with
-        | Flat.Op.Let(parameter, _, _) -> found.Add parameter.Local
-        | Flat.Op.Match(_, _, branches) ->
-            for parameters, _ in branches do
-                for parameter in parameters do
-                    found.Add parameter.Local
-        | _ -> ())
-    List.ofSeq found
-
-[<Fact>]
-let ``every value in a finished program has a name of its own`` () =
-    let modules, _ = coreOf [ moduleOf holding ]
-    let roots = ElmFlatTests.everything modules (fun name -> name.Module.Package = "app")
-    let arity = ElmFlatTests.arityOf modules
-    let program = Flat.build modules (Bootstrap.contents catalog.Value) (fun view -> arity[view]) roots |> Marks.run
-    let shared = [
-        for method in program.Methods do
-            for local, count in List.countBy id (bound method) do
-                if count > 1 then $"{method.Name} {local}"
-    ]
-    Assert.Empty shared
+    let answers = started "Holding" holding [ "work" ]
+    // `others1` finds [ "b" ], and `others2` and `others3` find nothing and give the keys, [ "a1", "b" ].
+    let first = [ for _ in 1..30 -> "[\"c\",\"c\",\"c\"]" ]
+    let rest = [ for _ in 1..60 -> "[\"c\",\"b\",\"c\",\"b\",\"c\"]" ]
+    Assert.Equal<string list>([ "[" + String.concat "," (first @ rest) + "]" ], answers)
 
 /// `start` and `add` are called from .NET, which may use the same value as often as it likes.
 let private hosted =
@@ -497,16 +445,15 @@ grow found =
 
 [<Fact>]
 let ``a value that other .NET code still has is not changed`` () =
-    let running = started Emit.finished "Hosted" hosted [ "start"; "add"; "tree"; "grow" ]
-    running.Start()
-    let home = running.Assembly.GetType "Hosted"
+    let program = running [ source "Hosted" hosted ]
+    let home = program.Assembly.GetType "Hosted"
     let shown (value: obj) =
         typeof<Display>.GetMethod("Of").MakeGenericMethod(value.GetType()).Invoke(null, [| value |]) :?> string
     let call name (given: obj list) = home.GetMethod(name: string).Invoke(null, List.toArray given)
     let start, tree = home.GetProperty("start").GetValue null, home.GetProperty("tree").GetValue null
-    let before = running.Show("Hosted", "start"), running.Show("Hosted", "tree")
+    let before = program.Show("Hosted", "start"), program.Show("Hosted", "tree")
     let once = call "add" [ 1L; start ]
     call "add" [ 2L; once ] |> ignore
     call "grow" [ tree ] |> ignore
-    Assert.Equal(before, (running.Show("Hosted", "start"), running.Show("Hosted", "tree")))
+    Assert.Equal(before, (program.Show("Hosted", "start"), program.Show("Hosted", "tree")))
     Assert.Equal<string>("{ counts = Array.fromList [0,1,0], total = 1 }", shown once)

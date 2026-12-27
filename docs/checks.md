@@ -18,11 +18,11 @@ increment n =
 ## Answers and their basis
 
 - **Proved (Q001):** no modelled input returns False or faults. This rests on the checked core's meaning, the compiler
-  and runtime implementing it, reviewed primitives in `DotElm.Core`, and the reduced ordered Boolean diagram
-  implementation. It is not an independently certified proof. Int is always 64 bits: add/subtract/negate retain
+  and runtime implementing it, reviewed primitives in `DotElm.Core`, and the solver z3. It is not an independently
+  certified proof. Int is always 64 bits: add/subtract/negate retain
   overflow conditions and multiplication uses a signed 128-bit intermediate.
 - **Fails (Q002):** concrete arguments returned False or raised `ElmFault` in compiled code, including eager
-  dependencies. Deterministic boundary/random sampling precedes symbolic solving. Shrinks are accepted only when
+  dependencies. The solver looks first, and samples run for what it leaves open. Shrinks are accepted only when
   they still fail, and final arguments are replayed. A symbolic counterexample that does not reproduce is unknown
   and explicitly marked as a prover bug.
 - **Tested, not proved (Q004):** compiled sampling found no failure, but no proof was established. Bounded-list
@@ -185,7 +185,7 @@ Elm data can be generated and checked against its rules.
 
 Lists are generated to length 3. Even a successful symbolic check of every encoded list is **unknown: bounded**, not a
 proof for arbitrary lists. Pattern-based laws and bounded recursive library traversals can be checked this way, though
-evaluation and Boolean-diagram work limits may leave them unknown. Bounded symbolic tree proofs are not yet attempted.
+evaluation limits may leave them unknown. Bounded symbolic tree proofs are not yet attempted.
 
 Recursive data is sampled in compiled code in a killable worker. Shapes are ordered by total non-nullary constructors
 and list cells, up to size 3 in full checks and 1 in quick checks. The bound covers the whole argument tuple, including
@@ -313,8 +313,7 @@ or names the unknown prerequisite. Provider-answer changes invalidate dependent 
 ## Review changes
 
 Step rules can take a message and before-model and compare the after-model as ordinary multi-argument Bool laws.
-The review lists type rules, each step's touched model fields and effect producers. The optional weak-rule audit,
-selected with `--background` and `--full`, flags rules accepting anything and code changes no rule notices.
+The review lists type rules, each step's touched model fields and effect producers.
 
 For example, from this repository:
 
@@ -334,13 +333,11 @@ A full check is deliberately incomplete. Reaching a limit gives an unproved answ
   property, plus the worker's per-evaluation timeout. Quick sampling keeps its shared deadline.
 - Shrinking: 1,024 compiled attempts. Induction: eight arguments, sixteen constructor cases and a two-second step-query
   budget, with the expression and solver limits still applying.
-- 128 core nesting and symbolic evaluation levels; 20,000 expanded expressions before compiled sampling and during
+- 128 core nesting and symbolic evaluation levels; 200,000 expanded expressions before compiled sampling and 20,000 during
   symbolic execution; 256 input-type expansions (instantiated types, not just names).
-- 4,096 symbolic input bits, 30,000 Boolean nodes and 120,000 memoised decisions per property.
-- Quick requests: an 850 ms aggregate soft deadline and 15,000 compilation-work units, with at most 200 reached
-  expressions and eight input words per property, plus input adapter cost. Variable-input universal properties have
-  a 200-expanded-expression evaluation-work bound. Each property gets up to eight samples.
-- z3 queries: a wall-clock timeout including input transmission, 1 MiB of term text, 20,000 terms and 256 MiB of memory.
+- 4,096 symbolic input bits per property.
+- Quick requests: 150 ms of work for the solver per property, and no opening of recursive calls.
+- z3 queries: a wall-clock timeout including input transmission, 1 MiB of term text, 20,000 terms and 512 MiB of memory.
   Expired queries have their whole process tree killed and reaped.
 
 Full checks omit aggregate quick limits. Source checking/lowering takes additional time.
@@ -381,7 +378,7 @@ Without `--release`, builds are not gated; an unproved property is a development
 
 The `prove` subcommand checks `src/`, `checks/` and `tests/` as separate roots. Module names must be unique across them.
 Use `--project` to select the project, `--full` to remove aggregate quick limits, and `--format` for `text` or `json`.
-`--library` can be repeated for library folders; `--libraries` selects a libraries folder. The default budget is quick.
+`--library` can be repeated for library folders. The default budget is quick.
 Each CLI invocation starts fresh. Hosts can schedule full requests in the background, but this command does not start
 a resident proof worker.
 

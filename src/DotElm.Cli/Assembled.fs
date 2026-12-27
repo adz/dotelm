@@ -1,5 +1,4 @@
-/// Makes a finished .NET program with the compiler that is written in Elm, which is several times faster than the one
-/// in F#. That one still does whatever this one cannot, and says what is wrong with a program.
+/// Makes a finished .NET program of what the compiler writes.
 module DotElm.Cli.Assembled
 
 open System
@@ -11,14 +10,19 @@ open System.Text
 open Axial
 open Axial.FileSystem
 open DotElm.Assembling
-open DotElm.Compiler
-open DotElm.Compiler.Checking
+open DotElm.Cli.Sources
 
-/// What the compiler in Elm is asked for.
-let wanted (purpose: Build.Purpose) =
+/// What a program is for.
+type Purpose =
+    /// To run this value.
+    | Run of string
+    /// To be called by other .NET code, which can use all that the modules expose.
+    | Call
+
+let private wanted purpose =
     match purpose with
-    | Build.Purpose.Run main -> $"dotnet {main}"
-    | Build.Purpose.Call -> "dotnet"
+    | Run main -> $"dotnet {main}"
+    | Call -> "dotnet"
 
 /// The file for the text that the compiler wrote. `place` gives a debugger the file of a source path.
 let image
@@ -61,33 +65,36 @@ let image
     let libraries = typeof<DotElm.ElmImage>.Assembly :: assemblies |> List.distinct |> List.toArray
     Assembler.Write(name, text, libraries, sourceOf)
 
-let private made
-    place
-    name
-    (project: string)
-    (library: Native.Own)
-    (sources: SourceFile list)
-    part
-    programIn
-    wanted
-    : (byte array * string) option =
-    let failed (reason: string) =
-        Say.asideLine $"The quick compiler failed, so the slower one makes this program. Please report this: {reason}"
-        None
-    match Native.assembly project library part wanted |> Host.run with
-    | Ok(Some(answer, assemblies)) ->
-        let text: string = programIn answer
-        try
-            Timing.step "writing the file" (fun () ->
-                Some(image place name library.Folders assemblies sources text, text))
-        with :? InvalidDataException as wrong ->
-            failed wrong.Message
-    | Ok None -> None
-    | Error reason -> failed reason
+/// A program, or the errors in the project. What else can go wrong has nothing to do with the project.
+let private made place name project (library: Native.Own) sources part texts wanted (textIn: string -> string) =
+    match Native.assembly project library part texts wanted |> Host.run with
+    | Ok(Ok(answer, assemblies)) ->
+        let text = textIn answer
+        let image = Timing.step "writing the file" (fun () -> image place name library.Folders assemblies sources text)
+        Ok(image, text)
+    | Ok(Error(Native.Mistake reason)) -> raise (Host.Mistaken reason)
+    | Ok(Error refusal) -> Error refusal
+    | Error reason -> raise (Host.GivenUp reason)
 
-/// The program, or nothing when the compiler in F# has to make it.
-let build place name project (library: Native.Own) sources purpose : byte array option =
-    made place name project library sources Project.Part.Program id (wanted purpose) |> Option.map fst
+let private orErrors (answer: Result<byte array * string, Native.Refusal>) : Result<byte array, Diagnostic list> =
+    match answer with
+    | Ok(image, _) -> Ok image
+    | Error(Native.Errors errors) -> Error errors
+    | Error Native.HasRules -> invalidOp "Only tests are refused for the rules of a project."
+    | Error(Native.Mistake reason) -> raise (Host.Mistaken reason)
+
+/// The program, or the errors in it.
+let build place name project (library: Native.Own) sources purpose =
+    made place name project library sources Project.Part.Program [] (wanted purpose) id |> orErrors
+
+/// The program with modules that only this question needs, or with texts that an editor has not saved. Every exposed
+/// function can be called in it. `sources` has those texts too.
+let withTexts name project (library: Native.Own) sources texts =
+    made id name project library sources Project.Part.Program texts "dotnet" id |> orErrors
+
+/// The same with conditions and invariants watched while it runs, for replay.
+let watched name project (library: Native.Own) sources texts =
+    made id name project library sources Project.Part.Program texts "dotnet --watched" id |> orErrors
 
 /// A value that holds tests, as the compiler tells about it before the program that runs them.
 type Test = {
@@ -112,27 +119,28 @@ let private testOf (line: string) =
         }
     }
 
-/// The program that runs the project's tests, with `Test.DotElm.program` as its value, then its text, from which
-/// `Reach` says what each test can get to, and the tests. Nothing as with `build`, and with `unlessRules` also when
-/// the project has something to prove.
-let tests place name project (library: Native.Own) unlessRules sources : (byte array * string * Test list) option =
+/// The tests that the compiler tells of before the program that runs them, and the text of that.
+let testsIn (text: string) : Test list * string =
+    let mutable start = 0
+    let found = [
+        while text.AsSpan(start).StartsWith ".test " do
+            let finish = text.IndexOf('\n', start)
+            testOf (text.Substring(start, finish - start))
+            start <- finish + 1
+    ]
+    found, text.Substring start
+
+/// A program that runs tests, with `Test.DotElm.program` as its value, then its text, from which `Reach` says what each
+/// test can get to, and the tests.
+type Tests = { Image: byte array; Text: string; Tests: Test list }
+
+/// The program that runs the project's tests. With `unlessRules` there is none when the project has something to prove.
+let tests place name project (library: Native.Own) unlessRules sources : Result<Tests, Native.Refusal> =
     let mutable found = []
-    let split (text: string) =
-        let mutable start = 0
-        found <- [
-            while text.AsSpan(start).StartsWith ".test " do
-                let finish = text.IndexOf('\n', start)
-                testOf (text.Substring(start, finish - start))
-                start <- finish + 1
-        ]
-        text.Substring start
-    made
-        place
-        name
-        project
-        library
-        sources
-        Project.Part.Everything
-        split
-        (if unlessRules then "tests --unless-rules" else "tests")
-    |> Option.map (fun (image, text) -> image, text, found)
+    let split answer =
+        let tests, text = testsIn answer
+        found <- tests
+        text
+    let wanted = if unlessRules then "tests --unless-rules" else "tests"
+    made place name project library sources Project.Part.Everything [] wanted split
+    |> Result.map (fun (image, text) -> { Image = image; Text = text; Tests = found })

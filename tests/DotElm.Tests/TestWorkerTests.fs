@@ -5,12 +5,10 @@ open System.Diagnostics
 open System.IO
 open System.Text.Json.Nodes
 open DotElm.Cli
-open DotElm.Compiler.Checking
 open DotElm.Tests.VerificationTests
 open Xunit
 
-let private foreign folder =
-    let library = Path.Combine(folder, "test-library")
+let private writeForeign (library: string) =
     Directory.CreateDirectory(Path.Combine(library, "src")) |> ignore
     File.WriteAllText(
         Path.Combine(library, "elm.json"),
@@ -31,16 +29,22 @@ environment : () -> Bool
 children : String -> Bool
     """
     )
+
+let private foreign folder =
+    let library = Path.Combine(folder, "test-library")
+    writeForeign library
     [ "--library"; library; "--assembly"; typeof<WorkerFixtures.Adversary>.Assembly.Location ]
 
-let private catalog =
+let private workerLibrary =
     lazy
-        (project "" (fun folder ->
-            foreign folder |> ignore
-            Catalogs.loadWith Project.libraries [ Path.Combine(folder, "test-library") ]
-            |> DotElm.Cli.Host.run
-            |> Result.bind Project.withTests
-            |> Result.defaultWith (Diagnostics.text >> failwith)))
+        (let place = Directory.CreateTempSubdirectory("dotelm-worker-library-").FullName
+         AppDomain.CurrentDomain.ProcessExit.Add(fun _ -> if Directory.Exists place then Directory.Delete(place, true))
+         let folder = Path.Combine(place, "test-library")
+         writeForeign folder
+         DotElm.Tests.Libraries.withLibraries [ folder ] [
+             typeof<DotElm.Core.Order>.Assembly
+             typeof<WorkerFixtures.Adversary>.Assembly
+         ])
 
 let private run evaluationMilliseconds folder =
     // These test isolation, not the CLI's default waiting time. Workers are never shared.
@@ -49,7 +53,8 @@ let private run evaluationMilliseconds folder =
             Limits = { Verification.defaults.Limits with EvaluationMilliseconds = evaluationMilliseconds }
     }
     let assemblies = [ typeof<DotElm.Core.Order>.Assembly; typeof<WorkerFixtures.Adversary>.Assembly ]
-    let report = TestSuite.run catalog.Value assemblies (TestSurroundings.current ()) folder None settings
+    let sources = (Project.checksReader folder).Read() |> DotElm.Cli.Host.run |> Result.defaultWith (string >> failwith)
+    let report = TestSuite.run workerLibrary.Value assemblies (TestSurroundings.current ()) folder None settings sources
     Verification.exitCode report, Verification.json report, ""
 
 let private source expression =

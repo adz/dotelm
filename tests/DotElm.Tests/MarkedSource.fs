@@ -4,7 +4,7 @@ module DotElm.Tests.MarkedSource
 
 open System
 open System.Text
-open DotElm.Compiler
+open DotElm.Cli.Sources
 
 type Marked = { Text: string; Marks: Map<int, SourceRange> }
 

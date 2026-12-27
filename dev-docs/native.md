@@ -16,62 +16,42 @@
 
 ## The compiler in Elm
 
-`src/DotElm.InElm` holds the parts of the compiler that are written in Elm. They make native programs, and the finished .NET
-programs of `build` and `run`, and find the errors when there is no program. They also do `check --fresh`, and find the
-errors for the first `check` of a project, before anything is proved or tested: `Told.elm` writes the errors and `Told.fs`
-reads them. For that check they also make the program that runs the tests, and hand the project's core to the prover, which
-is in F#: `CoreTold.elm` writes it and `CoreRead.fs` reads it. `CoreReadTests` compares it with the core of the F#
-compiler, and what is proved of both.
+`src/DotElm.InElm` is the whole compiler: errors, .NET programs, C, tests, proofs, the search for missing rules, and what an
+editor asks. It is a native program, `compiler WISH FILES -- FILES`, that writes its answer as text. `Native.fs` starts it.
 
-The F# compiler still does the checks that remember between edits, those with recordings, and the search for missing rules. When a program has no errors
-and still cannot be made, as when its `main` is missing, it says why. It also takes over when the one in Elm has not been
-made yet (`dotelm prepare`), when `--libraries` names other libraries, and when something is wrong with a library of the
-project. Tests keep each part equal to the F# one, so a change to one needs the same change to the other.
+`last.c.gz` is the C of the last compiler that was good. A new `dotelm` compiles that with `gcc` or `clang`, and has it make
+the C of the present one from its Elm source. The result is kept in `libraries/native/made`, under a name made from the
+texts it consists of. When the language of the compiler's own source gets something new, that has to work in `last.c.gz` first:
+`dotelm prepare --keep` writes a new one.
+
+Proofs and the search for missing rules need a solver and running programs, which the compiler has not got. It asks for them
+in a conversation: it writes questions, the tool answers, and the last thing it writes is the result
+([prover.md](prover.md)).
 
 What .NET offers reaches the compiler in Elm as text, which `Provided.fs` writes and `Provided.elm` reads. For a method
 that has the types of its parameters and of its result, which must be those that the Elm signature asks for.
 
-| Part | In Elm | Kept equal by |
+| Part | Modules | Tested by |
 | --- | --- | --- |
-| Lexer and parser | `Lexing`, `Reading`, `Parsing` | `ElmParserTests`: every Elm file here, and broken texts |
-| Order of dependencies | `Graph` | `ElmGraphTests`: random graphs and long chains |
-| Written types and type declarations | `ResolveTypes`, `TypeText`, `Reports` | `ElmTypesTests`: every Elm file here, and declarations made at random |
-| Imports, names, operators, what is exposed | `Imports`, `Scope`, `Lookup`, `Definitions`, `Exports`, `Resolve` | `ElmCheckingTests`: every Elm file here, and texts with random mistakes, permissions and failed imports |
-| Types, missing cases, what importers see | `Solve`, `Infer`, `Coverage`, `Interfaces`, `Checking` | the same tests, which compare all that is found out about a module |
-| Libraries, which modules to check, in what order and surroundings | `Json`, `Catalog`, `Project` | `ElmProjectTests`: the libraries, and random projects with circles, wrong names and missing modules |
-| From checked modules to a plain core without syntax | `Core`, `Lower`, `Meanings` | `ElmCheckingTests`: the same core, down to the numbering |
-| List functions in a row as one loop | `Joining` | `ElmFlatTests`, as the next one |
-| Shorter expressions, small functions written out | `Shortcuts`, `Inlining` | `ElmFlatTests`: a program with rare uses, and this compiler itself |
-| Plain methods for what a program reaches | `Flat`, `Linking`, `Flattening` | `ElmFlatTests`: the same methods, also for all libraries |
-| Work that nobody needs is left out | `Needed` | `ElmFlatTests`, from a third of the definitions |
-| Records that are changed in place, for C only | `InPlace` | `ElmNativeTests`: samples that read the old one after |
-| Speed-ups for finished programs | `Specialised`, `Unwrapped`, `Marks`, `Finishing` | `ElmInstructionTests` |
-| From plain methods to .NET | `Instructions`, `Classes`, `Naming`, `Reached`, `Provided` | `AssembledTests` |
-| From plain methods to C, and all steps together | `Native`, `NativeCode`, `NativeLibrary`, `NativeText`, `Compiler` | `ElmNativeTests`: a program with many small uses says the same on .NET, and this compiler makes the same compiler |
+| Lexer and parser | `Lexing`, `Reading`, `Parsing` | `CheckedPrograms.elm`, `GrammarTests` |
+| Types, names and errors | `Resolve`, `Definitions`, `Infer`, `Coverage`, `Checking`, `Project` | `CheckedPrograms.elm`: 844 small programs with the errors each has to give |
+| From checked modules to a plain core without syntax | `Core`, `Lower`, `Meanings` | `BehaviourTests`, `GenerateTests` |
+| Faster core | `Joining`, `Shortcuts`, `Inlining`, `Needed`, `Specialised`, `Unwrapped`, `Marks`, `InPlace` | `MarksTests`, `ElmNativeTests` |
+| Plain methods for what a program reaches | `Flat`, `Linking`, `Flattening` | the programs of all tests |
+| From plain methods to .NET | `Instructions`, `Classes`, `Naming`, `Reached`, `Provided` | `AssembledTests`, and .NET's own verifier for every program |
+| From plain methods to C | `Native`, `NativeCode`, `NativeLibrary`, `NativeText` | `ElmNativeTests`: one program with many small uses says the same on .NET, and this compiler makes the same compiler |
+| Proofs | `Proof/*`, `Proving` | `ProofTests.elm`, `ChecksTests` and the other tests of proofs |
+| Missing rules | `Changes`, `Missing` | `MissingTests.elm`, `MutationTests` |
+| Editor, documentation, formatting | `Editor/*`, `Uses`, `Offered`, `Commented`, `Formatted` | `EditorTests`, `DocsTests`, `FormatterTests` |
 
-For .NET the compiler writes the program as text, and `src/DotElm.Assembler` makes the file of it. `AssembledTests` compares
-whole programs with those of the F# compiler, down to each instruction.
+For .NET the compiler writes the program as text, and `src/DotElm.Assembler` makes the file of it.
 
-A part takes over from the F# one when it gives the same answers and is at least as fast. From text to all that a check
-finds, without proofs, for 100,000 lines on one core of an Intel i5-10310U:
-
-| | 24 December 2026 | 26 December 2026, with the collector the tool uses |
-| --- | --- | --- |
-| F# | 765 ms | 979 ms |
-| Elm on .NET | 1,068 ms | 1,616 ms |
-| Elm through C, a new process that reads and checks the libraries too | 544 ms | not timed |
-
-On .NET, Elm makes twice as much memory as F#, of many kinds of objects, and collecting it takes 360 ms against 107.
 Through C, each module is parsed and checked in a work area of at most 11 MB. Only the result is copied out, and the next
 module uses the area again. Without that it takes twice as long. Modules that do not import one another are checked at the
 same time ([below](#several-cores)).
 
-From text to the finished .NET file, as the installed `dotelm build` takes on the same laptop, on 26 December 2026:
-
-| | F# | Elm through C |
-| --- | --- | --- |
-| 100,000 lines | 10.2 s, 0.7 GB | 3.0 s, 1.6 GB |
-| `examples/modbus` | 0.82 s | 0.37 s |
+On a laptop with an Intel i5-10310U, from text to the finished .NET file, 100,000 lines take 3.0 s and 1.6 GB, and
+`examples/modbus` takes 0.37 s (26 December 2026).
 
 ### The compiler builds itself
 
@@ -99,14 +79,14 @@ A step may rely on what an earlier one has shown, such as that some branch of a 
 false, the step leaves a mark that says what is wrong, and gives those marks instead of a program. It never continues with
 a made-up value.
 
-### To clean up once the F# compiler is gone
+### To clean up
 
-The parts in Elm follow the F# ones step by step, down to how things are numbered, because that is how they are compared.
-After that they can have a shape of their own:
+The modules were written one by one after a compiler in F#, which is gone, so that both could be compared step by step. They
+can have a shape of their own now:
 
 - State that is handed from step to step by name in `Lower`.
 - Functions with six or seven parameters.
-- `Parsing`, `Infer` and `Definitions`, which have more than 1,700 lines each.
+- `Parsing`, `Infer`, `Definitions`, `Missing` and parts of `Proof`, which have more than 1,700 lines each.
 
 ## Memory
 

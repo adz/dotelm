@@ -1,11 +1,11 @@
 module DotElm.Tests.SurroundingsTests
 
+open System
+open System.IO
 open DotElm.Cli
-open DotElm.Compiler
-open DotElm.Compiler.Checking
 open DotElm.Programs
 open DotElm.Tests
-open DotElm.Tests.GenerateTests
+open DotElm.Tests.Libraries
 open DotElm.Tests.TestSurroundings
 open Xunit
 
@@ -38,20 +38,29 @@ let ``the surroundings record keeps only allowed child variables and treats empt
     Assert.Contains("SECRET", surroundings.Names)
 
 [<Fact>]
-let ``a checker uses the z3 path it is given instead of the bundled one`` () =
+let ``a proof uses the z3 path it is given instead of the bundled one`` () =
     let surroundings = { current () with Z3 = Some "/nowhere/z3" }
-    let checks = Checks.Checker(Generated.library, Bootstrap.contents catalog.Value, surroundings)
-    let property = {
-        source
+    let property =
+        rules
             "Properties"
             ("module Properties exposing (..)\np : Int -> Int -> Bool\n"
-             + "p first second =\n    first < 0 || second <= 0 || first // second <= first") with
-            Path = "checks/Properties.elm"
-    }
-    let report = checks.Run(lower [ property ])
-    let answer = Assert.Single report.Answers
-    Assert.Equal(Checks.Verdict.Unknown, answer.Verdict)
-    Assert.Contains("/nowhere/z3", answer.Diagnostic.Found)
+             + "p first second =\n    first < 0 || second <= 0 || first // second <= first")
+    let folder = Directory.CreateTempSubdirectory("dotelm-surroundings-")
+    try
+        let path = Path.Combine(folder.FullName, property.Path)
+        Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
+        File.WriteAllText(path, property.Text)
+        quickCompiler.Force() |> ignore
+        let report =
+            Proving.prove (Proving.Known []) false surroundings folder.FullName own [ property ]
+            |> Host.run
+            |> Result.defaultWith failwith
+            |> Result.defaultWith (Diagnostics.text >> failwith)
+        let answer = Assert.Single report.Answers
+        Assert.Equal(Checks.Verdict.Unknown, answer.Verdict)
+        Assert.Contains("/nowhere/z3", answer.Diagnostic.Found)
+    finally
+        folder.Delete true
 
 [<Fact>]
 let ``the formatter uses the path it is given instead of the bundled one`` () =
@@ -62,26 +71,16 @@ let ``the formatter uses the path it is given instead of the bundled one`` () =
 
 [<Fact>]
 let ``only the host reads environment variables`` () =
-    let root = System.IO.Path.GetFullPath(System.IO.Path.Combine(__SOURCE_DIRECTORY__, "../.."))
+    let root = Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, "../.."))
     let offenders = [
         for pattern in [ "*.fs"; "*.cs" ] do
-            for path in
-                System.IO.Directory.GetFiles(
-                    System.IO.Path.Combine(root, "src"),
-                    pattern,
-                    System.IO.SearchOption.AllDirectories
-                ) do
+            for path in Directory.GetFiles(Path.Combine(root, "src"), pattern, SearchOption.AllDirectories) do
                 if
-                    not (path.Contains("/obj/", System.StringComparison.Ordinal))
-                    && not (path.Contains("/bin/", System.StringComparison.Ordinal))
-                    && System.IO.Path.GetFileName path <> "Host.fs"
-                    && System.IO.File.ReadAllText(path).Contains("Environment.GetEnvironmentVariable")
+                    not (path.Contains("/obj/", StringComparison.Ordinal))
+                    && not (path.Contains("/bin/", StringComparison.Ordinal))
+                    && Path.GetFileName path <> "Host.fs"
+                    && File.ReadAllText(path).Contains("Environment.GetEnvironmentVariable")
                 then
-                    yield System.IO.Path.GetRelativePath(root, path)
+                    yield Path.GetRelativePath(root, path)
     ]
     Assert.Empty offenders
-
-[<Fact>]
-let ``the solver is warmed up once, however many checkers there are`` () =
-    let path = ChecksZ3.findZ3 (TestSurroundings.current ()).Z3
-    Assert.Same(ChecksZ3.prepare path, ChecksZ3.prepare path)

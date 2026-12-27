@@ -14,7 +14,7 @@ type Problem =
     | Refused of string
     | Interrupted of string
 
-let private problem error =
+let internal problem error =
     match error with
     | ProcessError.StartFailed reason -> Problem.NotStarted reason.Message
     | ProcessError.StageFailed failure -> Problem.Refused(failure.Stage.StdErrCapture.Text.Trim())
@@ -30,10 +30,10 @@ let run<'env when 'env :> IHasProcess> program arguments folder (input: string) 
     |> Flow.map _.StdOutCapture.Bytes
     |> Flow.mapError problem
 
-/// The bytes it printed, or `None` if it was stopped for still running at the end of its time. The time includes
-/// giving it the input and reading what it prints.
-let runWithin (milliseconds: int) program arguments (input: string) : Result<byte array, Problem> option =
+/// Like `runWithin`, for a program that may end with other codes too.
+let runAccepting codes (milliseconds: int) program arguments (input: string) : Result<byte array, Problem> option =
     Process.commandArgs program arguments
+    |> Process.successCodes codes
     |> Process.stdinFromText input
     |> Process.captureStderrAll
     |> Process.overallTimeout (TimeSpan.FromMilliseconds(float (max 1 milliseconds)))
@@ -43,3 +43,8 @@ let runWithin (milliseconds: int) program arguments (input: string) : Result<byt
         | Exit.Success result -> Some(Ok result.StdOutCapture.Bytes)
         | Exit.Failure(Cause.Fail error) -> Some(Error(problem error))
         | Exit.Failure cause -> Some(Error(Problem.Interrupted(string cause)))
+
+/// The bytes it printed, or `None` if it was stopped for still running at the end of its time. The time includes
+/// giving it the input and reading what it prints.
+let runWithin (milliseconds: int) program arguments (input: string) : Result<byte array, Problem> option =
+    runAccepting [ 0 ] milliseconds program arguments input

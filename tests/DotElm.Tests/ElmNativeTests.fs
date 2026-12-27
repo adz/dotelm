@@ -5,8 +5,6 @@ open System
 open System.Diagnostics
 open System.IO
 open DotElm.Core
-open DotElm.Compiler
-open DotElm.Compiler.Checking
 open DotElm.Cli
 open DotElm.Tests.Libraries
 open Xunit
@@ -18,36 +16,18 @@ let private library = $"{folder}/src/NativeText.elm"
 
 /// The compiler's own files, by paths from the root of the repository.
 let private own =
-    Directory.GetFiles(Path.Combine(root, folder, "src"), "*.elm")
+    Directory.GetFiles(Path.Combine(root, folder, "src"), "*.elm", SearchOption.AllDirectories)
     |> Array.sort
-    |> Array.map (fun path -> $"{folder}/src/{Path.GetFileName path}")
+    |> Array.map (fun path -> Path.GetRelativePath(root, path).Replace('\\', '/'))
     |> List.ofArray
 
-/// The platform's own packages that C has the effects of.
-let private platform = [
-    for path in
-        [
-            "connection/elm.json"
-            "connection/src/Connection.elm"
-            "connection/src/Connection/Raw.elm"
-            "filesystem/elm.json"
-            "filesystem/src/FileSystem.elm"
-            "terminal/elm.json"
-            "terminal/src/Terminal.elm"
-        ] -> $"packages/{path}", File.ReadAllText(Path.Combine(root, "packages", path))
-]
-
-/// Whether the compiler in Elm, on .NET, makes a program of some files, and its text in C or what is wrong.
+/// Whether the compiler in Elm makes a program of some files, and its text in C or what is wrong.
 let private answered (wanted: string) (texts: (string * string) list) =
-    let takes, _ = InElm.typesOf "Compiler" "compiled"
-    let answer =
-        InElm.call "Compiler" "compiled" [
-            wanted
-            ElmValues.toElm takes[1] (Map.toList (Libraries.files ()) @ platform)
-            ElmValues.toElm takes[2] texts
-        ]
-    let part index = answer.GetType().GetField($"Item{index}").GetValue answer
-    part 0 :?> bool, string (part 1)
+    match
+        Native.said Libraries.nowhere.Value Libraries.own Project.Part.Everything texts wanted |> DotElm.Cli.Host.run
+    with
+    | Ok answer -> true, answer
+    | Error reason -> false, reason
 
 let private compiled wanted files =
     match answered wanted [ for path in files -> path, File.ReadAllText(Path.Combine(root, path)) ] with
@@ -89,7 +69,7 @@ let ``a program in C says what it says on NET`` () =
     let text =
         compiled "Sampled.said" [ "tests/DotElm.Tests/fixtures/in-elm/src/Sampled.elm"; $"{folder}/src/NativeText.elm" ]
     // With the way that the compiler's own program writes a text.
-    let writing = compiler.Value.Substring(0, compiler.Value.IndexOf "int main")
+    let writing = compiler.Value.Substring(0, compiler.Value.IndexOf "static int main_program")
     let main = "int main(void) { start(); write_text(MAIN(7), stdout); return 0; }\n"
     inFolder (fun place ->
         let program = built place text ("\n" + writing + main)
@@ -148,7 +128,7 @@ let private saidInC wanted texts =
     match answered wanted (texts @ [ library, File.ReadAllText(Path.Combine(root, library)) ]) with
     | false, faults -> failwith faults
     | true, made ->
-        let writing = compiler.Value.Substring(0, compiler.Value.IndexOf "int main")
+        let writing = compiler.Value.Substring(0, compiler.Value.IndexOf "static int main_program")
         let main = "int main(void) { start(); write_text(MAIN(), stdout); return 0; }\n"
         inFolder (fun place -> run (built place made ("\n" + writing + main)) [])
 
@@ -240,14 +220,29 @@ inLoop n other =
 [<Fact>]
 let ``a finished program leaves out work that nobody needs`` () =
     Assert.Equal("8,7,5", saidInC "Unneeded.all" [ "src/Unneeded.elm", unneeded ])
-    let source = { Id = { Package = "app"; Name = [ "Unneeded" ] }; Path = "src/Unneeded.elm"; Text = unneeded }
-    let image =
-        Build.program "Unneeded" catalog.Value [ typeof<Order>.Assembly ] [ source ] Build.Purpose.Call
-        |> Result.defaultWith failwith
+    let image = Generated.image [ Libraries.source "Unneeded" unneeded ]
     let said = (Reflection.Assembly.Load image).GetType("Unneeded").GetMethod "said"
     Assert.Equal("8,7,5", said.Invoke(null, [| 4L |]) :?> string)
 
-/// What the compiler makes of itself does not depend on what ran it.
+/// Without a limit it can take all memory of the computer, which then stops other programs.
+[<Fact>]
+let ``the compiler ends itself when it needs too much memory`` () =
+    let writing = compiler.Value.Substring(0, compiler.Value.IndexOf "static int main_program")
+    // Takes and uses 1 MB again and again, up to 4 GB, so that it ends without a limit too.
+    let main =
+        "int main(void) { limit_memory(); for (int i = 0; i < 4096; i++) { memset(malloc(1 << 20), 1, 1 << 20); "
+        + "usleep(200); } return 0; }\n"
+    let text =
+        compiled "Spread.made" [ "tests/DotElm.Tests/fixtures/in-elm/src/Spread.elm"; $"{folder}/src/NativeText.elm" ]
+    inFolder (fun place ->
+        let info = ProcessStartInfo(builtWith [ "-DMOST_MEMORY=200000000" ] place text ("\n" + writing + main))
+        info.RedirectStandardError <- true
+        use started = Process.Start info
+        let problem = started.StandardError.ReadToEnd()
+        started.WaitForExit()
+        Assert.Equal(3, started.ExitCode)
+        Assert.StartsWith("The compiler was stopped, because it needed more than 190 MB of memory.", problem))
+
 /// What a function of `Spread.elm` gives, writes to the error output, and ends with, on one core and then on all.
 let private onCores name =
     let text =
@@ -255,7 +250,7 @@ let private onCores name =
             "tests/DotElm.Tests/fixtures/in-elm/src/Spread.elm"
             $"{folder}/src/NativeText.elm"
         ]
-    let writing = compiler.Value.Substring(0, compiler.Value.IndexOf "int main")
+    let writing = compiler.Value.Substring(0, compiler.Value.IndexOf "static int main_program")
     // Threads are used from the first item on, and the program says whether there were any.
     let main = "int main(void) { start(); write_text(MAIN(0), stdout); printf(\"\\n%d\", threads); return 0; }\n"
     inFolder (fun place ->
@@ -301,7 +296,13 @@ let ``what is logged keeps its order on any number of cores`` () =
 let ``the compiler in C makes the same compiler`` () =
     let text = compiled Native.wanted own
     let program = Libraries.quickCompiler.Value
-    let again = run program (Native.wanted :: List.map fst (Map.toList (Libraries.files ())) @ "--" :: own)
+    let libraryNames =
+        Catalogs.read root [ "library-signatures" ]
+        |> DotElm.Cli.Host.run
+        |> Result.defaultWith (string >> failwith)
+        |> Map.toList
+        |> List.map fst
+    let again = run program (Native.wanted :: libraryNames @ "--" :: own)
     if text <> again then
         let place = Seq.zip text again |> Seq.tryFindIndex (fun (a, b) -> a <> b) |> Option.defaultValue 0
         let near (text: string) = text.Substring(max 0 (place - 60), min 160 (text.Length - max 0 (place - 60)))

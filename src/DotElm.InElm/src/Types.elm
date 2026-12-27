@@ -1,9 +1,9 @@
-module Types exposing (mentioned, split, substitute, unknown)
+module Types exposing (instantiate, mentioned, split, substitute, unknown)
 
 {-| What the steps after checking do with types.
 -}
 
-import Checked exposing (Type(..))
+import Checked exposing (Type(..), VariableInfo)
 import Dict exposing (Dict)
 import Set exposing (Set)
 
@@ -113,3 +113,14 @@ splitAfter before kind =
 unknown : String -> Type
 unknown fault =
     Poison [ fault ]
+
+
+{-| The type with these in place of its own variables.
+-}
+instantiate : List VariableInfo -> List Type -> Type -> Type
+instantiate parameters given =
+    let
+        known =
+            List.map2 (\{ id } kind -> ( id, kind )) parameters given |> Dict.fromList
+    in
+    substitute (\number -> Dict.get number known |> Maybe.withDefault (Variable number))

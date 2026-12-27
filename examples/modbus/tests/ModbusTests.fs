@@ -10,41 +10,14 @@ open System.Threading
 open System.Threading.Tasks
 open DotElm
 open DotElm.Core
-open DotElm.Compiler
-open DotElm.Compiler.Checking
+open DotElm.Tests
+open DotElm.Tests.Libraries
 open DotElm.Connection
 open Example.Modbus.Device
 open Xunit
 
-let private root =
-    let rec up folder =
-        if File.Exists(Path.Combine(folder, "DotElm.slnx")) then folder else up (Path.GetDirectoryName folder)
-    up AppContext.BaseDirectory
-
 let private build (sources: (string * string) list) =
-    let catalog =
-        [ "connection"; "control"; "messages"; "modbus"; "settings" ]
-        |> List.map (fun name -> Path.Combine(root, "packages", name))
-        |> DotElm.Cli.Catalogs.loadWith root
-        |> DotElm.Cli.Host.run
-        |> Result.defaultWith (Diagnostics.text >> failwith)
-    let sources: SourceFile list = [
-        for name, text in sources ->
-            { Id = { Package = "app"; Name = [ name ] }; Path = $"src/{name}.elm"; Text = text }
-    ]
-    Build.program
-        "Modbus"
-        catalog
-        [
-            typeof<Order>.Assembly
-            typeof<DotElm.Control.Loop>.Assembly
-            typeof<IKept>.Assembly
-            typeof<DotElm.Start.ISettings>.Assembly
-        ]
-        sources
-        (Build.Purpose.Run "Main.main")
-    |> Result.defaultWith failwith
-    |> fun bytes -> Host.Load(new MemoryStream(bytes))
+    loadedWith own [ for name, text in sources -> source name text ] "Main.main"
 
 let private device () =
     let tank = new Tank(0)

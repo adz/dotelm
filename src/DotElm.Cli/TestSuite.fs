@@ -2,14 +2,14 @@
 module DotElm.Cli.TestSuite
 
 open System
+open System.Buffers.Binary
 open System.IO
 open System.Security.Cryptography
 open System.Text
 open System.Text.Json.Nodes
+open System.Text.RegularExpressions
 open Axial
-open DotElm.Compiler
-open DotElm.Compiler.Checking
-open DotElm.Compiler.Core
+open DotElm.Cli.Sources
 open DotElm.Programs
 open DotElm.Cli.Verification
 
@@ -67,45 +67,67 @@ let nothing settings = empty settings None
 
 let invalid settings selection message = { empty settings selection with RequestError = Some message; Complete = false }
 
-/// The programs that run a project's tests, whichever compiler made them.
+/// The tests that passed, by everything that they can get to.
+type Passed = Collections.Concurrent.ConcurrentDictionary<UInt128, Verification.Passed>
+
+let nothingPassed () = Passed()
+
+/// The program that runs a project's tests.
 type Prepared = {
-    Roots: TestAdapter.Root list
-    Unused: TestAdapter.Root list
+    Roots: Assembled.Test list
+    Unused: Assembled.Test list
     References: string list
     /// Of everything that a root's tests can get to, so that they say the same as long as it stays the same.
-    Basis: TestAdapter.Root -> Fingerprints.Fingerprint
-    Passed: Collections.Concurrent.ConcurrentDictionary<Fingerprints.Fingerprint, TestAdapter.Passed>
-    /// The program for a root, and the words that go before those for its tests.
-    Program: TestAdapter.Root -> Result<byte array * int64 list, string list>
-    /// Whether that is one program for all roots, so that a process can run several of them.
-    IsShared: bool
+    Basis: Assembled.Test -> UInt128
+    Passed: Passed
+    Image: byte array
+    /// What the program calls each root.
+    Numbers: Map<string, int64>
 }
 
-let private ofAdapter (prepared: TestAdapter.Prepared) = {
-    Roots = prepared.Roots
-    Unused = prepared.Unused
-    References = prepared.References
-    Basis = prepared.Basis
-    Passed = prepared.Passed
-    Program = fun root -> TestAdapter.image prepared root |> Result.map (fun image -> image, [])
-    IsShared = false
-}
+/// A file that uses the test package, by its imports.
+let isSuite (source: SourceFile) =
+    source.Path.Replace('\\', '/').StartsWith("tests/", StringComparison.Ordinal)
+    && Regex.IsMatch(source.Text, @"^import\s+(Test|Expect|Fuzz)(\s|$)", RegexOptions.Multiline)
 
-/// The worker processes of one run of the tests. Those of a shared program are used again by the next root.
+let private prepared (assemblies: Reflection.Assembly list) passed (made: Assembled.Tests) =
+    let unused, roots = made.Tests |> List.partition _.IsUnused
+    let reach = lazy (DotElm.Assembling.Reach made.Text)
+    let whole = lazy (Convert.ToHexString(SHA256.HashData made.Image))
+    {
+        Roots = roots
+        Unused = unused
+        References =
+            assemblies
+            |> List.filter (fun assembly -> assembly <> typeof<DotElm.Core.Order>.Assembly)
+            |> List.map _.Location
+        Basis =
+            fun root ->
+                // The outcome of a random test depends on its name too, which decides its seed.
+                let mark = root.Id.LastIndexOf '.'
+                let reached = reach.Value.From(root.Id.Substring(0, mark), root.Id.Substring(mark + 1))
+                let version = if reached.HasValue then reached.Value.ToString "x32" else whole.Value
+                let told = SHA256.HashData(Encoding.UTF8.GetBytes(version + "\000" + root.Id))
+                BinaryPrimitives.ReadUInt128LittleEndian(told.AsSpan(0, 16))
+        Passed = passed
+        Image = made.Image
+        Numbers = roots |> List.mapi (fun index root -> root.Id, int64 index) |> Map.ofList
+    }
+
+/// The worker processes of one run of the tests, which the next root uses again.
 type private Sessions(settings: Options, surroundings: Surroundings) =
     let free = Collections.Concurrent.ConcurrentBag<TestWorker.Session>()
-    let mutable early: ChecksReplay.Early option = None
+    let mutable early: RuleRuns.Early option = None
     let start image references =
         let ready = Threading.Interlocked.Exchange(&early, None)
         new TestWorker.Session(image, references, settings.Limits, surroundings, ?early = ready)
     /// Starts a process while the program is still being made.
     member _.StartEarly() = early <- Some(TestWorker.startEarly settings.Limits surroundings)
-    member _.Take(isShared, image, references) =
+    member _.Take(prepared: Prepared) =
         match free.TryTake() with
-        | true, session when isShared -> session
-        | _ -> start image references
-    member _.Return(isShared, session: TestWorker.Session) =
-        if isShared then free.Add session else (session :> IDisposable).Dispose()
+        | true, session -> session
+        | _ -> start prepared.Image prepared.References
+    member _.Return(session: TestWorker.Session) = free.Add session
     interface IDisposable with
         member _.Dispose() =
             early |> Option.iter (fun early -> (early :> IDisposable).Dispose())
@@ -114,8 +136,8 @@ type private Sessions(settings: Options, surroundings: Surroundings) =
 
 type private Leaf = { Id: string; Index: int; Fuzz: bool; Skipped: bool; Selected: bool }
 type private Discovery = {
-    Root: TestAdapter.Root
-    Run: int64 list -> Result<JsonNode, ChecksReplay.WorkerFailure>
+    Root: Assembled.Test
+    Run: int64 list -> Result<JsonNode, RuleRuns.WorkerFailure>
     Fresh: unit -> unit
     Mode: string
     Leaves: Leaf list
@@ -128,18 +150,18 @@ type private Executed = {
     Snapshots: Snapshots.Snapshot list
 }
 
-let private rootFinding (root: TestAdapter.Root) code message =
+let private rootFinding (root: Assembled.Test) code message =
     finding Kind.Unit root.Id root.Path root.Range code message "isolated root discovery"
 
 let private workerFailure root (leaf: Leaf option) failure =
     let code =
         match failure with
-        | ChecksReplay.WorkerFailure.Timeout _
-        | ChecksReplay.WorkerFailure.Resource _ -> "V004"
-        | ChecksReplay.WorkerFailure.Crash _ -> "V003"
-        | ChecksReplay.WorkerFailure.Infrastructure _ -> "V012"
+        | RuleRuns.WorkerFailure.Timeout _
+        | RuleRuns.WorkerFailure.Resource _ -> "V004"
+        | RuleRuns.WorkerFailure.Crash _ -> "V003"
+        | RuleRuns.WorkerFailure.Infrastructure _ -> "V012"
     match leaf with
-    | None -> rootFinding root code (ChecksReplay.failureText failure)
+    | None -> rootFinding root code (RuleRuns.failureText failure)
     | Some leaf ->
         finding
             (if leaf.Fuzz then Kind.Fuzz else Kind.Unit)
@@ -147,7 +169,7 @@ let private workerFailure root (leaf: Leaf option) failure =
             root.Path
             root.Range
             code
-            (ChecksReplay.failureText failure)
+            (RuleRuns.failureText failure)
             "isolated compiled execution"
 
 let private resultFailure (response: JsonNode) =
@@ -156,58 +178,53 @@ let private resultFailure (response: JsonNode) =
     | kind ->
         let message = response["message"].GetValue<string>()
         match kind.GetValue<string>() with
-        | "resource" -> Some(ChecksReplay.WorkerFailure.Resource message)
+        | "resource" -> Some(RuleRuns.WorkerFailure.Resource message)
         | "fault"
-        | "crash" -> Some(ChecksReplay.WorkerFailure.Crash message)
-        | _ -> Some(ChecksReplay.WorkerFailure.Infrastructure message)
+        | "crash" -> Some(RuleRuns.WorkerFailure.Crash message)
+        | _ -> Some(RuleRuns.WorkerFailure.Infrastructure message)
 
 let private discover
     (kept: TestWorker.Session -> TestWorker.Session)
     (prepared: Prepared)
     (sessions: Sessions)
-    (root: TestAdapter.Root)
+    (root: Assembled.Test)
     =
-    match prepared.Program root with
-    | Error problems -> Error(rootFinding root "V012" (String.concat "\n" problems))
-    | Ok(image, before) ->
-        let session = sessions.Take(prepared.IsShared, image, prepared.References) |> kept
-        let run words = session.Run(before @ words)
-        match run [ 0L ] with
-        | Error failure -> Error(workerFailure root None failure)
-        | Ok response ->
-            match resultFailure response with
-            | Some failure -> Error(workerFailure root None failure)
-            | None ->
-                let value = response["value"]
-                let leaves =
-                    value["leaves"].AsArray()
-                    |> Seq.map (fun item ->
-                        let labels =
-                            item["labels"].AsArray()
-                            |> Seq.map (fun label -> Uri.EscapeDataString(label.GetValue<string>()))
-                        let suffix = String.concat "/" labels
-                        {
-                            Id = if suffix = "" then root.Id else root.Id + "/" + suffix
-                            Index = item["index"].GetValue<int>()
-                            Fuzz = item["fuzz"].GetValue<bool>()
-                            Skipped = item["skipped"].GetValue<bool>()
-                            Selected = item["selected"].GetValue<bool>()
-                        })
-                    |> Seq.toList
-                if leaves.IsEmpty then
-                    Error(rootFinding root "V011" "The declared suite is empty.")
-                elif leaves |> List.countBy _.Id |> List.exists (fun (_, count) -> count > 1) then
-                    Error(
-                        rootFinding root "V011" "Duplicate label paths within this root; rename the duplicate labels."
-                    )
-                else
-                    Ok {
-                        Root = root
-                        Run = run
-                        Fresh = session.Fresh
-                        Mode = value["mode"].GetValue<string>()
-                        Leaves = leaves
-                    }
+    let session = sessions.Take prepared |> kept
+    let run words = session.Run(prepared.Numbers[root.Id] :: words)
+    match run [ 0L ] with
+    | Error failure -> Error(workerFailure root None failure)
+    | Ok response ->
+        match resultFailure response with
+        | Some failure -> Error(workerFailure root None failure)
+        | None ->
+            let value = response["value"]
+            let leaves =
+                value["leaves"].AsArray()
+                |> Seq.map (fun item ->
+                    let labels =
+                        item["labels"].AsArray()
+                        |> Seq.map (fun label -> Uri.EscapeDataString(label.GetValue<string>()))
+                    let suffix = String.concat "/" labels
+                    {
+                        Id = if suffix = "" then root.Id else root.Id + "/" + suffix
+                        Index = item["index"].GetValue<int>()
+                        Fuzz = item["fuzz"].GetValue<bool>()
+                        Skipped = item["skipped"].GetValue<bool>()
+                        Selected = item["selected"].GetValue<bool>()
+                    })
+                |> Seq.toList
+            if leaves.IsEmpty then
+                Error(rootFinding root "V011" "The declared suite is empty.")
+            elif leaves |> List.countBy _.Id |> List.exists (fun (_, count) -> count > 1) then
+                Error(rootFinding root "V011" "Duplicate label paths within this root; rename the duplicate labels.")
+            else
+                Ok {
+                    Root = root
+                    Run = run
+                    Fresh = session.Fresh
+                    Mode = value["mode"].GetValue<string>()
+                    Leaves = leaves
+                }
 
 let private decode (discovery: Discovery) (leaf: Leaf) seed (response: JsonNode) =
     let value = response["value"]
@@ -350,7 +367,7 @@ let private execute project (settings: Options) (discovery: Discovery) (leaf: Le
 /// What came of one root. Its worker is gone by then, so a project with many roots does not keep many processes.
 type private Suite = { Mode: string; Slowest: int64; Reused: bool; Executed: Executed list }
 
-let private notRun (root: TestAdapter.Root) (leaf: Leaf) reason = {
+let private notRun (root: Assembled.Test) (leaf: Leaf) reason = {
     Finding =
         finding
             (if leaf.Fuzz then Kind.Fuzz else Kind.Unit)
@@ -393,7 +410,7 @@ let private runRoot last project prepared (settings: Options) sessions (selectio
             ]
             { Mode = discovery.Mode; Slowest = slowest; Reused = false; Executed = executed })
     finally
-        session |> Option.iter (fun session -> sessions.Return(prepared.IsShared, session))
+        session |> Option.iter (fun session -> sessions.Return session)
 
 let private passed (executed: Executed) =
     List.contains executed.Finding.Diagnostic.Code [ "V001"; "Q004" ] && executed.Snapshots.IsEmpty
@@ -423,7 +440,7 @@ let private runOrReuse last project (prepared: Prepared) (settings: Options) ses
         suite
 
 /// All roots, several at a time, in their order. When one has a `Test.only`, only those with one count.
-let private runRoots project prepared (settings: Options) sessions selection (roots: TestAdapter.Root list) =
+let private runRoots project prepared (settings: Options) sessions selection (roots: Assembled.Test list) =
     let atOnce = OwnThreads.perProcessor (fun processors -> processors / 2)
     let never _ = false
     let suites =
@@ -472,7 +489,7 @@ let private unused (prepared: Prepared) (selection: string option) = [
 ]
 
 /// Whether the selection names this root or something inside it.
-let private isChosen selection (root: TestAdapter.Root) =
+let private isChosen selection (root: Assembled.Test) =
     match selection with
     | None -> true
     | Some selected -> selected = root.Id || selected.StartsWith(root.Id + "/", StringComparison.Ordinal)
@@ -531,137 +548,79 @@ let private campaign project (prepared: Prepared) settings sessions selection (s
     else
         report, snapshots
 
-/// `prepare` makes the programs of the sources, and can already use the processes that will run them.
+/// The report on a project with errors, in which no test can run.
+let private withErrors settings selection (problems: Diagnostic list) =
+    let result (diagnostic: Diagnostic) =
+        let found = diagnostic.Found
+        let item =
+            finding Kind.Unit diagnostic.Id diagnostic.Path diagnostic.Range diagnostic.Code found "source checking"
+        { item with Diagnostic = diagnostic }
+    { empty settings selection with Results = List.map result problems }
+
+/// Runs a project's tests, unless `unlessRules` is given and it has something to prove. What is in `passed` is not run
+/// again. The snapshots are those that the tests made, and `prepared` is what ran.
 let private runAll
-    (prepare: Sessions -> SourceFile list -> Result<Prepared, Diagnostic list>)
     project
+    (library: Native.Own)
+    assemblies
+    unlessRules
+    passed
     surroundings
     selection
     settings
-    =
+    sources
+    : (Report * Snapshots.Snapshot list * Prepared option) option =
     if settings.Count < 1 || settings.Count > 100000 then
-        invalid settings selection "--count must be between 1 and 100000.", []
+        Some(invalid settings selection "--count must be between 1 and 100000.", [], None)
     elif selection = Some "" then
-        invalid settings selection "--test needs an exact root or leaf ID.", []
+        Some(invalid settings selection "--test needs an exact root or leaf ID.", [], None)
     else
         try
-            let sources = Project.checks project |> Host.run |> Result.defaultWith (string >> failwith)
             use sessions = new Sessions(settings, surroundings)
-            match Timing.step "their program" (fun () -> prepare sessions sources) with
-            | Error problems ->
-                let results =
-                    problems
-                    |> List.map (fun diagnostic ->
-                        let item =
-                            finding
-                                Kind.Unit
-                                diagnostic.Id
-                                diagnostic.Path
-                                diagnostic.Range
-                                diagnostic.Code
-                                diagnostic.Found
-                                "source checking"
-                        { item with Diagnostic = diagnostic })
-                { empty settings selection with Results = results }, []
-            | Ok prepared -> campaign project prepared settings sessions selection sources
+            sessions.StartEarly()
+            let made =
+                Timing.step "their program" (fun () -> Assembled.tests id "Tests" project library unlessRules sources)
+            match made with
+            | Error Native.HasRules -> None
+            | Error(Native.Mistake reason) -> raise (Host.Mistaken reason)
+            | Error(Native.Errors problems) -> Some(withErrors settings selection problems, [], None)
+            | Ok made ->
+                let prepared = prepared assemblies passed made
+                let report, snapshots = campaign project prepared settings sessions selection sources
+                Some(report, snapshots, Some prepared)
         with error ->
             let problem =
                 finding Kind.Unit "verification" project nowhere "V012" error.Message "verification infrastructure"
-            { empty settings selection with Results = [ problem ] }, []
+            Some({ empty settings selection with Results = [ problem ] }, [], None)
 
-let private withAdapter (adapter: TestAdapter.Adapter) _ sources = adapter.Prepare sources |> Result.map ofAdapter
+/// The report of a project's tests.
+let run library assemblies surroundings project selection settings sources : Report =
+    runAll project library assemblies false (nothingPassed ()) surroundings selection settings sources
+    |> Option.map (fun (report, _, _) -> report)
+    |> Option.defaultWith (fun () -> nothing settings)
 
-/// The same with an adapter that may know the project from before.
-let runWith adapter project surroundings selection settings =
-    runAll (withAdapter adapter) project surroundings selection settings |> fst
-
-let run catalog assemblies surroundings project selection settings =
-    runWith (TestAdapter.Adapter(catalog, assemblies)) project surroundings selection settings
-
-type Passed = Collections.Concurrent.ConcurrentDictionary<Fingerprints.Fingerprint, TestAdapter.Passed>
-
-let nothingPassed () = Passed()
-
-/// The one program that the compiler in Elm makes for all tests. Nothing when it leaves them to the one in F#.
-let private inOneProgram
-    project
-    (library: Native.Own)
-    (assemblies: Reflection.Assembly list)
-    unlessRules
-    passed
-    (sessions: Sessions)
-    sources
-    : Prepared option =
-    let references =
-        assemblies
-        |> List.filter (fun assembly -> assembly <> typeof<DotElm.Core.Order>.Assembly)
-        |> List.map _.Location
-    sessions.StartEarly()
-    Assembled.tests id "Tests" project library unlessRules sources
-    |> Option.map (fun (image, text, tests) ->
-        let rootOf (test: Assembled.Test) : TestAdapter.Root =
-            let names = test.Id.Split '.' |> List.ofArray
-            {
-                Name = {
-                    Module = { Package = Project.package; Name = List.truncate (names.Length - 1) names }
-                    Name = List.last names
-                }
-                Id = test.Id
-                Path = test.Path
-                Range = test.Range
-            }
-        let unused, roots = tests |> List.partition _.IsUnused
-        let roots, unused = List.map rootOf roots, List.map rootOf unused
-        let numbers = roots |> List.mapi (fun index root -> root.Id, int64 index) |> Map.ofList
-        let reach = lazy (DotElm.Assembling.Reach text)
-        let whole = lazy (Convert.ToHexString(SHA256.HashData image))
-        let basis (root: TestAdapter.Root) =
-            // The outcome of a random test depends on its name too, which decides its seed.
-            let reached = reach.Value.From(String.concat "." root.Name.Module.Name, root.Name.Name)
-            let version = if reached.HasValue then reached.Value.ToString "x32" else whole.Value
-            Fingerprints.make (fun writer -> List.iter writer.Text [ version; root.Id ])
-        {
-            Roots = roots
-            Unused = unused
-            References = references
-            Basis = basis
-            Passed = passed
-            Program = fun root -> Ok(image, [ numbers[root.Id] ])
-            IsShared = true
-        })
-
-/// The same without the compiler in F#, unless it is needed: then `prepare` is asked.
-let runQuick library assemblies prepare project surroundings selection settings =
-    let prepare sessions sources =
-        match inOneProgram project library assemblies false (nothingPassed ()) sessions sources with
-        | Some prepared -> Ok prepared
-        | None -> prepare sources |> Result.map ofAdapter
-    runAll prepare project surroundings selection settings |> fst
-
-/// The report of the tests, which needs nothing of the compiler in F#, and those that passed. Nothing for a project
-/// with errors, and with `unlessRules` for one that has something to prove. What is in `passed` is not run again.
-let alone library assemblies project unlessRules (passed: Passed) surroundings =
-    let mutable ready: Prepared option = None
-    let prepare sessions sources =
-        ready <- inOneProgram project library assemblies unlessRules passed sessions sources
-        ready |> Option.map Ok |> Option.defaultValue (Error [])
-    let report: Report = runAll prepare project surroundings None defaults |> fst
-    ready
-    |> Option.map (fun prepared ->
+/// The report with the tests that passed, by what they rest on. What is in `passed` is not run again. Nothing when
+/// `unlessRules` is given and the project has something to prove.
+let remembering library assemblies project unlessRules (passed: Passed) surroundings sources =
+    runAll project library assemblies unlessRules passed surroundings None defaults sources
+    |> Option.map (fun (report, _, prepared) ->
         let used = [
-            for root in prepared.Roots do
-                let basis = prepared.Basis root
-                match passed.TryGetValue basis with
-                | true, found -> basis, found
-                | _ -> ()
+            for prepared in Option.toList prepared do
+                for root in prepared.Roots do
+                    let basis = prepared.Basis root
+                    match passed.TryGetValue basis with
+                    | true, found -> basis, found
+                    | _ -> ()
         ]
         report, used)
 
 /// Runs the tests, then writes the snapshots that differ from their approved files. Gives the paths it wrote, and what
 /// the run found apart from them. A test that did not pass has nothing to approve.
-let approve catalog assemblies surroundings project selection =
+let approve library assemblies surroundings project selection sources =
     let report, snapshots =
-        runAll (withAdapter (TestAdapter.Adapter(catalog, assemblies))) project surroundings selection defaults
+        runAll project library assemblies false (nothingPassed ()) surroundings selection defaults sources
+        |> Option.map (fun (report, snapshots, _) -> report, snapshots)
+        |> Option.defaultWith (fun () -> nothing defaults, [])
     let written = snapshots |> List.filter (Snapshots.matches >> not)
     let saved = written |> Flow.forEach (Snapshots.approve project) |> Host.run |> Result.mapError string
     let others =
@@ -676,44 +635,40 @@ let approve catalog assemblies surroundings project selection =
 /// change can make an endless loop, and nobody needs to wait for one as long as for a test of their own.
 let limitAfter (slowest: int64) = min (int64 defaults.Limits.EvaluationMilliseconds) (max 1000L (10L * slowest)) |> int
 
-/// The tests as mutation testing uses them, or none when the project has no suite.
-let forMutation
-    project
-    (adapter: TestAdapter.Adapter)
-    (sources: SourceFile list)
-    (surroundings: Surroundings)
-    : MutationTesting.Tests option =
-    let fails (item: Finding) = List.contains item.Diagnostic.Code [ "V002"; "V003"; "V004"; "V008" ]
-    let found suite =
+let private fails (item: Finding) = List.contains item.Diagnostic.Code [ "V002"; "V003"; "V004"; "V008" ]
+
+/// The tests as the search for missing rules uses them: it gives programs that run them, first that of the project as
+/// it is and then changed ones.
+type Changed(project: string, assemblies: Reflection.Assembly list, imageOf: string -> byte array, surroundings) =
+    let passed = nothingPassed ()
+    let mutable before: (Set<string> * Options) option = None
+    let ready text =
+        let tests, text = Assembled.testsIn text
+        prepared assemblies passed { Image = imageOf text; Text = text; Tests = tests }
+    let findings suite =
         match suite with
         | Ok suite -> suite.Executed |> List.map _.Finding
         | Error finding -> [ finding ]
-    let ready (prepared: Result<TestAdapter.Prepared, Diagnostic list>) =
-        match prepared with
-        | Error _ -> None
-        | Ok prepared when prepared.Roots.IsEmpty -> None
-        | Ok prepared -> Some(ofAdapter prepared)
-    ready (adapter.Prepare sources)
-    |> Option.map (fun prepared ->
-        let suites =
+    /// The tests that fail without any change, which say nothing after one.
+    member _.Failing = before |> Option.map (fst >> Set.toList) |> Option.defaultValue []
+    /// The first test that fails and did not before, or no text.
+    member _.Ask(text: string) : string =
+        let prepared = ready text
+        match before with
+        | None ->
             use sessions = new Sessions(defaults, surroundings)
-            runRoots project prepared defaults sessions None prepared.Roots
-        let findings = suites |> List.collect found
-        let baseline = findings |> List.filter fails |> List.map _.Diagnostic.Id |> Set.ofList
-        let slowest = suites |> List.map (Result.map _.Slowest >> Result.defaultValue 0L) |> List.fold max 0L
-        let settings = { defaults with Limits = { defaults.Limits with EvaluationMilliseconds = limitAfter slowest } }
-        {
-            Holds = TestAdapter.isSuite
-            Baseline = Set.toList baseline
-            Failing =
-                adapter.Try
-                >> ready
-                >> Option.bind (fun prepared ->
-                    let isNew (item: Finding) = fails item && not (baseline.Contains item.Diagnostic.Id)
-                    use sessions = new Sessions(settings, surroundings)
-                    // Only the roots that the change can touch run, and none after the first failure.
-                    prepared.Roots
-                    |> Seq.collect (runOrReuse isNew project prepared settings sessions None >> found)
-                    |> Seq.tryFind isNew
-                    |> Option.map _.Diagnostic.Id)
-        })
+            let suites = runRoots project prepared defaults sessions None prepared.Roots
+            let failing = suites |> List.collect findings |> List.filter fails |> List.map _.Diagnostic.Id
+            let slowest = suites |> List.map (Result.map _.Slowest >> Result.defaultValue 0L) |> List.fold max 0L
+            let limits = { defaults.Limits with EvaluationMilliseconds = limitAfter slowest }
+            before <- Some(Set.ofList failing, { defaults with Limits = limits })
+            ""
+        | Some(failing, settings) ->
+            let isNew (item: Finding) = fails item && not (failing.Contains item.Diagnostic.Id)
+            use sessions = new Sessions(settings, surroundings)
+            // Only the roots that the change can touch run, and none after the first failure.
+            prepared.Roots
+            |> Seq.collect (runOrReuse isNew project prepared settings sessions None >> findings)
+            |> Seq.tryFind isNew
+            |> Option.map _.Diagnostic.Id
+            |> Option.defaultValue ""

@@ -10,7 +10,7 @@ open System.Text
 open Axial
 open Axial.FileSystem
 open DotElm.Cli.Host
-open DotElm.Compiler.Checking
+open DotElm.Cli.Sources
 open DotElm.Programs
 
 type Program = {

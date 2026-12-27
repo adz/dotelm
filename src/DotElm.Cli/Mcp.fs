@@ -31,15 +31,10 @@ let private mutateTool =
         "description",
         text (
             "Change the code and its conditions one small step at a time and prove each changed version. "
-            + "Caught changes are fine; a change that passes every condition shows where a condition is missing; "
-            + "a proved change that fails when run is a prover bug."
+            + "Caught changes are fine; a change that passes every condition shows where a condition is missing."
         )
         "inputSchema",
-        schema [
-            "count", object' [ "type", text "integer" ]
-            "seed", object' [ "type", text "integer" ]
-            "full", object' [ "type", text "boolean" ]
-        ]
+        schema [ "count", object' [ "type", text "integer" ]; "seed", object' [ "type", text "integer" ] ]
     ]
 
 let private testTool =

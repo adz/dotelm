@@ -5,7 +5,7 @@ the reverse is in [boundary.md](../docs/boundary.md).
 
 ## Core owns meaning
 
-`Lower.run` turns a successful `CheckedModule` into a `Core.Module` ([Core.fs](../src/DotElm.Compiler/Core.fs)), which
+`Lower` turns a checked module into core ([Core.elm](../src/DotElm.InElm/src/Core.elm)), which
 keeps names, types, definitions, exports, the views it needs from outside and a table of source places. Nothing of the
 syntax or the checker's numbering survives. Imported opaque types come from their own module's core, not from a wider
 interface. Types are the checker's, with no CLR types, boxing decisions or instructions.
@@ -29,14 +29,8 @@ quantifies cannot matter to the result, so it becomes the simplest type that sat
   program in `tests/elm/marks/Holders.elm` that goes wrong without it.
 - **Local recursion** is between functions only, which is Elm's own rule.
 
-`CoreCheck.run` checks core without the checker's help: scopes, every type, constraints, constructors, and that each part is
-proved to exist. Tests run it on every library module. A problem it finds is a fault in the compiler. `CoreText.write` is the
-readable form, the same for programs that differ only in layout, and `CoreText.sites` lists the places beside it.
-
 [Checks](../docs/checks.md) consume the same core. Their incomplete model retains checked arithmetic faults, and every reported
-counterexample is replayed through the IL generator/runtime. Typed generated input adapters let compiled sampling execute
-without reflective invocation. A resident property session keeps lowering and answers until dependencies change; it does not
-change the program's core or omit overflow checks from emitted application code.
+counterexample is replayed in a compiled program.
 
 An external view is either a target-independent operation or a boundary symbol. A missing implementation is a link error,
 never an untyped kernel call. An impossible tag is a corrupt-value fault, not an implicit default.
@@ -161,9 +155,6 @@ See [debugging.md](../docs/debugging.md) for optimised traces and the compatibil
 .NET functions that the program uses are bound when it is compiled, by the names on them. Other .NET code refers to an image like
 any assembly, and a host that loads one gets an `ElmImage`. Neither looks anything up by name while it runs.
 
-A development build is one assembly per module plus one small entry assembly, made by the same generator. Each module assembly
-holds that module's own code and types; the entry assembly binds what the roots reach. A running compiler caches the module
-assemblies, and after an edit compiles only the edited module again, then binds the unchanged assemblies into a fresh collectible
-load context. An unchanged module stays loaded when a dependency changes, as long as what it can name has not changed. Values
-never cross from one version to another, even when their types look the same, because each version has its own classes. The
-release build is still one whole-program assembly.
+A program for a run while someone edits is one assembly like any other. A new version is loaded beside the old one into a
+load context of its own, which is unloaded with it. Values never cross from one version to another, even when their types
+look the same, because each version has its own classes.

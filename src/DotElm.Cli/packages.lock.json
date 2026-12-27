@@ -52,15 +52,6 @@
       "dotelm.assembler": {
         "type": "Project"
       },
-      "dotelm.compiler": {
-        "type": "Project",
-        "dependencies": {
-          "DotElm.Core": "[1.0.0, )",
-          "DotElm.Programs": "[1.0.0, )",
-          "DotElm.Runtime": "[1.0.0, )",
-          "FSharp.Core": "[10.1.204, )"
-        }
-      },
       "dotelm.connection": {
         "type": "Project",
         "dependencies": {

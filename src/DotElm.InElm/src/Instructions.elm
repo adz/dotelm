@@ -5,10 +5,10 @@ module Instructions exposing
     , Shape(..)
     , Written
     , arity
-    , fits
     , packed
     , placeText
     , pointAt
+    , problem
     , siteOf
     , write
     )
@@ -17,7 +17,8 @@ module Instructions exposing
 
 An instruction is one line of text. `@7` is the method with number 7 and `@7.get` what gives its value, `$7` is the
 field with that value, `^7` the class of the method as a function value, and `>3` the place with the line `3:`. A line
-`.line` says where the source of what follows is. The first line has the types of the locals.
+`.line` says where the source of what follows is, and `.local` what a local is called there. The first
+line has the types of the locals.
 
 -}
 
@@ -33,10 +34,11 @@ import Set
 import Syntax exposing (Range(..))
 
 
-{-| What .NET provides: the methods for what Elm has no body for, and the classes for types.
+{-| What .NET provides: the methods for what Elm has no body for, and the classes for types. A `limited` method takes
+only some types where Elm takes any. It has its name and that of the type parameter with a constraint.
 -}
 type alias Outside =
-    { functions : Dict String Binding, classes : Dict TypeName String }
+    { functions : Dict String Binding, classes : Dict TypeName String, limited : Dict String ( String, String ) }
 
 
 {-| `literal` is called instead when the last argument is a whole number in the code. A `placed` one also wants to know
@@ -257,9 +259,20 @@ impossible fault =
     emit ("impossible " ++ fault)
 
 
-hold : Int -> Slot -> State -> State
-hold local slot state =
-    { state | slots = Dict.insert local slot state.slots }
+{-| `.local` tells a debugger what a local is called in the source.
+-}
+hold : Parameter -> Slot -> State -> State
+hold { local, name } slot state =
+    let
+        held =
+            { state | slots = Dict.insert local slot state.slots }
+    in
+    case slot of
+        Variable index ->
+            { held | lines = (".local " ++ String.fromInt index ++ " " ++ name) :: state.lines }
+
+        Argument _ ->
+            held
 
 
 {-| Says where the source of the next instruction is, if nothing has said so just before.
@@ -427,6 +440,78 @@ fits outside types binding scheme =
         && (typeText names result == shapeText binding.result)
 
 
+{-| Why no .NET code can stand for the function that the compiled modules call by this name.
+-}
+problem : Outside -> Dict TypeName Flattening.Layout -> String -> Maybe Scheme -> Maybe String
+problem outside types view maybeScheme =
+    case ( Dict.get view outside.functions, maybeScheme ) of
+        ( Just binding, Just scheme ) ->
+            if fits outside types binding scheme then
+                Nothing
+
+            else
+                Just (unfit outside types view binding scheme)
+
+        _ ->
+            case Dict.get view outside.limited of
+                Just ( method, parameter ) ->
+                    Just
+                        (view
+                            ++ " takes any type, and "
+                            ++ shownMethod method
+                            ++ " limits "
+                            ++ parameter
+                            ++ " with a constraint."
+                        )
+
+                Nothing ->
+                    Just ("No library provides " ++ view ++ ".")
+
+
+shownMethod : String -> String
+shownMethod =
+    String.replace "::" "."
+
+
+unfit : Outside -> Dict TypeName Flattening.Layout -> String -> Binding -> Scheme -> String
+unfit outside types view binding scheme =
+    let
+        { order, takes } =
+            external binding scheme
+
+        ( _, result ) =
+            taken (List.length binding.parameters) scheme.body []
+
+        names =
+            Naming.inMethod outside.classes types (List.map Checked.Variable order)
+
+        method =
+            shownMethod binding.method
+
+        written parameters given =
+            "(" ++ String.join ", " parameters ++ ") -> " ++ given
+    in
+    if binding.count /= List.length scheme.variables then
+        view
+            ++ " has "
+            ++ String.fromInt (List.length scheme.variables)
+            ++ " type variables, and "
+            ++ method
+            ++ " has "
+            ++ String.fromInt binding.count
+            ++ "."
+
+    else
+        view
+            ++ " needs "
+            ++ written (List.map (typeText names) (filled takes)) (typeText names result)
+            ++ ", and "
+            ++ method
+            ++ " is "
+            ++ written (List.map shapeText binding.parameters) (shapeText binding.result)
+            ++ "."
+
+
 shapeText : Shape -> String
 shapeText shape =
     case shape of
@@ -551,7 +636,7 @@ code env isLast (Code kind at op) state =
                 ( local, next ) =
                     keep env given start
             in
-            next |> hold parameter.local (Variable local) |> code env isLast rest
+            next |> hold parameter (Variable local) |> code env isLast rest
 
         Match subject tree branches ->
             match env isLast (Code kind at op) subject tree branches start
@@ -1558,7 +1643,7 @@ sharedBranches deciding state =
             (\( index, ( start, locals ) ) before ->
                 case Dict.get index deciding.branches of
                     Just ( parameters, item ) ->
-                        List.map2 (\{ local } target -> hold local (Variable target)) parameters locals
+                        List.map2 (\parameter target -> hold parameter (Variable target)) parameters locals
                             |> List.foldl (\step -> step) (mark start before)
                             |> deciding.branch item
 
@@ -1710,7 +1795,7 @@ leaf env deciding known index places state =
                 |> jump "br" start
 
         ( Nothing, Just ( parameters, item ) ) ->
-            List.map2 (\{ local } slot -> hold local slot) parameters slots
+            List.map2 hold parameters slots
                 |> List.foldl (\step -> step) next
                 |> deciding.branch item
 

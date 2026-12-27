@@ -1,6 +1,6 @@
 module Letters exposing (isDigit, isLetter, isLower, isNumber, isUpper)
 
-{-| What kind of character a code beyond 127 is, as Unicode says. A script made the table.
+{-| What kind of character a code is, as Unicode says. A script made the table for those beyond 127.
 -}
 
 import Array exposing (Array)
@@ -47,6 +47,24 @@ isNumber code =
 -}
 kind : Int -> Int
 kind code =
+    if code >= 128 then
+        inTable code
+
+    else if code >= 97 && code <= 122 then
+        2
+
+    else if code >= 65 && code <= 90 then
+        1
+
+    else if code >= 48 && code <= 57 then
+        4
+
+    else
+        0
+
+
+inTable : Int -> Int
+inTable code =
     let
         run =
             find (code * 8 + 7) 0 (Array.length starts)

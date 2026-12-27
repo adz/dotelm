@@ -7,7 +7,7 @@ open System.IO
 open System.Text.Json
 open System.Text.Json.Nodes
 open DotElm.Cli
-open DotElm.Compiler
+open DotElm.Cli.Sources
 open Xunit
 
 let private mainSource =
@@ -31,7 +31,7 @@ let private text (element: JsonElement) = element.GetString()
 let private boolean (element: JsonElement) = element.GetBoolean()
 let private whole (element: JsonElement) = element.GetInt32()
 
-type private Session(files: (string * string) list) =
+type private McpSession(files: (string * string) list) =
     let folder = Directory.CreateTempSubdirectory("dotelm mcp #").FullName
     do
         File.WriteAllText(Path.Combine(folder, "elm.json"), "{}")
@@ -87,20 +87,28 @@ type private Session(files: (string * string) list) =
             server.Dispose()
             Directory.Delete(folder, true)
 
+let private library: Native.Own = {
+    RepeatedImports = Settings.RepeatedImports.Refused
+    Folders = []
+    Code = []
+    Listed = None
+    IsLibrary = false
+}
+
 let private contentOf (reply: JsonElement) = reply |> property "result" |> property "content"
 let private textOf (reply: JsonElement) = at 0 (contentOf reply) |> property "text" |> text
 let private parsed (reply: JsonElement) = JsonDocument.Parse(textOf reply).RootElement.Clone()
 let private isError (reply: JsonElement) = reply |> property "result" |> property "isError" |> boolean
 
 let private ready (files: (string * string) list) =
-    let session = new Session(files)
+    let session = new McpSession(files)
     session.Ask(1, "initialize", """{"protocolVersion":"2024-11-05","capabilities":{}}""") |> ignore
     session.Notify "notifications/initialized"
     session
 
 [<Fact>]
 let ``initialize ping and tools list work`` () =
-    use session = new Session([ "Main.elm", mainSource ])
+    use session = new McpSession([ "Main.elm", mainSource ])
     let initialize = session.Ask(1, "initialize", """{"protocolVersion":"2025-03-26","capabilities":{}}""")
     Assert.Equal("2025-03-26", initialize |> property "result" |> property "protocolVersion" |> text)
     let ping = session.Ask(2, "ping", "")
@@ -171,12 +179,8 @@ let private served (source: string) (messages: string list) =
         Directory.CreateDirectory(Path.Combine(folder, "src")) |> ignore
         File.WriteAllText(Path.Combine(folder, "src", "Main.elm"), source)
         let state =
-            Inspect.start
-                folder
-                [ typeof<DotElm.Core.Order>.Assembly ]
-                (fun () -> Ok Libraries.catalog.Value)
-                (TestSurroundings.current ())
-            |> Result.defaultWith (DotElm.Compiler.Checking.Diagnostics.text >> failwith)
+            Inspect.start folder library [ typeof<DotElm.Core.Order>.Assembly ] (TestSurroundings.current ())
+            |> Result.defaultWith (Diagnostics.text >> failwith)
         use runner = new Evaluate.Runner(5, 268435456L, TestSurroundings.current ())
         let session = Inspect.Session(state, runner)
         use input = new MemoryStream(Text.Encoding.UTF8.GetBytes(String.concat "\n" messages))
@@ -214,10 +218,9 @@ let ``a question costs nothing again while no file has changed`` () =
     try
         Directory.CreateDirectory(Path.Combine(folder, "src")) |> ignore
         write mainSource
-        let catalog () = Ok Libraries.catalog.Value
         let state =
-            Inspect.start folder [ typeof<DotElm.Core.Order>.Assembly ] catalog (TestSurroundings.current ())
-            |> Result.defaultWith (DotElm.Compiler.Checking.Diagnostics.text >> failwith)
+            Inspect.start folder library [ typeof<DotElm.Core.Order>.Assembly ] (TestSurroundings.current ())
+            |> Result.defaultWith (Diagnostics.text >> failwith)
         use runner = new Evaluate.Runner(5, 268435456L, TestSurroundings.current ())
         let session = Inspect.Session(state, runner)
         let ask () =

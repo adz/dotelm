@@ -11,48 +11,27 @@ open DotElm.Control
 open Equipment
 open DotElm
 open DotElm.Core
-open DotElm.Compiler
-open DotElm.Compiler.Checking
+open DotElm.Tests
+open DotElm.Tests.Libraries
 open Xunit
 
 // Some of them read what is written to the console, of which there is one.
 [<assembly: CollectionBehavior(DisableTestParallelization = true)>]
 do ()
 
-let private root =
-    let rec up folder =
-        if File.Exists(Path.Combine(folder, "DotElm.slnx")) then folder else up (Path.GetDirectoryName folder)
-    up AppContext.BaseDirectory
-
-let private folder name = Path.Combine(root, "packages", name)
+let private template = Path.Combine(root, "templates", "control")
 
 let internal buildSources (main: string) (tank: string) =
-    let catalog =
-        DotElm.Cli.Catalogs.loadWith root [
-            folder "control"
-            folder "new/control/plant"
-            Path.Combine(root, "examples/control/tests/settings-library")
-        ]
-        |> DotElm.Cli.Host.run
-        |> Result.defaultWith (Diagnostics.text >> failwith)
-    let source name text : SourceFile = {
-        Id = { Package = "app"; Name = [ name ] }
-        Path = $"src/{name}.elm"
-        Text = text
-    }
-    Build.program
-        "Tank"
-        catalog
-        [ typeof<Order>.Assembly; typeof<Loop>.Assembly; typeof<Plant>.Assembly; typeof<SettingsPlant>.Assembly ]
-        [ source "Main" main; source "Tank" tank ]
-        (Build.Purpose.Run "Main.main")
-    |> Result.defaultWith failwith
+    let folders = [ Path.Combine(template, "plant"); Path.Combine(root, "examples/control/tests/settings-library") ]
+    let code = [ typeof<Plant>.Assembly; typeof<SettingsPlant>.Assembly ]
+    programWith (withLibraries folders code) [ source "Main" main; source "Tank" tank ] "Main.main"
+    |> Result.defaultWith (DotElm.Cli.Diagnostics.text >> failwith)
 
 /// The example, but ending at a fault unless a test says otherwise.
 let private build (change: string -> string) =
     let ending (text: string) = text.Replace("retry = 1000", "retry = 0")
-    let source name = change (ending (File.ReadAllText(Path.Combine(folder "new/control", "src", name + ".elm"))))
-    buildSources (source "Main") (source "Tank")
+    let text name = change (ending (File.ReadAllText(Path.Combine(template, "src", name + ".elm"))))
+    buildSources (text "Main") (text "Tank")
 
 let internal load (bytes: byte array) = Host.Load(new MemoryStream(bytes))
 let private tank = lazy (load (build id))

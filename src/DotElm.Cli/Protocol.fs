@@ -2,22 +2,33 @@
 module DotElm.Cli.Protocol
 
 open System
+open System.Collections.Generic
 open System.IO
+open System.Reflection
+open System.Runtime.Loader
 open System.Text
 open System.Text.Json
-open DotElm.Compiler
-open DotElm.Compiler.Checking
-open DotElm.Compiler.Generate
+open DotElm
+open DotElm.Cli.Sources
+open Axial
+open DotElm.Cli.Host
+
+/// The program of one build, in a context that can be unloaded when a later build replaces it.
+type Loaded(context: AssemblyLoadContext, assembly: Reflection.Assembly, image: DotElm.ElmImage) =
+    member _.Assembly = assembly
+    member _.Image = image
+    interface IDisposable with
+        member _.Dispose() = context.Unload()
 
 type State = {
     /// The project the compiler was started with, as a full path. It serves this folder and no other.
     Project: string
-    Catalog: unit -> Result<Bootstrap.Catalog, Diagnostic list>
-    Held: Held.Held
+    Library: Native.Own
+    Reload: unit -> Result<Native.Own, Diagnostic list>
     Files: Project.Reader
-    Library: Library.Library
-    BuildCache: Build.Cache
-    Loaded: Incremental.Loaded option
+    Sources: Map<ModuleId, SourceFile>
+    Version: int64
+    Loaded: Loaded option
 }
 
 type Failure = { Code: string; Message: string }
@@ -44,10 +55,6 @@ let private readProject (state: State) (asked: string) : SourceFile list =
         refuse "S005" $"There are no Elm files under {src}."
     sources
 
-let private step (state: State) edits : State * Session.Reply =
-    let held, reply = Held.step edits state.Held
-    { state with Held = held }, reply
-
 let private write (fill: Utf8JsonWriter -> unit) =
     use stream = new MemoryStream()
     // The usual encoder is for text inside a web page, and turns the arrow of every function type into an escape.
@@ -67,59 +74,34 @@ let private failure (problem: Failure) =
 
 let private answer
     (withText: bool)
-    (held: Held.Held)
-    (reply: Session.Reply)
-    (built: (Build.Work * bool * string list) option)
+    (sources: Map<ModuleId, SourceFile>)
+    (version: int64)
+    (notices: string list)
+    (diagnostics: Diagnostic list)
+    (types: string list)
+    (built: (bool * string list) option)
     =
-    let lineAt = Diagnostics.lineAt (List.ofSeq held.Sources.Values)
-    let notices = Bootstrap.notices held.Catalog held.Sources.Values
+    let lineAt = Diagnostics.lineAt (sources |> Map.toSeq |> Seq.map snd |> List.ofSeq)
     write (fun writer ->
-        writer.WriteNumber("version", reply.Version)
+        writer.WriteNumber("version", version)
         if not notices.IsEmpty then
             writer.WriteStartArray "notices"
             for notice in notices do
                 writer.WriteStringValue notice
             writer.WriteEndArray()
         writer.WritePropertyName "diagnostics"
-        writer.WriteRawValue(Diagnostics.jsonArray lineAt reply.Diagnostics, skipInputValidation = true)
-        // The application's modules that this edit reached. The others are as they were.
+        writer.WriteRawValue(Diagnostics.jsonArray lineAt diagnostics, skipInputValidation = true)
         writer.WriteStartArray "types"
-        for id in reply.Statistics.Inferred do
-            match Map.tryFind id reply.Interfaces with
-            | Some contract when id.Package = Project.package ->
-                for KeyValue(name, info) in contract.Values do
-                    writer.WriteStringValue $"{dotted id.Name}.{name} : {TypeText.scheme info.Scheme}"
-            | _ -> ()
+        for item in types do
+            writer.WriteStringValue item
         writer.WriteEndArray()
-        writer.WriteStartObject "work"
-        for stage, ids in
-            [
-                "parsed", reply.Statistics.Parsed
-                "resolved", reply.Statistics.Resolved
-                "inferred", reply.Statistics.Inferred
-                "coverage", reply.Statistics.Coverage
-            ] do
-            writer.WriteStartArray stage
-            for id in ids do
-                writer.WriteStringValue(dotted id.Name)
-            writer.WriteEndArray()
-        match built with
-        | Some(work, _, _) ->
-            for stage, ids in [ "lowered", work.Lowered; "compiled", work.Compiled ] do
-                writer.WriteStartArray stage
-                for id in ids do
-                    writer.WriteStringValue(dotted id.Name)
-                writer.WriteEndArray()
-        | None -> ()
-        writer.WriteEndObject()
         if withText then
             writer.WriteString(
                 "text",
-                (if notices.IsEmpty then "" else String.concat "\n" notices + "\n")
-                + Diagnostics.text reply.Diagnostics
+                (if notices.IsEmpty then "" else String.concat "\n" notices + "\n") + Diagnostics.text diagnostics
             )
         match built with
-        | Some(_, loaded, errors) ->
+        | Some(loaded, errors) ->
             writer.WriteStartObject "build"
             writer.WriteBoolean("loaded", loaded)
             writer.WriteStartArray "errors"
@@ -129,11 +111,11 @@ let private answer
             writer.WriteEndObject()
         | None -> ())
 
-let private status state =
+let private status (state: State) =
     write (fun writer ->
-        writer.WriteNumber("version", state.Held.Version)
+        writer.WriteNumber("version", state.Version)
         writer.WriteStartArray "sources"
-        for KeyValue(id, source) in state.Held.Sources do
+        for KeyValue(id, source) in state.Sources do
             writer.WriteStartObject()
             writer.WriteString("package", id.Package)
             writer.WriteString("module", dotted id.Name)
@@ -141,10 +123,131 @@ let private status state =
             writer.WriteEndObject()
         writer.WriteEndArray())
 
+let private memoryProject (state: State) = Path.Combine(state.Project, ".dotelm-protocol")
+
+let private sourceTexts (sources: Map<ModuleId, SourceFile>) = [
+    for KeyValue(_, source) in sources -> source.Path, source.Text
+]
+
+/// What the compiler says after an edit, from one check of the project.
+type private Said = { Errors: Diagnostic list; Notices: string list; Types: string list }
+
+let private readSaid (json: string) : Said =
+    use document = JsonDocument.Parse json
+    let texts (name: string) = [
+        for item in document.RootElement.GetProperty(name).EnumerateArray() -> item.GetString()
+    ]
+    {
+        Errors = document.RootElement.GetProperty("errors").GetString() |> Told.read
+        Notices = texts "notices"
+        Types = texts "types"
+    }
+
+let private asked (state: State) (library: Native.Own) (sources: Map<ModuleId, SourceFile>) (touched: Set<ModuleId>) =
+    let changed = [
+        for KeyValue(id, source) in sources do
+            if touched.Contains id then source.Path
+    ]
+    let wanted =
+        // A command line has room for only so many paths.
+        if changed.Length = sources.Count then
+            "service --all-types"
+        else
+            "service" :: List.map (fun (path: string) -> path.Replace(" ", "%20")) changed |> String.concat " "
+    Native.said (memoryProject state) library Project.Part.Program (sourceTexts sources) wanted
+    // A library that is wrong is told as its errors are, in place of the answer.
+    |> Flow.map (fun text ->
+        if text.StartsWith '{' then readSaid text else { Errors = Told.read text; Notices = []; Types = [] })
+
+let private changedIds (previous: Map<ModuleId, SourceFile>) (next: Map<ModuleId, SourceFile>) : Set<ModuleId> =
+    next
+    |> Map.toSeq
+    |> Seq.choose (fun (id, source) ->
+        match Map.tryFind id previous with
+        | Some before when before = source -> None
+        | _ -> Some id)
+    |> Set.ofSeq
+
+let private startImage (bytes: byte array) : Result<Loaded, string> =
+    let context = new AssemblyLoadContext("dotelm-protocol", true)
+    let stream = new MemoryStream(bytes, false)
+    let assembly = context.LoadFromStream stream
+    let image = Activator.CreateInstance(assembly.GetType("Image", true)) :?> DotElm.ElmImage
+    let loaded = new Loaded(context, assembly, image)
+    try
+        image.Start()
+        Ok loaded
+    with :? DotElm.ElmFault as fault ->
+        (loaded :> IDisposable).Dispose()
+        Error fault.Message
+
+let private checkReply
+    (withText: bool)
+    (state: State)
+    (library: Native.Own)
+    (sources: Map<ModuleId, SourceFile>)
+    (version: int64)
+    (touched: Set<ModuleId>)
+    =
+    match asked state library sources touched |> Host.run with
+    | Ok said -> answer withText sources version said.Notices said.Errors said.Types None
+    | Error reason -> refuse "S004" (reason.Trim())
+
+let private buildReply
+    (withText: bool)
+    (state: State)
+    (library: Native.Own)
+    (sources: Map<ModuleId, SourceFile>)
+    (version: int64)
+    (touched: Set<ModuleId>)
+    (name: string)
+    =
+    let next = { state with Library = library; Sources = sources; Version = version }
+    let sourceList = sources |> Map.toSeq |> Seq.map snd |> List.ofSeq
+    // The compiler makes the program while it tells of the sources, because most edits have no errors.
+    let building =
+        Flow.sync (fun () ->
+            try
+                Ok(Assembled.withTexts name (memoryProject state) library sourceList (sourceTexts sources))
+            with
+            | Host.GivenUp _
+            | Host.Mistaken _ as problem -> Error problem)
+    let said, built =
+        match Flow.zipPar (asked state library sources touched) building |> Host.run with
+        | Ok both -> both
+        | Error reason -> refuse "S004" (reason.Trim())
+    let notLoaded errors types problems =
+        next, answer withText sources version said.Notices errors types (Some(false, problems))
+    match said.Errors, built with
+    | _ :: _, _ -> notLoaded said.Errors [] []
+    | [], Error problem -> raise problem
+    | [], Ok(Error errors) -> notLoaded errors [] []
+    | [], Ok(Ok bytes) ->
+        match startImage bytes with
+        | Ok loaded ->
+            let reply = answer withText sources version said.Notices [] said.Types (Some(true, []))
+            { next with Loaded = Some loaded }, reply
+        | Error message -> notLoaded [] said.Types [ message ]
+
+let private reloadLibrary (state: State) =
+    match state.Reload() with
+    | Ok library -> library
+    | Error problems -> refuse "S004" (Diagnostics.text problems)
+
+type private Edit =
+    | Replace of ModuleId * string * string
+    | Remove of ModuleId
+
+let private applyEdit (sources: Map<ModuleId, SourceFile>) edit =
+    match edit with
+    | Replace(id, path, text) -> sources.Add(id, { Id = id; Path = path; Text = text })
+    | Remove id -> sources.Remove id
+
 let private property (element: JsonElement) (name: string) kind =
     match element.TryGetProperty name with
     | true, value when List.contains value.ValueKind kind -> value
     | _ -> refuse "S001" "Invalid JSON."
+
 let private text element name =
     let value = property element name [ JsonValueKind.String ]
     // Half of a surrogate pair is valid JSON, but is not text.
@@ -152,104 +255,11 @@ let private text element name =
         value.GetString()
     with :? InvalidOperationException ->
         refuse "S001" "Invalid JSON."
+
 let private identity element : ModuleId =
     if text element "package" <> Project.package then refuse "S001" "Invalid JSON."
     { Package = Project.package; Name = List.ofArray ((text element "module").Split '.') }
 
-/// The state before anything has been asked, with the libraries already checked. `project` is the one folder it serves.
-let startWith
-    (project: string)
-    (assemblies: Reflection.Assembly list)
-    (catalog: unit -> Result<Bootstrap.Catalog, Diagnostic list>)
-    : Result<State, Diagnostic list> =
-    catalog ()
-    |> Result.bind (fun found ->
-        Held.withLibraries found
-        |> Result.map (fun (held, _) ->
-            let project = withoutTrailingSeparators (Path.GetFullPath project)
-            {
-                Project = project
-                Catalog = catalog
-                Held = held
-                Files = Project.sourcesReader project
-                Library = Library.load assemblies
-                BuildCache = Build.empty
-                Loaded = None
-            }))
-
-let start project catalog = startWith project [ typeof<DotElm.Core.Order>.Assembly ] catalog
-
-let private incrementalBuild (state: State) (reply: Session.Reply) name roots main =
-    Build.incremental
-        name
-        state.Library
-        state.Held.Catalog
-        state.Held.Snapshot
-        reply.Interfaces
-        roots
-        main
-        state.BuildCache
-        false
-        false
-
-let private compile (withText: bool) (state: State) (reply: Session.Reply) name main roots =
-    let noWork: Build.Work = { Lowered = []; Compiled = [] }
-    let answer work loaded errors = state, answer withText state.Held reply (Some(work, loaded, errors))
-    let find (qualified: string) =
-        let at = qualified.LastIndexOf '.'
-        if at < 1 || at = qualified.Length - 1 then
-            Error $"There is no definition {qualified}."
-        else
-            let home = qualified.Substring(0, at).Split '.' |> List.ofArray
-            match
-                state.Held.Sources |> Map.toSeq |> Seq.tryPick (fun (id, _) -> if id.Name = home then Some id else None)
-            with
-            | Some id -> Ok { Module = id; Name = qualified.Substring(at + 1) }
-            | None -> Error $"There is no definition {qualified}."
-    let targets =
-        match main, roots with
-        | Some main, _ -> find main |> Result.map (fun main -> [], Some main)
-        | None, Some roots ->
-            (Ok [], roots)
-            ||> List.fold (fun found root ->
-                match found, find root with
-                | Ok found, Ok root -> Ok(found @ [ root ])
-                | Error error, _
-                | _, Error error -> Error error)
-            |> Result.map (fun roots -> roots, None)
-        | None, None ->
-            Ok(
-                [
-                    for KeyValue(id, _) in state.Held.Sources do
-                        match Map.tryFind id reply.Interfaces with
-                        | Some contract ->
-                            for KeyValue(_, info) in contract.Values do
-                                if info.Kind = ValueKind.Definition then info.Name
-                        | None -> ()
-                ],
-                None
-            )
-    if not reply.Diagnostics.IsEmpty then
-        answer noWork false []
-    else
-        match targets with
-        | Error problem -> answer noWork false [ problem ]
-        | Ok(roots, main) ->
-            match incrementalBuild state reply name roots main with
-            | Error problems -> answer noWork false problems
-            | Ok(cache, bundle, work) ->
-                let loaded =
-                    match state.Loaded with
-                    | Some previous -> Incremental.replace previous bundle
-                    | None -> Incremental.load bundle
-                try
-                    loaded.Image.Start()
-                    { state with BuildCache = cache; Loaded = Some loaded }, snd (answer work true [])
-                with :? DotElm.ElmFault as problem ->
-                    (loaded :> IDisposable).Dispose()
-                    { state with BuildCache = cache }, snd (answer work false [ problem.Message ])
-
-/// The build's name, main and roots, read from a request.
 let private buildTargets (root: JsonElement) : string * string option * string list option =
     let name = text root "name"
     if
@@ -271,6 +281,35 @@ let private buildTargets (root: JsonElement) : string * string option * string l
             ]
     name, main, roots
 
+let private readEdits (root: JsonElement) : Edit list = [
+    for item in (property root "edits" [ JsonValueKind.Array ]).EnumerateArray() do
+        if item.ValueKind <> JsonValueKind.Object then refuse "S001" "Invalid JSON."
+        match text item "op" with
+        | "replace" -> Replace(identity item, text item "path", text item "text")
+        | "remove" -> Remove(identity item)
+        | _ -> refuse "S001" "Invalid JSON."
+]
+
+/// The state before anything has been asked. `project` is the one folder it serves.
+let startWith
+    (project: string)
+    (library: Native.Own)
+    (reload: unit -> Result<Native.Own, Diagnostic list>)
+    : Result<State, Diagnostic list> =
+    let project = withoutTrailingSeparators (Path.GetFullPath project)
+    Ok {
+        Project = project
+        Library = library
+        Reload = reload
+        Files = Project.sourcesReader project
+        Sources = Map.empty
+        Version = 0L
+        Loaded = None
+    }
+
+let start (project: string) (library: Native.Own) : Result<State, Diagnostic list> =
+    startWith project library (fun () -> Ok library)
+
 /// Answers one request. A request that is refused leaves the state exactly as it was.
 let handle (state: State) (line: string) : State * string =
     try
@@ -288,42 +327,44 @@ let handle (state: State) (line: string) : State * string =
         | "status" -> state, status state
         | "check" ->
             let sources = readProject state (text root "project")
-            let next, reply = step state (Held.edits sources state.Held)
-            next, answer true next.Held reply None
+            let nextSources = sources |> List.map (fun source -> source.Id, source) |> Map.ofList
+            let version = state.Version + 1L
+            let touched = changedIds state.Sources nextSources
+            let reply = checkReply true state state.Library nextSources version touched
+            { state with Sources = nextSources; Version = version }, reply
         | "buildProject" ->
             let sources = readProject state (text root "project")
-            let next, reply = step state (Held.edits sources state.Held)
-            let name, main, roots = buildTargets root
-            compile true next reply name main roots
+            let nextSources = sources |> List.map (fun source -> source.Id, source) |> Map.ofList
+            let version = state.Version + 1L
+            let touched = changedIds state.Sources nextSources
+            let name, _, _ = buildTargets root
+            let next, reply = buildReply true state state.Library nextSources version touched name
+            next, reply
         | "edit"
         | "build" as operation ->
             match (property root "version" [ JsonValueKind.Number ]).TryGetInt64() with
-            | true, version when version = state.Held.Version + 1L -> ()
+            | true, version when version = state.Version + 1L -> ()
             | _ -> refuse "S003" "Stale version."
-            let edits = [
-                for item in (property root "edits" [ JsonValueKind.Array ]).EnumerateArray() do
-                    if item.ValueKind <> JsonValueKind.Object then refuse "S001" "Invalid JSON."
-                    match text item "op" with
-                    | "replace" ->
-                        Session.Replace { Id = identity item; Path = text item "path"; Text = text item "text" }
-                    | "remove" -> Session.Remove(identity item)
-                    | _ -> refuse "S001" "Invalid JSON."
-            ]
-            let configuration = if operation = "build" then Some(buildTargets root) else None
-            let reload =
-                if (property root "reloadCatalog" [ JsonValueKind.True; JsonValueKind.False ]).GetBoolean() then
-                    match state.Catalog() with
-                    | Ok catalog -> [ Session.Reconfigure catalog ]
-                    | Error problems -> refuse "S004" (Diagnostics.text problems)
-                else
-                    []
-            let next, reply = step state (reload @ edits)
-            match configuration with
-            | None -> next, answer false next.Held reply None
-            | Some(name, main, roots) -> compile false next reply name main roots
+            let version = state.Version + 1L
+            let edits = readEdits root
+            let reload = (property root "reloadCatalog" [ JsonValueKind.True; JsonValueKind.False ]).GetBoolean()
+            let library = if reload then reloadLibrary state else state.Library
+            let nextSources = List.fold applyEdit state.Sources edits
+            let touched = changedIds state.Sources nextSources
+            match operation with
+            | "edit" ->
+                let reply = checkReply false state library nextSources version touched
+                { state with Library = library; Sources = nextSources; Version = version }, reply
+            | _ ->
+                let name, _, _ = buildTargets root
+                buildReply false state library nextSources version touched name
         | _ -> refuse "S001" "Invalid JSON."
-    with Refused problem ->
-        state, failure problem
+    with
+    | Refused problem -> state, failure problem
+    // Whoever asked hears why there is no answer. Without this the connection would only close.
+    | Host.GivenUp reason
+    | Host.Mistaken reason -> state, failure { Code = "S004"; Message = reason.Trim() }
+    | error -> state, failure { Code = "S004"; Message = "The compiler failed: " + error.Message }
 
 /// Reads diagnostics back from a reply.
 let diagnostics (items: JsonElement) : Diagnostic list =
@@ -346,12 +387,7 @@ let diagnostics (items: JsonElement) : Diagnostic list =
                 Hint = text item "hint"
                 Related = [
                     for related in item.GetProperty("related").EnumerateArray() ->
-                        {
-                            Path = text related "path"
-                            Range = range related
-                            Message = text related "message"
-                            Origin = None
-                        }
+                        { Path = text related "path"; Range = range related; Message = text related "message" }
                 ]
             }
     ]

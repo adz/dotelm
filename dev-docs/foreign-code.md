@@ -120,7 +120,7 @@ Two threads can read the same values:
 - A finished program changes a value in place only while it has one holder ([core.md](core.md)). What two threads can both
   reach has two, so it never changes again. A list's tail is written only by `ElmList.Builder`, before the list is handed on.
 - Top-level values without type variables are all worked out in `Start`, on one thread, before anything runs.
-  A generic one is worked out when first used, without a lock (`Emit.WriteAccessor`): two threads may both work it
+  A generic one is worked out when first used, without a lock (`Assembler`): two threads may both work it
   out. That only costs time, because it is pure and its state is written after its value, both volatile. It would
   matter if a calculation were stopped halfway, which the checks for stopping must keep in mind.
 - `Stack` counts its further threads per thread (`ThreadStatic`), so a deep calculation on a set-aside thread works.

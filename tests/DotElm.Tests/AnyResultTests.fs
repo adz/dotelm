@@ -4,8 +4,13 @@ module DotElm.Tests.AnyResultTests
 open System
 open System.IO
 open System.Text.Json
+open DotElm.Cli
 open DotElm.Core
 open Xunit
+
+let private invoke arguments =
+    let code, output, errors = Screen.capture (fun () -> Program.main (List.toArray arguments))
+    code, output, errors
 
 let private answers (code: string) =
     let folder = Directory.CreateTempSubdirectory "dotelm-any-"
@@ -15,8 +20,7 @@ let private answers (code: string) =
             let path = Path.Combine(folder.FullName, path)
             Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
             File.WriteAllText(path, text)
-        let _, output, errors =
-            VerificationTests.invoke [ "prove"; "--project"; folder.FullName; "--full"; "--format"; "json" ]
+        let _, output, errors = invoke [ "prove"; "--project"; folder.FullName; "--full"; "--format"; "json" ]
         Assert.True((errors = ""), errors)
         output
     finally

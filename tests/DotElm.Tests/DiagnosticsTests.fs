@@ -1,13 +1,21 @@
 module DotElm.Tests.DiagnosticsTests
 
-open DotElm.Compiler
-open DotElm.Compiler.Checking
+open DotElm.Cli
+open DotElm.Cli.Sources
 open DotElm.Tests.MarkedSource
 open Xunit
 
 let private equal (expected: string) (actual: string) = Assert.Equal(expected, actual)
-let private typeError path range index expected found related =
-    Diagnostics.create "T001" path range index expected found related
+let private typeError path range index expected found related : Diagnostic = {
+    Id = $"{path}:{range.Start.Offset}:T001:{index}"
+    Code = "T001"
+    Path = path
+    Range = range
+    Expected = expected
+    Found = found
+    Hint = "Change this expression to match the expected type."
+    Related = related
+}
 
 [<Fact>]
 let ``marks are counted in code points across and UTF-16 units along`` () =
@@ -61,7 +69,16 @@ let private at offset = {
 
 [<Fact>]
 let ``errors are ordered by path, place, code and then creation, once each`` () =
-    let error path offset code index found = Diagnostics.create code path (at offset) index "e" found []
+    let error path offset code index found : Diagnostic = {
+        Id = $"{path}:{offset}:{code}:{index}"
+        Code = code
+        Path = path
+        Range = at offset
+        Expected = "e"
+        Found = found
+        Hint = ""
+        Related = []
+    }
     let errors = [
         error "b.elm" 0 "T001" 0 "6"
         error "a.elm" 10 "T001" 1 "4"
@@ -81,16 +98,14 @@ let ``errors are ordered by path, place, code and then creation, once each`` () 
     Assert.DoesNotContain("repeated", Diagnostics.json (fun _ _ -> None) errors)
 
 [<Fact>]
-let ``related places are in source order and keep their origin to themselves`` () =
-    let origin = OriginKey.Value { Module = { Package = "app"; Name = [ "Secret" ] }; Name = "x" }
-    let related offset message = { Path = "A.elm"; Range = at offset; Message = message; Origin = Some origin }
+let ``related places are in source order`` () =
+    let related offset message : Related = { Path = "A.elm"; Range = at offset; Message = message }
     let error = typeError "M.elm" (at 2) 0 "Int" "Bool" [ related 9 "Second."; related 4 "First." ]
     equal
         ("M.elm:1:3: T001: expected Int; found Bool. Change this expression to match the expected type.\n"
          + "  A.elm:1:5: First.\n  A.elm:1:10: Second.\n")
         (Diagnostics.text [ error ])
     let json = Diagnostics.json (fun _ _ -> None) [ error ]
-    Assert.DoesNotContain("Secret", json)
     Assert.EndsWith(
         """[{"path":"A.elm","range":{"start":{"offset":4,"line":1,"column":5},"end":{"offset":5,"line":1,"column":6}},"message":"First."},{"path":"A.elm","range":{"start":{"offset":9,"line":1,"column":10},"end":{"offset":10,"line":1,"column":11}},"message":"Second."}]}]}"""
         + "\n",

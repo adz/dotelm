@@ -12,24 +12,32 @@ open System.Threading
 open System.Threading.Tasks
 open DotElm
 open DotElm.Core
-open DotElm.Compiler
-open DotElm.Compiler.Checking
-open DotElm.Compiler.Generate
+open DotElm.Cli
+open DotElm.Cli.Sources
+open DotElm.Tests
+open DotElm.Tests.Libraries
 open DotElm.Tests.Things
 open Xunit
 
-let private catalog =
+let private library =
     lazy
-        (let things =
-            """{ "type": "package", "name": "demo/things", "version": "1.0.0", "exposed-modules": [ "Things" ], "elm-version": "0.19.0 <= v < 0.20.0", "dependencies": { "elm/core": "1.0.0 <= v < 2.0.0" } }"""
-         let source =
+        (let folder = Directory.CreateTempSubdirectory("dotelm-package-").FullName
+         Directory.CreateDirectory(Path.Combine(folder, "src")) |> ignore
+         File.WriteAllText(
+             Path.Combine(folder, "elm.json"),
+             """{ "type": "package", "name": "demo/things", "version": "1.0.0", "exposed-modules": [ "Things" ], "elm-version": "0.19.0 <= v < 0.20.0", "dependencies": { "elm/core": "1.0.0 <= v < 2.0.0" } }"""
+         )
+         File.WriteAllText(
+             Path.Combine(folder, "src/Things.elm"),
              "foreign module Things exposing (note)\n\nimport Task exposing (Task)\n\nnote : String -> Task x ()\n"
-         match
-             Libraries.build (Libraries.files ())
-             |> Bootstrap.extend "things" (Map.ofList [ "elm.json", things; "src/Things.elm", source ])
-         with
-         | Ok found -> found
-         | Error problems -> failwith (Diagnostics.text problems))
+         )
+         AppDomain.CurrentDomain.ProcessExit.Add(fun _ ->
+             try
+                 Directory.Delete(folder, true)
+             with _ ->
+                 ())
+         Libraries.withLibraries [ folder ] [ typeof<Meter>.Assembly ])
+
 let private header =
     """module Main exposing (..)
 import Array
@@ -60,25 +68,10 @@ import Url.Builder
 import Url.Parser as P exposing ((</>), (<?>))
 import Url.Parser.Query as Q
 """
-let private make text roots main =
-    let source = { Id = { Package = "app"; Name = [ "Main" ] }; Path = "src/Main.elm"; Text = header + text }
-    let snapshot, reply = Session.empty catalog.Value |> Session.update 1L [ Session.Replace source ]
-    Assert.Equal("", Diagnostics.text reply.Diagnostics)
-    let library = Library.load [ typeof<Order>.Assembly; typeof<Meter>.Assembly ]
-    match
-        Build.run
-            "Program"
-            library
-            catalog.Value
-            snapshot
-            reply.Interfaces
-            (roots |> List.map (fun name -> { Module = source.Id; Name = name }))
-            (main |> Option.map (fun name -> { Module = source.Id; Name = name }))
-    with
-    | Error problems -> failwith (String.Join("\n", problems))
-    | Ok image ->
-        Assert.Equal<string list>([], Generated.verify image)
-        Generated.Running image
+let private mainSource text = source "Main" (header + text)
+
+let private make text _ _ = Generated.Running(Generated.imageWith library.Value [ mainSource text ])
+
 /// Works out every expression in one program, and compares all of them.
 let private shows definitions (wanted: (string * string) list) =
     let text =
@@ -498,7 +491,8 @@ let ``a page may be very deep`` () =
 
 /// What a program notes down with these services, and a clock that skips the waiting.
 let private notes text (add: Services -> Services) =
-    let program = make text [] (Some "main")
+    let image = Generated.finishedWith library.Value [ mainSource text ] "Main.main"
+    let program = Generated.Running image
     let notes = Notes()
     use stop = new CancellationTokenSource(TimeSpan.FromSeconds 60.)
     Assert.Equal(

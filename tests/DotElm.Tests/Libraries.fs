@@ -1,89 +1,82 @@
-/// Checks the pinned libraries, and small applications beside them, the way a whole project is checked.
+/// Small programs beside the libraries that come with the tool, for the compiler as it is now.
 module DotElm.Tests.Libraries
 
 open System
 open System.IO
-open System.Security.Cryptography
-open System.Text
-open DotElm.Compiler
-open DotElm.Compiler.Checking
+open System.Reflection
+open System.Text.RegularExpressions
+open Axial
+open DotElm.Cli
+open DotElm.Cli.Sources
 
 let root = Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, "../.."))
-/// The compiler in Elm as a program. Making it takes a minute, so all tests wait for the same one.
-let quickCompiler = lazy (DotElm.Cli.Native.compiler |> DotElm.Cli.Host.run |> Result.defaultWith failwith)
 
-let files () =
-    DotElm.Cli.Catalogs.read root [ "library-signatures" ]
-    |> DotElm.Cli.Host.run
-    |> Result.defaultWith (string >> failwith)
+/// The compiler as a program. Making it takes half a minute, so all tests wait for the same one.
+let quickCompiler = lazy (Native.compilerWith "-O0" |> Host.run |> Result.defaultWith failwith)
 
-/// The library in a folder, beside the pinned ones.
-let withLibrary folder = DotElm.Cli.Catalogs.loadWith root [ folder ] |> DotElm.Cli.Host.run
+/// The project has the libraries that come with the tool, and may import from every package.
+let own: Native.Own = {
+    RepeatedImports = Settings.RepeatedImports.Refused
+    Folders = []
+    Code = []
+    Listed = None
+    IsLibrary = false
+}
 
-let build files =
-    match Bootstrap.create files with
-    | Ok catalog -> catalog
-    | Error problems -> failwith (Diagnostics.text problems)
+/// The same with the libraries in these folders, and their .NET code.
+let withLibraries folders (code: Assembly list) = { own with Folders = folders; Code = code }
 
-/// The pinned libraries, for every test that does not change them. Nothing here can be changed, so tests share it.
-let catalog = lazy build (files ())
-let private checkedLibraries =
+/// A project without files of its own. What a test compiles goes to the compiler beside it.
+let nowhere =
     lazy
-        (let snapshot, reply = Session.empty catalog.Value |> Session.update 0L []
-         if not reply.Diagnostics.IsEmpty then failwith (Diagnostics.text reply.Diagnostics)
-         snapshot,
-         Session.modules snapshot
-         |> Map.map (fun _ item -> Core.Lower.run (Bootstrap.meanings catalog.Value) reply.Interfaces item))
+        (quickCompiler.Force() |> ignore
+         let folder = Directory.CreateTempSubdirectory("dotelm-nowhere-").FullName
+         AppDomain.CurrentDomain.ProcessExit.Add(fun _ -> Directory.Delete(folder, true))
+         folder)
 
-/// The libraries checked, ready for an application to be added.
-let withLibraries () = fst checkedLibraries.Value
+/// An application module with this name.
+let source name text : SourceFile = {
+    Id = { Package = "app"; Name = List.ofArray ((name: string).Split '.') }
+    Path = "src/" + name.Replace('.', '/') + ".elm"
+    Text = text
+}
 
-/// The core of the libraries and of these application modules, with their interfaces.
-let coreOf (application: SourceFile list) =
-    let libraries, core = checkedLibraries.Value
-    let snapshot, reply = Session.update 1L (List.map Session.Replace application) libraries
-    if not reply.Diagnostics.IsEmpty then failwith (Diagnostics.text reply.Diagnostics)
-    let modules =
-        Session.modules snapshot
-        |> Map.map (fun id item ->
-            match Map.tryFind id core with
-            | Some known -> known
-            | None -> Core.Lower.run (Bootstrap.meanings catalog.Value) reply.Interfaces item)
-    modules, reply.Interfaces
-
-let problemsOf files =
-    match Bootstrap.create files with
-    | Ok _ -> []
-    | Error problems -> problems
-
-/// Replaces the only occurrence of some text in one file.
-let change path (before: string) (after: string) (files: Map<string, string>) =
-    let text = files[path]
-    let parts = text.Split before
-    if parts.Length <> 2 then failwith $"'{before}' occurs {parts.Length - 1} times in {path}"
-    files.Add(path, String.Join(after, parts))
-
-/// Changes a library source and the hash that pins it, which only a test may do.
-let changeSource signatures path before after (files: Map<string, string>) =
-    let hash (text: string) = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes text))
-    let changed = change path before after files
-    change signatures (hash files[path]) (hash changed[path]) changed
+/// A module with rules, which is read from `checks`.
+let rules name text = { source name text with Path = "checks/" + (name: string).Replace('.', '/') + ".elm" }
 
 /// An application module, named by its own header.
 let moduleOf (text: string) : SourceFile =
-    let name =
-        match (Parser.parsePartial text).Tree with
-        | Some tree -> tree.Header.Value.Name.Value
-        | None -> failwith "the header does not parse"
-    { Id = { Package = "app"; Name = name }; Path = String.Join("/", name) + ".elm"; Text = text }
+    let header = Regex.Match(text, @"^(?:port |foreign |effect )?module\s+([\w.]+)", RegexOptions.Multiline)
+    if not header.Success then failwith "There is no line that names the module."
+    source header.Groups[1].Value text
 
-/// Checks every library module and these application modules.
-let checkAll catalog (application: string list) : Session.Reply = Session.check (List.map moduleOf application) catalog
+let textsOf (sources: SourceFile list) = sources |> List.map (fun source -> source.Path, source.Text)
 
-let errors (reply: Session.Reply) = reply.Diagnostics
-let errorsIn (name: string) (reply: Session.Reply) =
-    reply.Diagnostics |> List.filter (fun item -> item.Path = name.Replace('.', '/') + ".elm")
-let contract (name: string) (reply: Session.Reply) =
-    reply.Interfaces |> Map.pick (fun id contract -> if String.Join(".", id.Name) = name then Some contract else None)
-let published (name: string) (reply: Session.Reply) =
-    reply.Interfaces |> Map.exists (fun id _ -> String.Join(".", id.Name) = name)
+/// What the compiler answers to a wish about these modules. With an error in them, `Told.read` reads the answer.
+let said (library: Native.Own) (sources: SourceFile list) (wish: string) : string =
+    Native.said nowhere.Value library Project.Part.Everything (textsOf sources) wish
+    |> Host.run
+    |> Result.defaultWith failwith
+
+/// The errors in these modules.
+let errorsWith library sources : Diagnostic list = said library sources "check" |> Told.read
+let errorsOf sources = errorsWith own sources
+
+/// The project that these modules make as a finished .NET program. `main` is what it runs.
+let programWith (library: Native.Own) (sources: SourceFile list) (main: string) : Result<byte array, Diagnostic list> =
+    let folder = Directory.CreateTempSubdirectory "dotelm-finished-"
+    try
+        for source in sources do
+            let path = Path.Combine(folder.FullName, source.Path)
+            Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
+            File.WriteAllText(path, source.Text)
+        quickCompiler.Force() |> ignore
+        Assembled.build id "Program" folder.FullName library sources (Assembled.Run main)
+    finally
+        folder.Delete true
+
+/// The same, loaded. It fails with the errors when there are any.
+let loadedWith library sources main : DotElm.ElmImage =
+    programWith library sources main
+    |> Result.defaultWith (Diagnostics.text >> failwith)
+    |> fun image -> DotElm.Host.Load(new MemoryStream(image))

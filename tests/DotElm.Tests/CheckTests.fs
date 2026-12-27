@@ -7,7 +7,6 @@ open System.Collections.Concurrent
 open System.Threading
 open Axial
 open DotElm.Cli
-open DotElm.Compiler.Checking
 open Xunit
 
 let private stock condition =
@@ -229,13 +228,13 @@ let ``without rules or tests it says so`` () =
 [<Fact>]
 let ``saving a file gives a new answer`` () =
     inProject [ "src/Stock.elm", stock strong ] (fun folder ->
-        let catalog =
-            Catalogs.load Project.libraries
-            |> Host.run
-            |> Result.bind Project.withTests
-            |> Result.defaultWith (fun _ -> failwith "catalog")
         let checker =
-            Everything.Checker(folder, catalog, [ typeof<DotElm.Core.Order>.Assembly ], TestSurroundings.current ())
+            Everything.Checker(
+                folder,
+                DotElm.Tests.Libraries.own,
+                [ typeof<DotElm.Core.Order>.Assembly ],
+                TestSurroundings.current ()
+            )
         use stop = new CancellationTokenSource(TimeSpan.FromMinutes 1.)
         use said = new BlockingCollection<string>()
         let watching =
@@ -257,18 +256,14 @@ let ``saving a file gives a new answer`` () =
 
 /// A checker of its own each time, as when the tool starts again, with a memory in the project's folder.
 let private startAgain (folder: string) (key: byte) =
-    let catalog =
-        Catalogs.load Project.libraries
-        |> Host.run
-        |> Result.bind Project.withTests
-        |> Result.defaultWith (fun _ -> failwith "catalog")
     let place: Remembered.Place = {
         Project = folder
         Path = Path.Combine(folder, "obj", "checked")
         Key = Array.create 32 key
     }
     let assemblies = [ typeof<DotElm.Core.Order>.Assembly ]
-    let checker = Everything.Checker(folder, catalog, assemblies, TestSurroundings.current (), memory = place)
+    let checker =
+        Everything.Checker(folder, DotElm.Tests.Libraries.own, assemblies, TestSurroundings.current (), memory = place)
     let sources = (Project.checksReader folder).Read() |> Host.run |> Result.defaultWith (string >> failwith)
     let answer = checker.Check sources
     let gaps everywhere =

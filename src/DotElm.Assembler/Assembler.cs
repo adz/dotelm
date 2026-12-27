@@ -156,6 +156,7 @@ public static class Assembler
                 }
             }
             symbols.Method(method.Source.Of(text), locals, code.Points);
+            symbols.Names(code.Names, code.Bytes.Length);
         }
     }
 

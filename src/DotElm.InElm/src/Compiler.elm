@@ -1,29 +1,39 @@
-module Compiler exposing (compiled)
+module Compiler exposing (Reply(..), compiled, talk)
 
 {-| From the texts of a project to a program: in C, or as the text of a .NET assembly.
 -}
 
 import Catalog exposing (Catalog)
+import Changes
 import Checked exposing (GlobalName, Type(..), TypeName, typeName)
 import Classes
+import Commented
 import Core exposing (Definition, Expr(..), Module)
 import CoreTold
 import Dict exposing (Dict)
+import Editor
+import Effects
 import Finishing
 import Flattening
+import Formatted
 import Inlining
 import Instructions
 import Joining
+import Missing
 import Native
 import NativeLibrary
+import Offered
 import Project exposing (Extent(..))
+import Proof.Review as Review
 import Provided exposing (Provided)
-import Reports exposing (Diagnostic)
+import Proving
 import Set exposing (Set)
 import Shortcuts
 import Starting
 import Suites
 import Told
+import Uses
+import Watched
 
 
 {-| For a program in C, `wanted` has the full name of the function that the part written by hand calls as `MAIN`, and
@@ -36,7 +46,8 @@ With `--unless-rules`, a project that has something to prove gets no program.
 
 For `core` it is every module that the project needs, as `CoreTold` writes them, or every error as `Told` does.
 
-For `check` the answer is every error, as `Told` writes them, and no program.
+For `check` the answer is every error, as `Told` writes them, and no program. For `service`, with the paths of the
+changed modules, it is all that the running compiler tells after an edit, as one JSON object.
 
 With each can come `--last-import-counts`, by which a type can be named in two imports, `--library` for a project
 that is one, and `--listed=` with the names of the only packages that the project may import from, with commas between.
@@ -46,47 +57,326 @@ A file has its path and its text. The answer says whether it is a program or wha
 -}
 compiled : String -> List ( String, String ) -> List ( String, String ) -> ( Bool, String )
 compiled wanted libraries files =
-    case Catalog.read (Dict.fromList libraries) of
-        Err fault ->
-            ( False, fault )
+    let
+        ( options, words ) =
+            String.words wanted |> List.partition (String.startsWith "--")
+    in
+    case Formatted.answer options words files of
+        Just answer ->
+            resultText answer
 
-        Ok catalog ->
+        Nothing ->
+            case Catalog.read (Dict.fromList libraries) of
+                Err fault ->
+                    ( False, fault )
+
+                Ok catalog ->
+                    let
+                        settings =
+                            settingsOf options
+
+                        read =
+                            project settings catalog files
+
+                        answer =
+                            case words of
+                                "editor" :: question ->
+                                    Ok (Editor.answer settings catalog (List.map written files) question)
+
+                                "service" :: changed ->
+                                    Ok (forService options settings catalog files changed)
+
+                                "docs" :: question ->
+                                    Offered.answer catalog (List.map written files) options question
+
+                                [ "changes" ] ->
+                                    Ok (Changes.lines files)
+
+                                [ "docpages" ] ->
+                                    Ok (Formatted.docPages catalog (List.map written files))
+
+                                [ "check" ] ->
+                                    Ok (everyError settings catalog files)
+
+                                [ "core" ] ->
+                                    coreOrErrors settings catalog files
+
+                                "uses" :: names ->
+                                    uses settings catalog libraries files names |> Result.mapError List.singleton
+
+                                [ "tests" ] ->
+                                    provided libraries
+                                        |> Result.andThen (forTests (List.member "--unless-rules" options) read)
+
+                                "effects" :: main ->
+                                    provided libraries
+                                        |> Result.andThen (effects read (List.map named main |> List.head))
+
+                                "dotnet" :: main ->
+                                    provided libraries
+                                        |> Result.andThen
+                                            (forDotNet
+                                                (List.member "--watched" options)
+                                                read
+                                                (List.map named main |> List.head)
+                                            )
+
+                                [ "native", main ] ->
+                                    read (\_ _ -> Ok Nothing)
+                                        |> Result.andThen (commandInC (named main))
+
+                                names ->
+                                    read (\_ _ -> Ok Nothing)
+                                        |> Result.andThen (inC (List.map named names))
+                    in
+                    resultText answer
+
+
+resultText : Result (List String) String -> ( Bool, String )
+resultText answer =
+    case answer of
+        Ok text ->
+            ( True, text )
+
+        Err faults ->
+            ( False, String.join "\n" faults )
+
+
+{-| What the program says: questions, with what to do with the answers, or its last word, and whether that is good.
+-}
+type Reply
+    = Asks String (List String -> Reply)
+    | Ends Bool String
+
+
+{-| The same as `compiled`, and `prove`, which gives every rule of the project and whether it holds. For that it asks
+for
+what the solver says and what programs do. With `--quick` it only takes the time that nobody notices. With `--review` it
+also says what changed in the rules since those of the library file `earlier-rules`, which `review-title` names.
+-}
+talk : String -> List ( String, String ) -> List ( String, String ) -> Reply
+talk wanted libraries files =
+    let
+        ( options, words ) =
+            String.words wanted |> List.partition (String.startsWith "--")
+    in
+    case words of
+        [ "prove" ] ->
+            case Catalog.read (Dict.fromList libraries) of
+                Ok catalog ->
+                    proving options catalog libraries files
+
+                Err fault ->
+                    Ends False fault
+
+        [ "missing" ] ->
+            case Catalog.read (Dict.fromList libraries) of
+                Ok catalog ->
+                    missing options catalog libraries files
+
+                Err fault ->
+                    Ends False fault
+
+        _ ->
+            compiled wanted libraries files |> (\( isGood, text ) -> Ends isGood text)
+
+
+missing : List String -> Catalog -> List ( String, String ) -> List ( String, String ) -> Reply
+missing options catalog libraries files =
+    case ( optionInt "--count=" 50 options, optionInt "--seed=" 217 options ) of
+        ( Just count, Just seed ) ->
+            if count < 1 || count > 2000 then
+                Ends False "Mutation count must be between 1 and 2000; reduce --count."
+
+            else
+                case provided libraries of
+                    Err faults ->
+                        Ends False (String.join "\n" faults)
+
+                    Ok given ->
+                        let
+                            sources =
+                                List.map written files
+
+                            generated =
+                                List.map (\path -> written ( path, "" )) [ Starting.path, Suites.path ]
+
+                            paths =
+                                pathsOf catalog (generated ++ sources)
+
+                            searched =
+                                options
+                                    |> List.filter (String.startsWith "--searched=")
+                                    |> List.head
+                                    |> Maybe.map
+                                        (String.dropLeft 11
+                                            >> String.split ","
+                                            >> List.filter ((/=) "")
+                                            >> Set.fromList
+                                        )
+                                    |> Maybe.withDefault Set.empty
+
+                            withOwn { home } found =
+                                Dict.insert ( home.package, home.name )
+                                    ("Generated/" ++ String.join "/" home.name ++ ".elm")
+                                    found
+
+                            pathsFor parts =
+                                parts
+                                    |> List.foldl
+                                        (\owner found ->
+                                            let
+                                                home =
+                                                    owner.home
+
+                                                key =
+                                                    ( home.package, home.name )
+
+                                                originalKey =
+                                                    case home.name of
+                                                        "$MutationOriginal" :: rest ->
+                                                            ( home.package, rest )
+
+                                                        _ ->
+                                                            key
+                                            in
+                                            if Dict.member key found then
+                                                found
+
+                                            else
+                                                case Dict.get originalKey found of
+                                                    Just path ->
+                                                        Dict.insert key path found
+
+                                                    Nothing ->
+                                                        Dict.insert key
+                                                            ("Generated/" ++ String.join "/" home.name ++ ".elm")
+                                                            found
+                                        )
+                                        paths
+
+                            make parts roots =
+                                { catalog = catalog
+                                , paths = roots |> List.foldl withOwn (pathsFor parts)
+                                , modules = parts
+                                }
+                                    |> inDotNet False roots Nothing given
+                                    |> Result.withDefault ""
+
+                            makeTests parts =
+                                let
+                                    programName =
+                                        named "Generated.Tests.program"
+                                in
+                                case exposed parts |> List.filter (\{ name } -> name == programName) of
+                                    [ program ] ->
+                                        { catalog = catalog, paths = paths, modules = parts }
+                                            |> inDotNet False [] (Just program) given
+                                            |> Result.withDefault ""
+
+                                    _ ->
+                                        ""
+                        in
+                        Missing.asking
+                            { catalog = catalog
+                            , settings = settingsOf options
+                            , sources = sources
+                            , given = given
+                            , paths = paths
+                            , make = make
+                            , makeTests = makeTests
+                            , count = count
+                            , seed = seed
+                            , searched = searched
+                            }
+                            |> Proving.conversation identity
+                            |> spoken
+
+        _ ->
+            Ends False "--count and --seed take whole numbers."
+
+
+optionInt : String -> Int -> List String -> Maybe Int
+optionInt prefix fallback options =
+    case options |> List.filter (String.startsWith prefix) |> List.head of
+        Nothing ->
+            Just fallback
+
+        Just option ->
+            String.dropLeft (String.length prefix) option |> String.toInt
+
+
+proving : List String -> Catalog -> List ( String, String ) -> List ( String, String ) -> Reply
+proving options catalog libraries files =
+    let
+        sources =
+            List.map written files
+
+        paths =
+            pathsOf catalog sources
+    in
+    case ( Project.cores Reached (settingsOf options) catalog sources (\_ -> Ok Nothing), provided libraries ) of
+        ( Err ( errors, [] ), _ ) ->
+            Ends True (Told.lines errors)
+
+        ( Err ( _, faults ), _ ) ->
+            Ends False (String.join "\n" faults)
+
+        ( _, Err faults ) ->
+            Ends False (String.join "\n" faults)
+
+        ( Ok modules, Ok given ) ->
             let
-                ( options, words ) =
-                    String.words wanted |> List.partition (String.startsWith "--")
+                -- The module of the rules has no file. What starts with `Generated` needs none.
+                withOwn { home } found =
+                    Dict.insert ( home.package, home.name ) ("Generated/" ++ String.join "/" home.name ++ ".elm") found
 
-                settings =
-                    settingsOf options
-
-                read =
-                    project settings catalog files
-
-                answer =
-                    case words of
-                        [ "check" ] ->
-                            Ok (everyError settings catalog files)
-
-                        [ "core" ] ->
-                            coreOrErrors settings catalog files
-
-                        [ "tests" ] ->
-                            provided libraries
-                                |> Result.andThen (forTests (List.member "--unless-rules" options) read)
-
-                        "dotnet" :: main ->
-                            provided libraries
-                                |> Result.andThen (forDotNet read (List.map named main |> List.head))
-
-                        names ->
-                            read (\_ _ -> Ok Nothing)
-                                |> Result.andThen (inC (List.map named names))
+                make parts roots =
+                    { catalog = catalog, paths = roots |> List.foldl withOwn paths, modules = parts }
+                        |> inDotNet False roots Nothing given
+                        |> Result.withDefault ""
             in
-            case answer of
-                Ok text ->
-                    ( True, text )
+            Proving.asking
+                { isQuick = List.member "--quick" options
+                , contents = catalog.contents
+                , paths = paths
+                , make = make
+                , review =
+                    if List.member "--review" options then
+                        Just (earlier libraries sources)
 
-                Err faults ->
-                    ( False, String.join "\n" faults )
+                    else
+                        Nothing
+                }
+                given
+                modules
+                |> spoken
+
+
+earlier : List ( String, String ) -> List Project.Written -> Proving.Earlier
+earlier libraries sources =
+    let
+        file name =
+            libraries |> List.filter (Tuple.first >> (==) name) |> List.map Tuple.second |> List.head
+    in
+    { title = file "review-title" |> Maybe.withDefault ""
+    , before =
+        file "earlier-rules"
+            |> Maybe.map Review.parseSnapshot
+            |> Maybe.andThen Result.toMaybe
+            |> Maybe.withDefault []
+    , texts = sources |> List.map (\{ name, text } -> ( ( "app", name ), text )) |> Dict.fromList
+    }
+
+
+spoken : Proving.Said -> Reply
+spoken said =
+    case said of
+        Proving.Asks questions go ->
+            Asks questions (go >> spoken)
+
+        Proving.Says answers ->
+            Ends True answers
 
 
 settingsOf : List String -> Project.Settings
@@ -103,6 +393,38 @@ settingsOf options =
     , lastCounts = List.member "--last-import-counts" options
     , listed = List.filterMap listed options |> List.head
     }
+
+
+uses :
+    Project.Settings
+    -> Catalog
+    -> List ( String, String )
+    -> List ( String, String )
+    -> List String
+    -> Result String String
+uses settings catalog libraries files names =
+    let
+        sources =
+            List.map written files
+
+        paths =
+            pathsOf catalog sources
+
+        modules =
+            Project.cores Everything settings catalog sources (\_ -> Ok Nothing)
+                |> Result.mapError
+                    (\( errors, faults ) ->
+                        if List.isEmpty errors then
+                            "Who uses what is not known while the code has errors:\n"
+                                ++ String.join "\n" faults
+
+                        else
+                            "Who uses what is not known while the code has errors:\n" ++ Told.lines errors
+                    )
+    in
+    provided libraries
+        |> Result.mapError (String.join "\n")
+        |> Result.andThen (\given -> Uses.answer given paths modules names)
 
 
 coreOrErrors : Project.Settings -> Catalog -> List ( String, String ) -> Result (List String) String
@@ -128,6 +450,24 @@ everyError settings catalog files =
         |> List.map written
         |> Project.mistakes settings catalog
         |> Told.lines
+
+
+{-| `changed` has the paths of the modules whose types are wanted. With `--all-types` it is those of all.
+-}
+forService : List String -> Project.Settings -> Catalog -> List ( String, String ) -> List String -> String
+forService options settings catalog files changed =
+    let
+        notices =
+            Commented.noticesUnder settings.lastCounts files
+
+        wanted =
+            if List.member "--all-types" options then
+                Nothing
+
+            else
+                Just (List.map (String.replace "%20" " ") changed)
+    in
+    Editor.service settings catalog (List.map written files) notices wanted
 
 
 provided : List ( String, String ) -> Result (List String) Provided
@@ -181,14 +521,26 @@ project settings catalog files more =
         sources
         (more paths >> Result.map (Maybe.map written))
         |> Result.map (\modules -> { catalog = catalog, paths = paths, modules = modules })
-        |> Result.mapError (\( errors, faults ) -> List.map shown errors ++ faults)
+        |> Result.mapError
+            (\( errors, faults ) ->
+                if List.isEmpty errors then
+                    faults
+
+                else
+                    [ Told.lines errors ]
+            )
 
 
 {-| A `main` that takes settings is started by a module that is written here. `read` makes a project of the files and of
 what is written then.
 -}
-forDotNet : (More -> Result (List String) Project) -> Maybe GlobalName -> Provided -> Result (List String) String
-forDotNet read main given =
+forDotNet :
+    Bool
+    -> (More -> Result (List String) Project)
+    -> Maybe GlobalName
+    -> Provided
+    -> Result (List String) String
+forDotNet watched read main given =
     let
         startIn modules =
             main |> Maybe.andThen (\name -> startOf given name modules) |> Maybe.map (Tuple.pair Starting.path)
@@ -204,7 +556,48 @@ forDotNet read main given =
                 main
     in
     read (\_ modules -> Ok (startIn modules))
-        |> Result.andThen (\found -> assembly (mainIn found) given found)
+        |> Result.andThen
+            (\found ->
+                let
+                    changed =
+                        if watched then
+                            { found | modules = Watched.run found.paths found.modules }
+
+                        else
+                            found
+                in
+                assembly (mainIn changed) given changed
+            )
+
+
+{-| Without a main, all that the modules expose counts.
+-}
+effects : (More -> Result (List String) Project) -> Maybe GlobalName -> Provided -> Result (List String) String
+effects read main given =
+    read (\_ _ -> Ok Nothing)
+        |> Result.andThen
+            (\{ modules, paths } ->
+                let
+                    all =
+                        exposed modules |> List.map .name
+                in
+                case main of
+                    Nothing ->
+                        Ok (Effects.json given paths modules all)
+
+                    Just name ->
+                        if List.member name all then
+                            Ok (Effects.json given paths modules [ name ])
+
+                        else
+                            Err
+                                (Told.mistakes
+                                    [ "There is no exposed value "
+                                        ++ String.join "." (name.home.name ++ [ name.name ])
+                                        ++ "."
+                                    ]
+                                )
+            )
 
 
 {-| The tests are only known once the types are, so the module that runs them is added after that.
@@ -230,7 +623,9 @@ forTests unlessRules read given =
             (\found ->
                 case exposed found.modules |> List.filter (.name >> (==) (named "Generated.Tests.program")) of
                     [ program ] ->
-                        inDotNet False [] (Just program) given found |> Result.map (withList found)
+                        inDotNet False [] (Just program) given found
+                            |> Result.map (withList found)
+                            |> Result.mapError Told.mistakes
 
                     _ ->
                         Err [ "The module that runs the tests is not there." ]
@@ -280,13 +675,13 @@ assembly main given found =
     in
     case ( main, started |> Maybe.map (\definition -> ( definition, canRun given.runs definition )) ) of
         ( Nothing, _ ) ->
-            inDotNet True (List.map .name offered) Nothing given found
+            inDotNet True (List.map .name offered) Nothing given found |> Result.mapError Told.mistakes
 
         ( _, Just ( definition, True ) ) ->
-            inDotNet True [] (Just definition) given found
+            inDotNet True [] (Just definition) given found |> Result.mapError Told.mistakes
 
-        _ ->
-            Err [ "The program has no such value that runs." ]
+        ( Just name, _ ) ->
+            Err (Told.mistakes [ Starting.refusal given.runs name (Maybe.map typeOf started) ])
 
 
 {-| The text of a .NET program. Without `isFinished` all work is done, also when nobody needs its result, and a value is
@@ -334,7 +729,7 @@ inDotNet isFinished roots main { outside } { catalog, paths, modules } =
 canRun : Set TypeName -> Definition -> Bool
 canRun runs definition =
     case typeOf definition of
-        Named name _ ->
+        Checked.Named name _ ->
             Set.member (typeName name) runs
 
         _ ->
@@ -346,6 +741,34 @@ typeOf { body } =
     case body of
         Expr kind _ _ ->
             kind
+
+
+{-| The C of a program that starts with this value, which has to be a `Terminal.Command`.
+-}
+commandInC : GlobalName -> Project -> Result (List String) String
+commandInC main found =
+    let
+        shown =
+            String.join "." (main.home.name ++ [ main.name ])
+    in
+    case exposed found.modules |> List.filter (.name >> (==) main) |> List.head |> Maybe.map typeOf of
+        Nothing ->
+            Err (Told.mistakes [ "There is no exposed value " ++ shown ++ "." ])
+
+        Just (Checked.Named { home, name } []) ->
+            if home.name == [ "Terminal" ] && name == "Command" then
+                inC [ main ] found
+
+            else
+                Err (notCommand shown)
+
+        Just _ ->
+            Err (notCommand shown)
+
+
+notCommand : String -> List String
+notCommand shown =
+    Told.mistakes [ "A native program starts with a Terminal.Command, and " ++ shown ++ " is something else." ]
 
 
 inC : List GlobalName -> Project -> Result (List String) String
@@ -436,8 +859,3 @@ named text =
 
         [] ->
             { home = { package = "app", name = [] }, name = text }
-
-
-shown : Diagnostic -> String
-shown error =
-    error.id ++ ": " ++ error.code ++ ": expected " ++ error.expected ++ "; found " ++ error.found ++ ". " ++ error.hint

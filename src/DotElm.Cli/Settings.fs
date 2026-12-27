@@ -6,7 +6,14 @@ open System.Text.Json
 open Axial
 open Axial.FileSystem
 open DotElm.Cli.Host
-open DotElm.Compiler.Checking
+open DotElm.Cli.Sources
+
+/// What two imports of one name mean.
+[<RequireQualifiedAccess>]
+type RepeatedImports =
+    | Refused
+    /// As in the official compiler: naming a type or an operator replaces what the name meant.
+    | LastCounts
 
 type Settings = {
     /// The folders of the libraries, as whole paths.

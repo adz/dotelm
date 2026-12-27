@@ -14,8 +14,8 @@ Foreign declarations do not change rank-1 inference.
 
 ## Syntax tree
 
-`Parser.parseModule : string -> Result<Module, Error list>` produces the typed F# syntax in
-`src/DotElm.Compiler/Syntax.fs`. Operator chains remain flat; function application binds more tightly. Parentheses that
+`Parsing.parse` gives the tree in [Syntax.elm](../src/DotElm.InElm/src/Syntax.elm), and what is wrong with the text.
+Operator chains remain flat; function application binds more tightly. Parentheses that
 only group syntax do not introduce extra nodes. No name resolution or cross-module precedence is performed here.
 An omitted module header defaults to `Main exposing (..)`; the synthesized header and its parts have zero-width ranges
 at the start of source.

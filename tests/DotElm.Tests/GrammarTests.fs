@@ -6,8 +6,11 @@ open System.Collections.Generic
 open System.IO
 open System.Text
 open System.Threading
-open DotElm.Compiler
+open System.Text.RegularExpressions
+open DotElm.Cli
+open DotElm.Cli.Sources
 open DotElm.Tests.Libraries
+open DotElm.Tests.GrammarTokens
 open Xunit
 
 type private Terminal =
@@ -249,40 +252,41 @@ type private Layout = { Baseline: int; BlockColumn: int option; First: bool; Col
 type private MatchState = { Position: int; Layout: Layout }
 type private Continuation = MatchState -> bool
 
-type private TokenStream = { Tokens: Lexer.Token array; EndIndex: int }
+type private TokenStream = { Tokens: GrammarTokens.Token array; EndIndex: int }
 
 let private scan source =
-    let tokens, _ = Lexer.scan source
+    let tokens = GrammarTokens.scan source
     { Tokens = tokens; EndIndex = tokens.Length - 1 }
 
 let private isIntegerToken text =
-    match Lexer.number text with
+    match GrammarTokens.number text with
     | Integer _ -> true
     | FloatingPoint _ -> false
 
-let private matchesClass name (token: Lexer.Token) =
+let private matchesClass name (token: GrammarTokens.Token) =
     match name with
-    | "lower-name" -> token.Kind = Lexer.Kind.LowerName && not (keywords.Contains token.Text)
-    | "upper-name" -> token.Kind = Lexer.Kind.UpperName
-    | "wildcard" -> token.Kind = Lexer.Kind.Wildcard
-    | "number" -> token.Kind = Lexer.Kind.Number
-    | "integer" -> token.Kind = Lexer.Kind.Number && isIntegerToken token.Text
-    | "precedence-digit" -> token.Kind = Lexer.Kind.Number && token.Text.Length = 1 && Char.IsAsciiDigit token.Text[0]
-    | "string" -> token.Kind = Lexer.Kind.String
-    | "character" -> token.Kind = Lexer.Kind.Character
-    | "operator" -> token.Kind = Lexer.Kind.Operator && not (reservedOperators.Contains token.Text)
+    | "lower-name" -> token.Kind = GrammarTokens.Kind.LowerName && not (keywords.Contains token.Text)
+    | "upper-name" -> token.Kind = GrammarTokens.Kind.UpperName
+    | "wildcard" -> token.Kind = GrammarTokens.Kind.Wildcard
+    | "number" -> token.Kind = GrammarTokens.Kind.Number
+    | "integer" -> token.Kind = GrammarTokens.Kind.Number && isIntegerToken token.Text
+    | "precedence-digit" ->
+        token.Kind = GrammarTokens.Kind.Number && token.Text.Length = 1 && Char.IsAsciiDigit token.Text[0]
+    | "string" -> token.Kind = GrammarTokens.Kind.String
+    | "character" -> token.Kind = GrammarTokens.Kind.Character
+    | "operator" -> token.Kind = GrammarTokens.Kind.Operator && not (reservedOperators.Contains token.Text)
     | other -> failwith $"unknown token class {other}"
 
-let private matchesTerminal terminal (token: Lexer.Token) =
-    token.Kind <> Lexer.Kind.Invalid
-    && token.Kind <> Lexer.Kind.End
+let private matchesTerminal terminal (token: GrammarTokens.Token) =
+    token.Kind <> GrammarTokens.Kind.Invalid
+    && token.Kind <> GrammarTokens.Kind.End
     && (match terminal with
         | Literal text -> token.Text = text
         | TokenClass name -> matchesClass name token)
 
 /// A recogniser generated from the EBNF rules. Layout markers and the block rules are interpreted below.
 type private Recogniser(rules: Dictionary<string, GrammarExpression>) =
-    let mutable tokens = Array.empty<Lexer.Token>
+    let mutable tokens = Array.empty<GrammarTokens.Token>
     let mutable endIndex = 0
     let clearMarkers (layout: Layout) = { layout with First = false; ColumnOne = false; Adjacent = false }
 
@@ -431,7 +435,7 @@ type private Recogniser(rules: Dictionary<string, GrammarExpression>) =
         match rules.TryGetValue "source" with
         | true, body ->
             this.MatchExpression body initial (fun final ->
-                final.Position = endIndex && (endIndex = 0 || tokens[endIndex].Kind = Lexer.Kind.End))
+                final.Position = endIndex && (endIndex = 0 || tokens[endIndex].Kind = GrammarTokens.Kind.End))
         | false, _ -> failwith "missing source rule"
 
 let private acceptsGrammar (rules: Dictionary<string, GrammarExpression>) (source: string) =
@@ -693,16 +697,33 @@ let ``random sources made from the grammar are accepted by the parser`` () =
     let rules = parseRules ()
     let costs = minimumCosts rules
     let random = Random 1729
-    let failures = ResizeArray<string>()
-    for index in 1..300 do
-        let generator = Generator(random, rules, costs)
-        let source = generator.GenerateSource()
-        match Parser.parseModule source with
-        | Ok _ -> ()
-        | Error errors ->
-            let details = errors |> List.map string |> String.concat "\n"
-            failures.Add($"source {index}: {source}\n{details}")
-    Assert.True(failures.Count = 0, String.Join("\n----\n", failures |> Seq.truncate 4))
+    let generated = [
+        for index in 1..300 ->
+            let text = Generator(random, rules, costs).GenerateSource()
+            let header = Regex.Match(text, @"\A(?<kind>port |foreign |effect )?module\s+(?<name>[\w.]+)")
+            let name = $"Random{index:D3}"
+            let adjusted =
+                if header.Success then
+                    text.Substring(0, header.Groups["name"].Index)
+                    + name
+                    + text.Substring(header.Groups["name"].Index + header.Groups["name"].Length)
+                else
+                    $"module {name} exposing (..)\n" + text
+            name, adjusted
+    ]
+    let sources = generated |> List.map (fun (name, text) -> source name text)
+    let errors = errorsOf sources |> List.filter (fun error -> error.Code = "P001")
+    let failures =
+        errors
+        |> List.groupBy _.Path
+        |> List.map (fun (path, found) ->
+            let name, text = generated |> List.find (fun (candidate, _) -> (source candidate "").Path = path)
+            let details = [
+                for error in found ->
+                    $"{error.Range.Start.Line}:{error.Range.Start.Column}: {error.Expected}; {error.Found}"
+            ]
+            $"{name}:\n{text}\n" + String.concat "\n" details)
+    Assert.True(failures.IsEmpty, String.Join("\n----\n", failures |> Seq.truncate 4))
 
 let private onLargeStack (work: unit -> unit) =
     let mutable failure: exn option = None
@@ -732,14 +753,20 @@ let ``every repository Elm source is accepted by the grammar recogniser`` () =
 [<Fact>]
 let ``wrong sources are refused by both parser and grammar`` () =
     let rules = parseRules ()
+    let inputs = [
+        for index, (name, text) in List.indexed wrongSources ->
+            let moduleName = $"Bad{index:D3}"
+            $"{moduleName}", name, text, source moduleName ($"module {moduleName} exposing (..)\n" + text)
+    ]
+    let refused =
+        errorsOf [ for _, _, _, item in inputs -> item ]
+        |> List.filter (fun error -> error.Code = "P001")
+        |> List.map _.Path
+        |> Set.ofList
     let failures = ResizeArray<string>()
-    for name, source in wrongSources do
-        let parserRefused =
-            match Parser.parseModule ("module A exposing (..)\n" + source) with
-            | Ok _ -> false
-            | Error _ -> true
-        let grammarRefused =
-            not (acceptsGrammar rules ("module A exposing (..)\n" + source)) && not (acceptsGrammar rules source)
+    for moduleName, name, text, item in inputs do
+        let parserRefused = refused.Contains item.Path
+        let grammarRefused = not (acceptsGrammar rules item.Text) && not (acceptsGrammar rules text)
         if not parserRefused then failures.Add $"{name}: parser accepted"
         if not grammarRefused then failures.Add $"{name}: grammar accepted"
     Assert.Empty failures

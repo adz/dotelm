@@ -7,7 +7,7 @@ open System.Text.Json
 open System.Text.Json.Nodes
 open Axial
 open Axial.Network
-open DotElm.Compiler.Checking
+open DotElm.Cli.Sources
 
 /// A request can hold every source of a project, so only what one text can hold limits it.
 let private longest = Int32.MaxValue
@@ -76,13 +76,14 @@ let check (sources: SourceFile list) (connection: Connection) : Flow<'env, Netwo
             let had = [
                 for item in root.GetProperty("sources").EnumerateArray() do
                     {
-                        Package = item.GetProperty("package").GetString()
+                        ModuleId.Package = item.GetProperty("package").GetString()
                         Name = item.GetProperty("module").GetString().Split '.' |> List.ofArray
                     }
             ]
             root.GetProperty("version").GetInt64(), Set.ofList had
         let! reply = ask (Protocol.edit (version + 1L) had sources) connection
-        // Another client got in between the two questions, so ask again what it left. Each time, some client was answered.
+        // Another client got in between the two questions, so ask again what it left.
+        // Each time, some client was answered.
         if remaining > 0 && reply.Contains "\"requestError\":{\"code\":\"S003\"" then
             return! attempt (remaining - 1)
         else

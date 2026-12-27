@@ -7,6 +7,7 @@ open System
 open System.Diagnostics
 open System.IO
 open System.Security.Cryptography
+open System.Threading.Tasks
 open Xunit
 
 let private fixtures = Path.Combine(__SOURCE_DIRECTORY__, "fixtures")
@@ -42,10 +43,16 @@ let private build (project: string) (output: string) =
 let ``emitted code is byte for byte the committed code`` () =
     let folder = Directory.CreateTempSubdirectory "dotelm-emitted"
     try
+        // One process per project, side by side. The compiler is made once before the projects start.
+        Libraries.quickCompiler.Force() |> ignore
         let actual =
             projects ()
             |> List.map (fun project ->
-                project + " " + build project (Path.Combine(folder.FullName, project.Replace('/', '-') + ".dll")))
+                Task.Run(fun () ->
+                    project + " " + build project (Path.Combine(folder.FullName, project.Replace('/', '-') + ".dll"))))
+            |> List.toArray
+            |> Task.WhenAll
+            |> fun waiting -> waiting.GetAwaiter().GetResult() |> List.ofArray
         if Environment.GetEnvironmentVariable "DOTELM_ACCEPT" = "1" then File.WriteAllLines(hashes, actual)
         let expected = File.ReadAllLines hashes |> Array.filter (fun line -> line.Trim() <> "") |> List.ofArray
         let changed =

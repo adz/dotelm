@@ -8,19 +8,18 @@ open System.Security.Cryptography
 open Axial
 open Axial.FileSystem
 open DotElm.Cli.Host
-open DotElm.Compiler
-open DotElm.Compiler.Checking
-open DotElm.Compiler.Core
+open DotElm.Cli.Sources
 
 type internal Memory = {
-    Proofs: (GlobalName * Checks.KeptProof) list
+    /// What the solver said, by the question.
+    Solved: (string * string) list
     /// Test values whose tests all passed.
-    Passed: (Fingerprints.Fingerprint * TestAdapter.Passed) list
+    Passed: (UInt128 * Verification.Passed) list
     /// The parts of the program where the search for missing rules found nothing.
     Searched: Set<string>
 }
 
-let internal nothing = { Proofs = []; Passed = []; Searched = Set.empty }
+let internal nothing = { Solved = []; Passed = []; Searched = Set.empty }
 
 /// Where a project's memory is, and what it holds for: another compiler begins with none.
 type Place = {
@@ -36,15 +35,6 @@ let private many write (out: BinaryWriter) items =
 let private several read (from: BinaryReader) = List.init (from.ReadInt32()) (fun _ -> read from)
 let private text (out: BinaryWriter) (value: string) = out.Write value
 let private readText (from: BinaryReader) = from.ReadString()
-
-let private name (out: BinaryWriter) (name: GlobalName) =
-    text out name.Module.Package
-    many text out name.Module.Name
-    text out name.Name
-let private readName (from: BinaryReader) =
-    let package = readText from
-    let path = several readText from
-    { Module = { Package = package; Name = path }; Name = readText from }
 
 let private fingerprint (out: BinaryWriter) (value: UInt128) =
     out.Write(uint64 (value >>> 64))
@@ -79,41 +69,12 @@ let private readDiagnostic (from: BinaryReader) : Diagnostic =
         Related = []
     }
 
-let private proof (out: BinaryWriter) (property: GlobalName, kept: Checks.KeptProof) =
-    name out property
-    fingerprint out kept.Basis
-    out.Write kept.Quick
-    out.Write kept.Proof.Samples
-    out.Write kept.Proof.StandsAlone
-    out.Write kept.Proof.Counterexample.IsSome
-    text out (Option.defaultValue "" kept.Proof.Counterexample)
-    diagnostic out kept.Proof.Diagnostic
-let private readProof (from: BinaryReader) : GlobalName * Checks.KeptProof =
-    let property = readName from
-    let basis = readFingerprint from
-    let quick = from.ReadBoolean()
-    let samples = from.ReadInt32()
-    let standsAlone = from.ReadBoolean()
-    let isExample = from.ReadBoolean()
-    let example = readText from
-    property,
-    {
-        Basis = basis
-        Quick = quick
-        Proof = {
-            Property = property
-            Verdict = if isExample then Checks.Verdict.Refuted else Checks.Verdict.Proved
-            Counterexample = if isExample then Some example else None
-            Diagnostic = readDiagnostic from
-            Samples = samples
-            // Only what is proved or broken is kept, and neither says how many there were.
-            Met = samples
-            Bound = None
-            Reason = None
-            Lemmas = []
-            StandsAlone = standsAlone
-        }
-    }
+let private pair (out: BinaryWriter) (one: string, other: string) =
+    text out one
+    text out other
+let private readPair (from: BinaryReader) =
+    let one = readText from
+    one, readText from
 
 let private finding (out: BinaryWriter) (it: Verification.Finding) =
     out.Write((it.Kind = Verification.Kind.Fuzz))
@@ -138,11 +99,11 @@ let private readFinding (from: BinaryReader) : Verification.Finding =
         ExceptionReason = None
     }
 
-let private suite (out: BinaryWriter) (basis: UInt128, passed: TestAdapter.Passed) =
+let private suite (out: BinaryWriter) (basis: UInt128, passed: Verification.Passed) =
     fingerprint out basis
     out.Write passed.Slowest
     many finding out passed.Results
-let private readSuite (from: BinaryReader) : UInt128 * TestAdapter.Passed =
+let private readSuite (from: BinaryReader) : UInt128 * Verification.Passed =
     let basis = readFingerprint from
     let slowest = from.ReadInt64()
     basis, { Slowest = slowest; Results = several readFinding from }
@@ -150,20 +111,13 @@ let private readSuite (from: BinaryReader) : UInt128 * TestAdapter.Passed =
 let private pack (memory: Memory) =
     use bytes = new MemoryStream()
     use out = new BinaryWriter(bytes)
-    // The rest is about proofs that rest on others, or that say more than what is written here.
-    let isPlain (kept: Checks.KeptProof) =
-        let proof = kept.Proof
-        proof.Verdict = (if proof.Counterexample.IsSome then Checks.Verdict.Refuted else Checks.Verdict.Proved)
-        && proof.Lemmas.IsEmpty
-        && proof.Bound.IsNone
-        && proof.Reason.IsNone
-        && proof.Diagnostic.Related.IsEmpty
+    // The rest says more than what is written here.
     let isPlainResult (it: Verification.Finding) =
         it.Dependencies.IsEmpty
         && it.Diagnostic.Related.IsEmpty
         && it.ExceptionReason.IsNone
         && List.forall Option.isNone [ it.Arguments; it.Shrink; it.Diff ]
-    memory.Proofs |> List.filter (snd >> isPlain) |> many proof out
+    many pair out memory.Solved
     memory.Passed |> List.filter (fun (_, passed) -> List.forall isPlainResult passed.Results) |> many suite out
     many text out (Set.toList memory.Searched)
     out.Flush()
@@ -171,9 +125,9 @@ let private pack (memory: Memory) =
 
 let private unpack (bytes: byte array) : Memory =
     use from = new BinaryReader(new MemoryStream(bytes))
-    let proofs = several readProof from
+    let solved = several readPair from
     let passed = several readSuite from
-    { Proofs = proofs; Passed = passed; Searched = Set.ofList (several readText from) }
+    { Solved = solved; Passed = passed; Searched = Set.ofList (several readText from) }
 
 /// What is remembered, when it is of this compiler and every byte of it is as it was written.
 let internal load (place: Place) : Flow<Host, Never, Memory> =

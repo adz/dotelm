@@ -31,16 +31,25 @@ let private limited kilobytes arguments =
         failwith "dotelm did not end."
     running.ExitCode, output.Result + errors.Result
 
+/// Converted, each of these conditions gets a few characters more.
+let private conditions =
+    "module Long exposing (..)\n\n\n"
+    + String.Join("\n\n\n", [ for n in 1..3000 -> $"f{n} x =\n    requires x > {n}\n    x" ])
+    + "\n"
+
 [<Theory>]
 [<InlineData("format")>]
 [<InlineData("convert")>]
 let ``a source file is kept when the new one cannot be written`` command =
     inFolder (fun folder ->
         let path = Path.Combine(folder, "Long.elm")
-        let source = if command = "format" then untidy else untidy + "\n\nf x =\n    requires x > 0\n    x\n"
+        let source = if command = "format" then untidy else conditions
         File.WriteAllText(path, source)
         let options = if command = "format" then [] else [ "--to-comments" ]
-        let code, said = limited 40 ([ command ] @ options @ [ path ])
+        // The compiler reads the text from a file of its own, which has to fit when it is the converted one that must
+        // not.
+        let kilobytes = if command = "format" then 40 else source.Length / 1024 + 4
+        let code, said = limited kilobytes ([ command ] @ options @ [ path ])
         Assert.True(File.Exists path, "The source file is gone. " + said)
         Assert.True((File.ReadAllText path = source), "The source file has changed. " + said)
         Assert.NotEqual(0, code)

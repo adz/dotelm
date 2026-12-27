@@ -1,0 +1,321 @@
+module Proof.Wording exposing (answer, bounded, diagnostic, finish, incompleteAnswer, quoted, reasonText, standingAlone)
+
+{-| What the answers about rules say.
+-}
+
+import Checked exposing (GlobalName)
+import Core exposing (Definition, Expr(..), Module)
+import Dict exposing (Dict)
+import Proof.Model exposing (Answer, Modules, Place, Reason(..), Verdict(..), placeOf)
+import Syntax exposing (ConditionKind(..))
+
+
+reasonText : Reason -> String
+reasonText reason =
+    case reason of
+        TermBudget characters terms ->
+            "SMT term-size bound exhausted ("
+                ++ String.fromInt (characters // 1048576)
+                ++ " MiB / "
+                ++ String.fromInt terms
+                ++ " terms); simplify the property"
+
+        QuickTimeBudget ->
+            "quick request time budget exhausted"
+
+        QuickCompilationBudget ->
+            "quick request compilation-work budget exhausted; use a full check"
+
+        SolverTimeout ->
+            "z3 exceeded its per-property time limit"
+
+        SolverUndecided ->
+            "z3 could not decide the query within its time limit"
+
+        FunctionModelUnconfirmed ->
+            "arbitrary-function model admits a failure; no sampled concrete function reproduced it; "
+                ++ "try a smaller property"
+
+        Unsupported detail ->
+            detail
+
+        SolverFailure detail ->
+            detail
+
+        ProverBug detail ->
+            "prover bug: " ++ detail
+
+
+{-| What an answer says that nobody has a better hint for.
+-}
+usualHint : String
+usualHint =
+    "Simplify the property, add bounds, or check the unsupported dependency separately."
+
+
+{-| The words for a rule at a site of this module.
+-}
+diagnostic : Module -> Int -> String -> Verdict -> String -> Answer -> Answer
+diagnostic owner site name verdict reason before =
+    let
+        ( code, word, hint ) =
+            case verdict of
+                Proved ->
+                    ( "Q001", "proved", "Keep this property when changing its dependencies." )
+
+                Refuted ->
+                    ( "Q002", "refuted", refutedHint )
+
+                Unknown ->
+                    ( "Q003", "unknown", usualHint )
+    in
+    { before
+        | place = placeOf owner site
+        , code = code
+        , expected = name ++ " returns True without a fault for all its arguments"
+        , found = word ++ ": " ++ reason
+        , hint = hint
+    }
+
+
+refutedHint : String
+refutedHint =
+    "Correct the function or guard its inputs; keep this counterexample as a regression test."
+
+
+answer : Module -> Definition -> Verdict -> Maybe String -> String -> Answer
+answer owner { name, body } verdict example reason =
+    let
+        (Expr _ site _) =
+            body
+    in
+    diagnostic owner
+        site
+        name.name
+        verdict
+        reason
+        { property = name
+        , verdict = verdict
+        , counterexample = example
+        , place = placeOf owner site
+        , code = ""
+        , expected = ""
+        , found = ""
+        , hint = ""
+        , samples = 0
+        , met = 0
+        , bound = Nothing
+        , reason = Nothing
+        , lemmas = []
+        , standsAlone = False
+        }
+
+
+standingAlone : Module -> Definition -> String -> Answer
+standingAlone owner definition basis =
+    let
+        proved =
+            answer owner definition Proved Nothing basis
+    in
+    { proved | standsAlone = True }
+
+
+incompleteAnswer : Module -> Definition -> Reason -> Answer
+incompleteAnswer owner definition reason =
+    let
+        unknown =
+            answer owner definition Unknown Nothing (reasonText reason)
+    in
+    { unknown | reason = Just reason }
+
+
+bounded : Module -> Definition -> Answer
+bounded owner definition =
+    let
+        unknown =
+            answer owner
+                definition
+                Unknown
+                Nothing
+                "proved up to 3 list elements (bounded); not a proof for arbitrary lists"
+    in
+    { unknown | bound = Just 3 }
+
+
+{-| An answer about a condition shows where the condition is written, and its words. There can be thousands of rules, so
+the conditions are looked at once.
+-}
+quoted : Modules -> List Answer -> List Answer
+quoted modules answers =
+    let
+        known =
+            conditions modules
+    in
+    answers
+        |> List.map
+            (\result ->
+                case conditionOf known result.property of
+                    Just ( place, text ) ->
+                        { result | place = place, found = withQuote text result.found }
+
+                    Nothing ->
+                        result
+            )
+
+
+withQuote : String -> String -> String
+withQuote text found =
+    let
+        quote =
+            "; condition: `" ++ text ++ "`"
+    in
+    if String.endsWith quote found then
+        found
+
+    else
+        found ++ quote
+
+
+conditionOf : Dict String ( Place, String ) -> GlobalName -> Maybe ( Place, String )
+conditionOf known property =
+    case Dict.get (qualified property) known of
+        Just found ->
+            Just found
+
+        Nothing ->
+            -- An invariant is named after any of the slashes, since the name of a package has one too.
+            afterSlashes property.name
+                |> List.filterMap (\label -> Dict.get label known)
+                |> List.head
+
+
+afterSlashes : String -> List String
+afterSlashes name =
+    String.indexes "/" name |> List.map (\at -> String.dropLeft (at + 1) name)
+
+
+qualified : GlobalName -> String
+qualified { home, name } =
+    home.package ++ "::" ++ String.join "." (home.name ++ [ name ])
+
+
+{-| The first of two with the same name counts.
+-}
+conditions : Modules -> Dict String ( Place, String )
+conditions modules =
+    Dict.values modules
+        |> List.concatMap (\owner -> promises owner ++ invariants owner)
+        |> List.reverse
+        |> Dict.fromList
+
+
+promises : Module -> List ( String, ( Place, String ) )
+promises owner =
+    owner.conditions
+        |> List.filter (\{ function, kind } -> kind == Ensures && function.home == owner.home)
+        |> List.map
+            (\{ function, number, range, text } ->
+                ( qualified { function | name = function.name ++ "/ensures" ++ String.fromInt number }
+                , ( { home = owner.home, range = range }, text )
+                )
+            )
+
+
+invariants : Module -> List ( String, ( Place, String ) )
+invariants owner =
+    owner.invariants
+        |> List.concatMap
+            (\{ definition, text } ->
+                let
+                    { name, body } =
+                        definition
+
+                    (Expr _ site _) =
+                        body
+
+                    found =
+                        ( placeOf owner site, text )
+                in
+                [ name.name, String.join "." (name.home.name ++ [ name.name ]), qualified name ]
+                    |> List.map (\label -> ( label, found ))
+            )
+
+
+{-| Each outcome has its own code, so that nobody has to read a reason to tell them apart.
+-}
+finish : Answer -> Answer
+finish result =
+    let
+        isUnmet =
+            code
+                == "Q006"
+                && result.samples
+                > 0
+                && not (String.contains "none met the assumptions" result.found)
+
+        ( code, word, hint ) =
+            lastWord result
+
+        reason =
+            if isUnmet then
+                "none of the " ++ String.fromInt result.samples ++ " cases that were tried met the assumptions"
+
+            else
+                case String.indexes ": " result.found of
+                    colon :: _ ->
+                        String.dropLeft (colon + 2) result.found
+
+                    [] ->
+                        result.found
+
+        -- One that is only about this rule says more.
+        hasOwnHint =
+            result.verdict == Unknown && not isUnmet && result.hint /= usualHint
+    in
+    { result
+        | code = code
+        , found = word ++ ": " ++ reason
+        , hint =
+            if hasOwnHint then
+                result.hint
+
+            else
+                hint
+    }
+
+
+lastWord : Answer -> ( String, String, String )
+lastWord { verdict, reason, met } =
+    case ( verdict, reason ) of
+        ( Proved, _ ) ->
+            ( "Q001", "proved", "Keep this property when changing its dependencies." )
+
+        ( Refuted, _ ) ->
+            ( "Q002", "fails", refutedHint )
+
+        ( Unknown, Just (ProverBug _) ) ->
+            ( "Q003", "unknown", "Report the prover bug; the sampled cases are not a proof." )
+
+        ( Unknown, Just QuickTimeBudget ) ->
+            stillChecking
+
+        ( Unknown, Just QuickCompilationBudget ) ->
+            stillChecking
+
+        ( Unknown, _ ) ->
+            if met == 0 then
+                ( "Q006"
+                , "not checked"
+                , "No case was tried that it is about, so also write a test of what it says."
+                )
+
+            else
+                ( "Q004"
+                , "tested, not proved"
+                , "The rule is useful as it is. Only a release asks for a proof, or for an approved exception."
+                )
+
+
+stillChecking : ( String, String, String )
+stillChecking =
+    ( "Q005", "still checking", "Run a full check to settle this property." )

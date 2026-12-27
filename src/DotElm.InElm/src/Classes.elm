@@ -68,19 +68,15 @@ write request outside schemes homes program =
         types =
             Set.toList reached.types |> List.filterMap (\name -> Dict.get name program.types)
 
-        isProvided view =
-            Dict.get view schemes
-                |> Maybe.map2 (Instructions.fits outside program.types) (Dict.get view outside.functions)
-                |> Maybe.withDefault False
-
-        missing =
-            Dict.keys reached.uses |> List.filter (isProvided >> not)
+        problems =
+            Dict.keys reached.uses
+                |> List.filterMap (\view -> Dict.get view schemes |> Instructions.problem outside program.types view)
     in
-    if List.isEmpty missing then
+    if List.isEmpty problems then
         Ok (assembly request env reached types)
 
     else
-        Err missing
+        Err problems
 
 
 assembly : Request -> Env -> Reached -> List Layout -> String

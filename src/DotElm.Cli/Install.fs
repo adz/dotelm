@@ -7,18 +7,16 @@ open System.Text.Json.Nodes
 open Axial
 open Axial.FileSystem
 open DotElm.Cli.Host
-open DotElm.Compiler
-open DotElm.Compiler.Checking
+open DotElm.Cli.Sources
 
 /// The packages that come with the tool, by name with their versions. A project's tests use the others.
-let private known: Flow<Host, string, Map<string, string> * Map<string, string>> =
-    flow {
-        let! catalog = Catalogs.loadWith Project.libraries Libraries.official
-        let! forTests = Project.withTests catalog
-        let all, always = Bootstrap.packages forTests |> Map.ofList, Bootstrap.packages catalog |> Map.ofList
-        return always, all |> Map.filter (fun name _ -> not (always.ContainsKey name))
-    }
-    |> Flow.mapError Diagnostics.text
+let private known: Flow<Host, string, Map<string, string> * Map<string, string>> = flow {
+    let! elm = Catalogs.packages Project.libraries [ "library-signatures" ]
+    let! own = Libraries.official |> Flow.traverse Catalogs.package
+    let! forTests = Catalogs.packages Project.libraries [ "verification-signatures"; "verification-tests" ]
+    let always = own |> List.choose id |> List.fold (fun all (name, version) -> Map.add name version all) elm
+    return always, forTests |> Map.filter (fun name _ -> not (always.ContainsKey name))
+}
 
 let private options =
     JsonSerializerOptions(

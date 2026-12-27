@@ -160,11 +160,11 @@ Without `--watch` it answers once, and exits with 1 when something is wrong. A r
 was found, is told and stops only a release.
 
 The first such check leaves a checker running in the background, and the next ones ask it. In a program of 1,000 lines
-the answer after a change takes 0.3 seconds instead of 1.6. The command ends as soon as it is known whether the
-program is right. The checker then looks for missing rules, and the next check tells what it found. It stops when
-nobody has asked for ten minutes, or when `obj/` or the whole project is deleted. It takes about 250 MB, and 900 MB
-for 100,000 lines. With `--alone` one command does everything and nothing stays, as you may want on a build server. On
-Windows no checker stays yet.
+the answer after a change takes 0.4 seconds instead of 1.3, and in one of 100,000 lines 0.7 instead of 12. The command
+ends as soon as it is known whether the program is right. The checker then looks for missing rules, and the next check
+tells what it found. It stops when nobody has asked for ten minutes, or when `obj/` or the whole project is deleted. It
+takes about 350 MB, and up to 2.6 GB for a moment while it looks for missing rules in 100,000 lines. With `--alone` one
+command does everything and nothing stays, as you may want on a build server. On Windows no checker stays yet.
 
 The parts are commands of their own when you need their options: `prove` ([checks.md](checks.md)), `test`
 ([test.md](test.md)) and `mutate` ([mutate.md](mutate.md)). [codes.md](codes.md) lists every code. A coding agent gets the

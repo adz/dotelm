@@ -12,6 +12,7 @@ sealed class Symbols(Func<string, Source> sourceOf)
     static readonly Guid Sha256 = new("8829d00f-11b8-4213-878b-770e8597ac16");
 
     readonly Dictionary<string, DocumentHandle> documents = [];
+    ImportScopeHandle outside;
 
     public MetadataBuilder Rows { get; } = new();
 
@@ -21,6 +22,20 @@ sealed class Symbols(Func<string, Source> sourceOf)
             Rows.AddMethodDebugInformation(default, default);
         else
             Rows.AddMethodDebugInformation(Document(source.ToString()), Lines(locals, points));
+    }
+
+    /// <summary>What the locals of the method that was added last are called.</summary>
+    public void Names(SortedDictionary<int, string> names, int length)
+    {
+        if (names.Count == 0)
+            return;
+        if (outside.IsNil)
+            outside = Rows.AddImportScope(default, default);
+        var first = MetadataTokens.LocalVariableHandle(Rows.GetRowCount(TableIndex.LocalVariable) + 1);
+        foreach (var (local, name) in names)
+            Rows.AddLocalVariable(LocalVariableAttributes.None, local, Rows.GetOrAddString(name));
+        var method = MetadataTokens.MethodDefinitionHandle(Rows.GetRowCount(TableIndex.MethodDebugInformation));
+        Rows.AddLocalScope(method, outside, first, default, 0, length);
     }
 
     DocumentHandle Document(string path)

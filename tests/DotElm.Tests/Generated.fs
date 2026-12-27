@@ -10,12 +10,11 @@ open System.Reflection.PortableExecutable
 open System.Runtime.Loader
 open System.Security.Cryptography
 open ILVerify
+open Xunit
 open DotElm
-open DotElm.Compiler
-open DotElm.Compiler.Checking
-open DotElm.Compiler.Generate
-
-let library = Library.load [ typeof<DotElm.Core.Order>.Assembly ]
+open DotElm.Cli
+open DotElm.Cli.Sources
+open DotElm.Tests.Libraries
 
 let private captureLock = obj ()
 let private captureImage (image: byte array) =
@@ -94,10 +93,6 @@ type Running private (loaded: AssemblyLoadContext * Assembly) =
     let context, assembly = loaded
     let program = Activator.CreateInstance(assembly.GetType "Image") :?> ElmImage
     new(image: byte array) = Running(load image)
-    new(bundle: Incremental.Bundle) =
-        bundle.Assemblies |> Map.iter (fun _ bytes -> captureImage bytes)
-        let loaded = Incremental.load bundle
-        Running((loaded.Context, loaded.Assembly))
     member _.Assembly = assembly
     member _.Program = program
     member _.Context = context
@@ -116,19 +111,39 @@ type Running private (loaded: AssemblyLoadContext * Assembly) =
         let value, kind = this.Value(home, name)
         typeof<Display>.GetMethod("Of").MakeGenericMethod(kind).Invoke(null, [| value |]) :?> string
 
-let image contents modules roots =
-    match Emit.run "Program" library contents modules roots None with
-    | Error problems -> failwith (String.Join("\n", problems))
-    | Ok image ->
-        captureImage image
-        image
+/// The errors as one text, which fails the test.
+let private orFail (made: Result<'made, Diagnostic list>) =
+    made |> Result.defaultWith (fun errors -> failwith (Diagnostics.text errors))
 
-let bundle contents modules roots =
-    match Incremental.build "Program" library contents modules roots None Map.empty Incremental.empty false with
-    | Error problems -> failwith (String.Join("\n", problems))
-    | Ok(_, bundle, _) ->
-        for KeyValue(_, bytes) in bundle.Assemblies do
-            match verifyReferences bundle.Assemblies bytes with
-            | [] -> ()
-            | problems -> failwith (String.Join("\n", List.truncate 10 problems))
-        bundle
+let private checkedImage image =
+    captureImage image
+    match verify image with
+    | [] -> image
+    | problems -> failwith (String.Join("\n", List.truncate 10 problems))
+
+/// An assembly in which .NET can call everything that these modules expose. .NET's verifier has nothing against it.
+let imageWith library (sources: SourceFile list) : byte array =
+    Assembled.withTexts "Program" nowhere.Value library sources (textsOf sources) |> orFail |> checkedImage
+let image sources = imageWith own sources
+
+/// A finished program, with values changed in place and without what its `main` does not need.
+let finishedWith library (sources: SourceFile list) (main: string) : byte array =
+    programWith library sources main |> orFail |> checkedImage
+let finished sources main = finishedWith own sources main
+
+/// The modules, compiled, loaded and started.
+let running sources =
+    let program = new Running(image sources)
+    program.Start()
+    program
+
+/// The same for one module `M` without its header.
+let program body = running [ source "M" ("module M exposing (..)\n" + body) ]
+
+/// Whether `it` in that module is shown like this.
+let shows (expected: string) body = Assert.Equal(expected, (program body).Show("M", "it"))
+
+/// What the fault says that working out `it` in that module gives.
+let fault body =
+    let error = Assert.Throws<ElmFault>(fun () -> (program body).Value("M", "it") |> ignore)
+    error.Message

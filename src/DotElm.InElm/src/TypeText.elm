@@ -1,4 +1,4 @@
-module TypeText exposing (mono, monoAll, primitive)
+module TypeText exposing (mono, monoAll, primitive, short)
 
 {-| Writes types as a reader would, with names that never depend on the order the solver made its variables.
 -}
@@ -42,9 +42,46 @@ primitive { home, name } =
     String.startsWith "elm/core@" home.package && List.member ( home.name, name ) primitives
 
 
+{-| The type for someone who looks at it, without what is inside records more than three deep. A type does not say what
+its records are called, so a record of records of records is written out in full each time. For the state of a program
+that can be more text than there is memory.
+-}
+short : Type -> Type
+short =
+    shortened 3
+
+
+shortened : Int -> Type -> Type
+shortened depth kind =
+    case kind of
+        Named name arguments ->
+            Named name (List.map (shortened depth) arguments)
+
+        Function argument result ->
+            Function (shortened depth argument) (shortened depth result)
+
+        Tuple items ->
+            Tuple (List.map (shortened depth) items)
+
+        Record fields tail ->
+            if depth > 0 then
+                Record (Dict.map (\_ -> shortened (depth - 1)) fields) tail
+
+            else
+                leftOut
+
+        _ ->
+            kind
+
+
+leftOut : Type
+leftOut =
+    Named { home = { package = "", name = [] }, name = "{ … }" } []
+
+
 typeName : GlobalName -> String
 typeName name =
-    if primitive name then
+    if primitive name || List.isEmpty name.home.name then
         name.name
 
     else

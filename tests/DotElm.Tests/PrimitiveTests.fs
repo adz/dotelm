@@ -2,21 +2,19 @@
 module DotElm.Tests.PrimitiveTests
 
 open System
-open DotElm.Tests.GenerateTests
+open DotElm.Tests.Generated
+open DotElm.Tests.Libraries
 open Xunit
 
 /// Runs one program that lists many answers.
 let private answers (imports, cases: (string * string) list) =
     let body = String.Join("\n    , ", [ for expression, _ in cases -> $"Debug.toString ({expression})" ])
     let running =
-        Generated.Running(
-            compile [
-                source
-                    "M"
-                    $"module M exposing (it)\n{imports}\nbig = 9223372036854775807\nsmall = -9223372036854775808\nnan = 0 / 0\nit =\n    [ {body}\n    ]"
-            ]
-        )
-    running.Start()
+        running [
+            source
+                "M"
+                $"module M exposing (it)\n{imports}\nbig = 9223372036854775807\nsmall = -9223372036854775808\nnan = 0 / 0\nit =\n    [ {body}\n    ]"
+        ]
     let value, _ = running.Value("M", "it")
     let found = (value :?> DotElm.ElmList<string>).ToArray() |> List.ofArray
     let wrong = [

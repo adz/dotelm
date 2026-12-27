@@ -2,7 +2,7 @@ namespace DotElm.Tests
 
 open System
 open System.Diagnostics
-open DotElm.Tests.GenerateTests
+open DotElm.Tests.Generated
 open Xunit
 
 /// Run by themselves, after the others: .NET looks at every call in progress whenever it collects garbage, so a very deep

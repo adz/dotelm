@@ -5,7 +5,6 @@ open System
 open System.Collections.Concurrent
 open System.Collections.Generic
 open System.Diagnostics
-open DotElm.Compiler
 
 /// The steps with the parts of each below it, in the order that they started. Equal steps in one place are one line.
 let lines (steps: Activity seq) : string list =

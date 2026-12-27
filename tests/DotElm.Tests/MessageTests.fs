@@ -4,10 +4,9 @@ module DotElm.Tests.MessageTests
 open System
 open System.IO
 open System.Reflection
+open DotElm
 open DotElm.Cli
-open DotElm.Core
-open DotElm.Compiler
-open DotElm.Compiler.Checking
+open DotElm.Tests.Generated
 open DotElm.Tests.Libraries
 open Xunit
 
@@ -17,15 +16,6 @@ let private moduleOf text =
     match MessageGrammar.read text |> Result.bind (MessageElm.write "modbus.messages") with
     | Ok made -> made
     | Error problem -> failwith $"{problem.Line}: {problem.Text}"
-
-let private withMessages =
-    lazy
-        (let files =
-            Map.ofList [
-                for path in [ "elm.json"; "src/Checksum.elm"; "src/Message.elm" ] do
-                    path, File.ReadAllText(Path.Combine(root, "packages/messages", path))
-            ]
-         Bootstrap.extend "messages" files catalog.Value |> Result.defaultWith (Diagnostics.text >> failwith))
 
 let private user =
     """module Use exposing (answer, framed, framedRequest, part, request, serial, serialRequest)
@@ -95,15 +85,15 @@ request count =
 
 let private program =
     lazy
-        (let source name text = { Id = { Package = "app"; Name = [ name ] }; Path = $"src/{name}.elm"; Text = text }
-         let sources = [ source "Modbus" (moduleOf modbus); source "Use" user ]
-         Build.program "Use" withMessages.Value [ typeof<Order>.Assembly ] sources Build.Purpose.Call
-         |> Result.defaultWith failwith
-         |> Assembly.Load
-         |> _.GetType("Use"))
+        (let sources = [ source "Modbus" (moduleOf modbus); source "Use" user ]
+         Generated.Running(Generated.image sources))
 
 let private call (name: string) (given: obj) =
-    program.Value.GetMethod(name).Invoke(null, BindingFlags.DoNotWrapExceptions, null, [| given |], null) :?> string
+    (program.Value.Assembly
+        .GetType("Use")
+        .GetMethod(name)
+        .Invoke(null, BindingFlags.DoNotWrapExceptions, null, [| given |], null))
+    :?> string
 
 let private bytes (text: string) =
     text.Split(' ', StringSplitOptions.RemoveEmptyEntries)
@@ -348,15 +338,14 @@ wrong left =
 
 let private otherProgram =
     lazy
-        (let source name text = { Id = { Package = "app"; Name = [ name ] }; Path = $"src/{name}.elm"; Text = text }
-         let sources = [ source "Others" (moduleOf others); source "UseOthers" usesOthers ]
-         Build.program "UseOthers" withMessages.Value [ typeof<Order>.Assembly ] sources Build.Purpose.Call
-         |> Result.defaultWith failwith
-         |> Assembly.Load
-         |> _.GetType("UseOthers"))
+        (let sources = [ source "Others" (moduleOf others); source "UseOthers" usesOthers ]
+         Generated.Running(Generated.image sources))
 
 let private callOther (name: string) (given: obj) =
-    otherProgram.Value.GetMethod(name).Invoke(null, BindingFlags.DoNotWrapExceptions, null, [| given |], null)
+    otherProgram.Value.Assembly
+        .GetType("UseOthers")
+        .GetMethod(name)
+        .Invoke(null, BindingFlags.DoNotWrapExceptions, null, [| given |], null)
 
 [<Theory>]
 [<InlineData("01 FE FF 05 00", "ItemPair 1 { left = -2, right = 5 }")>]

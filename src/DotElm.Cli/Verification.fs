@@ -3,7 +3,7 @@ module DotElm.Cli.Verification
 
 open System
 open System.Text.Json.Nodes
-open DotElm.Compiler
+open DotElm.Cli.Sources
 
 [<RequireQualifiedAccess>]
 type Kind =
@@ -34,7 +34,7 @@ type Work = {
 }
 type Finding = {
     Kind: Kind
-    Diagnostic: Checking.Diagnostic
+    Diagnostic: Sources.Diagnostic
     Basis: string
     Dependencies: string list
     Seed: int option
@@ -43,6 +43,8 @@ type Finding = {
     Diff: string option
     ExceptionReason: string option
 }
+/// What is known of a test whose cases all passed.
+type Passed = { Results: Finding list; Slowest: int64 }
 type Report = {
     Scope: Scope
     SourceFingerprint: string option

@@ -6,7 +6,7 @@ open System.Diagnostics
 open System.IO
 open System.Text.Json
 open DotElm.Cli
-open DotElm.Compiler.Checking
+open DotElm.Cli.Sources
 
 let private sources folder : SourceFile list =
     let src = Path.Combine(folder, "src")
@@ -48,18 +48,13 @@ let private changes (item: SourceFile) = [
 ]
 
 /// `ask` sends a line to a running compiler. The project must have no errors.
-let run catalog folder (ask: string -> float * JsonDocument) =
+let run (library: Native.Own) folder (ask: string -> float * JsonDocument) =
     let application = sources folder
     let lines = application |> List.sumBy (fun item -> item.Text.Split('\n').Length)
     let code = application |> List.sumBy (_.Text >> codeLines)
     printfn "%d modules, %d lines, %d without comments and empty lines" application.Length lines code
-    let fresh = Session.check application catalog
-    if not fresh.Diagnostics.IsEmpty then failwith (Diagnostics.text fresh.Diagnostics)
-    let roots = [
-        for source in application do
-            for KeyValue(_, info) in fresh.Interfaces[source.Id].Values do
-                if info.Kind = ValueKind.Definition then String.Join(".", source.Id.Name) + "." + info.Name.Name
-    ]
+    let fresh = Native.errors folder library Project.Part.Program |> Host.run |> Result.defaultWith failwith
+    if not fresh.IsEmpty then failwith (Diagnostics.text fresh)
     let mutable version = 0L
     let next () =
         version <- version + 1L
@@ -68,18 +63,17 @@ let run catalog folder (ask: string -> float * JsonDocument) =
         let time, reply = ask (Protocol.edit (next ()) Set.empty items)
         use reply = reply
         let reply = reply.RootElement
-        time,
-        reply.GetProperty("diagnostics").GetArrayLength(),
-        reply.GetProperty("work").GetProperty("inferred").GetArrayLength()
+        time, reply.GetProperty("diagnostics").GetArrayLength(), reply.GetProperty("types").GetArrayLength()
     let build items =
-        let time, reply = ask (Protocol.build (next ()) Set.empty items "Program" None (Some roots))
+        let time, reply = ask (Protocol.build (next ()) Set.empty items "Program" None None)
         use reply = reply
         if not (reply.RootElement.GetProperty("build").GetProperty("loaded").GetBoolean()) then
             failwith $"It did not start: {reply.RootElement}"
         time
     let time, errors, _ = check application
     printfn "%8.1f all types, in the service, %d errors" time errors
-    printfn "%8.1f all of it built and loaded, %d functions" (build []) roots.Length
+    let time = build []
+    printfn "%8.1f all of it built and loaded" time
     // Twice through every module, of which only the second counts.
     let results = [
         for round in 1..2 do

@@ -1,6 +1,7 @@
 module DotElm.Tests.ToolsTests
 
 open System
+open System.Diagnostics
 open System.IO
 open System.Text
 open DotElm.Cli
@@ -38,14 +39,14 @@ let ``a program that runs out of time is stopped with what it started, even if i
     Assert.Equal(Some(Ok "héllo"), within 20000 "cat" "héllo")
     Assert.Equal(Some(Error(Tools.Problem.Refused "no")), within 20000 "echo no >&2; exit 1" "")
     let path = Path.GetTempFileName()
-    let watch = Diagnostics.Stopwatch.StartNew()
+    let watch = Stopwatch.StartNew()
     Assert.Equal(None, within 1000 $"sleep 60 & echo $! > {path}; wait" (String('x', 3_000_000)))
     Assert.InRange(watch.ElapsedMilliseconds, 900L, 15000L)
     let identifier = Int32.Parse(File.ReadAllText path)
     File.Delete path
     let gone () =
         try
-            use child = Diagnostics.Process.GetProcessById identifier in child.HasExited
+            use child = Process.GetProcessById identifier in child.HasExited
         with :? ArgumentException ->
             true
     Assert.True(Threading.SpinWait.SpinUntil(gone, 2000))

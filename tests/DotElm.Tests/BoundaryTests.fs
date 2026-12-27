@@ -1,13 +1,13 @@
 module DotElm.Tests.BoundaryTests
 
 open System
+open System.IO
 open System.Threading
 open DotElm
 open DotElm.Core
-open DotElm.Compiler
-open DotElm.Compiler.Checking
-open DotElm.Compiler.Core
-open DotElm.Compiler.Generate
+open DotElm.Cli
+open DotElm.Cli.Sources
+open DotElm.Tests.Generated
 open DotElm.Tests.Things
 open DotElm.Tests.Libraries
 open Xunit
@@ -41,91 +41,72 @@ let private wrong =
     "foreign module Wrong exposing (number, missing, limited, placed)\n\nnumber : Int -> Int\n\nlimited : a -> a\n\nplaced : Int -> Int\n\nmissing : Int -> Int\n"
 let internal library =
     Map.ofList [ "elm.json", manifest; "src/Things.elm", things; "src/Cycle.elm", cycle; "src/Wrong.elm", wrong ]
-let private assemblies = lazy Library.load [ typeof<Order>.Assembly; typeof<Meter>.Assembly ]
-let private extended files = build (Libraries.files ()) |> Bootstrap.extend "things" files
-let private catalog =
-    lazy
-        (match extended library with
-         | Ok found -> found
-         | Error problems -> failwith (Diagnostics.text problems))
 
-let private app text = { Id = { Package = "app"; Name = [ "Main" ] }; Path = "src/Main.elm"; Text = text }
-let private make text =
-    let snapshot, reply = Session.empty catalog.Value |> Session.update 1L [ Session.Replace(app text) ]
-    Assert.Equal("", Diagnostics.text reply.Diagnostics)
-    Build.run
-        "Program"
-        assemblies.Value
-        catalog.Value
-        snapshot
-        reply.Interfaces
-        []
-        (Some { Module = (app "").Id; Name = "main" })
+let private writeFiles (folder: string) (files: Map<string, string>) =
+    for KeyValue(path, text) in files do
+        let full = Path.Combine(folder, path)
+        Directory.CreateDirectory(Path.GetDirectoryName full) |> ignore
+        File.WriteAllText(full, text)
+
+let private folderOfFiles (name: string) (files: Map<string, string>) =
+    let root = Directory.CreateTempSubdirectory("dotelm-things-")
+    let folder = Path.Combine(root.FullName, name)
+    writeFiles folder files
+    root, folder
+
+let private baseRoot =
+    lazy
+        (let root, folder = folderOfFiles "things" library
+         AppDomain.CurrentDomain.ProcessExit.Add(fun _ -> Directory.Delete(root.FullName, true))
+         folder)
+
+let private baseLibrary = lazy (Libraries.withLibraries [ baseRoot.Value ] [ typeof<Meter>.Assembly ])
+
+let private withLibraryOwn (files: Map<string, string>) (action: Native.Own -> 'answer) =
+    let root, folder = folderOfFiles "things" files
+    try
+        action (Libraries.withLibraries [ folder ] [ typeof<Meter>.Assembly ])
+    finally
+        root.Delete true
+
+let private problemsWith (library: Native.Own) (text: string) =
+    Libraries.errorsWith library [ source "Main" text ]
+    |> List.map (fun problem ->
+        $"{problem.Path}:{problem.Range.Start.Line}:{problem.Range.Start.Column} {problem.Code} {problem.Expected} / {problem.Found}")
+
+let private problems files text = withLibraryOwn files (fun library -> problemsWith library text)
+
 let private load text =
-    match make text with
-    | Error problems -> failwith (String.Join("\n", problems))
-    | Ok image ->
-        match Generated.verify image with
-        | [] -> ()
-        | problems -> failwith (String.Join("\n", problems))
-        Generated.Running(image).Program
+    let image = Generated.finishedWith baseLibrary.Value [ source "Main" text ] "Main.main"
+    (Generated.Running image).Program
+
 let private run (image: ElmImage) (services: Services) =
     use stop = new CancellationTokenSource(TimeSpan.FromSeconds 60.)
     Host.Run(image, services, stop.Token).GetAwaiter().GetResult()
+
 let private start = 1_700_000_000_000.
+
 /// What a program notes down, with a clock that skips the waiting.
 let private notes text =
     let image = load text
     let notes = Notes()
     Assert.Equal(0, run image (Services.None.With<IClock>(SimulatedClock start).With<INotes> notes))
     List.ofSeq notes.Lines
+
 let private header =
     "module Main exposing (main)\nimport Task exposing (Task)\nimport Things\nimport Time\nimport Process\n"
-let private problems (files: Map<string, string>) text =
-    match extended files with
-    | Error problems -> problems
-    | Ok catalog -> (Session.check [ app text ] catalog).Diagnostics
-    |> List.map (fun problem ->
-        $"{problem.Path}:{problem.Range.Start.Line}:{problem.Range.Start.Column} {problem.Code} {problem.Expected} / {problem.Found}")
 
-[<Theory>]
-[<InlineData(false)>]
-[<InlineData(true)>]
-let ``a fault inside an Elm task callback retains its Elm line`` development =
+[<Fact>]
+let ``a fault inside an Elm task callback retains its Elm line`` () =
     let text =
         "module Main exposing (main)\nimport Task\nmain : Task.Task Never Int\nmain = Task.succeed 7 |> Task.map (\\n -> modBy 0 n)\n"
-    let check image =
-        let error = Assert.Throws<ElmFault>(fun () -> run image Services.None |> ignore)
-        Assert.True(error.StackTrace.Contains("src/Main.elm:line 4"), error.StackTrace)
-        let frames = System.Diagnostics.StackTrace(error, true).GetFrames()
-        Assert.Contains(
-            frames,
-            fun frame -> frame.GetFileName() = "vendor/elm-core/src/Task.elm" && frame.GetFileLineNumber() > 0
-        )
-    if development then
-        let snapshot, reply = Session.empty catalog.Value |> Session.update 1L [ Session.Replace(app text) ]
-        Assert.Empty reply.Diagnostics
-        match
-            Build.incremental
-                "Program"
-                assemblies.Value
-                catalog.Value
-                snapshot
-                reply.Interfaces
-                []
-                (Some { Module = (app "").Id; Name = "main" })
-                Build.empty
-                false
-                false
-        with
-        | Error problems -> failwith (String.Join("\n", problems))
-        | Ok(_, bundle, _) ->
-            for KeyValue(_, bytes) in bundle.Assemblies do
-                Assert.Empty(Generated.verifyReferences bundle.Assemblies bytes)
-            use loaded = Incremental.load bundle
-            check loaded.Image
-    else
-        check (load text)
+    let error = Assert.Throws<ElmFault>(fun () -> run (load text) Services.None |> ignore)
+    Assert.True(error.StackTrace.Contains("src/Main.elm:line 4"), error.StackTrace)
+    let frames = System.Diagnostics.StackTrace(error, true).GetFrames()
+    Assert.Contains(
+        frames,
+        fun frame -> frame.GetFileName() = "vendor/elm-core/src/Task.elm" && frame.GetFileLineNumber() > 0
+    )
 
 [<Fact>]
 let ``a foreign module has types and signatures only`` () =
@@ -134,7 +115,7 @@ let ``a foreign module has types and signatures only`` () =
             expected,
             problems
                 (library.Add("src/Wrong.elm", "foreign module Wrong exposing (..)\n" + text))
-                "module Main exposing (..)\nx = 1\n"
+                "module Main exposing (..)\nimport Wrong\nx = 1\n"
         )
     says [] "type Handle a\ntype alias Pair = ( Int, Int )\nopen : Pair -> Handle a\n"
     says
@@ -162,19 +143,16 @@ let ``an application cannot have one, and can still use the word`` () =
     )
 
 [<Fact>]
-let ``a foreign module prints as it was written`` () =
-    let tree text =
-        match Parser.parseModule text with
-        | Ok tree -> tree
-        | Error errors -> failwith (string errors.Head)
-    let printed = Printer.printModule (tree things)
-    Assert.Contains("foreign module Things", printed)
-    Assert.Equal(printed, Printer.printModule (tree printed))
-
-[<Fact>]
 let ``what a library depends on and exposes must be there`` () =
     let says (expected: string) files =
-        Assert.Contains(expected, String.Join("\n", problems files "module Main exposing (..)\nx = 1\n"))
+        let answer =
+            withLibraryOwn files (fun library ->
+                Native.said nowhere.Value library Project.Part.Everything [] "check" |> Host.run)
+        let message =
+            match answer with
+            | Ok text -> [ for problem in Told.read text -> $"{problem.Path} {problem.Expected} / {problem.Found}" ]
+            | Error problem -> [ problem ]
+        Assert.Contains(expected, String.Join("\n", message))
     says
         "elm/core 2.0.0 <= v < 3.0.0 / 1.0.5"
         (library.Add("elm.json", manifest.Replace("1.0.0 <= v < 2.0.0", "2.0.0 <= v < 3.0.0")))
@@ -184,7 +162,9 @@ let ``what a library depends on and exposes must be there`` () =
     says "source for exposed module Cycle / no such file" (library.Remove "src/Cycle.elm")
     says "a package's elm.json / no such file" (library.Remove "elm.json")
     says "a package's elm.json" (library.Add("elm.json", "{"))
-    says "things/src/Cycle.elm" (library.Add("src/Cycle.elm", "foreign module Cycle exposing (..)\nx : \n"))
+    let broken = library.Add("src/Cycle.elm", "foreign module Cycle exposing (..)\nx : \n")
+    let found = problems broken "module Main exposing (..)\nimport Cycle\nx = 1\n"
+    Assert.Contains("things/src/Cycle.elm", Assert.Single found)
 
 /// Published packages have old tests and examples among their files, which import what is not there.
 [<Fact>]
@@ -192,7 +172,7 @@ let ``a module of a library that nothing exposed leads to is not read`` () =
     let old = library.Add("src/Old.elm", "module Old exposing (..)\n\nimport Nowhere\n\n\nold =\n    1 +\n")
     Assert.Empty(problems old "module Main exposing (..)\nx = 1\n")
     let used = old.Add("src/Cycle.elm", library["src/Cycle.elm"].Replace("exposing (", "exposing (Unknown, "))
-    Assert.NotEmpty(problems used "module Main exposing (..)\nx = 1\n")
+    Assert.NotEmpty(problems used "module Main exposing (..)\nimport Cycle\nx = 1\n")
 
 [<Fact>]
 let ``a main whose type is partly open runs`` () =
@@ -307,28 +287,23 @@ main =
 
 [<Fact>]
 let ``a library's code must have the type its signature says`` () =
+    let make text =
+        let appSource = source "Main" text
+        Assembled.withTexts "Program" nowhere.Value baseLibrary.Value [ appSource ] (textsOf [ appSource ])
     let says expected text =
-        match make text with
-        | Ok _ -> failwith "this should not have been made"
-        | Error problems -> Assert.Equal<string list>(expected, problems)
+        let refusal = Assert.Throws<Host.Mistaken>(fun () -> make text |> ignore)
+        Assert.True(refusal.Data0.Contains(expected: string), refusal.Data0)
     let use' name = $"module Main exposing (main)\nimport Wrong\nimport Task\nmain = Task.succeed (Wrong.{name} 1)\n"
     says
-        [
-            "demo/things@1.0.0 Wrong.number needs (System.Int64) -> System.Int64, and Things.Number is (System.String) -> System.Int64."
-        ]
+        "demo/things@1.0.0 Wrong.number needs (int64) -> int64, and DotElm.Tests.Things.Things.Number is (string) -> int64."
         (use' "number")
     says
-        [ "demo/things@1.0.0 Wrong.limited takes any type, and Things.Limited limits T with a constraint." ]
+        "demo/things@1.0.0 Wrong.limited takes any type, and DotElm.Tests.Things.Things.Limited limits T with a constraint."
         (use' "limited")
     says
-        [
-            "demo/things@1.0.0 Wrong.placed needs (System.Int64) -> System.Int64, and Things.Placed is (System.Int64, System.Int32, System.Int32) -> System.Int64."
-        ]
+        "demo/things@1.0.0 Wrong.placed needs (int64) -> int64, and DotElm.Tests.Things.Things.Placed is (int64, System.Int32, System.Int32) -> int64."
         (use' "placed")
-    says [ "No library provides demo/things@1.0.0 Wrong.missing." ] (use' "missing")
-    says
-        [ "Main.main is not something that runs. Give it a type that a library can run, such as a program or a task." ]
-        "module Main exposing (main)\nmain = 1\n"
+    says "No library provides demo/things@1.0.0 Wrong.missing." (use' "missing")
 
 let private counter =
     header

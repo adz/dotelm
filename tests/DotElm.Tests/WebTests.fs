@@ -11,9 +11,8 @@ open System.Threading
 open DotElm
 open DotElm.Cli
 open DotElm.Cli.Host
-open DotElm.Compiler
-open DotElm.Compiler.Checking
 open DotElm.Core
+open DotElm.Tests.Generated
 open DotElm.Tests.Libraries
 open Xunit
 
@@ -113,19 +112,7 @@ deep number =
     9223372036854775807 + number |> String.fromInt |> Web.text
 """
 
-let private catalog =
-    lazy
-        (Catalogs.loadWith Project.libraries Libraries.official
-         |> Host.run
-         |> Result.defaultWith (Diagnostics.text >> failwith))
-
-let private make (text: string) =
-    Build.program
-        "Web"
-        catalog.Value
-        (typeof<Order>.Assembly :: Libraries.officialCode)
-        [ { Id = { Package = "app"; Name = [ "Main" ] }; Path = "src/Main.elm"; Text = text } ]
-        (Build.Purpose.Run "Main.main")
+let private make (text: string) = Generated.finishedWith own [ source "Main" text ] "Main.main"
 
 let private freePort () =
     use listener = new TcpListener(IPAddress.Loopback, 0)
@@ -133,7 +120,7 @@ let private freePort () =
     (listener.LocalEndpoint :?> IPEndPoint).Port
 
 let private start (port: int) (stop: CancellationToken) =
-    let image = make (app.Replace("PORT", string port)) |> Result.defaultWith failwith
+    let image = make (app.Replace("PORT", string port))
     let services =
         Services.None.With<IClock>(SystemClock()) |> DotElm.Web.Raw.Services |> DotElm.Terminal.ThisTerminal.Add
     Host.Run(Host.Load(new MemoryStream(image)), services, stop)
@@ -289,9 +276,10 @@ let ``a port that is taken is a failure that says so`` () =
 let ``a page with messages and a handler for another path do not compile`` () =
     let errors (before: string) (after: string) =
         Assert.Equal(2, app.Split(before).Length)
-        match make (app.Replace("PORT", "80").Replace(before, after)) with
-        | Ok _ -> failwith "this should not have been made"
-        | Error problems -> problems
+        let text = app.Replace("PORT", "80").Replace(before, after)
+        let found = Libraries.errorsOf [ source "Main" text ]
+        Assert.NotEmpty found
+        String.Join("\n", found |> List.map _.Code)
     Assert.Contains(
         "T001",
         errors "|> Maybe.withDefault \"nobody\") ]" "|> Maybe.withDefault \"nobody\") |> Html.map (always 1) ]"

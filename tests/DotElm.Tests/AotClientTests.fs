@@ -248,11 +248,12 @@ let ``changing elm.json changes nothing for check`` () =
     use cleanup = removeWhenFinished folder
     write folder "A.elm" "module A exposing (x)\nx = 1\n"
     let elmJson = Path.Combine(folder, "elm.json")
-    File.WriteAllText(
-        elmJson,
-        "{\"type\":\"application\",\"source-directories\":[\"src\"],\"elm-version\":\"0.19.1\",\"dependencies\":{\"direct\":{},\"indirect\":{}},\"test-dependencies\":{\"direct\":{},\"indirect\":{}}}"
-    )
     let runOne (tool: string list -> string -> string -> (string * string * int)) (cache: string) =
+        // Each running compiler starts with the wrong one.
+        File.WriteAllText(
+            elmJson,
+            "{\"type\":\"application\",\"source-directories\":[\"src\"],\"elm-version\":\"0.19.1\",\"dependencies\":{\"direct\":{},\"indirect\":{}},\"test-dependencies\":{\"direct\":{},\"indirect\":{}}}"
+        )
         let pipe = $"aot-test-{Guid.NewGuid():N}"
         let server = startServer folder pipe
         try

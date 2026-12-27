@@ -19,7 +19,7 @@ dotelm COMMAND --help tells all of one.
 """
 
 let private commands =
-    """dotelm check --project DIR [--watch] [--all] [--alone] [--library DIR]... [--assembly FILE]... [--libraries DIR]
+    """dotelm check --project DIR [--watch] [--all] [--alone] [--library DIR]... [--assembly FILE]...
     Says whether the program is right: its types, its rules and its tests in one answer, and then which changes to it no
     rule or test would notice. With --watch it answers again whenever a file is saved. Exits with 1 when something is
     wrong. A rule that is tested but not proved is told, and stops only a release. What was proved and tested before is
@@ -36,7 +36,7 @@ dotelm run --project DIR [--main Main.main] [--watch] [-- ARGUMENT...]
     it is kept in DIR/obj. With --watch it starts again from the beginning when its code changes; a version with errors
     is told, and the one before runs on.
 dotelm build --project DIR --out FILE [--release] [--main Main.main] [--name NAME] [--format text|msbuild]
-    [--library DIR]... [--assembly FILE]... [--libraries DIR] [--short-paths]
+    [--library DIR]... [--assembly FILE]... [--short-paths]
     Makes a .NET assembly: a program that runs the value after --main, or without it one that .NET code calls. A library
     is a folder with elm.json, and an assembly is the .NET code of one. Debuggers find the sources by their whole paths;
     with --short-paths the same sources give the same bytes in any folder. With --release every condition and check must
@@ -57,27 +57,26 @@ dotelm docs [MODULE | MODULE.name | name] [--search TEXT] [--project DIR] [--lib
     What there is to use: every module, what one has, or all about one name, with its type and examples. --search finds
     names, types such as "String -> Maybe Int", and words in descriptions. In a folder with an elm.json it tells about
     the project's own modules too, even when they have mistakes. --out writes it all as Markdown pages.
-dotelm mutate --project DIR [--count N] [--seed N] [--full] [--format text|json]
-    [--library DIR]... [--libraries DIR]
+dotelm mutate --project DIR [--count N] [--seed N] [--format text|json]
+    [--library DIR]...
     Changes the code and its conditions one small step at a time and proves each changed version. Says which
-    changes were caught, which passed every condition (a condition is missing there), and any prover bug.
-    Fails only on a prover bug.
+    changes were caught, and which passed every condition: one is missing there. A missed change is no failure.
 dotelm test --project DIR [--test ID] [--seed N] [--count N] [--format text|json]
     Runs exposed Test.Test values under tests/ with the bundled upstream package in isolated, bounded workers.
 dotelm approve --project DIR [--test ID]
     Runs the tests and writes what DotElm.Snapshot recorded to tests/snapshots/. Nothing else writes those files.
-dotelm prove --project DIR [--full] [--format text|json] [--library DIR]... [--libraries DIR]
-    [--review FILE [--since REF]] [--background --full]
+dotelm prove --project DIR [--full] [--format text|json] [--library DIR]...
+    [--review FILE [--since REF]]
     Checks type rules and exposed Bool properties. --review writes what changed in rules, conditions and checks since
     the git commit REF, or lists them all without --since. Exit 0: all proved; 1: refuted or unknown; 2: request error.
-dotelm serve --project DIR --pipe NAME [--library DIR]... [--assembly FILE]... [--libraries DIR]
+dotelm serve --project DIR --pipe NAME [--library DIR]... [--assembly FILE]...
     Keeps a compiler running for the project, until it is stopped with Ctrl+C.
-dotelm check --project DIR (--pipe NAME | --fresh) [--format text|json] [--library DIR]... [--libraries DIR]
+dotelm check --project DIR (--pipe NAME | --fresh) [--format text|json] [--library DIR]...
     Only the types of DIR/src, with the running compiler or from nothing. Exits with 1 when the code has errors.
-dotelm language-server [--project DIR] [--library DIR]... [--libraries DIR]
+dotelm language-server [--project DIR] [--library DIR]...
     Serves an editor over standard input and output. Without --project it finds the elm.json around what the
     editor opens.
-dotelm mcp --project DIR [--library DIR]... [--assembly FILE]... [--libraries DIR]
+dotelm mcp --project DIR [--library DIR]... [--assembly FILE]...
     Serves the look, uses, run, check, prove, test, mutate and format tools as an MCP server over stdin and stdout.
 dotelm inspect --project DIR [--format text|json] (look|uses|run|check|prove|test|mutate) [JSON-arguments]
     One inspect operation as a command. The JSON arguments are the same object the MCP tools take.
@@ -89,7 +88,7 @@ dotelm bind LIST --library DIR [--check]
 dotelm messages GRAMMAR --out DIR [--check]
     Writes an Elm module that reads and writes the messages of a protocol, which the file GRAMMAR describes. --check
     says whether the module is current.
-dotelm effects --project DIR [--main Main.main] [--library DIR]... [--assembly FILE]... [--libraries DIR]
+dotelm effects --project DIR [--main Main.main] [--library DIR]... [--assembly FILE]...
     [--format text|json]
     Lists what the program can do to the world outside, each with the .NET function and a place that uses it, and the
     services its host must give it. Without --main it covers everything the modules expose. It only informs.

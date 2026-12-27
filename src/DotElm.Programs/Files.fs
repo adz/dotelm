@@ -23,9 +23,9 @@ let now (work: Flow<Disk, FileSystemError, 'value>) : 'value =
 let exists path = now (FileSystem.fileExists path)
 
 /// A new folder for temporary files. Whoever asks for it deletes it.
-let newFolder (prefix: string) : Flow<Disk, FileSystemError, string> = flow {
-    let! disk = Flow.env
+let newFolder (prefix: string) : Flow<#IHasFileSystem, FileSystemError, string> = flow {
+    let! files = FileSystem.service
     return!
-        Flow.attemptBlocking (fun _ -> disk.FileSystem.CreateTemporaryDirectory prefix)
+        Flow.attemptBlocking (fun _ -> files.CreateTemporaryDirectory prefix)
         |> Flow.mapError (FileSystemError.fromException None)
 }

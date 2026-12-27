@@ -8,7 +8,6 @@ open System.Security.Cryptography
 open System.Text
 open System.Text.Json.Nodes
 open DotElm
-open DotElm.Compiler
 open DotElm.Programs
 
 exception private ResourceLimit of string
@@ -141,7 +140,7 @@ let private evaluate limits (values: ElmList<int64>) run =
         DotElm.Core.Testing.Shrinking <- null
     |> fun node -> node.ToJsonString()
 
-let serve console image limits = ChecksReplay.valueWorker console image (evaluate limits)
+let serve console image limits = RuleRuns.valueWorker console image (evaluate limits)
 
 let private arguments (limits: Verification.Limits) = [
     "--internal-value-replay"
@@ -154,7 +153,7 @@ let private arguments (limits: Verification.Limits) = [
 
 /// Starts a process for a program that is still being made.
 let startEarly (limits: Verification.Limits) surroundings =
-    new ChecksReplay.Early(arguments limits, limits.MemoryBytes, limits.OutputBytes, surroundings)
+    new RuleRuns.Early(arguments limits, limits.MemoryBytes, limits.OutputBytes, surroundings)
 
 /// Runs an image's tests in one worker process for as long as it stays healthy. A test that stops the process, or is
 /// stopped by a limit, takes that process with it. If others ran there before, it is tried once more in a new one,
@@ -165,10 +164,10 @@ type Session
         references: string list,
         limits: Verification.Limits,
         surroundings: Surroundings,
-        ?early: ChecksReplay.Early
+        ?early: RuleRuns.Early
     ) =
     let mutable early = early
-    let mutable current: ChecksReplay.Worker option = None
+    let mutable current: RuleRuns.Worker option = None
     let mutable used = false
     let stop () =
         current |> Option.iter (fun worker -> (worker :> IDisposable).Dispose())
@@ -181,7 +180,7 @@ type Session
         | Some worker -> worker
         | None ->
             let made =
-                new ChecksReplay.Worker(
+                new RuleRuns.Worker(
                     image,
                     arguments limits,
                     starting,
@@ -199,7 +198,7 @@ type Session
             Ok(JsonNode.Parse response)
         with error ->
             Error(
-                ChecksReplay.WorkerFailure.Infrastructure(
+                RuleRuns.WorkerFailure.Infrastructure(
                     "The generated adapter returned invalid evidence: " + error.Message
                 )
             )

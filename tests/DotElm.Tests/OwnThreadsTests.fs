@@ -2,7 +2,7 @@ module DotElm.Tests.OwnThreadsTests
 
 open System
 open System.Threading
-open DotElm.Compiler
+open DotElm.Cli
 open Xunit
 
 [<Fact>]

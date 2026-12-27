@@ -42,14 +42,12 @@ Reply:
 ```json
 {
   "protocol":1,"version":1,"diagnostics":[],
-  "types":["Main.shown : Float","Prices.total : List number -> number"],
-  "work":{"parsed":["Main","Prices"],"resolved":["Main","Prices"],
-          "inferred":["Main","Prices"],"coverage":["Main","Prices"]}
+  "types":["Main.shown : Float","Prices.total : List number -> number"]
 }
 ```
 
 The reply has every project error, not only new ones. `source` carries the offending line so readers need not look up
-its range. `types` covers reached modules; `work` names the modules each stage ran on. An edit that breaks a type:
+its range. `types` covers the project modules that the edit reached. An edit that breaks a type:
 
 ```json
 {
@@ -73,7 +71,7 @@ Reply:
                 "message":"Value declared here."}],
     "source":"shown = Prices.total \"12\""
   }],
-  "types":[],"work":{"parsed":["Main"],"resolved":["Main"],"inferred":["Main"],"coverage":["Main"]}
+  "types":[]
 }
 ```
 
@@ -107,8 +105,7 @@ Reply:
 
 ```json
 {
-  "protocol":1,"version":3,"diagnostics":[],"types":[],
-  "work":{"parsed":[],"resolved":[],"inferred":[],"coverage":[]}
+  "protocol":1,"version":3,"diagnostics":[],"types":[]
 }
 ```
 
@@ -127,8 +124,7 @@ Reply:
 ## Disk-backed requests
 
 `check` takes only `project`, a full path made absolute in the client's folder. The compiler reads `src/*.elm`, reading
-only files whose size or last-write time changed. It returns `diagnostics`, `types`, `work` and finished `text`,
-as printed by the CLI's text format. `buildProject` does the same, then builds and loads a development image.
+only files whose size or last-write time changed. It returns `diagnostics`, `types` and finished `text`, as printed by the CLI's text format. `buildProject` does the same, then builds and loads a development image.
 It also takes `name`, `main` and `roots`. Neither request carries `version`.
 The compiler owns the difference between disk and its sources, so it cannot be stale.
 
@@ -138,8 +134,6 @@ The compiler owns the difference between disk and its sources, so it cannot be s
 `roots` (exposed values called by .NET, or null for every application value). For example, after version 3 an empty edit
 at version 4 could use assembly name `Program`, null `main` and the root `Prices.total`.
 
-It checks sources, makes a development image, loads and starts it before replying. The reply adds `lowered` and
-`compiled` module arrays to `work`, plus a `build` object with `loaded` and `errors`. A successful build reports
-`loaded` true and an empty error array. The first build lowers and compiles every module reached by the roots; later
-builds list only modules changed by the edit. Source errors or an image that cannot start set `loaded` false and leave
-the last good image in place.
+It checks sources, makes a development image, loads and starts it before replying. The reply adds a `build` object
+with `loaded` and `errors`. A successful build reports `loaded` true and an empty error array. Source errors or an
+image that cannot start set `loaded` false and leave the last good image in place.

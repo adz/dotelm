@@ -5,37 +5,14 @@ open System.IO
 open System.Threading
 open DotElm.Terminal
 open DotElm
-open DotElm.Compiler
-open DotElm.Compiler.Checking
+open DotElm.Tests
+open DotElm.Tests.Libraries
 open Xunit
 
-let private root =
-    let rec up path = if File.Exists(Path.Combine(path, "DotElm.slnx")) then path else up (Path.GetDirectoryName path)
-    up AppContext.BaseDirectory
-let private folder = Path.Combine(root, "examples", "terminal")
 let private image =
     lazy
-        (let catalog =
-            DotElm.Cli.Catalogs.loadWith root [ Path.Combine(root, "packages", "terminal") ]
-            |> DotElm.Cli.Host.run
-            |> function
-                | Ok value -> value
-                | Error errors -> failwith (Diagnostics.text errors)
-         let source = {
-             Id = { Package = "app"; Name = [ "Main" ] }
-             Path = "src/Main.elm"
-             Text = File.ReadAllText(Path.Combine(folder, "app", "src", "Main.elm"))
-         }
-         match
-             Build.program
-                 "TerminalProof"
-                 catalog
-                 [ typeof<Terminal>.Assembly; typeof<DotElm.Core.Order>.Assembly ]
-                 [ source ]
-                 (Build.Purpose.Run "Main.main")
-         with
-         | Ok bytes -> Host.Load(new MemoryStream(bytes))
-         | Error errors -> failwith errors)
+        (let main = File.ReadAllText(Path.Combine(root, "examples", "terminal", "app", "src", "Main.elm"))
+         loadedWith own [ source "Main" main ] "Main.main")
 let private run (terminal: ITerminal) =
     use stop = new CancellationTokenSource(TimeSpan.FromSeconds 20.)
     Host.Run(image.Value, Services.None.With<ITerminal>(terminal), stop.Token).GetAwaiter().GetResult()

@@ -4,7 +4,12 @@ module DotElm.Tests.RuleRequirementTests
 open System
 open System.IO
 open System.Text.Json
+open DotElm.Cli
 open Xunit
+
+let private invoke arguments =
+    let code, output, errors = Screen.capture (fun () -> Program.main (List.toArray arguments))
+    code, output, errors
 
 let private rules =
     """module Rules exposing (..)
@@ -63,8 +68,7 @@ let private answers () =
             let path = Path.Combine(folder.FullName, path)
             Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
             File.WriteAllText(path, text)
-        let _, output, errors =
-            VerificationTests.invoke [ "prove"; "--project"; folder.FullName; "--full"; "--format"; "json" ]
+        let _, output, errors = invoke [ "prove"; "--project"; folder.FullName; "--full"; "--format"; "json" ]
         Assert.True((errors = ""), errors)
         use found = JsonDocument.Parse output
         [

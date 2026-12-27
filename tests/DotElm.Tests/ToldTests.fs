@@ -1,17 +1,12 @@
-/// `check --fresh` asks the compiler that is written in Elm. It has to say the same as the one in F#, to the letter.
+/// The errors that the compiler in Elm tells, their codes and what the command prints.
 module DotElm.Tests.ToldTests
 
 open System.IO
 open DotElm.Cli
 open DotElm.Cli.Host
-open DotElm.Compiler
-open DotElm.Compiler.Checking
 open Xunit
 
 let private value found = found |> Host.run |> Result.defaultWith (fun problem -> failwith $"{problem}")
-
-let private errorsOf folder library part =
-    Told.errors folder library part |> Option.defaultWith (fun () -> failwith "the compiler in Elm did not answer")
 
 let private inProject (files: (string * string) list) work =
     let folder = Directory.CreateTempSubdirectory "dotelm-"
@@ -24,31 +19,20 @@ let private inProject (files: (string * string) list) work =
     finally
         folder.Delete true
 
-/// What both say of a project: the errors as text and as JSON, which are what the command prints.
-let private same (files: (string * string) list) =
-    // Makes the compiler when it is not there yet.
-    DotElm.Tests.Libraries.quickCompiler.Force() |> ignore
-    inProject files (fun folder ->
-        let sources = Project.sources folder |> value
-        let settings = Settings.read folder |> value
-        let library: Native.Own = {
+let private errorsIn (folder: string) (part: Project.Part) =
+    let settings = Settings.read folder |> value
+    let library: Native.Own = {
+        DotElm.Tests.Libraries.own with
             RepeatedImports = settings.RepeatedImports
-            Folders = []
-            Code = []
-            Listed = None
-        }
-        let catalog =
-            Catalogs.loadWith Project.libraries Libraries.official
-            |> value
-            |> fun catalog -> Catalogs.forProject folder catalog |> value
-        let ours = (Session.check sources catalog).Diagnostics
-        let theirs = errorsOf folder library Project.Part.Program
-        Assert.Equal(Diagnostics.text ours, Diagnostics.text theirs)
-        Assert.Equal(
-            Diagnostics.json (Diagnostics.lineAt sources) ours,
-            Diagnostics.json (Diagnostics.lineAt sources) theirs
-        )
-        [ for error in theirs -> error.Code ])
+            Folders = settings.Libraries
+            Listed = Catalogs.listed folder settings.Libraries |> value
+            IsLibrary = Catalogs.isLibrary folder |> value
+    }
+    Native.errors folder library part |> value
+
+/// What the compiler says of a project: the codes of its errors.
+let private same (files: (string * string) list) =
+    inProject files (fun folder -> errorsIn folder Project.Part.Program |> List.map _.Code)
 
 let private source name body = $"src/{name}.elm", $"module {name} exposing (..)\n\n{body}\n"
 
@@ -57,7 +41,7 @@ let ``a project without errors has none`` () =
     Assert.Equal<string list>([], same [ source "Main" "import Dict\n\nnames = Dict.empty" ])
 
 [<Fact>]
-let ``errors of every stage are told the same`` () =
+let ``errors of every stage are told`` () =
     let codes =
         same [
             source "Main" "import Part\nimport Missing\n\nname : String\nname = Part.size\n\nother = unknown"
@@ -83,7 +67,7 @@ let ``what an error quotes can have tabs, backslashes and letters of any kind`` 
     Assert.NotEmpty codes
 
 [<Fact>]
-let ``an error that points into a library names the same file`` () =
+let ``an error that points into a library names the file`` () =
     let codes =
         same [ source "Main" "import Task\nimport Terminal\n\nmain : Task.Task String ()\nmain = Terminal.write 1" ]
     Assert.Equal<string list>([ "T001" ], codes)
@@ -103,10 +87,8 @@ let ``the settings of a project count`` () =
         "elm.json", """{ "type": "package", "name": "a/b", "version": "1.0.0", "exposed-modules": [ "Out" ] }"""
     Assert.NotEqual<string list>(same foreign, same (library :: foreign))
 
-/// `--libraries` leaves the work to the compiler in F#, as the one in Elm only knows the packages of the tool.
 [<Fact>]
-let ``a check tells errors in rules and tests as the compiler in F# does`` () =
-    DotElm.Tests.Libraries.quickCompiler.Force() |> ignore
+let ``a check tells errors in rules and tests too`` () =
     let test body =
         "module CountTests exposing (suite)\n\nimport Count\nimport Expect\nimport Test exposing (Test, test)\n\n\n"
         + $"suite : Test\nsuite =\n    test \"one\" (\\_ -> Expect.equal 2 ({body}))\n"
@@ -125,22 +107,13 @@ let ``a check tells errors in rules and tests as the compiler in F# does`` () =
             "Fuzz.int", "Test.fuzz", 1
         ] do
         inProject (project body rule) (fun folder ->
-            let library: Native.Own = {
-                RepeatedImports = RepeatedImports.Refused
-                Folders = []
-                Code = []
-                Listed = None
-            }
-            let found = errorsOf folder library Project.Part.Everything
+            let found = errorsIn folder Project.Part.Everything
             Assert.Equal((body, expected = 1), (body, not found.IsEmpty))
-            let code, said, _ = check folder []
-            let slowCode, slowSaid, _ = check folder [ "--libraries"; Project.libraries ]
-            Assert.Equal((expected, slowSaid), (code, said))
-            Assert.Equal(expected, slowCode))
+            let code, _, _ = check folder []
+            Assert.Equal(expected, code))
 
 [<Fact>]
-let ``build and run tell errors without the compiler in F#, and in the same words`` () =
-    DotElm.Tests.Libraries.quickCompiler.Force() |> ignore
+let ``build and run tell errors with their place`` () =
     let files = [
         source "Main" "import Task\nimport Terminal\n\nmain : Task.Task String ()\nmain = Terminal.write 1"
         source "Other" "import Missing"
@@ -153,12 +126,7 @@ let ``build and run tell errors without the compiler in F#, and in the same word
                 [ "build"; "--project"; folder; "--main"; "Main.main"; "--out"; out ]
                 [ "build"; "--project"; folder; "--main"; "Main.main"; "--out"; out; "--format"; "msbuild" ]
             ] do
-            let code, said, aside = VerificationTests.invoke (command @ [ "--timings" ])
-            let slowCode, slowSaid, slowAside =
-                VerificationTests.invoke (command @ [ "--timings"; "--libraries"; Project.libraries ])
-            Assert.Equal((1, 1), (code, slowCode))
-            Assert.Equal(slowSaid, said)
-            Assert.Contains("T001", said)
-            Assert.Contains("loading the libraries", slowAside)
-            Assert.DoesNotContain("loading the libraries", aside)
+            let code, said, errors = VerificationTests.invoke command
+            Assert.Equal(1, code)
+            Assert.Contains("T001", said + errors)
             Assert.False(File.Exists out))

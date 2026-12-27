@@ -5,6 +5,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../../tests/DotElm.Tests/Libraries.fs" Link="Libraries.fs" />
     <Compile Include="../../../templates/control/plant/Plant.fs" Link="Plant.fs" />
     <Compile Include="ControlTests.fs" />
     <Compile Include="AskingTests.fs" />

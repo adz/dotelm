@@ -73,7 +73,7 @@ public sealed class Reach
             var line = text.AsSpan(range);
             var wasPlace = isAfterPlace;
             isAfterPlace = false;
-            if (line.IsEmpty || line.StartsWith(".line ") || line.StartsWith(".names"))
+            if (line.IsEmpty || line.StartsWith(".line ") || line.StartsWith(".local ") || line.StartsWith(".names"))
                 continue;
             if (line.StartsWith(".source "))
                 source = $"ldstr {line[8..]} ";

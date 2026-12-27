@@ -2,7 +2,7 @@
 
 For breakpoints and fault locations, see [debugging.md](../docs/debugging.md).
 
-`Emit` embeds portable PDBs in the assemblies it returns. Release and development builds use the same writer, as does
+`src/DotElm.Assembler` embeds portable PDBs in the assemblies it makes. All programs use the same writer, as does
 `build/DotElm.targets`. Copying or loading an assembly preserves its symbols. .NET can resolve surviving stack frames
 and source breakpoints through the embedded PDB without a sidecar. The CLI and MSBuild targets write whole source paths;
 `--short-paths`, passed by the targets when `ContinuousIntegrationBuild` is true, makes equal sources give equal
@@ -11,10 +11,6 @@ bytes in any folder. Checksums describe the UTF-8 source snapshot, not a file re
 Executable expressions have sequence points; calls restore their own site after evaluating arguments.
 Source bindings and parameters have names, including closure arguments. Synthesised temporaries stay unnamed.
 Generated facades and closure entry methods carry their own definition's location.
-Wrappers for imported code do not copy dependency documents:
-those would become stale when an unchanged importer survives an implementation-only edit. Alias initialisers in the
-entry image include their source checksum and path in its cache key. Compiler-side reflected bindings are reused
-only for unchanged module images: an equal public signature cannot establish that a private alias or type still exists.
 Columns beyond the symbol API's 16-bit range saturate at its last representable columns; line numbers remain exact.
 
 Assemblies remain optimised. The JIT can inline an Elm function and remove its physical frame. `ElmFault.StackTrace`
@@ -24,10 +20,8 @@ callbacks invoked from C# and the task interpreter. Inlining stays enabled; no s
 Other exception types have only the surviving physical frames, as with optimised C#.
 
 `DebuggingTests` reads PDBs through `System.Reflection.Metadata`. It checks source hashes, executable lines,
-local/argument names, deterministic bytes, comment-only edits and warm/cold development equivalence. It calls emitted
-functions from a C# fixture and inspects real callback stack frames. `BoundaryTests` checks task callbacks in release
-and development images. `DebuggingTests.Measurements` reports warm 1001-line edits. Setting `DOTELM_DEBUG_MEASURE`
-writes IL fingerprints and assemblies for comparison outside the timed section. Breakpoints were tried by hand with
+local/argument names and deterministic bytes. It calls emitted functions from a C# fixture and inspects real callback
+stack frames. `BoundaryTests` checks task callbacks. Breakpoints were tried by hand with
 netcoredbg: a whole-path breakpoint in an Elm file stops there and shows arguments. Code stays optimised, so stepping
 can skip lines and a local removed by the JIT has no value.
 

@@ -1,5 +1,5 @@
-/// Speaks the Language Server Protocol, for editors and for agents that use one. Messages are handled one at a time, in order,
-/// so an answer is always about one version of every file.
+/// Speaks the Language Server Protocol, for editors and for agents that use one. Messages are handled one at a time,
+/// in order, so an answer is always about one version of every file. It holds only the texts and asks the compiler.
 module DotElm.Cli.LanguageServer
 
 open System
@@ -11,8 +11,7 @@ open System.Text.Json
 open System.Text.Json.Nodes
 open Axial
 open Axial.FileSystem
-open DotElm.Compiler
-open DotElm.Compiler.Checking
+open DotElm.Cli.Sources
 
 exception private Refused of code: int * message: string
 
@@ -84,21 +83,89 @@ type private Lines(content: string) =
     member this.Range(range: SourceRange) =
         object' [ "start", this.Place range.Start.Offset; "end", this.Place range.End.Offset ]
 
-type private Server
-    (
-        output: Stream,
-        project: string option,
-        libraries: string,
-        catalog: string -> Result<Bootstrap.Catalog, string>,
-        formatter: string option
-    ) =
+let private sourceFromJson (node: JsonNode) : SourceFile =
+    let id = node["id"]
+    let package = id["package"].GetValue<string>()
+    let names = id["name"].AsArray()
+    let path = node["path"].GetValue<string>()
+    let content = node["text"].GetValue<string>()
+    { Id = { Package = package; Name = [ for part in names -> part.GetValue<string>() ] }; Path = path; Text = content }
+
+let private rangeFromJson (lines: Lines) (range: JsonNode) =
+    object' [ "start", lines.Place(range[0].GetValue<int>()); "end", lines.Place(range[3].GetValue<int>()) ]
+
+let private symbolKind (kind: string) =
+    match kind with
+    | "value" -> 13
+    | "function" -> 12
+    | "type" -> 10
+    | "constructor" -> 22
+    | "field" -> 8
+    | "module" -> 2
+    | _ -> 13
+
+let private completionKind (kind: string) =
+    match kind with
+    | "value" -> 6
+    | "function" -> 3
+    | "type" -> 7
+    | "constructor" -> 20
+    | "field" -> 5
+    | "module" -> 9
+    | _ -> 6
+
+let private positionOffset (content: string) (line: int) (column: int) =
+    if content.Length = 0 then
+        0
+    else
+        let starts = [|
+            0
+            for index in 0 .. content.Length - 1 do
+                if content[index] = '\n' then index + 1
+        |]
+        let index = min (content.Length - 1) (max 0 line)
+        let start = if index < starts.Length then starts[index] else content.Length
+        min content.Length (start + max 0 (column - 1))
+
+let private parseNotice (sources: SourceFile list) (line: string) : Diagnostic option =
+    let parts = line.Split([| ':' |], 5)
+    if parts.Length <> 5 then
+        None
+    else
+        match (Int32.TryParse parts[1], Int32.TryParse parts[2]) with
+        | (true, lineNumber), (true, column) ->
+            let path = parts[0]
+            let kind = parts[3].Trim()
+            let rest = parts[4].Trim()
+            let code = if kind = "warning" then "N002" else "N001"
+            let expected = if code = "N001" then "checked proof conditions" else "one import of each type name"
+            let found, hint =
+                match rest.IndexOf ". " with
+                | mark when mark > 0 -> rest.Substring(0, mark), rest.Substring(mark + 2)
+                | _ -> rest, ""
+            sources
+            |> List.tryFind (fun source -> source.Path = path)
+            |> Option.map (fun source ->
+                let offset = positionOffset source.Text (lineNumber - 1) column
+                let place = { Offset = offset; Line = lineNumber; Column = column }
+                {
+                    Id = $"{path}:{offset}:{code}"
+                    Code = code
+                    Path = path
+                    Range = { Start = place; End = place }
+                    Expected = expected
+                    Found = found
+                    Hint = hint
+                    Related = []
+                })
+        | _ -> None
+
+type private Server(output: Stream, project: string option, formatter: string option) =
     let mutable root = project |> Option.map Path.GetFullPath
-    let mutable held: Held.Held option = None
+    let mutable library: Native.Own option = None
     let mutable files: Project.Reader option = None
-    /// The files as they were last read.
     let mutable saved: SourceFile list = []
-    let mutable answers: Editing.Answers option = None
-    /// What is open, by module, with the name the editor has for it. Its text wins over the file's.
+    let mutable checkedSources: SourceFile list option = None
     let opened = Dictionary<ModuleId, string * string>()
     let published = Dictionary<string, string>()
     let lines = ConcurrentDictionary<string, Lines>()
@@ -112,7 +179,6 @@ type private Server
         output.Flush()
     let notify method (parameters: JsonNode) = send (object' [ "method", text method; "params", parameters ])
     let say (message: string) = notify "window/showMessage" (object' [ "type", number 1; "message", text message ])
-
     let linesOf (source: SourceFile) = lines.GetOrAdd(source.Text, fun content -> Lines content)
     let folder () = Path.Combine(root.Value, "src")
     let moduleOf (uri: string) : ModuleId option =
@@ -132,14 +198,12 @@ type private Server
                     Package = Project.package
                     Name = relative.Substring(0, relative.Length - 4).Split '/' |> List.ofArray
                 }
-    /// The user hears of a place that cannot be looked at.
     let isThere path =
         match FileSystem.fileExists path |> Host.run with
         | Ok there -> there
         | Error problem ->
             say (string problem)
             false
-    /// A library's file is beside the compiler, or in the library's own folder.
     let uriOf (source: SourceFile) =
         match opened.TryGetValue source.Id with
         | true, (uri, _) -> uri
@@ -148,285 +212,344 @@ type private Server
                 if source.Id.Package = Project.package then
                     Path.Combine(root.Value, source.Path)
                 else
-                    let beside = Path.GetFullPath(Path.Combine(libraries, source.Path))
-                    if isThere beside then beside else Path.GetFullPath source.Path
+                    let folders =
+                        match library with
+                        | Some own -> own.Folders
+                        | None -> []
+                    let candidates = [
+                        yield Path.GetFullPath(Path.Combine(Project.libraries, source.Path))
+                        yield Path.GetFullPath(Path.Combine(Project.libraries, "packages", source.Path))
+                        for folder in folders do
+                            let prefix = "packages/" + Path.GetFileName(Path.GetFullPath folder) + "/"
+                            if source.Path.StartsWith(prefix, StringComparison.Ordinal) then
+                                yield Path.GetFullPath(Path.Combine(folder, source.Path.Substring(prefix.Length)))
+                        yield Path.GetFullPath source.Path
+                    ]
+                    match List.tryFind isThere candidates with
+                    | Some found -> found
+                    | None -> Path.GetFullPath source.Path
             Uri(path).AbsoluteUri
-    let location (place: Editing.Place) =
-        object' [ "uri", text (uriOf place.Source); "range", (linesOf place.Source).Range place.Range ]
-
+    let locationOf (source: SourceFile) (range: JsonNode) =
+        object' [ "uri", text (uriOf source); "range", rangeFromJson (linesOf source) range ]
+    let location (place: JsonNode) =
+        let source = sourceFromJson place["source"]
+        locationOf source place["range"]
     let scan () =
         match files |> Option.map (fun files -> files.Read() |> Host.run) with
         | Some(Ok sources) -> saved <- sources
         | Some(Error problem) -> say (string problem)
         | None -> ()
-    /// The project as the editor has it: what is open there wins over what is saved.
     let current () = [
         for source in saved do
             if not (opened.ContainsKey source.Id) then source
         for KeyValue(id, (_, content)) in opened do
             { Id = id; Path = "src/" + String.Join("/", id.Name) + ".elm"; Text = content }
     ]
-
+    let textsOf (sources: SourceFile list) = sources |> List.map (fun source -> source.Path, source.Text)
     let start from =
-        // The nearest folder around a path that has an elm.json.
         let rec find (path: string) =
             if isNull path then None
             elif isThere (Path.Combine(path, "elm.json")) then Some path
             else find (Path.GetDirectoryName path)
         if root.IsNone then root <- find from
-        if root.IsSome && held.IsNone then
-            match catalog root.Value with
-            | Ok catalog ->
-                held <- Some(Held.empty catalog)
-                files <- Some(Project.sourcesReader root.Value)
-                scan ()
-            | Error problems ->
-                root <- None
-                say problems
-
+        match root with
+        | Some found when library.IsNone ->
+            (let reading = flow {
+                let! settings = Settings.read found
+                let! listed = Catalogs.listed found settings.Libraries
+                let! isLibrary = Catalogs.isLibrary found
+                return settings, listed, isLibrary
+             }
+             match Host.run reading with
+             | Ok(settings, listed, isLibrary) ->
+                 library <-
+                     Some {
+                         RepeatedImports = settings.RepeatedImports
+                         Folders = settings.Libraries
+                         Code = []
+                         Listed = listed
+                         IsLibrary = isLibrary
+                     }
+                 files <- Some(Project.sourcesReader found)
+                 scan ()
+             | Error problems ->
+                 root <- None
+                 say problems)
+        | _ -> ()
     let message (item: Diagnostic) = $"expected {item.Expected}; found {item.Found}. {item.Hint}"
+    let ask (sources: SourceFile list) (wish: string) : Result<string, string> =
+        match root, library with
+        | Some found, Some own -> Native.said found own Project.Part.Program (textsOf sources) wish |> Host.run
+        | _ -> Error "The server has no project."
+    /// The errors and notices of the program as it is now.
+    let itemsOf sources =
+        let errors =
+            match ask sources "check" with
+            | Ok answer ->
+                (try
+                    Told.read answer
+                 with :? ArgumentException -> [])
+            | Error problem ->
+                say problem
+                []
+        match ask sources "notices" with
+        | Ok answer ->
+            answer.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            |> Array.choose (parseNotice sources)
+            |> List.ofArray
+            |> List.append errors
+        | Error _ -> errors
+    let rangeIn source (range: SourceRange) =
+        let places = linesOf source
+        object' [ "start", places.Place range.Start.Offset; "end", places.Place range.End.Offset ]
+    let writeItem (byPath: Map<string, SourceFile>) source (item: Diagnostic) =
+        let related (item: Related) =
+            Map.tryFind item.Path byPath
+            |> Option.map (fun source ->
+                object' [
+                    "location", object' [ "uri", text (uriOf source); "range", rangeIn source item.Range ]
+                    "message", text item.Message
+                ])
+        let severity =
+            match item.Code with
+            | "N001" -> 3
+            | "N002" -> 2
+            | _ -> 1
+        object' [
+            "range", rangeIn source item.Range
+            "severity", number severity
+            "code", text item.Code
+            "source", text "elm"
+            "message", text (message item)
+            "relatedInformation", array' (item.Related |> List.choose related)
+        ]
+    /// Sends what is wrong in every file for which that isn't what the editor was told last.
+    let publish (found: (string * JsonNode) list) =
+        let tell uri items =
+            notify "textDocument/publishDiagnostics" (object' [ "uri", text uri; "diagnostics", items ])
+        let now = found |> List.map fst |> Set.ofList
+        for uri in List.ofSeq published.Keys do
+            if not (now.Contains uri) then
+                published.Remove uri |> ignore
+                tell uri (array' [])
+        for uri, items in found do
+            let written = items.ToJsonString()
+            match published.TryGetValue uri with
+            | true, before when before = written -> ()
+            | _ ->
+                published[uri] <- written
+                tell uri items
     /// Checks what has changed, and sends the errors of every file whose errors are not what they were.
     let settle () =
-        match held |> Option.map (fun held -> held, Held.edits (current ()) held) with
-        | Some(before, edits) when not edits.IsEmpty || before.Version = 0L ->
-            let after, reply = Held.step edits before
-            held <- Some after
-            answers <- Some(Editing.Answers(after.Snapshot, Project.package, ?before = answers))
-            lines.Clear()
-            let byPath = after.Sources.Values |> Seq.map (fun source -> source.Path, source) |> dict
-            let related (item: Related) =
-                match byPath.TryGetValue item.Path with
-                | true, source ->
-                    Some(
-                        object' [
-                            "location", location { Source = source; Range = item.Range }
-                            "message", text item.Message
-                        ]
-                    )
-                | _ -> None
-            let notices = [
-                for source in after.Sources.Values do
-                    for code, notice in Bootstrap.noticesFor after.Catalog source.Text do
-                        yield {
-                            Id = $"{source.Path}:{notice.Range.Start.Offset}:{code}"
-                            Code = code
-                            Path = source.Path
-                            Range = notice.Range
-                            Expected = notice.Expected
-                            Found = notice.Found
-                            Hint = notice.Hint
-                            Related = []
-                        }
-            ]
-            let found =
-                (reply.Diagnostics @ notices)
+        match root, library with
+        | Some _, Some _ ->
+            let sources = current ()
+            if checkedSources <> Some sources then
+                checkedSources <- Some sources
+                lines.Clear()
+                let byPath = Map [ for source in sources -> source.Path, source ]
+                itemsOf sources
                 |> List.filter (fun item -> byPath.ContainsKey item.Path)
                 |> List.groupBy _.Path
                 |> List.map (fun (path, items) ->
                     let source = byPath[path]
-                    uriOf source,
-                    items
-                    |> Seq.map (fun item ->
-                        object' [
-                            "range", (linesOf source).Range item.Range
-                            "severity",
-                            number (
-                                match item.Code with
-                                | "N001" -> 3
-                                | "N002" -> 2
-                                | _ -> 1
-                            )
-                            "code", text item.Code
-                            "source", text "elm"
-                            "message", text (message item)
-                            "relatedInformation", array' (item.Related |> List.choose related)
-                        ])
-                    |> array')
-            let now = dict found
-            for uri in List.ofSeq published.Keys do
-                if not (now.ContainsKey uri) then
-                    published.Remove uri |> ignore
-                    notify "textDocument/publishDiagnostics" (object' [ "uri", text uri; "diagnostics", array' [] ])
-            for uri, items in found do
-                let written = items.ToJsonString()
-                match published.TryGetValue uri with
-                | true, before when before = written -> ()
-                | _ ->
-                    published[uri] <- written
-                    notify "textDocument/publishDiagnostics" (object' [ "uri", text uri; "diagnostics", items ])
+                    uriOf source, items |> Seq.map (writeItem byPath source) |> array')
+                |> publish
         | _ -> ()
-
     let uriIn (parameters: JsonNode) = parameters["textDocument"].["uri"].GetValue<string>()
-    /// The module and offset a request is about.
-    let place (parameters: JsonNode) =
-        let uri = uriIn parameters
-        match answers, moduleOf uri with
-        | Some answers, Some id ->
-            answers.Source id
-            |> Option.map (fun source ->
-                let position = parameters["position"]
-                answers,
-                source,
-                (linesOf source).Offset(position["line"].GetValue<int>(), position["character"].GetValue<int>()))
-        | _ -> None
-    let about parameters answer =
-        match place parameters with
-        | Some found -> answer found
+    let withPlace (parameters: JsonNode) (step: SourceFile -> int -> JsonNode) =
+        match moduleOf (uriIn parameters), current () with
+        | Some id, sources ->
+            (match sources |> List.tryFind (fun source -> source.Id = id) with
+             | Some source ->
+                 let position = parameters["position"]
+                 let offset =
+                     (linesOf source).Offset(position["line"].GetValue<int>(), position["character"].GetValue<int>())
+                 step source offset
+             | None -> null)
+        | _ -> null
+    let askEditor (question: string list) : JsonNode =
+        match ask (current ()) ("editor " + String.concat " " question) with
+        | Ok found ->
+            try
+                let node = JsonNode.Parse found
+                if isNull node then null else node
+            with :? JsonException ->
+                null
+        | Error problem -> failwith problem
+    let encodePath (path: string) = path.Replace(" ", "%20")
+    let refuse problem = raise (Refused(-32803, problem))
+    let rec writeOutline (source: SourceFile) (item: JsonNode) : JsonNode =
+        let childItems = item["inside"].AsArray() |> Seq.map (writeOutline source) |> array'
+        object' [
+            "name", text (item["name"].GetValue<string>())
+            "kind", number (symbolKind (item["kind"].GetValue<string>()))
+            "range", rangeFromJson (linesOf source) item["whole"]
+            "selectionRange", rangeFromJson (linesOf source) item["range"]
+            "children", childItems
+        ]
+    let changesOf (places: JsonNode) (name: string) =
+        let entries = [ for place in places.AsArray() -> sourceFromJson place["source"], place["range"] ]
+        let groups = entries |> List.groupBy fst
+        object' [
+            for source, places in groups ->
+                uriOf source,
+                array' [
+                    for _, range in places ->
+                        object' [ "range", rangeFromJson (linesOf source) range; "newText", text name ]
+                ]
+        ]
+    let initialize (parameters: JsonNode) : JsonNode =
+        let folders = parameters["workspaceFolders"]
+        let uri =
+            if not (isNull folders) && folders.AsArray().Count > 0 then folders[0].["uri"].GetValue<string>()
+            elif not (isNull parameters["rootUri"]) then parameters["rootUri"].GetValue<string>()
+            else null
+        watches <-
+            (try
+                parameters["capabilities"]
+                    .["workspace"].["didChangeWatchedFiles"].["dynamicRegistration"].GetValue<bool>()
+             with :? NullReferenceException ->
+                 false)
+        if not (isNull uri) then start (Uri(uri).LocalPath)
+        elif root.IsSome then start root.Value
+        object' [
+            "capabilities",
+            object' [
+                "textDocumentSync", object' [ "openClose", truth true; "change", number 1; "save", truth true ]
+                "hoverProvider", truth true
+                "definitionProvider", truth true
+                "referencesProvider", truth true
+                "documentSymbolProvider", truth true
+                "workspaceSymbolProvider", truth true
+                "documentFormattingProvider", truth true
+                "renameProvider", object' [ "prepareProvider", truth true ]
+                "completionProvider", object' [ "triggerCharacters", array' [ text "." ] ]
+            ]
+            "serverInfo", object' [ "name", text "dotelm" ]
+        ]
+    let hover (parameters: JsonNode) : JsonNode =
+        withPlace parameters (fun source offset ->
+            match askEditor [ "hover"; encodePath source.Path; string offset ] with
+            | null -> null
+            | found ->
+                let code = found[0].GetValue<string>()
+                let doc =
+                    match found[1] with
+                    | documentation when isNull documentation -> ""
+                    | documentation -> "\n\n" + documentation.GetValue<string>()
+                object' [
+                    "contents", object' [ "kind", text "markdown"; "value", text ($"```elm\n{code}\n```" + doc) ]
+                    "range", rangeFromJson (linesOf source) found[2]
+                ])
+    let definition (parameters: JsonNode) : JsonNode =
+        withPlace parameters (fun source offset ->
+            match askEditor [ "definition"; encodePath source.Path; string offset ] with
+            | null -> null
+            | place -> location place)
+    let references (parameters: JsonNode) : JsonNode =
+        withPlace parameters (fun source offset ->
+            let includeDeclaration = parameters["context"].["includeDeclaration"].GetValue<bool>()
+            match
+                askEditor [
+                    "references"
+                    encodePath source.Path
+                    string offset
+                    (if includeDeclaration then "yes" else "no")
+                ]
+            with
+            | null -> array' []
+            | places -> places.AsArray() |> Seq.map location |> array')
+    let outline (parameters: JsonNode) : JsonNode =
+        match moduleOf (uriIn parameters), current () with
+        | Some id, sources ->
+            (match sources |> List.tryFind (fun source -> source.Id = id) with
+             | Some source ->
+                 match askEditor [ "outline"; encodePath source.Path ] with
+                 | null -> null
+                 | outline -> outline.AsArray() |> Seq.map (writeOutline source) |> array'
+             | None -> null)
+        | _ -> null
+    let search (parameters: JsonNode) : JsonNode =
+        let query = parameters["query"].GetValue<string>()
+        match askEditor [ "search"; encodePath query ] with
+        | null -> null
+        | found ->
+            found.AsArray()
+            |> Seq.map (fun pair ->
+                let source = sourceFromJson pair[0]
+                let item = pair[1]
+                object' [
+                    "name", text (item["name"].GetValue<string>())
+                    "kind", number (symbolKind (item["kind"].GetValue<string>()))
+                    "containerName", text (String.Join(".", source.Id.Name))
+                    "location", locationOf source item["range"]
+                ])
+            |> array'
+    let complete (parameters: JsonNode) : JsonNode =
+        withPlace parameters (fun source offset ->
+            match askEditor [ "complete"; encodePath source.Path; string offset ] with
+            | null -> array' []
+            | items ->
+                items.AsArray()
+                |> Seq.map (fun item ->
+                    let detail = item["detail"].GetValue<string>()
+                    object' (
+                        [
+                            "label", text (item["name"].GetValue<string>())
+                            "kind", number (completionKind (item["kind"].GetValue<string>()))
+                        ]
+                        @ (if detail = "" then [] else [ "detail", text detail ])
+                    ))
+                |> array')
+    let renamable (parameters: JsonNode) : JsonNode =
+        withPlace parameters (fun source offset ->
+            match askEditor [ "renamable"; encodePath source.Path; string offset ] with
+            | null -> null
+            | answer when not (isNull answer["error"]) -> refuse (answer["error"].GetValue<string>())
+            | answer -> rangeFromJson (linesOf source) answer["ok"])
+    let rename (parameters: JsonNode) : JsonNode =
+        withPlace parameters (fun source offset ->
+            let name = parameters["newName"].GetValue<string>()
+            match askEditor [ "rename"; encodePath source.Path; string offset; name ] with
+            | null -> null
+            | answer when not (isNull answer["error"]) -> refuse (answer["error"].GetValue<string>())
+            | answer -> object' [ "changes", changesOf answer["ok"] name ])
+    let format (parameters: JsonNode) : JsonNode =
+        match
+            moduleOf (uriIn parameters)
+            |> Option.bind (fun id ->
+                match opened.TryGetValue id with
+                | true, (_, content) -> Some content
+                | _ -> None)
+        with
         | None -> null
-    let symbolKind kind =
-        match kind with
-        | Editing.Kind.Value -> 13
-        | Editing.Kind.Function -> 12
-        | Editing.Kind.Type -> 10
-        | Editing.Kind.Constructor -> 22
-        | Editing.Kind.Field -> 8
-        | Editing.Kind.Module -> 2
-    let completionKind kind =
-        match kind with
-        | Editing.Kind.Value -> 6
-        | Editing.Kind.Function -> 3
-        | Editing.Kind.Type -> 7
-        | Editing.Kind.Constructor -> 20
-        | Editing.Kind.Field -> 5
-        | Editing.Kind.Module -> 9
-    let refuse message = raise (Refused(-32803, message))
+        | Some content ->
+            let outcome = Format.formatText formatter content |> Host.get
+            if outcome.Problem.IsSome || outcome.Left.IsSome || outcome.Text = content then
+                null
+            else
+                let lines = Lines content
+                array' [
+                    object' [
+                        "range", object' [ "start", lines.Place 0; "end", lines.Place content.Length ]
+                        "newText", text outcome.Text
+                    ]
+                ]
 
     member _.Answer(method: string, parameters: JsonNode) : JsonNode =
         match method with
-        | "initialize" ->
-            let folders = parameters["workspaceFolders"]
-            let uri =
-                if not (isNull folders) && folders.AsArray().Count > 0 then folders[0].["uri"].GetValue<string>()
-                elif not (isNull parameters["rootUri"]) then parameters["rootUri"].GetValue<string>()
-                else null
-            watches <-
-                (try
-                    parameters["capabilities"]
-                        .["workspace"].["didChangeWatchedFiles"].["dynamicRegistration"].GetValue<bool>()
-                 with :? NullReferenceException ->
-                     false)
-            if not (isNull uri) then start (Uri(uri).LocalPath)
-            elif root.IsSome then start root.Value
-            object' [
-                "capabilities",
-                object' [
-                    "textDocumentSync", object' [ "openClose", truth true; "change", number 1; "save", truth true ]
-                    "hoverProvider", truth true
-                    "definitionProvider", truth true
-                    "referencesProvider", truth true
-                    "documentSymbolProvider", truth true
-                    "workspaceSymbolProvider", truth true
-                    "documentFormattingProvider", truth true
-                    "renameProvider", object' [ "prepareProvider", truth true ]
-                    "completionProvider", object' [ "triggerCharacters", array' [ text "." ] ]
-                ]
-                "serverInfo", object' [ "name", text "dotelm" ]
-            ]
+        | "initialize" -> initialize parameters
         | "shutdown" -> null
-        | "textDocument/hover" ->
-            about parameters (fun (answers, source, offset) ->
-                match answers.Hover(source.Id, offset) with
-                | None -> null
-                | Some(code, documentation, range) ->
-                    let written =
-                        $"```elm\n{code}\n```"
-                        + (match documentation with
-                           | Some found -> "\n\n" + found
-                           | None -> "")
-                    object' [
-                        "contents", object' [ "kind", text "markdown"; "value", text written ]
-                        "range", (linesOf source).Range range
-                    ])
-        | "textDocument/definition" ->
-            about parameters (fun (answers, source, offset) ->
-                match answers.Definition(source.Id, offset) with
-                | Some place -> location place
-                | None -> null)
-        | "textDocument/references" ->
-            about parameters (fun (answers, source, offset) ->
-                answers.References(source.Id, offset, parameters["context"].["includeDeclaration"].GetValue<bool>())
-                |> Seq.map location
-                |> array')
-        | "textDocument/documentSymbol" ->
-            match answers, moduleOf (uriIn parameters) with
-            | Some answers, Some id when (answers.Source id).IsSome ->
-                let lines = linesOf (answers.Source id).Value
-                let rec write (item: Editing.Outline) =
-                    object' [
-                        "name", text item.Name
-                        "kind", number (symbolKind item.Kind)
-                        "range", lines.Range item.Whole
-                        "selectionRange", lines.Range item.Range
-                        "children", array' (item.Inside |> List.map write)
-                    ]
-                array' (answers.Outline id |> List.map write)
-            | _ -> null
-        | "workspace/symbol" ->
-            match answers with
-            | None -> null
-            | Some answers ->
-                answers.Search(parameters["query"].GetValue<string>())
-                |> Seq.map (fun (source, item) ->
-                    object' [
-                        "name", text item.Name
-                        "kind", number (symbolKind item.Kind)
-                        "containerName", text (String.Join(".", source.Id.Name))
-                        "location", location { Source = source; Range = item.Range }
-                    ])
-                |> array'
-        | "textDocument/completion" ->
-            about parameters (fun (answers, source, offset) ->
-                answers.Complete(source.Id, offset)
-                |> Seq.map (fun item ->
-                    object' [
-                        "label", text item.Name
-                        "kind", number (completionKind item.Kind)
-                        if item.Detail <> "" then "detail", text item.Detail
-                    ])
-                |> array')
-        | "textDocument/prepareRename" ->
-            about parameters (fun (answers, source, offset) ->
-                match answers.Renamable(source.Id, offset) with
-                | Ok range -> (linesOf source).Range range
-                | Error problem -> refuse problem)
-        | "textDocument/rename" ->
-            about parameters (fun (answers, source, offset) ->
-                let name = parameters["newName"].GetValue<string>()
-                match answers.Rename(source.Id, offset, name) with
-                | Error problem -> refuse problem
-                | Ok places ->
-                    object' [
-                        "changes",
-                        object' [
-                            for source, places in places |> List.groupBy _.Source do
-                                uriOf source,
-                                array' [
-                                    for place in places ->
-                                        object' [ "range", (linesOf source).Range place.Range; "newText", text name ]
-                                ]
-                        ]
-                    ])
-        | "textDocument/formatting" ->
-            match
-                moduleOf (uriIn parameters)
-                |> Option.bind (fun id ->
-                    match opened.TryGetValue id with
-                    | true, (_, content) -> Some content
-                    | _ -> None)
-            with
-            | None -> null
-            | Some content ->
-                let outcome = Format.formatText formatter content |> Host.get
-                if outcome.Problem.IsSome || outcome.Left.IsSome || outcome.Text = content then
-                    null
-                else
-                    let lines = Lines content
-                    array' [
-                        object' [
-                            "range", object' [ "start", lines.Place 0; "end", lines.Place content.Length ]
-                            "newText", text outcome.Text
-                        ]
-                    ]
+        | "textDocument/hover" -> hover parameters
+        | "textDocument/definition" -> definition parameters
+        | "textDocument/references" -> references parameters
+        | "textDocument/documentSymbol" -> outline parameters
+        | "workspace/symbol" -> search parameters
+        | "textDocument/completion" -> complete parameters
+        | "textDocument/prepareRename" -> renamable parameters
+        | "textDocument/rename" -> rename parameters
+        | "textDocument/formatting" -> format parameters
         | _ -> raise (Refused(-32601, $"This server does not have {method}."))
 
     member _.Hear(method: string, parameters: JsonNode) =
@@ -542,15 +665,8 @@ let private listen input withdraw (waiting: Queue<JsonNode option>) =
             more <- false
 
 /// Serves one editor until it says to stop, and gives the exit code.
-let run
-    (input: Stream)
-    (output: Stream)
-    (project: string option)
-    (libraries: string)
-    (formatter: string option)
-    catalog
-    : int =
-    let server = Server(output, project, libraries, catalog, formatter)
+let run (input: Stream) (output: Stream) (project: string option) (formatter: string option) : int =
+    let server = Server(output, project, formatter)
     let withdrawn = ConcurrentDictionary<string, bool>()
     let settle () =
         try

@@ -121,8 +121,6 @@ Comparing with a constructor that holds nothing, as in `state == Closed`, and wi
 The trial's tree took 66 ms: it had one class with nulls for empty trees, where a real custom type has a case for each and a
 tag (120 MB allocated against 105 MB).
 
-All 100,000 lines of the generated workload, every definition included, take 0.70 s to become core and 2.57 s to become one
-assembly of 8.0 MB, of which 0.5 MB is the embedded debugging information that lets faults and debuggers name Elm lines.
-A running compiler keeps that core and the module assemblies it has made, so after an edit inside one module only that
-module is compiled again and the new version is running within 100 ms. On 21 December 2026 the median of several runs was
-45 ms, checking included, on the same machine.
+In a program of 100,000 lines, a running compiler tells the errors about 0.4 s after an edit, and the new version runs
+after about 1 s: the medians of 9 edits on 27 December 2026 on the same machine. It checks and compiles the whole
+program each time.

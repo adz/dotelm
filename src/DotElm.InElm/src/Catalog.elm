@@ -23,11 +23,12 @@ type alias Catalog =
 {-| Only a pinned package may use the kernel, and only another one may have foreign modules. `needs` has the packages it
 may import from. `views` has the signature of each kernel name for the definitions
 that use it: by module, definition and kernel name. `added` has what the headers of effect modules add to them. An
-`unavailable` module needs packages that are not here.
+`unavailable` module needs packages that are not here. `dotelm bind` wrote the modules in `bound`.
 -}
 type alias Package =
     { isPinned : Bool
     , exposed : List (List String)
+    , bound : List (List String)
     , unavailable : Dict (List String) (List String)
     , needs : List String
     , sources : Dict (List String) Source
@@ -210,6 +211,7 @@ type alias Draft =
     , manifest : Json.Json
     , entries : List Entry
     , sources : Dict (List String) Source
+    , bound : List (List String)
     }
 
 
@@ -275,6 +277,7 @@ draft files text =
                                     |> List.concat
                                     |> List.map (\item -> ( item.home.name, item ))
                                     |> Dict.fromList
+                            , bound = []
                             }
                         )
                         (Dict.get (folder ++ "/elm.json") files
@@ -336,6 +339,7 @@ ownDraft files folder =
                     |> Maybe.withDefault []
                     |> List.map names
                     |> ledTo (sourceIn files id folder >> Result.map asShown >> Result.toMaybe) Dict.empty
+            , bound = files |> Dict.toList |> List.filterMap (boundIn folder)
             }
     in
     Dict.get (folder ++ "/elm.json") files
@@ -343,6 +347,22 @@ ownDraft files folder =
         |> Maybe.andThen
             (\manifest -> Maybe.map2 (drafted manifest) (text "name" manifest) (text "version" manifest))
         |> Result.fromMaybe (folder ++ "/elm.json")
+
+
+{-| The module that `dotelm bind` writes from this file, if it is such a list.
+-}
+boundIn : String -> ( String, String ) -> Maybe (List String)
+boundIn folder ( path, text ) =
+    if String.startsWith (folder ++ "/") path && String.endsWith ".bind.json" path then
+        case Json.read text |> Maybe.andThen (Json.field "module") of
+            Just (Json.Text name) ->
+                Just (names name)
+
+            _ ->
+                Nothing
+
+    else
+        Nothing
 
 
 {-| These modules and all that they import from the same package. Published packages come with old tests that nobody can
@@ -743,6 +763,7 @@ packageOf drafts known slots one =
             ( one.id
             , { isPinned = one.isPinned
               , exposed = exposed |> List.map names |> List.sort
+              , bound = one.bound
               , unavailable = one.entries |> List.filterMap unavailable |> Dict.fromList
               , needs = List.sort needed
               , sources = one.sources

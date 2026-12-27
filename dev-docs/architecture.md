@@ -21,7 +21,7 @@ and no compiler is needed there. `dotelm run --watch` does this while someone ed
 ```text
 source ─► parse ─► check ─► core ─┬─► IL ─► .NET assembly
                                   ├─► proofs
-                                  └─► C ─► native program (by the compiler written in Elm)
+                                  └─► C ─► native program
 ```
 
 | Stage | Gives |
@@ -43,7 +43,7 @@ stays possible. Code generation, a prover and the generated-code cache read it a
 retains its typed surface tree and public interfaces for rechecking; these are not alternative inputs to generation. If a
 stage after core needs the syntax tree, core is missing something.
 
-The checker design is in [checker.md](checker.md). Its types are in `CheckingTypes.fs`.
+The checker design is in [checker.md](checker.md). Its types are in `Checked.elm`.
 The successful typed surface result supplies core with resolved identities, node/pattern types, quantified constraints and
 instantiations, nominal constructors, recursive groups, grouped operators and source ranges. Core does no further inference.
 
@@ -52,18 +52,15 @@ instantiations, nominal constructors, recursive groups, grouped operators and so
 People and agents edit in a loop, so a fast, complete answer is part of the design from the start.
 
 - **Checking is its own operation.** It generates no C# and starts no .NET compile.
-- **The compiler stays running.** Commands ask a background process, which keeps what it knows between edits. The answer is the
-  same as from a fresh run.
-- **An edit rechecks only what it affects:** the module, then its importers only if what it exposes changed.
-- **A build compiles only what an edit changed.** Module assemblies are cached, and a fresh collectible load context binds the
-  unchanged ones to the edited module's new assembly.
+- **Commands ask a background process**, which keeps the project's text and reads only the files that changed.
+- **A check reads and checks every module that the program reaches,** on all cores, whatever the edit was. The answer cannot
+  depend on what was asked before. The price is that its time grows with the project.
+- **A build makes one assembly of the whole program,** and loads it in a fresh collectible load context.
 - **Every independent error is reported at once**, as readable text and as a short structured form with the same content: place,
   expected, found, likely fix.
 
-Every stage after parsing takes its inputs as arguments and shares no mutable state, or none of this works. The resident
-compiler owns immutable versioned snapshots; each request returns a new one. A private inference arena may mutate during one
-call, but no cell escapes into an interface, typed tree or snapshot. Public checking interfaces are canonical semantic data,
-not source hashes; changed private code does not invalidate importers. Related diagnostic locations have a separate index.
+The compiler is Elm, so a stage can only know what it is given. That is what lets modules be checked, and methods be made, on
+all cores at once.
 
 ## The boundary with .NET
 

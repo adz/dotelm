@@ -1,0 +1,1666 @@
+module Proof.Contracts exposing (Prepared, hasContracts, prepare, references)
+
+{-| Conditions become ordinary Boolean core obligations. Their proofs are checked without running the program.
+-}
+
+import Array
+import Checked exposing (GlobalName, ModuleId, Type(..), TypeName, VariableInfo, typeName)
+import Core
+    exposing
+        ( Binding(..)
+        , Branch(..)
+        , Condition
+        , Constant(..)
+        , Definition
+        , Expr(..)
+        , Form(..)
+        , Group(..)
+        , Module
+        , Parameter
+        )
+import Dict exposing (Dict)
+import Proof.Model as Model exposing (Contract, Modules)
+import Set exposing (Set)
+import Syntax exposing (ConditionKind(..), Range(..))
+import Types
+
+
+type alias Prepared =
+    { modules : Modules
+    , forced : Set TypeName
+    , contracts : List Contract
+    , problems : List Model.Problem
+    , consistency : Dict TypeName TypeName
+    , safety : Dict TypeName TypeName
+    , depends : Dict TypeName (Set TypeName)
+    , premises : Dict TypeName Expr
+    , locations : Dict TypeName (List Condition)
+    }
+
+
+type alias State =
+    { prepared : Prepared
+    , nextLocal : Int
+    }
+
+
+type alias CallUse =
+    { contract : Contract
+    , site : Int
+    , parameters : List Parameter
+    , check : Expr
+    }
+
+
+type alias CallObligation =
+    { caller : GlobalName
+    , definition : Definition
+    , use : CallUse
+    }
+
+
+references : Expr -> Set TypeName
+references (Expr _ _ form) =
+    case form of
+        Global name _ ->
+            Set.singleton (typeName name)
+
+        _ ->
+            Core.children form |> List.map references |> List.foldl Set.union Set.empty
+
+
+hasContracts : Modules -> Bool
+hasContracts modules =
+    Dict.values modules |> List.any (\owner -> not (List.isEmpty owner.conditions))
+
+
+freshLocal : State -> ( Int, State )
+freshLocal state =
+    let
+        number =
+            state.nextLocal + 1
+    in
+    ( number, { state | nextLocal = number } )
+
+
+placeExpression : Int -> Expr -> Expr
+placeExpression site (Expr kind _ form) =
+    Expr kind site form
+
+
+typeOf : Expr -> Type
+typeOf (Expr kind _ _) =
+    kind
+
+
+siteOf : Expr -> Int
+siteOf (Expr _ site _) =
+    site
+
+
+formOf : Expr -> Form
+formOf (Expr _ _ form) =
+    form
+
+
+coreName : String -> String -> GlobalName
+coreName moduleName name =
+    { home = { package = "elm/core@1.0.5", name = [ moduleName ] }, name = name }
+
+
+boolType : Type
+boolType =
+    Named (coreName "Basics" "Bool") []
+
+
+falseExpression : Int -> Expr
+falseExpression site =
+    expression site boolType (Constant (Bool False))
+
+
+expression : Int -> Type -> Form -> Expr
+expression site kind form =
+    Expr kind site form
+
+
+truth : Int -> Expr
+truth site =
+    expression site boolType (Constant (Bool True))
+
+
+guarded : Int -> Expr -> Expr -> Expr
+guarded site condition body =
+    expression site boolType (If condition body (truth site))
+
+
+conjunction : Int -> List Expr -> Expr
+conjunction site conditions =
+    List.foldr
+        (\condition rest ->
+            expression site boolType (If condition rest (falseExpression site))
+        )
+        (truth site)
+        conditions
+
+
+call : Int -> Expr -> List Expr -> Expr
+call site head arguments =
+    let
+        placed =
+            placeExpression site head
+    in
+    if List.isEmpty arguments then
+        placed
+
+    else
+        expression site (resultAfter (typeOf head) arguments) (Apply placed arguments)
+
+
+resultAfter : Type -> List Expr -> Type
+resultAfter kind arguments =
+    case arguments of
+        [] ->
+            kind
+
+        _ :: rest ->
+            case kind of
+                Function _ next ->
+                    resultAfter next rest
+
+                _ ->
+                    resultAfter kind rest
+
+
+lambda : Int -> List Parameter -> Expr -> Expr
+lambda site parameters body =
+    if List.isEmpty parameters then
+        body
+
+    else
+        expression site
+            (Checked.arrows (List.map .kind parameters) (typeOf body))
+            (Lambda parameters body)
+
+
+argumentsOf : Type -> List Type
+argumentsOf kind =
+    Types.split kind |> Tuple.first
+
+
+parametersFor : String -> List Type -> State -> ( List Parameter, State )
+parametersFor prefix kinds state =
+    let
+        indexed =
+            List.indexedMap (\index kind -> ( index, kind )) kinds
+    in
+    mapState
+        (\( index, kind ) next ->
+            let
+                ( local, after ) =
+                    freshLocal next
+            in
+            ( { local = local
+              , name = prefix ++ String.fromInt (index + 1)
+              , kind = kind
+              }
+            , after
+            )
+        )
+        indexed
+        state
+
+
+parametersStarting : Int -> String -> List Type -> State -> ( List Parameter, State )
+parametersStarting first prefix kinds state =
+    let
+        indexed =
+            List.indexedMap (\index kind -> ( first + index, kind )) kinds
+    in
+    mapState
+        (\( number, kind ) next ->
+            let
+                ( local, after ) =
+                    freshLocal next
+            in
+            ( { local = local
+              , name = prefix ++ String.fromInt number
+              , kind = kind
+              }
+            , after
+            )
+        )
+        indexed
+        state
+
+
+mapState : (item -> State -> ( made, State )) -> List item -> State -> ( List made, State )
+mapState step items state =
+    case items of
+        [] ->
+            ( [], state )
+
+        item :: rest ->
+            let
+                ( one, next ) =
+                    step item state
+
+                ( more, end ) =
+                    mapState step rest next
+            in
+            ( one :: more, end )
+
+
+argumentsFor : Int -> List Parameter -> List Expr
+argumentsFor site parameters =
+    parameters
+        |> List.map (\parameter -> expression site parameter.kind (Local parameter.local []))
+
+
+requiredArguments : Contract -> List Expr -> List Expr
+requiredArguments contract arguments =
+    List.take (List.length (argumentsOf (typeOf contract.requires))) arguments
+
+
+quantifiedArguments : Definition -> List Type
+quantifiedArguments definition =
+    List.map (\variable -> Variable variable.id) definition.quantified
+
+
+moduleKey : ModuleId -> ( String, List String )
+moduleKey home =
+    ( home.package, home.name )
+
+
+emitProperty : Bool -> Definition -> State -> State
+emitProperty isProperty definition state =
+    let
+        key =
+            moduleKey definition.name.home
+    in
+    case Dict.get key state.prepared.modules of
+        Nothing ->
+            state
+
+        Just owner ->
+            let
+                exports =
+                    if isProperty then
+                        Set.insert definition.name.name owner.exports
+
+                    else
+                        owner.exports
+
+                updatedOwner =
+                    { owner
+                        | definitions = owner.definitions ++ [ ( False, [ definition ] ) ]
+                        , exports = exports
+                    }
+
+                prepared =
+                    state.prepared
+
+                forced =
+                    if isProperty then
+                        Set.insert (typeName definition.name) prepared.forced
+
+                    else
+                        prepared.forced
+            in
+            { state
+                | prepared =
+                    { prepared
+                        | modules = Dict.insert key updatedOwner prepared.modules
+                        , forced = forced
+                    }
+            }
+
+
+updatePrepared : (Prepared -> Prepared) -> State -> State
+updatePrepared change state =
+    { state | prepared = change state.prepared }
+
+
+contractsFor : Definition -> List Condition -> State -> ( List Contract, State )
+contractsFor definition conditions state =
+    case conditions of
+        [] ->
+            ( [], state )
+
+        first :: _ ->
+            let
+                preconditions =
+                    List.filter isRequires conditions
+
+                postconditions =
+                    List.filter isEnsures conditions
+
+                site =
+                    siteOf first.predicate
+
+                argumentTypes =
+                    contractArgumentTypes preconditions postconditions
+
+                ( parameters, afterParameters ) =
+                    parametersFor "argument" argumentTypes state
+
+                arguments =
+                    argumentsFor site parameters
+
+                requires =
+                    contractRequires site preconditions parameters arguments
+
+                ( labelled, afterEnsures ) =
+                    postconditionPairs definition site parameters afterParameters postconditions
+            in
+            ( List.map
+                (\( label, ensures ) ->
+                    makeContract definition preconditions requires label ensures
+                )
+                labelled
+            , afterEnsures
+            )
+
+
+contractArgumentTypes : List Condition -> List Condition -> List Type
+contractArgumentTypes preconditions postconditions =
+    case ( preconditions, postconditions ) of
+        ( firstRequires :: _, _ ) ->
+            argumentsOf (typeOf firstRequires.predicate)
+
+        ( [], firstEnsures :: _ ) ->
+            withoutLast (argumentsOf (typeOf firstEnsures.predicate))
+
+        ( [], [] ) ->
+            []
+
+
+contractRequires :
+    Int
+    -> List Condition
+    -> List Parameter
+    -> List Expr
+    -> Expr
+contractRequires site preconditions parameters arguments =
+    preconditions
+        |> List.map
+            (\condition ->
+                call (siteOf condition.predicate) condition.predicate arguments
+            )
+        |> conjunction site
+        |> lambda site parameters
+
+
+makeContract :
+    Definition
+    -> List Condition
+    -> Expr
+    -> String
+    -> Expr
+    -> Contract
+makeContract definition preconditions requires label ensures =
+    let
+        baseName =
+            definition.name
+    in
+    { declaration =
+        { name = { baseName | name = baseName.name ++ "/" ++ label }
+        , quantified = definition.quantified
+        , body = ensures
+        }
+    , function = definition
+    , requires = requires
+    , ensures = ensures
+    , preconditions = preconditions
+    }
+
+
+isRequires : Condition -> Bool
+isRequires condition =
+    case condition.kind of
+        Requires ->
+            True
+
+        Ensures ->
+            False
+
+
+isEnsures : Condition -> Bool
+isEnsures condition =
+    case condition.kind of
+        Ensures ->
+            True
+
+        Requires ->
+            False
+
+
+withoutLast : List Type -> List Type
+withoutLast items =
+    case List.reverse items of
+        [] ->
+            []
+
+        _ :: rest ->
+            List.reverse rest
+
+
+postconditionPairs :
+    Definition
+    -> Int
+    -> List Parameter
+    -> State
+    -> List Condition
+    -> ( List ( String, Expr ), State )
+postconditionPairs definition site parameters state postconditions =
+    if not (List.isEmpty postconditions) then
+        ( List.map
+            (\condition ->
+                ( "ensures" ++ String.fromInt condition.number, condition.predicate )
+            )
+            postconditions
+        , state
+        )
+
+    else
+        let
+            resultKind =
+                dropArguments (List.length parameters) (typeOf definition.body)
+
+            ( resultLocal, afterResult ) =
+                freshLocal state
+
+            result =
+                { local = resultLocal, name = "result", kind = resultKind }
+
+            entry =
+                lambda site (parameters ++ [ result ]) (truth site)
+        in
+        ( [ ( "$entry", entry ) ], afterResult )
+
+
+dropArguments : Int -> Type -> Type
+dropArguments count kind =
+    if count <= 0 then
+        kind
+
+    else
+        case kind of
+            Function _ rest ->
+                dropArguments (count - 1) rest
+
+            _ ->
+                dropArguments (count - 1) kind
+
+
+definePredicate : String -> Contract -> Expr -> State -> ( Expr, State )
+definePredicate label contract body state =
+    let
+        declaration =
+            contract.declaration
+
+        baseName =
+            declaration.name
+
+        name =
+            { baseName | name = "$" ++ label ++ "/" ++ baseName.name }
+
+        definition =
+            { name = name, quantified = contract.function.quantified, body = body }
+
+        next =
+            emitProperty False definition state
+    in
+    ( expression (siteOf body)
+        (typeOf body)
+        (Global name (quantifiedArguments contract.function))
+    , next
+    )
+
+
+definePredicates : State -> List Contract -> ( List Contract, State )
+definePredicates state contracts =
+    let
+        foldOne contract ( definedReversed, requiredPredicates, current ) =
+            let
+                functionKey =
+                    typeName contract.function.name
+            in
+            case Dict.get functionKey requiredPredicates of
+                Just requires ->
+                    let
+                        ( ensures, afterEnsures ) =
+                            definePredicate "ensures" contract contract.ensures current
+                    in
+                    ( { contract | requires = requires, ensures = ensures } :: definedReversed
+                    , requiredPredicates
+                    , afterEnsures
+                    )
+
+                Nothing ->
+                    let
+                        ( requires, afterRequires ) =
+                            definePredicate "requires" contract contract.requires current
+
+                        requiredAfter =
+                            Dict.insert functionKey requires requiredPredicates
+
+                        ( ensures, afterEnsures ) =
+                            definePredicate "ensures" contract contract.ensures afterRequires
+                    in
+                    ( { contract | requires = requires, ensures = ensures } :: definedReversed
+                    , requiredAfter
+                    , afterEnsures
+                    )
+
+        ( finalDefinedReversed, _, finalState ) =
+            List.foldl foldOne ( [], Dict.empty, state ) contracts
+
+        defined =
+            List.reverse finalDefinedReversed
+    in
+    ( defined
+    , updatePrepared (\prepared -> { prepared | contracts = defined }) finalState
+    )
+
+
+emitPostcondition :
+    Dict TypeName (List Contract)
+    -> Contract
+    -> State
+    -> State
+emitPostcondition byFunction contract state =
+    let
+        site =
+            siteOf contract.declaration.body
+
+        ( parameters, afterParameters ) =
+            parametersFor "arg" (argumentsOf (typeOf contract.requires)) state
+
+        arguments =
+            argumentsFor site parameters
+
+        requires =
+            postconditionRequires byFunction site contract arguments
+
+        actual =
+            postconditionActual site contract arguments
+
+        ( check, afterResult ) =
+            postconditionCheck site contract arguments actual afterParameters
+
+        definition =
+            { name = contract.declaration.name
+            , quantified = contract.function.quantified
+            , body = lambda site parameters (guarded site requires check)
+            }
+
+        afterEmit =
+            emitProperty True definition afterResult
+    in
+    afterEmit
+        |> updatePrepared
+            (\prepared ->
+                { prepared
+                    | depends =
+                        Dict.insert (typeName definition.name)
+                            (Set.singleton (typeName contract.function.name))
+                            prepared.depends
+                }
+            )
+        |> emitSafety parameters arguments contract
+
+
+postconditionRequires :
+    Dict TypeName (List Contract)
+    -> Int
+    -> Contract
+    -> List Expr
+    -> Expr
+postconditionRequires byFunction site contract arguments =
+    byFunction
+        |> Dict.get (typeName contract.function.name)
+        |> Maybe.withDefault []
+        |> List.map (\one -> call site one.requires (requiredArguments one arguments))
+        |> conjunction site
+
+
+postconditionActual : Int -> Contract -> List Expr -> Expr
+postconditionActual site contract arguments =
+    call site
+        (expression site
+            (typeOf contract.function.body)
+            (Global contract.function.name (quantifiedArguments contract.function))
+        )
+        (requiredArguments contract arguments)
+
+
+postconditionCheck :
+    Int
+    -> Contract
+    -> List Expr
+    -> Expr
+    -> State
+    -> ( Expr, State )
+postconditionCheck site contract arguments actual state =
+    let
+        ( resultLocal, afterResult ) =
+            freshLocal state
+
+        resultBinding =
+            Binding resultLocal "result" [] actual
+
+        ensures =
+            call site
+                contract.ensures
+                (requiredArguments contract arguments
+                    ++ [ expression site (typeOf actual) (Local resultLocal []) ]
+                )
+    in
+    ( expression site boolType (Let (Group False [ resultBinding ]) ensures)
+    , afterResult
+    )
+
+
+emitSafety : List Parameter -> List Expr -> Contract -> State -> State
+emitSafety parameters arguments contract state =
+    if List.isEmpty contract.preconditions then
+        state
+
+    else
+        let
+            site =
+                siteOf contract.declaration.body
+
+            declaration =
+                contract.declaration
+
+            baseName =
+                declaration.name
+
+            name =
+                { baseName | name = "$requiresSafe/" ++ baseName.name }
+
+            predicate =
+                call site contract.requires (requiredArguments contract arguments)
+
+            ( conditionLocal, afterCondition ) =
+                freshLocal state
+
+            evaluated =
+                Binding conditionLocal "condition" [] predicate
+
+            body =
+                expression site boolType (Let (Group False [ evaluated ]) (truth site))
+
+            definition =
+                { name = name
+                , quantified = contract.function.quantified
+                , body = lambda site parameters body
+                }
+
+            afterEmit =
+                emitProperty True definition afterCondition
+        in
+        updatePrepared
+            (\prepared ->
+                { prepared
+                    | safety =
+                        Dict.insert (typeName name)
+                            (typeName contract.function.name)
+                            prepared.safety
+                }
+            )
+            afterEmit
+
+
+emitEntryPremise : GlobalName -> List Contract -> State -> State
+emitEntryPremise target contracts state =
+    case contracts of
+        [] ->
+            state
+
+        first :: _ ->
+            let
+                site =
+                    siteOf first.declaration.body
+
+                ( parameters, afterParameters ) =
+                    parametersFor "arg" (argumentsOf (typeOf first.requires)) state
+
+                arguments =
+                    argumentsFor site parameters
+
+                premise =
+                    contracts
+                        |> List.map (\one -> call site one.requires (requiredArguments one arguments))
+                        |> conjunction site
+
+                afterConsistency =
+                    emitInhabitedPremise target first site parameters premise afterParameters
+            in
+            emitAllPremise target first contracts site parameters arguments afterConsistency
+
+
+emitInhabitedPremise :
+    GlobalName
+    -> Contract
+    -> Int
+    -> List Parameter
+    -> Expr
+    -> State
+    -> State
+emitInhabitedPremise target first site parameters premise state =
+    if List.isEmpty first.preconditions then
+        state
+
+    else
+        let
+            baseName =
+                first.declaration.name
+
+            name =
+                { baseName | name = "$requiresInhabited/" ++ baseName.name }
+
+            negated =
+                expression site boolType (If premise (falseExpression site) (truth site))
+
+            inhabitedDefinition =
+                { name = name
+                , quantified = first.function.quantified
+                , body = lambda site parameters negated
+                }
+        in
+        emitProperty True inhabitedDefinition state
+            |> updatePrepared
+                (\prepared ->
+                    { prepared
+                        | consistency =
+                            Dict.insert (typeName name) (typeName target) prepared.consistency
+                    }
+                )
+
+
+emitAllPremise :
+    GlobalName
+    -> Contract
+    -> List Contract
+    -> Int
+    -> List Parameter
+    -> List Expr
+    -> State
+    -> State
+emitAllPremise target first contracts site parameters arguments state =
+    let
+        premiseName =
+            { target | name = "$requiresAll/" ++ target.name }
+
+        targetSite =
+            siteOf first.function.body
+
+        targetArguments =
+            List.map (placeExpression targetSite) arguments
+
+        targetPremise =
+            contracts
+                |> List.map
+                    (\one ->
+                        call targetSite
+                            (placeExpression targetSite one.requires)
+                            (requiredArguments one targetArguments)
+                    )
+                |> conjunction targetSite
+
+        body =
+            lambda targetSite parameters targetPremise
+
+        premiseDefinition =
+            { name = premiseName
+            , quantified = first.function.quantified
+            , body = body
+            }
+
+        final =
+            emitProperty False premiseDefinition state
+    in
+    updatePrepared
+        (\prepared ->
+            { prepared
+                | premises =
+                    Dict.insert (typeName target)
+                        (expression targetSite
+                            (typeOf body)
+                            (Global premiseName (quantifiedArguments first.function))
+                        )
+                        prepared.premises
+            }
+        )
+        final
+
+
+zipPairs : List a -> List b -> List ( a, b )
+zipPairs first second =
+    case ( first, second ) of
+        ( left :: leftRest, right :: rightRest ) ->
+            ( left, right ) :: zipPairs leftRest rightRest
+
+        _ ->
+            []
+
+
+instantiate : List VariableInfo -> List Type -> Type -> Type
+instantiate variables arguments kind =
+    if List.isEmpty variables then
+        kind
+
+    else
+        let
+            replacements =
+                zipPairs variables arguments
+                    |> List.map (\( variable, argument ) -> ( variable.id, argument ))
+                    |> Dict.fromList
+        in
+        Types.substitute
+            (\number ->
+                Dict.get number replacements |> Maybe.withDefault (Variable number)
+            )
+            kind
+
+
+instantiateRequires : List Type -> Contract -> Contract
+instantiateRequires given contract =
+    if List.isEmpty given then
+        contract
+
+    else
+        let
+            change =
+                instantiate contract.function.quantified given
+
+            placed (Expr kind site form) =
+                case form of
+                    Global predicate arguments ->
+                        Expr (change kind) site (Global predicate (List.map change arguments))
+
+                    _ ->
+                        Expr (change kind) site form
+        in
+        { contract | requires = placed contract.requires }
+
+
+requiredCalls :
+    State
+    -> Int
+    -> List Contract
+    -> List Type
+    -> List Expr
+    -> ( List CallUse, State )
+requiredCalls state site contracts given arguments =
+    case contracts |> List.take 1 |> List.filter (\one -> not (List.isEmpty one.preconditions)) of
+        [] ->
+            ( [], state )
+
+        first :: _ ->
+            let
+                contract =
+                    instantiateRequires given first
+
+                kinds =
+                    argumentsOf (typeOf contract.requires)
+
+                supplied =
+                    List.take (List.length kinds) arguments
+
+                remainingKinds =
+                    List.drop (List.length supplied) kinds
+
+                ( remaining, next ) =
+                    parametersFor "remaining" remainingKinds state
+
+                values =
+                    supplied ++ argumentsFor site remaining
+
+                check =
+                    call site contract.requires values
+
+                use =
+                    { contract = contract
+                    , site = site
+                    , parameters = remaining
+                    , check = check
+                    }
+            in
+            ( [ use ], next )
+
+
+transformUses : (Expr -> Expr) -> List CallUse -> List CallUse
+transformUses change uses =
+    List.map (\use -> { use | check = change use.check }) uses
+
+
+flattenApplication : Expr -> List Expr -> ( Expr, List Expr )
+flattenApplication head arguments =
+    case formOf head of
+        Apply inner before ->
+            flattenApplication inner (before ++ arguments)
+
+        _ ->
+            ( head, arguments )
+
+
+targetUse :
+    Dict TypeName (List Contract)
+    -> Int
+    -> Expr
+    -> List Expr
+    -> State
+    -> ( List CallUse, State )
+targetUse byFunction site head arguments state =
+    case formOf head of
+        Global name given ->
+            case Dict.get (typeName name) byFunction of
+                Just contracts ->
+                    requiredCalls state site contracts given arguments
+
+                Nothing ->
+                    ( [], state )
+
+        _ ->
+            collectUses byFunction head state
+
+
+collectUses :
+    Dict TypeName (List Contract)
+    -> Expr
+    -> State
+    -> ( List CallUse, State )
+collectUses byFunction item state =
+    let
+        site =
+            siteOf item
+    in
+    case formOf item of
+        Global _ _ ->
+            targetUse byFunction site item [] state
+
+        Apply head arguments ->
+            collectApplyUses byFunction site head arguments state
+
+        Lambda parameters body ->
+            collectLambdaUses byFunction parameters body state
+
+        If condition whenTrue whenFalse ->
+            collectIfUses byFunction site condition whenTrue whenFalse state
+
+        Let group body ->
+            collectLetUses byFunction site group body state
+
+        Match subject tree branches ->
+            matchUses byFunction item subject tree branches state
+
+        _ ->
+            let
+                ( usesPerChild, final ) =
+                    mapState (collectUses byFunction) (Core.children (formOf item)) state
+            in
+            ( List.concat usesPerChild, final )
+
+
+collectApplyUses :
+    Dict TypeName (List Contract)
+    -> Int
+    -> Expr
+    -> List Expr
+    -> State
+    -> ( List CallUse, State )
+collectApplyUses byFunction site head arguments state =
+    let
+        ( flatHead, flatArguments ) =
+            flattenApplication head arguments
+
+        ( fromHead, afterHead ) =
+            targetUse byFunction site flatHead flatArguments state
+
+        ( fromArguments, afterArguments ) =
+            mapState (collectUses byFunction) flatArguments afterHead
+    in
+    ( fromHead ++ List.concat fromArguments, afterArguments )
+
+
+collectLambdaUses :
+    Dict TypeName (List Contract)
+    -> List Parameter
+    -> Expr
+    -> State
+    -> ( List CallUse, State )
+collectLambdaUses byFunction parameters body state =
+    let
+        ( uses, afterBody ) =
+            collectUses byFunction body state
+    in
+    ( List.map
+        (\use -> { use | parameters = parameters ++ use.parameters })
+        uses
+    , afterBody
+    )
+
+
+collectIfUses :
+    Dict TypeName (List Contract)
+    -> Int
+    -> Expr
+    -> Expr
+    -> Expr
+    -> State
+    -> ( List CallUse, State )
+collectIfUses byFunction site condition whenTrue whenFalse state =
+    let
+        ( conditionUses, afterCondition ) =
+            collectUses byFunction condition state
+
+        ( trueUses, afterTrue ) =
+            collectUses byFunction whenTrue afterCondition
+
+        ( falseUses, afterFalse ) =
+            collectUses byFunction whenFalse afterTrue
+    in
+    ( conditionUses
+        ++ transformUses (guarded site condition) trueUses
+        ++ transformUses
+            (\check -> expression site boolType (If condition (truth site) check))
+            falseUses
+    , afterFalse
+    )
+
+
+collectLetUses :
+    Dict TypeName (List Contract)
+    -> Int
+    -> Group
+    -> Expr
+    -> State
+    -> ( List CallUse, State )
+collectLetUses byFunction site group body state =
+    let
+        ( bodyUses, afterBody ) =
+            collectUses byFunction body state
+
+        ( bindingUses, afterBindings ) =
+            mapState (collectUses byFunction) (bindingsBodies group) afterBody
+    in
+    ( (bodyUses ++ List.concat bindingUses)
+        |> transformUses
+            (\check -> expression site boolType (Let group check))
+    , afterBindings
+    )
+
+
+bindingsBodies : Group -> List Expr
+bindingsBodies (Group _ bindings) =
+    List.map (\(Binding _ _ _ value) -> value) bindings
+
+
+matchUses :
+    Dict TypeName (List Contract)
+    -> Expr
+    -> Expr
+    -> Core.Tree
+    -> List Branch
+    -> State
+    -> ( List CallUse, State )
+matchUses byFunction item subject tree branches state =
+    let
+        site =
+            siteOf item
+
+        ( subjectUses, afterSubject ) =
+            collectUses byFunction subject state
+
+        ( branchUses, final ) =
+            collectBranches byFunction site subject tree branches branches 0 afterSubject
+    in
+    ( subjectUses ++ branchUses, final )
+
+
+collectBranches :
+    Dict TypeName (List Contract)
+    -> Int
+    -> Expr
+    -> Core.Tree
+    -> List Branch
+    -> List Branch
+    -> Int
+    -> State
+    -> ( List CallUse, State )
+collectBranches byFunction site subject tree allBranches branches index state =
+    case branches of
+        [] ->
+            ( [], state )
+
+        (Branch _ body) :: rest ->
+            let
+                ( uses, afterBody ) =
+                    collectUses byFunction body state
+
+                changed =
+                    List.map
+                        (\use ->
+                            { use
+                                | check =
+                                    expression site
+                                        boolType
+                                        (Match subject tree (checkedBranches allBranches index use.check site))
+                            }
+                        )
+                        uses
+
+                ( more, final ) =
+                    collectBranches byFunction site subject tree allBranches rest (index + 1) afterBody
+            in
+            ( changed ++ more, final )
+
+
+checkedBranches : List Branch -> Int -> Expr -> Int -> List Branch
+checkedBranches branches selectedIndex selectedCheck site =
+    List.indexedMap
+        (\branchIndex (Branch parameters body) ->
+            Branch parameters
+                (if branchIndex == selectedIndex then
+                    selectedCheck
+
+                 else
+                    truth site
+                )
+        )
+        branches
+
+
+predicateOwners : List Contract -> Dict TypeName ( Contract, Bool )
+predicateOwners contracts =
+    let
+        one contract =
+            (case formOf contract.requires of
+                Global name _ ->
+                    [ ( typeName name, ( contract, False ) ) ]
+
+                _ ->
+                    []
+            )
+                ++ (case formOf contract.ensures of
+                        Global name _ ->
+                            [ ( typeName name, ( contract, True ) ) ]
+
+                        _ ->
+                            []
+                   )
+    in
+    contracts |> List.concatMap one |> Dict.fromList
+
+
+inspectDefinition :
+    Dict TypeName (List Contract)
+    -> Dict TypeName ( Contract, Bool )
+    -> Definition
+    -> State
+    -> ( List CallObligation, State )
+inspectDefinition byFunction owners definition state =
+    let
+        ( completeBody, allParameters, afterRemaining ) =
+            inspectBody definition state
+
+        rootArguments =
+            argumentsFor (siteOf completeBody) allParameters
+
+        ( premises, caller ) =
+            inspectPremise byFunction owners definition completeBody rootArguments
+
+        ( uses, final ) =
+            collectUses byFunction completeBody afterRemaining
+    in
+    ( List.map (inspectUse caller definition allParameters premises) uses, final )
+
+
+inspectBody :
+    Definition
+    -> State
+    -> ( Expr, List Parameter, State )
+inspectBody definition state =
+    let
+        ( parameters, body ) =
+            case formOf definition.body of
+                Lambda params inner ->
+                    ( params, inner )
+
+                _ ->
+                    ( [], definition.body )
+
+        ( remaining, afterRemaining ) =
+            parametersStarting (List.length parameters + 1)
+                "arg"
+                (argumentsOf (typeOf body))
+                state
+
+        completeBody =
+            if List.isEmpty remaining then
+                body
+
+            else
+                call (siteOf body) body (argumentsFor (siteOf body) remaining)
+    in
+    ( completeBody, parameters ++ remaining, afterRemaining )
+
+
+inspectPremise :
+    Dict TypeName (List Contract)
+    -> Dict TypeName ( Contract, Bool )
+    -> Definition
+    -> Expr
+    -> List Expr
+    -> ( List Expr, GlobalName )
+inspectPremise byFunction owners definition completeBody rootArguments =
+    let
+        foundOwner =
+            Dict.get (typeName definition.name) owners
+
+        own =
+            case foundOwner of
+                Just ( contract, True ) ->
+                    [ contract ]
+
+                _ ->
+                    byFunction
+                        |> Dict.get (typeName definition.name)
+                        |> Maybe.withDefault []
+
+        premises =
+            List.map
+                (\contract ->
+                    call (siteOf completeBody)
+                        contract.requires
+                        (requiredArguments contract rootArguments)
+                )
+                own
+
+        caller =
+            case foundOwner of
+                Just ( contract, _ ) ->
+                    contract.function.name
+
+                Nothing ->
+                    definition.name
+    in
+    ( premises, caller )
+
+
+inspectUse :
+    GlobalName
+    -> Definition
+    -> List Parameter
+    -> List Expr
+    -> CallUse
+    -> CallObligation
+inspectUse caller definition allParameters premises use =
+    { caller = caller
+    , definition = definition
+    , use =
+        { use
+            | parameters = allParameters ++ use.parameters
+            , check = guarded use.site (conjunction use.site premises) use.check
+        }
+    }
+
+
+flattenDefinitions : List ( Bool, List Definition ) -> List Definition
+flattenDefinitions groups =
+    groups |> List.concatMap Tuple.second
+
+
+findCalls :
+    Dict TypeName (List Contract)
+    -> Modules
+    -> Prepared
+    -> State
+    -> ( List CallObligation, State )
+findCalls byFunction original prepared state =
+    let
+        owners =
+            predicateOwners prepared.contracts
+
+        declarations =
+            prepared.contracts
+                |> List.map (\contract -> typeName contract.declaration.name)
+                |> Set.fromList
+
+        inspected =
+            original
+                |> Dict.toList
+                |> List.map
+                    (\( key, owner ) ->
+                        let
+                            predicates =
+                                prepared.modules
+                                    |> Dict.get key
+                                    |> Maybe.map (.definitions >> flattenDefinitions)
+                                    |> Maybe.withDefault []
+                                    |> List.filter (\definition -> Dict.member (typeName definition.name) owners)
+                        in
+                        ( key
+                        , { owner | definitions = owner.definitions ++ [ ( False, predicates ) ] }
+                        )
+                    )
+                |> Dict.fromList
+
+        definitions =
+            inspected |> Dict.values |> List.concatMap (.definitions >> flattenDefinitions)
+    in
+    inspectAll byFunction owners declarations definitions state
+
+
+inspectAll :
+    Dict TypeName (List Contract)
+    -> Dict TypeName ( Contract, Bool )
+    -> Set TypeName
+    -> List Definition
+    -> State
+    -> ( List CallObligation, State )
+inspectAll byFunction owners declarations definitions state =
+    case definitions of
+        [] ->
+            ( [], state )
+
+        definition :: rest ->
+            if Set.member (typeName definition.name) declarations then
+                inspectAll byFunction owners declarations rest state
+
+            else
+                let
+                    ( found, afterFound ) =
+                        inspectDefinition byFunction owners definition state
+
+                    ( more, final ) =
+                        inspectAll byFunction owners declarations rest afterFound
+                in
+                ( found ++ more, final )
+
+
+groupByFirst : (item -> comparable) -> List item -> List ( comparable, List item )
+groupByFirst keyOfItem items =
+    let
+        add item foundGroups =
+            let
+                key =
+                    keyOfItem item
+            in
+            addToGroup key item foundGroups
+
+        found =
+            List.foldl add [] items
+    in
+    List.map (\( key, listed ) -> ( key, List.reverse listed )) found
+
+
+addToGroup : comparable -> item -> List ( comparable, List item ) -> List ( comparable, List item )
+addToGroup key item groups =
+    case groups of
+        [] ->
+            [ ( key, [ item ] ) ]
+
+        ( foundKey, listed ) :: rest ->
+            if foundKey == key then
+                ( foundKey, item :: listed ) :: rest
+
+            else
+                ( foundKey, listed ) :: addToGroup key item rest
+
+
+emitCalls : Modules -> Prepared -> List CallObligation -> Prepared
+emitCalls original prepared calls =
+    let
+        groups =
+            groupByFirst (\obligation -> typeName obligation.caller) calls
+
+        emitGroup ( _, listed ) current =
+            case listed of
+                [] ->
+                    current
+
+                first :: _ ->
+                    emitCaller original current first.caller listed
+    in
+    List.foldl emitGroup prepared groups
+
+
+emitCaller : Modules -> Prepared -> GlobalName -> List CallObligation -> Prepared
+emitCaller original prepared caller listed =
+    case Dict.get (moduleKey caller.home) original of
+        Nothing ->
+            prepared
+
+        Just owner ->
+            let
+                ordered =
+                    orderedCalls owner listed
+            in
+            List.foldl (emitIndexedCall caller) prepared (List.indexedMap Tuple.pair ordered)
+
+
+orderedCalls : Module -> List CallObligation -> List CallObligation
+orderedCalls owner listed =
+    let
+        sites =
+            owner.sites |> Array.fromList
+
+        position obligation =
+            let
+                (Range start _ _ stop _ _) =
+                    Array.get obligation.use.site sites
+                        |> Maybe.withDefault (Range 0 0 0 0 0 0)
+            in
+            ( start, stop )
+    in
+    listed
+        |> List.indexedMap Tuple.pair
+        |> List.sortBy
+            (\( originalIndex, obligation ) ->
+                let
+                    ( start, stop ) =
+                        position obligation
+                in
+                ( start, stop, originalIndex )
+            )
+        |> List.map Tuple.second
+
+
+emitIndexedCall :
+    GlobalName
+    -> ( Int, CallObligation )
+    -> Prepared
+    -> Prepared
+emitIndexedCall caller ( index, obligation ) current =
+    emitOneCall caller index obligation current
+
+
+emitOneCall : GlobalName -> Int -> CallObligation -> Prepared -> Prepared
+emitOneCall caller index obligation current =
+    let
+        usage =
+            obligation.use
+
+        target =
+            String.join "."
+                (usage.contract.function.name.home.name
+                    ++ [ usage.contract.function.name.name ]
+                )
+
+        name =
+            { caller
+                | name =
+                    caller.name
+                        ++ "/requires"
+                        ++ String.fromInt (index + 1)
+                        ++ " of "
+                        ++ target
+            }
+
+        definition =
+            { name = name
+            , quantified = obligation.definition.quantified
+            , body = lambda usage.site usage.parameters usage.check
+            }
+
+        afterEmit =
+            emitState True definition current
+    in
+    { afterEmit
+        | locations =
+            Dict.insert (typeName name) usage.contract.preconditions afterEmit.locations
+        , depends =
+            Dict.insert (typeName name)
+                (Set.fromList
+                    [ typeName caller, typeName usage.contract.function.name ]
+                )
+                afterEmit.depends
+    }
+
+
+emitState : Bool -> Definition -> Prepared -> Prepared
+emitState isProperty definition prepared =
+    let
+        key =
+            moduleKey definition.name.home
+    in
+    case Dict.get key prepared.modules of
+        Nothing ->
+            prepared
+
+        Just owner ->
+            let
+                exports =
+                    if isProperty then
+                        Set.insert definition.name.name owner.exports
+
+                    else
+                        owner.exports
+
+                updatedOwner =
+                    { owner
+                        | definitions = owner.definitions ++ [ ( False, [ definition ] ) ]
+                        , exports = exports
+                    }
+
+                forced =
+                    if isProperty then
+                        Set.insert (typeName definition.name) prepared.forced
+
+                    else
+                        prepared.forced
+            in
+            { prepared
+                | modules = Dict.insert key updatedOwner prepared.modules
+                , forced = forced
+            }
+
+
+prepare : Modules -> Prepared
+prepare modules =
+    let
+        definitions =
+            modules
+                |> Dict.values
+                |> List.concatMap (.definitions >> flattenDefinitions)
+                |> List.map (\definition -> ( typeName definition.name, definition ))
+                |> Dict.fromList
+
+        initial =
+            initialState modules
+
+        ( contracts, afterContracts ) =
+            makeContracts definitions modules initial
+
+        ( defined, afterDefined ) =
+            definePredicates afterContracts contracts
+
+        grouped =
+            groupContractsByFunction defined
+
+        byFunction =
+            grouped
+                |> List.map (\( key, ( _, listed ) ) -> ( key, listed ))
+                |> Dict.fromList
+
+        afterPostconditions =
+            List.foldl (emitPostcondition byFunction) afterDefined defined
+
+        afterPremises =
+            List.foldl
+                (\( _, ( target, listed ) ) current ->
+                    emitEntryPremise target listed current
+                )
+                afterPostconditions
+                grouped
+
+        ( calls, afterCalls ) =
+            findCalls byFunction modules afterPremises.prepared afterPremises
+    in
+    emitCalls modules afterCalls.prepared calls
+
+
+initialState : Modules -> State
+initialState modules =
+    { prepared =
+        { modules = modules
+        , forced = Set.empty
+        , contracts = []
+        , problems = []
+        , consistency = Dict.empty
+        , safety = Dict.empty
+        , depends = Dict.empty
+        , premises = Dict.empty
+        , locations = Dict.empty
+        }
+    , nextLocal = 2000000
+    }
+
+
+groupContractsByFunction : List Contract -> List ( TypeName, ( GlobalName, List Contract ) )
+groupContractsByFunction defined =
+    groupByFirst (\contract -> typeName contract.function.name) defined
+        |> List.filterMap
+            (\( key, listed ) ->
+                case listed of
+                    first :: _ ->
+                        Just ( key, ( first.function.name, listed ) )
+
+                    [] ->
+                        Nothing
+            )
+        |> List.sortBy Tuple.first
+
+
+makeContracts :
+    Dict TypeName Definition
+    -> Modules
+    -> State
+    -> ( List Contract, State )
+makeContracts definitions modules state =
+    let
+        groups =
+            modules
+                |> Dict.values
+                |> List.concatMap
+                    (\owner ->
+                        groupByFirst (\condition -> typeName condition.function) owner.conditions
+                    )
+
+        addGroup ( key, listed ) ( made, current ) =
+            case Dict.get key definitions of
+                Just definition ->
+                    let
+                        ( found, next ) =
+                            contractsFor definition listed current
+                    in
+                    ( made ++ found, next )
+
+                Nothing ->
+                    ( made, current )
+    in
+    List.foldl addGroup ( [], state ) groups

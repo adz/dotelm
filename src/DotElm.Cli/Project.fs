@@ -6,13 +6,7 @@ open System.IO
 open Axial
 open Axial.FileSystem
 open DotElm.Cli.Host
-open DotElm.Compiler.Checking
-
-/// Verification alone loads the bundled test catalog; application checking keeps its ordinary package scope.
-let withTests catalog =
-    Catalogs.loadWithTests (Path.Combine(AppContext.BaseDirectory, "libraries"))
-    |> Flow.map (fun wider -> Bootstrap.including wider catalog)
-    |> Host.run
+open DotElm.Cli.Sources
 
 let package = "app"
 

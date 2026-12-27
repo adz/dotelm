@@ -51,9 +51,9 @@ let private tests () =
     let assembly name = Path.Combine(folder, name + ".dll")
     let program =
         Program(
-            [ for name in [ "DotElm.Tests"; "dotelm"; "DotElm.Compiler"; "DotElm.Programs" ] -> assembly name ],
+            [ for name in [ "DotElm.Tests"; "dotelm"; "DotElm.Programs" ] -> assembly name ],
             [
-                "--internal-check-replay", "DotElm.Compiler.ChecksReplay", "worker"
+                "--internal-check-replay", "DotElm.Cli.RuleRuns", "worker"
                 "--internal-value-replay", "DotElm.Cli.TestWorker", "serve"
             ]
         )

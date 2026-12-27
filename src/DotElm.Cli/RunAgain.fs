@@ -5,7 +5,7 @@ module DotElm.Cli.RunAgain
 open System
 open System.IO
 open Axial
-open DotElm.Compiler.Checking
+open DotElm.Cli.Sources
 
 /// Runs a program to its end, and tells how that was. Stopping it takes until everything it opened is closed.
 let private program (services: unit -> DotElm.Services) (say: string -> unit) image : Flow<Host.Host, Never, unit> =

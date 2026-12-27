@@ -4,8 +4,6 @@ module DotElm.Cli.Provided
 open System
 open System.Reflection
 open DotElm.Assembling
-open DotElm.Compiler
-open DotElm.Compiler.Generate
 
 /// A class in a class has the name of the outer one before it, and none says how many types it is generic in.
 let className (kind: System.Type) =
@@ -24,14 +22,22 @@ let private shortName (kind: System.Type) =
     | _ when kind = typeof<string> -> "string"
     | _ -> className kind
 
-/// Whether it takes only some types where Elm takes any.
-let private isLimited (method: MethodInfo) =
-    method.IsGenericMethod
-    && method.GetGenericArguments()
-       |> Array.exists (fun kind ->
-           kind.GenericParameterAttributes &&& GenericParameterAttributes.SpecialConstraintMask
-           <> GenericParameterAttributes.None
-           || kind.GetGenericParameterConstraints().Length > 0)
+/// The class of a type of Elm, with what it is generic in when that is fixed, such as a handle of one .NET class.
+let rec private classOf (kind: System.Type) =
+    if kind.IsGenericType && not kind.IsGenericTypeDefinition then
+        let items = kind.GetGenericArguments() |> Array.map classOf
+        $"""{className kind}<{String.Join(",", items)}>"""
+    else
+        shortName kind
+
+/// The type parameter for which it takes only some types, where Elm takes any.
+let private limitOf (method: MethodInfo) : string option =
+    method.GetGenericArguments()
+    |> Array.tryFind (fun kind ->
+        kind.GenericParameterAttributes &&& GenericParameterAttributes.SpecialConstraintMask
+        <> GenericParameterAttributes.None
+        || kind.GetGenericParameterConstraints().Length > 0)
+    |> Option.map _.Name
 
 /// One of the method's own type parameters, or anything else with what it is generic in.
 let rec private shape (kind: System.Type) =
@@ -47,9 +53,16 @@ let rec private shape (kind: System.Type) =
 
 let private line (parts: string list) = String.concat "\t" parts
 
+let rec private assembliesIn (kind: System.Type) : Assembly list = [
+    kind.Assembly
+    for item in kind.GetGenericArguments() |> Array.filter (_.IsGenericParameter >> not) do
+        yield! assembliesIn item
+]
+
 let assemblies (library: Library.Library) : Assembly list =
     [
-        yield! library.Types.Values |> Seq.map _.Assembly
+        for kind in library.Types.Values do
+            yield! assembliesIn kind
         for binding in library.Functions.Values do
             binding.Method.DeclaringType.Assembly
             yield! binding.Needs |> List.map _.Assembly
@@ -66,10 +79,14 @@ let text (library: Library.Library) : string =
                 "type"
                 name.Module.Package
                 own
-                className kind
-                if Emit.runs library name then "runs" else ""
+                classOf kind
+                if typeof<DotElm.IElmProgram>.IsAssignableFrom kind then "runs" else ""
             ]
-        for KeyValue(view, binding) in library.Functions |> Map.filter (fun _ item -> not (isLimited item.Method)) do
+        for KeyValue(view, binding) in library.Functions do
+            match limitOf binding.Method with
+            | Some parameter -> line [ "limited"; view; methodName binding.Method; parameter ]
+            | None -> ()
+        for KeyValue(view, binding) in library.Functions |> Map.filter (fun _ item -> (limitOf item.Method).IsNone) do
             let takes = binding.Method.GetParameters() |> Array.truncate binding.Filled |> Array.map _.ParameterType
             line [
                 "function"
@@ -81,6 +98,7 @@ let text (library: Library.Library) : string =
                 string (if binding.Method.IsGenericMethod then binding.Method.GetGenericArguments().Length else 0)
                 binding.Method.ReturnType :: List.ofArray takes |> List.map shape |> String.concat " "
             ]
+            if not binding.Effects.IsEmpty then line [ "effect"; view; String.concat ";" binding.Effects ]
     ]
 
 /// The assemblies that such a text names.

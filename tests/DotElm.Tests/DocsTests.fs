@@ -6,7 +6,22 @@ open System.IO
 open DotElm.Tests.Libraries
 open Xunit
 
-let private asked arguments = VerificationTests.invoke ("docs" :: arguments)
+/// An empty project, so that the repository's own Elm files are not part of the library reference.
+let private emptyProject =
+    lazy
+        (let folder = Directory.CreateTempSubdirectory("dotelm-docs-empty-").FullName
+         File.WriteAllText(Path.Combine(folder, "elm.json"), "{}")
+         AppDomain.CurrentDomain.ProcessExit.Add(fun _ ->
+             try
+                 Directory.Delete(folder, true)
+             with _ ->
+                 ())
+         folder)
+
+let private asked arguments =
+    let arguments =
+        if List.contains "--project" arguments then arguments else [ "--project"; emptyProject.Value ] @ arguments
+    VerificationTests.invoke ("docs" :: arguments)
 
 let private answers arguments (expected: string list) =
     let code, output, errors = asked arguments

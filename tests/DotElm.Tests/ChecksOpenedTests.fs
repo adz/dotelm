@@ -1,9 +1,9 @@
 /// The trial prover: what it must never prove, and what it is there for.
 module DotElm.Tests.ChecksOpenedTests
 
-open DotElm.Compiler
-open DotElm.Compiler.Checking
-open DotElm.Compiler.Core
+open System.Reflection
+open DotElm.Cli
+open DotElm.Tests.Libraries
 open Xunit
 
 let private code =
@@ -214,42 +214,46 @@ trueIsInAppend n a b =
     isIn n (append a b) == (isIn n a || isIn n b)
 """
 
-let private source name text : SourceFile = {
-    Id = { Package = "app"; Name = [ name ] }
-    Path = $"src/{name}.elm"
-    Text = text
-}
-
-/// What is proved, promises by the name of their function.
-let private proved () =
-    let catalog = Libraries.catalog.Value
-    let snapshot, reply =
-        Session.empty catalog
-        |> Session.update 1L [ Session.Replace(source "Bad" code); Session.Replace(source "BadChecks" rules) ]
-    Assert.True(reply.Diagnostics.IsEmpty, Diagnostics.text reply.Diagnostics)
-    let modules = Session.modules snapshot |> Map.map (fun _ -> Lower.run (Bootstrap.meanings catalog) reply.Interfaces)
-    let types = modules.Values |> Seq.collect _.Types |> Seq.map (fun item -> item.Name, item) |> Map.ofSeq
-    let roots = modules.Values |> Seq.collect Definitions.ofModule |> Seq.map _.Name
-    let library = ChecksOpened.library ChecksPrimitives.views Set.empty types modules roots
-    let all =
-        modules.Values
-        |> Seq.filter (fun owner -> owner.Id.Name = [ "BadChecks" ])
-        |> Seq.collect Definitions.ofModule
-        |> List.ofSeq
-    let answers = ChecksOpened.prove (ChecksZ3.findZ3 None) 2000000 2 library modules all
-    [
-        for item, answer in answers.Promises do
-            if answer.IsProved then item.Function.Name
-        for rule, answer in answers.Rules do
-            if answer.IsProved then rule.Name.Name
-    ]
-    |> List.sort
+let private bad = source "Bad" code
+let private badChecks = { source "BadChecks" rules with Path = "checks/BadChecks.elm" }
 
 [<Fact>]
 let ``only what is true is proved, and a sum that can grow too large is no proof`` () =
-    Assert.Equal<string list>([ "append"; "trueAppendNothing"; "trueAppendThrice"; "trueIsInAppend" ], proved ())
+    let report = Proofs.run [ bad; badChecks ]
+    let answer name = report.Answers |> List.find (fun item -> item.Property.Name = name)
+    Assert.Equal(Checks.Verdict.Proved, (answer "append/ensures1").Verdict)
+    for name in [ "trueAppendNothing"; "trueAppendThrice"; "trueIsInAppend" ] do
+        Assert.True((answer name).Verdict = Checks.Verdict.Proved, Checks.text report)
+    for name in
+        [
+            "falseAppendSwaps"
+            "falseLastIsFirst"
+            "falseEndless"
+            "falseCountFits"
+            "falseSumStays"
+            "falseModulo"
+            "falseIsInTail"
+            "falseLong"
+            "falseSumInList"
+        ] do
+        Assert.True((answer name).Verdict <> Checks.Verdict.Proved, Checks.text report)
 
-// ---- the same rules, judged by the compiled program and by the other prover
+/// The same rules through the whole check: a rule that is proved stays proved when a promise it could use is open.
+[<Fact>]
+let ``a full check asks this prover first and keeps what it proves`` () =
+    let known = Proving.Known []
+    let provedBy (report: Checks.Report) =
+        report.Answers
+        |> List.filter (fun answer -> answer.Verdict = Checks.Verdict.Proved)
+        |> List.map _.Property.Name
+        |> List.filter (fun name -> name.StartsWith "true" || name.StartsWith "false")
+        |> List.sort
+    let expected = [ "trueAppendNothing"; "trueAppendThrice"; "trueDown"; "trueIsInAppend" ]
+    Assert.Equal<string list>(expected, provedBy (Proofs.runWith known false own [ bad; badChecks ]))
+    // The second time the answers come from the first.
+    Assert.Equal<string list>(expected, provedBy (Proofs.runWith known false own [ bad; badChecks ]))
+
+// ---- rules made at random, judged by the compiled program
 
 let private helpers =
     """type Tree
@@ -416,64 +420,78 @@ let private written seed count =
     let writer = Writer seed
     [ for number in 1..count -> $"rule{number}", writer.Rule() ]
 
-let private lowered (rules: (string * string) list) =
+/// What the rules are tried with: `caseOf` puts together numbers, lists and trees that are hard on them.
+let private samples =
+    """caseOf : (Int -> Int -> List Int -> Maybe Int -> Tree -> Bool) -> Int -> Bool
+caseOf rule number =
+    let
+        at place =
+            [ 0, 1, 2, 3, 7, -1, -2, -7, 9223372036854775807, -9223372036854775807 ]
+                |> List.drop (modBy 10 (number * (2 * place + 1) + number // 10 + place * place))
+                |> List.head
+                |> Maybe.withDefault 0
+
+        items =
+            List.range 1 (modBy 4 number) |> List.map at
+
+        tree =
+            case modBy 3 (number // 4) of
+                0 ->
+                    Leaf
+
+                1 ->
+                    Node Leaf (at 5) (Node Leaf (at 6) Leaf)
+
+                _ ->
+                    Node (Node Leaf (at 7) Leaf) (at 8) (Node Leaf (at 9) Leaf)
+
+        option =
+            if modBy 2 (number // 3) == 0 then
+                Nothing
+
+            else
+                Just (at 4)
+    in
+    rule (at 1) (at 2) items option tree
+
+
+"""
+
+let private writtenOut (rules: (string * string) list) =
     let text = [
         for name, body in rules ->
             $"{name} : Int -> Int -> List Int -> Maybe Int -> Tree -> Bool\n"
             + $"{name} x y items option tree =\n    {body}\n\n\n"
     ]
-    let source = source "Written" ("module Written exposing (..)\n\n\n" + helpers + String.concat "" text)
-    GenerateTests.lower [ { source with Path = "checks/Written.elm" } ]
+    helpers + String.concat "" text
 
-/// Those that the trial proves.
 let private provedOf rules =
-    let modules = lowered rules
-    let types = modules.Values |> Seq.collect _.Types |> Seq.map (fun item -> item.Name, item) |> Map.ofSeq
-    let roots = modules.Values |> Seq.collect Definitions.ofModule |> Seq.map _.Name
-    let library = ChecksOpened.library ChecksPrimitives.views Set.empty types modules roots
-    let names = rules |> List.map fst |> Set.ofList
-    let definitions = library.Definitions.Values |> Seq.filter (fun item -> names.Contains item.Name.Name) |> List.ofSeq
-    let answers = ChecksOpened.prove (ChecksZ3.findZ3 None) 2000000 2 library modules definitions
-    let proved =
-        answers.Rules
-        |> List.filter (fun (_, answer) -> answer.IsProved)
-        |> List.map (fun (rule, _) -> rule.Name.Name)
-        |> Set.ofList
-    rules |> List.filter (fun (name, _) -> proved.Contains name)
+    let report = Proofs.run [ Libraries.rules "Written" ("module Written exposing (..)\n\n\n" + writtenOut rules) ]
+    rules |> List.filter (fun (name, _) -> Proofs.verdict report name = Checks.Verdict.Proved)
 
-/// Those that are wrong for some values, as the compiled program shows.
-let private brokenOf rules =
-    let checker =
-        Checks.Checker(Generated.library, Bootstrap.contents GenerateTests.catalog.Value, TestSurroundings.current ())
-    let broken =
-        (checker.Run(lowered rules)).Answers
-        |> List.filter (fun answer -> answer.Verdict = Checks.Verdict.Refuted)
-        |> List.map _.Property.Name
-        |> Set.ofList
-    rules |> List.filter (fun (name, _) -> broken.Contains name)
+/// Those that are False or a fault for some case in the compiled program.
+let private brokenOf (rules: (string * string) list) =
+    let tries = [
+        for name, _ in rules -> $"try_{name} : Int -> Bool\ntry_{name} number =\n    caseOf {name} number\n\n\n"
+    ]
+    let text = "module Written exposing (..)\n\n\n" + writtenOut rules + samples + String.concat "" tries
+    let program = Generated.running [ source "Written" text ]
+    let holds (name: string) (number: int) =
+        let rule = program.Assembly.GetType("Written").GetMethod("try_" + name)
+        try
+            rule.Invoke(null, BindingFlags.DoNotWrapExceptions, null, [| box (int64 number) |], null) :?> bool
+        with :? DotElm.ElmFault ->
+            false
+    rules |> List.filter (fun (name, _) -> not (List.forall (holds name) [ 0..999 ]))
 
 [<Theory>]
 [<InlineData(2)>]
+[<InlineData(3)>]
 let ``nothing is proved that the compiled program shows to be wrong`` seed =
-    let proved = provedOf (written seed 80)
+    let rules = written seed 80
+    // Otherwise the cases would find nothing.
+    Assert.True((brokenOf rules).Length > 20)
+    let proved = provedOf rules
     Assert.True(proved.Length > 10, $"only {proved.Length} proved")
     let broken = brokenOf proved |> List.map (fun (name, body) -> name + ": " + body)
     Assert.True(broken.IsEmpty, $"{broken.Length} of {proved.Length}:\n" + String.concat "\n" broken)
-
-/// The same rules through the whole check: a rule that is proved stays proved when a promise it could use is open.
-[<Fact>]
-let ``a full check asks this prover first and keeps what it proves`` () =
-    let modules =
-        GenerateTests.lower [ source "Bad" code; { source "BadChecks" rules with Path = "checks/BadChecks.elm" } ]
-    let checker =
-        Checks.Checker(Generated.library, Bootstrap.contents GenerateTests.catalog.Value, TestSurroundings.current ())
-    let provedBy (report: Checks.Report) =
-        report.Answers
-        |> List.filter (fun answer -> answer.Verdict = Checks.Verdict.Proved)
-        |> List.map _.Property.Name
-        |> List.filter (fun name -> name.StartsWith "true" || name.StartsWith "false")
-        |> List.sort
-    let expected = [ "trueAppendNothing"; "trueAppendThrice"; "trueDown"; "trueIsInAppend" ]
-    Assert.Equal<string list>(expected, provedBy (checker.Run modules))
-    // The second time the proofs come from the first.
-    Assert.Equal<string list>(expected, provedBy (checker.Run modules))

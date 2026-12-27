@@ -19,9 +19,8 @@ that never change what a program does. Servers, sign-in, storage, clustering and
 | Calling .NET, tasks | [foreign-code.md](dev-docs/foreign-code.md), [boundary.md](dev-docs/boundary.md) |
 | The background process, tools for agents | [protocol.md](dev-docs/protocol.md), [inspect.md](dev-docs/inspect.md) |
 
-**There are two compilers.** The one in Elm in `src/DotElm.InElm` makes native programs and most finished .NET
-programs. The F# one in `src/DotElm.Compiler` does the checks, tests, proofs and the other .NET programs. A change to
-the language, to what a package may import or to core needs both.
+The compiler is written in Elm, in `src/DotElm.InElm`. It is a native program that the last good one makes, whose C is in
+`last.c.gz` there. The tool around it, `src/DotElm.Cli`, is F#: it reads files, starts programs and shows answers.
 
 If a document disagrees with the code and it is clear which is right, correct the wrong one, say so in your report and go on. Stop
 only when you cannot tell and the choice matters to your task.
@@ -41,7 +40,7 @@ only when you cannot tell and the choice matters to your task.
 
 ## Code
 
-- The compiler is F#. The runtime library that compiled code uses is C#.
+- The compiler is Elm, the tool around it F#. The runtime library that compiled code uses is C#.
 - Comments say what the code cannot: why, or a trap. They do not describe history.
 - Names read without working out what they stand for: say what a thing is or a function answers; Booleans are statements.
 - No single letters or private abbreviations, also in lambdas and patterns, except type parameters and short loop counters.

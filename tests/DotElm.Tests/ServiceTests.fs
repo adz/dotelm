@@ -6,14 +6,22 @@ open System.IO
 open System.Text.Json
 open System.Threading
 open DotElm.Cli
-open DotElm.Compiler.Checking
+open DotElm.Cli.Sources
 open DotElm.Tests.Libraries
 open Xunit
 
+let private none: Native.Own = {
+    RepeatedImports = Settings.RepeatedImports.Refused
+    Folders = []
+    Code = []
+    Listed = None
+    IsLibrary = false
+}
+
 let private start () =
-    match Protocol.start "/tmp/dotelm-service-tests" (fun () -> Bootstrap.create (files ())) with
+    match Protocol.start "/tmp/dotelm-service-tests" none with
     | Ok state -> state
-    | Error problems -> failwith (DotElm.Compiler.Checking.Diagnostics.text problems)
+    | Error problems -> failwith (Diagnostics.text problems)
 let private file name text : SourceFile = {
     Id = { Package = "app"; Name = [ name ] }
     Path = $"src/{name}.elm"
@@ -54,11 +62,7 @@ let ``a service build checks compiles and starts the replacement before replying
     Assert.Equal(5L, value state)
     let next, reply = Protocol.handle state (Protocol.build 2L Set.empty [ a 2; b ] "Program" None None)
     use document = JsonDocument.Parse reply
-    let compiled =
-        document.RootElement.GetProperty("work").GetProperty("compiled").EnumerateArray()
-        |> Seq.map _.GetString()
-        |> List.ofSeq
-    Assert.Equal<string list>([ "A" ], compiled)
+    Assert.True(document.RootElement.GetProperty("build").GetProperty("loaded").GetBoolean())
     Assert.Equal(6L, value next)
     let broken = { a 2 with Text = "module A exposing (value)\nvalue : Int\nvalue = True\n" }
     let blocked, reply = Protocol.handle next (Protocol.build 3L Set.empty [ broken; b ] "Program" None None)
@@ -73,6 +77,25 @@ let ``a service build checks compiles and starts the replacement before replying
     Assert.Contains("F002", reply)
     Assert.Same(blocked.Loaded.Value, stopped.Loaded.Value)
     (stopped.Loaded.Value :> IDisposable).Dispose()
+
+/// Written out in full, the type of the last of these records has 2 to the power 12 records in it.
+[<Fact>]
+let ``types are told in short however deep their records go`` () =
+    let record number =
+        let inside = if number = 0 then "Int" else $"R{number - 1}"
+        $"type alias R{number} =\n    {{ left : {inside}, right : {inside} }}\n"
+    let text =
+        "module A exposing (..)\n"
+        + String.concat "" (List.map record [ 0..12 ])
+        + "signed :\n    R12\n    -> R12\nsigned it =\n    it\n"
+        + "unsigned it =\n    signed it\n"
+    let _, reply = Protocol.handle (start ()) (Protocol.edit 1L Set.empty [ file "A" text ])
+    use document = JsonDocument.Parse reply
+    let types = [ for item in document.RootElement.GetProperty("types").EnumerateArray() -> item.GetString() ]
+    Assert.Equal(2, types.Length)
+    Assert.Contains("A.signed : R12 -> R12", types)
+    Assert.InRange(types[1].Length, 100, 1000)
+    Assert.Contains("{ left : { … }, right : { … } }", types[1])
 
 [<Fact>]
 let ``a refused request changes nothing`` () =
@@ -115,26 +138,30 @@ let ``a refused request changes nothing`` () =
 
 [<Fact>]
 let ``libraries that no longer load are refused, and the old ones stay`` () =
-    let mutable sources = files ()
-    let load () = Bootstrap.create sources
+    let point = { Offset = 0; Line = 1; Column = 1 }
+    let problem: Diagnostic = {
+        Id = ""
+        Code = "S004"
+        Path = ""
+        Range = { Start = point; End = point }
+        Expected = ""
+        Found = "the libraries do not load"
+        Hint = ""
+        Related = []
+    }
     let state =
-        match Protocol.start "/tmp/dotelm-service-tests" load with
+        match Protocol.startWith "/tmp/dotelm-service-tests" none (fun () -> Error [ problem ]) with
         | Ok state -> state
         | Error _ -> failwith "the libraries do not load"
     let reload =
         (Protocol.edit 1L Set.empty [ file "A" "module A exposing (..)\nimport Url\nx = 1\n" ])
             .Replace("\"reloadCatalog\":false", "\"reloadCatalog\":true")
-    sources <- Map.empty
     let after, reply = Protocol.handle state reload
     Assert.Same(state, after)
     Assert.Contains("\"code\":\"S004\"", reply)
-    // They are read again each time, and not only when the compiler starts.
-    sources <- files () |> Map.remove "library-signatures/elm-url.txt" |> Map.remove "library-signatures/elm-http.txt"
-    let after, reply = Protocol.handle state reload
-    Assert.Equal(1L, after.Held.Version)
-    Assert.Equal<string list>([ "unknown module 'Url'" ], errorsOf reply |> List.map _.Found)
-    sources <- files ()
-    Assert.Empty(errorsOf (snd (Protocol.handle state reload)))
+    let next, reply = Protocol.handle state (Protocol.edit 1L Set.empty [ file "A" "module A exposing (..)\nx = 1\n" ])
+    Assert.Equal(1L, next.Version)
+    Assert.DoesNotContain("requestError", reply)
 
 /// Serves in the background, and comes back once it listens. A client waits one second for a server, and on a busy
 /// machine it can take longer to start.
@@ -148,7 +175,6 @@ let private served pipe stop =
 
 [<Fact>]
 let ``clients that ask at once each get the answer to their own sources`` () =
-    let catalog = build (files ())
     let pipe = $"dotelm-tests-{Guid.NewGuid():N}"
     use stop = new CancellationTokenSource()
     let serving = served pipe stop.Token
@@ -157,22 +183,23 @@ let ``clients that ask at once each get the answer to their own sources`` () =
         file "Shared" $"module Shared exposing (..)\nvalue = ( {index}, {round}, () )\n"
         file
             $"Only{index}"
-            $"module Only{index} exposing (..)\nimport Shared\nbad : String\nbad = Shared.value\n{String('\n', round)}worse = 'a' + {index}\n"
+            ($"module Only{index} exposing (..)\nimport Shared\nbad : String\nbad = Shared.value\n"
+             + $"{String('\n', round)}worse = 'a' + {index}\n")
     ]
     let work index () =
         for round in 1..5 do
             let mine = sources index round
-            Assert.Equal<DotElm.Compiler.Checking.Diagnostic list>(
-                (Session.check mine catalog).Diagnostics
-                |> List.map (fun item -> {
-                    item with
-                        Related = item.Related |> List.map (fun related -> { related with Origin = None })
-                }),
+            let texts = [ for source in mine -> source.Path, source.Text ]
+            let expected =
+                match Native.said "/tmp/dotelm-service-tests" none Project.Part.Program texts "check" |> Host.run with
+                | Ok reply -> Told.read reply
+                | Error problem -> failwith problem
+            let actual =
                 Service.connected pipe (Service.check mine)
                 |> Host.run
                 |> Result.defaultWith (fun problem -> failwith (problem.ToString()))
                 |> errorsOf
-            )
+            Assert.Equal<Diagnostic list>(expected, actual)
     [| for index in 1..4 -> Tasks.Task.Run(work index) |] |> Tasks.Task.WaitAll
     // Of several edits made from the same version, exactly one is taken.
     let clients = [| for _ in 1..4 -> new PipeClient.Client(pipe) |]
@@ -274,7 +301,7 @@ let ``a trailing slash does not make another project`` () =
     Directory.CreateDirectory(Path.Combine(folder.FullName, "src")) |> ignore
     File.WriteAllText(Path.Combine(folder.FullName, "src", "A.elm"), "module A exposing (x)\nx = 1\n")
     let state =
-        match Protocol.start (folder.FullName + "/") (fun () -> Bootstrap.create (files ())) with
+        match Protocol.start (folder.FullName + "/") none with
         | Ok state -> state
         | Error _ -> failwith "the libraries do not load"
     let _, reply = Protocol.handle state $"""{{"protocol":1,"op":"check","project":"{folder.FullName}"}}"""

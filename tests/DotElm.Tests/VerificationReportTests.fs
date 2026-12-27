@@ -3,8 +3,7 @@ module DotElm.Tests.VerificationReportTests
 open System.Text.Json.Nodes
 open DotElm.Cli
 open DotElm.Cli.Verification
-open DotElm.Compiler
-open DotElm.Compiler.Checking
+open DotElm.Cli.Sources
 open Xunit
 
 let private point = { Offset = 7; Line = 2; Column = 3 }

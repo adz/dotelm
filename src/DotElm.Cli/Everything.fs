@@ -2,10 +2,11 @@
 module DotElm.Cli.Everything
 
 open System
+open System.Collections.Generic
+open System.Text.RegularExpressions
 open System.Threading
 open Axial
-open DotElm.Compiler
-open DotElm.Compiler.Checking
+open DotElm.Cli.Sources
 open DotElm.Programs
 
 /// A changed program that no rule and no test told from the original, so something is left unsaid.
@@ -16,7 +17,7 @@ type Answer = {
     Report: Verification.Report
     /// Whether there is any rule or test at all.
     Says: bool
-    /// How many rules rest on the same code as when they were proved before.
+    /// How many questions about rules had an answer from before.
     Kept: int
 }
 
@@ -31,6 +32,9 @@ let private proof (answer: Checks.Answer) : Verification.Finding = {
     Diff = None
     ExceptionReason = None
 }
+
+/// An error in the code, whichever part found it.
+let private isMistake (item: Verification.Finding) = Verification.state item.Diagnostic.Code = "error"
 
 let private mistake (diagnostic: Diagnostic) : Verification.Finding = {
     Kind = Verification.Kind.Unit
@@ -52,136 +56,112 @@ let withMistakes (problems: Diagnostic list) : Answer =
 /// The answer for a project without errors that has tests and nothing else.
 let withTests (report: Verification.Report) : Answer = { Report = report; Says = not report.Results.IsEmpty; Kept = 0 }
 
-/// The quick answers, and for a rule they leave open the thorough one.
-let private prove (run: bool -> Result<Checks.Report, 'problem>) =
-    match run true with
-    | Ok quick when quick.Answers |> List.exists (fun answer -> answer.Verdict = Checks.Verdict.Unknown) ->
-        run false |> Result.map (fun thorough -> { thorough with Reused = quick.Reused })
-    | answer -> answer
-
 /// The rules proved and the tests that were run, together.
 let together (rules: Checks.Report) (tests: Verification.Report option) : Answer =
     let tests = tests |> Option.defaultWith (fun () -> TestSuite.nothing Verification.defaults)
     let report = { tests with Results = List.map proof rules.Answers @ tests.Results }
     { Report = report; Says = not report.Results.IsEmpty; Kept = rules.Reused }
 
-/// What can be proved of a project that the compiler in Elm checked. With the same checker again, what a change can't
-/// touch stands.
-let proveCore (checker: Checks.Checker) (program: Core.CoreRead.Program) : Checks.Report =
-    Timing.step "proving the rules" (fun () -> prove (fun quick -> Ok(checker.Run(program.Modules, quick = quick))))
-    |> Result.defaultWith (fun () -> invalidOp "A program that was read has no errors.")
+/// Whether there are rules, only the compiler knows. With these it does not have to be asked.
+let private hasRules (source: SourceFile) =
+    source.Path.StartsWith("checks/", StringComparison.Ordinal)
+    || Regex.IsMatch(source.Text, @"^\s*(requires|ensures|invariant)\b", RegexOptions.Multiline)
 
-/// Repeats kept recordings in the project. Modules are only lowered when the project has some.
-type RecordingCheck =
-    Held.Held
-        -> DotElm.Compiler.Checking.Session.Reply
-        -> (unit -> Map<ModuleId, Core.Module>)
-        -> Verification.Finding list
+/// What is no error but should be known.
+let notices (library: Native.Own) (sources: SourceFile list) : string list =
+    let wanted = Native.withRules library "notices"
+    let said = Native.alone [ for source in sources -> source.Path, source.Text ] wanted |> Host.run
+    match said with
+    | Ok text -> text.Split('\n', StringSplitOptions.RemoveEmptyEntries) |> List.ofArray
+    | Error reason -> raise (Host.GivenUp reason)
 
-/// Keeps what it knows between answers, so that after an edit only what depends on it is done again.
-/// `start` is a program that is checked already, to begin with.
+/// Keeps what it knows between answers, so that after an edit only what depends on it is done again. `recordings`
+/// repeats those that the project has.
 type Checker
     (
         project: string,
-        catalog: Bootstrap.Catalog,
+        library: Native.Own,
         assemblies: Reflection.Assembly list,
         surroundings: Surroundings,
-        ?start: Held.Held,
-        ?recordings: RecordingCheck,
+        ?recordings: SourceFile list -> Verification.Finding list,
         ?memory: Remembered.Place
     ) =
-    let proofs = Build.PropertySession(catalog, assemblies, surroundings)
-    let mutable searched: Set<string> = Set.empty
-    let mutable answers: Checks.Answer list = []
-    let mutable held = start |> Option.defaultWith (fun () -> Held.empty catalog)
-    let tests = TestAdapter.Adapter(catalog, assemblies, (fun () -> held))
-    let mutable lowered = Build.empty
-    do
-        match memory with
-        | Some place ->
-            let before = Remembered.load place |> Host.get
-            proofs.Checker.Remember before.Proofs
-            tests.Remember before.Passed
-            searched <- before.Searched
-        | None -> ()
+    let before = memory |> Option.map (Remembered.load >> Host.get) |> Option.defaultValue Remembered.nothing
+    let known = Proving.Known before.Solved
+    let passed = TestSuite.Passed(before.Passed |> Seq.map KeyValuePair)
+    /// What the last tests rested on. The others are of older versions, so they are not kept.
+    let mutable used = before.Passed
+    let mutable searched = before.Searched
+
     let remember () =
-        let proofs = proofs.Checker.Kept |> Seq.map (fun entry -> entry.Key, entry.Value) |> List.ofSeq
-        let found: Remembered.Memory = { Proofs = proofs; Passed = tests.Passed; Searched = searched }
+        let found: Remembered.Memory = { Solved = known.Used; Passed = used; Searched = searched }
         memory |> Option.iter (fun place -> Remembered.save place found |> Host.get)
 
-    let loweredModules (reply: DotElm.Compiler.Checking.Session.Reply) () =
-        let cache, modules, _ = Build.prepare catalog held.Snapshot reply.Interfaces lowered
-        lowered <- cache
-        modules
+    let runTests unlessRules sources =
+        Timing.step "the tests" (fun () ->
+            TestSuite.remembering library assemblies project unlessRules passed surroundings sources)
 
-    let update (sources: SourceFile list) =
-        let next, reply = Timing.step "reading and checking types" (fun () -> Held.follow catalog sources held)
-        held <- next
-        reply
+    /// The tests run while the rules are proved.
+    let whole hasTests sources =
+        flow {
+            let! tests = Flow.sync (fun () -> if hasTests then runTests false sources else None) |> Flow.fork
+            let! rules = Proving.prove known false surroundings project library sources
+            match rules with
+            | Error errors -> return withMistakes errors
+            | Ok rules ->
+                let! tests = Fiber.join tests
+                tests |> Option.iter (fun (_, found) -> used <- found)
+                return together rules (tests |> Option.map fst)
+        }
+        |> Flow.scoped
+        |> Host.run
+        |> Result.defaultWith (Host.GivenUp >> raise)
 
     member _.Check(sources: SourceFile list) : Answer =
-        let reply = update sources
-        let proved () =
-            Timing.step "proving the rules" (fun () ->
-                prove (fun quick -> proofs.Run(held.Snapshot, reply, quick = quick)))
-        match (if reply.Diagnostics.IsEmpty then proved () else Error reply.Diagnostics) with
-        | Error problems -> withMistakes problems
-        | Ok rules ->
-            answers <- rules.Answers
-            let tests =
-                if List.exists TestAdapter.isSuite sources then
-                    Timing.step "the tests" (fun () ->
-                        Some(TestSuite.runWith tests project surroundings None Verification.defaults))
-                else
-                    None
-            let answer = together rules tests
-            let found =
-                recordings
-                |> Option.map (fun check ->
-                    Timing.step "recordings" (fun () -> check held reply (loweredModules reply)))
-                |> Option.defaultValue []
-            Timing.step "keeping what was found" remember
-            if found.IsEmpty then
-                answer
-            else
-                { answer with Report = { answer.Report with Results = answer.Report.Results @ found }; Says = true }
+        known.Forget()
+        let hasTests = List.exists TestSuite.isSuite sources
+        let answer =
+            // Most projects have no rules, and then one program is all that has to be made.
+            match (if hasTests && not (List.exists hasRules sources) then runTests true sources else None) with
+            | Some(report, found) ->
+                used <- found
+                withTests report
+            | None -> whole hasTests sources
+        let found =
+            match recordings with
+            | Some repeat when not (List.exists isMistake answer.Report.Results) ->
+                Timing.step "recordings" (fun () -> repeat sources)
+            | _ -> []
+        Timing.step "keeping what was found" remember
+        if found.IsEmpty then
+            answer
+        else
+            { answer with Report = { answer.Report with Results = answer.Report.Results @ found }; Says = true }
 
-    /// Proofs that were found elsewhere, so that they need not be found again.
-    member internal _.Know(found: (GlobalName * Checks.KeptProof) list) = proofs.Checker.Remember found
-
-    /// Changes the program that was checked last in small ways for as long as it may, and gives the changes that
-    /// nothing noticed. That is done where its text is new since the last time, or where something was missing then,
-    /// or `everywhere`.
-    member _.Gaps(sources: SourceFile list, count: int, everywhere: bool, go: unit -> bool) : Result<Gap list, string> =
-        let library = Generate.Library.load assemblies
-        let tests = TestSuite.forMutation project tests sources surroundings
-        let settings = { MutationTesting.defaults with Count = count; Audit = false }
-        let settings = { settings with Searched = if everywhere then Set.empty else searched }
-        let known: MutationTesting.Checked = {
-            Snapshot = held.Snapshot
-            Modules = proofs.Modules
-            Checker = proofs.Checker
-            Answers = answers
-        }
-        MutationTesting.runWhile go (Some known) catalog library tests sources settings surroundings
-        |> Result.bind (fun report ->
-            if not report.Searched.IsEmpty then
-                searched <- report.Searched
-                remember ()
-            if MutationTesting.hasBugs report then
-                Error("The prover contradicted itself. Please report this:\n" + MutationTesting.text report)
-            else
-                Ok [
-                    for mutant in report.Mutants do
-                        if mutant.Outcome = "MISSED" then
-                            {
-                                Path = mutant.File
-                                Line = mutant.Line
-                                Column = mutant.Column
-                                Before = mutant.Before
-                                After = mutant.After
-                            }
-                ])
+    /// Changes the program, which has no errors, in small ways for as long as it may, and gives the changes that
+    /// nothing
+    /// noticed. That is done where its text is new since the last time, or where something was missing then, or
+    /// `everywhere`. Nothing when it was stopped.
+    member _.Gaps(sources: SourceFile list, count: int, everywhere: bool, go: unit -> bool) =
+        let settings = { Missing.defaults with Count = count }
+        let already = if everywhere then Set.empty else searched
+        match Missing.look known go project library assemblies sources surroundings settings already |> Host.run with
+        | Error _ when not (go ()) -> Ok []
+        | Error reason -> Error reason
+        | Ok found ->
+            searched <- found.Searched
+            remember ()
+            Ok [
+                for change in found.Changes do
+                    if change.Outcome = Missing.Missed then
+                        {
+                            Path = change.Path
+                            Line = change.Line
+                            Column = change.Column
+                            Before = change.Before
+                            After = change.After
+                        }
+            ]
 
 /// Whether a rule held for every case that was tried: nobody has to act on it.
 let private isTested (item: Verification.Finding) = item.Kind = Verification.Kind.Proof && item.Diagnostic.Code = "Q004"
@@ -203,7 +183,7 @@ let private tested items =
 let private explain (item: Verification.Finding) =
     let found = item.Diagnostic
     let isProof = item.Kind = Verification.Kind.Proof
-    let isMistake = Verification.state found.Code = "error"
+    let isMistake = isMistake item
     let heading =
         match found.Code with
         | "V001"

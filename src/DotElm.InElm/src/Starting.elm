@@ -1,4 +1,4 @@
-module Starting exposing (path, source)
+module Starting exposing (path, refusal, source)
 
 {-| How a program whose `main` takes a record gets it. A small module is written that asks for every field by its name
 and kind, and the library dotelm/settings reads them when the program starts.
@@ -68,6 +68,44 @@ kindOf kind =
 
         _ ->
             Nothing
+
+
+{-| Why this value starts no program, given its type if the project has it.
+-}
+refusal : Set TypeName -> GlobalName -> Maybe Type -> String
+refusal runs { home, name } found =
+    let
+        shown =
+            String.join "." (home.name ++ [ name ])
+
+        advice given =
+            shown
+                ++ " is not something that runs. Give "
+                ++ given
+                ++ " a type that a library can run, such as a program or a task."
+    in
+    case found of
+        Nothing ->
+            "There is no exposed value " ++ shown ++ "."
+
+        Just (Function (Record fields Nothing) (Named result _)) ->
+            if Set.member (typeName result) runs then
+                "The settings that "
+                    ++ name
+                    ++ " takes can be Int, Float, Bool, String, or Maybe with one of these. Give "
+                    ++ (fields
+                            |> Dict.toList
+                            |> List.filter (Tuple.second >> kindOf >> (==) Nothing)
+                            |> List.map Tuple.first
+                            |> String.join ", "
+                       )
+                    ++ " such a type, and make your own type from it in the program."
+
+            else
+                advice "what it returns"
+
+        _ ->
+            advice "it"
 
 
 isCore : String -> Bool

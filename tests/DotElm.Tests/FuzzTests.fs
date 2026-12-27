@@ -3,16 +3,8 @@ module DotElm.Tests.FuzzTests
 open System.IO
 open System.Text.Json.Nodes
 open DotElm.Cli
-open DotElm.Compiler.Checking
 open DotElm.Tests.VerificationTests
 open Xunit
-
-let private catalog =
-    lazy
-        (Catalogs.load Project.libraries
-         |> DotElm.Cli.Host.run
-         |> Result.bind Project.withTests
-         |> Result.defaultWith (Diagnostics.text >> failwith))
 
 let private run count evaluationMilliseconds shrinkMilliseconds folder =
     // Keep every sample, but do not spend production-sized budgets on deliberately endless work.
@@ -26,14 +18,16 @@ let private run count evaluationMilliseconds shrinkMilliseconds folder =
                     ShrinkMilliseconds = shrinkMilliseconds
             }
     }
+    let sources = (Project.checksReader folder).Read() |> DotElm.Cli.Host.run |> Result.defaultWith (string >> failwith)
     let report =
         TestSuite.run
-            catalog.Value
+            DotElm.Tests.Libraries.own
             [ typeof<DotElm.Core.Order>.Assembly ]
             (TestSurroundings.current ())
             folder
             None
             settings
+            sources
     Verification.exitCode report, Verification.json report, ""
 
 let private source first second =
