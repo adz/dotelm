@@ -110,11 +110,23 @@ all =
         not (List.member "hidden/rule" (definitionNames prepared.modules))
             && Dict.isEmpty prepared.obligations
       )
-    , ( "rules.prepare assumes an ordinary law in checks"
+    , ( "rules.prepare assumes nothing for a law about any number"
       , let
             prepared =
                 Rules.prepare (\home -> home.name == [ "Checks" ])
                     (modulesWith [ lawModule "app" "Checks" ])
+        in
+        Dict.isEmpty prepared.assumptions && definitionNames prepared.modules == [ "law" ]
+      )
+    , ( "rules.prepare assumes for a law in checks what the type of its value says"
+      , let
+            prepared =
+                Rules.prepare (\home -> home.name == [ "Checks" ])
+                    (modulesWith
+                        [ lawModule "app" "Checks"
+                        , moduleWithInvariants "M" [ invariantFor "M" "rule" intType ] [] []
+                        ]
+                    )
 
             eligible =
                 nameIn (homeOf "Checks") "$eligible/law"
@@ -127,7 +139,6 @@ all =
             == Just (Global eligible [])
             && List.member "$eligible/law" (definitionNames prepared.modules)
             && not (Set.member "$eligible/law" (exportsOf "Checks" prepared.modules))
-            && Set.isEmpty prepared.forced
       )
     , ( "rules.prepare leaves a law alone outside checks"
       , let
@@ -148,7 +159,11 @@ all =
                 Rules.prepareWith (\_ -> False)
                     (Set.singleton (typeName lawName))
                     Dict.empty
-                    (modulesWith [ lawModule "app" "Source" ])
+                    (modulesWith
+                        [ lawModule "app" "Source"
+                        , moduleWithInvariants "M" [ invariantFor "M" "rule" intType ] [] []
+                        ]
+                    )
         in
         Dict.member (typeName lawName) prepared.assumptions
       )

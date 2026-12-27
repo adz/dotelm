@@ -1703,13 +1703,13 @@ applyLawDefinition setup owner definition parameters body state =
                 values
                 state
 
-        premise =
-            conjunction site (checked ++ own)
+        assumed =
+            checked ++ own |> List.filter (\condition -> condition /= truth site)
 
         assumptionBody =
             expression site
                 (typeOf definition.body)
-                (Lambda parameters premise)
+                (Lambda parameters (conjunction site assumed))
 
         afterAssumption =
             { afterChecks
@@ -1718,12 +1718,17 @@ applyLawDefinition setup owner definition parameters body state =
             }
 
         wrapped =
-            expression site boolType (If premise body (truth site))
+            expression site boolType (If (conjunction site assumed) body (truth site))
 
         replacedBody =
             expression site (typeOf definition.body) (Lambda parameters wrapped)
     in
-    replaceDefinition { definition | body = replacedBody } afterAssumption
+    -- A rule that assumes nothing needs no samples to show that this ever holds.
+    if List.isEmpty assumed then
+        afterChecks
+
+    else
+        replaceDefinition { definition | body = replacedBody } afterAssumption
 
 
 renameAssumptions : State -> State

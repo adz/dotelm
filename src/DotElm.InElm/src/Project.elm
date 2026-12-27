@@ -9,11 +9,13 @@ module Project exposing
     , analysisOf
     , check
     , cores
+    , coresIn
     , editor
     , mistakes
     , reached
     , runAgain
     , whole
+    , withCore
     )
 
 {-| Checks a whole project: finds out what depends on what, and checks each module after everything it imports.
@@ -149,6 +151,20 @@ reached =
 whole : Settings -> Catalog -> List Written -> Run
 whole =
     run Everything False
+
+
+{-| The check of what a project reaches, with core. `runAgain` can go on from it.
+-}
+withCore : Settings -> Catalog -> List Written -> Run
+withCore =
+    run Reached True
+
+
+{-| Every module as core, or what is wrong, as `cores` gives it.
+-}
+coresIn : Run -> Result ( List Diagnostic, List String ) (List Core.Module)
+coresIn found =
+    Dict.values found.done |> coresOf
 
 
 {-| What an editor can ask about a check.
@@ -341,15 +357,11 @@ run extent needsCore settings catalog written =
         views =
             viewsOf settings catalog sources
 
-        listing =
-            if needsCore then
-                Dict.values catalog.contents |> List.map (.home >> keyOf)
-
-            else
-                []
-
         modules =
-            modulesIn extent listing (\key -> Dict.get key sources |> Maybe.map (moduleOf catalog views)) sources
+            modulesIn extent
+                (listingOf needsCore catalog)
+                (\key -> Dict.get key sources |> Maybe.map (moduleOf catalog views))
+                sources
 
         plan =
             { settings = settings, catalog = catalog, modules = modules, needsCore = needsCore }
@@ -372,6 +384,17 @@ viewsOf settings catalog sources =
         |> List.map (\package -> ( package, visibleTo settings.listed catalog sources package ))
         |> (::) ( "generated", visibleTo Nothing catalog sources "app" )
         |> Dict.fromList
+
+
+{-| What a program with core needs beside what it reaches.
+-}
+listingOf : Bool -> Catalog -> List Key
+listingOf needsCore catalog =
+    if needsCore then
+        Dict.values catalog.contents |> List.map (.home >> keyOf)
+
+    else
+        []
 
 
 {-| The modules to check. `listing` counts as reached too.
@@ -400,8 +423,8 @@ reachedFrom listing find sources =
 
 
 {-| What `run` gives for the project after these files were written anew and those with these names were deleted. A
-module is only checked again when it changed, or when what a module that it imports offers did. It is for a check
-without core.
+module is only checked again when it changed, or when what a module that it imports offers did. The check is of the same
+kind as the one before.
 -}
 runAgain : List (List String) -> List Written -> Run -> Run
 runAgain deleted written before =
@@ -437,10 +460,10 @@ runAgain deleted written before =
                     Dict.get key sources |> Maybe.map (moduleOf catalog views)
 
         modules =
-            modulesIn before.extent [] find sources
+            modulesIn before.extent (listingOf before.plan.needsCore catalog) find sources
 
         plan =
-            { settings = settings, catalog = catalog, modules = modules, needsCore = False }
+            { settings = settings, catalog = catalog, modules = modules, needsCore = before.plan.needsCore }
 
         isKept key =
             isSameSet && not (Dict.member key rewritten)

@@ -1,4 +1,4 @@
-module Proof.Narrowed exposing (Known, Part, known, partFor)
+module Proof.Narrowed exposing (Difference, Known, Part, difference, isSpeaking, known, partAbout, partFor)
 
 {-| The part of a program that a change in it can matter to.
 
@@ -250,11 +250,20 @@ reachedBy step start =
     go (Set.toList start) start
 
 
-{-| The part of the program before and after a change in these modules. `Nothing` when the change could matter to all of
-it: another type, or something that the rule of a type uses.
+{-| What a change in some modules can matter to. `names` has the functions that are not the same, and `affected` those
+that use one of them too. `uses` is what each function uses, before or after.
 -}
-partFor : Known -> Set Key -> Modules -> Maybe Part
-partFor before touched after =
+type alias Difference =
+    { names : Set TypeName
+    , affected : Set TypeName
+    , uses : Dict TypeName (Set TypeName)
+    }
+
+
+{-| `Nothing` when it could matter to all of the program: another type, or something that the rule of a type uses.
+-}
+difference : Known -> Set Key -> Modules -> Maybe Difference
+difference before touched after =
     let
         differing =
             touched |> Set.toList |> List.map (differences before after)
@@ -264,16 +273,6 @@ partFor before touched after =
 
         affected =
             reached before.users names
-
-        -- A change can make a function use something else.
-        uses =
-            Set.foldl
-                (\name -> joined ( name, usedAfter after name ))
-                before.uses
-                names
-
-        kept =
-            withHelpers before uses (starts before names affected)
     in
     if
         List.member Nothing differing
@@ -282,7 +281,75 @@ partFor before touched after =
         Nothing
 
     else
-        Just { original = only before.own kept before.modules, changed = only before.own kept after }
+        Just
+            { names = names
+            , affected = affected
+
+            -- A change can make a function use something else.
+            , uses = Set.foldl (\name -> joined ( name, usedAfter after name )) before.uses names
+            }
+
+
+{-| The part of the program before and after a change in these modules. `Nothing` when that is all of it.
+-}
+partFor : Known -> Set Key -> Modules -> Maybe Part
+partFor before touched after =
+    let
+        part { names, affected, uses } =
+            let
+                kept =
+                    withHelpers before uses (starts before names affected)
+            in
+            { original = only before.own kept before.modules, changed = only before.own kept after }
+    in
+    difference before touched after |> Maybe.map part
+
+
+{-| What is needed of the changed program to prove anew what is said of these functions. The answers are those that the
+whole program would give, so every promise that they rest on has its own helpers here.
+-}
+partAbout : Known -> Difference -> Modules -> Set TypeName -> Modules
+partAbout before { names, uses } after wanted =
+    let
+        addTyped name found =
+            definitionIn after name
+                |> Maybe.map (\definition -> Dict.insert name definition found)
+                |> Maybe.withDefault found
+
+        now =
+            { before | definitions = Set.foldl addTyped before.definitions names }
+
+        grown start =
+            let
+                kept =
+                    withHelpers now uses start
+
+                more =
+                    kept
+                        |> Set.filter (isSpeaking before)
+                        |> Set.union start
+            in
+            if Set.size more == Set.size start then
+                kept
+
+            else
+                grown more
+    in
+    only before.own (grown wanted) after
+
+
+{-| Whether something may be said of this function: it is in the rules, or has or uses a condition.
+-}
+isSpeaking : Known -> TypeName -> Bool
+isSpeaking before name =
+    before.isCheck (Tuple.first name) || Set.member name before.bound
+
+
+definitionIn : Modules -> TypeName -> Maybe Definition
+definitionIn modules ( home, name ) =
+    Dict.get home modules
+        |> Maybe.map (definitionsOf >> List.filter (\definition -> typeName definition.name == ( home, name )))
+        |> Maybe.andThen List.head
 
 
 {-| The names of the functions in a module that are not the same any more.
@@ -310,6 +377,12 @@ differences before after key =
                 isSame name body =
                     Dict.get name newBodies == Just body
 
+                oldBodies =
+                    bodies old
+
+                added =
+                    newBodies |> Dict.keys |> List.filter (\name -> not (Dict.member name oldBodies))
+
                 changedConditions =
                     List.map2 Tuple.pair (conditions old) (conditions new)
                         |> List.filter (\( one, other ) -> one /= other)
@@ -326,10 +399,10 @@ differences before after key =
                 Nothing
 
             else
-                bodies old
+                oldBodies
                     |> Dict.filter (\name body -> not (isSame name body))
                     |> Dict.keys
-                    |> List.append changedConditions
+                    |> List.append (changedConditions ++ added)
                     |> Set.fromList
                     |> Just
 
@@ -368,7 +441,7 @@ starts before names affected =
     in
     if Set.isEmpty before.invariants then
         affected
-            |> Set.filter (\name -> before.isCheck (Tuple.first name) || Set.member name before.bound)
+            |> Set.filter (isSpeaking before)
             |> Set.union (reachedBy upwards names |> Set.filter isCompared)
             |> Set.union names
 

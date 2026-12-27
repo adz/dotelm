@@ -14,13 +14,12 @@ let private lines (texts: string list) =
     made.ToString()
 
 /// The answers in the way that the program reads them: how many there are, and then each of them on a line.
-let private told (answers: string list) =
+let told (answers: string list) : string =
     string answers.Length :: [
         for answer in answers do
             answer.Replace("\\", "\\\\").Replace("\n", "\\n").Replace("\r", "\\r").Replace("\t", "\\t")
     ]
     |> lines
-    |> Encoding.UTF8.GetBytes
 
 /// When `answer` fails, the program is stopped.
 let run<'env when 'env :> IHasProcess>
@@ -34,7 +33,7 @@ let run<'env when 'env :> IHasProcess>
             Flow.succeed (line :: before)
         else
             answer (List.rev before)
-            |> Flow.bind (fun answers -> Queue.offer (told answers) input)
+            |> Flow.bind (fun answers -> Queue.offer (Encoding.UTF8.GetBytes(told answers)) input)
             |> Flow.map (fun _ -> [])
     let! rest, _ =
         Process.commandArgs program arguments

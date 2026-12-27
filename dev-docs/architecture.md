@@ -57,8 +57,11 @@ People and agents edit in a loop, so a fast, complete answer is part of the desi
   and remembers each module. After an edit it checks only the changed modules and those that import one whose types changed.
   It answers each question in a copy of itself (`fork`) that then ends, so an answer cannot depend on the questions before it
   and nothing has to be given back. What it cannot answer, a new compiler does.
-- **`dotelm check` still reads and checks every module that the program reaches,** on all cores, whatever the edit was. The
-  price is that its time grows with the project.
+- **For `dotelm check` another one stays that also proves** (wish `stay --rules`, `Proof/Again.elm`). After an edit it proves again
+  what is said of the functions that changed or that use one of those, and what had no proof. The other answers stay. After an
+  edit to a type, or with a rule of a type in the project, everything is proved again.
+- **A wrong answer that stays is worse than a slow one.** So `ProvingAgainTests.fs` compares every answer after random edits with
+  that of a new compiler.
 - **A build makes one assembly of the whole program,** and loads it in a fresh collectible load context.
 - **Every independent error is reported at once**, as readable text and as a short structured form with the same content: place,
   expected, found, likely fix.

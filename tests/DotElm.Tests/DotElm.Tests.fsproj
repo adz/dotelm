@@ -31,6 +31,7 @@
     <Compile Include="MarkedSource.fs" />
     <Compile Include="DiagnosticsTests.fs" />
     <Compile Include="StayingTests.fs" />
+    <Compile Include="ProvingAgainTests.fs" />
     <Compile Include="ServiceTests.fs" />
     <Compile Include="CodesTests.fs" />
     <Compile Include="VersionsTests.fs" />

@@ -272,7 +272,7 @@ type private Server(output: Stream, project: string option, formatter: string op
                          IsLibrary = isLibrary
                      }
                  files <- Some(Project.sourcesReader found)
-                 compiler <- Some(new Staying.Staying(found))
+                 compiler <- Some(Staying.forEditors found)
                  scan ()
              | Error problems ->
                  root <- None

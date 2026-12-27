@@ -84,7 +84,8 @@ type Checker
         assemblies: Reflection.Assembly list,
         surroundings: Surroundings,
         ?recordings: SourceFile list -> Verification.Finding list,
-        ?memory: Remembered.Place
+        ?memory: Remembered.Place,
+        ?isAskedAgain: bool
     ) =
     let before = memory |> Option.map (Remembered.load >> Host.get) |> Option.defaultValue Remembered.nothing
     let known = Proving.Known before.Solved
@@ -92,6 +93,12 @@ type Checker
     /// What the last tests rested on. The others are of older versions, so they are not kept.
     let mutable used = before.Passed
     let mutable searched = before.Searched
+    /// Only for one who asks again after an edit: it takes longer to start and keeps its memory.
+    let staying = if isAskedAgain = Some true then Some(Proving.staying project known) else None
+    let prove sources =
+        match staying with
+        | Some staying -> Proving.proveAgain staying known surroundings project library sources
+        | None -> Proving.prove known false surroundings project library sources
 
     let remember () =
         let found: Remembered.Memory = { Solved = known.Used; Passed = used; Searched = searched }
@@ -105,7 +112,7 @@ type Checker
     let whole hasTests sources =
         flow {
             let! tests = Flow.sync (fun () -> if hasTests then runTests false sources else None) |> Flow.fork
-            let! rules = Proving.prove known false surroundings project library sources
+            let! rules = prove sources
             match rules with
             | Error errors -> return withMistakes errors
             | Ok rules ->
@@ -118,7 +125,7 @@ type Checker
         |> Result.defaultWith (Host.GivenUp >> raise)
 
     member _.Check(sources: SourceFile list) : Answer =
-        known.Forget()
+        if staying.IsNone then known.Forget()
         let hasTests = List.exists TestSuite.isSuite sources
         let answer =
             // Most projects have no rules, and then one program is all that has to be made.
@@ -137,6 +144,9 @@ type Checker
             answer
         else
             { answer with Report = { answer.Report with Results = answer.Report.Results @ found }; Says = true }
+
+    interface IDisposable with
+        member _.Dispose() = staying |> Option.iter (fun it -> (it :> IDisposable).Dispose())
 
     /// Changes the program, which has no errors, in small ways for as long as it may, and gives the changes that
     /// nothing

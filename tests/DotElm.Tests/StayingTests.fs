@@ -30,7 +30,7 @@ let private same (staying: Staying.Staying) library texts wanted =
 
 [<Fact>]
 let ``one compiler answers after each edit as a new one does`` () =
-    use staying = new Staying.Staying(nowhere.Value)
+    use staying = Staying.forEditors nowhere.Value
     let ask = same staying none
     Assert.Contains("two : Int", ask [ a; b ] "service --all-types")
     Assert.Contains("T0", ask [ a; wrongB ] "service src/B.elm")
@@ -65,7 +65,7 @@ let ``it begins again when a library changed or much of the project`` () =
         let user =
             "src/User.elm",
             "module User exposing (..)\n\nimport Greeting\n\n\nmine : String\nmine =\n    Greeting.word\n"
-        use staying = new Staying.Staying(nowhere.Value)
+        use staying = Staying.forEditors nowhere.Value
         Assert.Contains("mine : String", same staying own [ user ] "service --all-types")
         write "Int" "12345"
         Assert.Contains("T0", same staying own [ user ] "service")
@@ -82,7 +82,7 @@ let ``it begins again when a library changed or much of the project`` () =
 
 [<Fact>]
 let ``after it was stopped the next question starts one`` () =
-    let staying = new Staying.Staying(nowhere.Value)
+    let staying = Staying.forEditors nowhere.Value
     let ask () = same staying none [ a ] "service" |> ignore
     ask ()
     (staying :> IDisposable).Dispose()
@@ -92,7 +92,7 @@ let ``after it was stopped the next question starts one`` () =
 
 [<Fact>]
 let ``what it can't answer goes to a new compiler`` () =
-    use staying = new Staying.Staying(nowhere.Value)
+    use staying = Staying.forEditors nowhere.Value
     Assert.Contains("T0", same staying none [ a; wrongB ] "check")
     Assert.Equal((1, 0), staying.Work)
     same staying none [ a; wrongB ] "service" |> ignore

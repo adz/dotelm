@@ -367,6 +367,21 @@ let withTexts (texts: (string * string) list) (work: Given list -> Flow<Host, st
                 |> Flow.ensuring (FileSystem.deleteDirectory folder true |> Flow.recover (fun _ -> Flow.succeed ()))
         }
 
+/// The assemblies that a program of the project can need, and what they provide, in files that are there for as long as
+/// the work goes on.
+let private withProvided (library: Own) (work: Assembly list -> Given list -> Flow<Host, string, 'result>) = flow {
+    let provided = Timing.step "its .NET code" (fun () -> Library.load library.Code)
+    let! builtIn = builtIn
+    let! known = wholeFile builtIn
+    let! place = FileSystem.getTempFileName |> Flow.mapError string
+    let files = [ { Name = "provided"; Path = builtIn }; { Name = "provided-own"; Path = place } ]
+    return!
+        FileSystem.writeAllText place (Provided.text provided)
+        |> Flow.mapError string
+        |> Flow.bind (fun () -> work (Provided.assembliesOf known @ Provided.assemblies provided) files)
+        |> Flow.ensuring (FileSystem.deleteFile place |> Flow.recover (fun _ -> Flow.succeed ()))
+}
+
 /// Any question about a project that needs nothing of .NET, such as `check`, `editor ...`, `uses ...` or `docs ...`.
 /// `texts` go instead of the files with those paths, or beside them: what an editor has not saved yet, or a module
 /// that only this question needs. With an error in the project, the answer is what `Told.elm` writes of it.
@@ -381,17 +396,33 @@ let said project (library: Own) part (texts: (string * string) list) wanted : Fl
                 |> Flow.mapError (refused "The compiler in Elm"))
 }
 
-/// Starts the compiler so that it stays, and gives `start` its program and arguments. The files with these texts are
-/// the whole project, and are there until `start` is done. Nothing when a library is wrong.
-let staying project (library: Own) texts (start: string -> string list -> Flow<Host, string, 'result option>) = flow {
-    match! ready project library [] with
-    | Error _ -> return None
-    | Ok(program, given, _) ->
-        return!
-            withTexts texts (fun own ->
-                [ withRules library "stay"; yield! List.map argument given; "--"; yield! List.map argument own ]
-                |> start program)
-}
+/// Starts the compiler so that it stays, and gives `start` the assemblies that the project's programs can need, and
+/// the compiler's program and arguments. The files with these texts are the whole project, and are there until `start`
+/// is done. Nothing when a library is wrong.
+let staying
+    project
+    (library: Own)
+    part
+    wish
+    texts
+    (start: Assembly list -> string -> string list -> Flow<Host, string, 'result option>)
+    =
+    flow {
+        match! ready project library [] with
+        | Error _ -> return None
+        | Ok(program, given, _) ->
+            let! tests = if part = Project.Part.Everything then forRunning else Flow.succeed []
+            return!
+                withProvided library (fun assemblies provided ->
+                    withTexts texts (fun own ->
+                        [
+                            withRules library wish
+                            yield! List.map argument (provided @ lastCounts (given @ tests))
+                            "--"
+                            yield! List.map argument own
+                        ]
+                        |> start assemblies program))
+    }
 
 /// Every error in this part of the project.
 let errors project library part : Flow<Host, string, Diagnostic list> =
@@ -418,35 +449,27 @@ let assembly
     (texts: (string * string) list)
     (wanted: string)
     : Flow<Host, string, Result<string * Assembly list, Refusal>> =
-    let ask program place given own provided = flow {
-        let! builtIn = builtIn
-        let! known = wholeFile builtIn
-        do! FileSystem.writeAllText place (Provided.text provided) |> Flow.mapError string
-        let given = { Name = "provided"; Path = builtIn } :: { Name = "provided-own"; Path = place } :: given
-        return!
-            written program (withRules library wanted) given own
-            |> Flow.map (fun text -> Ok(text, Provided.assembliesOf known @ Provided.assemblies provided))
-            |> Flow.recover (fun problem ->
-                match problem with
-                | Tools.Problem.Refused reason when reason.StartsWith("error\t", StringComparison.Ordinal) ->
-                    Flow.succeed (Error(Errors(Told.read reason)))
-                | Tools.Problem.Refused reason when reason.Trim() = "The project has rules." ->
-                    Flow.succeed (Error HasRules)
-                | Tools.Problem.Refused reason when reason.StartsWith(mistake, StringComparison.Ordinal) ->
-                    Flow.succeed (Error(Mistake(reason.Substring(mistake.Length).TrimEnd())))
-                | other -> Flow.fail (refused "The compiler in Elm" other))
-    }
+    let ask program given own assemblies =
+        written program (withRules library wanted) given own
+        |> Flow.map (fun text -> Ok(text, assemblies))
+        |> Flow.recover (fun problem ->
+            match problem with
+            | Tools.Problem.Refused reason when reason.StartsWith("error\t", StringComparison.Ordinal) ->
+                Flow.succeed (Error(Errors(Told.read reason)))
+            | Tools.Problem.Refused reason when reason.Trim() = "The project has rules." ->
+                Flow.succeed (Error HasRules)
+            | Tools.Problem.Refused reason when reason.StartsWith(mistake, StringComparison.Ordinal) ->
+                Flow.succeed (Error(Mistake(reason.Substring(mistake.Length).TrimEnd())))
+            | other -> Flow.fail (refused "The compiler in Elm" other))
     flow {
         match! ready project library (Project.foldersOf part) with
         | Error problems -> return Error(Errors problems)
         | Ok(program, given, own) ->
             let! tests = if part = Project.Part.Everything then forRunning else Flow.succeed []
-            let provided = Timing.step "its .NET code" (fun () -> Library.load library.Code)
-            let! place = FileSystem.getTempFileName |> Flow.mapError string
             return!
-                withTexts texts (fun changed ->
-                    ask program place (lastCounts (given @ tests)) (lastCounts (own @ changed)) provided)
-                |> Flow.ensuring (FileSystem.deleteFile place |> Flow.recover (fun _ -> Flow.succeed ()))
+                withProvided library (fun assemblies provided ->
+                    withTexts texts (fun changed ->
+                        ask program (provided @ lastCounts (given @ tests)) (lastCounts (own @ changed)) assemblies))
     }
 
 /// The last word of the compiler, after it has asked what it needs to know of the project's assemblies. `texts` are
@@ -464,26 +487,17 @@ let talk
         | Error problems -> return Told.text problems
         | Ok(program, given, own) ->
             let! tests = if part = Project.Part.Everything then forRunning else Flow.succeed []
-            let provided = Library.load library.Code
-            let! builtIn = builtIn
-            let! known = wholeFile builtIn
-            let! place = FileSystem.getTempFileName |> Flow.mapError string
-            do! FileSystem.writeAllText place (Provided.text provided) |> Flow.mapError string
-            let given =
-                { Name = "provided"; Path = builtIn }
-                :: { Name = "provided-own"; Path = place }
-                :: lastCounts (given @ tests)
-            let assemblies = Provided.assembliesOf known @ Provided.assemblies provided
             return!
-                withTexts texts (fun more ->
-                    let arguments = [
-                        withRules library wanted
-                        yield! List.map argument (more @ given)
-                        "--"
-                        yield! List.map argument own
-                    ]
-                    Talk.run program arguments (answer assemblies) |> Flow.mapError (refused "The compiler in Elm"))
-                |> Flow.ensuring (FileSystem.deleteFile place |> Flow.recover (fun _ -> Flow.succeed ()))
+                withProvided library (fun assemblies provided ->
+                    withTexts texts (fun more ->
+                        let arguments = [
+                            withRules library wanted
+                            yield! List.map argument (more @ provided @ lastCounts (given @ tests))
+                            "--"
+                            yield! List.map argument own
+                        ]
+                        Talk.run program arguments (answer assemblies)
+                        |> Flow.mapError (refused "The compiler in Elm")))
     }
 
 /// Makes the program `out` of the project, or gives the errors in it. `main` is a `Terminal.Command`.

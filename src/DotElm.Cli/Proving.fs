@@ -183,19 +183,17 @@ let answerOf (line: string) : Checks.Answer =
         }
     }
 
-/// Holds the compiler's conversation about a project, for as long as `go` says so, and gives its last word. `others`
-/// makes the answers to what is not about rules, given how to make a program of its text.
-let conversation
+/// Lets `talk` have a conversation with the compiler about a project, for as long as `go` says so, and answers what it
+/// asks. `others` makes the answers to what is not about rules, given how to make a program of its text.
+let private answered
     (known: Known)
     (go: unit -> bool)
     (surroundings: Surroundings)
-    (project: string)
     (library: Native.Own)
     (sources: SourceFile list)
-    (texts: (string * string) list)
-    (wanted: string)
     (others: (string -> byte array) -> string -> string -> string)
-    : Flow<Host, string, string> =
+    (talk: Staying.Answering -> Flow<Host, string, 'result>)
+    =
     let mutable answering: Answering option = None
     let answer assemblies (questions: string list) = flow {
         let asked =
@@ -212,8 +210,13 @@ let conversation
         else
             return! Flow.fail "It was stopped."
     }
-    Native.talk project library Project.Part.Everything texts wanted answer
+    talk answer
     |> Flow.ensuring (Flow.sync (fun () -> answering |> Option.iter (fun asked -> (asked :> IDisposable).Dispose())))
+
+/// The compiler's last word in such a conversation, from a compiler of its own.
+let conversation known go surroundings project library sources texts wanted others : Flow<Host, string, string> =
+    Native.talk project library Project.Part.Everything texts wanted
+    |> answered known go surroundings library sources others
 
 let private onlyRules _ (what: string) (_: string) = "failed nobody knows what this asks: " + what
 
@@ -246,6 +249,30 @@ let prove
     let wanted = if isQuick then "prove --quick" else "prove"
     conversation known (fun () -> true) surroundings project library sources [] wanted onlyRules
     |> Flow.map (report known before surroundings >> Result.map fst)
+
+/// The compiler that stays for whoever proves the rules of a project again and again. It asks nothing about what
+/// an edit cannot matter to, so what is known counts as used for as long as it stays.
+let staying project (known: Known) = new Staying.Staying(project, Staying.ForRules, known.Forget)
+
+/// The same as `prove`, from that one.
+let proveAgain
+    (staying: Staying.Staying)
+    (known: Known)
+    surroundings
+    project
+    library
+    (sources: SourceFile list)
+    : Flow<Host, string, Result<Checks.Report, Diagnostic list>> =
+    flow {
+        let before = known.Found
+        let texts = [ for source in sources -> source.Path, source.Text ]
+        match!
+            (fun answer -> staying.TryAsk(library, texts, "prove", answer))
+            |> answered known (fun () -> true) surroundings library sources onlyRules
+        with
+        | Some text -> return report known before surroundings text |> Result.map fst
+        | None -> return! prove known false surroundings project library sources
+    }
 
 /// What to read about the rules after a change, and the rules as they are now, for the next review.
 type Review = { Text: string; Rules: string }

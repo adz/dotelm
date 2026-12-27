@@ -294,7 +294,7 @@ let startWith
         Sources = Map.empty
         Version = 0L
         Loaded = None
-        Compiler = new Staying.Staying(Path.Combine(project, InMemory))
+        Compiler = Staying.forEditors (Path.Combine(project, InMemory))
     }
 
 let start (project: string) (library: Native.Own) : Result<State, Diagnostic list> =

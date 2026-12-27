@@ -592,7 +592,7 @@ let private answer
 type Session(start: State, runner: Evaluate.Runner) =
     let mutable state = start
     let reader = Project.checksReader start.Project
-    let checker = Everything.Checker(start.Project, start.Library, start.Assemblies, start.Surroundings)
+    let checker = new Everything.Checker(start.Project, start.Library, start.Assemblies, start.Surroundings)
     let mutable seen: SourceFile list option = None
     let mutable checkedCount = 0L
     let refresh () =

@@ -229,7 +229,7 @@ let ``without rules or tests it says so`` () =
 let ``saving a file gives a new answer`` () =
     inProject [ "src/Stock.elm", stock strong ] (fun folder ->
         let checker =
-            Everything.Checker(
+            new Everything.Checker(
                 folder,
                 DotElm.Tests.Libraries.own,
                 [ typeof<DotElm.Core.Order>.Assembly ],
@@ -263,7 +263,8 @@ let private startAgain (folder: string) (key: byte) =
     }
     let assemblies = [ typeof<DotElm.Core.Order>.Assembly ]
     let checker =
-        Everything.Checker(folder, DotElm.Tests.Libraries.own, assemblies, TestSurroundings.current (), memory = place)
+        let surroundings = TestSurroundings.current ()
+        new Everything.Checker(folder, DotElm.Tests.Libraries.own, assemblies, surroundings, memory = place)
     let sources = (Project.checksReader folder).Read() |> Host.run |> Result.defaultWith (string >> failwith)
     let answer = checker.Check sources
     let gaps everywhere =

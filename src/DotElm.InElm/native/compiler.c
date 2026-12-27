@@ -101,10 +101,13 @@ static void limit_memory(void) {
   if (!pthread_create(&made, 0, watch_memory, 0)) pthread_detach(made);
 }
 
+// The cases of `Compiler.Reply`, in its order.
+enum { ASKS, ENDS, STAYS };
+
 // What the next round needs: the word for this one, and the function for the answers.
 static V copy_reply(V a) {
   if (!LEFT(a)) return a;
-  int asks = P(a)[0] == 0;
+  int asks = P(a)[0] != ENDS;
   return three_words(P(a)[0], asks ? copy_text(P(a)[1]) : P(a)[1], asks ? copy_function(P(a)[2]) : copy_text(P(a)[2]));
 }
 
@@ -135,11 +138,13 @@ static void without_threads(void) {
   job_is_there = job_is_done = (pthread_cond_t)PTHREAD_COND_INITIALIZER;
 }
 
-// The answer is one line: whether it is good, and the text. That has no line ends of its own.
-static void tell(int is_good, V text) {
+// Whoever asks a compiler that stays gets one line each time: `?` with questions that have to be answered first, or
+// whether the answer is good and the answer. The text has no line ends of its own.
+static void tell(char mark, V text) {
   size_t size;
   unsigned char* bytes = bytes_of_text(text, &size, 0);
-  fputs(is_good ? "1 " : "0 ", stdout);
+  putchar(mark);
+  putchar(' ');
   for (size_t i = 0; i < size; i++) {
     unsigned char c = bytes[i];
     if (c == '\\' || c == '\n' || c == '\r') putc_unlocked('\\', stdout);
@@ -147,12 +152,11 @@ static void tell(int is_good, V text) {
   }
   putc_unlocked('\n', stdout);
   fflush(stdout);
+  free(bytes);
 }
 
 static int stay(V answer) {
-  fputs("ready\n", stdout);
   for (;;) {
-    fflush(stdout);
     char* line = 0;
     size_t room = 0;
     if (getline(&line, &room, stdin) < 0) return 0;
@@ -170,13 +174,21 @@ static int stay(V answer) {
       without_threads();
       limit_memory();
       V given = question(lines, count), reply = ap(answer, 1, &given);
-      tell(P(reply)[1] != 0, P(reply)[2]);
+      while (P(reply)[0] == ASKS) {
+        tell('?', P(reply)[1]);
+        V told = answers();
+        reply = ap(P(reply)[2], 1, &told);
+      }
+      tell(P(reply)[1] ? '1' : '0', P(reply)[2]);
       _exit(0);
     }
     int end = 0;
     while (waitpid(copy, &end, 0) < 0) {}
     // It has said why on the error output.
-    if (end) puts("0 ");
+    if (end) {
+      puts("0 ");
+      fflush(stdout);
+    }
     for (long i = 0; i < count; i++) free(lines[i]);
     free(lines);
     free(line);
@@ -194,15 +206,19 @@ static int main_program(int count, char** given) {
   start();
   V wanted = text_of_c(given[1]);
   V reply = MAIN(wanted, files(given + 2, given + split), files(given + split + 1, given + count));
-  if (P(reply)[0] == 0 && !strncmp(given[1], "stay", 4)) return stay(P(reply)[2]);
+  int stays = !strncmp(given[1], "stay", 4);
   // What was read and checked before the first question stays. What a later round makes is only kept when the next one
   // needs it: the search for missing rules goes through the whole program for every change that it tries.
   begin();
-  // `Asks` comes first in `Compiler.Reply`. An empty line ends the questions.
-  while (P(reply)[0] == 0) {
-    write_text(P(reply)[1], stdout);
-    fputs("\n", stdout);
-    fflush(stdout);
+  // An empty line ends the questions.
+  while (P(reply)[0] == ASKS) {
+    if (stays) {
+      tell('?', P(reply)[1]);
+    } else {
+      write_text(P(reply)[1], stdout);
+      fputs("\n", stdout);
+      fflush(stdout);
+    }
     V told = answers();
     reply = ap(P(reply)[2], 1, &told);
     if (next_free - areas[current] > enough) {
@@ -210,6 +226,10 @@ static int main_program(int count, char** given) {
       reply = copy_reply(reply);
       left_behind(end);
     }
+  }
+  if (P(reply)[0] == STAYS) {
+    tell('1', P(reply)[1]);
+    return stay(P(reply)[2]);
   }
   write_text(P(reply)[2], P(reply)[1] ? stdout : stderr);
   return P(reply)[1] ? 0 : 1;

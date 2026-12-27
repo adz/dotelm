@@ -24,6 +24,8 @@ import Native
 import NativeLibrary
 import Offered
 import Project exposing (Extent(..))
+import Proof.Again as Again
+import Proof.Answers as Answers
 import Proof.Review as Review
 import Provided exposing (Provided)
 import Proving
@@ -154,6 +156,8 @@ resultText answer =
 type Reply
     = Asks String (List String -> Reply)
     | Ends Bool String
+      -- The answer to the first question, and what answers each of the others. The program stays.
+    | Stays String (List String -> Reply)
 
 
 {-| The same as `compiled`, and `prove`, which gives every rule of the project and whether it holds. For that it asks
@@ -179,7 +183,11 @@ talk wanted libraries files =
         [ "stay" ] ->
             case Catalog.read (Dict.fromList libraries) of
                 Ok catalog ->
-                    staying options catalog files
+                    if List.member "--rules" options then
+                        stayingProver options catalog libraries files
+
+                    else
+                        staying options catalog files
 
                 Err fault ->
                     Ends False fault
@@ -217,63 +225,161 @@ staying options catalog files =
             Commented.noticesUnder settings.lastCounts [ file ]
 
         answer given =
-            case given of
-                question :: changed ->
-                    let
-                        ( asked, words ) =
-                            String.words question |> List.partition (String.startsWith "--")
+            let
+                question =
+                    questionOf files given
 
-                        gone =
-                            asked
-                                |> List.filterMap (after "--without=")
-                                |> List.concatMap (String.split "," >> List.map spaced)
+                now =
+                    runAgain question start
 
-                        rewritten =
-                            pairs changed
+                sources =
+                    List.map written question.files
 
-                        now =
-                            Project.runAgain (gone |> List.map (\path -> written ( path, "" ) |> .name))
-                                (List.map written rewritten)
-                                start
+                notices _ =
+                    question.gone
+                        |> List.foldl Dict.remove startNotices
+                        |> Dict.union
+                            (question.rewritten
+                                |> List.map (\file -> ( Tuple.first file, noticesIn file ))
+                                |> Dict.fromList
+                            )
+                        |> Dict.values
+                        |> List.concat
+            in
+            case question.words of
+                "editor" :: about ->
+                    Editor.answer settings catalog sources (Project.analysisOf now) about |> Ends True
 
-                        current =
-                            gone
-                                |> List.foldl Dict.remove (Dict.fromList files)
-                                |> Dict.union (Dict.fromList rewritten)
-                                |> Dict.toList
+                "service" :: paths ->
+                    paths
+                        |> List.map spaced
+                        |> wantedPages question.options
+                        |> Editor.service settings catalog sources now (notices ())
+                        |> Ends True
 
-                        sources =
-                            List.map written current
+                _ ->
+                    Ends False "A running compiler can't answer this."
+    in
+    Stays "" answer
 
-                        notices _ =
-                            gone
-                                |> List.foldl Dict.remove startNotices
-                                |> Dict.union
-                                    (rewritten
-                                        |> List.map (\file -> ( Tuple.first file, noticesIn file ))
-                                        |> Dict.fromList
+
+{-| What is asked of a compiler that stays, and the project as it is then.
+-}
+type alias Question =
+    { options : List String
+    , words : List String
+    , gone : List String
+    , rewritten : List ( String, String )
+    , files : List ( String, String )
+    }
+
+
+questionOf : List ( String, String ) -> List String -> Question
+questionOf files given =
+    let
+        ( options, words ) =
+            List.head given
+                |> Maybe.withDefault ""
+                |> String.words
+                |> List.partition (String.startsWith "--")
+
+        gone =
+            options
+                |> List.filterMap (after "--without=")
+                |> List.concatMap (String.split "," >> List.map spaced)
+
+        rewritten =
+            pairs (List.drop 1 given)
+    in
+    { options = options
+    , words = words
+    , gone = gone
+    , rewritten = rewritten
+    , files =
+        gone
+            |> List.foldl Dict.remove (Dict.fromList files)
+            |> Dict.union (Dict.fromList rewritten)
+            |> Dict.toList
+    }
+
+
+runAgain : Question -> Project.Run -> Project.Run
+runAgain { gone, rewritten } =
+    Project.runAgain (gone |> List.map (\path -> written ( path, "" ) |> .name)) (List.map written rewritten)
+
+
+{-| Proves the rules of the project, as `prove` does, and then after any edits those that the edits can matter to.
+-}
+stayingProver : List String -> Catalog -> List ( String, String ) -> List ( String, String ) -> Reply
+stayingProver options catalog libraries files =
+    case provided libraries of
+        Err faults ->
+            Ends False (String.join "\n" faults)
+
+        Ok given ->
+            let
+                start =
+                    Project.withCore (settingsOf options) catalog (List.map written files)
+
+                proved ends now prover run =
+                    case Project.coresIn run of
+                        Err ( errors, [] ) ->
+                            ends Nothing (Told.lines errors)
+
+                        Err ( _, faults ) ->
+                            Ends False (String.join "\n" faults)
+
+                        Ok modules ->
+                            let
+                                request =
+                                    requestOf options catalog given (List.map written now)
+
+                                world =
+                                    Proving.worldOf request given
+
+                                byHome =
+                                    modules |> List.map (\owner -> ( homeOf owner, owner )) |> Dict.fromList
+                            in
+                            prover world byHome
+                                |> Proving.converse Asks
+                                    (\answers ->
+                                        Proving.linesOf request.paths answers |> ends (Just ( world, byHome, answers ))
                                     )
-                                |> Dict.values
-                                |> List.concat
-                    in
-                    case words of
-                        "editor" :: about ->
-                            Editor.answer settings catalog sources (Project.analysisOf now) about |> Ends True
 
-                        "service" :: paths ->
-                            paths
-                                |> List.map spaced
-                                |> wantedPages asked
-                                |> Editor.service settings catalog sources now (notices ())
-                                |> Ends True
+                homeOf { home } =
+                    ( home.package, home.name )
+
+                earlier ( world, modules, answers ) =
+                    Again.earlier world
+                        (Dict.keys modules |> List.filter (Tuple.first >> (==) "app") |> Set.fromList)
+                        modules
+                        answers
+
+                next prover asked =
+                    let
+                        question =
+                            questionOf files asked
+                    in
+                    case question.words of
+                        [ "prove" ] ->
+                            runAgain question start |> proved (\_ text -> Ends True text) question.files prover
 
                         _ ->
-                            Ends False "A running compiler can't answer this."
+                            Ends False "This compiler only proves."
 
-                [] ->
-                    Ends False "Nothing was asked."
-    in
-    Asks "ready" answer
+                stays found text =
+                    let
+                        prover =
+                            case Maybe.map earlier found of
+                                Just before ->
+                                    \world -> Again.prove world before
+
+                                Nothing ->
+                                    Answers.prove
+                    in
+                    Stays text (next prover)
+            in
+            proved stays files Answers.prove start
 
 
 after : String -> String -> Maybe String
@@ -437,8 +543,12 @@ proving options catalog libraries files =
         sources =
             List.map written files
 
-        paths =
-            pathsOf catalog sources
+        review =
+            if List.member "--review" options then
+                Just (reviewed libraries sources)
+
+            else
+                Nothing
     in
     case ( Project.cores Reached (settingsOf options) catalog sources (\_ -> Ok Nothing), provided libraries ) of
         ( Err ( errors, [] ), _ ) ->
@@ -452,34 +562,51 @@ proving options catalog libraries files =
 
         ( Ok modules, Ok given ) ->
             let
-                -- The module of the rules has no file. What starts with `Generated` needs none.
-                withOwn { home } found =
-                    Dict.insert ( home.package, home.name ) ("Generated/" ++ String.join "/" home.name ++ ".elm") found
-
-                make parts roots =
-                    { catalog = catalog, paths = roots |> List.foldl withOwn paths, modules = parts }
-                        |> inDotNet False roots Nothing given
-                        |> Result.withDefault ""
+                { contents, paths, isQuick, make } =
+                    requestOf options catalog given sources
             in
-            Proving.asking
-                { isQuick = List.member "--quick" options
-                , contents = catalog.contents
-                , paths = paths
-                , make = make
-                , review =
-                    if List.member "--review" options then
-                        Just (earlier libraries sources)
-
-                    else
-                        Nothing
-                }
-                given
-                modules
+            modules
+                |> Proving.asking
+                    { contents = contents, paths = paths, isQuick = isQuick, make = make, review = review }
+                    given
                 |> spoken
 
 
-earlier : List ( String, String ) -> List Project.Written -> Proving.Earlier
-earlier libraries sources =
+{-| What the prover needs to know of the project, and how it makes programs of parts of it.
+-}
+requestOf :
+    List String
+    -> Catalog
+    -> Provided
+    -> List Project.Written
+    ->
+        { isQuick : Bool
+        , contents : Dict TypeName GlobalName
+        , paths : Dict ( String, List String ) String
+        , make : List Module -> List GlobalName -> String
+        }
+requestOf options catalog given sources =
+    let
+        paths =
+            pathsOf catalog sources
+
+        -- The module of the rules has no file. What starts with `Generated` needs none.
+        withOwn { home } found =
+            Dict.insert ( home.package, home.name ) ("Generated/" ++ String.join "/" home.name ++ ".elm") found
+    in
+    { isQuick = List.member "--quick" options
+    , contents = catalog.contents
+    , paths = paths
+    , make =
+        \parts roots ->
+            { catalog = catalog, paths = roots |> List.foldl withOwn paths, modules = parts }
+                |> inDotNet False roots Nothing given
+                |> Result.withDefault ""
+    }
+
+
+reviewed : List ( String, String ) -> List Project.Written -> Proving.Earlier
+reviewed libraries sources =
     let
         file name =
             libraries |> List.filter (Tuple.first >> (==) name) |> List.map Tuple.second |> List.head

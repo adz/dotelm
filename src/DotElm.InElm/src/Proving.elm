@@ -1,4 +1,4 @@
-module Proving exposing (Earlier, Request, Said(..), asking, conversation, worldOf)
+module Proving exposing (Earlier, Request, Said(..), asking, conversation, converse, linesOf, worldOf)
 
 {-| The conversation about the rules of a project, as lines of text. The last thing it says is the answers.
 
@@ -68,7 +68,7 @@ asking request given modules =
     in
     named
         |> Answers.prove (worldOf request given)
-        |> said (\answers -> (answers |> List.map (lineOf request.paths) |> String.concat) ++ reviewed answers)
+        |> said (\answers -> linesOf request.paths answers ++ reviewed answers)
 
 
 said : (Report -> String) -> Asking Report -> Said
@@ -79,14 +79,21 @@ said written asked =
 {-| Has the conversation, writing its last word with `written`.
 -}
 conversation : (value -> String) -> Asking value -> Said
-conversation written asked =
+conversation written =
+    converse Asks (written >> Says)
+
+
+{-| The same for another who asks: `asks` is given the questions and what to do with their answers.
+-}
+converse : (String -> (List String -> said) -> said) -> (value -> said) -> Asking value -> said
+converse asks says asked =
     case asked of
         Answered value ->
-            Says (written value)
+            says value
 
         Waiting questions go ->
-            Asks (questions |> List.map (textOf >> (\text -> text ++ "\n")) |> String.concat)
-                (List.map Told.unescaped >> go >> conversation written)
+            asks (questions |> List.map (textOf >> (\text -> text ++ "\n")) |> String.concat)
+                (List.map Told.unescaped >> go >> converse asks says)
 
 
 textOf : Question -> String
@@ -117,6 +124,11 @@ textOf question =
 
         Pause ->
             "pause"
+
+
+linesOf : Dict ( String, List String ) String -> Report -> String
+linesOf paths answers =
+    answers |> List.map (lineOf paths) |> String.concat
 
 
 lineOf : Dict ( String, List String ) String -> Answer -> String

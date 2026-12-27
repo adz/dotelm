@@ -4,6 +4,7 @@ module DotElm.Cli.Staying
 
 open System
 open System.IO
+open System.Reflection
 open Axial
 open Axial.FileSystem
 open DotElm.Cli.Host
@@ -36,11 +37,27 @@ let private stampOf (library: Native.Own) : Flow<Host, string, (string * int64 *
 
 type private Running = {
     Compiler: Conversation
+    Assemblies: Assembly list
     Library: Native.Own
     Stamp: (string * int64 * DateTimeOffset) list
     /// The text of each file as it was then.
     Files: Map<string, string>
 }
+
+/// Answers what the compiler has to know first, given the assemblies that the project's programs can need.
+type Answering = Assembly list -> string list -> Flow<Host, string, string list>
+
+/// What a compiler that stays does.
+type Kind =
+    /// It answers `service` and `editor`, and asks nothing.
+    | ForEditors
+    /// It answers `prove` for the program, its rules and its tests, once when it starts and then after each edit.
+    | ForRules
+
+let private partOf kind =
+    match kind with
+    | ForEditors -> Project.Part.Program
+    | ForRules -> Project.Part.Everything
 
 /// Whether the compiler can answer from what it knew at its start, and with which files.
 let private changedSince (start: Map<string, string>) (now: Map<string, string>) =
@@ -48,38 +65,65 @@ let private changedSince (start: Map<string, string>) (now: Map<string, string>)
     let gone = start |> Map.keys |> Seq.filter (fun path -> not (now.ContainsKey path)) |> List.ofSeq
     changed, gone
 
-/// It starts at the first question, and once more when a library or much of the project has changed.
-type Staying(project: string) =
+/// The compiler's answer to a question that it was just asked, if it has one.
+let private heard (compiler: Conversation) (answer: string list -> Flow<Host, string, string list>) =
+    let rec next (said: Result<string, Ended>) : Flow<Host, string, string option> = flow {
+        match said with
+        | Ok line when line.StartsWith("1 ", StringComparison.Ordinal) -> return Some(Told.plain (line.Substring 2))
+        | Ok line when line.StartsWith("? ", StringComparison.Ordinal) ->
+            let questions = (Told.plain (line.Substring 2)).Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            let! answers = answer (List.ofArray questions)
+            let! said = Flow.fromBlocking (fun _ -> compiler.Ask((Talk.told answers).TrimEnd '\n', Milliseconds))
+            return! next said
+        | _ -> return None
+    }
+    next
+
+/// It starts at the first question, and once more when a library or much of the project has changed. `begins` is told
+/// when it does.
+type Staying(project: string, kind: Kind, begins: unit -> unit) =
     let mutable running: Running option = None
     let mutable starts, answers = 0, 0
+    let part = partOf kind
 
     let stop () =
         running |> Option.iter (fun it -> (it.Compiler :> IDisposable).Dispose())
         running <- None
 
-    let start library stamp files : Flow<Host, string, Running option> =
-        Native.staying project library (Map.toList files) (fun program arguments ->
-            Flow.fromBlocking (fun _ ->
-                let compiler =
-                    new Conversation(
-                        {
-                            Program = program
-                            Arguments = arguments
-                            Environment = []
-                            Names = []
-                            MemoryBytes = None
-                            ReplyCharacters = Int32.MaxValue
-                            ErrorBytes = 1024L * 1024L
-                        }
-                    )
-                match compiler.Hear Milliseconds with
-                | Ok "ready" -> Some { Compiler = compiler; Library = library; Stamp = stamp; Files = files }
-                | _ ->
-                    (compiler :> IDisposable).Dispose()
-                    None))
+    /// Gives what it says when it has started.
+    let start library stamp files (answer: Answering) : Flow<Host, string, string option> =
+        let wish =
+            match kind with
+            | ForEditors -> "stay"
+            | ForRules -> "stay --rules"
+        begins ()
+        starts <- starts + 1
+        Native.staying project library part wish (Map.toList files) (fun assemblies program arguments -> flow {
+            let compiler =
+                new Conversation(
+                    {
+                        Program = program
+                        Arguments = arguments
+                        Environment = []
+                        Names = []
+                        MemoryBytes = None
+                        ReplyCharacters = Int32.MaxValue
+                        ErrorBytes = 1024L * 1024L
+                    }
+                )
+            running <-
+                Some {
+                    Compiler = compiler
+                    Assemblies = assemblies
+                    Library = library
+                    Stamp = stamp
+                    Files = files
+                }
+            let! said = Flow.fromBlocking (fun _ -> compiler.Hear Milliseconds)
+            return! heard compiler (answer assemblies) said
+        })
 
-    /// None when it could not answer. A new compiler then says why.
-    let ask (it: Running) (wanted: string) (files: Map<string, string>) : Flow<Host, string, string option> =
+    let ask (it: Running) (wanted: string) (files: Map<string, string>) (answer: Answering) =
         let changed, gone = changedSince it.Files files
         let words =
             if gone.IsEmpty then
@@ -87,42 +131,57 @@ type Staying(project: string) =
             else
                 let gone = gone |> List.map (fun path -> path.Replace(" ", "%20")) |> String.concat ","
                 $"{wanted} --without={gone}"
-        Native.withTexts changed (fun given ->
+        Native.withTexts changed (fun given -> flow {
             let lines = words :: [ for file in given -> $"{file.Name}={file.Path}" ]
             let question = String.concat "\n" (string lines.Length :: lines)
-            Flow.fromBlocking (fun _ ->
-                match it.Compiler.Ask(question, Milliseconds) with
-                | Ok answer when answer.StartsWith("1 ", StringComparison.Ordinal) ->
-                    Some(Told.plain (answer.Substring 2))
-                | Ok _ -> None
-                | Error _ ->
-                    stop ()
-                    None))
+            let! said = Flow.fromBlocking (fun _ -> it.Compiler.Ask(question, Milliseconds))
+            match said with
+            | Error _ ->
+                stop ()
+                return None
+            | said -> return! heard it.Compiler (answer it.Assemblies) said
+        })
 
-    /// The answer to `service` or `editor`, about a program that has these texts and no others. One question at a time.
-    member _.Ask
-        (library: Native.Own, texts: (string * string) list, wanted: string)
-        : Flow<Host, string, string> =
+    /// The answer about a program that has these texts and no others. None when it has none, and a new compiler then
+    /// says why. One question at a time.
+    member _.TryAsk
+        (library: Native.Own, texts: (string * string) list, wanted: string, answer: Answering)
+        : Flow<Host, string, string option> =
         flow {
             let files = Map.ofList texts
             let! stamp = stampOf library
             let isUsable (it: Running) =
                 let changed, gone = changedSince it.Files files
                 it.Library = library && it.Stamp = stamp && changed.Length + gone.Length <= MostChanged
-            if not (Option.exists isUsable running) then
-                stop ()
-                let! started = start library stamp files
-                running <- started
-                starts <- starts + 1
-            let! answer =
-                match running with
-                | Some it -> ask it wanted files
-                | None -> Flow.succeed None
-            match answer with
-            | Some answer ->
-                answers <- answers + 1
-                return answer
-            | None -> return! Native.said project library Project.Part.Program texts wanted
+            let! found = flow {
+                match running, kind with
+                | Some it, _ when isUsable it -> return! ask it wanted files answer
+                | _ ->
+                    stop ()
+                    match! start library stamp files answer with
+                    | Some said when kind = ForRules -> return Some said
+                    | Some _ -> return! ask running.Value wanted files answer
+                    | None ->
+                        stop ()
+                        return None
+            }
+            if found.IsSome then answers <- answers + 1
+            return found
+        }
+        // It may still be waiting for the answer to what it asked.
+        |> Flow.onExit (function
+            | Exit.Success _ -> Flow.succeed ()
+            | Exit.Failure _ -> Flow.sync stop)
+
+    /// The answer to `service` or `editor`.
+    member this.Ask
+        (library: Native.Own, texts: (string * string) list, wanted: string)
+        : Flow<Host, string, string> =
+        flow {
+            let noAnswers _ _ = Flow.fail "An editor's question needs no answers."
+            match! this.TryAsk(library, texts, wanted, noAnswers) with
+            | Some answer -> return answer
+            | None -> return! Native.said project library part texts wanted
         }
 
     /// How often it was started, and how many questions it answered itself.
@@ -130,3 +189,5 @@ type Staying(project: string) =
 
     interface IDisposable with
         member _.Dispose() = stop ()
+
+let forEditors project = new Staying(project, ForEditors, ignore)

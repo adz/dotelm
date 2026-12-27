@@ -526,11 +526,19 @@ let private tell (keep: string list * string -> unit) =
         | Resident.Code _ -> ()
     say
 
-let private makeChecker (options: Options) (surroundings: Surroundings) library =
+let private makeChecker (options: Options) (surroundings: Surroundings) library isAskedAgain =
     let project, assemblies = options["--project"], assemblies options
     let recordings = Kept.Checker(project, library, assemblies, surroundings)
     let memory = memoryOf options
-    Everything.Checker(project, library, assemblies, surroundings, recordings = recordings.Check, ?memory = memory)
+    new Everything.Checker(
+        project,
+        library,
+        assemblies,
+        surroundings,
+        recordings = recordings.Check,
+        ?memory = memory,
+        isAskedAgain = isAskedAgain
+    )
 
 let private watchEverything (checker: Everything.Checker) project everywhere =
     use stop = new DotElm.StopSignals()
@@ -542,7 +550,7 @@ let private watchEverything (checker: Everything.Checker) project everywhere =
 /// Answers for as long as someone asks. Its files are read again for each question.
 let private stay (options: Options) surroundings (place: Remembered.Place) =
     let project, library = options["--project"], libraryOf options
-    let checker = makeChecker options surroundings library
+    use checker = makeChecker options surroundings library true
     let reader = Project.checksReader project
     let read () = reader.Read() |> Host.run
     /// The last program that was searched to the end, and what that gave.
@@ -600,7 +608,7 @@ let private checkEverything (options: Options) (surroundings: Surroundings) =
         let stays () = place.IsSome && Resident.start () |> Host.get
         let alone () =
             let library = libraryOf options
-            let checker = makeChecker options surroundings library
+            use checker = makeChecker options surroundings library (has "--watch")
             if has "--watch" then
                 noticed library sources |> ignore
                 watchEverything checker project everywhere
