@@ -61,19 +61,15 @@ static V answers(void) {
   return list;
 }
 
-// What it may use at most, in bytes: three quarters of what is free when it starts, or of all there is where that is not
-// known. A fault of ours, or a very large project, ends the compiler then and not whatever else the computer is doing.
+#include "memory.h"
+
+// What it may use at most, in bytes: three quarters of what is free when it starts. A fault of ours, or a very large
+// project, ends the compiler then and not whatever else the computer is doing.
 static size_t most_memory(void) {
 #ifdef MOST_MEMORY
   return MOST_MEMORY;
 #else
-  size_t kilobytes = 0;
-  char line[128];
-  FILE* told = fopen("/proc/meminfo", "r");
-  while (told && !kilobytes && fgets(line, sizeof line, told)) sscanf(line, "MemAvailable: %zu", &kilobytes);
-  if (told) fclose(told);
-  size_t there = kilobytes ? kilobytes * 1024 : (size_t)sysconf(_SC_PHYS_PAGES) * sysconf(_SC_PAGESIZE);
-  return there / 4 * 3;
+  return free_memory("") / 4 * 3;
 #endif
 }
 

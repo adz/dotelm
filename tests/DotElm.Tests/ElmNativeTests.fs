@@ -64,6 +64,36 @@ let private inFolder work =
 
 let private compiler = lazy (File.ReadAllText(Path.Combine(root, folder, "native/compiler.c")))
 
+/// Megabytes that are free where the system says this of itself.
+[<Theory>]
+[<InlineData("", "", "", 4000)>]
+// Its own group has 2,000 MB and uses 700, of which 200 are files that it read.
+[<InlineData("2000", "", "", 1500)>]
+[<InlineData("2000", "", "1000", 500)>]
+[<InlineData("", "1000", "", 500)>]
+[<InlineData("400", "", "", 0)>]
+let ``the compiler sees how much memory its container has left`` own above outer free =
+    inFolder (fun place ->
+        let write (path: string) (text: string) =
+            let path = Path.Combine(place, "system", path)
+            Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
+            File.WriteAllText(path, text)
+        let megabytes (count: int) = string (int64 count * 1024L * 1024L)
+        write "proc/meminfo" $"MemTotal:  9000000 kB\nMemAvailable:  {4000 * 1024} kB\n"
+        write "proc/self/cgroup" "0::/outer/above/own\n"
+        for group, limit in [ "outer", outer; "outer/above", above; "outer/above/own", own ] do
+            let limit = if limit = "" then "max" else megabytes (int limit)
+            write $"sys/fs/cgroup/{group}/memory.max" (limit + "\n")
+            write $"sys/fs/cgroup/{group}/memory.current" (megabytes 700 + "\n")
+            write $"sys/fs/cgroup/{group}/memory.stat" $"anon 1\ninactive_file {megabytes 200}\n"
+        let program =
+            built
+                place
+                "#include <stdint.h>\n#include <stdio.h>\n#include <string.h>\n#include <unistd.h>\n"
+                ("#include \"memory.h\"\n"
+                 + "int main(int count, char** given) { printf(\"%zu\", free_memory(given[1]) >> 20); return 0; }\n")
+        Assert.Equal(string free, run program [ Path.Combine(place, "system") ]))
+
 [<Fact>]
 let ``a program in C says what it says on NET`` () =
     let text =
