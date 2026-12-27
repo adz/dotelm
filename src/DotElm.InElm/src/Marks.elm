@@ -1294,30 +1294,27 @@ itemsOf env around items state =
             chosen isLent items
 
         -- An item that is worked out later may still look at what an earlier one was lent.
-        first ( ( isOwn, item ) as one, needed ) ( made, lentBefore, before ) =
+        lentBefore =
+            List.reverse items
+                |> neededAfter env (isHandedOver >> not) isLent { around | later = Set.empty }
+                |> List.reverse
+
+        first ( ( isOwn, item ) as one, needed, lentSoFar ) ( made, before ) =
             if isHandedOver one then
-                ( Nothing :: made, lentBefore, before )
+                ( Nothing :: made, before )
 
             else
                 let
                     inside =
-                        { around | later = Set.union lentBefore needed }
-
-                    ( code, next ) =
-                        if isOwn then
-                            ownCode env inside item before
-
-                        else
-                            lookAt env inside item before
+                        { around | later = Set.union lentSoFar needed }
                 in
-                ( Just code :: made
-                , if isLent one then
-                    mentions env.methods item lentBefore
+                (if isOwn then
+                    ownCode env inside item before
 
-                  else
-                    lentBefore
-                , next
+                 else
+                    lookAt env inside item before
                 )
+                    |> Tuple.mapFirst (\code -> Just code :: made)
 
         second ( ( _, item ), needed, found ) ( made, before ) =
             case found of
@@ -1328,35 +1325,63 @@ itemsOf env around items state =
                     ownCode env { around | later = needed } item before
                         |> Tuple.mapFirst (\code -> code :: made)
 
-        ( firsts, _, after ) =
-            neededAfter env (isHandedOver >> not) (needing env handedOver around) items
-                |> List.map2 Tuple.pair items
-                |> List.foldl first ( [], Set.empty, state )
+        ( firsts, after ) =
+            List.map3 (\one needed lentSoFar -> ( one, needed, lentSoFar ))
+                items
+                (neededAfter env (isHandedOver >> not) (isHandedOver >> not) (needing env handedOver around) items)
+                lentBefore
+                |> List.foldl first ( [], state )
     in
     List.map3 (\one needed found -> ( one, needed, found ))
         items
-        (neededAfter env isHandedOver (needing env lent around) items)
+        (neededAfter env isHandedOver isHandedOver (needing env lent around) items)
         (List.reverse firsts)
         |> List.foldl second ( [], after )
         |> Tuple.mapFirst List.reverse
 
 
-{-| For each item what is still needed after it: by the code around, and by the later items that are chosen. This
-goes through the items once, because a list can have thousands.
+{-| For each item that is asked for, what is still needed after it: by the code around, and by the later items that
+are chosen. The others get something that is not right. This goes through each item at most once, because a list can
+have thousands, and only when an earlier one asks, because operators nest thousands deep in the first.
 -}
-neededAfter : Env -> (( Bool, Code ) -> Bool) -> Around -> List ( Bool, Code ) -> List (Set Int)
-neededAfter env isChosen around items =
+neededAfter :
+    Env
+    -> (( Bool, Code ) -> Bool)
+    -> (( Bool, Code ) -> Bool)
+    -> Around
+    -> List ( Bool, Code )
+    -> List (Set Int)
+neededAfter env isAsked isChosen around items =
     let
-        before one ( found, needed ) =
+        before one ( found, neededLater, waiting ) =
+            let
+                needed =
+                    if isAsked one then
+                        waiting |> List.foldl (mentions env.methods) neededLater
+
+                    else
+                        neededLater
+
+                stillWaiting =
+                    if isAsked one then
+                        []
+
+                    else
+                        waiting
+            in
             ( needed :: found
+            , needed
             , if isChosen one then
-                mentions env.methods (Tuple.second one) needed
+                Tuple.second one :: stillWaiting
 
               else
-                needed
+                stillWaiting
             )
+
+        ( all, _, _ ) =
+            items |> List.foldr before ( [], around.later, [] )
     in
-    items |> List.foldr before ( [], around.later ) |> Tuple.first
+    all
 
 
 ownItems : Env -> Around -> List Code -> State -> ( List Code, State )

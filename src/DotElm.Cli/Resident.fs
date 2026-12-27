@@ -109,17 +109,51 @@ let private answered (asked: Asked) (check: Check) (isSame: unit -> bool) everyw
             if everywhere then do! say (Option.defaultValue [ Code 0 ] more)
 }
 
+/// What was said before this search, and what it finds, when that is soon.
+let private told (search: Search) say = flow {
+    do! say search.First
+    let! found = Deferred.await search.Ended |> Flow.timeoutToOk Moment None
+    do! say (Option.defaultValue [ Later ] found)
+}
+
 /// Says what is known of the program that is being searched, without disturbing that. False when it is another program.
 let private toldMeanwhile (asked: Asked) say = flow {
     match asked.Search.Value with
     | None -> return false
     | Some search ->
         let! isSame = Flow.fromBlocking (fun _ -> search.IsSame())
-        if isSame then
-            do! say search.First
-            let! found = Deferred.await search.Ended |> Flow.timeoutToOk Moment None
-            do! say (Option.defaultValue [ Later ] found)
+        if isSame then do! told search say
         return isSame
+}
+
+/// Says what is known as soon as the search that goes on is that of this program, for a question that still waits for
+/// its turn. Without this it would wait for the end of a search that began after it came. Who claims it, answers it.
+let rec private toldWhileWaiting (asked: Asked) (isClaimed: unit -> bool) claim say = flow {
+    let! search =
+        match asked.Search.Value with
+        | Some search ->
+            Flow.fromBlocking (fun _ -> search.IsSame())
+            |> Flow.map (fun isSame -> if isSame then Some search else None)
+        | None -> Flow.succeed None
+    match search with
+    | Some search when claim () ->
+        do! told search say
+        return true
+    | _ when isClaimed () -> return false
+    | _ ->
+        do! Flow.sleep (TimeSpan.FromMilliseconds 20.)
+        return! toldWhileWaiting asked isClaimed claim say
+}
+
+/// Answers a question in its turn, or before that with what is known, when that is enough. `deal` answers it when it
+/// can claim it.
+let private inTurn (asked: Asked) everywhere (deal: (unit -> bool) -> Flow<Host, NetworkError, unit>) say = flow {
+    let claims = ref 0
+    let claim () = Threading.Interlocked.Exchange(claims, 1) = 0
+    let! dealing = deal claim |> Flow.fork
+    let! isTold =
+        if everywhere then Flow.succeed false else toldWhileWaiting asked (fun () -> claims.Value = 1) claim say
+    if isTold then do! Fiber.interrupt dealing |> Flow.ignore else do! Fiber.join dealing
 }
 
 /// Whether a checker with this name answers for the project.
@@ -135,6 +169,12 @@ let private isThere project (name: string) : Flow<Host, NetworkError, bool> = fl
         return false
 }
 
+/// Takes the note away, unless another checker left its own in the meantime.
+let private withoutNote project (note: string) : Flow<Host, NetworkError, unit> = flow {
+    let! found = noteIn project
+    if found = note then do! FileSystem.deleteFile (noteOf project) |> Flow.recover (fun _ -> Flow.succeed ())
+}
+
 /// Stays until nobody has asked for a while or its note is gone. `check` is given whether to search everywhere, and
 /// gives with a check whether the files are still the same.
 let private stayAlone project (name: string) (check: bool -> Check * (unit -> bool)) : Flow<Host, NetworkError, unit> =
@@ -147,12 +187,13 @@ let private stayAlone project (name: string) (check: bool -> Check * (unit -> bo
         do!
             Files.writeAtomic (noteOf project) (Text.Encoding.UTF8.GetBytes note)
             |> Flow.recover (fun _ -> Flow.succeed ())
-        let deal question say =
+        let deal question say claim =
             Threading.Interlocked.Increment asked.Mine |> ignore
             flow {
-                let everywhere = question = "all"
-                let! check, isSame = Flow.fromBlocking (fun _ -> check everywhere)
-                do! answered asked check isSame everywhere say
+                if claim () then
+                    let everywhere = question = "all"
+                    let! check, isSame = Flow.fromBlocking (fun _ -> check everywhere)
+                    do! answered asked check isSame everywhere say
             }
             |> Semaphore.withPermit turn
             |> Flow.ensuring (
@@ -175,14 +216,14 @@ let private stayAlone project (name: string) (check: bool -> Check * (unit -> bo
                         let! now = Clock.elapsed
                         asked.Last.Value <- now
                     else
-                        do! deal question say
+                        do! inTurn asked (question = "all") (deal question say) say
                 | None -> ()
             }
             // Someone who left does not need the rest.
             |> Flow.recover (fun (_: NetworkError) -> Flow.succeed ())
         let! server = Network.serve 100 answer listener |> Flow.fork
         // Whoever started it was told that the search goes on.
-        let! _ = deal "new" (fun _ -> Flow.succeed ()) |> Flow.fork
+        let! _ = deal "new" (fun _ -> Flow.succeed ()) (fun () -> true) |> Flow.fork
         let isNeeded = ref true
         while isNeeded.Value do
             do! Flow.sleep (TimeSpan.FromSeconds 5.)
@@ -191,8 +232,7 @@ let private stayAlone project (name: string) (check: bool -> Check * (unit -> bo
             let isBusy = asked.Mine.Value <> asked.Done.Value
             isNeeded.Value <- found = note && (isBusy || now - asked.Last.Value < Patience)
         do! Fiber.interrupt server |> Flow.ignore
-        let! found = noteIn project
-        if found = note then do! FileSystem.deleteFile (noteOf project) |> Flow.recover (fun _ -> Flow.succeed ())
+        do! withoutNote project note
     }
     |> Flow.scoped
 

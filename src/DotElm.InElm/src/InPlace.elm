@@ -815,7 +815,11 @@ besides program around items =
         isOnlyHere local =
             Dict.get local users == Just 1 && not (Set.member local around.later)
     in
-    \code -> { around | later = localsIn code |> Set.filter isOnlyHere |> Set.foldl Set.remove everything }
+    if List.length items < 2 then
+        \_ -> around
+
+    else
+        \code -> { around | later = localsIn code |> Set.filter isOnlyHere |> Set.foldl Set.remove everything }
 
 
 isName : Code -> Bool

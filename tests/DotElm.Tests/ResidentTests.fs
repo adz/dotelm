@@ -143,14 +143,17 @@ let ``none is left with --alone`` () =
         Thread.Sleep 3000
         Assert.False(File.Exists(Resident.noteOf folder)))
 
-/// One that stays in this process, whose search goes on until `ends` is set.
-let private withSearch (work: string -> ManualResetEventSlim -> unit) =
+/// One that stays in this process, whose search goes on until `ends` is set. Its first answer takes this long.
+let private withSearch (first: TimeSpan) (work: string -> ManualResetEventSlim -> unit) =
     inProject (fun folder _ ->
         use ends = new ManualResetEventSlim(false)
         let mutable found = None
         let check _ : Resident.Check * (unit -> bool) =
             {
-                First = fun () -> [ Resident.Text "All holds." ]
+                First =
+                    fun () ->
+                        Thread.Sleep first
+                        [ Resident.Text "All holds." ]
                 More =
                     fun go ->
                         while go () && not (ends.Wait 10) do
@@ -173,9 +176,12 @@ let private askedNow folder =
     let code = Resident.ask folder "searching" false said.Add |> Host.get
     code, List.ofSeq said
 
-[<Fact>]
-let ``whoever asks while a search goes on hears at once what is known`` () =
-    withSearch (fun folder ends ->
+/// With a slow first answer the question comes before there is a search.
+[<Theory>]
+[<InlineData(0.)>]
+[<InlineData(1.)>]
+let ``whoever asks while a search goes on hears at once what is known`` (first: float) =
+    withSearch (TimeSpan.FromSeconds first) (fun folder ends ->
         // The first question is its own, at the start.
         for _ in 1..2 do
             let asking = Tasks.Task.Run(fun () -> askedNow folder)

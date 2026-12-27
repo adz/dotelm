@@ -296,7 +296,10 @@ let ``what was proved is still known when the tool starts again, for the same co
 
 [<Fact>]
 let ``the last good answer is given again while nothing changed, and only then`` () =
-    inProject [ "src/Stock.elm", stock strong; "tests/Spec.elm", spec "3" ] (fun folder ->
+    // Looking for missing rules in it takes no time, as there is hardly anything to change.
+    let same = "module Same exposing (same)\n\n\nsame : Int -> Int\nsame n =\n    ensures result == n\n    n\n"
+    let spec = spec >> _.Replace("Stock.take 5 3", "Same.same 3, 0").Replace("import Stock", "import Same")
+    inProject [ "src/Same.elm", same; "tests/Spec.elm", spec "3" ] (fun folder ->
         let write (path: string) (text: string) =
             let path = Path.Combine(folder, path)
             Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
@@ -311,11 +314,11 @@ let ``the last good answer is given again while nothing changed, and only then``
             code, output, List.exists File.Exists found
         let first = check []
         let code, output, _ = first
-        Assert.Equal((0, true), (code, output.Contains "OK: 3 rules proved, 1 test passed."))
+        Assert.Equal((0, true), (code, output.Contains "OK: 1 rule proved, 1 test passed."))
         Assert.Equal((code, output, false), check [])
         let isNew = check >> fun (_, _, worked) -> worked
         Assert.True(isNew [ "--all" ], "asked for everywhere")
-        write "src/Stock.elm" (stock strong + "\n")
+        write "src/Same.elm" (same + "\n")
         Assert.True(isNew [], "another text")
         Assert.False(isNew [], "the same text")
         write
