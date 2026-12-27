@@ -30,35 +30,85 @@ type alias Use =
     { home : ModuleId, owner : String, site : Int }
 
 
-{-| `isOutside` says which types have a class already.
+{-| `isOutside` says which types have a class already. Each method is looked at alone, so that many can be at the same
+time and what that takes in memory is given back after each.
 -}
 inside : (TypeName -> Bool) -> Names -> Dict TypeName Layout -> List Method -> Reached
 inside isOutside names types methods =
     let
-        empty =
-            { records = Set.empty
-            , labels = Set.empty
-            , types = Set.empty
-            , closures = Set.empty
-            , uses = Dict.empty
-            , known = Dict.empty
-            }
+        keys =
+            methods |> List.map (\method -> ( method.id, method.keys )) |> Dict.fromList
+    in
+    methods
+        |> List.map (inMethod isOutside names keys)
+        -- `foldl` would be made one loop with the `map`, on one core and with nothing given back until its end.
+        |> List.foldr joined empty
+        |> withParts isOutside types
 
+
+empty : Reached
+empty =
+    { records = Set.empty
+    , labels = Set.empty
+    , types = Set.empty
+    , closures = Set.empty
+    , uses = Dict.empty
+    , known = Dict.empty
+    }
+
+
+{-| The second has all that come later, so it should be the larger one. Of two uses the first counts.
+-}
+joined : Reached -> Reached -> Reached
+joined one all =
+    { records = Set.foldl Set.insert all.records one.records
+    , labels = Set.foldl Set.insert all.labels one.labels
+    , types = Set.foldl Set.insert all.types one.types
+    , closures = Set.foldl Set.insert all.closures one.closures
+    , uses = Dict.union one.uses all.uses
+    , known = Dict.foldl Dict.insert all.known one.known
+    }
+
+
+{-| Also what the types are made of that the methods use.
+-}
+withParts : (TypeName -> Bool) -> Dict TypeName Layout -> Reached -> Reached
+withParts isOutside types =
+    let
+        partsOf key found =
+            Dict.get key types
+                |> Maybe.map (.info >> .cases >> List.concatMap Tuple.second)
+                |> Maybe.withDefault []
+                |> List.foldl (seen isOutside) found
+
+        go before found =
+            case Set.diff found.types before |> Set.toList of
+                [] ->
+                    found
+
+                more ->
+                    go found.types (List.foldl partsOf found more)
+    in
+    \start ->
+        go Set.empty start
+            |> (\found -> { found | types = Set.filter (\key -> Dict.member key types) found.types })
+
+
+inMethod : (TypeName -> Bool) -> Names -> Dict Int (List Type) -> Method -> Reached
+inMethod isOutside names keys method =
+    let
         all kinds found =
             kinds |> List.foldl one found
 
         one kind found =
-            { found | known = Naming.noted names kind found.known } |> seen isOutside types kind
-
-        keys =
-            methods |> List.map (\method -> ( method.id, method.keys )) |> Dict.fromList
+            { found | known = Naming.noted names kind found.known } |> seen isOutside kind
 
         -- What is given for the rest of an open record is no record of its own, so only whole types count.
         given : Int -> Given -> Reached -> Reached
         given id kinds =
             Dict.get id keys |> Maybe.withDefault [] |> List.map (Flat.substitute kinds) |> all
 
-        visit method (Code kind site op) found =
+        visit (Code kind site op) found =
             case op of
                 Flat.Call id kinds _ ->
                     given id kinds found
@@ -91,39 +141,27 @@ inside isOutside names types methods =
 
                 _ ->
                     found
-
-        reached method found =
-            found
-                |> all (method.result :: List.map .kind (method.captures ++ method.parameters) ++ method.keys)
-                |> Flat.fold (visit method) method.body
     in
-    methods |> List.foldl reached empty
+    empty
+        |> all (method.result :: List.map .kind (method.captures ++ method.parameters) ++ method.keys)
+        |> Flat.fold visit method.body
 
 
-seen : (TypeName -> Bool) -> Dict TypeName Layout -> Type -> Reached -> Reached
-seen isOutside types kind found =
+{-| Of a type with a name only the name is noted, and not what it is made of.
+-}
+seen : (TypeName -> Bool) -> Type -> Reached -> Reached
+seen isOutside kind found =
     let
         all kinds state =
-            kinds |> List.foldl (seen isOutside types) state
+            kinds |> List.foldl (seen isOutside) state
     in
     case kind of
         Named name items ->
-            let
-                key =
-                    typeName name
-            in
-            if isOutside key || Set.member key found.types then
+            if isOutside (typeName name) then
                 all items found
 
             else
-                case Dict.get key types of
-                    Just { info } ->
-                        { found | types = Set.insert key found.types }
-                            |> all (List.concatMap Tuple.second info.cases)
-                            |> all items
-
-                    Nothing ->
-                        all items found
+                all items { found | types = Set.insert (typeName name) found.types }
 
         Function argument result ->
             all [ argument, result ] found
@@ -136,20 +174,14 @@ seen isOutside types kind found =
                 names =
                     Dict.keys fields
 
-                added =
-                    if rest /= Nothing then
-                        { found | labels = Set.union (Set.fromList names) found.labels }
-
-                    else if Set.member names found.records then
-                        found
-
-                    else
-                        { found
-                            | records = Set.insert names found.records
-                            , labels = Set.union (Set.fromList names) found.labels
-                        }
+                labels =
+                    List.foldl Set.insert found.labels names
             in
-            all (Dict.values fields) added
+            if rest == Nothing then
+                { found | records = Set.insert names found.records, labels = labels } |> all (Dict.values fields)
+
+            else
+                { found | labels = labels } |> all (Dict.values fields)
 
         _ ->
             found

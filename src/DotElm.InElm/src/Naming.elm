@@ -10,7 +10,6 @@ module Naming exposing
     , inMethod
     , labelText
     , noted
-    , numbered
     , recordName
     , typeText
     )
@@ -21,6 +20,7 @@ module Naming exposing
 import Checked exposing (GlobalName, ModuleId, Type(..), TypeName, typeName)
 import Core
 import Dict exposing (Dict)
+import Fingerprint exposing (fingerprint)
 import Flat
 import Flattening exposing (Layout)
 
@@ -40,8 +40,10 @@ type alias Names =
     }
 
 
+{-| The number of a type comes from its text, so those of several methods can be put together.
+-}
 type alias Known =
-    Dict String Int
+    Dict String String
 
 
 inMethod : Dict TypeName String -> Dict TypeName Layout -> Known -> List Type -> Names
@@ -114,12 +116,7 @@ typeText names kind =
                 text =
                     class ++ generic (List.map (typeText names) items)
             in
-            Dict.get text names.known |> Maybe.map numbered |> Maybe.withDefault text
-
-
-numbered : Int -> String
-numbered number =
-    "%" ++ String.fromInt number
+            Dict.get text names.known |> Maybe.withDefault text
 
 
 {-| Gives a number to each part of this type that is longer than a number and the same everywhere. The text of a part
@@ -152,7 +149,7 @@ note names kind known =
             in
             case Dict.get text next of
                 Just number ->
-                    ( numbered number, next )
+                    ( number, next )
 
                 Nothing ->
                     -- A type variable is known only inside its method or class.
@@ -160,7 +157,11 @@ note names kind known =
                         ( text, next )
 
                     else
-                        ( numbered (Dict.size next), Dict.insert text (Dict.size next) next )
+                        let
+                            made =
+                                "%" ++ fingerprint text
+                        in
+                        ( made, Dict.insert text made next )
 
 
 shape : Names -> Type -> Shape

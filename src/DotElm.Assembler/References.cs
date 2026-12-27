@@ -23,15 +23,15 @@ sealed class References
     public Dictionary<string, TypeDefinitionHandle> Classes { get; } = [];
     public Dictionary<string, Own> Members { get; } = [];
 
-    /// <summary>What <c>%7</c> stands for: a type that the text gives in full once, and its signature.</summary>
-    readonly string[] texts;
-    readonly byte[]?[] signatures;
+    /// <summary>What names such as <c>%7</c> stand for: types given in full only once, and their signatures.</summary>
+    readonly Dictionary<string, string>.AlternateLookup<ReadOnlySpan<char>> texts;
+    readonly Dictionary<string, byte[]>.AlternateLookup<ReadOnlySpan<char>> signatures;
 
-    public References(MetadataBuilder rows, IReadOnlyList<Assembly> libraries, string[] texts)
+    public References(MetadataBuilder rows, IReadOnlyList<Assembly> libraries, Dictionary<string, string> texts)
     {
         this.rows = rows;
-        this.texts = texts;
-        signatures = new byte[]?[texts.Length];
+        this.texts = texts.GetAlternateLookup<ReadOnlySpan<char>>();
+        signatures = new Dictionary<string, byte[]>().GetAlternateLookup<ReadOnlySpan<char>>();
         outside = new Outside(rows, libraries);
         knownMembers = members.GetAlternateLookup<ReadOnlySpan<char>>();
         knownTypes = types.GetAlternateLookup<ReadOnlySpan<char>>();
@@ -101,7 +101,7 @@ sealed class References
             to.WriteCompressedInteger(int.Parse(text[(isMethods ? 2 : 1)..]));
         }
         else if (text[0] == '%')
-            to.WriteBytes(Signature(int.Parse(text[1..])));
+            to.WriteBytes(Signature(text));
         else if (Basic(text) is { } basic)
             to.WriteByte(Outside.Basic[basic]);
         else
@@ -121,13 +121,13 @@ sealed class References
         }
     }
 
-    byte[] Signature(int number)
+    byte[] Signature(ReadOnlySpan<char> name)
     {
-        if (signatures[number] is { } made)
+        if (signatures.TryGetValue(name, out var made))
             return made;
         var to = new BlobBuilder();
-        Encode(to, texts[number]);
-        return signatures[number] = to.ToArray();
+        Encode(to, texts[name]);
+        return signatures[name] = to.ToArray();
     }
 
     /// <summary>How many types there are, and each of them.</summary>
@@ -226,7 +226,7 @@ sealed class References
         var colon = text.IndexOf("::");
         var owner = colon < 0 ? text : text[..colon];
         Split(colon < 0 ? ".ctor" : text[(colon + 2)..], out var name, out var types);
-        Split(owner[0] == '%' ? texts[int.Parse(owner[1..])] : owner, out var home, out var around);
+        Split(owner[0] == '%' ? texts[owner] : owner, out var home, out var around);
         if (ownClasses.ContainsKey(home))
         {
             var own = Members[$"{home}::{name}"];

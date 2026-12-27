@@ -88,9 +88,7 @@ write request outside schemes homes program =
 assembly : Request -> Env -> Reached -> List Layout -> String
 assembly request env reached types =
     [ Dict.toList reached.known
-        |> List.map (\( text, number ) -> ( number, ".type " ++ Naming.numbered number ++ " " ++ text ))
-        |> List.sort
-        |> List.map Tuple.second
+        |> List.map (\( text, number ) -> ".type " ++ number ++ " " ++ text)
     , Set.toList reached.labels |> List.concatMap label
     , Set.toList reached.records |> List.concatMap record
     , homeClasses env types (Instructions.write env.outside env.schemes env.homes env.known env.program)
