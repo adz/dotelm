@@ -20,7 +20,7 @@ let private withProject (sources: SourceFile list) (action: string -> 'answer) =
     finally
         folder.Delete true
 
-let private look (sources: SourceFile list) (count: int) (seed: int) : Missing.Found =
+let private lookBeyond (searched: Set<string>) (sources: SourceFile list) (count: int) (seed: int) : Missing.Found =
     withProject sources (fun folder ->
         quickCompiler.Force() |> ignore
         let assemblies = typeof<DotElm.Core.Order>.Assembly :: DotElm.Cli.Libraries.officialCode
@@ -33,9 +33,11 @@ let private look (sources: SourceFile list) (count: int) (seed: int) : Missing.F
             sources
             (TestSurroundings.current ())
             (settingsOf count seed)
-            Set.empty
+            searched
         |> DotElm.Cli.Host.run
         |> Result.defaultWith failwith)
+
+let private look sources count seed = lookBeyond Set.empty sources count seed
 
 let private fixtureSources (name: string) =
     let folder = Path.Combine(__SOURCE_DIRECTORY__, "fixtures", "mutation", name)
@@ -69,6 +71,19 @@ let ``each change gets the answer about its own program`` () =
             Assert.Equal(Missing.PossiblyEquivalent, change.Outcome)
 
 /// What someone reads: which rule noticed a change and for what, and one line for each change and each reason.
+/// Only functions with a change that nothing noticed are searched again. What was searched before can be more than one
+/// argument of a program can hold: 100,000 lines have more than 20,000 parts.
+[<Fact>]
+let ``what was searched before gets no changes, however much it is`` () =
+    let sources = fixtureSources "sample"
+    let first = look sources 200 217
+    let others = [ for number in 1..40_000 -> string (1_000_000_000_000L + int64 number) ]
+    let again = lookBeyond (Set.union first.Searched (Set.ofList others)) sources 200 217
+    let missed (found: Missing.Found) =
+        found.Changes |> List.filter (fun change -> change.Outcome = Missing.Missed) |> List.length
+    Assert.Equal(missed first, missed again)
+    Assert.InRange(again.Changes.Length, 1, first.Changes.Length - 1)
+
 [<Fact>]
 let ``a caught change tells for what it was caught, and an invalid one why`` () =
     let found = look (fixtureSources "sample") 200 217

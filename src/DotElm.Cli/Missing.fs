@@ -118,9 +118,9 @@ let look
             match what with
             | "tests" -> changed.Ask text
             | other -> "failed nobody knows what this asks: " + other
-    let already = if searched.IsEmpty then "" else " --searched=" + String.concat "," searched
-    let wanted = $"missing --count={settings.Count} --seed={settings.Seed}{already}"
-    Proving.conversation known go surroundings project library sources [] wanted others
+    let already = [ "searched", String.concat "\n" searched ]
+    let wanted = $"missing --count={settings.Count} --seed={settings.Seed}"
+    Proving.conversation known go surroundings project library sources already wanted others
     |> Flow.map (fun text ->
         let found = read text
         let failing = tests |> Option.map _.Failing |> Option.defaultValue []

@@ -334,17 +334,12 @@ missing options catalog libraries files =
                             paths =
                                 pathsOf catalog (generated ++ sources)
 
+                            -- A file, because it can be more than one argument of a program can hold.
                             searched =
-                                options
-                                    |> List.filter (String.startsWith "--searched=")
-                                    |> List.head
-                                    |> Maybe.map
-                                        (String.dropLeft 11
-                                            >> String.split ","
-                                            >> List.filter ((/=) "")
-                                            >> Set.fromList
-                                        )
-                                    |> Maybe.withDefault Set.empty
+                                libraries
+                                    |> List.filter (Tuple.first >> (==) "searched")
+                                    |> List.concatMap (Tuple.second >> String.words)
+                                    |> Set.fromList
 
                             withOwn { home } found =
                                 Dict.insert ( home.package, home.name )
