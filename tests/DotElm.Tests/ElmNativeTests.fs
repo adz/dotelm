@@ -94,6 +94,35 @@ let ``the compiler sees how much memory its container has left`` own above outer
                  + "int main(int count, char** given) { printf(\"%zu\", free_memory(given[1]) >> 20); return 0; }\n")
         Assert.Equal(string free, run program [ Path.Combine(place, "system") ]))
 
+/// A .NET program with much memory starts the compiler, and that memory is not the compiler's.
+[<Fact>]
+let ``the memory of whoever starts the compiler does not count`` () =
+    let code =
+        """
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include "memory.h"
+int main(int count, char** given) {
+  if (count == 1) {
+    size_t size = 300 << 20;
+    memset(malloc(size), 1, size);
+    if (used_memory() < size) return 1;
+    int child = vfork();
+    if (!child) { execl(given[0], given[0], "child", NULL); _exit(2); }
+    int how;
+    waitpid(child, &how, 0);
+    return how != 0;
+  }
+  return used_memory() > (100 << 20);
+}
+"""
+    inFolder (fun place -> run (built place code "") [] |> ignore)
+
 [<Fact>]
 let ``a program in C says what it says on NET`` () =
     let text =

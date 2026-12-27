@@ -49,3 +49,19 @@ static size_t free_memory(const char* system) {
   if (told) fclose(told);
   return least == SIZE_MAX ? (size_t)sysconf(_SC_PHYS_PAGES) * sysconf(_SC_PAGESIZE) : least;
 }
+
+// How much memory this program has now. The system's own number for the most that it had cannot be used: that starts with
+// what the program that started this one had.
+static size_t used_memory(void) {
+#ifdef __APPLE__
+  struct rusage used;
+  getrusage(RUSAGE_SELF, &used);
+  return used.ru_maxrss;
+#else
+  size_t all = 0, pages = 0;
+  FILE* told = fopen("/proc/self/statm", "r");
+  if (told && fscanf(told, "%zu %zu", &all, &pages) != 2) pages = 0;
+  if (told) fclose(told);
+  return pages * sysconf(_SC_PAGESIZE);
+#endif
+}

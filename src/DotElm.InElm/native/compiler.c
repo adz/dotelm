@@ -76,14 +76,7 @@ static size_t most_memory(void) {
 static void* watch_memory(void* unused) {
   size_t most = most_memory();
   for (;;) {
-    struct rusage used;
-    getrusage(RUSAGE_SELF, &used);
-#ifdef __APPLE__
-    size_t now = used.ru_maxrss;
-#else
-    size_t now = (size_t)used.ru_maxrss * 1024;
-#endif
-    if (now > most) {
+    if (used_memory() > most) {
       fprintf(stderr, "The compiler was stopped, because it needed more than %zu MB of memory. That is three quarters of "
                       "what was free. Close other programs, or give it a smaller part of the project.\n", most >> 20);
       _exit(3);
