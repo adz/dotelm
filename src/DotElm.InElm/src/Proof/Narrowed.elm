@@ -350,9 +350,8 @@ usedAfter after ( home, name ) =
 
 
 {-| Those of the affected functions that have something to say about the change: the rules, the functions with
-conditions
-and the nearest ones that can be compared. A program's `main` is affected by nearly every change, and it uses all of the
-program. Where types have rules, every affected function can break one.
+conditions and the nearest ones that can be compared. A program's `main` is affected by nearly every change, and it
+uses all of the program. Where types have rules, every affected function can break one.
 -}
 starts : Known -> Set TypeName -> Set TypeName -> Set TypeName
 starts before names affected =

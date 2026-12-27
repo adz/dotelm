@@ -166,6 +166,7 @@ type private Server(output: Stream, project: string option, formatter: string op
     let mutable files: Project.Reader option = None
     let mutable saved: SourceFile list = []
     let mutable checkedSources: SourceFile list option = None
+    let mutable compiler: Staying.Staying option = None
     let opened = Dictionary<ModuleId, string * string>()
     let published = Dictionary<string, string>()
     let lines = ConcurrentDictionary<string, Lines>()
@@ -271,6 +272,7 @@ type private Server(output: Stream, project: string option, formatter: string op
                          IsLibrary = isLibrary
                      }
                  files <- Some(Project.sourcesReader found)
+                 compiler <- Some(new Staying.Staying(found))
                  scan ()
              | Error problems ->
                  root <- None
@@ -278,8 +280,8 @@ type private Server(output: Stream, project: string option, formatter: string op
         | _ -> ()
     let message (item: Diagnostic) = $"expected {item.Expected}; found {item.Found}. {item.Hint}"
     let ask (sources: SourceFile list) (wish: string) : Result<string, string> =
-        match root, library with
-        | Some found, Some own -> Native.said found own Project.Part.Program (textsOf sources) wish |> Host.run
+        match compiler, library with
+        | Some compiler, Some own -> compiler.Ask(own, textsOf sources, wish) |> Host.run
         | _ -> Error "The server has no project."
     /// The errors and notices of the program as it is now.
     let itemsOf sources =
@@ -588,6 +590,9 @@ type private Server(output: Stream, project: string option, formatter: string op
         | "workspace/didChangeWatchedFiles" -> scan ()
         | _ -> ()
 
+    interface IDisposable with
+        member _.Dispose() = compiler |> Option.iter (fun compiler -> (compiler :> IDisposable).Dispose())
+
     member _.Settle() = settle ()
     member _.Reply(id: JsonNode, result: JsonNode) = send (object' [ "id", id.DeepClone(); "result", result ])
     member _.Fail(id: JsonNode, code: int, message: string) =
@@ -659,7 +664,7 @@ let private listen input withdraw (waiting: Queue<JsonNode option>) =
 
 /// Serves one editor until it says to stop, and gives the exit code.
 let run (input: Stream) (output: Stream) (project: string option) (formatter: string option) : int =
-    let server = Server(output, project, formatter)
+    use server = new Server(output, project, formatter)
     let withdrawn = ConcurrentDictionary<string, bool>()
     let settle () =
         try

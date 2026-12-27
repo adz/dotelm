@@ -29,7 +29,13 @@ type State = {
     Sources: Map<ModuleId, SourceFile>
     Version: int64
     Loaded: Loaded option
+    /// Whoever keeps the state ends it.
+    Compiler: Staying.Staying
 }
+
+/// The folder that a program would have which is only in memory. It is not there, so nothing on the disk is read.
+[<Literal>]
+let private InMemory = ".dotelm-protocol"
 
 type Failure = { Code: string; Message: string }
 exception Refused of Failure
@@ -123,7 +129,7 @@ let private status (state: State) =
             writer.WriteEndObject()
         writer.WriteEndArray())
 
-let private memoryProject (state: State) = Path.Combine(state.Project, ".dotelm-protocol")
+let private memoryProject (state: State) = Path.Combine(state.Project, InMemory)
 
 let private sourceTexts (sources: Map<ModuleId, SourceFile>) = [
     for KeyValue(_, source) in sources -> source.Path, source.Text
@@ -140,8 +146,7 @@ let private asked (state: State) (library: Native.Own) (sources: Map<ModuleId, S
             "service --all-types"
         else
             "service" :: List.map (fun (path: string) -> path.Replace(" ", "%20")) changed |> String.concat " "
-    Native.said (memoryProject state) library Project.Part.Program (sourceTexts sources) wanted
-    |> Flow.map Told.readEdited
+    state.Compiler.Ask(library, sourceTexts sources, wanted) |> Flow.map Told.readEdited
 
 let private changedIds (previous: Map<ModuleId, SourceFile>) (next: Map<ModuleId, SourceFile>) : Set<ModuleId> =
     next
@@ -289,6 +294,7 @@ let startWith
         Sources = Map.empty
         Version = 0L
         Loaded = None
+        Compiler = new Staying.Staying(Path.Combine(project, InMemory))
     }
 
 let start (project: string) (library: Native.Own) : Result<State, Diagnostic list> =

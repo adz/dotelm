@@ -52,7 +52,11 @@ let serve
         do! Network.serve mostClients (converse handle turn) listener
     }
     |> Flow.scoped
-    |> Flow.ensuring (Flow.sync (fun () -> state.Value.Loaded |> Option.iter (fun it -> (it :> IDisposable).Dispose())))
+    |> Flow.ensuring (
+        Flow.sync (fun () ->
+            (state.Value.Compiler :> IDisposable).Dispose()
+            state.Value.Loaded |> Option.iter (fun it -> (it :> IDisposable).Dispose()))
+    )
 
 /// Connects to a running compiler for as long as the work takes. Axial waits a second for one that is not there.
 let connected (pipe: string) (work: Connection -> Flow<'env, NetworkError, 'value>) =

@@ -346,7 +346,7 @@ let private ready
     }
 
 /// Writes texts where the compiler can read them, for as long as the work goes on. Each has its path in the project.
-let private withTexts (texts: (string * string) list) (work: Given list -> Flow<Host, string, 'result>) =
+let withTexts (texts: (string * string) list) (work: Given list -> Flow<Host, string, 'result>) =
     if texts.IsEmpty then
         work []
     else
@@ -379,6 +379,18 @@ let said project (library: Own) part (texts: (string * string) list) wanted : Fl
             withTexts texts (fun changed ->
                 written program (withRules library wanted) (given @ forTests) (lastCounts (own @ changed))
                 |> Flow.mapError (refused "The compiler in Elm"))
+}
+
+/// Starts the compiler so that it stays, and gives `start` its program and arguments. The files with these texts are
+/// the whole project, and are there until `start` is done. Nothing when a library is wrong.
+let staying project (library: Own) texts (start: string -> string list -> Flow<Host, string, 'result option>) = flow {
+    match! ready project library [] with
+    | Error _ -> return None
+    | Ok(program, given, _) ->
+        return!
+            withTexts texts (fun own ->
+                [ withRules library "stay"; yield! List.map argument given; "--"; yield! List.map argument own ]
+                |> start program)
 }
 
 /// Every error in this part of the project.

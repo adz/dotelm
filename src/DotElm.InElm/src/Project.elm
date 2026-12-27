@@ -13,6 +13,7 @@ module Project exposing
     , mistakes
     , reached
     , runAgain
+    , whole
     )
 
 {-| Checks a whole project: finds out what depends on what, and checks each module after everything it imports.
@@ -136,11 +137,18 @@ editor extent settings catalog written =
     run extent False settings catalog written |> analysisOf
 
 
-{-| The check of what a project reaches, from which `runAgain` can go on.
+{-| The check of what a project reaches.
 -}
 reached : Settings -> Catalog -> List Written -> Run
 reached =
     run Reached False
+
+
+{-| The check of a project and of all libraries, which an editor also asks about. `runAgain` can go on from it.
+-}
+whole : Settings -> Catalog -> List Written -> Run
+whole =
+    run Everything False
 
 
 {-| What an editor can ask about a check.
@@ -283,7 +291,8 @@ type Extent
 {-| What a check knew and what came of it. `views` has the modules that each package can import.
 -}
 type alias Run =
-    { plan : Plan
+    { extent : Extent
+    , plan : Plan
     , sources : Dict Key Source
     , views : Dict String (Dict (List String) (List ModuleId))
     , done : Dict Key Done
@@ -332,21 +341,15 @@ run extent needsCore settings catalog written =
         views =
             viewsOf settings catalog sources
 
+        listing =
+            if needsCore then
+                Dict.values catalog.contents |> List.map (.home >> keyOf)
+
+            else
+                []
+
         modules =
-            case extent of
-                Everything ->
-                    Dict.map (\_ -> moduleOf catalog views) sources
-
-                Reached ->
-                    let
-                        listing =
-                            if needsCore then
-                                Dict.values catalog.contents |> List.map (.home >> keyOf)
-
-                            else
-                                []
-                    in
-                    reachedFrom listing (\key -> Dict.get key sources |> Maybe.map (moduleOf catalog views)) sources
+            modulesIn extent listing (\key -> Dict.get key sources |> Maybe.map (moduleOf catalog views)) sources
 
         plan =
             { settings = settings, catalog = catalog, modules = modules, needsCore = needsCore }
@@ -354,7 +357,8 @@ run extent needsCore settings catalog written =
         wave groups before =
             groups |> List.concatMap (group plan before) |> List.foldl (\( key, done ) -> Dict.insert key done) before
     in
-    { plan = plan
+    { extent = extent
+    , plan = plan
     , sources = sources
     , views = views
     , done = groupsOf plan |> wavesOf plan |> List.foldl wave Dict.empty
@@ -370,6 +374,20 @@ viewsOf settings catalog sources =
         |> Dict.fromList
 
 
+{-| The modules to check. `listing` counts as reached too.
+-}
+modulesIn : Extent -> List Key -> (Key -> Maybe Module) -> Dict Key Source -> Dict Key Module
+modulesIn extent listing find sources =
+    case extent of
+        Everything ->
+            Dict.keys sources
+                |> List.filterMap (\key -> find key |> Maybe.map (Tuple.pair key))
+                |> Dict.fromList
+
+        Reached ->
+            reachedFrom listing find sources
+
+
 {-| The project's own modules, those in the listing, and all that they lead to.
 -}
 reachedFrom : List Key -> (Key -> Maybe Module) -> Dict Key Source -> Dict Key Module
@@ -383,7 +401,7 @@ reachedFrom listing find sources =
 
 {-| What `run` gives for the project after these files were written anew and those with these names were deleted. A
 module is only checked again when it changed, or when what a module that it imports offers did. It is for a check
-without core, of what the project reaches.
+without core.
 -}
 runAgain : List (List String) -> List Written -> Run -> Run
 runAgain deleted written before =
@@ -419,7 +437,7 @@ runAgain deleted written before =
                     Dict.get key sources |> Maybe.map (moduleOf catalog views)
 
         modules =
-            reachedFrom [] find sources
+            modulesIn before.extent [] find sources
 
         plan =
             { settings = settings, catalog = catalog, modules = modules, needsCore = False }
@@ -427,7 +445,8 @@ runAgain deleted written before =
         isKept key =
             isSameSet && not (Dict.member key rewritten)
     in
-    { plan = plan
+    { extent = before.extent
+    , plan = plan
     , sources = sources
     , views = views
     , done =

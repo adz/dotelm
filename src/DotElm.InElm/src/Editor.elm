@@ -19,11 +19,11 @@ import Told
 -- DISPATCH
 
 
-answer : Settings -> Catalog -> List Written -> List String -> String
-answer settings catalog written question =
+answer : Settings -> Catalog -> List Written -> Project.Analysis -> List String -> String
+answer settings catalog written analysis question =
     let
         state =
-            stateOf settings catalog written (Project.editor Project.Everything settings catalog written)
+            stateOf settings catalog written analysis
     in
     case question of
         [ "search", text ] ->

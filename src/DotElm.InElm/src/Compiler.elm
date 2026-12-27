@@ -81,7 +81,14 @@ compiled wanted libraries files =
                         answer =
                             case words of
                                 "editor" :: question ->
-                                    Ok (Editor.answer settings catalog (List.map written files) question)
+                                    let
+                                        sources =
+                                            List.map written files
+
+                                        analysis =
+                                            Project.editor Project.Everything settings catalog sources
+                                    in
+                                    Ok (Editor.answer settings catalog sources analysis question)
 
                                 "service" :: changed ->
                                     Ok (forService options settings catalog files changed)
@@ -189,10 +196,10 @@ talk wanted libraries files =
             compiled wanted libraries files |> (\( isGood, text ) -> Ends isGood text)
 
 
-{-| Checks the project once, and then tells after any edits what `service` tells. The answers it waits for are the words
-of `service`, and after them the path and the text of every file that isn't as it was at the start. `--without=` has the
-paths of those that are gone. The part in C asks each time in a copy of the program, so what was checked at the start
-stays as it is.
+{-| Checks the project once, and then answers `service` and `editor` after any edits. The answers it waits for are
+the words of the question, and after them the path and the text of every file that isn't as it was at the start.
+`--without=` has the paths of those that are gone. The part in C asks each time in a copy of the program, so what
+was checked at the start stays as it is.
 -}
 staying : List String -> Catalog -> List ( String, String ) -> Reply
 staying options catalog files =
@@ -201,7 +208,7 @@ staying options catalog files =
             settingsOf options
 
         start =
-            Project.reached settings catalog (List.map written files)
+            Project.whole settings catalog (List.map written files)
 
         startNotices =
             files |> List.map (\file -> ( Tuple.first file, noticesIn file )) |> Dict.fromList
@@ -213,7 +220,7 @@ staying options catalog files =
             case given of
                 question :: changed ->
                     let
-                        ( asked, paths ) =
+                        ( asked, words ) =
                             String.words question |> List.partition (String.startsWith "--")
 
                         gone =
@@ -235,7 +242,10 @@ staying options catalog files =
                                 |> Dict.union (Dict.fromList rewritten)
                                 |> Dict.toList
 
-                        notices =
+                        sources =
+                            List.map written current
+
+                        notices _ =
                             gone
                                 |> List.foldl Dict.remove startNotices
                                 |> Dict.union
@@ -246,12 +256,19 @@ staying options catalog files =
                                 |> Dict.values
                                 |> List.concat
                     in
-                    paths
-                        |> List.drop 1
-                        |> List.map spaced
-                        |> wantedPages asked
-                        |> Editor.service settings catalog (List.map written current) now notices
-                        |> Ends True
+                    case words of
+                        "editor" :: about ->
+                            Editor.answer settings catalog sources (Project.analysisOf now) about |> Ends True
+
+                        "service" :: paths ->
+                            paths
+                                |> List.map spaced
+                                |> wantedPages asked
+                                |> Editor.service settings catalog sources now (notices ())
+                                |> Ends True
+
+                        _ ->
+                            Ends False "A running compiler can't answer this."
 
                 [] ->
                     Ends False "Nothing was asked."

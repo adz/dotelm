@@ -135,12 +135,17 @@ static void without_threads(void) {
   job_is_there = job_is_done = (pthread_cond_t)PTHREAD_COND_INITIALIZER;
 }
 
-// The answer comes after a line with its size and whether it is good.
+// The answer is one line: whether it is good, and the text. That has no line ends of its own.
 static void tell(int is_good, V text) {
   size_t size;
   unsigned char* bytes = bytes_of_text(text, &size, 0);
-  printf("%d %zu\n", is_good, size);
-  fwrite(bytes, 1, size, stdout);
+  fputs(is_good ? "1 " : "0 ", stdout);
+  for (size_t i = 0; i < size; i++) {
+    unsigned char c = bytes[i];
+    if (c == '\\' || c == '\n' || c == '\r') putc_unlocked('\\', stdout);
+    putc_unlocked(c == '\n' ? 'n' : c == '\r' ? 'r' : c, stdout);
+  }
+  putc_unlocked('\n', stdout);
   fflush(stdout);
 }
 
@@ -171,7 +176,7 @@ static int stay(V answer) {
     int end = 0;
     while (waitpid(copy, &end, 0) < 0) {}
     // It has said why on the error output.
-    if (end) puts("0 0");
+    if (end) puts("0 ");
     for (long i = 0; i < count; i++) free(lines[i]);
     free(lines);
     free(line);

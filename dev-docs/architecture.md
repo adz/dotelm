@@ -53,8 +53,12 @@ People and agents edit in a loop, so a fast, complete answer is part of the desi
 
 - **Checking is its own operation.** It generates no C# and starts no .NET compile.
 - **Commands ask a background process**, which keeps the project's text and reads only the files that changed.
-- **A check reads and checks every module that the program reaches,** on all cores, whatever the edit was. The answer cannot
-  depend on what was asked before. The price is that its time grows with the project.
+- **For editors and `dotelm serve` one compiler stays running** (`Staying.fs`, wish `stay`). It checks the whole project once
+  and remembers each module. After an edit it checks only the changed modules and those that import one whose types changed.
+  It answers each question in a copy of itself (`fork`) that then ends, so an answer cannot depend on the questions before it
+  and nothing has to be given back. What it cannot answer, a new compiler does.
+- **`dotelm check` still reads and checks every module that the program reaches,** on all cores, whatever the edit was. The
+  price is that its time grows with the project.
 - **A build makes one assembly of the whole program,** and loads it in a fresh collectible load context.
 - **Every independent error is reported at once**, as readable text and as a short structured form with the same content: place,
   expected, found, likely fix.
