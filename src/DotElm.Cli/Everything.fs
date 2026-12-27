@@ -65,21 +65,11 @@ let together (rules: Checks.Report) (tests: Verification.Report option) : Answer
     let report = { tests with Results = List.map proof rules.Answers @ tests.Results }
     { Report = report; Says = not report.Results.IsEmpty; Kept = rules.Reused }
 
-/// What can be proved of a project that the compiler in Elm checked. It is kept in `memory`.
-let proveCore
-    (checkerOf: Map<GlobalName, GlobalName> -> Checks.Checker)
-    (program: Core.CoreRead.Program)
-    (memory: Remembered.Place option)
-    : Checks.Report =
-    let checker = checkerOf program.Contents
-    let before = memory |> Option.map (Remembered.load >> Host.get) |> Option.defaultValue Remembered.nothing
-    checker.Remember before.Proofs
-    let rules =
-        Timing.step "proving the rules" (fun () -> prove (fun quick -> Ok(checker.Run(program.Modules, quick = quick))))
-        |> Result.defaultWith (fun () -> invalidOp "A program that was read has no errors.")
-    let proofs = checker.Kept |> Seq.map (fun entry -> entry.Key, entry.Value) |> List.ofSeq
-    memory |> Option.iter (fun place -> Remembered.save place { before with Proofs = proofs } |> Host.get)
-    rules
+/// What can be proved of a project that the compiler in Elm checked. With the same checker again, what a change can't
+/// touch stands.
+let proveCore (checker: Checks.Checker) (program: Core.CoreRead.Program) : Checks.Report =
+    Timing.step "proving the rules" (fun () -> prove (fun quick -> Ok(checker.Run(program.Modules, quick = quick))))
+    |> Result.defaultWith (fun () -> invalidOp "A program that was read has no errors.")
 
 /// Repeats kept recordings in the project. Modules are only lowered when the project has some.
 type RecordingCheck =
@@ -155,6 +145,9 @@ type Checker
                 answer
             else
                 { answer with Report = { answer.Report with Results = answer.Report.Results @ found }; Says = true }
+
+    /// Proofs that were found elsewhere, so that they need not be found again.
+    member internal _.Know(found: (GlobalName * Checks.KeptProof) list) = proofs.Checker.Remember found
 
     /// Changes the program that was checked last in small ways for as long as it may, and gives the changes that
     /// nothing noticed. That is done where its text is new since the last time, or where something was missing then,

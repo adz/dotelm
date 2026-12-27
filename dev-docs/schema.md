@@ -1,6 +1,6 @@
 # Schemas
 
-`builtin/schema` describes a type in a value beside it, as Reified does for F#. The type stays plain. The value is
+`packages/schema` describes a type in a value beside it, as Reified does for F#. The type stays plain. The value is
 ordinary Elm: the compiler does nothing special for it. It reads and writes JSON, and gives a JSON Schema.
 
 What it cannot find: two fields of one type that are swapped, two fields with one name in the JSON, and a schema that

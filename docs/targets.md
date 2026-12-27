@@ -39,7 +39,7 @@ Name its folder in `dotelm.json`, beside `elm.json`. Every command and every tar
 | The library is | It has | Read |
 | --- | --- | --- |
 | Elm | `elm.json` and `src/` | |
-| .NET code that Elm calls | also a `foreign module` and one .NET project | [boundary.md](boundary.md) |
+| .NET code that Elm calls | also a `foreign module` and one .NET project | [boundary.md](boundary.md), [foreign.md](foreign.md) |
 | A NuGet package or an assembly | the same: refer to the package in that .NET project | [boundary.md](boundary.md) |
 
 `dotelm bind` writes the foreign module for an assembly that you have. Libraries in C cannot be linked yet.

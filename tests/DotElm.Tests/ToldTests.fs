@@ -38,7 +38,7 @@ let private same (files: (string * string) list) =
             Listed = None
         }
         let catalog =
-            Catalogs.loadWith Project.libraries Libraries.builtIn
+            Catalogs.loadWith Project.libraries Libraries.official
             |> value
             |> fun catalog -> Catalogs.forProject folder catalog |> value
         let ours = (Session.check sources catalog).Diagnostics

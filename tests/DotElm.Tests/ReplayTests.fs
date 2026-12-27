@@ -9,7 +9,7 @@ open Xunit
 
 let private invoke arguments = Screen.capture (fun () -> Program.main (List.toArray arguments))
 
-let private tankSource = File.ReadAllText(Path.Combine(Libraries.root, "builtin/new/control/src/Tank.elm"))
+let private tankSource = File.ReadAllText(Path.Combine(Libraries.root, "templates/control/src/Tank.elm"))
 
 let private project (source: string) (action: string -> unit) =
     let folder = Directory.CreateTempSubdirectory("dotelm-replay-")

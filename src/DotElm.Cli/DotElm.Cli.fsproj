@@ -8,6 +8,9 @@
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="DotElm.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <Compile Include="Collector.fs" />
     <Compile Include="Host.fs" />
     <Compile Include="Say.fs" />
@@ -43,6 +46,7 @@
     <Compile Include="TestSuite.fs" />
     <Compile Include="Remembered.fs" />
     <Compile Include="Everything.fs" />
+    <Compile Include="Quick.fs" />
     <Compile Include="Docs.fs" />
     <Compile Include="Uses.fs" />
     <Compile Include="Inspect.fs" />
@@ -65,15 +69,15 @@
     <ProjectReference Include="../DotElm.Compiler/DotElm.Compiler.fsproj" />
     <ProjectReference Include="../DotElm.Core/DotElm.Core.csproj" />
     <ProjectReference Include="../DotElm.Runtime/DotElm.Runtime.csproj" />
-    <ProjectReference Include="../../builtin/connection/DotElm.Connection.fsproj" />
-    <ProjectReference Include="../../builtin/control/DotElm.Control.fsproj" />
-    <ProjectReference Include="../../builtin/filesystem/DotElm.Files.fsproj" />
-    <ProjectReference Include="../../builtin/settings/DotElm.Start.fsproj" />
-    <ProjectReference Include="../../builtin/terminal/DotElm.Terminal.csproj" />
-    <ProjectReference Include="../../builtin/web/DotElm.Web.fsproj" />
+    <ProjectReference Include="../../packages/connection/DotElm.Connection.fsproj" />
+    <ProjectReference Include="../../packages/control/DotElm.Control.fsproj" />
+    <ProjectReference Include="../../packages/filesystem/DotElm.Files.fsproj" />
+    <ProjectReference Include="../../packages/settings/DotElm.Start.fsproj" />
+    <ProjectReference Include="../../packages/terminal/DotElm.Terminal.csproj" />
+    <ProjectReference Include="../../packages/web/DotElm.Web.fsproj" />
     <!-- The program finds these beside itself, so it needs nothing from this repository to run. -->
-    <Content Include="../../builtin/*/elm.json;../../builtin/*/src/**/*.elm" Link="libraries/builtin/$([MSBuild]::MakeRelative($(MSBuildThisFileDirectory)../../builtin/, %(FullPath)))" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="../../builtin/new/**/*" Exclude="../../builtin/new/**/bin/**;../../builtin/new/**/obj/**;../../builtin/new/**/packages.lock.json" Link="libraries/new/$([MSBuild]::MakeRelative($(MSBuildThisFileDirectory)../../builtin/new/, %(FullPath)))" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../packages/*/elm.json;../../packages/*/src/**/*.elm" Link="libraries/packages/$([MSBuild]::MakeRelative($(MSBuildThisFileDirectory)../../packages/, %(FullPath)))" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../templates/**/*" Exclude="../../templates/**/bin/**;../../templates/**/obj/**;../../templates/**/packages.lock.json" Link="libraries/new/$([MSBuild]::MakeRelative($(MSBuildThisFileDirectory)../../templates/, %(FullPath)))" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../docs/programs.md;../../docs/web.md;../../docs/language.md;../../docs/grammar.md;../../docs/checks.md;../../docs/test.md;../../docs/codes.md;../../docs/mutate.md" Link="libraries/new/app/docs/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../docs/control.md;../../docs/modbus.md;../../docs/messages.md;../../docs/language.md;../../docs/grammar.md;../../docs/checks.md;../../docs/test.md;../../docs/codes.md;../../docs/mutate.md" Link="libraries/new/control/docs/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../docs/library/*.md" Link="libraries/new/app/docs/library/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

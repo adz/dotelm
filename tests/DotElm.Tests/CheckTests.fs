@@ -306,12 +306,13 @@ let ``the last good answer is given again while nothing changed, and only then``
             Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
             File.WriteAllText(path, text)
         // Checking writes what it found out, and giving an answer again doesn't.
-        let found = Path.Combine(folder, "obj", "dotelm", "checked")
+        // The compiler in Elm and the one in F# have a file each.
+        let found = [ for name in [ "checked"; "checked-quick" ] -> Path.Combine(folder, "obj", "dotelm", name) ]
         let check more =
-            Directory.CreateDirectory(Path.GetDirectoryName found) |> ignore
-            File.Delete found
+            Directory.CreateDirectory(Path.GetDirectoryName found.Head) |> ignore
+            List.iter File.Delete found
             let code, output, _ = VerificationTests.invoke ([ "check"; "--project"; folder ] @ more)
-            code, output, File.Exists found
+            code, output, List.exists File.Exists found
         let first = check []
         let code, output, _ = first
         Assert.Equal((0, true), (code, output.Contains "OK: 3 rules proved, 1 test passed."))

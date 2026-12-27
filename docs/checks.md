@@ -84,6 +84,26 @@ obey congruence. Abstract counterexamples are not failures: only real compiled r
 contracts, result rules and reached precondition obligations must first be proved transitively. Changes invalidate
 conditional answers. Recursive/list-valued summaries are not established by this abstraction and remain unknown.
 
+## Calls in the right order
+
+A proof can't look into a `Task`. Where calls to .NET in a wrong order can damage data, write the order as ordinary Elm,
+like an `update` for the library: its messages are the replies, and what it asks for next is a type of your own.
+
+```elm
+op : Phase statement -> Maybe (Op statement)
+next : Reply -> Phase statement -> Phase statement
+```
+
+One small function calls .NET for each `Op` and passes the reply to `next`. The rules are about `op` and `next`.
+
+In dotelm's repository, `examples/web/library` does this for database statements that all happen or none. Its checks are
+proved for any number of statements and any reply: each call is allowed when it is made, no statement is skipped, and it
+ends as committed only after a commit that worked.
+
+The proof is about the order. That SQLite answers truthfully is tested, with random statements against a real database.
+Let the library say what it can about its own state, so that Elm does not have to guess: here each reply says whether a
+transaction is open, because SQLite can undo one by itself.
+
 ## Primitives
 
 Cases run with every function of the packages that come with dotelm, but for `Debug.log` and what needs a service. They

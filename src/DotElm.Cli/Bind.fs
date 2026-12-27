@@ -29,7 +29,6 @@ type Request = {
     Package: string
     Module: string
     Namespace: string
-    Assemblies: string list
     /// Elm name and .NET full name of each class that Elm passes around without looking into it.
     Types: (string * string) list
     /// The Elm names of those that can take several calls at once.
@@ -142,7 +141,6 @@ let read (json: string) : Result<Request, string> =
                 Package = package
                 Module = name
                 Namespace = text root "namespace" |> Option.defaultValue (name.Replace(".", ""))
-                Assemblies = all "assemblies" |> List.map _.GetString()
                 Types = types |> List.map (fun (elm, dotnet, _) -> elm, dotnet)
                 Shared = [
                     for elm, _, shared in types do
@@ -376,19 +374,21 @@ let private lastDot (text: string) =
         | _ -> ()
     found
 
-/// `System.IO.Path.Combine(System.String, System.String)`, `System.IO.StringReader..ctor(System.String)`, or a name
-/// alone when it has no overloads. A generic class or method is given its types: `Enumerable.Distinct<System.String>`.
-let private findMember assemblies (wanted: Wanted) : Result<MethodBase, string> =
-    let spec = wanted.Method
+/// The class of a method, its name, and its parameter types if they are given.
+let private parted (spec: string) =
     let named, parameters =
         match spec.IndexOf '(' with
         | -1 -> spec, None
         | at -> spec[.. at - 1], Some(parameterTypes (spec[at + 1 ..].TrimEnd ')'))
-    let typeName, name =
-        if named.EndsWith "..ctor" then
-            named[.. named.Length - 7], ".ctor"
-        else
-            named[.. lastDot named - 1], named[lastDot named + 1 ..]
+    if named.EndsWith "..ctor" then
+        named[.. named.Length - 7], ".ctor", parameters
+    else
+        named[.. lastDot named - 1], named[lastDot named + 1 ..], parameters
+
+/// `System.IO.Path.Combine(System.String, System.String)`, `System.IO.StringReader..ctor(System.String)`, or a name
+/// alone when it has no overloads. A generic class or method is given its types: `Enumerable.Distinct<System.String>`.
+let private findMember assemblies (wanted: Wanted) : Result<MethodBase, string> =
+    let typeName, name, parameters = parted wanted.Method
     let name, types = generic name
     match findType assemblies typeName with
     | None -> Error $"there is no type {typeName}"
@@ -526,9 +526,15 @@ let private callOf (objects: Map<string, Type -> Shape>) (wanted: Wanted) (found
             ValueTask = valueTask
         }
 
-/// Finds every method of the list. One that cannot be bound is left out, with the reason.
-let bind (request: Request) : Bound =
-    let assemblies = request.Assemblies |> List.map Assembly.LoadFrom
+/// Whether .NET itself has every class that the list names.
+let private isKnown (request: Request) =
+    List.map snd request.Types
+    @ (request.Functions |> List.map (fun wanted -> let owner, _, _ = parted wanted.Method in owner))
+    |> List.forall (findType [] >> Option.isSome)
+
+/// Finds every method of the list, in .NET and in these assemblies. One that cannot be bound is left out, and it says
+/// why.
+let bind (assemblies: Assembly list) (request: Request) : Bound =
     let handles =
         request.Types
         |> List.filter (fun (_, dotnet) -> findType assemblies dotnet |> Option.exists isClosed)
@@ -974,7 +980,8 @@ let doubts (bound: Bound) = [
 
 /// Writes both files, or only says whether they are current. Gives the exit code.
 let private make check (list: string) library (request: Request) : Flow<Host, string, int> = flow {
-    let bound = bind request
+    let! references = if isKnown request then Flow.succeed [] else Libraries.references library
+    let bound = bind (references |> List.map Assembly.LoadFrom) request
     let source = Path.GetFileName list
     let elm, code = files library request
     let wanted = [ elm, elmModule source request bound; code, csharpFile source request bound ]

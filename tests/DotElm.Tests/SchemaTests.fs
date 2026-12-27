@@ -108,7 +108,7 @@ let private withSchema =
         (let files =
             Map.ofList [
                 for path in [ "elm.json"; "src/Schema.elm" ] do
-                    path, File.ReadAllText(Path.Combine(root, "builtin/schema", path))
+                    path, File.ReadAllText(Path.Combine(root, "packages/schema", path))
             ]
          Bootstrap.extend "schema" files catalog.Value |> Result.defaultWith (Diagnostics.text >> failwith))
 

@@ -1,4 +1,4 @@
-module Suites exposing (hasRules, path, source)
+module Suites exposing (hasRules, path, source, told)
 
 {-| How the tests of a project get to run. A small module is written that names all of them, and Test.DotElm, which
 dotelm adds to the test library, runs the one that is asked for.
@@ -25,6 +25,41 @@ where the source of a module is.
 source : (ModuleId -> String) -> List Module -> String
 source pathOf modules =
     let
+        { roots, unused } =
+            testsIn pathOf modules
+    in
+    text
+        (roots |> List.map (root pathOf))
+        (unused |> List.map (place pathOf))
+        (homes roots)
+
+
+{-| The same tests for the tool, one on each line, so that it knows them without running anything. The roots are in the
+order in which the program has them.
+-}
+told : (ModuleId -> String) -> List Module -> List String
+told pathOf modules =
+    let
+        { roots, unused } =
+            testsIn pathOf modules
+
+        line kind item =
+            [ ".test"
+            , kind
+            , numbersOf item.range |> List.map String.fromInt |> String.join ","
+            , fullName item
+            , pathOf item.home
+            ]
+                |> String.join " "
+    in
+    List.map (line "root") roots ++ List.map (line "unused") unused
+
+
+{-| The exposed tests of the project, and values with tests that none of those gets to.
+-}
+testsIn : (ModuleId -> String) -> List Module -> { roots : List Written, unused : List Written }
+testsIn pathOf modules =
+    let
         written =
             modules
                 |> List.filter (\{ home } -> home.package == "app" && String.startsWith "tests/" (pathOf home))
@@ -42,10 +77,7 @@ source pathOf modules =
         isUnused { definition } =
             not (Set.member (keyOf definition.name) reached) && holdsTests (typeOf definition.body)
     in
-    text
-        (roots |> List.map (root pathOf))
-        (written |> List.filter isUnused |> List.map (place pathOf))
-        (homes roots)
+    { roots = roots, unused = List.filter isUnused written }
 
 
 {-| Whether anything has to be proved: a condition or an invariant anywhere, or an exposed property.
@@ -203,20 +235,21 @@ fullName { definition } =
 
 placeOf : (ModuleId -> String) -> Written -> String
 placeOf pathOf { home, range } =
-    let
-        numbers =
-            case range of
-                Just (Range start line column finish lastLine lastColumn) ->
-                    [ start, line, column, finish, lastLine, lastColumn ]
-
-                Nothing ->
-                    []
-    in
     "{ path = "
         ++ quoted (pathOf home)
         ++ ", range = [ "
-        ++ String.join ", " (List.map String.fromInt numbers)
+        ++ String.join ", " (List.map String.fromInt (numbersOf range))
         ++ " ] }"
+
+
+numbersOf : Maybe Range -> List Int
+numbersOf range =
+    case range of
+        Just (Range start line column finish lastLine lastColumn) ->
+            [ start, line, column, finish, lastLine, lastColumn ]
+
+        Nothing ->
+            [ 0, 1, 1, 0, 1, 1 ]
 
 
 quoted : String -> String

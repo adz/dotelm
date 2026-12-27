@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Axial.Guardrails" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="Settings.fs" />
+    <PackageReference Include="Axial.Console" />
+    <ProjectReference Include="../../src/DotElm.Core/DotElm.Core.csproj" />
+  </ItemGroup>
+</Project>

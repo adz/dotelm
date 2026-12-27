@@ -676,7 +676,8 @@ let private wrongSources = [
 let private repositorySources () =
     let folders = [
         Path.Combine(root, "vendor")
-        Path.Combine(root, "builtin")
+        Path.Combine(root, "packages")
+        Path.Combine(root, "templates")
         Path.Combine(root, "src/DotElm.InElm/src")
         Path.Combine(root, "examples")
     ]

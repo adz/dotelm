@@ -24,7 +24,7 @@ let private root =
         if File.Exists(Path.Combine(folder, "DotElm.slnx")) then folder else up (Path.GetDirectoryName folder)
     up AppContext.BaseDirectory
 
-let private folder name = Path.Combine(root, "builtin", name)
+let private folder name = Path.Combine(root, "packages", name)
 
 let internal buildSources (main: string) (tank: string) =
     let catalog =

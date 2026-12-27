@@ -1,7 +1,7 @@
 # Working in this repository
 
-This is a compiler for Elm 0.19 with a prover, the `dotelm` command, and the libraries in `builtin/`. It makes .NET assemblies,
-and native programs through C. The only additions to the language are `requires`, `ensures` and `invariant`: conditions
+This is a compiler for Elm 0.19 with a prover, the `dotelm` command, and its official libraries in `packages/`. It makes
+.NET assemblies, and native programs through C. The only additions to the language are `requires`, `ensures` and `invariant`: conditions
 that never change what a program does. Servers, sign-in, storage, clustering and user interfaces belong to projects that use it.
 
 ## Before you start
@@ -47,7 +47,7 @@ only when you cannot tell and the choice matters to your task.
 - No single letters or private abbreviations, also in lambdas and patterns, except type parameters and short loop counters.
 - One thing has one name; if a comment only explains a name, improve the name and drop the comment.
 - Not long for its own sake: no types in names, no words that repeat the module.
-- `mise run affected` builds and runs the tests that a change can affect. When `builtin/`, `src/DotElm.InElm` or the compiler
+- `mise run affected` builds and runs the tests that a change can affect. When `packages/`, `src/DotElm.InElm` or the compiler
   changes, that has to include `ElmNativeTests`.
 - `mise run check` builds and tests everything, and alone covers the scores of the prover, the speed limits and installing.
   Run it once a day when something changed, and before a release. Its speed limits need the machine to itself.

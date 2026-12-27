@@ -170,7 +170,7 @@ ask of the computer. `carry_out` in `native/tasks.h` is a loop that does the fir
 function. Only what is asked of the computer has effects, in `files.h`, `terminal.h` and `connection.h`, and that
 code decides nothing. All of it is on one thread. Waiting for a time and stopping are not there yet.
 
-`builtin/connection` shows how to add effects: a hidden `foreign module` with a few operations, each written in C and on
+`packages/connection` shows how to add effects: a hidden `foreign module` with a few operations, each written in C and on
 .NET, and ordinary Elm on top. Every operation that can wait has a time limit. In C it connects to addresses only, since
 looking up a name can take longer than any limit.
 

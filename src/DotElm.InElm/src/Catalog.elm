@@ -295,8 +295,8 @@ draft files text =
 ownFolder : String -> Maybe String
 ownFolder path =
     case String.split "/" path of
-        [ "builtin", folder, "elm.json" ] ->
-            Just ("builtin/" ++ folder)
+        [ "packages", folder, "elm.json" ] ->
+            Just ("packages/" ++ folder)
 
         _ ->
             Nothing
@@ -318,7 +318,7 @@ ownDraft files folder =
 
         -- Errors and faults name these files without the folder that all of them are in.
         asShown item =
-            { item | path = String.dropLeft (String.length "builtin/") item.path }
+            { item | path = String.dropLeft (String.length "packages/") item.path }
 
         drafted manifest name version =
             let

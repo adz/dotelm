@@ -377,7 +377,7 @@ let ``a flat array gives what Array gives, also when old ones are kept`` () =
     let files =
         Map.ofList [
             for path in [ "elm.json"; "src/FlatArray.elm" ] do
-                path, File.ReadAllText(Path.Combine(root, "builtin/flat-array", path))
+                path, File.ReadAllText(Path.Combine(root, "packages/flat-array", path))
         ]
     let catalog =
         Bootstrap.extend "flat-array" files GenerateTests.catalog.Value

@@ -24,7 +24,7 @@ let private root =
 let private build (sources: (string * string) list) =
     let catalog =
         [ "connection"; "control"; "messages"; "modbus"; "settings" ]
-        |> List.map (fun name -> Path.Combine(root, "builtin", name))
+        |> List.map (fun name -> Path.Combine(root, "packages", name))
         |> DotElm.Cli.Catalogs.loadWith root
         |> DotElm.Cli.Host.run
         |> Result.defaultWith (Diagnostics.text >> failwith)

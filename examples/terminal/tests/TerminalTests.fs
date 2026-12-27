@@ -16,7 +16,7 @@ let private folder = Path.Combine(root, "examples", "terminal")
 let private image =
     lazy
         (let catalog =
-            DotElm.Cli.Catalogs.loadWith root [ Path.Combine(root, "builtin", "terminal") ]
+            DotElm.Cli.Catalogs.loadWith root [ Path.Combine(root, "packages", "terminal") ]
             |> DotElm.Cli.Host.run
             |> function
                 | Ok value -> value

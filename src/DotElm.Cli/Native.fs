@@ -38,10 +38,14 @@ let private under (folder: string) (name: string) (pattern: string) : Flow<Host,
             { Name = $"{name}/" + Path.GetRelativePath(folder, path).Replace('\\', '/'); Path = path }
     ])
 
+/// What the names of all libraries begin with.
+[<Literal>]
+let private InPackages = "packages/"
+
 /// The Elm of a library, under the name that the compiler looks for libraries by.
 let private library (folder: string) : Flow<Host, string, Given list> = flow {
     let folder = Path.GetFullPath folder
-    let name = "builtin/" + Path.GetFileName folder
+    let name = InPackages + Path.GetFileName folder
     let! modules = under (Path.Combine(folder, "src")) $"{name}/src" "*.elm"
     return { Name = $"{name}/elm.json"; Path = Path.Combine(folder, "elm.json") } :: modules
 }
@@ -154,7 +158,7 @@ let private bootstrapped (own: Given list) : Flow<Host, string, string> = flow {
 }
 
 /// The code of the libraries that come with the tool.
-let private provided = typeof<Order>.Assembly :: Libraries.builtInCode
+let private provided = typeof<Order>.Assembly :: Libraries.officialCode
 
 /// Where this version of the compiler is, or will be. Beside it is what those libraries provide.
 let private place: Flow<Host, string, Given list * string> = flow {
@@ -263,11 +267,11 @@ let private ready project (library: Own) parts : Flow<Host, string, (string * Gi
     let! there = FileSystem.fileExists program |> Flow.mapError string
     let! areSound =
         if there && not library.Folders.IsEmpty then
-            Catalogs.areSound Project.libraries (Libraries.builtIn @ library.Folders)
+            Catalogs.areSound Project.libraries (Libraries.official @ library.Folders)
         else
             Flow.succeed there
     if areSound then
-        let! given, own = files project (Libraries.builtIn @ library.Folders) parts
+        let! given, own = files project (Libraries.official @ library.Folders) parts
         return Some(program, given, own)
     else
         return None
@@ -301,7 +305,10 @@ let errors project library isLibrary part : Flow<Host, string, string option> =
 let core project library part : Flow<Host, string, (string * Map<string, string>) option> =
     // What it writes has the path of a library's module without where the libraries are.
     let named file =
-        (if file.Name.StartsWith("builtin/", StringComparison.Ordinal) then file.Name.Substring 8 else file.Name),
+        (if file.Name.StartsWith(InPackages, StringComparison.Ordinal) then
+             file.Name.Substring InPackages.Length
+         else
+             file.Name),
         file.Path
     asked project library part "core"
     |> Flow.map (Option.map (fun (answer, given) -> answer, given |> List.map named |> Map.ofList))

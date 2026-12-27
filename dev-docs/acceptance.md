@@ -71,7 +71,7 @@ One path value both matches requests and makes links. A link with a missing or w
 Use `Path.s "customers" |> Path.slash Path.int` for `customer : Path (Int -> a) a`, a handler
 `showCustomer : Int -> Task Problem Response`, `Web.get customer showCustomer`, and `Path.link customer 42`
 producing `/customers/42`. Application libraries use named composition functions rather than declaring `</>`;
-see [boundary.md](../docs/boundary.md#routes).
+see [web.md](../docs/web.md).
 
 A test searches compiler code for names from these modules and finds none. If a boundary case needs a compiler change,
 fix the design rather than add a program-specific exception.

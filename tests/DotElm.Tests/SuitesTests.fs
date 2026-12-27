@@ -16,11 +16,11 @@ open DotElm.Core
 open DotElm.Tests.Libraries
 open Xunit
 
-let private assemblies = typeof<Order>.Assembly :: Libraries.builtInCode
+let private assemblies = typeof<Order>.Assembly :: Libraries.officialCode
 
 let private catalog =
     lazy
-        (Catalogs.loadWith Project.libraries Libraries.builtIn
+        (Catalogs.loadWith Project.libraries Libraries.official
          |> Host.run
          |> Result.bind Project.withTests
          |> Result.defaultWith (Diagnostics.text >> failwith))
@@ -44,6 +44,7 @@ let private both folder =
     let quick =
         Assembled.tests id "Tests" folder none false sources
         |> Option.defaultWith (fun () -> failwith "refused")
+        |> fun (image, _, _) -> image
         |> started
     let described (root: TestAdapter.Root) =
         let start, finish = root.Range.Start, root.Range.End
@@ -84,7 +85,7 @@ let private both folder =
     List.ofSeq answers
 
 [<Theory>]
-[<InlineData "builtin/new/app">]
+[<InlineData "templates/app">]
 [<InlineData "examples/protocol">]
 let ``the tests of a project give the same`` (folder: string) = Assert.NotEmpty(both (Path.Combine(root, folder)))
 
@@ -247,7 +248,9 @@ let private few =
 let private withoutRules files work =
     DotElm.Tests.Libraries.quickCompiler.Force() |> ignore
     made (("tests/Few.elm", few) :: files) (fun folder ->
-        TestSuite.alone none assemblies folder true (TestSurroundings.current ()) |> work folder)
+        TestSuite.alone none assemblies folder true (TestSuite.nothingPassed ()) (TestSurroundings.current ())
+        |> Option.map fst
+        |> work folder)
 
 [<Fact>]
 let ``a project with tests only is checked the same without the compiler in F#`` () =

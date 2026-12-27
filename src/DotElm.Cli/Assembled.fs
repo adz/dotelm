@@ -47,7 +47,7 @@ let image
             [
                 yield Path.Combine(Project.libraries, forTests)
                 yield Path.Combine(Project.libraries, path)
-                yield Path.Combine(Project.libraries, "builtin", path)
+                yield Path.Combine(Project.libraries, "packages", path)
                 yield! beside |> Option.toList |> List.map (fun root -> Path.Combine(root, path))
             ]
             |> List.map FileSystem.readAllText
@@ -68,15 +68,18 @@ let private made
     (library: Native.Own)
     (sources: SourceFile list)
     part
+    programIn
     wanted
-    : byte array option =
+    : (byte array * string) option =
     let failed (reason: string) =
         Say.asideLine $"The quick compiler failed, so the slower one makes this program. Please report this: {reason}"
         None
     match Native.assembly project library part wanted |> Host.run with
-    | Ok(Some(text, assemblies)) ->
+    | Ok(Some(answer, assemblies)) ->
+        let text: string = programIn answer
         try
-            Some(Timing.step "writing the file" (fun () -> image place name library.Folders assemblies sources text))
+            Timing.step "writing the file" (fun () ->
+                Some(image place name library.Folders assemblies sources text, text))
         with :? InvalidDataException as wrong ->
             failed wrong.Message
     | Ok None -> None
@@ -84,11 +87,45 @@ let private made
 
 /// The program, or nothing when the compiler in F# has to make it.
 let build place name project (library: Native.Own) sources purpose : byte array option =
-    made place name project library sources Project.Part.Program (wanted purpose)
+    made place name project library sources Project.Part.Program id (wanted purpose) |> Option.map fst
 
-/// The program that runs the project's tests, with `Test.DotElm.program` as its value. Nothing as with `build`, and
-/// with `unlessRules` also when the project has something to prove.
-let tests place name project (library: Native.Own) unlessRules sources : byte array option =
+/// A value that holds tests, as the compiler tells about it before the program that runs them.
+type Test = {
+    /// Nothing runs it.
+    IsUnused: bool
+    Id: string
+    Path: string
+    Range: SourceRange
+}
+
+let private testOf (line: string) =
+    let parts = line.Split ' '
+    let numbers = parts[2].Split ',' |> Array.map int
+    {
+        IsUnused = parts[1] = "unused"
+        Id = parts[3]
+        // A folder can have a space in its name.
+        Path = String.concat " " parts[4..]
+        Range = {
+            Start = { Offset = numbers[0]; Line = numbers[1]; Column = numbers[2] }
+            End = { Offset = numbers[3]; Line = numbers[4]; Column = numbers[5] }
+        }
+    }
+
+/// The program that runs the project's tests, with `Test.DotElm.program` as its value, then its text, from which
+/// `Reach` says what each test can get to, and the tests. Nothing as with `build`, and with `unlessRules` also when
+/// the project has something to prove.
+let tests place name project (library: Native.Own) unlessRules sources : (byte array * string * Test list) option =
+    let mutable found = []
+    let split (text: string) =
+        let mutable start = 0
+        found <- [
+            while text.AsSpan(start).StartsWith ".test " do
+                let finish = text.IndexOf('\n', start)
+                testOf (text.Substring(start, finish - start))
+                start <- finish + 1
+        ]
+        text.Substring start
     made
         place
         name
@@ -96,4 +133,6 @@ let tests place name project (library: Native.Own) unlessRules sources : byte ar
         library
         sources
         Project.Part.Everything
+        split
         (if unlessRules then "tests --unless-rules" else "tests")
+    |> Option.map (fun (image, text) -> image, text, found)

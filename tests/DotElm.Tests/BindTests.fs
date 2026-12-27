@@ -18,7 +18,7 @@ let private request () =
     match Bind.read (File.ReadAllText list) with
     | Ok request -> request
     | Error problem -> failwith problem
-let private elmOf request = Bind.elmModule "files.bind.json" request (Bind.bind request)
+let private elmOf request = Bind.elmModule "files.bind.json" request (Bind.bind [] request)
 let private only (functions: (string * string) list) = {
     request () with
         Functions =
@@ -35,7 +35,7 @@ let private only (functions: (string * string) list) = {
 }
 
 let private never (method: string) =
-    Bind.bind (only [ "it", method ]) |> _.Calls |> List.exactlyOne |> Bind.whyItCanThrow
+    Bind.bind [] (only [ "it", method ]) |> _.Calls |> List.exactlyOne |> Bind.whyItCanThrow
 
 [<Theory>]
 [<InlineData("System.Math.Max(System.Int64, System.Int64)")>]
@@ -68,7 +68,7 @@ let ``a method that is said never to throw is looked into`` () =
             request with
                 Functions = request.Functions |> List.map (fun it -> { it with Pure = true; Total = true })
         }
-        Bind.doubts (Bind.bind request)
+        Bind.doubts (Bind.bind [] request)
     Assert.Empty(said "System.Math.Max(System.Int64, System.Int64)")
     let _, doubt = said "System.Math.Abs(System.Int64)" |> List.exactlyOne
     Assert.StartsWith("it is said never to throw", doubt)
@@ -77,10 +77,56 @@ let ``a method that is said never to throw is looked into`` () =
 [<Fact>]
 let ``the example's files are what its list makes`` () =
     let request = request ()
-    let bound = Bind.bind request
+    let bound = Bind.bind [] request
     let elm, code = Bind.files library request
     Assert.Equal(Bind.elmModule "files.bind.json" request bound, File.ReadAllText elm)
     Assert.Equal(Bind.csharpFile "files.bind.json" request bound, File.ReadAllText code)
+
+/// What .NET itself does not have comes from what the library's project refers to, such as a NuGet package.
+[<Fact>]
+let ``a method is found in what the library's project refers to`` () =
+    let folder = Directory.CreateTempSubdirectory "dotelm-bind"
+    let path name = Path.Combine(folder.FullName, name)
+    let write name (text: string) =
+        Directory.CreateDirectory(Path.GetDirectoryName(path name)) |> ignore
+        File.WriteAllText(path name, text)
+    let bind method =
+        write
+            "it/it.bind.json"
+            ("""{ "package": "demo/it@1.0.0", "module": "It", "functions": [ { "elm": "it", "pure": true, "method": """
+             + "\""
+             + method
+             + "\" } ] }")
+        Assert.Equal(0, Bind.run [ path "it/it.bind.json"; "--library"; path "it" ])
+        File.ReadAllText(path "it/src/It.elm")
+    try
+        write
+            "other/Other.csproj"
+            """<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+</Project>
+"""
+        write
+            "other/Greeter.cs"
+            "namespace Other.Things; public static class Greeter { public static string Greet(string name) => name; }"
+        write
+            "it/It.csproj"
+            """<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../other/Other.csproj" />
+  </ItemGroup>
+</Project>
+"""
+        Assert.Contains("it : String -> Result Failure String", bind "Other.Things.Greeter.Greet")
+        Assert.Contains("there is no type Other.Things.Nobody", bind "Other.Things.Nobody.Greet")
+    finally
+        folder.Delete true
 
 [<Fact>]
 let ``Elm types follow what .NET says of its nulls`` () =
@@ -120,7 +166,7 @@ let ``what cannot be bound is left out, with the reason`` () =
             "missing", "System.IO.Nowhere.Thing"
             "generic", "System.Array.Empty"
         ]
-        |> Bind.bind
+        |> Bind.bind []
         |> _.Refused
         |> List.map (fun (wanted, why) -> wanted.Elm, why)
     Assert.Equal<(string * string) list>(
@@ -157,7 +203,7 @@ let ``a pure method may not be async or stoppable or give nothing`` () =
                     listedPure ("delete", "System.IO.File.Delete")
                 ]
         }
-        |> Bind.bind
+        |> Bind.bind []
         |> _.Refused
         |> List.map (fun (wanted, why) -> wanted.Elm, why)
     Assert.Equal<(string * string) list>(
@@ -431,7 +477,7 @@ let ``something to close is not pure and is not bound inside a collection`` () =
             "it uses a System.IO.StringReader, which can be closed, so it cannot be pure"
             "it has a collection of System.Threading.Tasks.Task, which have to be closed one by one"
         ],
-        (Bind.bind request).Refused |> List.map snd
+        (Bind.bind [] request).Refused |> List.map snd
     )
 
 [<Fact>]
@@ -443,7 +489,7 @@ let ``the list says what is shared and what is borrowed`` () =
         + """ "functions": [ { "elm": "client", "method": "System.Net.Http.HttpClient..ctor()" },"""
         + """ { "elm": "input", "method": "System.Console.get_In", "borrowed": true } ] }"""
     let request = Bind.read json |> Result.defaultWith failwith
-    let code = Bind.csharpFile "m.json" request (Bind.bind request)
+    let code = Bind.csharpFile "m.json" request (Bind.bind [] request)
     Assert.Contains("typeof(Handle<global::System.Net.Http.HttpClient>)", code)
     Assert.Contains("Sharing.Together", code)
     Assert.Contains("Bound.Borrow(Bound.NotNull(global::System.Console.In, ", code)

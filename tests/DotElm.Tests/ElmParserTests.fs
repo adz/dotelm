@@ -219,7 +219,7 @@ let private same (name: string) text =
 let private sources =
     lazy
         [|
-            for folder in [ "vendor"; "src"; "builtin"; "examples"; "tests/elm" ] do
+            for folder in [ "vendor"; "src"; "packages"; "templates"; "examples"; "tests/elm" ] do
                 // In an order of their own, so that the texts made at random are the same everywhere.
                 yield!
                     Directory.GetFiles(Path.Combine(root, folder), "*.elm", SearchOption.AllDirectories)

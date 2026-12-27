@@ -405,7 +405,14 @@ let private runOrReuse last project (prepared: Prepared) (settings: Options) ses
     let basis = if isUsual then Some(prepared.Basis root) else None
     match basis |> Option.map prepared.Passed.TryGetValue with
     | Some(true, known) ->
-        let reused finding = { Finding = finding; Generated = Some 0; Admitted = Some 0; Replayed = 0; Snapshots = [] }
+        // The test is the same, though it may have moved in its file.
+        let reused (finding: Finding) = {
+            Finding = { finding with Diagnostic = { finding.Diagnostic with Range = root.Range } }
+            Generated = Some 0
+            Admitted = Some 0
+            Replayed = 0
+            Snapshots = []
+        }
         Ok { Mode = "all"; Slowest = known.Slowest; Reused = true; Executed = List.map reused known.Results }
     | _ ->
         let suite = runRoot last project prepared settings sessions selection root
@@ -571,12 +578,17 @@ let runWith adapter project surroundings selection settings =
 let run catalog assemblies surroundings project selection settings =
     runWith (TestAdapter.Adapter(catalog, assemblies)) project surroundings selection settings
 
+type Passed = Collections.Concurrent.ConcurrentDictionary<Fingerprints.Fingerprint, TestAdapter.Passed>
+
+let nothingPassed () = Passed()
+
 /// The one program that the compiler in Elm makes for all tests. Nothing when it leaves them to the one in F#.
 let private inOneProgram
     project
     (library: Native.Own)
     (assemblies: Reflection.Assembly list)
     unlessRules
+    passed
     (sessions: Sessions)
     sources
     : Prepared option =
@@ -584,71 +596,66 @@ let private inOneProgram
         assemblies
         |> List.filter (fun assembly -> assembly <> typeof<DotElm.Core.Order>.Assembly)
         |> List.map _.Location
-    let roots (known: JsonNode) = [
-        for item in known.AsArray() ->
-            let id = item["id"].GetValue<string>()
-            let numbers = [ for number in item["range"].AsArray() -> number.GetValue<int>() ]
-            let range =
-                match numbers with
-                | [ start; line; column; finish; lastLine; lastColumn ] -> {
-                    Start = { Offset = start; Line = line; Column = column }
-                    End = { Offset = finish; Line = lastLine; Column = lastColumn }
-                  }
-                | _ -> nowhere
-            let names = id.Split '.' |> List.ofArray
-            let home = { Package = Project.package; Name = List.truncate (names.Length - 1) names }
-            let root: TestAdapter.Root = {
-                Name = { Module = home; Name = List.last names }
-                Id = id
-                Path = item["path"].GetValue<string>()
-                Range = range
-            }
-            root
-    ]
     sessions.StartEarly()
     Assembled.tests id "Tests" project library unlessRules sources
-    |> Option.bind (fun image ->
-        let session, known =
-            Timing.step "starting it" (fun () ->
-                let session = sessions.Take(true, image, references)
-                session, session.Run [])
-        sessions.Return(true, session)
-        match known with
-        | Ok known when isNull known["workerFailure"] && isNull known["fault"] ->
-            let roots, unused = roots known["value"].["roots"], roots known["value"].["unused"]
-            let numbers = roots |> List.mapi (fun index root -> root.Id, int64 index) |> Map.ofList
-            let version = Convert.ToHexString(SHA256.HashData image)
-            Some {
-                Roots = roots
-                Unused = unused
-                References = references
-                Basis = fun root -> Fingerprints.make (fun writer -> List.iter writer.Text [ version; root.Id ])
-                Passed = Collections.Concurrent.ConcurrentDictionary()
-                Program = fun root -> Ok(image, [ numbers[root.Id] ])
-                IsShared = true
+    |> Option.map (fun (image, text, tests) ->
+        let rootOf (test: Assembled.Test) : TestAdapter.Root =
+            let names = test.Id.Split '.' |> List.ofArray
+            {
+                Name = {
+                    Module = { Package = Project.package; Name = List.truncate (names.Length - 1) names }
+                    Name = List.last names
+                }
+                Id = test.Id
+                Path = test.Path
+                Range = test.Range
             }
-        | _ -> None)
+        let unused, roots = tests |> List.partition _.IsUnused
+        let roots, unused = List.map rootOf roots, List.map rootOf unused
+        let numbers = roots |> List.mapi (fun index root -> root.Id, int64 index) |> Map.ofList
+        let reach = lazy (DotElm.Assembling.Reach text)
+        let whole = lazy (Convert.ToHexString(SHA256.HashData image))
+        let basis (root: TestAdapter.Root) =
+            // The outcome of a random test depends on its name too, which decides its seed.
+            let reached = reach.Value.From(String.concat "." root.Name.Module.Name, root.Name.Name)
+            let version = if reached.HasValue then reached.Value.ToString "x32" else whole.Value
+            Fingerprints.make (fun writer -> List.iter writer.Text [ version; root.Id ])
+        {
+            Roots = roots
+            Unused = unused
+            References = references
+            Basis = basis
+            Passed = passed
+            Program = fun root -> Ok(image, [ numbers[root.Id] ])
+            IsShared = true
+        })
 
 /// The same without the compiler in F#, unless it is needed: then `prepare` is asked.
 let runQuick library assemblies prepare project surroundings selection settings =
     let prepare sessions sources =
-        match inOneProgram project library assemblies false sessions sources with
+        match inOneProgram project library assemblies false (nothingPassed ()) sessions sources with
         | Some prepared -> Ok prepared
         | None -> prepare sources |> Result.map ofAdapter
     runAll prepare project surroundings selection settings |> fst
 
-/// The report of the tests, which needs nothing of the compiler in F#. Nothing for a project with errors, and with
-/// `unlessRules` for one that has something to prove.
-let alone library assemblies project unlessRules surroundings : Report option =
-    let mutable isDone = true
+/// The report of the tests, which needs nothing of the compiler in F#, and those that passed. Nothing for a project
+/// with errors, and with `unlessRules` for one that has something to prove. What is in `passed` is not run again.
+let alone library assemblies project unlessRules (passed: Passed) surroundings =
+    let mutable ready: Prepared option = None
     let prepare sessions sources =
-        match inOneProgram project library assemblies unlessRules sessions sources with
-        | Some prepared -> Ok prepared
-        | None ->
-            isDone <- false
-            Error []
-    let report = runAll prepare project surroundings None defaults |> fst
-    if isDone then Some report else None
+        ready <- inOneProgram project library assemblies unlessRules passed sessions sources
+        ready |> Option.map Ok |> Option.defaultValue (Error [])
+    let report: Report = runAll prepare project surroundings None defaults |> fst
+    ready
+    |> Option.map (fun prepared ->
+        let used = [
+            for root in prepared.Roots do
+                let basis = prepared.Basis root
+                match passed.TryGetValue basis with
+                | true, found -> basis, found
+                | _ -> ()
+        ]
+        report, used)
 
 /// Runs the tests, then writes the snapshots that differ from their approved files. Gives the paths it wrote, and what
 /// the run found apart from them. A test that did not pass has nothing to approve.

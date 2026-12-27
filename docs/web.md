@@ -48,7 +48,10 @@ greet _ name =
 Run it with `dotelm run --project .`, and open `http://127.0.0.1:8080`. It answers until you stop it.
 
 A `Path` matches requests and makes links. When you change one, every link to it changes too, and a link that misses a
-part doesn't compile.
+part doesn't compile. An argument too few gives a function, which is legal Elm, so that error comes where the link's
+`String` is needed. For a segment of a new kind, write a function beside `Path.int`: only Elm's own packages may declare
+operators, and `</>` is elm/url's. `Web.get` keeps a path together with its handler, so routes with any arguments fit in
+one list.
 
 ## Forms
 

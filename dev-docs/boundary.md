@@ -1,6 +1,8 @@
 # Foreign binding design
 
-The library-author guide and public boundary are in [boundary.md](../docs/boundary.md).
+For authors of libraries: [boundary.md](../docs/boundary.md) is the guide, [bind.md](../docs/bind.md) the reference of
+`dotelm bind`, and [foreign.md](../docs/foreign.md) shows the .NET side by hand. The same boundary serves elm/core's
+primitives and the program loop.
 
 ## Binding and service discovery
 

@@ -13,7 +13,7 @@ open DotElm.Compiler.Checking
 /// The packages that come with the tool, by name with their versions. A project's tests use the others.
 let private known: Flow<Host, string, Map<string, string> * Map<string, string>> =
     flow {
-        let! catalog = Catalogs.loadWith Project.libraries Libraries.builtIn
+        let! catalog = Catalogs.loadWith Project.libraries Libraries.official
         let! forTests = Project.withTests catalog
         let all, always = Bootstrap.packages forTests |> Map.ofList, Bootstrap.packages catalog |> Map.ofList
         return always, all |> Map.filter (fun name _ -> not (always.ContainsKey name))

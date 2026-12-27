@@ -7,8 +7,8 @@
   <ItemGroup>
     <Compile Include="../device/Device.fs" Link="Device.fs" />
     <Compile Include="ModbusTests.fs" />
-    <ProjectReference Include="../../../builtin/control/DotElm.Control.fsproj" />
-    <ProjectReference Include="../../../builtin/connection/DotElm.Connection.fsproj" />
+    <ProjectReference Include="../../../packages/control/DotElm.Control.fsproj" />
+    <ProjectReference Include="../../../packages/connection/DotElm.Connection.fsproj" />
     <ProjectReference Include="../../../src/DotElm.Cli/DotElm.Cli.fsproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />

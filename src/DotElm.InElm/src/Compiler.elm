@@ -212,23 +212,25 @@ forDotNet read main given =
 forTests : Bool -> (More -> Result (List String) Project) -> Provided -> Result (List String) String
 forTests unlessRules read given =
     let
+        pathIn paths { package, name } =
+            Dict.get ( package, name ) paths |> Maybe.withDefault ""
+
         withTests paths modules =
-            let
-                pathOf { package, name } =
-                    Dict.get ( package, name ) paths |> Maybe.withDefault ""
-            in
-            if unlessRules && Suites.hasRules pathOf modules then
+            if unlessRules && Suites.hasRules (pathIn paths) modules then
                 Err "The project has rules."
 
             else
-                Ok (Just ( Suites.path, Suites.source pathOf modules ))
+                Ok (Just ( Suites.path, Suites.source (pathIn paths) modules ))
+
+        withList { paths, modules } program =
+            Suites.told (pathIn paths) modules ++ [ program ] |> String.join "\n"
     in
     read withTests
         |> Result.andThen
             (\found ->
                 case exposed found.modules |> List.filter (.name >> (==) (named "Generated.Tests.program")) of
                     [ program ] ->
-                        inDotNet False [] (Just program) given found
+                        inDotNet False [] (Just program) given found |> Result.map (withList found)
 
                     _ ->
                         Err [ "The module that runs the tests is not there." ]

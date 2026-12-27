@@ -14,7 +14,7 @@ open DotElm.Tests.Libraries
 open Xunit
 
 let private catalogOf withTests =
-    Catalogs.loadWith Project.libraries Libraries.builtIn
+    Catalogs.loadWith Project.libraries Libraries.official
     |> Host.run
     |> Result.bind (if withTests then Project.withTests else Ok)
     |> Result.defaultWith (Diagnostics.text >> failwith)
@@ -74,7 +74,7 @@ let private reached (modules: Map<ModuleId, Module>) =
     modules.Keys |> Seq.filter (fun id -> id.Package = "app") |> Seq.fold visit Set.empty
 
 [<Theory>]
-[<InlineData("builtin/new/app", true)>]
+[<InlineData("templates/app", true)>]
 [<InlineData("examples/contracts", true)>]
 [<InlineData("examples/modbus", false)>]
 [<InlineData("examples/protocol", true)>]
@@ -138,12 +138,12 @@ let private seen (report: Checks.Report) =
 let ``the same is proved of it`` (folder: string) =
     quickCompiler.Force() |> ignore
     let folder = Path.Combine(root, folder)
-    let assemblies = typeof<DotElm.Core.Order>.Assembly :: Libraries.builtInCode
+    let assemblies = typeof<DotElm.Core.Order>.Assembly :: Libraries.officialCode
     let sources = Project.checks folder |> Host.run |> Result.defaultWith (string >> failwith)
     let surroundings = TestSurroundings.current ()
     let held, reply = Held.follow forTests.Value sources (Held.empty forTests.Value)
     let _, lowered, _ = Build.prepare forTests.Value held.Snapshot reply.Interfaces Build.empty
-    let checkerOf contents =
+    let checkerOf (contents: Map<GlobalName, GlobalName>) =
         Checks.Checker(
             Generate.Library.load assemblies,
             contents,
@@ -151,7 +151,7 @@ let ``the same is proved of it`` (folder: string) =
             patience = TestSurroundings.patience,
             clock = TestSurroundings.calm
         )
-    let proved program = Everything.proveCore checkerOf program None
+    let proved (program: CoreRead.Program) = Everything.proveCore (checkerOf program.Contents) program
     let ours = proved { Contents = Bootstrap.contents forTests.Value; Modules = lowered }
     match Told.core folder none sources with
     | Some(Told.Program program) ->

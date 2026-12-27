@@ -190,4 +190,4 @@ other tools can listen to them too.
 - [programs.md](programs.md): a whole program with input, files and tests. New projects have it too.
 - [language.md](language.md): what Elm source is accepted, and what conditions may say.
 - [editor.md](editor.md): answers while you type, in an editor or a coding agent.
-- [boundary.md](boundary.md): reaching .NET from Elm.
+- [boundary.md](boundary.md): calling .NET libraries from Elm.

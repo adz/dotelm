@@ -69,7 +69,7 @@ sign and no proof.
 | [Debugging](docs/debugging.md) | Breakpoints and faults at Elm source lines |
 | [What a project becomes](docs/targets.md) | A native program, or a part of a .NET one, and how to link libraries |
 | [Elm in .NET](docs/dotnet.md) | Calling Elm from C# or F#, and building with MSBuild |
-| [The .NET boundary](docs/boundary.md) | Writing a library with a .NET side |
-| [Elm's packages on .NET](docs/packages.md) | Where they differ from a browser |
+| [Calling .NET from Elm](docs/boundary.md) | A library around a NuGet package, from start to finish |
+| [Packages](docs/packages.md) | `dotelm install`, and where Elm's packages differ from a browser |
 
 Maintainers start at [AGENTS.md](AGENTS.md) and [dev-docs/](dev-docs/plan.md).

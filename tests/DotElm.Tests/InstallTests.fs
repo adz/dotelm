@@ -29,7 +29,7 @@ let private errors (manifest: string) (text: string) =
             Listed = Catalogs.listed folder [] |> value
         }
         let theirs = Told.errors folder library Project.Part.Program |> Option.get
-        let catalog = Catalogs.loadWith Project.libraries Libraries.builtIn |> Host.run
+        let catalog = Catalogs.loadWith Project.libraries Libraries.official |> Host.run
         let catalog = catalog |> Result.defaultWith (Diagnostics.text >> failwith)
         let catalog = Catalogs.forProject folder catalog |> value
         let sources = Project.sources folder |> value

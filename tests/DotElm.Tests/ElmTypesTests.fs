@@ -129,7 +129,7 @@ let private same text =
 
 [<Fact>]
 let ``the types of every Elm file here are the same`` () =
-    for folder in [ "vendor"; "src"; "builtin"; "examples"; "tests/elm" ] do
+    for folder in [ "vendor"; "src"; "packages"; "templates"; "examples"; "tests/elm" ] do
         for path in Directory.GetFiles(Path.Combine(root, folder), "*.elm", SearchOption.AllDirectories) do
             same (File.ReadAllText path)
 

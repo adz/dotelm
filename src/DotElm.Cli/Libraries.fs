@@ -1,31 +1,27 @@
-/// The libraries that every program may use, and the .NET code of a project's own, built when it has changed.
+/// The libraries that come with the tool, and the .NET code of a project's own, built when it has changed.
 module DotElm.Cli.Libraries
 
 open System
 open System.IO
 open System.Text
+open System.Text.Json
 open Axial
 open Axial.FileSystem
 open DotElm.Cli.Host
 open DotElm.Programs
 
-/// The ones that come with the tool, which every program may use.
-let builtIn =
-    [
-        "connection"
-        "control"
-        "filesystem"
-        "flat-array"
-        "messages"
-        "modbus"
-        "schema"
-        "settings"
-        "terminal"
-        "web"
-    ]
-    |> List.map (fun name -> Path.Combine(AppContext.BaseDirectory, "libraries", "builtin", name))
+/// The folders of those that come with the tool.
+let official =
+    FileSystem.getDirectories
+        (Path.Combine(AppContext.BaseDirectory, "libraries", "packages"))
+        "*"
+        SearchOption.TopDirectoryOnly
+    |> Flow.map (Array.sort >> List.ofArray)
+    |> Host.run
+    |> Result.defaultWith (string >> failwith)
 
-let builtInCode = [
+/// The .NET code of some of them.
+let officialCode = [
     typeof<DotElm.Connection.Raw>.Assembly
     typeof<DotElm.Control.Loop>.Assembly
     typeof<DotElm.Files.Disk>.Assembly
@@ -90,25 +86,72 @@ let private current (folder: string) (note: string) : Flow<Host, FileSystemError
         | _ -> return None
 }
 
+let private notStarted (project: string) (reason: string) =
+    $"{project} needs the .NET SDK to be built, and dotnet could not be started: {reason}"
+
+/// The files of the packages and projects that a library's own project refers to. Nothing has to be compiled for that.
+let private referencesOf (project: string) (folder: string) : Flow<Host, string, string list> =
+    let arguments = [
+        "msbuild"
+        project
+        "-restore"
+        "-nologo"
+        "-verbosity:quiet"
+        "-target:ResolveReferences"
+        "-getItem:ReferenceCopyLocalPaths"
+    ]
+    Tools.run "dotnet" arguments folder ""
+    |> Flow.map (fun output ->
+        use document = JsonDocument.Parse(output: byte array)
+        [
+            for item in
+                document.RootElement.GetProperty("Items").GetProperty("ReferenceCopyLocalPaths").EnumerateArray() do
+                let path = item.GetProperty("FullPath").GetString()
+                // Those in a folder of their own have an application's texts in other languages.
+                let isText =
+                    match item.TryGetProperty "DestinationSubPath" with
+                    | true, place -> place.GetString().Replace('\\', '/').Contains '/'
+                    | _ -> false
+                if path.EndsWith ".dll" && not isText then path
+        ])
+    |> Flow.mapError (function
+        | Tools.Problem.NotStarted reason -> notStarted project reason
+        | Tools.Problem.Refused reason
+        | Tools.Problem.Interrupted reason -> $"What {project} refers to could not be found:\n{reason}")
+
 let private build (project: string) (folder: string) : Flow<Host, string, string> =
     let arguments = [ "build"; project; "-t:Build"; "-restore"; "-nologo"; "-v:quiet"; "-getProperty:TargetPath" ]
     Tools.run "dotnet" arguments folder ""
     |> Flow.map (fun output -> (Encoding.UTF8.GetString output).Trim())
     |> Flow.mapError (function
-        | Tools.Problem.NotStarted reason ->
-            $"{project} needs the .NET SDK to be built, and dotnet could not be started: {reason}"
+        | Tools.Problem.NotStarted reason -> notStarted project reason
         | Tools.Problem.Refused reason
         | Tools.Problem.Interrupted reason -> $"{project} could not be built:\n{reason}")
 
-/// The assembly with a library's .NET code, or nothing when it is Elm alone.
-let assembly (folder: string) : Flow<Host, string, string option> = flow {
+let private projectIn (folder: string) : Flow<Host, string, string option> = flow {
     let files pattern = FileSystem.getFiles folder pattern SearchOption.TopDirectoryOnly |> Flow.mapError string
     let! fsharp = files "*.fsproj"
     let! csharp = files "*.csproj"
     match List.ofArray (Array.append fsharp csharp) with
     | [] -> return None
-    | _ :: _ :: _ -> return! Error $"{folder} has several .NET projects. A library has at most one."
-    | [ project ] ->
+    | [ project ] -> return Some project
+    | _ -> return! Error $"{folder} has several .NET projects. A library has at most one."
+}
+
+/// The assemblies that a library's .NET project refers to, such as those of a NuGet package.
+let references (folder: string) : Flow<Host, string, string list> = flow {
+    match! projectIn folder with
+    | None -> return []
+    | Some project ->
+        do! givePlatform project |> Flow.mapError string
+        return! referencesOf (Path.GetFullPath project) folder
+}
+
+/// The assembly with a library's .NET code, or nothing when it is Elm alone.
+let assembly (folder: string) : Flow<Host, string, string option> = flow {
+    match! projectIn folder with
+    | None -> return None
+    | Some project ->
         // Where the last build put it, so that MSBuild need not start to say so.
         let note = Path.Combine(folder, "obj", "dotelm.txt")
         let failed (problem: FileSystemError) = $"{project} could not be built: {problem}"

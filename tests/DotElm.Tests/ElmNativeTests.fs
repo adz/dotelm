@@ -34,7 +34,7 @@ let private platform = [
             "filesystem/src/FileSystem.elm"
             "terminal/elm.json"
             "terminal/src/Terminal.elm"
-        ] -> $"builtin/{path}", File.ReadAllText(Path.Combine(root, "builtin", path))
+        ] -> $"packages/{path}", File.ReadAllText(Path.Combine(root, "packages", path))
 ]
 
 /// Whether the compiler in Elm, on .NET, makes a program of some files, and its text in C or what is wrong.

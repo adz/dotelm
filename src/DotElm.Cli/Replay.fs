@@ -132,7 +132,7 @@ let private assemblyOf (folder: string) : Flow<Host, string, Reflection.Assembly
     | None -> return None
     | Some path ->
         let found = Reflection.Assembly.LoadFrom path
-        let builtIns = typeof<DotElm.Core.Order>.Assembly :: Libraries.builtInCode
+        let builtIns = typeof<DotElm.Core.Order>.Assembly :: Libraries.officialCode
         let wanted = not (List.contains found builtIns) && found.IsDefined(typeof<DotElm.ElmPackageAttribute>, false)
         return if wanted then Some found else None
 }
@@ -140,11 +140,11 @@ let private assemblyOf (folder: string) : Flow<Host, string, Reflection.Assembly
 let private prepareProject (project: string) : Flow<Host, string, Bootstrap.Catalog * Reflection.Assembly list> = flow {
     let! settings = Settings.read project
     let! libraries =
-        Catalogs.loadWith Project.libraries (Libraries.builtIn @ settings.Libraries)
+        Catalogs.loadWith Project.libraries (Libraries.official @ settings.Libraries)
         |> Flow.mapError (fun problems -> Diagnostics.text problems)
     let! catalog = Catalogs.forProject project libraries |> Flow.mapError (fun problems -> Diagnostics.text problems)
     let! assemblies = settings.Libraries |> Flow.traverse assemblyOf
-    let builtIns = typeof<DotElm.Core.Order>.Assembly :: Libraries.builtInCode
+    let builtIns = typeof<DotElm.Core.Order>.Assembly :: Libraries.officialCode
     return catalog, builtIns @ List.choose id assemblies
 }
 

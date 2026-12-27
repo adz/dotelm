@@ -13,11 +13,11 @@ open DotElm.Core
 open DotElm.Tests.Libraries
 open Xunit
 
-let private assemblies = typeof<Order>.Assembly :: Libraries.builtInCode
+let private assemblies = typeof<Order>.Assembly :: Libraries.officialCode
 
 let private catalog =
     lazy
-        (Catalogs.loadWith Project.libraries Libraries.builtIn
+        (Catalogs.loadWith Project.libraries Libraries.official
          |> Host.run
          |> Result.defaultWith (Diagnostics.text >> failwith))
 
@@ -100,7 +100,7 @@ type private Mine() =
 let ``a project with its own library is made the same, unless its .NET code has other types`` () =
     use mine = new Mine()
     let catalog =
-        Catalogs.loadWith Project.libraries (Libraries.builtIn @ mine.Library.Folders)
+        Catalogs.loadWith Project.libraries (Libraries.official @ mine.Library.Folders)
         |> Host.run
         |> Result.defaultWith (Diagnostics.text >> failwith)
     for text in [ "main = Things.note \"x\""; settings ] do
@@ -144,7 +144,7 @@ let ``a type named in two imports is refused, or the last one counts`` () =
     let library = { mine.Library with RepeatedImports = RepeatedImports.LastCounts }
     let sources, theirs = mine.MadeWith library (imports + text)
     let catalog =
-        Catalogs.loadWith Project.libraries (Libraries.builtIn @ library.Folders)
+        Catalogs.loadWith Project.libraries (Libraries.official @ library.Folders)
         |> Host.run
         |> Result.defaultWith (Diagnostics.text >> failwith)
         |> Bootstrap.withRepeatedImports library.RepeatedImports

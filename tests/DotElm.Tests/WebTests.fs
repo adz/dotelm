@@ -115,7 +115,7 @@ deep number =
 
 let private catalog =
     lazy
-        (Catalogs.loadWith Project.libraries Libraries.builtIn
+        (Catalogs.loadWith Project.libraries Libraries.official
          |> Host.run
          |> Result.defaultWith (Diagnostics.text >> failwith))
 
@@ -123,7 +123,7 @@ let private make (text: string) =
     Build.program
         "Web"
         catalog.Value
-        (typeof<Order>.Assembly :: Libraries.builtInCode)
+        (typeof<Order>.Assembly :: Libraries.officialCode)
         [ { Id = { Package = "app"; Name = [ "Main" ] }; Path = "src/Main.elm"; Text = text } ]
         (Build.Purpose.Run "Main.main")
 

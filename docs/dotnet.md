@@ -2,8 +2,8 @@
 
 ## Libraries of a project
 
-A library with .NET code is a folder with `elm.json`, foreign modules in `src/` ([boundary.md](boundary.md)) and one .NET
-project. Name it in `dotelm.json`, beside the project's `elm.json`:
+A library with .NET code is a folder with `elm.json`, foreign modules in `src/` and one .NET project. [boundary.md](boundary.md)
+shows how to make one. Name it in `dotelm.json`, beside the project's `elm.json`:
 
 ```json
 { "libraries": [ "plant" ] }
@@ -20,6 +20,8 @@ method:
 [<AddsServices>]
 static member Services(services: Services) = services.With<IPlant>(PretendPlant())
 ```
+
+For a library that `dotelm.json` does not name, give a command `--library DIR` and `--assembly FILE`.
 
 ## Elm in a .NET solution
 
@@ -60,6 +62,41 @@ Everything that the application's modules expose can be used:
 - A fault is an `ElmFault` that names the place in the Elm source.
 - For a host-run program, select `Main.main` with the build option `--main`, as in
   [examples/web](../examples/web/README.md).
+
+## Hosting a whole program
+
+A host gives a program its services and runs it:
+
+```fsharp
+let services = Services.None.With<IClock>(SystemClock())
+Host.Run(image, services)
+```
+
+`image` is the compiled program: one that `Host.Load` read, or `new Image()` when it is linked in. The services are compared with
+all that the program can need before any of it runs, even its values. What is missing is a B001, which names the service
+and the function that needs it. Give another service to run the same program with a clock that a test controls, or with a
+log around the real thing.
+
+`main` is a value whose type implements `IElmProgram`. Elm's `Program` does, and so does a `Task`. A library can have a
+class of its own for something else, such as a fixed cycle without messages, and the same host runs it. A `main` of any other type is an error
+when the program is made.
+
+### How a program with messages runs
+
+- **`update` runs alone**, one message at a time, on a model that nothing else changes. The host never calls `init` or
+  `update` itself.
+- **Each command and subscription is a process of its own.** Processes run at the same time on several threads, and what
+  they send waits in one queue. A long calculation in a `Task` does not hold up `update`; one in `update` holds up every
+  message.
+- **Messages of one batch come in any order**, as Elm says. Steps that need an order belong in one `Task`.
+- **It ends** when no work, timers or subscriptions remain. Stopping it stops all its work.
+- **`Process.kill`** stops a process at its next step, and goes on once that has closed what it opened. A calculation
+  inside one step is not interrupted yet.
+- **`Random`** gets its seed from the clock, as in Elm.
+
+For tests there is `SimulatedClock`, which skips over waiting. Then one thread runs everything, time moves only when
+nothing else can happen, and equal services give equal runs. Work that takes real time can still finish in another order:
+two real HTTP requests that do so are different inputs.
 
 ## Linked programs and Native AOT
 

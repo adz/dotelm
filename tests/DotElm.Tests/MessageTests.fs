@@ -23,7 +23,7 @@ let private withMessages =
         (let files =
             Map.ofList [
                 for path in [ "elm.json"; "src/Checksum.elm"; "src/Message.elm" ] do
-                    path, File.ReadAllText(Path.Combine(root, "builtin/messages", path))
+                    path, File.ReadAllText(Path.Combine(root, "packages/messages", path))
             ]
          Bootstrap.extend "messages" files catalog.Value |> Result.defaultWith (Diagnostics.text >> failwith))
 
@@ -387,6 +387,6 @@ let ``a count is worked out from a list, and used in a reply`` (item: int64, exp
 /// The module that comes with dotelm is made from its grammar.
 [<Fact>]
 let ``the messages of Modbus are what their grammar makes`` () =
-    let folder = Path.Combine(root, "builtin/modbus")
+    let folder = Path.Combine(root, "packages/modbus")
     let grammar = Path.Combine(folder, "modbus.messages")
     Assert.Equal(0, MessageElm.run [ grammar; "--out"; Path.Combine(folder, "src"); "--check" ])
