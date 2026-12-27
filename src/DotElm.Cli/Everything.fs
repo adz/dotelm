@@ -34,7 +34,7 @@ let private proof (answer: Checks.Answer) : Verification.Finding = {
 }
 
 /// An error in the code, whichever part found it.
-let private isMistake (item: Verification.Finding) = Verification.state item.Diagnostic.Code = "error"
+let isMistake (item: Verification.Finding) = Verification.state item.Diagnostic.Code = "error"
 
 let private mistake (diagnostic: Diagnostic) : Verification.Finding = {
     Kind = Verification.Kind.Unit
@@ -104,21 +104,45 @@ type Checker
         let found: Remembered.Memory = { Solved = known.Used; Passed = used; Searched = searched }
         memory |> Option.iter (fun place -> Remembered.save place found |> Host.get)
 
-    let runTests unlessRules sources =
+    /// The tests as they were in the program that the compiler that stays knew at its start.
+    let mutable testsAtStart: TestSuite.Whole option = None
+    let mutable testsAgain = 0
+
+    let runTests unlessRules again sources =
         Timing.step "the tests" (fun () ->
-            TestSuite.remembering library assemblies project unlessRules passed surroundings sources)
+            TestSuite.remembering library assemblies project unlessRules passed surroundings again sources)
+
+    /// After an edit, a program of only the tests that it can matter to.
+    let testsAfter (sources: SourceFile list) = flow {
+        match staying, testsAtStart with
+        | Some staying, Some before when staying.Start = Some before.Files ->
+            let texts = [ for source in sources -> source.Path, source.Text ]
+            let! answer = staying.TryTests(library, texts, TestSuite.toRepeat before passed)
+            return
+                answer
+                |> Option.map (fun (text, assemblies) ->
+                    testsAgain <- testsAgain + 1
+                    let made = Assembled.testsAfter "Tests" library assemblies sources text
+                    ({ Made = made; Before = before }: TestSuite.Again))
+        | _ -> return None
+    }
 
     /// The tests run while the rules are proved.
     let whole hasTests sources =
         flow {
-            let! tests = Flow.sync (fun () -> if hasTests then runTests false sources else None) |> Flow.fork
+            let! again = if hasTests then testsAfter sources else Flow.succeed None
+            let! tests = Flow.sync (fun () -> if hasTests then runTests false again sources else None) |> Flow.fork
             let! rules = prove sources
             match rules with
             | Error errors -> return withMistakes errors
             | Ok rules ->
                 let! tests = Fiber.join tests
-                tests |> Option.iter (fun (_, found) -> used <- found)
-                return together rules (tests |> Option.map fst)
+                match tests with
+                | None -> return together rules None
+                | Some(report, found, whole) ->
+                    used <- found
+                    if staying |> Option.exists (fun it -> it.Start = Some whole.Files) then testsAtStart <- Some whole
+                    return together rules (Some report)
         }
         |> Flow.scoped
         |> Host.run
@@ -129,8 +153,9 @@ type Checker
         let hasTests = List.exists TestSuite.isSuite sources
         let answer =
             // Most projects have no rules, and then one program is all that has to be made.
-            match (if hasTests && not (List.exists hasRules sources) then runTests true sources else None) with
-            | Some(report, found) ->
+            let isSmall = staying.IsNone && hasTests && not (List.exists hasRules sources)
+            match (if isSmall then runTests true None sources else None) with
+            | Some(report, found, _) ->
                 used <- found
                 withTests report
             | None -> whole hasTests sources
@@ -144,6 +169,9 @@ type Checker
             answer
         else
             { answer with Report = { answer.Report with Results = answer.Report.Results @ found }; Says = true }
+
+    /// After how many edits only the tests ran that the edit could matter to.
+    member _.TestsAgain = testsAgain
 
     interface IDisposable with
         member _.Dispose() = staying |> Option.iter (fun it -> (it :> IDisposable).Dispose())

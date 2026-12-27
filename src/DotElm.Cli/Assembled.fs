@@ -100,6 +100,8 @@ let watched name project (library: Native.Own) sources texts =
 type Test = {
     /// Nothing runs it.
     IsUnused: bool
+    /// An edit cannot matter to it, so it is not in the program.
+    IsSame: bool
     Id: string
     Path: string
     Range: SourceRange
@@ -110,6 +112,7 @@ let private testOf (line: string) =
     let numbers = parts[2].Split ',' |> Array.map int
     {
         IsUnused = parts[1] = "unused"
+        IsSame = parts[1] = "same"
         Id = parts[3]
         // A folder can have a space in its name.
         Path = String.concat " " parts[4..]
@@ -144,3 +147,10 @@ let tests place name project (library: Native.Own) unlessRules sources : Result<
     let wanted = if unlessRules then "tests --unless-rules" else "tests"
     made place name project library sources Project.Part.Everything [] wanted split
     |> Result.map (fun (image, text) -> { Image = image; Text = text; Tests = found })
+
+/// The same of what a compiler that stays answered after an edit. When the edit matters to no test, there is no
+/// program.
+let testsAfter name (library: Native.Own) assemblies sources answer : Tests =
+    let tests, text = testsIn answer
+    let write () = Timing.step "writing the file" (fun () -> image id name library.Folders assemblies sources text)
+    { Image = (if text = "" then [||] else write ()); Text = text; Tests = tests }

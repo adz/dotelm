@@ -1,4 +1,5 @@
-/// After an edit only the rules that it can matter to are proved again. The answers are those of a new compiler.
+/// After an edit only the rules that it can matter to are proved again, and only such tests run. The answers are those
+/// of a new compiler.
 module DotElm.Tests.ProvingAgainTests
 
 open System
@@ -90,6 +91,83 @@ let private compare (folder: string) seed edits =
     Assert.True((proved * 4 > edits * 3), $"Only {proved} of {edits} were programs without a mistake.")
     // Each was answered by the one that stays.
     Assert.Equal((1, edits), staying.Work)
+
+/// The code of `apart` with tests of it, of which one fails from the start.
+let private withTests () =
+    let code = sourcesOf "tests/DotElm.Tests/fixtures/apart"
+    let tests = sourcesOf "tests/DotElm.Tests/fixtures/tested"
+    code @ tests |> List.sortBy (fun (source: SourceFile) -> source.Path)
+
+let private assemblies = typeof<DotElm.Core.Order>.Assembly :: Libraries.officialCode
+
+let private checker folder isAskedAgain =
+    new Everything.Checker(folder, own, assemblies, TestSurroundings.current (), isAskedAgain = isAskedAgain)
+
+let private said (answer: Everything.Answer) = [
+    for item in answer.Report.Results ->
+        $"{item.Diagnostic} {item.Basis} {item.Seed} {item.Arguments} {item.Shrink} {item.Diff}"
+]
+
+/// Gives a checker that stays for the project with tests, which has seen its start, and what a new one says of these
+/// sources. That one reads them from the folder.
+let private withStaying start work =
+    let folder = (Directory.CreateTempSubdirectory "dotelm-tested-").FullName
+    File.Copy(Path.Combine(__SOURCE_DIRECTORY__, "fixtures/tested/elm.json"), Path.Combine(folder, "elm.json"))
+    write folder start
+    use staying = checker folder true
+    staying.Check start |> ignore
+    let anew sources =
+        write folder sources
+        use anew = checker folder false
+        anew.Check sources
+    work staying anew
+    Directory.Delete(folder, true)
+
+let private same number (expected: Everything.Answer) (actual: Everything.Answer) =
+    let expected, actual = said expected, said actual
+    if expected <> actual then
+        let only one other = List.except other one |> List.truncate 2 |> String.concat "\n"
+        failwith $"Edit {number}. A new one:\n{only expected actual}\nThis one:\n{only actual expected}"
+
+[<Theory>]
+[<InlineData(1)>]
+[<InlineData(2)>]
+let ``after any edits every test gives what it gives a new compiler`` seed =
+    let start = withTests ()
+    let random = Random(seed: int)
+    withStaying start (fun staying anew ->
+        let mutable right = start
+        for number in 1..12 do
+            let from = if random.Next 4 = 0 then start else right
+            let place = random.Next from.Length
+            let now =
+                from
+                |> List.mapi (fun index source ->
+                    if index = place then { source with Text = edited random number source.Text } else source)
+            let expected = anew now
+            if not (expected.Report.Results |> List.exists Everything.isMistake) then right <- now
+            same number expected (staying.Check now)
+        // Otherwise every program was a whole one.
+        Assert.True(staying.TestsAgain > 6, $"Only {staying.TestsAgain} of 12 had a program of their own."))
+
+[<Fact>]
+let ``a test that is singled out leaves out the others until it no longer is`` () =
+    let start = withTests ()
+    let edited path (old: string) (changed: string) sources =
+        sources
+        |> List.map (fun (source: SourceFile) ->
+            if source.Path = path then
+                Assert.Contains(old, source.Text)
+                { source with Text = source.Text.Replace(old, changed) }
+            else
+                source)
+    let focused = start |> edited "tests/TopTests.elm" "Test.test \"low\"" "Test.only <| Test.test \"low\""
+    let further = focused |> edited "src/Low.elm" "1 + count rest" "2 + count rest"
+    let without = start |> edited "src/Low.elm" "1 + count rest" "2 + count rest"
+    withStaying start (fun staying anew ->
+        for number, sources in List.indexed [ focused; further; without; start ] do
+            same number (anew sources) (staying.Check sources)
+        Assert.Equal(4, staying.TestsAgain))
 
 /// `apart` has its rules in other modules than its code, so an edit there doesn't touch the module of a rule.
 [<Theory>]

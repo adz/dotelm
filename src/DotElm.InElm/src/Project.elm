@@ -10,12 +10,14 @@ module Project exposing
     , check
     , cores
     , coresIn
+    , coresOf
     , editor
     , mistakes
     , reached
     , runAgain
     , whole
     , withCore
+    , withOne
     )
 
 {-| Checks a whole project: finds out what depends on what, and checks each module after everything it imports.
@@ -153,11 +155,22 @@ whole =
     run Everything False
 
 
-{-| The check of what a project reaches, with core. `runAgain` can go on from it.
+{-| The check of what a project reaches, with core. `runAgain` can go on from it. A module that is added later can
+import the libraries' modules with one of these names too.
 -}
-withCore : Settings -> Catalog -> List Written -> Run
-withCore =
-    run Reached True
+withCore : List (List String) -> Settings -> Catalog -> List Written -> Run
+withCore names settings catalog =
+    let
+        isNamed { home } =
+            List.member home.name names
+
+        more =
+            Dict.values catalog.packages
+                |> List.concatMap (.sources >> Dict.values)
+                |> List.filter isNamed
+                |> List.map (.home >> keyOf)
+    in
+    runFrom (more ++ listingOf True catalog) Reached True settings catalog
 
 
 {-| Every module as core, or what is wrong, as `cores` gives it.
@@ -308,6 +321,7 @@ type Extent
 -}
 type alias Run =
     { extent : Extent
+    , listing : List Key
     , plan : Plan
     , sources : Dict Key Source
     , views : Dict String (Dict (List String) (List ModuleId))
@@ -341,7 +355,12 @@ viewOf { package, name } =
 
 
 run : Extent -> Bool -> Settings -> Catalog -> List Written -> Run
-run extent needsCore settings catalog written =
+run extent needsCore settings catalog =
+    runFrom (listingOf needsCore catalog) extent needsCore settings catalog
+
+
+runFrom : List Key -> Extent -> Bool -> Settings -> Catalog -> List Written -> Run
+runFrom listing extent needsCore settings catalog written =
     let
         libraries =
             Dict.values catalog.packages
@@ -359,7 +378,7 @@ run extent needsCore settings catalog written =
 
         modules =
             modulesIn extent
-                (listingOf needsCore catalog)
+                listing
                 (\key -> Dict.get key sources |> Maybe.map (moduleOf catalog views))
                 sources
 
@@ -370,6 +389,7 @@ run extent needsCore settings catalog written =
             groups |> List.concatMap (group plan before) |> List.foldl (\( key, done ) -> Dict.insert key done) before
     in
     { extent = extent
+    , listing = listing
     , plan = plan
     , sources = sources
     , views = views
@@ -460,7 +480,7 @@ runAgain deleted written before =
                     Dict.get key sources |> Maybe.map (moduleOf catalog views)
 
         modules =
-            modulesIn before.extent (listingOf before.plan.needsCore catalog) find sources
+            modulesIn before.extent before.listing find sources
 
         plan =
             { settings = settings, catalog = catalog, modules = modules, needsCore = before.plan.needsCore }
@@ -469,6 +489,7 @@ runAgain deleted written before =
             isSameSet && not (Dict.member key rewritten)
     in
     { extent = before.extent
+    , listing = before.listing
     , plan = plan
     , sources = sources
     , views = views

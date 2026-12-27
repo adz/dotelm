@@ -1007,7 +1007,7 @@ testsText request baseline changed =
             Dict.get ( moduleHome.package, moduleHome.name ) request.paths |> Maybe.withDefault ""
 
         source =
-            Suites.source pathOf (Dict.values changed.modules)
+            Suites.source (always True) pathOf (Dict.values changed.modules)
 
         generatedHome =
             { package = "app", name = [ "Generated", "Tests" ] }
@@ -1090,7 +1090,7 @@ testsProgram request pathOf modules =
             request.makeTests (Dict.values modules)
 
         told =
-            Suites.told pathOf (Dict.values modules)
+            Suites.told (always True) pathOf (Dict.values modules)
     in
     String.join "\n" (told ++ [ program ])
 

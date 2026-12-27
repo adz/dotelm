@@ -1,4 +1,4 @@
-module Suites exposing (hasRules, path, source, told)
+module Suites exposing (hasRules, path, roots, source, told)
 
 {-| How the tests of a project get to run. A small module is written that names all of them, and Test.DotElm, which
 dotelm adds to the test library, runs the one that is asked for.
@@ -19,29 +19,46 @@ path =
     "Generated/Tests.elm"
 
 
-{-| The module that runs every exposed `Test` of the project's tests, with those that none of them runs. `pathOf` is
-where the source of a module is.
+{-| The names of all exposed values of type `Test` in the project's tests.
 -}
-source : (ModuleId -> String) -> List Module -> String
-source pathOf modules =
+roots : (ModuleId -> String) -> List Module -> List GlobalName
+roots pathOf modules =
+    testsIn pathOf modules |> .exposed |> List.map (.definition >> .name)
+
+
+{-| The module that runs the wanted ones of the exposed `Test`s of the project's tests, and that has the tests that
+nobody runs. `pathOf` is where the source of a module is.
+-}
+source : (GlobalName -> Bool) -> (ModuleId -> String) -> List Module -> String
+source isWanted pathOf modules =
     let
-        { roots, unused } =
+        { exposed, unused } =
             testsIn pathOf modules
+
+        wanted =
+            exposed |> List.filter (.definition >> .name >> isWanted)
     in
     text
-        (roots |> List.map (root pathOf))
+        (wanted |> List.map (root pathOf))
         (unused |> List.map (place pathOf))
-        (homes roots)
+        (homes wanted)
 
 
 {-| The same tests for the tool, one on each line, so that it knows them without running anything. The roots are in the
-order in which the program has them.
+order in which the program has them. Those that are not wanted are not in it, and say what they said before.
 -}
-told : (ModuleId -> String) -> List Module -> List String
-told pathOf modules =
+told : (GlobalName -> Bool) -> (ModuleId -> String) -> List Module -> List String
+told isWanted pathOf modules =
     let
-        { roots, unused } =
+        { exposed, unused } =
             testsIn pathOf modules
+
+        kindOf { definition } =
+            if isWanted definition.name then
+                "root"
+
+            else
+                "same"
 
         line kind item =
             [ ".test"
@@ -52,12 +69,12 @@ told pathOf modules =
             ]
                 |> String.join " "
     in
-    List.map (line "root") roots ++ List.map (line "unused") unused
+    List.map (\item -> line (kindOf item) item) exposed ++ List.map (line "unused") unused
 
 
 {-| The exposed tests of the project, and values with tests that none of those gets to.
 -}
-testsIn : (ModuleId -> String) -> List Module -> { roots : List Written, unused : List Written }
+testsIn : (ModuleId -> String) -> List Module -> { exposed : List Written, unused : List Written }
 testsIn pathOf modules =
     let
         written =
@@ -65,19 +82,19 @@ testsIn pathOf modules =
                 |> List.filter (\{ home } -> home.package == "app" && String.startsWith "tests/" (pathOf home))
                 |> List.concatMap definitionsOf
 
-        roots =
+        exposed =
             written |> List.filter (\{ isExposed, definition } -> isExposed && isTest (typeOf definition.body))
 
         bodies =
             written |> List.map (\{ definition } -> ( keyOf definition.name, definition.body )) |> Dict.fromList
 
         reached =
-            roots |> List.map (.definition >> .name >> keyOf) |> reach bodies Set.empty
+            exposed |> List.map (.definition >> .name >> keyOf) |> reach bodies Set.empty
 
         isUnused { definition } =
             not (Set.member (keyOf definition.name) reached) && holdsTests (typeOf definition.body)
     in
-    { roots = roots, unused = List.filter isUnused written }
+    { exposed = exposed, unused = List.filter isUnused written }
 
 
 {-| Whether anything has to be proved: a condition or an invariant anywhere, or an exposed property.
@@ -208,8 +225,8 @@ namesIn (Expr _ _ form) =
 
 
 homes : List Written -> List String
-homes roots =
-    roots |> List.map (.home >> .name >> String.join ".") |> Set.fromList |> Set.toList
+homes items =
+    items |> List.map (.home >> .name >> String.join ".") |> Set.fromList |> Set.toList
 
 
 root : (ModuleId -> String) -> Written -> String
@@ -258,7 +275,7 @@ quoted text_ =
 
 
 text : List String -> List String -> List String -> String
-text roots unused modules =
+text wanted unused modules =
     let
         listed items =
             "        [ " ++ String.join "\n        , " items ++ "\n        ]"
@@ -269,7 +286,7 @@ text roots unused modules =
            , ""
            , "program ="
            , "    Test.DotElm.program"
-           , listed roots
+           , listed wanted
            , listed unused
            , ""
            ]

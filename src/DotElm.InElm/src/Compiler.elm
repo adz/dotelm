@@ -26,6 +26,7 @@ import Offered
 import Project exposing (Extent(..))
 import Proof.Again as Again
 import Proof.Answers as Answers
+import Proof.Narrowed as Narrowed
 import Proof.Review as Review
 import Provided exposing (Provided)
 import Proving
@@ -319,7 +320,7 @@ stayingProver options catalog libraries files =
         Ok given ->
             let
                 start =
-                    Project.withCore (settingsOf options) catalog (List.map written files)
+                    Project.withCore [ [ "Test", "DotElm" ] ] (settingsOf options) catalog (List.map written files)
 
                 proved ends now prover run =
                     case Project.coresIn run of
@@ -337,17 +338,14 @@ stayingProver options catalog libraries files =
                                 world =
                                     Proving.worldOf request given
 
-                                byHome =
-                                    modules |> List.map (\owner -> ( homeOf owner, owner )) |> Dict.fromList
+                                program =
+                                    byHome modules
                             in
-                            prover world byHome
+                            prover world program
                                 |> Proving.converse Asks
                                     (\answers ->
-                                        Proving.linesOf request.paths answers |> ends (Just ( world, byHome, answers ))
+                                        Proving.linesOf request.paths answers |> ends (Just ( world, program, answers ))
                                     )
-
-                homeOf { home } =
-                    ( home.package, home.name )
 
                 earlier ( world, modules, answers ) =
                     Again.earlier world
@@ -355,7 +353,7 @@ stayingProver options catalog libraries files =
                         modules
                         answers
 
-                next prover asked =
+                next before prover asked =
                     let
                         question =
                             questionOf files asked
@@ -364,20 +362,30 @@ stayingProver options catalog libraries files =
                         [ "prove" ] ->
                             runAgain question start |> proved (\_ text -> Ends True text) question.files prover
 
+                        "tests" :: also ->
+                            before
+                                |> Maybe.andThen
+                                    (\known -> runAgain question start |> testsAgain given also question catalog known)
+                                |> Maybe.map (Ends True)
+                                |> Maybe.withDefault (Ends False "")
+
                         _ ->
-                            Ends False "This compiler only proves."
+                            Ends False "This compiler only answers `prove` and `tests`."
 
                 stays found text =
                     let
+                        before =
+                            Maybe.map earlier found
+
                         prover =
-                            case Maybe.map earlier found of
-                                Just before ->
-                                    \world -> Again.prove world before
+                            case before of
+                                Just known ->
+                                    \world -> Again.prove world known
 
                                 Nothing ->
                                     Answers.prove
                     in
-                    Stays text (next prover)
+                    Stays text (next before prover)
             in
             proved stays files Answers.prove start
 
@@ -866,23 +874,82 @@ forTests unlessRules read given =
                 Err "The project has rules."
 
             else
-                Ok (Just ( Suites.path, Suites.source (pathIn paths) modules ))
+                Ok (Just ( Suites.path, Suites.source (always True) (pathIn paths) modules ))
 
         withList { paths, modules } program =
-            Suites.told (pathIn paths) modules ++ [ program ] |> String.join "\n"
+            Suites.told (always True) (pathIn paths) modules ++ [ program ] |> String.join "\n"
     in
-    read withTests
-        |> Result.andThen
-            (\found ->
-                case exposed found.modules |> List.filter (.name >> (==) (named "Generated.Tests.program")) of
-                    [ program ] ->
-                        inDotNet False [] (Just program) given found
-                            |> Result.map (withList found)
-                            |> Result.mapError Told.mistakes
+    read withTests |> Result.andThen (\found -> testProgram given found |> Result.map (withList found))
 
-                    _ ->
-                        Err [ "The module that runs the tests is not there." ]
-            )
+
+testProgram : Provided -> Project -> Result (List String) String
+testProgram given found =
+    case exposed found.modules |> List.filter (.name >> (==) (named "Generated.Tests.program")) of
+        [ program ] ->
+            inDotNet False [] (Just program) given found |> Result.mapError Told.mistakes
+
+        _ ->
+            Err [ "The module that runs the tests is not there." ]
+
+
+{-| What `tests` gives after an edit, with a program of only the tests that the edit can matter to and of `also`, which
+has names such as `Suite.all`. The others are listed as `same`. No answer when the edit could matter to everything, or
+when there are errors: then whoever asks needs all that a new compiler gives.
+-}
+testsAgain : Provided -> List String -> Question -> Catalog -> Again.Earlier -> Project.Run -> Maybe String
+testsAgain given also question catalog before now =
+    let
+        paths =
+            pathsOf catalog (List.map written (( Suites.path, "" ) :: question.files))
+
+        pathIn { package, name } =
+            Dict.get ( package, name ) paths |> Maybe.withDefault ""
+
+        earlierRoots =
+            Dict.values before.modules |> Suites.roots pathIn |> List.map typeName |> Set.fromList
+
+        isWanted difference name =
+            Set.member (typeName name) difference.affected
+                || not (Set.member (typeName name) earlierRoots)
+                || List.member (String.join "." (name.home.name ++ [ name.name ])) also
+
+        answerFor modules difference =
+            let
+                wanted =
+                    Suites.roots pathIn modules |> List.filter (isWanted difference)
+
+                runner =
+                    Suites.source (isWanted difference) pathIn modules
+
+                partOf all =
+                    Narrowed.partOf before.known difference (byHome all) (List.map typeName wanted |> Set.fromList)
+
+                program =
+                    if List.isEmpty wanted then
+                        Just ""
+
+                    else
+                        Project.withOne (written ( Suites.path, runner )) now
+                            |> Project.coresOf
+                            |> Result.toMaybe
+                            |> Maybe.map (\all -> Project catalog paths (Dict.values (partOf all)))
+                            |> Maybe.andThen (testProgram given >> Result.toMaybe)
+            in
+            program
+                |> Maybe.map
+                    (\text -> Suites.told (isWanted difference) pathIn modules ++ [ text ] |> String.join "\n")
+    in
+    case Project.coresIn now of
+        Ok modules ->
+            Again.differenceTo (byHome modules) before |> Maybe.andThen (answerFor modules)
+
+        Err _ ->
+            Nothing
+
+
+byHome : List Module -> Dict ( String, List String ) Module
+byHome modules =
+    modules |> List.map (\({ home } as owner) -> ( ( home.package, home.name ), owner )) |> Dict.fromList
 
 
 startOf : Provided -> GlobalName -> List Module -> Maybe String

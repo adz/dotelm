@@ -90,7 +90,19 @@ let isSuite (source: SourceFile) =
     source.Path.Replace('\\', '/').StartsWith("tests/", StringComparison.Ordinal)
     && Regex.IsMatch(source.Text, @"^import\s+(Test|Expect|Fuzz)(\s|$)", RegexOptions.Multiline)
 
-let private prepared (assemblies: Reflection.Assembly list) passed (made: Assembled.Tests) =
+/// What the tests of a whole project rested on, by their ids, and the texts of its files then.
+type Whole = { Files: Map<string, string>; Basis: Map<string, UInt128> }
+
+/// The tests after an edit, and what they rested on before it.
+type Again = { Made: Assembled.Tests; Before: Whole }
+
+/// Those that have to run again whatever was edited, as they did not pass.
+let toRepeat (before: Whole) (passed: Passed) = [
+    for entry in before.Basis do
+        if not (passed.ContainsKey entry.Value) then entry.Key
+]
+
+let private prepared (assemblies: Reflection.Assembly list) passed (before: Whole option) (made: Assembled.Tests) =
     let unused, roots = made.Tests |> List.partition _.IsUnused
     let reach = lazy (DotElm.Assembling.Reach made.Text)
     let whole = lazy (Convert.ToHexString(SHA256.HashData made.Image))
@@ -103,15 +115,19 @@ let private prepared (assemblies: Reflection.Assembly list) passed (made: Assemb
             |> List.map _.Location
         Basis =
             fun root ->
-                // The outcome of a random test depends on its name too, which decides its seed.
-                let mark = root.Id.LastIndexOf '.'
-                let reached = reach.Value.From(root.Id.Substring(0, mark), root.Id.Substring(mark + 1))
-                let version = if reached.HasValue then reached.Value.ToString "x32" else whole.Value
-                let told = SHA256.HashData(Encoding.UTF8.GetBytes(version + "\000" + root.Id))
-                BinaryPrimitives.ReadUInt128LittleEndian(told.AsSpan(0, 16))
+                if root.IsSame then
+                    before.Value.Basis[root.Id]
+                else
+                    // The outcome of a random test depends on its name too, which decides its seed.
+                    let mark = root.Id.LastIndexOf '.'
+                    let reached = reach.Value.From(root.Id.Substring(0, mark), root.Id.Substring(mark + 1))
+                    let version = if reached.HasValue then reached.Value.ToString "x32" else whole.Value
+                    let told = SHA256.HashData(Encoding.UTF8.GetBytes(version + "\000" + root.Id))
+                    BinaryPrimitives.ReadUInt128LittleEndian(told.AsSpan(0, 16))
         Passed = passed
         Image = made.Image
-        Numbers = roots |> List.mapi (fun index root -> root.Id, int64 index) |> Map.ofList
+        Numbers =
+            roots |> List.filter (_.IsSame >> not) |> List.mapi (fun index root -> root.Id, int64 index) |> Map.ofList
     }
 
 /// The worker processes of one run of the tests, which the next root uses again.
@@ -568,6 +584,7 @@ let private runAll
     surroundings
     selection
     settings
+    (again: Again option)
     sources
     : (Report * Snapshots.Snapshot list * Prepared option) option =
     if settings.Count < 1 || settings.Count > 100000 then
@@ -577,15 +594,19 @@ let private runAll
     else
         try
             use sessions = new Sessions(settings, surroundings)
-            sessions.StartEarly()
             let made =
-                Timing.step "their program" (fun () -> Assembled.tests id "Tests" project library unlessRules sources)
+                match again with
+                | Some again -> Ok again.Made
+                | None ->
+                    sessions.StartEarly()
+                    Timing.step "their program" (fun () ->
+                        Assembled.tests id "Tests" project library unlessRules sources)
             match made with
             | Error Native.HasRules -> None
             | Error(Native.Mistake reason) -> raise (Host.Mistaken reason)
             | Error(Native.Errors problems) -> Some(withErrors settings selection problems, [], None)
             | Ok made ->
-                let prepared = prepared assemblies passed made
+                let prepared = prepared assemblies passed (again |> Option.map _.Before) made
                 let report, snapshots = campaign project prepared settings sessions selection sources
                 Some(report, snapshots, Some prepared)
         with error ->
@@ -595,14 +616,14 @@ let private runAll
 
 /// The report of a project's tests.
 let run library assemblies surroundings project selection settings sources : Report =
-    runAll project library assemblies false (nothingPassed ()) surroundings selection settings sources
+    runAll project library assemblies false (nothingPassed ()) surroundings selection settings None sources
     |> Option.map (fun (report, _, _) -> report)
     |> Option.defaultWith (fun () -> nothing settings)
 
 /// The report with the tests that passed, by what they rest on. What is in `passed` is not run again. Nothing when
 /// `unlessRules` is given and the project has something to prove.
-let remembering library assemblies project unlessRules (passed: Passed) surroundings sources =
-    runAll project library assemblies unlessRules passed surroundings None defaults sources
+let remembering library assemblies project unlessRules (passed: Passed) surroundings again sources =
+    runAll project library assemblies unlessRules passed surroundings None defaults again sources
     |> Option.map (fun (report, _, prepared) ->
         let used = [
             for prepared in Option.toList prepared do
@@ -612,13 +633,21 @@ let remembering library assemblies project unlessRules (passed: Passed) surround
                     | true, found -> basis, found
                     | _ -> ()
         ]
-        report, used)
+        let whole = {
+            Files = Map.ofList [ for source in sources -> source.Path, source.Text ]
+            Basis =
+                Map.ofList [
+                    for prepared in Option.toList prepared do
+                        for root in prepared.Roots -> root.Id, prepared.Basis root
+                ]
+        }
+        report, used, whole)
 
 /// Runs the tests, then writes the snapshots that differ from their approved files. Gives the paths it wrote, and what
 /// the run found apart from them. A test that did not pass has nothing to approve.
 let approve library assemblies surroundings project selection sources =
     let report, snapshots =
-        runAll project library assemblies false (nothingPassed ()) surroundings selection defaults sources
+        runAll project library assemblies false (nothingPassed ()) surroundings selection defaults None sources
         |> Option.map (fun (report, snapshots, _) -> report, snapshots)
         |> Option.defaultWith (fun () -> nothing defaults, [])
     let written = snapshots |> List.filter (Snapshots.matches >> not)
@@ -644,7 +673,7 @@ type Changed(project: string, assemblies: Reflection.Assembly list, imageOf: str
     let mutable before: (Set<string> * Options) option = None
     let ready text =
         let tests, text = Assembled.testsIn text
-        prepared assemblies passed { Image = imageOf text; Text = text; Tests = tests }
+        prepared assemblies passed None { Image = imageOf text; Text = text; Tests = tests }
     let findings suite =
         match suite with
         | Ok suite -> suite.Executed |> List.map _.Finding

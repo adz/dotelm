@@ -1,4 +1,4 @@
-module Proof.Again exposing (Earlier, earlier, prove)
+module Proof.Again exposing (Earlier, differenceTo, earlier, prove)
 
 {-| The answers about the rules of a program after an edit, when those before it are known.
 
@@ -44,16 +44,16 @@ prove : World -> Earlier -> Modules -> Asking Report
 prove world before after =
     let
         touched =
-            before.own |> Set.filter (\key -> Dict.get key before.modules /= Dict.get key after)
+            touchedIn before after
 
         hasTypeRules =
             Dict.values after |> List.any (.invariants >> List.isEmpty >> not)
     in
-    if hasTypeRules || Dict.keys before.modules /= Dict.keys after then
+    if hasTypeRules then
         Answers.prove world after
 
     else
-        case Narrowed.difference before.known touched after of
+        case differenceTo after before of
             Nothing ->
                 Answers.prove world after
 
@@ -75,6 +75,22 @@ prove world before after =
                     Narrowed.partAbout before.known difference after wanted
                         |> Answers.prove world
                         |> Asking.map (List.filter isWanted >> List.append kept >> List.sortBy (.property >> typeName))
+
+
+touchedIn : Earlier -> Modules -> Set Key
+touchedIn before after =
+    before.own |> Set.filter (\key -> Dict.get key before.modules /= Dict.get key after)
+
+
+{-| What an edit can matter to. `Nothing` when that could be all of the program.
+-}
+differenceTo : Modules -> Earlier -> Maybe Narrowed.Difference
+differenceTo after before =
+    if Dict.keys before.modules == Dict.keys after then
+        Narrowed.difference before.known (touchedIn before after) after
+
+    else
+        Nothing
 
 
 {-| The functions of which everything that is said has to be proved anew.

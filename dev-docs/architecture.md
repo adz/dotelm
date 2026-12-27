@@ -60,6 +60,8 @@ People and agents edit in a loop, so a fast, complete answer is part of the desi
 - **For `dotelm check` another one stays that also proves** (wish `stay --rules`, `Proof/Again.elm`). After an edit it proves again
   what is said of the functions that changed or that use one of those, and what had no proof. The other answers stay. After an
   edit to a type, or with a rule of a type in the project, everything is proved again.
+- **The same one makes the program of the tests again** (`testsAgain` in `Compiler.elm`), of only the tests that the edit can
+  reach and those that did not pass at its start. The others keep what they gave.
 - **A wrong answer that stays is worse than a slow one.** So `ProvingAgainTests.fs` compares every answer after random edits with
   that of a new compiler.
 - **A build makes one assembly of the whole program,** and loads it in a fresh collectible load context.

@@ -112,16 +112,14 @@ type Staying(project: string, kind: Kind, begins: unit -> unit) =
                     }
                 )
             running <-
-                Some {
-                    Compiler = compiler
-                    Assemblies = assemblies
-                    Library = library
-                    Stamp = stamp
-                    Files = files
-                }
+                Some { Compiler = compiler; Assemblies = assemblies; Library = library; Stamp = stamp; Files = files }
             let! said = Flow.fromBlocking (fun _ -> compiler.Hear Milliseconds)
             return! heard compiler (answer assemblies) said
         })
+
+    let isUsable library stamp files (it: Running) =
+        let changed, gone = changedSince it.Files files
+        it.Library = library && it.Stamp = stamp && changed.Length + gone.Length <= MostChanged
 
     let ask (it: Running) (wanted: string) (files: Map<string, string>) (answer: Answering) =
         let changed, gone = changedSince it.Files files
@@ -150,12 +148,9 @@ type Staying(project: string, kind: Kind, begins: unit -> unit) =
         flow {
             let files = Map.ofList texts
             let! stamp = stampOf library
-            let isUsable (it: Running) =
-                let changed, gone = changedSince it.Files files
-                it.Library = library && it.Stamp = stamp && changed.Length + gone.Length <= MostChanged
             let! found = flow {
                 match running, kind with
-                | Some it, _ when isUsable it -> return! ask it wanted files answer
+                | Some it, _ when isUsable library stamp files it -> return! ask it wanted files answer
                 | _ ->
                     stop ()
                     match! start library stamp files answer with
@@ -173,16 +168,29 @@ type Staying(project: string, kind: Kind, begins: unit -> unit) =
             | Exit.Success _ -> Flow.succeed ()
             | Exit.Failure _ -> Flow.sync stop)
 
+    /// The files that it knew at its start. An edit is what differs from those.
+    member _.Start = running |> Option.map _.Files
+
+    /// The tests after an edit, as `testsAgain` in the compiler gives them, and what their program can need. `also` has
+    /// those that have to be in it whatever was edited. None when the whole program is needed.
+    member _.TryTests(library: Native.Own, texts: (string * string) list, also: string list) = flow {
+        let files = Map.ofList texts
+        let! stamp = stampOf library
+        match running with
+        | Some it when kind = ForRules && isUsable library stamp files it ->
+            let noAnswers _ _ = Flow.fail "The tests need no answers."
+            let! found = ask it (String.concat " " ("tests" :: also)) files noAnswers
+            return found |> Option.map (fun text -> text, it.Assemblies)
+        | _ -> return None
+    }
+
     /// The answer to `service` or `editor`.
-    member this.Ask
-        (library: Native.Own, texts: (string * string) list, wanted: string)
-        : Flow<Host, string, string> =
-        flow {
-            let noAnswers _ _ = Flow.fail "An editor's question needs no answers."
-            match! this.TryAsk(library, texts, wanted, noAnswers) with
-            | Some answer -> return answer
-            | None -> return! Native.said project library part texts wanted
-        }
+    member this.Ask(library: Native.Own, texts: (string * string) list, wanted: string) = flow {
+        let noAnswers _ _ = Flow.fail "An editor's question needs no answers."
+        match! this.TryAsk(library, texts, wanted, noAnswers) with
+        | Some answer -> return answer
+        | None -> return! Native.said project library part texts wanted
+    }
 
     /// How often it was started, and how many questions it answered itself.
     member _.Work = starts, answers

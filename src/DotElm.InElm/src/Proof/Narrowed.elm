@@ -1,4 +1,14 @@
-module Proof.Narrowed exposing (Difference, Known, Part, difference, isSpeaking, known, partAbout, partFor)
+module Proof.Narrowed exposing
+    ( Difference
+    , Known
+    , Part
+    , difference
+    , isSpeaking
+    , known
+    , partAbout
+    , partFor
+    , partOf
+    )
 
 {-| The part of a program that a change in it can matter to.
 
@@ -336,6 +346,13 @@ partAbout before { names, uses } after wanted =
                 grown more
     in
     only before.own (grown wanted) after
+
+
+{-| These functions of the changed program with all that they use.
+-}
+partOf : Known -> Difference -> Modules -> Set TypeName -> Modules
+partOf before { uses } after wanted =
+    only before.own (reached uses wanted) after
 
 
 {-| Whether something may be said of this function: it is in the rules, or has or uses a condition.
