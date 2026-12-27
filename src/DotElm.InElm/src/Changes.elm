@@ -4,11 +4,11 @@ module Changes exposing (Change, Edit, edit, lines, possible)
 -}
 
 import Dict exposing (Dict)
+import Fingerprint exposing (fingerprint)
 import Numbers
 import Parsing
 import Printing
 import Set exposing (Set)
-import Sha256 exposing (sha256Prefix)
 import Syntax exposing (..)
 
 
@@ -382,7 +382,7 @@ declarationChanges path source declaration =
             range
 
         part =
-            sha256Prefix (path ++ "\n" ++ String.slice start finish source)
+            fingerprint (path ++ "\n" ++ String.slice start finish source)
     in
     case content declaration of
         ValueDeclaration _ body ->

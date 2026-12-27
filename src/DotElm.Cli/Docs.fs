@@ -84,7 +84,8 @@ let private origin command (page: Page) =
 let private purpose (page: Page) = purposes.TryFind page.Module |> Option.defaultWith (fun () -> brief page.About)
 
 /// A link as Elm's package site has it (`Maybe#withDefault`, `Url-Parser`, `/packages/elm/time/latest`), for our pages.
-let private link (target: string) =
+/// Some name another module as if it were a part of the same page (`#maybe`).
+let private link (isHere: string -> bool) (target: string) =
     let inside = Regex.Match(target, @"^([A-Z][\w-]*)?(?:#(.+))?$")
     if target.StartsWith("/packages/", StringComparison.Ordinal) then
         "https://package.elm-lang.org" + target
@@ -93,14 +94,18 @@ let private link (target: string) =
         // A site gives an operator no place of its own, so its link leads to the page.
         let place = Regex.Replace(inside.Groups[2].Value.ToLowerInvariant(), @"[^\w-]", "")
         match page, place with
-        | "", place -> "#" + place
+        | "", place ->
+            let other = purposes.Keys |> Seq.tryFind (fun name -> name.ToLowerInvariant() = place)
+            match other with
+            | Some name when not (isHere place) -> name + ".md"
+            | _ -> "#" + place
         | page, "" -> page + ".md"
         | page, place -> $"{page}.md#{place}"
     else
         target
 
-let private withLinks (text: string) =
-    let replaced (found: Match) = found.Groups[1].Value + link found.Groups[2].Value
+let private withLinks isHere (text: string) =
+    let replaced (found: Match) = found.Groups[1].Value + link isHere found.Groups[2].Value
     Regex.Replace(text, @"(\]\(|^\[[^\]\n]+\]: )([^)\s]+)", MatchEvaluator replaced, RegexOptions.Multiline)
 
 /// The same as a page for a reader, in Markdown.
@@ -114,7 +119,8 @@ let markdown (page: Page) : string =
             "```elm\n" + (if isType entry then entry.Written else line entry) + "\n```"
             if entry.About <> "" then entry.About
     ]
-    withLinks (String.Join("\n\n", parts)) + "\n"
+    let names = set [ for entry in page.Entries -> entry.Name.ToLowerInvariant() ]
+    withLinks names.Contains (String.Join("\n\n", parts)) + "\n"
 
 /// The page that leads to all others.
 let contentsPage (pages: Page list) : string =

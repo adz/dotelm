@@ -21,6 +21,7 @@ import Checking
 import Context exposing (Context)
 import Core exposing (Definition, Module)
 import Dict exposing (Dict)
+import Fingerprint exposing (fingerprint)
 import Lower
 import Parsing
 import Project exposing (Page, Settings, Written)
@@ -28,13 +29,13 @@ import Proof.Answers as Answers
 import Proof.Asking as Asking exposing (Asking, Question(..))
 import Proof.Differing as Differing exposing (Difference)
 import Proof.Model exposing (Answer, Verdict(..))
+import Proof.Narrowed as Narrowed
 import Proof.Reaching as Reaching exposing (World)
 import Provided exposing (Provided)
 import Proving
 import Reports exposing (Diagnostic, Related)
 import Resolve
 import Set exposing (Set)
-import Sha256 exposing (sha256Prefix)
 import Suites
 import Syntax exposing (Import(..), Located(..), Range(..))
 import Told
@@ -66,14 +67,18 @@ type alias Baseline =
     , origins : Dict Key (Dict String Related)
     , modules : Dict Key Module
     , own : Set Key
+    , known : Narrowed.Known
     , world : World
     , hasTests : Bool
     , paths : Dict ( String, List String ) String
     }
 
 
+{-| `part` is what the change can matter to, before and after it. `modules` is the whole changed program.
+-}
 type alias Changed =
-    { modules : Dict Key Module
+    { part : Narrowed.Part
+    , modules : Dict Key Module
     , interfaces : Dict Key Interface
     , origins : Dict Key (Dict String Related)
     }
@@ -195,7 +200,8 @@ baselineTestsQuestion request baseline =
     else
         let
             unchanged =
-                { modules = baseline.modules
+                { part = { original = baseline.modules, changed = baseline.modules }
+                , modules = baseline.modules
                 , interfaces = baseline.interfaces
                 , origins = baseline.origins
                 }
@@ -401,7 +407,7 @@ evaluateChange request baseline before hasTestAnswer index candidate text =
             Asking.answered { candidate = candidate, outcome = "INVALID", detail = reason }
 
         Ok changed ->
-            Answers.prove baseline.world changed.modules
+            Answers.prove baseline.world changed.part.changed
                 |> Asking.andThen
                     (\answers ->
                         case firstNewlyRefuted before.refuted answers of
@@ -470,9 +476,9 @@ finishAfterTests request baseline before index candidate changed answers testAns
             Nothing ->
                 Differing.compare
                     baseline.world
-                    baseline.modules
+                    changed.part.original
                     baseline.own
-                    changed.modules
+                    changed.part.changed
                     (request.seed + index)
                     |> Asking.map
                         (\differences ->
@@ -589,6 +595,16 @@ buildBaseline request =
         lowerReachable request.catalog pages interfaces own
             |> Result.map
                 (\modules ->
+                    let
+                        world =
+                            Proving.worldOf
+                                { isQuick = False
+                                , contents = request.catalog.contents
+                                , paths = request.paths
+                                , make = request.make
+                                }
+                                request.given
+                    in
                     { catalog = request.catalog
                     , settings = request.settings
                     , pages = pages
@@ -596,14 +612,13 @@ buildBaseline request =
                     , origins = origins
                     , modules = modules
                     , own = own
-                    , world =
-                        Proving.worldOf
-                            { isQuick = False
-                            , contents = request.catalog.contents
-                            , paths = request.paths
-                            , make = request.make
-                            }
-                            request.given
+                    , known =
+                        Narrowed.known
+                            (\( package, name ) -> world.isCheck { package = package, name = name })
+                            (Differing.isCompared modules)
+                            own
+                            modules
+                    , world = world
                     , hasTests = List.any isSuite request.sources
                     , paths = request.paths
                     }
@@ -742,7 +757,10 @@ checkChanged baseline candidate changed =
             walkAffected baseline candidate changed ordered start
                 |> Result.map
                     (\progress ->
-                        { modules = progress.modules
+                        { part =
+                            Narrowed.partFor baseline.known affected progress.modules
+                                |> Maybe.withDefault { original = baseline.modules, changed = progress.modules }
+                        , modules = progress.modules
                         , interfaces = progress.interfaces
                         , origins = progress.origins
                         }
@@ -1317,7 +1335,7 @@ partsOfSource path source =
                                 Range start _ _ finish _ _ ->
                                     Just (path ++ "\n" ++ String.slice start finish source)
                         )
-                    |> List.map sha256Prefix
+                    |> List.map fingerprint
 
             else
                 []

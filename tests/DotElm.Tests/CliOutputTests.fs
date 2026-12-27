@@ -100,6 +100,16 @@ let ``a build makes the folder its output goes in`` () =
     finally
         IO.Directory.Delete(folder.FullName, true)
 
+[<Theory>]
+[<InlineData("build --project .", "dotelm build still needs --out FILE.")>]
+[<InlineData("build --release", "dotelm build still needs --project DIR and --out FILE.")>]
+[<InlineData("test", "dotelm test still needs --project DIR.")>]
+[<InlineData("nothing", "There is no command nothing.")>]
+let ``a command says which options it still needs`` (written: string, expected: string) =
+    let code, output, errors = invoke (List.ofArray (written.Split ' '))
+    Assert.Equal((2, ""), (code, output))
+    Assert.StartsWith(expected, errors)
+
 /// A file stands here where a folder is needed.
 [<Fact>]
 let ``an output that cannot be written is named, and costs only itself`` () =

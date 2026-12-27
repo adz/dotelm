@@ -1,6 +1,7 @@
-module Proof.Differing exposing (Difference, compare, mutationCases, numbersIn)
+module Proof.Differing exposing (Difference, compare, isCompared, mutationCases, numbersIn)
 
-{-| Whether an original and a changed function differ on the same samples. -}
+{-| Whether an original and a changed function differ on the same samples.
+-}
 
 import Checked exposing (GlobalName, ModuleId, Type(..), TypeName, typeName)
 import Core exposing (Constant(..), Definition, Expr(..), Form(..), Module, TypeDefinition)
@@ -532,19 +533,43 @@ eligibleDefinition :
     -> Bool
 eligibleDefinition rules types definitions affected owner definition =
     let
-        ( arguments, result ) =
-            Types.split (typeOf definition.body)
+        arguments =
+            Types.split (typeOf definition.body) |> Tuple.first
     in
     Set.member (typeName definition.name) affected
-        && Set.member definition.name.name owner.exports
-        && List.isEmpty definition.quantified
-        && List.all (comparable types Set.empty) (result :: arguments)
+        && isComparedIn types owner definition
         && trusted definitions Set.empty definition.body
         && List.all
             (\kind ->
                 not (nestedRules rules.rules types Set.empty kind) || hasDirect rules.rules kind
             )
             arguments
+
+
+{-| Whether samples can show that a changed function gives something else: others can call it, and there are values of
+its types that are equal or not.
+-}
+isCompared : Modules -> Definition -> Bool
+isCompared modules =
+    let
+        types =
+            typesOf modules
+    in
+    \definition ->
+        Dict.get (keyOfName definition.name) modules
+            |> Maybe.map (\owner -> isComparedIn types owner definition)
+            |> Maybe.withDefault False
+
+
+isComparedIn : Dict TypeName TypeDefinition -> Module -> Definition -> Bool
+isComparedIn types owner definition =
+    let
+        ( arguments, result ) =
+            Types.split (typeOf definition.body)
+    in
+    Set.member definition.name.name owner.exports
+        && List.isEmpty definition.quantified
+        && List.all (comparable types Set.empty) (result :: arguments)
 
 
 hasDirect : List Rule -> Type -> Bool

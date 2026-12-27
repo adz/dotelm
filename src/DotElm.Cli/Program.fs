@@ -790,6 +790,21 @@ let private proveRules (options: Options) (surroundings: Surroundings) format =
             | Some(path, text) -> writeMaking path (Text.Encoding.UTF8.GetBytes text) code
             | None -> code
 
+/// How a command is used, after the options that it still needs.
+let private incomplete (command: string) (options: Options option) =
+    let usage = Usage.about command
+    let given name = options |> Option.exists _.ContainsKey(name)
+    let needed = [
+        "--project DIR"
+        if command = "build" && not (given "--pipe") then "--out FILE"
+        if command = "serve" then "--pipe NAME"
+    ]
+    match needed |> List.filter (fun option -> not (given (option.Split(' ')[0]))) with
+    | _ :: _ as missing when options.IsSome && usage.StartsWith "dotelm " ->
+        let names = String.concat " and " missing
+        $"dotelm {command} still needs {names}.\n\n{usage}"
+    | _ -> usage
+
 let rec private answer (surroundings: Surroundings) (arguments: string list) : int =
     match arguments with
     | [ "--internal-check-replay"; image; home ] -> RuleRuns.worker Host.live.Console image home
@@ -909,7 +924,7 @@ let rec private answer (surroundings: Surroundings) (arguments: string list) : i
                     |> sayErrors options sources
             else
                 askRunning options (Service.checkProject options["--project"]) (show format)
-        | _ -> problem (Usage.about command)
+        | _ -> problem (incomplete command options)
     | [] -> problem Usage.overview
 
 [<EntryPoint>]

@@ -28,16 +28,16 @@ keyOf =
     typeName
 
 
-{-| What some rules and promises reach of a program, prepared once for every question about them.
+{-| What some rules and promises reach of a program, prepared once for every question about them. What
+does not depend on these is found once for the program: the proof of each rule asks for a library of its own.
 -}
 library :
     Set String
     -> Set TypeName
     -> Dict TypeName TypeDefinition
     -> Modules
-    -> List GlobalName
-    -> Library
-library trusted opaque types modules roots =
+    -> (List GlobalName -> Library)
+library trusted opaque types modules =
     let
         all =
             modules
@@ -64,47 +64,6 @@ library trusted opaque types modules roots =
                     )
                     Dict.empty
 
-        uses =
-            collectUses all conditions (List.map keyOf roots) Dict.empty
-
-        definitions =
-            uses
-                |> Dict.keys
-                |> List.filterMap
-                    (\key ->
-                        Dict.get key all
-                            |> Maybe.map (\definition -> ( key, definition ))
-                    )
-                |> Dict.fromList
-
-        reaches start =
-            let
-                initial =
-                    Dict.get start uses
-                        |> Maybe.withDefault Set.empty
-                        |> Set.remove start
-                        |> Set.toList
-            in
-            reachLoop definitions uses initial Set.empty
-
-        throughOthers =
-            definitions
-                |> Dict.keys
-                |> List.filter (\name -> Set.member name (reaches name))
-                |> Set.fromList
-
-        direct =
-            uses
-                |> Dict.toList
-                |> List.filter (\( key, names ) -> Set.member key names)
-                |> List.map Tuple.first
-                |> Set.fromList
-
-        walks =
-            Proof.Induction.walks definitions
-                |> Dict.filter (\name _ -> not (Set.member name throughOthers))
-                |> Dict.map (\_ walk -> walk.argument)
-
         requires =
             modules
                 |> Dict.values
@@ -122,14 +81,57 @@ library trusted opaque types modules roots =
                     )
                     Dict.empty
     in
-    { definitions = definitions
-    , types = types
-    , opaque = opaque
-    , trusted = trusted
-    , requires = requires
-    , walks = walks
-    , recursive = Set.union direct throughOthers
-    }
+    \roots ->
+        let
+            uses =
+                collectUses all conditions (List.map keyOf roots) Dict.empty
+
+            definitions =
+                uses
+                    |> Dict.keys
+                    |> List.filterMap
+                        (\key ->
+                            Dict.get key all
+                                |> Maybe.map (\definition -> ( key, definition ))
+                        )
+                    |> Dict.fromList
+
+            reaches start =
+                let
+                    initial =
+                        Dict.get start uses
+                            |> Maybe.withDefault Set.empty
+                            |> Set.remove start
+                            |> Set.toList
+                in
+                reachLoop definitions uses initial Set.empty
+
+            throughOthers =
+                definitions
+                    |> Dict.keys
+                    |> List.filter (\name -> Set.member name (reaches name))
+                    |> Set.fromList
+
+            direct =
+                uses
+                    |> Dict.toList
+                    |> List.filter (\( key, names ) -> Set.member key names)
+                    |> List.map Tuple.first
+                    |> Set.fromList
+
+            walks =
+                Proof.Induction.walks definitions
+                    |> Dict.filter (\name _ -> not (Set.member name throughOthers))
+                    |> Dict.map (\_ walk -> walk.argument)
+        in
+        { definitions = definitions
+        , types = types
+        , opaque = opaque
+        , trusted = trusted
+        , requires = requires
+        , walks = walks
+        , recursive = Set.union direct throughOthers
+        }
 
 
 collectUses :

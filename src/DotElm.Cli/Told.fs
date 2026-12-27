@@ -3,6 +3,7 @@ module DotElm.Cli.Told
 
 open System
 open System.Text
+open System.Text.Json
 open DotElm.Cli.Sources
 
 let plain (text: string) =
@@ -52,6 +53,24 @@ let read (text: string) : Diagnostic list =
             [], error :: found
         | _ -> invalidArg (nameof text) $"This is no error: {line}"
     List.foldBack add (text.Split('\n', StringSplitOptions.RemoveEmptyEntries) |> List.ofArray) ([], []) |> snd
+
+/// What the compiler says after an edit, from one check of the project.
+type Edited = { Errors: Diagnostic list; Notices: string list; Types: string list }
+
+/// The answer to `service`. A library that is wrong is told as its errors are, in place of the answer.
+let readEdited (answer: string) : Edited =
+    if answer.StartsWith '{' then
+        use document = JsonDocument.Parse answer
+        let texts (name: string) = [
+            for item in document.RootElement.GetProperty(name).EnumerateArray() -> item.GetString()
+        ]
+        {
+            Errors = document.RootElement.GetProperty("errors").GetString() |> read
+            Notices = texts "notices"
+            Types = texts "types"
+        }
+    else
+        { Errors = read answer; Notices = []; Types = [] }
 
 /// What the compiler would write of these errors, for what the tool finds before it asks.
 let text (errors: Diagnostic list) : string =

@@ -283,22 +283,15 @@ type private Server(output: Stream, project: string option, formatter: string op
         | _ -> Error "The server has no project."
     /// The errors and notices of the program as it is now.
     let itemsOf sources =
-        let errors =
-            match ask sources "check" with
-            | Ok answer ->
-                (try
-                    Told.read answer
-                 with :? ArgumentException -> [])
-            | Error problem ->
-                say problem
-                []
-        match ask sources "notices" with
+        match ask sources "service" with
         | Ok answer ->
-            answer.Split('\n', StringSplitOptions.RemoveEmptyEntries)
-            |> Array.choose (parseNotice sources)
-            |> List.ofArray
-            |> List.append errors
-        | Error _ -> errors
+            (try
+                let said = Told.readEdited answer
+                said.Errors @ List.choose (parseNotice sources) said.Notices
+             with :? ArgumentException -> [])
+        | Error problem ->
+            say problem
+            []
     let rangeIn source (range: SourceRange) =
         let places = linesOf source
         object' [ "start", places.Place range.Start.Offset; "end", places.Place range.End.Offset ]

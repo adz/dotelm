@@ -8,6 +8,7 @@ import Proof.ContractsTests
 import Proof.EmptinessTests
 import Proof.InductionTests
 import Proof.InputsTests
+import Proof.NarrowedTests
 import Proof.OpenedTests
 import Proof.PromisesTests
 import Proof.RulesTests
@@ -30,6 +31,7 @@ failing _ =
     , ( "Emptiness", Proof.EmptinessTests.all )
     , ( "Induction", Proof.InductionTests.all )
     , ( "Inputs", Proof.InputsTests.all )
+    , ( "Narrowed", Proof.NarrowedTests.all )
     , ( "Opened", Proof.OpenedTests.all )
     , ( "Promises", Proof.PromisesTests.all )
     , ( "Rules", Proof.RulesTests.all )

@@ -85,5 +85,5 @@ idea is that a `todo` can be useful during development, but uncatchable runtime
 exceptions should not appear in the resulting applications.
 
 **Note:** For the equivalent of try/catch error handling in Elm, use modules
-like [`Maybe`](#maybe) and [`Result`](#result) which guarantee that no error
+like [`Maybe`](Maybe.md) and [`Result`](Result.md) which guarantee that no error
 goes unhandled!

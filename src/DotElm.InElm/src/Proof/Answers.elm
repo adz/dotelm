@@ -774,6 +774,9 @@ openedIn world modules =
         inputs =
             Reaching.inputsOf world modules Dict.empty
 
+        libraryFor =
+            Opened.library world.trusted world.foreign inputs.types modules
+
         isKnown { name } =
             String.contains "/ensures" name.name || Dict.member (typeName name) inputs.definitions
     in
@@ -783,7 +786,7 @@ openedIn world modules =
                 List.filter isKnown wanted
 
             library =
-                Opened.library world.trusted world.foreign inputs.types modules (List.map (.name >> aboutOf) known)
+                libraryFor (List.map (.name >> aboutOf) known)
 
             isOurs { isBounded, reached } =
                 isLast || isBounded || not (Set.isEmpty (Set.intersect library.recursive reached))

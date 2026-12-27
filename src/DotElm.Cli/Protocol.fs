@@ -129,20 +129,6 @@ let private sourceTexts (sources: Map<ModuleId, SourceFile>) = [
     for KeyValue(_, source) in sources -> source.Path, source.Text
 ]
 
-/// What the compiler says after an edit, from one check of the project.
-type private Said = { Errors: Diagnostic list; Notices: string list; Types: string list }
-
-let private readSaid (json: string) : Said =
-    use document = JsonDocument.Parse json
-    let texts (name: string) = [
-        for item in document.RootElement.GetProperty(name).EnumerateArray() -> item.GetString()
-    ]
-    {
-        Errors = document.RootElement.GetProperty("errors").GetString() |> Told.read
-        Notices = texts "notices"
-        Types = texts "types"
-    }
-
 let private asked (state: State) (library: Native.Own) (sources: Map<ModuleId, SourceFile>) (touched: Set<ModuleId>) =
     let changed = [
         for KeyValue(id, source) in sources do
@@ -155,9 +141,7 @@ let private asked (state: State) (library: Native.Own) (sources: Map<ModuleId, S
         else
             "service" :: List.map (fun (path: string) -> path.Replace(" ", "%20")) changed |> String.concat " "
     Native.said (memoryProject state) library Project.Part.Program (sourceTexts sources) wanted
-    // A library that is wrong is told as its errors are, in place of the answer.
-    |> Flow.map (fun text ->
-        if text.StartsWith '{' then readSaid text else { Errors = Told.read text; Notices = []; Types = [] })
+    |> Flow.map Told.readEdited
 
 let private changedIds (previous: Map<ModuleId, SourceFile>) (next: Map<ModuleId, SourceFile>) : Set<ModuleId> =
     next

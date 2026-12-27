@@ -111,6 +111,8 @@ let ``links in the pages lead to other pages or to the site`` () =
     let page name = File.ReadAllText(Path.Combine(root, "docs/library", name + ".md"))
     Assert.Contains("](Maybe.md#withdefault)", page "String")
     Assert.Contains("](Url.Parser.md)", page "Url")
+    // Debug names Maybe as if it were a part of its own page.
+    Assert.Contains("[`Maybe`](Maybe.md)", page "Debug")
     Assert.Contains("](https://package.elm-lang.org/packages/elm/bytes/latest)", page "File")
     Assert.Contains("[time]: https://package.elm-lang.org/packages/elm/time/latest/", page "Task")
 
