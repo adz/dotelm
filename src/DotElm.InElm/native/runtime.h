@@ -57,8 +57,38 @@ static __thread V *next_free, *free_end, *kept_free, *kept_end, *work;
 static __thread int working, is_spread;
 static int is_limited;
 
+// The memory of a program that carries out tasks moves between two steps, with all that is in its area. When several
+// threads work within a step, each takes pieces of that area, so that what they make moves along.
+#define PIECE ((size_t)1 << 14)
+static V *shared, *shared_end;
+static atomic_size_t shared_taken;
+
+static V* piece(size_t n) {
+  size_t size = n > PIECE ? n : PIECE;
+  V* made = shared + atomic_fetch_add(&shared_taken, size);
+  if (made + size > shared_end) fault("out of memory");
+  if (size == n) return made;
+  next_free = made + n;
+  free_end = made + size;
+  return made;
+}
+
+static void share_area(void) {
+  shared = next_free;
+  shared_end = free_end;
+  atomic_store(&shared_taken, 0);
+  next_free = free_end = 0;
+}
+
+static void end_sharing(void) {
+  next_free = shared + atomic_load(&shared_taken);
+  free_end = shared_end;
+  shared = 0;
+}
+
 static __attribute__((noinline)) V* grow(size_t n) {
   if (working) fault("the work area is full");
+  if (shared) return piece(n);
   if (is_limited) fault("out of memory");
   size_t size = n > CHUNK / 8 ? n : CHUNK;
   V* made = malloc(size * 8);

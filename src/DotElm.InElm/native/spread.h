@@ -48,6 +48,8 @@ static void* help(void* thread) {
     seen = job_number;
     busy++;
     pthread_mutex_unlock(&job_lock);
+    // What is left of the last piece may be in an area that is not used any more.
+    if (shared) next_free = free_end = 0;
     take_part((intptr_t)thread);
     pthread_mutex_lock(&job_lock);
     if (!--busy) pthread_cond_signal(&job_is_done);
@@ -94,11 +96,10 @@ static void start_threads(void) {
   }
 }
 
-// Gives the results for the rest of a list. In a work area already, or in a program that carries out tasks, whose
-// memory moves, it is done by this thread alone.
+// Gives the results for the rest of a list. In a work area already, it is done by this thread alone.
 static __attribute__((noinline)) V spread(V function, V l, Copier copies) {
   V first = 0, *last = &first;
-  V count = working || is_spread || is_limited ? 0 : list_length(l);
+  V count = working || is_spread ? 0 : list_length(l);
   if (count < 2) {
     for (; l; l = P(l)[1]) {
       V given[1] = { P(l)[0] };
@@ -122,12 +123,14 @@ static __attribute__((noinline)) V spread(V function, V l, Copier copies) {
   job.results = rows + count;
   job.copies = copies;
   job.next = 0;
+  if (is_limited) share_area();
   job_number++;
   pthread_cond_broadcast(&job_is_there);
   pthread_mutex_unlock(&job_lock);
   take_part(0);
   pthread_mutex_lock(&job_lock);
   while (busy) pthread_cond_wait(&job_is_done, &job_lock);
+  if (shared) end_sharing();
   pthread_mutex_unlock(&job_lock);
   for (V i = 0; i < count; i++) {
     V* p = P(cons(rows[count + i], 0));

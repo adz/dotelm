@@ -515,6 +515,23 @@ let private dotelmIn (path: string) folder (arguments: string list) =
 let private dotelm folder arguments = dotelmIn (Environment.GetEnvironmentVariable "PATH") folder arguments
 
 /// The compiler itself is made this way too, and two commands can start doing that at the same moment.
+/// Its memory moves after every step, so what the other cores make has to move along.
+[<Fact>]
+let ``a program that carries out tasks uses several cores without anyone seeing it`` () =
+    inFolder (fun place ->
+        let telling = "\n__attribute__((destructor)) static void tell(void) { fprintf(stderr, \"%d\", threads); }\n"
+        let options = [ "-DMUCH=64"; "-DFEW=1"; "-DSPOIL" ]
+        let program = builtWith options place (program "Rounds") ("\n" + asProgram.Value + telling)
+        let on (cores: string) =
+            let code, output, threads, _ =
+                left place (fun _ -> ProcessStartInfo("taskset", [ "-c"; cores; program ])) [||]
+            Assert.Equal(0, code)
+            output, Text.Encoding.UTF8.GetString(Convert.FromHexString threads)
+        let one, all = on "0", on $"0-{Environment.ProcessorCount - 1}"
+        Assert.Equal(31, (Text.Encoding.UTF8.GetString(Convert.FromHexString(fst one))).Split('\n').Length)
+        Assert.Equal(fst one, fst all)
+        Assert.Equal(("1", string Environment.ProcessorCount), (snd one, snd all)))
+
 [<Fact>]
 let ``programs made at the same time do not disturb each other, nor files with a name like theirs`` () =
     inFolder (fun folder ->

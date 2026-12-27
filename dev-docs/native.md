@@ -114,7 +114,9 @@ from the text to the finished .NET program as text, on a laptop with four cores:
 | Maps, on one core | 2.9 s | 1,480 MB |
 | Maps, on four cores | 1.8 s | 1,570 MB |
 
-Programs that carry out tasks are not spread yet, because their memory moves between two steps.
+The memory of a program that carries out tasks moves between two steps. Within a step it does not, so there the threads
+take pieces of the area that the program is using, and what they made moves along. The compiler that stays running is such
+a program: after an edit to a module that 100 others use, it answers in 0.29 s instead of 0.62.
 
 ### Records and trees changed in place
 
