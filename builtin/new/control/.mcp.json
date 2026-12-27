@@ -1,5 +1,0 @@
-{
-    "mcpServers": {
-        "dotelm": { "command": "dotelm", "args": [ "mcp", "--project", "." ] }
-    }
-}
