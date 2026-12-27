@@ -1,4 +1,4 @@
-module Needed exposing (only)
+module Needed exposing (circular, only)
 
 {-| Leaves out work whose result nobody needs. Elm code has no effects, so nothing else can tell. A crash in such work
 does not happen any more.
@@ -12,6 +12,7 @@ parameter that is not used with what its callers give for it, and the methods th
 import Core exposing (Tree(..))
 import Dict exposing (Dict)
 import Flat exposing (Code(..), Method, Op(..))
+import Graph
 import Set exposing (Set)
 
 
@@ -72,6 +73,45 @@ reached methods waiting found =
 
                 _ ->
                     reached methods rest found
+
+
+{-| The methods that can get to themselves, by calls or as a function that is handed on. Only those can go too deep.
+-}
+circular : List Method -> Set Int
+circular methods =
+    let
+        numbers =
+            methods |> List.indexedMap (\number { id } -> ( id, number )) |> Dict.fromList
+
+        uses =
+            methods
+                |> List.map
+                    (\method ->
+                        (usesOf method).called |> Set.toList |> List.filterMap (\id -> Dict.get id numbers)
+                    )
+
+        alone =
+            uses
+                |> List.indexedMap (\number called -> ( number, List.member number called ))
+                |> List.filter Tuple.second
+                |> List.map Tuple.first
+
+        together group =
+            case group of
+                _ :: _ :: _ ->
+                    group
+
+                _ ->
+                    []
+
+        found =
+            Graph.components uses |> List.concatMap together |> (++) alone |> Set.fromList
+    in
+    methods
+        |> List.indexedMap (\number { id } -> ( number, id ))
+        |> List.filter (\( number, _ ) -> Set.member number found)
+        |> List.map Tuple.second
+        |> Set.fromList
 
 
 type alias Uses =

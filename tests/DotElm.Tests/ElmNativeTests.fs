@@ -283,6 +283,152 @@ let ``a finished program leaves out work that nobody needs`` () =
     let said = (Reflection.Assembly.Load image).GetType("Unneeded").GetMethod "said"
     Assert.Equal("8,7,5", said.Invoke(null, [| 4L |]) :?> string)
 
+let private faulty =
+    """module Faulty exposing (all)
+
+
+all : Int -> String
+all which =
+    case which of
+        1 ->
+            shown (9223372036854775800 + which * 8)
+
+        2 ->
+            shown (-9223372036854775807 - which)
+
+        3 ->
+            shown
+                (which
+                    * 9223372036854775807
+                )
+
+        4 ->
+            shown ((-9223372036854775804 - which) // (which - 5))
+
+        5 ->
+            shown (modBy (which - 5) 17)
+
+        6 ->
+            shown (remainderBy (which - 6) which)
+
+        7 ->
+            shown (which ^ (5 - which))
+
+        8 ->
+            shown (which ^ 64)
+
+        9 ->
+            shown (round (toFloat which / 0))
+
+        10 ->
+            shown (floor (toFloat which * -1.0e30))
+
+        11 ->
+            shown (ceiling (toFloat which * 1.5e300))
+
+        12 ->
+            shown (truncate (sqrt (toFloat -which)))
+
+        13 ->
+            Debug.todo ("write \"" ++ shown which ++ "\", 100%")
+
+        14 ->
+            shown (helper which)
+
+        15 ->
+            shown (List.sum [ 9223372036854775807, which ])
+
+        16 ->
+            shown (negate (-9223372036854775792 - which))
+
+        18 ->
+            shown (total which)
+
+        19 ->
+            shown (isEven which)
+
+        _ ->
+            "nothing"
+
+
+shown : Int -> String
+shown =
+    String.fromInt
+
+
+total : Int -> Int
+total n =
+    if n == 0 then
+        0
+
+    else
+        n + total (n + 1)
+
+
+isEven : Int -> Int
+isEven n =
+    if n == 0 then
+        0
+
+    else
+        1 + List.sum (List.map isOdd [ n + 1 ])
+
+
+isOdd : Int -> Int
+isOdd n =
+    2 + isEven (n + 1)
+
+
+helper : Int -> Int
+helper n =
+    if n < 0 then
+        n
+
+    else
+        helper (n * 1000)
+"""
+
+/// The same words, and the same place, as on .NET. That also says from where the function was called.
+[<Fact>]
+let ``a native program that stops says where and why`` () =
+    let image = Generated.image [ Libraries.source "Faulty" faulty ]
+    let all = (Reflection.Assembly.Load image).GetType("Faulty").GetMethod "all"
+    let onDotNet (which: int) =
+        try
+            all.Invoke(null, [| int64 which |]) :?> string
+        with :? Reflection.TargetInvocationException as error ->
+            let said = error.InnerException.Message
+            match said.IndexOf ", from " with
+            | -1 -> said
+            | place -> said.Substring(0, place) + ")"
+    let library = $"{folder}/src/NativeText.elm"
+    let ours = File.ReadAllText(Path.Combine(root, library))
+    match answered "Faulty.all" [ "src/Faulty.elm", faulty; library, ours ] with
+    | false, faults -> failwith faults
+    | true, made ->
+        let writing = compiler.Value.Substring(0, compiler.Value.IndexOf "static int main_program")
+        let main =
+            "int run(int n, char** given) { start(); write_text(MAIN(atoi(given[1])), stdout); return 0; }\n"
+            + "int main(int n, char** given) { return deeply(run, n, given); }\n"
+        inFolder (fun place ->
+            let program = built place made ("\n" + writing + main)
+            let inC (which: int) =
+                let info = ProcessStartInfo(program, [ string which ])
+                info.RedirectStandardOutput <- true
+                info.RedirectStandardError <- true
+                use started = Process.Start info
+                let problems = started.StandardError.ReadToEndAsync()
+                let output = started.StandardOutput.ReadToEnd()
+                started.WaitForExit()
+                let ended = if started.ExitCode = 0 then "" else problems.Result.TrimEnd '\n'
+                Assert.True((started.ExitCode = 0 || started.ExitCode = 3), $"{which}: {started.ExitCode}")
+                output + ended
+            let expected = String.concat "\n" (List.map onDotNet [ 1..18 ])
+            Assert.Equal(expected, String.concat "\n" (List.map inC [ 1..18 ]))
+            Assert.StartsWith("src/Faulty.elm:8:19: F001: expected an Int between ", expected)
+            // Which of the two is told depends on where the stack ended.
+            Assert.Matches("^src/Faulty.elm:.*F007: expected calls that end; .*in Faulty.is(Even|Odd)", inC 19))
+
 /// Without a limit it can take all memory of the computer, which then stops other programs.
 [<Fact>]
 let ``the compiler ends itself when it needs too much memory`` () =
@@ -341,7 +487,7 @@ let ``a list is done by several cores without anyone seeing it`` () =
 let ``the first item that fails is the one that is told, on any number of cores`` () =
     for output, problems, ended in onCores "failing" do
         Assert.Equal(3, ended)
-        Assert.Equal("fault: Debug.todo: 60\n", problems)
+        Assert.EndsWith("found Debug.todo: 60. Write this part. (in Spread.failing)\n", problems)
         Assert.Equal<string list>([ "" ], output)
 
 [<Fact>]

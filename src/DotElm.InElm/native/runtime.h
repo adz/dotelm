@@ -5,6 +5,7 @@
 #include <math.h>
 #include <pthread.h>
 #include <sched.h>
+#include <stdarg.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -22,6 +23,8 @@ typedef struct { V n; uint16_t d[]; } S; // A text: its length and its UTF-16 un
 #define BOX(v) ((uint64_t)(v) >= 4096) // An address, and not the number of a case.
 #define likely(x) __builtin_expect(!!(x), 1)
 #define unlikely(x) __builtin_expect(!!(x), 0)
+// `gcc -O1` inlines late otherwise, after it has looked for constants, and then really divides by a number it knows.
+#define ALWAYS inline __attribute__((always_inline))
 
 // The items of one list may be done by several threads. `places` has the item that each of them is at, and `place` the
 // one of this thread, or -1.
@@ -40,6 +43,36 @@ static __attribute__((noreturn, cold)) void fault(const char* what) {
   wait_for_turn();
   fprintf(stderr, "fault: %s\n", what);
   exit(3);
+}
+
+// The same words as in .NET. `at` is the file with line and column, a space and the definition, or 0 when nobody knows.
+static __attribute__((noreturn, cold, format(printf, 4, 5))) void fault_at(
+    const char* at, const char* code, const char* expected, const char* found, ...) {
+  wait_for_turn();
+  const char* name = at ? strrchr(at, ' ') : 0;
+  if (name) fprintf(stderr, "%.*s: ", (int)(name - at), at);
+  fprintf(stderr, "%s: expected %s; found ", code, expected);
+  va_list values;
+  va_start(values, found);
+  vfprintf(stderr, found, values);
+  va_end(values);
+  if (name) fprintf(stderr, " (in %s)", name + 1);
+  fputc('\n', stderr);
+  exit(3);
+}
+
+#define INT_LIMITS "an Int between -9223372036854775808 and 9223372036854775807"
+
+static __attribute__((noreturn, cold, noinline)) void overflow(V a, const char* sign, V b, const char* at) {
+  fault_at(at, "F001", INT_LIMITS, "%ld %s %ld. Use smaller numbers, or a Float.", (long)a, sign, (long)b);
+}
+
+static __attribute__((noreturn, cold, noinline)) void divided_by_zero(const char* name, V n, const char* at) {
+  fault_at(at, "F002", "a divisor other than 0", "%s 0 %ld. Check for 0 first.", name, (long)n);
+}
+
+static __attribute__((noreturn, cold, noinline)) void negative_exponent(V x, V n, const char* at) {
+  fault_at(at, "F003", "an Int to a power of 0 or more", "%ld ^ %ld. Use Floats: toFloat n ^ -1.", (long)x, (long)n);
 }
 
 // MEMORY
@@ -167,48 +200,59 @@ static void give_back(void) {
 
 // NUMBERS
 
-static inline V add(V a, V b) {
+// What can go wrong is told with its place, which only the branch that is hardly ever taken needs. That branch works
+// out the first number again from the result, because keeping it for the message made loops of sums slower.
+
+static ALWAYS V add(V a, V b, const char* at) {
   V r;
-  if (unlikely(__builtin_add_overflow(a, b, &r))) fault("overflow in +");
+  if (unlikely(__builtin_add_overflow(a, b, &r))) overflow((V)((uint64_t)r - (uint64_t)b), "+", b, at);
   return r;
 }
 
-static inline V sub(V a, V b) {
+static ALWAYS V sub(V a, V b, const char* at) {
   V r;
-  if (unlikely(__builtin_sub_overflow(a, b, &r))) fault("overflow in -");
+  if (unlikely(__builtin_sub_overflow(a, b, &r))) overflow((V)((uint64_t)r + (uint64_t)b), "-", b, at);
   return r;
 }
 
-static inline V mul(V a, V b) {
+static ALWAYS V negated(V a, const char* at) {
+  if (unlikely(a == INT64_MIN))
+    fault_at(at, "F001", INT_LIMITS, "-(%ld). Use smaller numbers, or a Float.", (long)a);
+  return -a;
+}
+
+static ALWAYS V mul(V a, V b, const char* at) {
   V r;
-  if (unlikely(__builtin_mul_overflow(a, b, &r))) fault("overflow in *");
+  if (unlikely(__builtin_mul_overflow(a, b, &r))) overflow(a, "*", b, at);
   return r;
 }
 
-static inline V idiv(V a, V b) {
+static ALWAYS V idiv(V a, V b, const char* at) {
   if (b == 0) return 0;
-  return b == -1 ? sub(0, a) : a / b;
+  if (b != -1) return a / b;
+  if (unlikely(a == INT64_MIN)) overflow(a, "//", b, at);
+  return -a;
 }
 
-static inline V modby(V by, V n) {
-  if (by == 0) fault("modBy 0");
+static ALWAYS V modby(V by, V n, const char* at) {
+  if (unlikely(by == 0)) divided_by_zero("modBy", n, at);
   if (by == -1) return 0;
   V rest = n % by;
   return rest != 0 && (rest ^ by) < 0 ? rest + by : rest;
 }
 
-static inline V remainder_by(V by, V n) {
-  if (by == 0) fault("remainderBy 0");
+static ALWAYS V remainder_by(V by, V n, const char* at) {
+  if (unlikely(by == 0)) divided_by_zero("remainderBy", n, at);
   return by == -1 ? 0 : n % by;
 }
 
-static V power(V x, V n) {
-  if (n < 0) fault("a negative exponent for whole numbers");
-  V made = 1;
-  while (n) {
-    if (n & 1) made = mul(made, x);
-    n >>= 1;
-    if (n) x = mul(x, x);
+static V power(V x, V n, const char* at) {
+  if (n < 0) negative_exponent(x, n, at);
+  V made = 1, by = x, left = n;
+  while (left) {
+    if ((left & 1) && __builtin_mul_overflow(made, by, &made)) overflow(x, "^", n, at);
+    left >>= 1;
+    if (left && __builtin_mul_overflow(by, by, &by)) overflow(x, "^", n, at);
   }
   return made;
 }
@@ -238,10 +282,17 @@ static inline double rounded(double d) {
   return d - below >= 0.5 ? below + 1 : below;
 }
 
-static inline V whole(double d) {
-  if (!(d >= -9223372036854775808.0 && d < 9223372036854775808.0)) fault("too large for Int");
+static __attribute__((noreturn, cold, noinline)) void not_an_int(const char* name, V number, const char* at);
+
+static inline V whole(double d, const char* name, V number, const char* at) {
+  if (unlikely(!(d >= -9223372036854775808.0 && d < 9223372036854775808.0))) not_an_int(name, number, at);
   return (V)d;
 }
+
+static inline V int_ceiling(V a, const char* at) { return whole(ceil(fl(a)), "ceiling", a, at); }
+static inline V int_floor(V a, const char* at) { return whole(floor(fl(a)), "floor", a, at); }
+static inline V int_round(V a, const char* at) { return whole(rounded(fl(a)), "round", a, at); }
+static inline V int_truncate(V a, const char* at) { return whole(trunc(fl(a)), "truncate", a, at); }
 
 // FUNCTION VALUES
 // Code, how many arguments it still takes, how many it holds, and those. Only the code knows what they are, so it comes
@@ -681,6 +732,7 @@ static V fold_range(V f, V state, V low, V high) { return fold_range_by(0, 0, f,
 #define fold_reversed_by(run, held, f, state, l) fold_by(run, held, f, state, reverse(l))
 #define fold_reversed(f, state, l) fold(f, state, reverse(l))
 
+#include "deep.h"
 #include "spread.h"
 
 // How many words the first items of a list may take before the others are given to all cores. This is about a tenth

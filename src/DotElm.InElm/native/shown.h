@@ -72,10 +72,17 @@ static V logged(V name, V text, V value) {
   return value;
 }
 
-static V unfinished(V message) {
+static V unfinished(V message, const char* at) {
   size_t size;
   unsigned char* bytes = bytes_of_text(message, &size, 0);
-  wait_for_turn();
-  fprintf(stderr, "fault: Debug.todo: %.*s\n", (int)size, bytes);
-  exit(3);
+  fault_at(at, "F006", "finished code", "Debug.todo: %.*s. Write this part.", (int)size, bytes);
+}
+
+static __attribute__((noreturn, cold, noinline)) void not_an_int(const char* name, V number, const char* at) {
+  size_t size;
+  unsigned char* bytes = bytes_of_text(text_float(number), &size, 0);
+  int is_below = fl(number) < 0;
+  fault_at(at, "F004", "a Float that fits in an Int",
+           "%s %s%.*s%s. Check the number first, with isNaN or isInfinite for example.", name, is_below ? "(" : "",
+           (int)size, bytes, is_below ? ")" : "");
 }

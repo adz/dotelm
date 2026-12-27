@@ -42,6 +42,7 @@ static void take_part(int thread) {
 
 static void* help(void* thread) {
   long seen = 0;
+  watch_stack();
   pthread_mutex_lock(&job_lock);
   for (;;) {
     while (job_number == seen) pthread_cond_wait(&job_is_there, &job_lock);
@@ -64,6 +65,7 @@ typedef struct { int (*program)(int, char**); int count; char** given; int code;
 
 static void* on_deep_stack(void* given) {
   Beginning* it = given;
+  watch_stack();
   it->code = it->program(it->count, it->given);
   return 0;
 }

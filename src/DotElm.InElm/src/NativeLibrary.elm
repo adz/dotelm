@@ -75,8 +75,11 @@ inElm =
             "chompBase10 consumeBase consumeBase16 findSubString isAsciiCode isSubChar isSubString"
 
 
+{-| `Placed` is a function with its arguments, that wants the place in the source after those.
+-}
 type Answer
     = Expression String
+    | Placed String (List String)
     | NeedsEquality Bool
     | NeedsOrder String
     | NeedsOrderFunction String
@@ -215,7 +218,7 @@ one name a =
             NeedsText identity
 
         "Debug.todo" ->
-            applied "unfinished" [ a ]
+            Placed "unfinished" [ a ]
 
         "Scheduler.succeed" ->
             NeedsCopies 0 "succeed"
@@ -233,16 +236,16 @@ one name a =
             Expression ("vf(log(fl(" ++ a ++ ")))")
 
         "Basics.ceiling" ->
-            Expression ("whole(ceil(fl(" ++ a ++ ")))")
+            Placed "int_ceiling" [ a ]
 
         "Basics.floor" ->
-            Expression ("whole(floor(fl(" ++ a ++ ")))")
+            Placed "int_floor" [ a ]
 
         "Basics.round" ->
-            Expression ("whole(rounded(fl(" ++ a ++ ")))")
+            Placed "int_round" [ a ]
 
         "Basics.truncate" ->
-            Expression ("whole(trunc(fl(" ++ a ++ ")))")
+            Placed "int_truncate" [ a ]
 
         "Basics.sqrt" ->
             Expression ("vf(sqrt(fl(" ++ a ++ ")))")
@@ -421,17 +424,14 @@ two name operand a b =
             applied "!text_any" [ a, b, "0" ]
 
         "Basics.pow" ->
-            applied
-                (if operand == Floating then
-                    "power_float"
+            if operand == Floating then
+                applied "power_float" [ a, b ]
 
-                 else
-                    "power"
-                )
-                [ a, b ]
+            else
+                Placed "power" [ a, b ]
 
         "Basics.remainderBy" ->
-            applied "remainder_by" [ a, b ]
+            Placed "remainder_by" [ a, b ]
 
         "Basics.atan2" ->
             Expression ("vf(atan2(fl(" ++ a ++ "), fl(" ++ b ++ ")))")
@@ -449,10 +449,10 @@ two name operand a b =
             applied "row_map" [ a, b ]
 
         "Basics.idiv" ->
-            applied "idiv" [ a, b ]
+            Placed "idiv" [ a, b ]
 
         "Basics.modBy" ->
-            applied "modby" [ a, b ]
+            Placed "modby" [ a, b ]
 
         "List.cons" ->
             applied "cons" [ a, b ]
@@ -508,7 +508,7 @@ arithmetic operand sign function a b =
         Expression ("vf(fl(" ++ a ++ ") " ++ sign ++ " fl(" ++ b ++ "))")
 
     else
-        applied function [ a, b ]
+        Placed function [ a, b ]
 
 
 three : String -> String -> String -> String -> Answer

@@ -7,6 +7,7 @@ What is written by hand for all programs is in `runtime.h`: memory, texts, lists
 
 -}
 
+import Array exposing (Array)
 import Checked exposing (GlobalName, Type(..), TypeName, each, typeName)
 import Core exposing (Parameter, Place(..), Step(..), Test(..), Tree(..))
 import Dict exposing (Dict)
@@ -18,16 +19,18 @@ import NativeCode exposing (Function, Statement(..))
 import NativeLibrary exposing (Answer(..), Operand(..))
 import Needed
 import Set exposing (Set)
+import Syntax exposing (Range(..))
 
 
 {-| `roots` are what the part written by hand calls, with the name each has there. `library` has the functions from
 outside Elm that are written in Elm after all, for C. The functions named in `areas` work in memory of their own,
-of which only the result is kept.
+of which only the result is kept. `sources` says where the code of each module is.
 -}
 type alias Request =
     { roots : List ( GlobalName, String )
     , library : Dict String GlobalName
     , areas : List GlobalName
+    , sources : Dict ( String, List String ) { path : String, sites : List Range }
     }
 
 
@@ -40,7 +43,10 @@ type alias Env =
     , contents : Dict TypeName Int
     , library : Dict String Method
     , areas : List Int
+    , sources : Dict ( String, List String ) { path : String, sites : Array Range }
+    , circular : Set Int
     , given : Given
+    , method : Maybe Method
     , parameters : List Parameter
     , known : Dict Int Known
     , worth : Dict Int (Set Int)
@@ -79,6 +85,7 @@ type alias State =
     , functions : List Function
     , texts : List String
     , entries : List String
+    , circular : List ( String, String )
     , problems : List String
     }
 
@@ -1150,8 +1157,8 @@ applyTo known function given =
 
 {-| Something from outside Elm that may be given a function first.
 -}
-externalWith : Env -> String -> List Type -> List Code -> List String -> State -> ( String, State )
-externalWith env view kinds items made state =
+externalWith : Env -> Int -> String -> List Type -> List Code -> List String -> State -> ( String, State )
+externalWith env site view kinds items made state =
     case ( NativeLibrary.withFunction view, items ) of
         ( Just ( name, count ), function :: _ ) ->
             case knownOf env function state of
@@ -1170,13 +1177,41 @@ externalWith env view kinds items made state =
                                 )
 
                     else
-                        next |> external env view kinds made
+                        next |> external env site view kinds made
 
                 ( Nothing, next ) ->
-                    next |> external env view kinds made
+                    next |> external env site view kinds made
 
         _ ->
-            state |> external env view kinds made
+            state |> external env site view kinds made
+
+
+{-| The place in the source as a fault in C tells it, or 0 when it is not known.
+-}
+placeIn : Env -> Int -> String
+placeIn env site =
+    let
+        text { home, owner } { path, sites } =
+            Array.get site sites
+                |> Maybe.map
+                    (\(Range _ row column _ _ _) ->
+                        quoted
+                            (String.concat [ path, ":", String.fromInt row, ":", String.fromInt column, " " ]
+                                ++ String.join "." (home.name ++ [ owner ])
+                            )
+                    )
+    in
+    env.method
+        |> Maybe.andThen
+            (\method ->
+                Dict.get ( method.home.package, method.home.name ) env.sources |> Maybe.andThen (text method)
+            )
+        |> Maybe.withDefault "0"
+
+
+quoted : String -> String
+quoted text =
+    "\"" ++ (text |> String.replace "\\" "\\\\" |> String.replace "\"" "\\\"") ++ "\""
 
 
 {-| A row of words. It can be on the stack when nothing keeps its address.
@@ -1303,7 +1338,7 @@ keptValue env code =
 {-| Writes what must happen first, and gives the value as an expression that changes nothing.
 -}
 valueOf : Env -> Code -> State -> ( String, State )
-valueOf env ((Code _ _ op) as code) state =
+valueOf env ((Code _ site op) as code) state =
     let
         all items next =
             state |> each (keptValue env) items |> (\( made, after ) -> next made after)
@@ -1344,7 +1379,7 @@ valueOf env ((Code _ _ op) as code) state =
             state |> problem "a loop starts over in the middle of an expression"
 
         External view kinds items ->
-            all items (externalWith env view (kinds |> List.map (Flat.substitute env.given)) items)
+            all items (externalWith env site view (kinds |> List.map (Flat.substitute env.given)) items)
 
         Case item [] ->
             ( String.fromInt item.index, state )
@@ -1419,7 +1454,7 @@ valueOf env ((Code _ _ op) as code) state =
                             "vf(-fl(" ++ made ++ "))"
 
                         else
-                            "sub(0, " ++ made ++ ")"
+                            "negated(" ++ made ++ ", " ++ placeIn env site ++ ")"
                     )
 
         If condition yes no ->
@@ -1668,8 +1703,8 @@ operandOf kind =
             Other
 
 
-external : Env -> String -> List Type -> List String -> State -> ( String, State )
-external env view kinds items state =
+external : Env -> Int -> String -> List Type -> List String -> State -> ( String, State )
+external env site view kinds items state =
     let
         operand =
             kinds |> List.head |> Maybe.map operandOf |> Maybe.withDefault Other
@@ -1677,6 +1712,9 @@ external env view kinds items state =
     case ( NativeLibrary.call view operand items, kinds, items ) of
         ( Expression made, _, _ ) ->
             ( made, state )
+
+        ( Placed name given, _, _ ) ->
+            ( name ++ "(" ++ commas (given ++ [ placeIn env site ]) ++ ")", state )
 
         ( NeedsEquality isSame, kind :: _, [ one, other ] ) ->
             equal env kind one other state
@@ -2123,12 +2161,24 @@ perform env task state =
                 Just method ->
                     let
                         inside =
-                            { env | given = given, known = known, parameters = method.parameters }
+                            { env | given = given, known = known, method = Just method, parameters = method.parameters }
                     in
-                    state |> writeMethod inside method name
+                    state |> withPlace inside method name |> writeMethod inside method name
 
                 Nothing ->
                     state |> problem ("there is no method " ++ String.fromInt id) |> Tuple.second
+
+
+{-| Where a function is that may go too deep, for the message when it does.
+-}
+withPlace : Env -> Method -> String -> State -> State
+withPlace env method name state =
+    case ( method.body, Set.member method.id env.circular ) of
+        ( Code _ site _, True ) ->
+            { state | circular = ( name, placeIn env site ) :: state.circular }
+
+        _ ->
+            state
 
 
 writeMethod : Env -> Method -> String -> State -> State
@@ -2230,7 +2280,11 @@ write request program =
             , contents = program.contents
             , library = library |> List.filterMap identity |> Dict.fromList
             , areas = inAreas
+            , sources =
+                request.sources |> Dict.map (\_ { path, sites } -> { path = path, sites = Array.fromList sites })
+            , circular = Needed.circular (Dict.values methods)
             , given = Dict.empty
+            , method = Nothing
             , parameters = []
             , known = Dict.empty
             , worth = KnownCalls.worthKnowing methods
@@ -2269,6 +2323,7 @@ empty =
     , functions = []
     , texts = []
     , entries = []
+    , circular = []
     , problems = []
     }
 
@@ -2282,6 +2337,11 @@ textOf values names done =
     , done.functions |> List.map NativeCode.prototype
     , done.entries
     , done.functions |> List.concatMap NativeCode.function
+    , [ "static const char* circular_functions(void) {\n  return \"\"\n" ]
+    , done.circular
+        |> List.filter (\( _, place ) -> place /= "0")
+        |> List.map (\( name, place ) -> "    \"" ++ name ++ "\\t\" " ++ place ++ " \"\\n\"\n")
+    , [ "    ;\n}\n" ]
     , names |> List.map (\( known, name ) -> "#define " ++ known ++ " " ++ name ++ "\n")
     ]
         |> List.concat

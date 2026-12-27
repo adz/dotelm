@@ -55,6 +55,13 @@ It is made through C, so `gcc` or `clang` has to be installed. With both, `gcc` 
 two, because dotelm first makes the compiler for native programs, which is written in Elm. After that a small program
 takes one or two seconds.
 
+A program that cannot go on says why and where, in the same words as on .NET, and ends with exit code 3. The codes are in
+[codes.md](codes.md):
+
+```text
+src/Main.elm:13:5: F001: expected an Int between -9223372036854775808 and 9223372036854775807; found 4294967296 * 4294967296. Use smaller numbers, or a Float. (in Main.area)
+```
+
 A program that uses what is missing is not made:
 
 ```text

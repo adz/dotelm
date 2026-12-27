@@ -34,6 +34,7 @@ import Set exposing (Set)
 import Shortcuts
 import Starting
 import Suites
+import Syntax exposing (Range)
 import Told
 import Uses
 import Watched
@@ -1024,12 +1025,6 @@ inDotNet isFinished roots main { outside } { catalog, paths, modules } =
                 |> Maybe.map (\binding -> Instructions.arity binding body)
                 |> Maybe.withDefault (arrows body)
 
-        homes =
-            short
-                |> List.map (\{ home, sites } -> ( ( home.package, home.name ), sites ))
-                |> Dict.fromList
-                |> Dict.map (\home sites -> { path = Dict.get home paths |> Maybe.withDefault "", sites = sites })
-
         finish program =
             if isFinished then
                 Finishing.finish (Dict.keys outside.classes |> Set.fromList) wanted program
@@ -1043,7 +1038,7 @@ inDotNet isFinished roots main { outside } { catalog, paths, modules } =
             { roots = roots, main = main |> Maybe.map (\{ name, quantified } -> ( name, quantified )) }
             outside
             externals
-            homes
+            (sourcesOf paths short)
 
 
 canRun : Set TypeName -> Definition -> Bool
@@ -1092,7 +1087,7 @@ notCommand shown =
 
 
 inC : List GlobalName -> Project -> Result (List String) String
-inC wanted { catalog, modules } =
+inC wanted { catalog, paths, modules } =
     let
         library =
             NativeLibrary.inElm
@@ -1106,12 +1101,26 @@ inC wanted { catalog, modules } =
             { roots = wanted |> List.take 1 |> List.map (\name -> ( name, "MAIN" ))
             , library = library
             , areas = List.drop 1 wanted
+            , sources = sourcesOf paths short
             }
     in
     wanted
         ++ Dict.values library
         |> Flattening.flatten short catalog.contents (arities short)
         |> Native.write request
+
+
+{-| Where the code of each module is, for what a fault says.
+-}
+sourcesOf :
+    Dict ( String, List String ) String
+    -> List Module
+    -> Dict ( String, List String ) { path : String, sites : List Range }
+sourcesOf paths modules =
+    modules
+        |> List.map (\{ home, sites } -> ( ( home.package, home.name ), sites ))
+        |> Dict.fromList
+        |> Dict.map (\home sites -> { path = Dict.get home paths |> Maybe.withDefault "", sites = sites })
 
 
 {-| How many arguments each function from outside Elm takes, by its type.
