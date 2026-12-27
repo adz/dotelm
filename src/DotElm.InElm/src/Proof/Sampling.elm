@@ -25,7 +25,7 @@ type alias Ready =
     , reached : Set TypeName
     , program : String
     , function : String
-    , numbers : List String -> List String
+    , writing : Samples.Writing
     , isSafe : Bool
     }
 
@@ -81,7 +81,7 @@ ready world inputs premises pending =
             , reached = reached
             , program = number
             , function = String.join "." bridge.name ++ "." ++ name.name
-            , numbers = Samples.numbers readers plan
+            , writing = Samples.writing readers plan
             , isSafe = Reaching.isSafe inputs reached
             }
     in
@@ -265,7 +265,7 @@ patience =
 -}
 run : Ready -> Int -> List (List String) -> Asking Replay
 run rule milliseconds cases =
-    Run rule.program rule.function (not rule.isSafe) milliseconds (List.map rule.numbers cases)
+    Run rule.program rule.function (not rule.isSafe) milliseconds (List.map (Samples.numbers rule.writing) cases)
         |> Asking.ask
         |> Asking.map replayOf
 

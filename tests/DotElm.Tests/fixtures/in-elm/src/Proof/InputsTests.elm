@@ -554,9 +554,9 @@ sampledReaders =
             in
             names
                 == [ "read0", "read1" ]
-                && Samples.numbers compiled plan [ "2", "0", "0" ]
+                && Samples.numbers (Samples.writing compiled plan) [ "2", "0", "0" ]
                 == [ "1", "0", "1", "0", "0" ]
-                && Samples.numbers compiled plan [ "1", "0", "0" ]
+                && Samples.numbers (Samples.writing compiled plan) [ "1", "0", "0" ]
                 == [ "1", "0", "0" ]
 
 

@@ -338,7 +338,10 @@ settled task open found =
                 |> Asking.answered
 
         Ok rules ->
-            List.map2 (settledOne task) rules (List.map Tuple.second open) |> Asking.all
+            -- Each makes its cases, which is much work, and `List.map` can give that to several cores.
+            List.map2 (\rule ( _, outcome ) -> ( rule, outcome )) rules open
+                |> List.map (\( rule, outcome ) -> settledOne task rule outcome)
+                |> Asking.all
 
 
 settledOne : Task -> Ready -> Outcome -> Asking Answer

@@ -91,7 +91,8 @@ assembly request env reached types =
         |> List.map (\( text, number ) -> ".type " ++ number ++ " " ++ text)
     , Set.toList reached.labels |> List.concatMap label
     , Set.toList reached.records |> List.concatMap record
-    , homeClasses env types (Instructions.write env.outside env.schemes env.homes env.known env.program)
+    , Instructions.write (methodText env) env.outside env.schemes env.homes env.known env.program
+        |> homeClasses env types
     , types |> List.concatMap (custom env)
     , Set.toList reached.closures
         |> List.filterMap (\id -> Dict.get id env.methods)
@@ -610,32 +611,25 @@ pointAt env called =
 {-| A class for each module, with its functions and values. The custom types are inside it, so a module of only types
 has one too.
 -}
-homeClasses : Env -> List Layout -> List Instructions.Written -> List String
+homeClasses : Env -> List Layout -> List ( ( String, String ), String ) -> List String
 homeClasses env types written =
     let
-        texts =
-            written |> List.map (\item -> ( item.id, item )) |> Dict.fromList
-
         homes =
             types
                 |> List.map (\{ info } -> ( ( homeName info.name.home, pathOf env info.name.home ), [] ))
                 |> Dict.fromList
-
-        parts called =
-            Dict.get called.id texts |> Maybe.map (methodParts env called) |> Maybe.withDefault []
     in
-    env.program.methods
-        |> List.foldl
-            (\called ->
-                Dict.update ( homeName called.home, pathOf env called.home )
-                    (Maybe.withDefault [] >> (::) (parts called) >> Just)
-            )
-            homes
+    written
+        |> List.foldr (\( home, text ) -> Dict.update home (Maybe.withDefault [] >> (::) text >> Just)) homes
         |> Dict.toList
-        |> List.concatMap
-            (\( ( name, path ), reversed ) ->
-                class 1048961 0 name :: (".source " ++ path) :: List.concat (List.reverse reversed)
-            )
+        |> List.concatMap (\( ( name, path ), texts ) -> class 1048961 0 name :: (".source " ++ path) :: texts)
+
+
+{-| The class that a method goes to, and its text there.
+-}
+methodText : Env -> Method -> Instructions.Written -> ( ( String, String ), String )
+methodText env called written =
+    ( ( homeName called.home, pathOf env called.home ), methodParts env called written |> String.join "\n" )
 
 
 methodParts : Env -> Method -> Instructions.Written -> List String

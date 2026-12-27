@@ -55,10 +55,10 @@ type alias Binding =
     }
 
 
-{-| The code of the method with this number, and the fields for the values in it that are made once, with their types.
+{-| The code of a method, and the fields for the values in it that are made once, with their types.
 -}
 type alias Written =
-    { id : Int, code : List String, fields : List ( String, String ) }
+    { code : List String, fields : List ( String, String ) }
 
 
 {-| One of a method's own type parameters, or a type made of others.
@@ -116,16 +116,18 @@ type alias State =
     }
 
 
-{-| The instructions of each method, by its number.
+{-| What `finish` makes of each method and its instructions. Those take much memory, which is given back after each
+method, so that what is left should be small.
 -}
 write :
-    Outside
+    (Method -> Written -> part)
+    -> Outside
     -> Dict String Scheme
     -> Dict ( String, List String ) Home
     -> Naming.Known
     -> Flattening.Program
-    -> List Written
-write outside schemes homes known program =
+    -> List part
+write finish outside schemes homes known program =
     let
         externals =
             outside.functions
@@ -161,12 +163,11 @@ write outside schemes homes known program =
                 { lines, locals, fields } =
                     body (env method)
             in
-            { id = method.id
-            , code = (".locals " ++ String.join ";" (List.reverse locals)) :: List.reverse lines
+            { code = (".locals " ++ String.join ";" (List.reverse locals)) :: List.reverse lines
             , fields = List.reverse fields
             }
     in
-    program.methods |> List.map written
+    program.methods |> List.map (\method -> finish method (written method))
 
 
 body : Env -> State

@@ -13,6 +13,7 @@ import Proof.Model exposing (Plan, Rule, typeKey)
 import Proof.Primitives as Primitives
 import Proof.Reaching as Reaching exposing (World)
 import Proof.Rules as Rules
+import Proof.Samples as Samples
 import Proof.Sampling as Sampling exposing (Ready)
 import Set exposing (Set)
 import Types
@@ -200,7 +201,10 @@ askLaw world withLaws seed pending ready =
 
         _ ->
             Asking.ask
-                (Run ready.program ready.function (not ready.isSafe) 10000 (List.map ready.numbers cases))
+                (cases
+                    |> List.map (Samples.numbers ready.writing)
+                    |> Run ready.program ready.function (not ready.isSafe) 10000
+                )
                 |> Asking.map (differenceOf pending cases)
 
 

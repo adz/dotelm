@@ -1,8 +1,20 @@
-module Proof.Samples exposing (Readers, arguments, decode, definitions, isWord, numbers, parts, readers)
+module Proof.Samples exposing
+    ( Readers
+    , Writing
+    , arguments
+    , decode
+    , definitions
+    , isWord
+    , numbers
+    , parts
+    , readers
+    , writing
+    )
 
 {-| Reading the values of a generated case from its numbers, with one function for each type.
 -}
 
+import Array exposing (Array)
 import Checked exposing (GlobalName, ModuleId, Type, TypeName, VariableInfo, typeName)
 import Core
     exposing
@@ -890,30 +902,58 @@ formIndex wanted known =
     loop 0 known
 
 
-slotText : List String -> Int -> String
-slotText values index =
-    values
-        |> List.drop index
-        |> List.head
-        |> Maybe.withDefault "0"
-
-
 pickAt : Int -> List Shape -> Maybe Shape
 pickAt index items =
     items |> List.drop index |> List.head
 
 
-writeNumbers : Readers -> List String -> Shape -> List String
-writeNumbers readerSet values shape =
+{-| How the numbers of a case are written for its reader: as they are, or in the order that the reader wants for the
+shapes that the first number chooses.
+-}
+type Writing
+    = AsTheyAre
+    | InOrder (Array (List Number))
+
+
+{-| A number that is the same in every case, or the one at that place in the case.
+-}
+type Number
+    = Fixed String
+    | At Int
+
+
+{-| This goes through all shapes, which may be many, so it is done once for all cases.
+-}
+writing : Readers -> Plan -> Writing
+writing readerSet plan =
+    let
+        ofChoice choices chosen =
+            choices |> List.filterMap (pickAt chosen) |> List.concatMap (written readerSet)
+    in
+    case variants plan of
+        Nothing ->
+            AsTheyAre
+
+        Just choices ->
+            choices
+                |> List.map List.length
+                |> List.maximum
+                |> Maybe.withDefault 0
+                |> (\count -> Array.initialize count (ofChoice choices))
+                |> InOrder
+
+
+written : Readers -> Shape -> List Number
+written readerSet shape =
     case shape.form of
         WholeSlot slot ->
-            [ slotText values slot ]
+            [ At slot ]
 
         BitSlot slot ->
-            [ slotText values slot ]
+            [ At slot ]
 
         TextSlot slot ->
-            [ slotText values slot ]
+            [ At slot ]
 
         _ ->
             let
@@ -922,32 +962,34 @@ writeNumbers readerSet values shape =
 
                 selector =
                     if List.length known > 1 then
-                        [ String.fromInt (formIndex (formName shape) known) ]
+                        [ formIndex (formName shape) known |> String.fromInt |> Fixed ]
 
                     else
                         []
             in
-            selector ++ List.concatMap (writeNumbers readerSet values) (parts shape)
+            selector ++ List.concatMap (written readerSet) (parts shape)
 
 
-numbers : Readers -> Plan -> List String -> List String
-numbers readerSet plan values =
-    case variants plan of
-        Nothing ->
+numbers : Writing -> List String -> List String
+numbers way values =
+    case way of
+        AsTheyAre ->
             values
 
-        Just argumentVariants ->
+        InOrder choices ->
             let
-                chosen =
-                    slotText values 0 |> String.toInt |> Maybe.withDefault 0
-            in
-            List.concatMap
-                (\variantShapes ->
-                    case pickAt chosen variantShapes of
-                        Just shape ->
-                            writeNumbers readerSet values shape
+                slots =
+                    Array.fromList values
 
-                        Nothing ->
-                            []
-                )
-                argumentVariants
+                numberOf number =
+                    case number of
+                        Fixed text ->
+                            text
+
+                        At slot ->
+                            Array.get slot slots |> Maybe.withDefault "0"
+
+                chosen =
+                    values |> List.head |> Maybe.andThen String.toInt |> Maybe.withDefault 0
+            in
+            Array.get chosen choices |> Maybe.withDefault [] |> List.map numberOf
