@@ -20,7 +20,7 @@ import Instructions exposing (Home, Outside)
 import Marks
 import Naming exposing (Names, generic, homeName, recordName, typeText)
 import Reached exposing (Reached)
-import Set
+import Set exposing (Set)
 import Syntax exposing (Range)
 
 
@@ -37,7 +37,7 @@ type alias Env =
     , methods : Dict Int Method
     , sites : Dict ( String, List String ) (Array Range)
     , homes : Dict ( String, List String ) Home
-    , roots : List TypeName
+    , roots : Set TypeName
     }
 
 
@@ -62,7 +62,7 @@ write request outside schemes homes program =
             , methods = program.methods |> List.map (\called -> ( called.id, called )) |> Dict.fromList
             , sites = homes |> Dict.map (\_ { sites } -> Array.fromList sites)
             , homes = homes
-            , roots = List.map typeName request.roots
+            , roots = request.roots |> List.map typeName |> Set.fromList
             }
 
         types =
@@ -637,7 +637,7 @@ methodParts env called { fields, code } =
             String.fromInt called.id
 
         isPublic =
-            called.isTop && List.member (typeName { home = called.home, name = called.name }) env.roots
+            called.isTop && Set.member (typeName { home = called.home, name = called.name }) env.roots
 
         name =
             if isPublic then
