@@ -28,6 +28,10 @@ A `Task` is an Axial `Flow` (`src/DotElm.Tasks/Running.fs`), so that there is on
 - One queue for the logic, and the end of a run: when no process and no message is left.
 - A clock that skips, with one thread and a fixed order. A process there starts on its parent's thread, which
   `Flow.fork` does not offer.
+- A `Seed` among the services, beside a clock that skips: it decides which of the things that are ready goes first, and at
+  each effect something else may. The same seed gives the same run on every computer. Messages still reach the program's
+  logic in the order they were sent. Waiting for something real is a fault then, as its end would come at another moment
+  each time. `OrderTests.fs` runs 500 storms of processes that open, fail and are stopped this way.
 - A stopped process goes no further than its next step. Axial leaves that to each step.
 
 ## Inside and outside

@@ -17,25 +17,80 @@ open DotElm.Core
 type EndsHereException() =
     inherit Exception "This process has ended."
 
-/// Runs tasks one at a time in the order they came, whoever's thread that is on.
-type internal OneByOne() =
-    inherit TaskScheduler()
-    let ready = ConcurrentQueue<Task>()
+/// Decides, with a clock that skips, which of the things that are ready goes first. The same seed decides the same.
+/// Without one they go in the order they came.
+[<Sealed>]
+type Seed(number: int64) =
+    static let mutable isUsed = false
+    // SplitMix64, and not .NET's `Random`: a seed must mean the same on every computer and with every .NET.
+    let mutable state = uint64 number
+    let next () =
+        state <- state + 0x9E3779B97F4A7C15UL
+        let one = (state ^^^ (state >>> 30)) * 0xBF58476D1CE4E5B9UL
+        let two = (one ^^^ (one >>> 27)) * 0x94D049BB133111EBUL
+        two ^^^ (two >>> 31)
+    do Volatile.Write(&isUsed, true)
+    /// Whether this process has had a seed at all. Asking each run at each step costs a program without one a third of
+    /// its speed.
+    static member internal IsUsed = isUsed
+    member _.Number = number
+    /// A number below the limit.
+    member internal _.Pick(limit: int) = int (next () % uint64 limit)
+    member internal _.Any() = int64 (next () >>> 1)
+
+/// Runs what is ready one at a time, whoever's thread that is on: in the order it came, or in the one of a seed.
+type internal Turns(seed: Seed voption) =
+    let inOrder = ConcurrentQueue<Action>()
+    let ready = List<Action>()
     let signal = new SemaphoreSlim 0
+    let picked (seed: Seed) =
+        lock ready (fun () ->
+            if ready.Count = 0 then
+                null
+            else
+                let at = seed.Pick ready.Count
+                let work = ready[at]
+                ready[at] <- ready[ready.Count - 1]
+                ready.RemoveAt(ready.Count - 1)
+                work)
+    let next () =
+        match seed with
+        | ValueSome seed -> picked seed
+        | ValueNone ->
+            match inOrder.TryDequeue() with
+            | true, work -> work
+            | _ -> null
     member _.Arrival: Task = signal.WaitAsync()
-    /// Runs all there is, and says whether there was any.
-    member this.Drain() =
-        let mutable any = false
-        let mutable next = null
-        while ready.TryDequeue &next do
-            any <- true
-            this.TryExecuteTask next |> ignore
-        any
-    override _.QueueTask task =
-        ready.Enqueue task
+    member _.Add work =
+        if seed.IsSome then lock ready (fun () -> ready.Add work) else inOrder.Enqueue work
         if signal.CurrentCount = 0 then signal.Release() |> ignore
+    /// Runs all there is, and says whether there was any.
+    member _.Drain() =
+        let mutable any = false
+        let mutable work = next ()
+        while not (isNull work) do
+            any <- true
+            work.Invoke()
+            work <- next ()
+        any
+
+/// Hands tasks to the turns. With `inLine` they stay in the order they came, though others may go between them.
+type internal OneByOne(turns: Turns, inLine: bool) =
+    inherit TaskScheduler()
+    let line = ConcurrentQueue<Task>()
+    member private this.Do task = this.TryExecuteTask task |> ignore
+    member private this.DoFirst() =
+        match line.TryDequeue() with
+        | true, first -> this.Do first
+        | _ -> ()
+    override this.QueueTask task =
+        if inLine then
+            line.Enqueue task
+            turns.Add(fun () -> this.DoFirst())
+        else
+            turns.Add(fun () -> this.Do task)
     override _.TryExecuteTaskInline(_, _) = false
-    override _.GetScheduledTasks() = ready
+    override _.GetScheduledTasks() = Seq.empty
 
 /// What a task may use of the world outside. An Axial flow reads it with `Flow.envWith`.
 [<Sealed>]
@@ -89,13 +144,14 @@ and [<Sealed>] Run(services: Services, outer: CancellationToken) =
         | _ -> null
     let simulated = not (isNull skipping)
     let all = CancellationTokenSource.CreateLinkedTokenSource outer
-    let oneByOne = OneByOne()
+    let decided = if simulated && services.Has typeof<Seed> then ValueSome(services.Get<Seed>()) else ValueNone
+    let turns = Turns decided
     let logic =
         if simulated then
-            oneByOne :> TaskScheduler
+            OneByOne(turns, true) :> TaskScheduler
         else
             ConcurrentExclusiveSchedulerPair(TaskScheduler.Default).ExclusiveScheduler
-    let beside = TaskFactory(if simulated then oneByOne :> TaskScheduler else TaskScheduler.Default)
+    let beside = TaskFactory(if simulated then OneByOne(turns, false) :> TaskScheduler else TaskScheduler.Default)
     let alone = TaskFactory logic
     let context = ExecutionContext.Capture()
     let troubles = ConcurrentQueue<exn>()
@@ -108,6 +164,8 @@ and [<Sealed>] Run(services: Services, outer: CancellationToken) =
     let mutable waiting = 0
 
     member _.Services = services
+    /// Whether a seed decides the order. Then others may go first at every step.
+    member internal _.IsOrdered = decided.IsSome
     member internal _.Stop: CancellationToken = all.Token
     member internal _.Troubles = troubles
 
@@ -146,7 +204,10 @@ and [<Sealed>] Run(services: Services, outer: CancellationToken) =
             clock.Until(due, stop)
         else
             let wake = TaskCompletionSource()
-            order <- order + 1L
+            order <-
+                match decided with
+                | ValueSome decided -> decided.Any()
+                | ValueNone -> order + 1L
             sleeping.Enqueue(wake, struct (due, order))
             task {
                 use _ = stop.Register(fun () -> wake.TrySetCanceled stop |> ignore)
@@ -186,7 +247,7 @@ and [<Sealed>] Run(services: Services, outer: CancellationToken) =
                     over owner exit
                 }
                 |> ignore
-        if fromLogic || not simulated || not (RuntimeHelpers.TryEnsureSufficientExecutionStack()) then
+        if fromLogic || not simulated || decided.IsSome || not (RuntimeHelpers.TryEnsureSufficientExecutionStack()) then
             beside.StartNew(fun () -> ExecutionContext.Run(context, start, null)) |> ignore
         else
             ExecutionContext.Run(context, start, null)
@@ -267,10 +328,16 @@ and [<Sealed>] Run(services: Services, outer: CancellationToken) =
 
     member private this.Simulate() : Task = task {
         while not finished.Task.IsCompleted do
-            if not (oneByOne.Drain()) then
+            if not (turns.Drain()) then
                 if Volatile.Read &processes > Volatile.Read &waiting then
-                    // Something outside takes real time.
-                    do! oneByOne.Arrival
+                    // Something outside takes real time. Its end comes at another moment in each run.
+                    if decided.IsSome && not all.IsCancellationRequested then
+                        this.Trouble(
+                            InvalidOperationException
+                                "With a seed, nothing may wait for the real world, as a file, a network or another \
+                                 thread. Give the program a simulated service for it."
+                        )
+                    do! turns.Arrival
                 else
                     match this.NextSleeper() with
                     | ValueSome struct (wake, due) ->
@@ -278,7 +345,7 @@ and [<Sealed>] Run(services: Services, outer: CancellationToken) =
                         wake.TrySetResult() |> ignore
                     // All wait for each other.
                     | ValueNone when not all.IsCancellationRequested -> this.Finish()
-                    | ValueNone -> do! oneByOne.Arrival
+                    | ValueNone -> do! turns.Arrival
     }
 
     /// Waits until nothing is left, and tells what went wrong.
@@ -352,13 +419,25 @@ type Flows =
     static member Succeed(value: 'A) : Task<'X, 'A> = Task<_, _>(Flows.Going() |> Flow.map (fun () -> value))
     static member Fail(problem: 'X) : Task<'X, 'A> =
         Task<_, _>(Flows.Going() |> Flow.bind (fun () -> Flow.fail problem))
+    /// With a seed, whatever else is ready may go first.
+    static member private Turn(world: World, next: Flow<World, 'X, 'A>) : Flow<World, 'X, 'A> =
+        if world.Process.Run.IsOrdered then
+            Flow.fromTask (fun _ -> task { do! System.Threading.Tasks.Task.Yield() }) |> Flow.bind (fun () -> next)
+        else
+            next
     static member Now(work: Func<World, 'A>) : Task<'X, 'A> =
-        Task<_, _>(Flows.Going() |> Flow.bind (fun () -> Flow.envWith work.Invoke))
+        let doing = Flow.envWith work.Invoke
+        Task<_, _>(
+            Flows.Going()
+            |> Flow.bind (fun () ->
+                if Seed.IsUsed then Flow.env |> Flow.bind (fun world -> Flows.Turn(world, doing)) else doing)
+        )
 
     static member private Outside
         (work: Func<World, CancellationToken, System.Threading.Tasks.Task<Microsoft.FSharp.Core.Result<'A, 'X>>>)
         =
-        Flow.env |> Flow.bind (fun world -> Flow.fromTaskResult (fun stop -> work.Invoke(world, stop)))
+        Flow.env
+        |> Flow.bind (fun world -> Flows.Turn(world, Flow.fromTaskResult (fun stop -> work.Invoke(world, stop))))
     static member private Checked(work: Flow<World, 'X, 'A>) : Task<'X, 'A> =
         Task<_, _>(work |> Flow.bind (fun value -> Flows.Going() |> Flow.map (fun () -> value)))
 
