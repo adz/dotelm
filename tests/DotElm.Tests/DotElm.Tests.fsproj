@@ -25,6 +25,7 @@
     <Compile Include="ConversationTests.fs" />
     <Compile Include="ScopeTests.fs" />
     <Compile Include="OrderTests.fs" />
+    <Compile Include="StormTests.fs" />
     <Compile Include="RunTests.fs" />
     <Compile Include="OwnThreadsTests.fs" />
     <Compile Include="GrammarTokens.fs" />

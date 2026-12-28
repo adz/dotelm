@@ -291,7 +291,9 @@ and [<Sealed>] Run(services: Services, outer: CancellationToken) =
     /// Does all of it at once, each in a process of its own. The first that fails stops the others. It ends once all
     /// have closed what they had open.
     member internal this.Together(works: Flow<World, 'X, 'A> list, asker: Process, stop: CancellationToken) = task {
-        let failed = TaskCompletionSource<Exit<'A, 'X>>(TaskCreationOptions.RunContinuationsAsynchronously)
+        // With that option `WhenAny` goes on by way of .NET's thread pool, which a run on one thread cannot see.
+        let later = if simulated then TaskCreationOptions.None else TaskCreationOptions.RunContinuationsAsynchronously
+        let failed = TaskCompletionSource<Exit<'A, 'X>> later
         let over (owner: Process) exit =
             match exit with
             | Exit.Success _ -> ()
