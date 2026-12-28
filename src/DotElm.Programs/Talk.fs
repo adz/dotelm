@@ -13,14 +13,11 @@ let private lines (texts: string list) =
         made.Append(text).Append '\n' |> ignore
     made.ToString()
 
+/// A text on one line. The compiler in Elm writes texts in this way too, and `Told.plain` reads them.
+let escaped (text: string) = text.Replace("\\", "\\\\").Replace("\t", "\\t").Replace("\n", "\\n").Replace("\r", "\\r")
+
 /// The answers in the way that the program reads them: how many there are, and then each of them on a line.
-let told (answers: string list) : string =
-    string answers.Length
-    :: [
-        for answer in answers do
-            answer.Replace("\\", "\\\\").Replace("\n", "\\n").Replace("\r", "\\r").Replace("\t", "\\t")
-    ]
-    |> lines
+let told (answers: string list) : string = string answers.Length :: List.map escaped answers |> lines
 
 /// When `answer` fails, the program is stopped.
 let run<'env when 'env :> IHasProcess>

@@ -6,12 +6,12 @@ module DotElm.Cli.Resident
 open System
 open System.IO
 open System.Reflection
-open System.Text.Json
 open Axial
 open Axial.FileSystem
 open Axial.Network
 open Axial.Process
 open DotElm.Cli.Host
+open DotElm.Programs
 
 /// How long it stays without a question.
 let private Patience = TimeSpan.FromMinutes 10.
@@ -46,17 +46,18 @@ let private isLast said =
 
 let nameOf (key: byte array) = "dotelm-check-" + Convert.ToHexString(key).Substring(0, 24).ToLowerInvariant()
 
+/// Without JSON, whose serializer alone takes .NET some 10 ms to load.
 let private written said =
     match said with
-    | Text words -> "T" + JsonSerializer.Serialize words
-    | Aside words -> "A" + JsonSerializer.Serialize words
+    | Text words -> "T" + Talk.escaped words
+    | Aside words -> "A" + Talk.escaped words
     | Code code -> "C" + string<int> code
     | Later -> "L"
 
 let private read (line: string) =
     match line[0] with
-    | 'T' -> Text(JsonSerializer.Deserialize<string>(line.Substring 1))
-    | 'A' -> Aside(JsonSerializer.Deserialize<string>(line.Substring 1))
+    | 'T' -> Text(Told.plain (line.Substring 1))
+    | 'A' -> Aside(Told.plain (line.Substring 1))
     | 'L' -> Later
     | _ -> Code(int (line.Substring 1))
 

@@ -235,6 +235,21 @@ let ``whoever asks while a search goes on hears at once what is known`` (first: 
         let _, said = askedNow folder
         Assert.Equal<Resident.Said list>(expected, said))
 
+[<Fact>]
+let ``every text arrives as it was said`` () =
+    let strange = "a\\n \\ \\\\t\ttab\r\nnext\n\n\"quoted\" \u2028 \u0085 \u000b é 漢 \U0001F600 \u0000 end\\"
+    inProject (fun folder _ ->
+        let said = [ Resident.Aside strange; Resident.Text ""; Resident.Text strange; Resident.Code 1 ]
+        let check _ : Resident.Check * (unit -> bool) =
+            { First = (fun () -> said); More = (fun _ -> None); Found = fun () -> None }, (fun () -> true)
+        Directory.CreateDirectory(Path.GetDirectoryName(Resident.noteOf folder)) |> ignore
+        let staying = Tasks.Task.Run(fun () -> Resident.stay folder "searching" check |> Host.run |> ignore)
+        waitUntil "one that stays" (fun () -> File.Exists(Resident.noteOf folder))
+        let answer = askedNow folder
+        File.Delete(Resident.noteOf folder)
+        Assert.Equal((Some 1, said), answer)
+        Assert.True(staying.Wait 30000))
+
 /// The searches are in a step that nothing can cut short, and the files are others by now. The first answer comes when
 /// `begins` is set.
 let private withSlowSearches (work: string -> ManualResetEventSlim -> unit) =

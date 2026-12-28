@@ -495,13 +495,13 @@ type private LastAnswer(options: Options, sources: SourceFile list) =
         | _ -> ()
 
 /// One check: its answer, and then the rules that are missing.
-let private checkOnce library (checker: Everything.Checker) (sources: SourceFile list) everywhere : Resident.Check =
+let private checkOnce (checker: Everything.Checker) (sources: SourceFile list) everywhere : Resident.Check =
     let mutable isRight = false
     let first () =
-        let answer = checker.Check sources
+        let answer = Timing.step "the answer" (fun () -> checker.Check sources)
         let code = Everything.exitCode answer
         isRight <- code = 0 && answer.Says
-        List.map Resident.Aside (Everything.notices library sources)
+        List.map Resident.Aside (Timing.step "notices" (fun () -> checker.Notices sources))
         @ Resident.Text(Everything.text answer) :: (if isRight then [] else [ Resident.Code code ])
     let more go =
         match checker.Gaps(sources, Everything.changes, everywhere, go) with
@@ -564,7 +564,7 @@ let private stay (options: Options) surroundings (place: Remembered.Place) =
     use checker = makeChecker options surroundings library true
     let reader = Project.checksReader project
     /// It keeps what it read, and someone can ask while a search looks whether its files are still the same.
-    let read () = lock reader (fun () -> reader.Read() |> Host.run)
+    let read () = Timing.step "reading the files" (fun () -> lock reader (fun () -> reader.Read() |> Host.run))
     /// The last program that was searched to the end, and what that gave.
     let mutable searched: (SourceFile list * Resident.Said list) option = None
     let check everywhere : Resident.Check * (unit -> bool) =
@@ -577,7 +577,7 @@ let private stay (options: Options) surroundings (place: Remembered.Place) =
             match unusable project sources with
             | Some reason -> cannot reason
             | None ->
-                let check = checkOnce library checker sources everywhere
+                let check = checkOnce checker sources everywhere
                 let mutable first = []
                 let answer () =
                     first <- check.First()
@@ -642,7 +642,7 @@ let private checkHere (options: Options) (surroundings: Surroundings) (place: Re
                 watchEverything checker project everywhere
             else
                 let stays () = place.IsSome && Resident.start () |> Host.get
-                sayCheck (checkOnce library checker sources everywhere) (tell last.Keep) everywhere stays
+                sayCheck (checkOnce checker sources everywhere) (tell last.Keep) everywhere stays
 
 let private checkEverything (options: Options) (surroundings: Surroundings) =
     let project, has = options["--project"], options.ContainsKey

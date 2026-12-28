@@ -27,6 +27,27 @@ let ``commented conditions give one notice per file and are never checked`` () =
     Assert.Equal(1, notices.Length)
     Assert.Empty(Everything.notices own [ source "Text" "module Text exposing (..)\nvalue = \"--@ requires False\"\n" ])
 
+[<Fact>]
+let ``after an edit the notices are those of all files as they are now`` () =
+    let plain name = source name $"module {name} exposing (one)\n\none : Int\none =\n    1\n"
+    let noticed name lines =
+        source name $"module {name} exposing (one)\n{lines}\none : Int -> Int\none n =\n--@     requires False\n    n\n"
+    use checker =
+        new Everything.Checker("/nowhere", own, [], DotElm.Programs.Surroundings.ofPairs [], isAskedAgain = true)
+    for sources in
+        [
+            [ plain "Alone"; noticed "Shelf" ""; noticed "ShelfTwo" "" ]
+            // Another line, one more, one less, another order, and one that is right now.
+            [ plain "Alone"; noticed "Shelf" "\n\n"; noticed "ShelfTwo" "" ]
+            [ noticed "Alone" ""; noticed "Shelf" "\n\n"; noticed "ShelfTwo" "" ]
+            [ noticed "ShelfTwo" ""; noticed "Alone" "" ]
+            [ plain "ShelfTwo"; noticed "Alone" "" ]
+        ] do
+        let expected = Everything.notices own sources
+        Assert.NotEmpty expected
+        Assert.Equal<string list>(expected, checker.Notices sources)
+        Assert.Equal<string list>(expected, checker.Notices sources)
+
 [<Theory>]
 [<InlineData("True", "Proved")>]
 [<InlineData("False", "Refuted")>]

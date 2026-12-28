@@ -6,6 +6,7 @@ open System.Collections.Generic
 open System.Text.RegularExpressions
 open System.Threading
 open Axial
+open Axial.Telemetry
 open DotElm.Cli.Sources
 open DotElm.Programs
 
@@ -95,9 +96,9 @@ type Checker
     let mutable searched = before.Searched
     /// Only for one who asks again after an edit: it takes longer to start and keeps its memory.
     let staying = if isAskedAgain = Some true then Some(Proving.staying project known) else None
-    let prove sources =
+    let prove tests sources =
         match staying with
-        | Some staying -> Proving.proveAgain staying known surroundings project library sources
+        | Some staying -> Proving.proveAgain staying known tests surroundings project library sources
         | None -> Proving.prove known false surroundings project library sources
 
     let remember () =
@@ -107,35 +108,50 @@ type Checker
     /// The tests as they were in the program that the compiler that stays knew at its start.
     let mutable testsAtStart: TestSuite.Whole option = None
     let mutable testsAgain = 0
+    /// For each file its text when it was asked about, and what was said.
+    let mutable noticed: Map<string, string * string list> = Map.empty
 
     let runTests unlessRules again sources =
         Timing.step "the tests" (fun () ->
             TestSuite.remembering library assemblies project unlessRules passed surroundings again sources)
 
-    /// After an edit, a program of only the tests that it can matter to.
-    let testsAfter (sources: SourceFile list) = flow {
+    /// The tests as they were at the start of the compiler that stays, when it can say which an edit can matter to.
+    let testsBefore () =
         match staying, testsAtStart with
-        | Some staying, Some before when staying.Start = Some before.Files ->
-            let texts = [ for source in sources -> source.Path, source.Text ]
-            let! answer = staying.TryTests(library, texts, TestSuite.toRepeat before passed)
-            return
-                answer
-                |> Option.map (fun (text, assemblies) ->
-                    testsAgain <- testsAgain + 1
-                    let made = Assembled.testsAfter "Tests" library assemblies sources text
-                    ({ Made = made; Before = before }: TestSuite.Again))
-        | _ -> return None
-    }
+        | Some staying, Some before when staying.Start = Some before.Files -> Some before
+        | _ -> None
+
+    /// A program of only the tests that an edit can matter to.
+    let testsAfter (sources: SourceFile list) before text : TestSuite.Again =
+        testsAgain <- testsAgain + 1
+        let assemblies = staying |> Option.bind _.Assemblies |> Option.defaultValue assemblies
+        { Made = Assembled.testsAfter "Tests" library assemblies sources text; Before = before }
 
     /// The tests run while the rules are proved.
     let whole hasTests sources =
         flow {
-            let! again = if hasTests then testsAfter sources else Flow.succeed None
-            let! tests = Flow.sync (fun () -> if hasTests then runTests false again sources else None) |> Flow.fork
-            let! rules = prove sources
+            let! toRepeat = Deferred.make ()
+            let before = if hasTests then testsBefore () else None
+            let tests = flow {
+                let! again =
+                    match before with
+                    | Some before -> Deferred.await toRepeat |> Flow.map (Option.map (testsAfter sources before))
+                    | None -> Flow.succeed None
+                return! Flow.sync (fun () -> if hasTests then runTests false again sources else None)
+            }
+            let! tests = Flow.fork tests
+            let wanted: Proving.TestsAgain option =
+                before
+                |> Option.map (fun before -> {
+                    Also = TestSuite.toRepeat before passed
+                    Tell = fun text -> Deferred.succeedNow (Some text) toRepeat |> ignore
+                })
+            let! rules = prove wanted sources |> Activity.traceOn Timing.source "the rules"
             match rules with
             | Error errors -> return withMistakes errors
             | Ok rules ->
+                // Unless it was told which, all of them are needed.
+                Deferred.succeedNow None toRepeat |> ignore
                 let! tests = Fiber.join tests
                 match tests with
                 | None -> return together rules None
@@ -169,6 +185,23 @@ type Checker
             answer
         else
             { answer with Report = { answer.Report with Results = answer.Report.Results @ found }; Says = true }
+
+    /// The same as `notices`. What is said about a file depends on that file alone, so only those with
+    /// another text than before are asked about.
+    member _.Notices(sources: SourceFile list) : string list =
+        let isKnown (source: SourceFile) =
+            match Map.tryFind source.Path noticed with
+            | Some(text, _) -> text = source.Text
+            | None -> false
+        let asked = sources |> List.filter (isKnown >> not)
+        let said = if asked.IsEmpty then [] else notices library asked
+        let about (source: SourceFile) =
+            if isKnown source then
+                snd noticed[source.Path]
+            else
+                said |> List.filter _.StartsWith(source.Path + ":", StringComparison.Ordinal)
+        noticed <- Map.ofList [ for source in sources -> source.Path, (source.Text, about source) ]
+        sources |> List.collect (fun source -> snd noticed[source.Path])
 
     /// After how many edits only the tests ran that the edit could matter to.
     member _.TestsAgain = testsAgain

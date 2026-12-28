@@ -310,7 +310,8 @@ runAgain { gone, rewritten } =
     Project.runAgain (gone |> List.map (\path -> written ( path, "" ) |> .name)) (List.map written rewritten)
 
 
-{-| Proves the rules of the project, as `prove` does, and then after any edits those that the edits can matter to.
+{-| Proves the rules of the project, as `prove` does, and then after any edits those that the edits can matter to. For
+`prove tests` it gives the tests that they can matter to before that, so that those run while it goes on.
 -}
 stayingProver : List String -> Catalog -> List ( String, String ) -> List ( String, String ) -> Reply
 stayingProver options catalog libraries files =
@@ -360,18 +361,28 @@ stayingProver options catalog libraries files =
                             questionOf files asked
                     in
                     case question.words of
-                        [ "prove" ] ->
-                            runAgain question start |> proved (\_ text -> Ends True text) question.files prover
+                        "prove" :: rest ->
+                            let
+                                now =
+                                    runAgain question start
 
-                        "tests" :: also ->
-                            before
-                                |> Maybe.andThen
-                                    (\known -> runAgain question start |> testsAgain given also question catalog known)
-                                |> Maybe.map (Ends True)
-                                |> Maybe.withDefault (Ends False "")
+                                rules _ =
+                                    proved (\_ text -> Ends True text) question.files prover now
+                            in
+                            case ( before, rest ) of
+                                ( Just known, "tests" :: also ) ->
+                                    case testsAgain given also question catalog known now of
+                                        Just text ->
+                                            Asks ("tests-again " ++ Told.escaped text ++ "\n") rules
+
+                                        Nothing ->
+                                            rules []
+
+                                _ ->
+                                    rules []
 
                         _ ->
-                            Ends False "This compiler only answers `prove` and `tests`."
+                            Ends False "This compiler only answers `prove`."
 
                 stays found text =
                     let

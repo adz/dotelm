@@ -7,6 +7,7 @@ open System.IO
 open System.Reflection
 open Axial
 open Axial.FileSystem
+open Axial.Telemetry
 open DotElm.Cli.Host
 open DotElm.Programs
 
@@ -34,6 +35,7 @@ let private stampOf (library: Native.Own) : Flow<Host, string, (string * int64 *
     })
     |> Flow.map List.concat
     |> Flow.mapError string
+    |> Activity.traceOn Timing.source "looking at the libraries"
 
 type private Running = {
     Compiler: Conversation
@@ -73,7 +75,9 @@ let private heard (compiler: Conversation) (answer: string list -> Flow<Host, st
         | Ok line when line.StartsWith("? ", StringComparison.Ordinal) ->
             let questions = (Told.plain (line.Substring 2)).Split('\n', StringSplitOptions.RemoveEmptyEntries)
             let! answers = answer (List.ofArray questions)
-            let! said = Flow.fromBlocking (fun _ -> compiler.Ask((Talk.told answers).TrimEnd '\n', Milliseconds))
+            let told = Talk.told answers
+            // Only its last line end goes, as `Ask` writes that. An answer can be an empty line.
+            let! said = Flow.fromBlocking (fun _ -> compiler.Ask(told.Substring(0, told.Length - 1), Milliseconds))
             return! next said
         | _ -> return None
     }
@@ -132,7 +136,9 @@ type Staying(project: string, kind: Kind, begins: unit -> unit) =
         Native.withTexts changed (fun given -> flow {
             let lines = words :: [ for file in given -> $"{file.Name}={file.Path}" ]
             let question = String.concat "\n" (string lines.Length :: lines)
-            let! said = Flow.fromBlocking (fun _ -> it.Compiler.Ask(question, Milliseconds))
+            let! said =
+                Flow.fromBlocking (fun _ -> it.Compiler.Ask(question, Milliseconds))
+                |> Activity.traceOn Timing.source $"the compiler that stays: {wanted.Split(' ')[0]}"
             match said with
             | Error _ ->
                 stop ()
@@ -171,18 +177,8 @@ type Staying(project: string, kind: Kind, begins: unit -> unit) =
     /// The files that it knew at its start. An edit is what differs from those.
     member _.Start = running |> Option.map _.Files
 
-    /// The tests after an edit, as `testsAgain` in the compiler gives them, and what their program can need. `also` has
-    /// those that have to be in it whatever was edited. None when the whole program is needed.
-    member _.TryTests(library: Native.Own, texts: (string * string) list, also: string list) = flow {
-        let files = Map.ofList texts
-        let! stamp = stampOf library
-        match running with
-        | Some it when kind = ForRules && isUsable library stamp files it ->
-            let noAnswers _ _ = Flow.fail "The tests need no answers."
-            let! found = ask it (String.concat " " ("tests" :: also)) files noAnswers
-            return found |> Option.map (fun text -> text, it.Assemblies)
-        | _ -> return None
-    }
+    /// What the project's programs can need, as it was at its start.
+    member _.Assemblies = running |> Option.map _.Assemblies
 
     /// The answer to `service` or `editor`.
     member this.Ask(library: Native.Own, texts: (string * string) list, wanted: string) = flow {

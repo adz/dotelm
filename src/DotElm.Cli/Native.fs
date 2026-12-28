@@ -154,13 +154,28 @@ let private provided = typeof<DotElm.Core.Order>.Assembly :: Libraries.officialC
 let private versionOf (texts: string list) =
     Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(String.Concat texts))).Substring(0, 16)
 
-/// Where this version of the compiler is, or will be.
-let private place: Flow<Host, string, Given list * string> = flow {
-    let! own = under (Path.Combine(home, "src")) "src" "*.elm"
-    let! written = under code "c" "*"
-    let! texts = own @ written |> Flow.traverse (fun given -> wholeFile given.Path)
-    return own, Path.Combine(home, "made", $"compiler-{versionOf texts}")
-}
+/// Does this work once in the life of the process, for what is read of the tool's own files. When it fails, the
+/// next one who needs it tries again.
+let private once (work: Flow<Host, string, 'found>) : Flow<Host, string, 'found> =
+    let before = ref None
+    Flow.delay (fun () ->
+        match before.Value with
+        | Some found -> Flow.succeed found
+        | None ->
+            work
+            |> Flow.map (fun found ->
+                before.Value <- Some found
+                found))
+
+/// Where this version of the compiler is, or will be. Its name takes some 15 ms, and every question needs it.
+let private place: Flow<Host, string, Given list * string> =
+    once
+    <| flow {
+        let! own = under (Path.Combine(home, "src")) "src" "*.elm"
+        let! written = under code "c" "*"
+        let! texts = own @ written |> Flow.traverse (fun given -> wholeFile given.Path)
+        return own, Path.Combine(home, "made", $"compiler-{versionOf texts}")
+    }
 
 let private written
     compiler

@@ -347,10 +347,15 @@ let prove
 /// an edit cannot matter to, so what is known counts as used for as long as it stays.
 let staying project (known: Known) = new Staying.Staying(project, Staying.ForRules, known.Forget)
 
-/// The same as `prove`, from that one.
+/// Those tests that an edit can matter to, as `testsAgain` in the compiler gives them. `Also` has the names of those
+/// that are wanted whatever was edited.
+type TestsAgain = { Also: string list; Tell: string -> unit }
+
+/// The same as `prove`, from that one. It tells the tests before it proves anything, or not at all when all are needed.
 let proveAgain
     (staying: Staying.Staying)
     (known: Known)
+    (tests: TestsAgain option)
     surroundings
     project
     library
@@ -359,9 +364,19 @@ let proveAgain
     flow {
         let before = known.Found
         let texts = [ for source in sources -> source.Path, source.Text ]
+        let wanted =
+            match tests with
+            | Some tests -> String.concat " " ("prove" :: "tests" :: tests.Also)
+            | None -> "prove"
+        let others imageOf what text =
+            match tests with
+            | Some tests when what = "tests-again" ->
+                tests.Tell text
+                ""
+            | _ -> onlyRules imageOf what text
         match!
-            (fun answer -> staying.TryAsk(library, texts, "prove", answer))
-            |> answered known (fun () -> true) surroundings library sources onlyRules
+            (fun answer -> staying.TryAsk(library, texts, wanted, answer))
+            |> answered known (fun () -> true) surroundings library sources others
         with
         | Some text -> return report known before surroundings text |> Result.map fst
         | None -> return! prove known false surroundings project library sources

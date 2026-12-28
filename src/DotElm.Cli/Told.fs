@@ -5,6 +5,7 @@ open System
 open System.Text
 open System.Text.Json
 open DotElm.Cli.Sources
+open DotElm.Programs.Talk
 
 let plain (text: string) =
     let made = StringBuilder()
@@ -74,8 +75,6 @@ let readEdited (answer: string) : Edited =
 
 /// What the compiler would write of these errors, for what the tool finds before it asks.
 let text (errors: Diagnostic list) : string =
-    let escaped (text: string) =
-        text.Replace("\\", "\\\\").Replace("\t", "\\t").Replace("\n", "\\n").Replace("\r", "\\r")
     let line (kind: string) fields = String.Join('\t', kind :: fields) + "\n"
     let place (range: SourceRange) =
         [ range.Start; range.End ]

@@ -58,7 +58,7 @@ let private compare (folder: string) seed edits =
     let known, knownBefore = Proving.Known([], everySample = true), Proving.Known([], everySample = true)
     use staying = Proving.staying nowhere.Value known
     let again sources =
-        Proving.proveAgain staying known (TestSurroundings.current ()) nowhere.Value own sources |> Host.run
+        Proving.proveAgain staying known None (TestSurroundings.current ()) nowhere.Value own sources |> Host.run
     /// A line for each answer or error.
     let lines found =
         match found with
@@ -192,7 +192,7 @@ let ``an answer that names a line of another module follows it`` () =
     use staying = Proving.staying nowhere.Value known
     let calling sources =
         let report =
-            Proving.proveAgain staying known (TestSurroundings.current ()) nowhere.Value own sources
+            Proving.proveAgain staying known None (TestSurroundings.current ()) nowhere.Value own sources
             |> Host.run
             |> Result.defaultWith failwith
             |> Result.defaultWith (Diagnostics.text >> failwith)
