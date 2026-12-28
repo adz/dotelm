@@ -184,7 +184,7 @@ type Checker
         let settings = { Missing.defaults with Count = count }
         let already = if everywhere then Set.empty else searched
         match Missing.look known go project library assemblies sources surroundings settings already |> Host.run with
-        | Error _ when not (go ()) -> Ok []
+        | _ when not (go ()) -> Ok []
         | Error reason -> Error reason
         | Ok found ->
             searched <- found.Searched

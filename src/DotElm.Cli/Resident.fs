@@ -76,7 +76,11 @@ let private noteIn project : Flow<Host, 'problem, string> =
 type private Search = { First: Said list; IsSame: unit -> bool; Ended: Deferred<NetworkError, Said list option> }
 
 /// The questions so far, those that were dealt with, when the last one was, and the search that goes on.
-type private Asked = { Mine: int ref; Done: int ref; Last: TimeSpan ref; Search: Search option ref }
+type private Asked = { Begun: int ref; Done: int ref; Last: TimeSpan ref; Search: Search option ref }
+
+/// Whether no other question waits while one is dealt with. Which of them came last says nothing: they are not always
+/// served in that order.
+let private isAlone (asked: Asked) = asked.Begun.Value - asked.Done.Value <= 1
 
 /// How long someone who asks waits for a search that goes on already. In a small project that is enough.
 let private Moment = TimeSpan.FromSeconds 1.
@@ -84,7 +88,6 @@ let private Moment = TimeSpan.FromSeconds 1.
 /// Answers one question. Whoever asked can leave as soon as the first answer is known; the search goes on until someone
 /// asks about another program. `isSame` says whether the files are still those that are searched.
 let private answered (asked: Asked) (check: Check) (isSame: unit -> bool) everywhere say = flow {
-    let mine = asked.Mine.Value
     let! first = Flow.fromBlocking (fun _ -> check.First())
     do! say first
     if not (List.exists isLast first) then
@@ -92,12 +95,21 @@ let private answered (asked: Asked) (check: Check) (isSame: unit -> bool) everyw
         | Some found -> do! say found
         | None ->
             if not everywhere then do! say [ Later ]
-            let goesOn (stop: Threading.CancellationToken) =
-                not stop.IsCancellationRequested && (asked.Mine.Value = mine || isSame ())
+            let isOver = ref false
+            let rec whileWanted () = flow {
+                do! Flow.sleep (TimeSpan.FromMilliseconds 10.)
+                let! goesOn = Flow.fromBlocking (fun _ -> isAlone asked || isSame ())
+                if goesOn then return! whileWanted () else return None
+            }
             let! ended = Deferred.make ()
             asked.Search.Value <- Some { First = first; IsSame = isSame; Ended = ended }
             let! more =
-                Flow.fromBlocking (fun stop -> check.More(fun () -> goesOn stop))
+                Flow.fromBlocking (fun stop -> check.More(fun () -> not (stop.IsCancellationRequested || isOver.Value)))
+                // A search ends after the step that it is in, which can take half a second. The next question does not
+                // wait for that.
+                |> Flow.disconnect
+                |> Flow.race (whileWanted ())
+                |> Flow.ensuring (Flow.sync (fun () -> isOver.Value <- true))
                 |> Flow.onExit (fun exit ->
                     Flow.sync (fun () ->
                         asked.Search.Value <- None
@@ -181,14 +193,14 @@ let private stayAlone project (name: string) (check: bool -> Check * (unit -> bo
     flow {
         let! turn = Semaphore.make 1
         let! begun = Clock.elapsed
-        let asked = { Mine = ref 0; Done = ref 0; Last = ref begun; Search = ref None }
+        let asked = { Begun = ref 0; Done = ref 0; Last = ref begun; Search = ref None }
         let note = $"{name} {Environment.ProcessId}"
         let! listener = Network.listen (Network.local (pipeOf note))
         do!
             Files.writeAtomic (noteOf project) (Text.Encoding.UTF8.GetBytes note)
             |> Flow.recover (fun _ -> Flow.succeed ())
         let deal question say claim =
-            Threading.Interlocked.Increment asked.Mine |> ignore
+            Threading.Interlocked.Increment asked.Begun |> ignore
             flow {
                 if claim () then
                     let everywhere = question = "all"
@@ -229,7 +241,7 @@ let private stayAlone project (name: string) (check: bool -> Check * (unit -> bo
             do! Flow.sleep (TimeSpan.FromSeconds 5.)
             let! found = noteIn project
             let! now = Clock.elapsed
-            let isBusy = asked.Mine.Value <> asked.Done.Value
+            let isBusy = asked.Begun.Value <> asked.Done.Value
             isNeeded.Value <- found = note && (isBusy || now - asked.Last.Value < Patience)
         do! Fiber.interrupt server |> Flow.ignore
         do! withoutNote project note

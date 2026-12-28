@@ -234,3 +234,55 @@ let ``whoever asks while a search goes on hears at once what is known`` (first: 
         let expected = [ Resident.Text "All holds."; Resident.Text "Nothing is missing."; Resident.Code 0 ]
         let _, said = askedNow folder
         Assert.Equal<Resident.Said list>(expected, said))
+
+/// The searches are in a step that nothing can cut short, and the files are others by now. The first answer comes when
+/// `begins` is set.
+let private withSlowSearches (work: string -> ManualResetEventSlim -> unit) =
+    inProject (fun folder _ ->
+        use begins = new ManualResetEventSlim(false)
+        use ends = new ManualResetEventSlim(false)
+        let check _ : Resident.Check * (unit -> bool) =
+            {
+                First =
+                    fun () ->
+                        begins.Wait()
+                        [ Resident.Text "All holds." ]
+                More =
+                    fun _ ->
+                        ends.Wait()
+                        None
+                Found = fun () -> None
+            },
+            (fun () -> false)
+        Directory.CreateDirectory(Path.GetDirectoryName(Resident.noteOf folder)) |> ignore
+        let staying = Tasks.Task.Run(fun () -> Resident.stay folder "searching" check |> Host.run |> ignore)
+        try
+            waitUntil "one that stays" (fun () -> File.Exists(Resident.noteOf folder))
+            work folder begins
+        finally
+            begins.Set()
+            ends.Set()
+            File.Delete(Resident.noteOf folder)
+        Assert.True(staying.Wait 30000, "It is still there."))
+
+let private asking folder = Tasks.Task.Run(fun () -> Resident.ask folder "searching" false ignore |> Host.get)
+
+let private answeredSoon (asked: Tasks.Task<int option>) =
+    Assert.True(asked.Wait 20000, "The question still waits for the search.")
+    Assert.Equal(Some 0, asked.Result)
+
+[<Fact>]
+let ``a new question does not wait until a search that was stopped has ended`` () =
+    withSlowSearches (fun folder begins ->
+        begins.Set()
+        for _ in 1..2 do
+            answeredSoon (asking folder))
+
+/// Whoever is served last did not have to ask last. With several that wait, no search goes on while there is another.
+[<Fact>]
+let ``of several questions that wait, none has to wait for the search of another`` () =
+    withSlowSearches (fun folder begins ->
+        let asked = [ for _ in 1..4 -> asking folder ]
+        Thread.Sleep 1000
+        begins.Set()
+        List.iter answeredSoon asked)
