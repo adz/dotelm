@@ -1,7 +1,5 @@
 /// After an edit only the rules that it can matter to are proved again, and only such tests run. The answers are those
-/// of a new compiler. They run alone: a rule is tried with as many values as there is time for, and the answers say how
-/// many, so they differ when other tests take that time.
-[<Xunit.Collection("serial")>]
+/// of a new compiler.
 module DotElm.Tests.ProvingAgainTests
 
 open System
@@ -57,7 +55,7 @@ let private anew known (sources: SourceFile list) =
 let private compare (folder: string) seed edits =
     let start = sourcesOf folder
     let random = Random(seed: int)
-    let known, knownBefore = Proving.Known [], Proving.Known []
+    let known, knownBefore = Proving.Known([], everySample = true), Proving.Known([], everySample = true)
     use staying = Proving.staying nowhere.Value known
     let again sources =
         Proving.proveAgain staying known (TestSurroundings.current ()) nowhere.Value own sources |> Host.run
@@ -209,6 +207,15 @@ let ``an answer that names a line of another module follows it`` () =
                 source)
     Assert.Contains("at src/Middle.elm:9", (calling moved).Diagnostic.Found)
     Assert.Equal((1, 2), staying.Work)
+
+[<Fact>]
+let ``every sample is tried when that is asked for, and otherwise as many as there is time for`` () =
+    let slow (cases: int64 array array) : Result<RuleRuns.Batch, string> =
+        Threading.Thread.Sleep 5
+        Ok { Ran = cases.Length; Met = cases.Length; Failure = None }
+    let cases = Array.init 64 (fun number -> [| int64 number |])
+    Assert.Equal("1 1", Proving.batchOf (Some 0L) slow cases)
+    Assert.Equal("64 64", Proving.batchOf None slow cases)
 
 [<Fact>]
 let ``work that asks nothing ends when it may not go on`` () =

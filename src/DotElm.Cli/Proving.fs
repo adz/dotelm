@@ -23,7 +23,9 @@ open DotElm.Programs
 let private hashOf (text: string) = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes text)).Substring(0, 32)
 
 /// What the solver said before, by the question. Only what a run used is kept after it.
-type Known(before: (string * string) seq) =
+/// With `everySample`, rules are tried with all their samples, however long that takes. Tests ask for it, as the
+/// answers say how many there were.
+type Known(before: (string * string) seq, ?everySample: bool) =
     let known = ConcurrentDictionary<string, string>()
     let used = ConcurrentDictionary<string, string>()
     let mutable found = 0
@@ -47,6 +49,7 @@ type Known(before: (string * string) seq) =
     member _.Forget() = used.Clear()
     /// How many questions the solver did not have to answer.
     member _.Found = found
+    member _.EverySample = defaultArg everySample false
     member _.Used: (string * string) list = [ for entry in used -> entry.Key, entry.Value ]
 
 let private solverMemoryMegabytes = 512
@@ -136,10 +139,16 @@ let private solved (solvers: RuleRuns.Reused<Solver>) (path: string) (millisecon
 /// A program with rules, in this process and in others.
 type private Loaded = { Assembly: Assembly; Context: AssemblyLoadContext; Workers: RuleRuns.Reused<RuleRuns.Worker> }
 
-let private batchOf limit (ask: int64 array array -> Result<RuleRuns.Batch, string>) (cases: int64 array array) =
+let internal batchOf
+    (limit: int64 option)
+    (ask: int64 array array -> Result<RuleRuns.Batch, string>)
+    (cases: int64 array array)
+    =
     let started = Elapsed.live ()
     let rec go ran met together =
-        if ran = cases.Length || (ran > 0 && Elapsed.live () - started > limit) then
+        if
+            ran = cases.Length || (ran > 0 && limit |> Option.exists (fun limit -> Elapsed.live () - started > limit))
+        then
             $"{ran} {met}"
         else
             match ask (Array.truncate together (Array.skip ran cases)) with
@@ -189,17 +198,17 @@ type private Answering
         let cases =
             cases.Split ';'
             |> Array.map (fun case -> if case = "" then [||] else case.Split ',' |> Array.map Int64.Parse)
+        let limit = if known.EverySample then None else Some(int64 limit)
         let home, rule = name.Substring(0, name.LastIndexOf '.'), name.Substring(name.LastIndexOf '.' + 1)
         if isApart then
             let worker = loaded.Workers.Take()
             let client = RuleRuns.Client(worker, rule, 1000)
-            let answer = batchOf (int64 limit) client.AttemptMany cases
+            let answer = batchOf limit client.AttemptMany cases
             loaded.Workers.Give worker
             answer
         else
             // A value of the program is made when it is first asked for, and only one thread may be making it.
-            lock loaded.Assembly (fun () ->
-                batchOf (int64 limit) (RuleRuns.runHere loaded.Assembly home rule >> Ok) cases)
+            lock loaded.Assembly (fun () -> batchOf limit (RuleRuns.runHere loaded.Assembly home rule >> Ok) cases)
     member _.Answer(question: string) =
         let words = question.Split(' ', 3)
         match words[0] with
