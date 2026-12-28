@@ -286,7 +286,7 @@ renameAll owner accounts =
 
 `rename` needs `right account`, and here that is asked for the items of `accounts` only. This works through `map`,
 `filter`, `filterMap`, `concatMap`, `concat`, `append`, `take`, `drop`, `reverse`, `sort`, `sortBy` and `head`, through
-small functions of your own, and for a list in a record. Write the rule itself with `List.all`.
+a `case` with `first :: rest`, through small functions of your own, and for a list in a record. Write the rule itself with `List.all`.
 
 The function may also go through the list itself. For the call on the rest of the list its own promise is used, which is
 right because the list gets shorter. In every such call it has to be the same argument that does:

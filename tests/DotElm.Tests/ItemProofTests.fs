@@ -337,3 +337,22 @@ let ``a list that a fold makes keeps the rule`` (body: string) isKept =
     let verdicts, shown =
         function_ onLists "List.all right accounts" "List.all right result" body |> verdictsOf "changed"
     Assert.True((List.forall (fun (_, verdict) -> verdict = Checks.Verdict.Proved) verdicts = isKept), shown)
+
+/// Names for the first items and the rest of a list that was made just before.
+[<Theory>]
+[<InlineData("List.map (rename \"Ann\") accounts", "[ first ]", "rest", true)>]
+[<InlineData("List.filter (\\one -> one.balance > 10) accounts", "[ paid 11 first ]", "rest", true)>]
+[<InlineData("List.filter (\\one -> one.balance > 10) accounts", "paid 11 first :: rest", "List.drop 1 rest", true)>]
+[<InlineData("List.filter (\\one -> one.balance > 10) accounts", "[ paid 12 first ]", "rest", false)>]
+[<InlineData("List.map (\\one -> { one | balance = one.balance - 1 }) accounts", "[]", "rest", false)>]
+[<InlineData("if List.length accounts > 50 then holding -1 :: accounts else []", "[ first ]", "[]", false)>]
+[<InlineData("if List.length accounts > 50 then holding 1 :: holding -1 :: accounts else []", "[]", "rest", false)>]
+let ``the first item of a list that was made`` (made: string) (before: string) (after: string) isKept =
+    let verdicts, shown =
+        function_
+            onLists
+            "List.all right accounts"
+            "List.all right result"
+            $"case {made} of\n        first :: rest -> {before} ++ {after}\n        others -> others"
+        |> verdictsOf "changed"
+    Assert.True((List.forall (fun (_, verdict) -> verdict = Checks.Verdict.Proved) verdicts = isKept), shown)

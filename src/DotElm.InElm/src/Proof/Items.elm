@@ -515,11 +515,12 @@ cases :
     -> ( List Goal, Int )
 cases world env subject tree branches step next =
     let
-        inBranch index (Branch _ body) =
-            step (env |> with (Inside subject tree branches index)) body
-
-        plainly =
-            together (works world env subject :: List.indexedMap inBranch branches)
+        plainly now =
+            let
+                ( found, after ) =
+                    branchesOf world env subject tree branches now
+            in
+            after |> together (works world env subject :: List.map (\( inner, body ) -> step inner body) found)
 
         chosen place =
             place |> entered tree branches |> List.map (\( inner, body ) -> step inner body)
@@ -534,6 +535,60 @@ cases world env subject tree branches step next =
 
     else
         next |> plainly
+
+
+{-| Each branch, with what its names stand for.
+-}
+branchesOf : World -> Env -> Expr -> Tree -> List Branch -> Int -> ( List Goal, Int )
+branchesOf world env subject tree branches next =
+    let
+        plain index body =
+            ( env |> with (Inside subject tree branches index), body )
+
+        ofMade ( index, Branch parameters body ) now =
+            let
+                parts =
+                    Walks.partsIn subject tree index parameters
+            in
+            if List.length parts == List.length parameters then
+                inMade world parts body env now
+
+            else
+                ( [ plain index body ], now )
+    in
+    if isList (kindOf subject) && not (isPlain (resolved env subject)) then
+        next
+            |> Checked.each ofMade (List.indexedMap Tuple.pair branches)
+            |> Tuple.mapFirst List.concat
+
+    else
+        ( branches |> List.indexedMap (\index (Branch _ body) -> plain index body), next )
+
+
+{-| A branch about a list that was just made. Its first item is any one of the items, each looked at alone, and the rest
+is any list with items like those.
+-}
+inMade : World -> List ( Parameter, Walks.From ) -> Expr -> Env -> Int -> ( List Goal, Int )
+inMade world parts body env next =
+    case parts of
+        [] ->
+            ( [ ( env, body ) ], next )
+
+        ( parameter, Walks.ItemOf list ) :: others ->
+            let
+                ( { items }, after ) =
+                    itemsOf world env list next
+            in
+            after
+                |> Checked.each (\( inner, item ) -> inMade world others body (inner |> bound parameter item)) items
+                |> Tuple.mapFirst List.concat
+
+        ( parameter, from ) :: others ->
+            let
+                inner =
+                    env |> with (AnyOf parameter (Walks.listOf from)) |> partOfList ( parameter, from )
+            in
+            next |> inMade world others body inner
 
 
 {-| The branches that a value may lead to: one for a constructor, and any for another value.
@@ -584,7 +639,7 @@ shapes world env written next =
         value =
             valueOf env written
 
-        each places =
+        each ( places, from ) =
             places
                 |> List.foldl
                     (\( inner, item ) ->
@@ -594,11 +649,11 @@ shapes world env written next =
                                     |> Maybe.map (Tuple.mapFirst (List.append found))
                             )
                     )
-                    (Just ( [], next ))
+                    (Just ( [], from ))
     in
     case formOf value of
         If condition yes no ->
-            sides env condition yes no |> each
+            each ( sides env condition yes no, next )
 
         Let (Group False [ Binding local name [] part ]) body ->
             shapes world (env |> bound (Parameter local name (kindOf part)) part) body next
@@ -608,10 +663,7 @@ shapes world env written next =
                 shapesInCases world env subject tree branches next
 
             else
-                branches
-                    |> List.indexedMap
-                        (\index (Branch _ body) -> ( env |> with (Inside subject tree branches index), body ))
-                    |> each
+                next |> branchesOf world env subject tree branches |> each
 
         _ ->
             case ( constructed value, listCall env value ) of
@@ -864,8 +916,11 @@ itemsOf world env written next =
         list =
             resolved env written
 
-        inEach items step =
-            items |> List.foldl (\item ( found, now ) -> step item now |> Tuple.mapFirst (joined found)) ( none, next )
+        inEach ( bodies, from ) =
+            bodies
+                |> List.foldl
+                    (\( inner, body ) ( found, now ) -> itemsOf world inner body now |> Tuple.mapFirst (joined found))
+                    ( none, from )
     in
     case formOf list of
         ListOf items ->
@@ -881,12 +936,13 @@ itemsOf world env written next =
                 |> Tuple.mapFirst (checking checks)
 
         If condition yes no ->
-            inEach (sides env condition yes no) (\( inner, body ) -> itemsOf world inner body)
+            inEach ( sides env condition yes no, next )
                 |> withChecks (conditionWorks world env condition)
 
         Match subject tree branches ->
-            inEach (List.indexedMap Tuple.pair branches)
-                (\( index, Branch _ body ) -> itemsOf world (env |> with (Inside subject tree branches index)) body)
+            next
+                |> branchesOf world env subject tree branches
+                |> inEach
                 |> withWorks world [ ( env, subject ) ]
 
         Apply _ _ ->
@@ -906,8 +962,36 @@ itemsOf world env written next =
         Part _ _ ->
             next |> itemsOfPart world env list
 
+        Local _ _ ->
+            case madeOf env list of
+                Just whole ->
+                    itemsOf world env whole next
+
+                Nothing ->
+                    unknownList env list next
+
         _ ->
             unknownList env list next
+
+
+{-| What makes the list that this is the rest of, if anything in sight does.
+-}
+madeOf : Env -> Expr -> Maybe Expr
+madeOf env list =
+    let
+        restOf whole =
+            if isPlain whole then
+                madeOf env whole
+
+            else
+                Just whole
+    in
+    case formOf list of
+        Local local _ ->
+            Dict.get local env.rests |> Maybe.map (resolved env) |> Maybe.andThen restOf
+
+        _ ->
+            Nothing
 
 
 {-| The items of a list that is in a record or a tuple. Where a call or a choice makes that record, the list is looked
@@ -925,11 +1009,11 @@ itemsOfPart world env list next =
         go inner body =
             itemsOf world inner (partOf body)
 
-        inEach bodies =
+        inEach ( bodies, from ) =
             bodies
                 |> List.foldl
                     (\( inner, body ) ( found, now ) -> go inner body now |> Tuple.mapFirst (joined found))
-                    ( none, next )
+                    ( none, from )
     in
     case formOf value of
         Let (Group False [ Binding local name [] part ]) body ->
@@ -944,12 +1028,11 @@ itemsOfPart world env list next =
                     )
 
         If condition yes no ->
-            inEach (sides env condition yes no) |> withChecks (conditionWorks world env condition)
+            inEach ( sides env condition yes no, next ) |> withChecks (conditionWorks world env condition)
 
         Match subject tree branches ->
-            branches
-                |> List.indexedMap
-                    (\index (Branch _ body) -> ( env |> with (Inside subject tree branches index), body ))
+            next
+                |> branchesOf world env subject tree branches
                 |> inEach
                 |> withWorks world [ ( env, subject ) ]
 

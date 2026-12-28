@@ -1,4 +1,4 @@
-module Proof.Walks exposing (From(..), Walk, ofItself, owedIn, partsIn, promised)
+module Proof.Walks exposing (From(..), Walk, listOf, ofItself, owedIn, partsIn, promised)
 
 {-| A promise of a function that calls itself on the rest of a list, or that folds one. For the shorter list the promise
 is taken to hold, and then one look at the function's body is enough. What a fold has made so far is a shorter list too.
@@ -650,6 +650,19 @@ type From
     = ItemOf Expr
     | RestOf Expr
     | AllOf Expr
+
+
+listOf : From -> Expr
+listOf from =
+    case from of
+        ItemOf list ->
+            list
+
+        RestOf list ->
+            list
+
+        AllOf list ->
+            list
 
 
 {-| The names in a branch that have something from a list.
