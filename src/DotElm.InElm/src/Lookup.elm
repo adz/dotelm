@@ -1,4 +1,4 @@
-module Lookup exposing (Answer(..), importedType, outside)
+module Lookup exposing (Answer(..), importedType, outside, valueAdvice)
 
 {-| What a name from outside the module means.
 -}
@@ -6,7 +6,7 @@ module Lookup exposing (Answer(..), importedType, outside)
 import Checked exposing (..)
 import Context exposing (Context, damaged)
 import Dict
-import Imports exposing (Imported, reportUnexposed)
+import Imports exposing (Imported, moduleKey, reportUnexposed)
 import Reports exposing (Reports, report)
 import Scope exposing (Candidate(..), Scope)
 import Suggestions
@@ -46,7 +46,7 @@ importedType context imported ((At range parts) as name) reports =
                 ( Missing, next ) ->
                     next
                         |> report "R001" range "type in scope" ("unknown type '" ++ dotted parts ++ "'") []
-                        |> Tuple.mapFirst (\id -> Err [ id ])
+                        |> Tuple.mapBoth (\id -> Err [ id ]) (typeAdvice context imported (dotted parts))
     in
     case parts of
         [ text ] ->
@@ -62,6 +62,84 @@ importedType context imported ((At range parts) as name) reports =
 
         _ ->
             look ()
+
+
+{-| The words before the dot with which the imports here reach a name. What can be reached in two ways, as through an
+alias, is named once, in the shorter way.
+-}
+reaching : (Interface -> Maybe GlobalName) -> Context -> Imported -> List String
+reaching nameIn context imported =
+    let
+        found id =
+            case Dict.get (moduleKey id) context.dependencies of
+                Just (Ready interface) ->
+                    nameIn interface
+
+                _ ->
+                    Nothing
+
+        shorter qualifier id chosen =
+            case found id of
+                Just { home, name } ->
+                    chosen |> Dict.update ( moduleKey home, name ) (shortest qualifier >> Just)
+
+                Nothing ->
+                    chosen
+
+        shortest qualifier before =
+            case before of
+                Just other ->
+                    if String.length other <= String.length qualifier then
+                        other
+
+                    else
+                        qualifier
+
+                Nothing ->
+                    qualifier
+    in
+    imported.qualifiers |> Dict.foldl shorter Dict.empty |> Dict.values
+
+
+advised : Maybe String -> Reports -> Reports
+advised advice reports =
+    advice |> Maybe.map (\text -> Reports.advise text reports) |> Maybe.withDefault reports
+
+
+{-| Many modules are named after their type. So one that isn't imported is found by that, and of several that are, it is
+the one that is meant: `Task` rather than `Platform`.
+-}
+typeAdvice : Context -> Imported -> String -> Reports -> Reports
+typeAdvice context imported name =
+    let
+        qualifiers =
+            reaching (\interface -> Dict.get name interface.types |> Maybe.map .name) context imported
+
+        isNew home =
+            home /= context.home.name && not (Dict.member (dotted home) imported.qualifiers)
+
+        homes =
+            Dict.keys context.visible
+                |> List.filter (\home -> (List.reverse home |> List.head) == Just name && isNew home)
+                |> List.map dotted
+    in
+    if List.member name qualifiers then
+        Suggestions.forName False name [ name ] homes |> advised
+
+    else
+        Suggestions.forName False name qualifiers homes |> advised
+
+
+valueAdvice : Context -> Imported -> String -> Reports -> Reports
+valueAdvice context imported name =
+    let
+        isCase =
+            name |> String.uncons |> Maybe.map (Tuple.first >> Char.isUpper) |> Maybe.withDefault False
+
+        qualifiers =
+            reaching (\interface -> Dict.get name interface.values |> Maybe.map .name) context imported
+    in
+    Suggestions.forName isCase name qualifiers [] |> advised
 
 
 outside :

@@ -1,4 +1,4 @@
-module Suggestions exposing (elsewhere, forHidden, forMissing, forModule, forQualifier, toInstall)
+module Suggestions exposing (elsewhere, forHidden, forMissing, forModule, forName, forQualifier, toInstall)
 
 {-| What to write instead of a module name that means nothing. Suggestions.fs of the compiler in F# says the same.
 -}
@@ -69,6 +69,33 @@ forQualifier wanted visible =
 
     else
         forModule wanted visible
+
+
+{-| For a name without a module before it that an import has: how to write it here. Exposing helps
+where there is only one, but a case of a type cannot be exposed on its own.
+-}
+forName : Bool -> String -> List String -> List String -> Maybe String
+forName isCase name qualifiers unimported =
+    let
+        exposing_ home =
+            "import " ++ home ++ " exposing (" ++ name ++ ")"
+    in
+    case ( qualifiers |> List.map (\qualifier -> qualifier ++ "." ++ name), unimported ) of
+        ( [ written ], _ ) ->
+            if isCase then
+                Just ("Write " ++ written ++ ".")
+
+            else
+                Just ("Write " ++ written ++ ", or expose " ++ name ++ " where that module is imported.")
+
+        ( (_ :: _) as several, _ ) ->
+            Just ("Write the one that you mean: " ++ String.join ", " several ++ ".")
+
+        ( [], home :: _ ) ->
+            Just ("Add this line to the imports: " ++ exposing_ home)
+
+        ( [], [] ) ->
+            Nothing
 
 
 {-| For a function where its result is wanted, with the types it still has to be given.

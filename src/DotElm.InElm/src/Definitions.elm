@@ -176,6 +176,11 @@ broken code range expected found state =
     state |> inReports (report code range expected found []) |> Tuple.mapFirst List.singleton
 
 
+advised : (Reports -> Reports) -> State -> State
+advised advise state =
+    state |> inReports (advise >> Tuple.pair ()) |> Tuple.second
+
+
 newNode : State -> ( Int, State )
 newNode state =
     ( state.node, { state | node = state.node + 1 } )
@@ -402,11 +407,11 @@ outsideValue env ((At range parts) as name) state =
             ( Broken ids, next )
 
         Missing ->
-            next |> missingValue range (dotted parts) |> Tuple.mapFirst Broken
+            next |> missingValue env range (dotted parts) |> Tuple.mapFirst Broken
 
 
-missingValue : Range -> String -> State -> ( List String, State )
-missingValue ((Range offset _ _ _ _ _) as range) text state =
+missingValue : Env -> Range -> String -> State -> ( List String, State )
+missingValue env ((Range offset _ _ _ _ _) as range) text state =
     let
         unknown =
             "unknown value '" ++ text ++ "'"
@@ -433,7 +438,9 @@ missingValue ((Range offset _ _ _ _ _) as range) text state =
         state |> broken "R018" range "invariant immediately after its custom type" unknown
 
     else
-        state |> broken "R001" range "value in scope" unknown
+        state
+            |> broken "R001" range "value in scope" unknown
+            |> Tuple.mapSecond (advised (Lookup.valueAdvice env.context env.imported text))
 
 
 operatorOf : Env -> Name -> State -> ( Result (List String) Resolved.Operator, State )

@@ -40,3 +40,25 @@ let ``a case that hides nothing keeps the usual advice`` () =
 let ``a function where its result belongs says what it still needs`` (body: string, hint: string) =
     let found = errorsOf [ moduleOf $"module Main exposing (..)\n\n{body}\n" ]
     Assert.Equal<string list>([ hint ], found |> List.map _.Hint)
+
+[<Theory>]
+[<InlineData("import Task",
+             "f : Task Never Int\nf = Task.succeed 1",
+             "Write Task.Task, or expose Task where that module is imported.")>]
+[<InlineData("import Json.Decode as Decode",
+             "f : Decoder Int\nf = Decode.int",
+             "Write Decode.Decoder, or expose Decoder where that module is imported.")>]
+[<InlineData("", "f : Dict Int Int -> Int\nf _ = 1", "Add this line to the imports: import Dict exposing (Dict)")>]
+[<InlineData("", "f : Main\nf = 1", "Define the name or import it explicitly.")>]
+[<InlineData("import Services", "f : Services\nf = 1", "Define the name or import it explicitly.")>]
+[<InlineData("", "f : Dictionary\nf = 1", "Define the name or import it explicitly.")>]
+[<InlineData("import Task", "f = mapError", "Write the one that you mean: Result.mapError, Task.mapError.")>]
+[<InlineData("import Dict as Table",
+             "f = insert 1 2",
+             "Write Table.insert, or expose insert where that module is imported.")>]
+[<InlineData("import Services", "f = Offline", "Write Services.Offline.")>]
+[<InlineData("", "f = nothingLikeIt", "Define the name or import it explicitly.")>]
+let ``a name that an import has says how to write it`` (import: string, body: string, hint: string) =
+    let program = moduleOf $"module Main exposing (..)\n\n{import}\n\n{body}\n"
+    let found = errorsOf [ services; program ] |> List.map (fun error -> error.Code, error.Hint)
+    Assert.Equal<(string * string) list>([ "R001", hint ], found)
