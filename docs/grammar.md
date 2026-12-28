@@ -300,15 +300,13 @@ binary operator must have trivia before it and touch the token after it. The
 grammar writes this as `"-" term`; the spacing distinction decides whether the
 parser reads negation or subtraction.
 
-L8 (condition recognition). After an `=` in a top-level definition or a
-`let-binding`, if the body starts with `needs`, `requires` or `ensures` and the token
-after that word has a column greater than the keyword's column, those words
-start condition clauses, not an ordinary application. `needs` does so only when names
-with commas between them follow, up to a token at or left of its column. A clause run counts when at least one `condition-clause`
-parses and a token remains after it to the right of the definition's baseline.
-At `@no-requires-condition` a run whose first word is `requires` is a P001
-error; at `@no-condition-clause` any such run is a P001 error. Otherwise the
-ordinary expression reading is tried.
+L8 (condition recognition). After an `=` in a top-level definition or a `let-binding`, if the body starts with `needs`,
+`requires` or `ensures` and the token after that word has a column greater than the keyword's column, those words start
+condition clauses, not an ordinary application. `needs` does so only when names with commas between them follow, up to a
+token at or left of its column. A clause run counts when at least one `condition-clause` parses and a token remains
+after it to the right of the definition's baseline. At `@no-requires-condition` a run whose first word is `requires` is
+a P001 error; at `@no-condition-clause` any such run is a P001 error. Otherwise the ordinary expression reading is
+tried.
 
 L9 (steps). `@align-below` reads the first token after `do`: it is on a later
 line, in a column greater than the enclosing baseline. Otherwise `do` is an

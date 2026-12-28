@@ -77,6 +77,24 @@ let ``a confirmed order that gets lost is found, with the seed and what happened
         "the computer starts again"
     ]
 
+/// This goes wrong as soon as one order is confirmed, so nothing of the second belongs in the story.
+[<Fact>]
+let ``of all failures the one with the shortest story is told`` () =
+    let nothing =
+        "    Simulate.test \"nothing is ever confirmed\" <| do
+        confirmed <- Simulate.powerCutDuring [ save \"tea\", save \"coffee\" ]
+        Simulate.check \"there is none\" (List.isEmpty confirmed)"
+    let story = [
+        "make a temporary file"
+        "write to a temporary file"
+        "flush a temporary file"
+        "rename a temporary file to tea"
+        "flush the folder of the program"
+        "the power goes off"
+    ]
+    let expected = story |> List.map (fun line -> "        " + line) |> String.concat "\n"
+    tested "FileSystem.write name name" nothing 1 [ "What happened:\n\n" + expected ]
+
 [<Fact>]
 let ``a failure that nobody handles fails the test, and so does a power cut that cannot be`` () =
     tested "Task.fail (\"no \" ++ name)" survives 1 [ "no tea" ]

@@ -3,34 +3,56 @@
 This walks through one small Elm module: stating what it promises, checking it, finding a promise that is missing, and
 building it for .NET.
 
+## Which way fits
+
+| You want | Use | Read |
+| --- | --- | --- |
+| An ordinary program: files, a terminal, web pages | `dotelm new`, and packages with `dotelm install` | [programs.md](programs.md), [web.md](web.md) |
+| A program that controls equipment | `dotelm new NAME --control` | [control.md](control.md), [modbus.md](modbus.md) |
+| A .NET library in your Elm program | `dotelm bind`, which writes the .NET side | [boundary.md](boundary.md) |
+| .NET code that `bind` cannot make | A `foreign module`, and its .NET side in C# or F# | [foreign.md](foreign.md) |
+| Elm functions in a C# or F# program | `dotelm build`, or `ElmProject` in that solution | [dotnet.md](dotnet.md) |
+| One file for a computer without .NET | `dotelm build --as exe`, and `--aot` for a small one | [targets.md](targets.md) |
+| A program with no .NET in it at all | `dotelm build --target c`; part of the library is missing there | [targets.md](targets.md#what-works-where) |
+
 ## Set up
 
-dotelm runs on 64-bit Linux with .NET 10 or 11. Install .NET first: the SDK, or at least its ASP.NET Core runtime.
+You need 64-bit Linux and .NET 10 or 11: the SDK, or at least its ASP.NET Core runtime. Other systems are not tested,
+and there is no release to download yet, so you make the package from this repository. That needs:
 
-Then make the package from this repository and unpack it, in one step:
+- the .NET SDK that `global.json` names
+- gcc or clang
+- a few minutes, and a connection to download the pinned z3 prover, whose SHA-256 sum is checked
 
 ```bash
 scripts/install.sh
 ```
 
-This puts the command in `~/.local/bin` and everything else in `~/.local/share/dotelm`. To install somewhere else, give the
-folder: `scripts/install.sh /opt/dotelm`. Making the package needs the SDK named in `global.json` and gcc or clang, takes
-a few minutes, and downloads the pinned z3 prover, checking its SHA-256 sum. Run it again after an update of the repository.
+| To do this | Run |
+| --- | --- |
+| Install in `~/.local/share/dotelm`, with the command in `~/.local/bin` | `scripts/install.sh` |
+| Install somewhere else | `scripts/install.sh /opt/dotelm` |
+| Install again after an update of the repository | the same command |
+| Only make the package, `artifacts/dotelm-linux-x64.tar.gz` | `scripts/package.sh` |
+| See which one you have, and from which commit | `dotelm --version` |
+| Put a newer package in its place | `dotelm upgrade --from dotelm-linux-x64.tar.gz` |
+| Put the newest release in its place, once there is one | `dotelm upgrade` |
 
-`scripts/package.sh` only makes the package, `artifacts/dotelm-linux-x64.tar.gz`. It holds one folder with the compiler, the
-prover and the libraries. On another computer nothing is built: unpack it anywhere, also where only an administrator can
-write, and put a link to `dotelm/dotelm` on the PATH.
+`upgrade` unpacks the new one and tries it first, so the old one stays when something is wrong.
+
+### On another computer
+
+The package holds one folder with the compiler, the prover and the libraries. Nothing is built there. Unpack it
+anywhere, also where only an administrator can write, and put a link to it on the PATH:
 
 ```bash
 tar -xzf dotelm-linux-x64.tar.gz -C ~/.local/share
 ln -s ~/.local/share/dotelm/dotelm ~/.local/bin/dotelm
 ```
 
-`dotelm --version` tells which one you have, and from which commit. `dotelm upgrade --from dotelm-linux-x64.tar.gz` puts a
-newer package in its place: it unpacks the new one and tries it first, so the old one stays when something is wrong.
-Without `--from` it downloads the newest release.
+Its C library (glibc) has to be at least as new as where the package was made, so an old system may refuse it.
 
-The computer needs a C library (glibc) at least as new as where the package was made, so an old system may refuse it.
+### What else you need
 
 | To do this | You also need |
 | --- | --- |
@@ -39,10 +61,8 @@ The computer needs a C library (glibc) at least as new as where the package was 
 | Make a program that runs without .NET installed: `dotelm build --as exe` | The .NET SDK; with `--aot` gcc or clang too |
 | Make one without any .NET: `dotelm build --target c` | gcc or clang |
 
-`dotelm` uses the .NET that `DOTNET_ROOT` names, or else the first one on the PATH or in the usual folders that has version
-10 or 11. Where it has both, it runs on 10.
-
-**Open:** there is no release to download yet, and other systems are not tested.
+`dotelm` uses the .NET that `DOTNET_ROOT` names, or else the first one with version 10 or 11 on the PATH or in the usual
+folders. Where that one has both versions, it runs on 10.
 
 ## Start
 
@@ -53,17 +73,26 @@ dotelm run --project . -- 4200
 dotelm test --project .
 ```
 
-`new` makes a small program with two tests and instructions for coding agents. The instructions ask for tests and not for
-rules, because rules take an agent longer: add them where a mistake costs much. Those of a control program do ask for rules. `run` builds it when it has
-changed and runs it; what follows `--` are the program's arguments. With `--watch` the program starts again whenever its code
-changes, and a version with errors leaves the one before running. `dotelm new tank --control` makes a control program instead
-([control.md](control.md)).
+- **`dotelm new`** makes a small program with two tests and instructions for coding agents. They ask for tests and not
+  for rules, because rules take an agent longer: add those where a mistake costs much.
+- **`dotelm new tank --control`** makes a control program instead, whose instructions do ask for rules
+  ([control.md](control.md)).
+- **`dotelm run`** builds the program when it has changed, and runs it. What follows `--` are the program's arguments.
+- **`dotelm run --watch`** starts it again whenever its code changes. A version with errors leaves the one before
+  running.
 
 The rest of this page builds a project by hand, to show what each part is.
 
 ## A project
 
-A dotelm project is an Elm project: `elm.json`, your modules in `src/`, and properties in `checks/`.
+A dotelm project is an Elm project:
+
+| Place | What is in it |
+| --- | --- |
+| `elm.json` | the packages that it uses |
+| `src/` | your modules |
+| `checks/` | rules between several functions |
+| `tests/` | tests |
 
 ```json
 {
@@ -78,8 +107,10 @@ A dotelm project is an Elm project: `elm.json`, your modules in `src/`, and prop
 }
 ```
 
-`src/Stock.elm` takes items off a shelf. `requires` says what callers must pass; `ensures` says what every result
-satisfies, and names the result `result`. Neither changes what the program does.
+`src/Stock.elm` takes items off a shelf. Two words say what must hold, and neither changes what the program does:
+
+- `requires` says what callers must pass.
+- `ensures` says what is true of every result, which it calls `result`.
 
 ```elm
 module Stock exposing (take)
@@ -169,10 +200,13 @@ happen. Add the promise:
 Take a missing rule from what the program is for, not from the code. A rule that repeats the code is true whatever the
 code does, and so says nothing.
 
-The check remembers in `obj/` what it proved and tested, and does only what a change can touch, also when you start it
-again. When nothing changed since the last good answer, it gives that answer again at once. Changes are tried where the
-code is new or where something was missing. To try them in the whole program, for example after removing a rule, use
-`dotelm check --project . --all`. To begin from nothing, delete `obj/`.
+What it does again, and what not:
+
+- **It does only what a change can touch,** also when you start it again. What it proved and tested is kept in `obj/`.
+- **When nothing changed** since the last good answer, it gives that answer again at once.
+- **It tries small changes** where the code is new or where something was missing. `dotelm check --project . --all`
+  tries them in the whole program, for example after you removed a rule.
+- **To begin from nothing,** delete `obj/`.
 
 A mistake such as `( wanted, onShelf - wanted + 1 )` is told with values that show it in compiled code:
 
@@ -181,19 +215,37 @@ src/Stock.elm:7:5: this rule is broken
     fails: returned False in compiled code; arguments 0 1; ...
 ```
 
-Without `--watch` it answers once, and exits with 1 when something is wrong. A rule that is only tested, because no proof
-was found, is told and stops only a release.
+Without `--watch` it answers once, and exits with 1 when something is wrong. A rule that is only tested, because no
+proof was found, is told and stops only a release.
 
-The first such check leaves a checker running in the background, and the next ones ask it. In a program of 100 lines the
-answer after a change takes less than 0.1 seconds in place of 3.5, and in one of 100,000 lines about 0.13 in place of 17
-to 28 (29 December 2026, Intel i5-10310U). The command ends as soon as it is known whether the program is right. The checker then looks for missing rules, and the next check
-tells what it found. It stops when nobody has asked for ten minutes, or when `obj/` or the whole project is deleted. It
-takes about 350 MB, and up to 2.6 GB for a moment while it looks for missing rules in 100,000 lines. With `--alone` one
-command does everything and nothing stays, as you may want on a build server. On Windows no checker stays yet.
+### The checker that stays
 
-The parts are commands of their own when you need their options: `prove` ([checks.md](checks.md)), `test`
-([test.md](test.md)) and `mutate` ([mutate.md](mutate.md)). [codes.md](codes.md) lists every code. A coding agent gets the
-same answer from the `check` tool ([inspect.md](inspect.md)).
+The first check without `--watch` leaves a checker running in the background, and the next ones ask it:
+
+| Size of the program | A check after a change, without it | With it |
+| --- | --- | --- |
+| 100 lines | 3.5 s | less than 0.1 s |
+| 100,000 lines | 17 to 28 s | about 0.13 s |
+
+These are times of 29 December 2026 on an Intel i5-10310U.
+
+- **The command ends** as soon as it is known whether the program is right. The checker then looks for missing rules,
+  and the next check tells what it found.
+- **The checker stops** when nobody has asked for ten minutes, or when `obj/` or the whole project is deleted.
+- **It takes about 350 MB,** and up to 2.6 GB for a moment while it looks for missing rules in 100,000 lines.
+- **With `--alone`** one command does everything and nothing stays, as you may want on a build server.
+- **On Windows** no checker stays yet.
+
+### Its parts
+
+| Command | For | Read |
+| --- | --- | --- |
+| `dotelm prove` | the rules alone, each with its answer | [checks.md](checks.md) |
+| `dotelm test` | the tests alone, or one of them | [test.md](test.md) |
+| `dotelm mutate` | more of the small changes | [mutate.md](mutate.md) |
+| the `check` tool | the same answer, for a coding agent | [inspect.md](inspect.md) |
+
+[codes.md](codes.md) lists every code.
 
 ## Build
 
@@ -203,12 +255,15 @@ dotelm build --project . --out out/Stock.dll
 ```
 
 `format` lays out `src/`, `checks/` and `tests/` in the one standard layout. `build` makes a .NET assembly that C# or F#
-calls ([dotnet.md](dotnet.md)); `--name Stock` names it. With `--as exe` you get a program that runs by
-itself, and with `--target c` one without any .NET; [targets.md](targets.md) compares them. `--release` refuses to build until every
-condition and check is proved, or listed with a reason in `release-exceptions.json` ([checks.md](checks.md#release-builds)).
+calls ([dotnet.md](dotnet.md)). Its options change that:
 
-Add `--timings` to any command to see how long each step took. The steps are .NET activities of the source `DotElm`, so
-other tools can listen to them too.
+| Option | What it does |
+| --- | --- |
+| `--name Stock` | names the assembly |
+| `--as exe` | makes a program that runs by itself ([targets.md](targets.md)) |
+| `--target c` | makes one without any .NET ([targets.md](targets.md)) |
+| `--release` | refuses to build until every condition and check is proved, or listed with a reason in `release-exceptions.json` ([checks.md](checks.md#release-builds)) |
+| `--timings` | tells how long each step took. Every command has it. The steps are .NET activities of the source `DotElm`, so other tools can listen to them too |
 
 ## Next
 

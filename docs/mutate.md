@@ -1,8 +1,14 @@
 # Mutation testing: how strong are your conditions?
 
 `dotelm mutate --project DIR` makes small changes to your code and to its `requires`, `ensures`, `invariant` and
-`checks/` properties, one at a time: a `<` becomes `<=`, a number moves by one, a condition loses one side of an `&&`,
-a branch or case result is swapped. Each changed version is proved like your own code.
+`checks/` properties, one at a time:
+
+- a `<` becomes `<=`
+- a number moves by one
+- a condition loses one side of an `&&`
+- the result of a branch is swapped with another
+
+Each changed version is proved like your own code.
 
 ```text
 src/Ticket.elm:48:55: arithmetic-bound: `t.reopened + 1` -> `t.reopened + 1 + -1`: conditions too weak: changed behavior passed every checked condition and test
@@ -20,13 +26,18 @@ src/Ticket.elm:48:55: arithmetic-swap: `t.reopened + 1` -> `t.reopened - 1`: cau
 
 Above, a reopen that no longer counts passes: the invariant only bounds `reopened`, it does not say a reopen counts.
 
-[Elm tests](test.md) in `tests/` run on every change that the conditions do not catch. A test that already fails on your own
-code catches nothing and is listed as failing. Files of tests are not changed. A project with tests and no conditions
-works too.
+[Elm tests](test.md) in `tests/` run on every change that the conditions do not catch. A test that already fails on your
+own code catches nothing and is listed as failing. Files of tests are not changed. A project with tests and no
+conditions works too.
 
-Options: `--count N` (1 to 2000, default 50) changes, `--seed N` picks which, `--format json` for tools. The same runs with
-the same seed give the same changes. A missed change is no failure: the command exits with 0. The MCP server offers it as
-the `mutate` tool, with `count` and `seed`.
+| Option | What it does |
+| --- | --- |
+| `--count N` | makes so many changes, 1 to 2000. Without it, 50 |
+| `--seed N` | picks other changes. The same seed gives the same ones |
+| `--format json` | gives the answers as data |
+
+A missed change is no failure: the command exits with 0. The MCP server offers it as the `mutate` tool, with `count` and
+`seed`.
 
 `dotelm check` makes the same kind of changes, 20 of them, where the code is new since the last check or where something
 was missing then; `--all` spreads them over the whole program.

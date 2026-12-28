@@ -43,23 +43,22 @@ giving an answer about older code.
 
 ## Searches and other programs
 
-For `look` searches, `by` is `name` or `type`.
-The one-shot command takes the tool name and its JSON arguments. The optional `--format` selects `text` or `json`.
-To let an agent call these tools repeatedly, start `dotelm mcp --project DIR`. It serves
-MCP over standard input and output: one UTF-8 JSON-RPC message per line, with nothing else on the output.
-Both interfaces use the same tools and JSON arguments.
+| Way | For |
+| --- | --- |
+| `dotelm inspect --project DIR TOOL ARGUMENTS` | one question; `--format` is `text` or `json` |
+| `dotelm mcp --project DIR` | an agent that asks again and again: MCP over standard input and output, with one JSON-RPC message on each line |
+
+Both have the same tools and JSON arguments. In a search with `look`, `by` is `name` or `type`.
 
 ## Effects and limits
 
-`run` is pure. Effects come back as descriptions and are never performed. Nothing is written to the project and no
-state stays between calls. An invalid expression gets an ordinary compiler error with positions in that expression,
-not in generated code. A large answer is cut with its real size.
-
-`format` with `files` formats those files in place. With `text`, it formats in memory and writes nothing.
-
-Evaluation has time, memory and output limits and runs without your environment. An endless loop, deep recursion or
-huge list gets a diagnostic and leaves the server working. `prove` uses the same protected checker as the CLI, so a
-project cannot hang or kill the server. Only compiled Elm and libraries selected at startup can run. A library's .NET
-side is trusted and may escape these protections; do not load an untrusted one.
+- **`run` does nothing to the world.** A `Task` comes back as a description and is not carried out. Nothing is written
+  to the project, and nothing stays between two calls.
+- **A mistake in an expression** gets an ordinary compiler error, with its place in that expression.
+- **A large answer** is cut, and says how large it was.
+- **`format` with `files`** changes those files. With `text` it writes nothing.
+- **Time, memory and output are limited,** and an expression cannot see your environment. An endless loop, deep
+  recursion or a huge list gives an error, and the server goes on. The same holds for `prove`.
+- **The .NET side of a library is trusted,** and can get around these limits. Do not load one that you don't trust.
 
 Host implementation details are in [dev-docs/inspect.md](../dev-docs/inspect.md).

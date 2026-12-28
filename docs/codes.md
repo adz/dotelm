@@ -1,11 +1,21 @@
 # Codes
 
-Every code the compiler or its generated code reports, and its one meaning. A test fails if a code is missing here, has two
-meanings here, or appears in the sources but not here.
+Every code the compiler or its generated code reports, and its one meaning. A test fails if a code is missing here, has
+two meanings here, or appears in the sources but not here.
 
-The messages are plain text on purpose. In a trial of 882 repairs by a language model on 42 projects, this text did as well as
-JSON and the official Elm compiler's text, or better; none of the eight variants tried (an error cap, nearest names, fuller
-missing cases and others) improved on it, so none was kept.
+The messages are plain text on purpose. In a trial of 882 repairs by a language model on 42 projects, this text did as
+well as JSON and the official Elm compiler's text, or better; none of the eight variants tried (an error cap, nearest
+names, fuller missing cases and others) improved on it, so none was kept.
+
+| First letter | From | The table says |
+| --- | --- | --- |
+| P, R, T, E, C, G, K | the compiler: the code is not right yet | what to do |
+| F | a program that cannot go on | what was expected and not there |
+| B | a host that starts a program | what was expected and not there |
+| Q | a rule | the answer |
+| V | a test | the result |
+| N | the compiler: a notice, nothing is wrong | what to do |
+| S | a running compiler, about a request | what is wrong |
 
 | Code | Meaning |
 |------|---------|

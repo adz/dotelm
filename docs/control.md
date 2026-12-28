@@ -12,12 +12,12 @@ dotelm check --project . --watch
 
 This makes the example of this page and runs it with a pretend tank, which prints what is done to it. Ctrl+C stops it.
 
-For the computer at the equipment, `dotelm build --project . --as exe --out tank` makes one file that needs neither dotelm
-nor .NET there. `dotelm build --help` has the other ways.
+For the computer at the equipment, `dotelm build --project . --as exe --out tank` makes one file that needs neither
+dotelm nor .NET there. `dotelm build --help` has the other ways.
 
 `dotelm run --project . --watch` starts the program again whenever its code changes. The version before first makes its
-outputs safe, closes its connections and ends; only then does the new one start, as if for the first time. A version with
-errors is not started, and the one before runs on. A change in a library's .NET code needs a new `dotelm run`.
+outputs safe, closes its connections and ends; only then does the new one start, as if for the first time. A version
+with errors is not started, and the one before runs on. A change in a library's .NET code needs a new `dotelm run`.
 
 ## The logic
 
@@ -36,8 +36,8 @@ scan inputs state =
         ...
 ```
 
-The first rule says that the heater is only on when the level is at least 30. `dotelm check` proves it for every input and
-every remembered state, or gives values that break it.
+The first rule says that the heater is only on when the level is at least 30. `dotelm check` proves it for every input
+and every remembered state, or gives values that break it.
 
 ### If nobody changes the outputs any more
 
@@ -51,9 +51,9 @@ For example, a tank that can also be drained was given this rule, which `dotelm 
 ensures not (Tuple.second result).heater || inputs.level >= 25
 ```
 
-The program drained the tank and heated it at the same time. Every scan kept the rule, because the level was above 25. Then
-the power failed, the tank ran on, and the heater was on in a tank that was nearly empty. The missing rule names the
-combination:
+The program drained the tank and heated it at the same time. Every scan kept the rule, because the level was above 25.
+Then the power failed, the tank ran on, and the heater was on in a tank that was nearly empty. The missing rule names
+the combination:
 
 ```elm
 ensures not ((Tuple.second result).heater && (Tuple.second result).drain)
@@ -167,8 +167,8 @@ the outputs that were written last:
 down = \last -> [ { last | pump = False } ]
 ```
 
-The steps are written in order, and `safe` always after them. All steps together get `limit`, or a second when `limit` is
-shorter. One that fails or takes too long ends the steps, and `safe` is written at once.
+The steps are written in order, and `safe` always after them. All steps together get `limit`, or a second when `limit`
+is shorter. One that fails or takes too long ends the steps, and `safe` is written at once.
 
 Setting the computer's clock changes nothing: scans and limits go by the time that has passed.
 
@@ -194,7 +194,8 @@ scan inputs state =
 
 Only `Idle` with start pressed takes a new `inputs.recipe`; a change during a batch waits for the next batch. A lowered
 safety limit applies in the next scan. `dotelm check` proves that a running batch keeps its recipe. A value the logic
-does not use, such as an address, does not belong in its inputs. The library that reads setpoints must refuse bad ones; nothing checks a .NET value against an `invariant`.
+does not use, such as an address, does not belong in its inputs. The library that reads setpoints must refuse bad ones;
+nothing checks a .NET value against an `invariant`.
 
 ## Slow devices
 
@@ -272,8 +273,8 @@ readMeter energy =
 ```
 
 - **`Jobs.together`** runs loops and jobs at the same time, each loop with its own `every`, `limit` and recording. When
-  one ends with a fault the others are stopped, and every loop makes its outputs safe. To let the others go on, handle the failure
-  of the one, as `readMeter` does.
+  one ends with a fault the others are stopped, and every loop makes its outputs safe. To let the others go on, handle
+  the failure of the one, as `readMeter` does.
 - **`Jobs.repeat`** does work again and again, with a wait after each time. It runs on .NET's thread pool.
 - **`Jobs.timeout`** fails with your error when work takes too long. The work is told to stop, and has a second to close
   what it has open. What it already did stays done.
@@ -315,8 +316,8 @@ Reading the inputs failed: the level sensor does not answer. The outputs are saf
 /home/me/tank/recordings/2026-12-23T08-40-56-949.recording.jsonl. Trying again every 1000 milliseconds.
 ```
 
-The file has a line for how it ended and what the logic remembered before the first scan. Then each scan has a line, with
-its time in UTC, what it read and what it decided. A scan whose logic failed has no outputs.
+The file has a line for how it ended and what the logic remembered before the first scan. Then each scan has a line,
+with its time in UTC, what it read and what it decided. A scan whose logic failed has no outputs.
 
 - The scans are kept in memory, and older ones are overwritten. Keeping one takes well under a microsecond. Ten minutes
   at ten scans a second, with eight inputs, took about 1 MB. A large state that is new in every scan takes more.
@@ -327,8 +328,8 @@ its time in UTC, what it read and what it decided. A scan whose logic failed has
 
 ## Repeating it
 
-Use a saved recording as a check that the logic still decides the same. `dotelm replay` runs the logic over the recording
-with the code as it is now, from the remembered state and in the recorded order:
+Use a saved recording as a check that the logic still decides the same. `dotelm replay` runs the logic over the
+recording with the code as it is now, from the remembered state and in the recorded order:
 
 ```bash
 dotelm replay recordings/2026-12-23T08-40-56-949.recording.jsonl --project . --logic Tank.scan
@@ -349,12 +350,16 @@ then: { heater = False, inlet = True }
 now: { heater = True, inlet = True }
 ```
 
-It watches every `requires` and `ensures` on every function it runs, and every `invariant` on values that functions take
-or return, including records and tuples, in the program and its libraries; values inside lists or custom type cases are
-not watched, and of a function that calls itself only the outermost call. A broken one stops at its scan with the condition's source text and place, the scan, its time, the state
-before and the inputs, and with the result when it is an `ensures`. A scan whose logic now faults says which scan, its
-state and inputs, and the fault's text and place. A scan recorded without outputs that now decides something says
-`the recorded program failed here; now it decides` with the outputs.
+It also stops for these, each with the scan, its time, the state before and the inputs:
+
+| What | It shows as well |
+| --- | --- |
+| A broken `requires`, `ensures` or `invariant`, in the program or a library | the condition and its place, and the result when it is an `ensures` |
+| A fault of the logic as it is now | the fault and its place |
+| A decision where the recorded program had failed | `the recorded program failed here; now it decides`, with the outputs |
+
+An `invariant` is watched on what functions take and give, also inside records and tuples. It is not watched inside
+lists or the cases of a custom type. Of a function that calls itself, only the outermost call is watched.
 
 Keep a recording as a test by copying it to `tests/recordings/Tank.scan/NAME.jsonl`; the folder is the logic.
 `dotelm check` repeats it with the tests, and `--watch` repeats it only when the logic or something it calls changed.
@@ -382,8 +387,9 @@ After a power failure the equipment may keep its last outputs until the program 
 sources, the settings, the libraries, their .NET code or dotelm itself. The control program that `dotelm new --control`
 makes then writes its first outputs after 0.2 seconds, where building it again took 0.66 seconds.
 
-The first start after a change builds the program, and the .NET code of a library too. So start a new version once before
-you rely on it. A kept program that is damaged, as when the power fails while the disk is writing, is built again.
+The first start after a change builds the program, and the .NET code of a library too. So start a new version once
+before you rely on it. A kept program that is damaged, as when the power fails while the disk is writing, is built
+again.
 
 ## Trying it without equipment
 
@@ -395,7 +401,7 @@ empty tank this way.
 
 - When the computer or its power fails, or after `kill -9`, nothing here can write outputs. The equipment
   needs a watchdog of its own that makes it safe when no output arrives.
-- A write that takes longer than `limit` gets as long once more. Then it is told to stop, gets that time a last time, and
-  the safe outputs are written. If it reaches the equipment later still, it can undo them.
+- A write that takes longer than `limit` gets as long once more. Then it is told to stop, gets that time a last time,
+  and the safe outputs are written. If it reaches the equipment later still, it can undo them.
 - This is not certified for protecting people. Emergency stops belong in hardware made for that.
 - .NET gives no hard guarantee about time. Use it for scans of tens of milliseconds or more.

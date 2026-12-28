@@ -12,17 +12,15 @@ It prints `ready`. In another terminal:
 dotelm check --project examples/contracts --pipe docs-guides
 ```
 
-This project passes with exit code 0 and no output. Without a running compiler, `--fresh` in place of `--pipe NAME` gives
-the same answer from nothing. Stop the server with Ctrl+C when finished.
+This project passes with exit code 0 and no output. Without a running compiler, `--fresh` in place of `--pipe NAME`
+gives the same answer from nothing. Stop the server with Ctrl+C when finished.
 
 ## Check files on disk
 
 Use the same pipe name for the server and its clients. Each check asks the compiler to read the project, find changes,
 and return the complete diagnostics, not just new ones. A diagnostic includes the offending source line.
 
-The client makes the project path absolute in its own working folder. You do not need to track source versions when
-using the CLI: the server owns the difference between its sources and the files on disk. Library changes can also be
-reloaded through the wire protocol.
+The server keeps track of what changed on disk, so with the command there is nothing to keep track of yourself.
 
 ## Build a development image
 

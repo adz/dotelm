@@ -6,27 +6,24 @@ project, and launch that project under the debugger. Use the whole path of the E
 
 ## Keep the sources available
 
-Assemblies include their portable debug symbols; there is no separate PDB file to copy. Copying or loading an assembly
-keeps its symbols. Release builds, development builds and the MSBuild targets all include them.
-
-Keep the original Elm sources at the paths recorded in the assembly. The CLI and MSBuild targets normally record whole
-paths, which editors use for breakpoints. The build option `--short-paths` instead makes equal sources produce equal
-bytes in different folders. The MSBuild targets select it when `ContinuousIntegrationBuild` is true. Source checksums
-refer to the source snapshot that was compiled, not a later edit on disk.
+- **The debug symbols are in the assembly itself,** in every kind of build. There is no PDB file to copy.
+- **The Elm sources have to stay** at the paths that are recorded in the assembly.
+- **Whole paths are recorded,** which editors need for breakpoints. With `--short-paths`, equal sources give equal bytes
+  in any folder instead. The MSBuild targets do that when `ContinuousIntegrationBuild` is true.
+- **A source that you changed after the build** no longer fits: its checksum is that of the text that was compiled.
 
 ## Breakpoints and stepping
 
-Executable expressions have source locations. Arguments, source bindings and closure arguments have names; generated
-temporaries do not. A breakpoint set by a file's whole path has been checked with netcoredbg and shows arguments.
-
-Code stays optimised. Stepping can skip lines, an inlined function may have no stack frame, and a local removed by the
-JIT has no value to show. Debugging does not disable inlining.
+- **A breakpoint** can stand at every expression. Set by the file's whole path, it was tried with netcoredbg.
+- **Arguments and names** of the source are shown with their values. What the compiler made for itself has no name.
+- **Code stays optimised,** also while you debug. So a step can skip lines, a small function may be missing from the
+  stack, and a name that .NET has optimised away has no value.
 
 ## Faults
 
 `dotelm run` and finished programs say a fault in one line, with its place and the functions that led there, and end
-with exit code 3. With a debugger attached the exception itself is thrown. The rest of this section is for a host of your
-own, which gets the exception.
+with exit code 3. With a debugger attached the exception itself is thrown. The rest of this section is for a host of
+your own, which gets the exception.
 
 An `ElmFault` names its exact origin before the ordinary .NET stack trace: the path, line and definition in Elm.
 This origin is not an extra stack frame. Surviving frames also have source locations, including callbacks called from

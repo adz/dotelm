@@ -47,33 +47,35 @@ type Simulation =
                     else
                         services))
 
-    /// What went wrong with this seed, and what happened until then.
-    static member private Once(work: Task<string, Unit>, counts, number: int64) : string option =
+    /// What went wrong with this seed, and how long the story of it is.
+    static member private Once(work: Task<string, Unit>, counts, number: int64) : struct (int * string) option =
         let power = Power(Seed(-number))
         let services =
             Services.None.With<IClock>(SimulatedClock()).With<Seed>(Seed number).With<Power>(power) |> Simulation.Added
         let services = services.With<Cuts>(Cuts(counts, power))
         let told (problem: string) =
             let story = [ for line in power.Story -> "    " + line ]
-            String.concat "\n" ($"{problem}\n\nSeed {number}. What happened:\n" :: story)
+            Some(struct (story.Length, String.concat "\n" ($"{problem}\n\nSeed {number}. What happened:\n" :: story)))
         let run: Flow<unit, Never, Core.Result<string, Unit>> =
             Flow.fromTask (fun stop -> Work.Run(work, services, stop))
         match Flow.run () run with
-        | Exit.Success(:? Core.Result<string, Unit>.Err as failed) -> Some(told failed.Item0)
+        | Exit.Success(:? Core.Result<string, Unit>.Err as failed) -> told failed.Item0
         | Exit.Success _ -> None
         | Exit.Failure cause ->
             let problems = [ for problem in Cause.defects cause -> problem.Message ]
-            Some(told (String.concat "\n" ("The program stopped." :: problems)))
+            told (String.concat "\n" ("The program stopped." :: problems))
 
     [<Elm("Simulate.Run.run")>]
     static member Run(work: Task<string, Unit>) : string =
         let counts = List<int>()
-        let problem =
-            seq { 1L .. int64 Simulation.Seeds } |> Seq.tryPick (fun number -> Simulation.Once(work, counts, number))
-        match problem with
-        | Some problem -> problem
-        | None when counts.Contains 0 -> "The power could not go off in the middle: nothing was changed there."
-        | None -> ""
+        let problems =
+            [ 1L .. int64 Simulation.Seeds ] |> List.choose (fun number -> Simulation.Once(work, counts, number))
+        match problems with
+        | [] when counts.Contains 0 -> "The power could not go off in the middle: nothing was changed there."
+        | [] -> ""
+        | _ ->
+            let struct (_, shortest) = problems |> List.minBy (fun (struct (length, _)) -> length)
+            shortest
 
     [<Elm("Simulate.Run.powerCutDuring")>]
     static member PowerCutDuring<'X, 'A>(works: ElmList<Task<'X, 'A>>) : Task<'X, ElmList<'A>> =

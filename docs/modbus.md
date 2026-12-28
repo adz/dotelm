@@ -52,8 +52,8 @@ write outputs =
 - **Addresses count from 0.** A manual that says 40001 means register 0, and 40011 means register 10.
 - **A register is 0 to 65535.** Use `Modbus.signed` for one that can be negative, such as a temperature.
 - **Write what belongs together in one call.** Two calls are two messages, and the second can fail after the first.
-- **Set the watchdog of the device.** It must switch its outputs off by itself when no message arrives. No program can do
-  that when its computer or the cable fails.
+- **Set the watchdog of the device.** It must switch its outputs off by itself when no message arrives. No program can
+  do that when its computer or the cable fails.
 - Modbus has no passwords and no encryption. Keep such equipment on a network of its own.
 
 ## When something fails
@@ -71,8 +71,8 @@ Nothing in this library is .NET code. A library for another protocol over TCP ca
 
 - `modbus.messages` describes the messages, close enough to the specification to compare them line by line.
   `dotelm messages` makes `Modbus/Messages.elm` from it ([messages.md](messages.md)).
-- `Modbus.elm` is what programs use: ordinary tasks that can fail. It turns coils into `Bool`, refuses what Modbus cannot
-  carry, and gives each refusal a text for people.
+- `Modbus.elm` is what programs use: ordinary tasks that can fail. It turns coils into `Bool`, refuses what Modbus
+  cannot carry, and gives each refusal a text for people.
 - `Connection.Kept.ask` sends a request and waits for the whole answer. It keeps the connection between calls, so no Elm
   value has to hold it.
 

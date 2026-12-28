@@ -1,8 +1,8 @@
 # Reading and writing the messages of a protocol
 
 Describe the messages of a protocol in a grammar, and `dotelm messages` writes an Elm module with a type, a reader and a
-writer for each. The reader refuses what the grammar does not allow, and says where. The writer refuses a value that would
-read back as another one.
+writer for each. The reader refuses what the grammar does not allow, and says where. The writer refuses a value that
+would read back as another one.
 
 ## Write a grammar
 
@@ -95,7 +95,8 @@ frame Tcp(Body)
 
 The length is worked out. When reading, a message has to fill its size exactly.
 
-A checksum is worked out too, by an Elm function from the bytes to a number. This is the frame of Modbus on a serial line:
+A checksum is worked out too, by an Elm function from the bytes to a number. This is the frame of Modbus on a serial
+line:
 
 ```text
 frame Serial(Body)
@@ -104,8 +105,9 @@ frame Serial(Body)
     crc  : u16 littleEndian = Checksum.modbus(unit, body)
 ```
 
-`Checksum.modbus` comes with `dotelm/messages`. A function of your own can stand there in the same way, such as `Sums.add(body)`
-for `add : List Int -> Int` in your module `Sums`. Without a size, the message inside has to show by itself where it ends.
+`Checksum.modbus` comes with `dotelm/messages`. A function of your own can stand there in the same way, such as
+`Sums.add(body)` for `add : List Int -> Int` in your module `Sums`. Without a size, the message inside has to show by
+itself where it ends.
 
 ## The language
 
@@ -131,6 +133,7 @@ Each line in a message is `name : type`, and then what limits it.
 
 When several numbers lead to one message, or `else` does, the value in Elm keeps the number: `ItemRest 9 { ... }`.
 
-`dotelm messages` refuses a grammar with a mistake that it can see: a number of two bytes without a byte order, a count that
-is used before it is known, a message inside itself, or a field behind one that goes on to the end. It cannot see whether the
-grammar is what a device really sends. Test it with bytes from the device or from the protocol's own document.
+`dotelm messages` refuses a grammar with a mistake that it can see: a number of two bytes without a byte order, a count
+that is used before it is known, a message inside itself, or a field behind one that goes on to the end. It cannot see
+whether the grammar is what a device really sends. Test it with bytes from the device or from the protocol's own
+document.

@@ -1,7 +1,7 @@
 # The language
 
-Write Elm 0.19 modules, and compile them for .NET, or through C (`dotelm build --help`). The complete syntax is in [grammar.md](grammar.md).
-Application code can also state conditions without changing execution:
+Write Elm 0.19 modules, and compile them for .NET, or through C (`dotelm build --help`). The complete syntax is in
+[grammar.md](grammar.md). Application code can also state conditions without changing execution:
 
 ```elm
 module Counter exposing (increment)
@@ -17,10 +17,27 @@ See [checks.md](checks.md) for proving it.
 
 ## Accepted Elm
 
-Elm 0.19 as its own compiler accepts it: syntax and indentation, modules and exposing lists, opaque types, inference
-with let-polymorphism, extensible records, constrained type variables (`number`, `comparable`, `appendable`,
-`compappend`) and exhaustive `case`. The compatibility oracle is the official Elm **0.19.1** compiler,
-pinned independently.
+Elm 0.19 as its own compiler accepts it. Tests compare it with the official Elm **0.19.1** compiler:
+
+- syntax and indentation
+- modules and exposing lists
+- opaque types
+- inference with let-polymorphism
+- extensible records
+- constrained type variables: `number`, `comparable`, `appendable`, `compappend`
+- exhaustive `case`
+
+These parts are different or missing:
+
+| Part | Here |
+| --- | --- |
+| The elm/\* packages | compile from unmodified source. Their JavaScript and effect managers are replaced by .NET |
+| Operators | only elm/\* packages may declare them, as in Elm |
+| JavaScript kernel code, elm/browser | not supported |
+| Ports | are checked, but a program that uses one is not made |
+| Foreign modules | an addition, for libraries only |
+
+### Two imports of one type
 
 One rule is stricter. Naming the same type in two imports, as in `import A exposing (T)` and `import B exposing (T)`, is
 an error, where the official compiler silently takes the last one. For code written elsewhere, a project can have a
@@ -30,21 +47,27 @@ warning instead, and then the last import counts here too. In `dotelm.json`, bes
 { "repeatedImports": "warn" }
 ```
 
+### Two modules with one name
+
 A project can have a module with the same name as one that comes with dotelm, such as `Parser`. An import then means the
-project's own, or else the one of a library that the project uses. Only the names of elm/core's modules cannot be used
-again (R003).
+first of these that there is:
 
-The elm/\* packages in `vendor/` compile from unmodified source, except for their JavaScript implementations and effect
-managers. Both are replaced through the .NET boundary. As in Elm, only elm/\* packages may declare operators.
-JavaScript kernel code and elm/browser are not supported. Ports pass Elm's static checks but have no runtime
-implementation.
+1. the project's own
+2. the one of a library that the project uses
+3. the one that comes with dotelm
 
-There is no ML value restriction or implicit Int/Float coercion. Opaque unions remain nominal; aliases and record rows
-remain structural. Foreign declarations do not change rank-1 inference. Library authors can declare foreign modules.
+Only the names of elm/core's modules cannot be used again (R003).
 
-A type variable named in an enclosing annotation keeps the same meaning in a nested annotation, including numeric
-constraints and extensible record tails. Only new names are quantified by the nested definition. Sibling annotations
-are independent; an enclosing definition without an annotation introduces no type-variable names.
+### Types
+
+- An `Int` never becomes a `Float` by itself.
+- Two custom types are always different, also with the same constructors. Aliases and records are the same when their
+  parts are.
+- There is no value restriction as in ML.
+- **A type variable of an outer annotation** means the same in an annotation inside it, also `number` and the rest of an
+  extensible record. A new name there is a type variable of its own.
+- **Annotations beside each other** have nothing to do with each other, and an outer definition without an annotation
+  gives no names to what is inside it.
 
 ## Texts with values
 
@@ -56,14 +79,21 @@ line number status =
     $"Order {number}: {status}"
 ```
 
-Any expression can stand between the braces, also one with strings of its own. Its type is `String`, `Int`, `Float` or
-`Char`, and the text gets what `String.fromInt`, `String.fromFloat` or `String.fromChar` makes of it. Any other type
-is an error (T005): turn the value into a `String` with a function of your own. Where nothing else says what a value
-is, a number is an `Int`, and anything else is a `String`.
+Any expression can stand between the braces, also one with strings of its own:
 
-A brace that belongs to the text is written twice: `$"{{ {number} }}"`. So a value that starts with a brace of its
-own, such as a record, needs a space before it: `$"{ { a = 3 }.a }"`. Escapes such as `\n` work as in any string.
-Triple-quoted strings can't have values in them.
+| Its type | What the text gets |
+| --- | --- |
+| `String` | the text itself |
+| `Int` | what `String.fromInt` makes of it |
+| `Float` | what `String.fromFloat` makes of it |
+| `Char` | what `String.fromChar` makes of it |
+| any other | an error (T005): turn it into a `String` with a function of your own |
+
+- **Where nothing else says what a value is,** a number is an `Int`, and anything else is a `String`.
+- **A brace that belongs to the text** is written twice: `$"{{ {number} }}"`.
+- **A value that starts with a brace,** such as a record, needs a space before it: `$"{ { a = 3 }.a }"`.
+- **Escapes** such as `\n` work as in any string.
+- **Triple-quoted strings** can't have values in them.
 
 ## Steps
 
@@ -135,15 +165,18 @@ A program with a gap does not run. The rest of it is checked as usual, so gaps c
 
 ## Conditions
 
-`requires CONDITION` and `ensures CONDITION` precede the body of a top-level definition, in any order. Each condition
-ends at the next token on a later line at or left of its keyword's column; deeper lines continue it. Conditions see
-arguments and module names, not the body's local bindings. They must have type `Bool`. Only `ensures` binds `result`
-to the returned value; rename any argument or module binding named `result` when using it. An argumentless value may
-have `ensures`, but not `requires`.
+| Written | Where | For |
+| --- | --- | --- |
+| `requires CONDITION` | before the body of a top-level definition with arguments | what callers must pass |
+| `ensures CONDITION` | before the body of a top-level definition | what is true of its `result` |
+| `invariant PATTERN -> CONDITION` | right below a type, at the start of the line | what is true of every value of the type |
 
-`invariant PATTERN -> CONDITION` immediately follows its type at column one. Several invariants may follow one type.
-The type is an opaque custom type, or a type alias of a record without type variables. Foreign types and types whose
-constructors are exposed cannot have invariants.
+- **A condition is a `Bool`.** It can use the arguments and the names of the module, and not the names inside the body.
+- **`result`** is what the function gives, in `ensures` only. Give an argument with that name another one.
+- **There can be several,** `requires` and `ensures` in any order, and several invariants below one type.
+- **A condition goes on** over the lines below it that are further to the right than its first word.
+- **An invariant belongs to** a custom type that hides its constructors, or to the alias of a record without type
+  variables. Foreign types cannot have one.
 
 An invariant of a record holds wherever a signature says its name:
 
@@ -212,18 +245,19 @@ A function that is given a task and runs it needs nothing for that: whoever made
 
 ## Source layout and errors
 
-Names start with a Unicode lowercase or uppercase letter, followed by letters, ASCII digits or underscores. Characters
-outside the BMP are accepted. Numeric digits and operators are ASCII; decimal literals cannot have extra leading zeroes.
-A field name follows its dot immediately, without whitespace or comments. Record updates and extensible record types
-need at least one field after `|`. An omitted module header means `Main exposing (..)`.
+What is allowed:
 
-Errors give a range, what was expected, what was found and a likely fix. Independent errors appear together as text
-or versioned JSON. A damaged declaration contributes one parser diagnostic; later declarations can still be checked.
-Continuations must be indented beyond their declaration; sibling let bindings and case branches start at their block's
-column. Tokens within patterns and lambda arguments obey continuation indentation too.
+- **Names** start with a letter of any script, and go on with letters, the digits 0 to 9 and `_`.
+- **Numbers** have the digits 0 to 9, and no extra zeroes in front.
+- **A field name** follows its dot at once, without a space or a comment.
+- **After the `|` of a record** there is at least one field, in an update and in a type.
+- **Without a module line** a file is `module Main exposing (..)`.
+- **A definition goes on** over the lines that are further to the right than its start. The definitions of a `let` and
+  the branches of a `case` start in the same column.
+- **Brackets and expressions** can be 128 deep. An `else if` does not count for that.
 
-Delimiter nesting and recursive parser calls are limited to 128 and give a diagnostic when exceeded. An `else if` chain
-does not consume the nesting budget.
+An error says where it is, what was expected, what was found and what to try. Several errors come together, as text or
+as JSON. A definition that cannot be read gives one error, and the ones after it are still checked.
 
 ## Meaning, where Elm leaves it to JavaScript
 
@@ -248,9 +282,14 @@ Deep recursion must not end the process. Self-recursive tail calls become loops,
 `+`, `-`, `*`, `^`, `negate`, `abs` and `//` on `Int` crash when the result does not fit in 64 bits, as `modBy 0` does.
 They never give a wrong number. What a crash means for a running program is its interpreter's decision.
 
-A program that `dotelm build` or `dotelm run` makes leaves out work whose result nobody uses: unused names, what is
-given for a parameter that is ignored, and functions that nothing reaches. A crash or an endless loop in such work does
-not happen there. Tests and checks do all work, so they still find it. `Debug.log` always shows its value.
+A program that `dotelm build` or `dotelm run` makes leaves out work whose result nobody uses:
+
+- names that are not used
+- what is given for a parameter that is ignored
+- functions that nothing reaches
+
+A crash or an endless loop in such work does not happen there. Tests and checks do all work, so they still find it.
+`Debug.log` always shows its value.
 
 - The check may be left out only where the compiler has proved the result fits.
 - Code that wants wrapping, such as a hash, calls separately named functions.

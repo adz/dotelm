@@ -2,26 +2,25 @@
 
 ## Libraries of a project
 
-A library with .NET code is a folder with `elm.json`, foreign modules in `src/` and one .NET project. [boundary.md](boundary.md)
-shows how to make one. Name it in `dotelm.json`, beside the project's `elm.json`:
+A library with .NET code is a folder with `elm.json`, foreign modules in `src/` and one .NET project.
+[boundary.md](boundary.md) shows how to make one. Name it in `dotelm.json`, beside the project's `elm.json`:
 
 ```json
 { "libraries": [ "plant" ] }
 ```
 
-Every command then uses it, and builds its .NET project first when a file in the library's folder has changed. The project
-file gets its references to DotElm from the tool, so it only lists its own files and packages. A change in another .NET
-project that it refers to is not noticed; save a file of the library to build it again.
+- **Every command uses it,** and builds its .NET project first when a file in the library's folder has changed.
+- **The project file** gets its references to DotElm from the tool, so it only lists its own files and packages.
+- **A change in another .NET project** that it refers to is not noticed. Save a file of the library to build it again.
+- **A library that `dotelm.json` does not name** is given to a command with `--library DIR` and `--assembly FILE`.
 
-`dotelm run` gives a program the clock and the terminal of this machine. A library adds its own services with a public static
-method:
+`dotelm run` gives a program the clock and the terminal of this machine. A library adds its own services with a public
+static method:
 
 ```fsharp
 [<AddsServices>]
 static member Services(services: Services) = services.With<IPlant>(PretendPlant())
 ```
-
-For a library that `dotelm.json` does not name, give a command `--library DIR` and `--assembly FILE`.
 
 ## Elm in a .NET solution
 
@@ -72,14 +71,16 @@ let services = Services.None.With<IClock>(SystemClock())
 Host.Run(image, services)
 ```
 
-`image` is the compiled program: one that `Host.Load` read, or `new Image()` when it is linked in. The services are compared with
-all that the program can need before any of it runs, even its values. What is missing is a B001, which names the service
-and the function that needs it. Give another service to run the same program with a clock that a test controls, or with a
-log around the real thing.
+`image` is the compiled program: one that `Host.Load` read, or `new Image()` when it is linked in. The services are
+compared with all that the program can need before any of it runs, even its values. What is missing is a B001, which
+names the service and the function that needs it. Give another service to run the same program with a clock that a test
+controls, or with a log around the real thing.
 
-`main` is a value whose type implements `IElmProgram`. Elm's `Program` does, and so does a `Task`. A library can have a
-class of its own for something else, such as a fixed cycle without messages, and the same host runs it. A `main` of any other type is an error
-when the program is made.
+`main` is a value whose type implements `IElmProgram`. These do, and any other is an error when the program is made:
+
+- Elm's `Program`
+- a `Task`
+- a class of a library for something else, such as a fixed cycle without messages
 
 ### How a program with messages runs
 
@@ -94,25 +95,33 @@ when the program is made.
   inside one step is not interrupted yet.
 - **`Random`** gets its seed from the clock, as in Elm.
 
-For tests there is `SimulatedClock`, which skips over waiting. Then one thread runs everything, time moves only when
-nothing else can happen, and equal services give equal runs. Work that takes real time can still finish in another order:
-two real HTTP requests that do so are different inputs.
+For tests there is `SimulatedClock`, which skips over waiting:
+
+- One thread runs everything.
+- Time moves only when nothing else can happen.
+- Equal services give equal runs. Work that takes real time can still finish in another order, as two real HTTP requests
+  can. In [tests of tasks](test.md#tests-of-tasks) that is a fault.
 
 ## Linked programs and Native AOT
 
 For a program of its own no .NET project is needed: `dotelm build --as exe --aot` makes one
 ([targets.md](targets.md)). This section is for a host that you write yourself.
 
-Set `<ElmMain>Main.main</ElmMain>` in the importing .NET project to compile a runnable image through the same targets.
-The host calls `Host.Run(new Image(), services)` directly. A host whose program must end properly, such as one that controls
-equipment, makes a `StopSignals` and gives `Host.Run` its `Token`: .NET otherwise ends at once when a service manager, `kill`
-or a closed terminal says stop. Publish the host for `linux-x64` with the MSBuild property
-`PublishAot=true` to produce native code. Build the compiler first in the same configuration.
-`ElmDotnet` optionally selects the dotnet executable used by the targets, such as a resource-limiting wrapper.
+In the .NET project that imports the targets:
 
-[examples/terminal](../examples/terminal/README.md) has a streaming terminal library, an Elm diagnostic formatter,
-a statically linked host, simulated tests, real-pipe tests, and reproducible AOT/JIT measurements.
-Its README explains the lock-file restore options.
-`Host.Load(Stream)` and compiler/editor hot loading require managed .NET. Native publishing must link Elm ahead of time.
-Native faults retain their explicit source location; optional diagnostic stack names can be shortened by inlining.
-MSBuild invalidation and linked-image details are in [dev-docs/dotnet.md](../dev-docs/dotnet.md).
+| Set | For |
+| --- | --- |
+| `<ElmMain>Main.main</ElmMain>` | a compiled program that the host can run |
+| `PublishAot=true`, when it is published for `linux-x64` | machine code. Build the compiler first in the same configuration |
+| `ElmDotnet` | another dotnet executable for the targets, such as one that limits memory. It can be left out |
+
+- **The host** calls `Host.Run(new Image(), services)`.
+- **A program that must end properly,** such as one that controls equipment, needs a host that makes a `StopSignals` and
+  gives `Host.Run` its `Token`. .NET otherwise ends at once when a service manager, `kill` or a closed terminal says
+  stop.
+- **`Host.Load(Stream)`** and loading new versions while the program runs need ordinary .NET. Machine code has to have
+  the Elm part linked in.
+- **A fault** still names its place in the Elm source. The names of .NET's own stack can be fewer.
+
+[examples/terminal](../examples/terminal/README.md) shows such a host, with tests and measurements of both ways. More
+about the targets is in [dev-docs/dotnet.md](../dev-docs/dotnet.md).

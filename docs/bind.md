@@ -47,13 +47,19 @@ readLine : Reader -> Task Failure (Maybe String)
 | `types` | the .NET classes that Elm may hold without looking into them, by the name they get in Elm |
 | `functions` | the methods, each with the options below |
 
-Give a method's parameter types when it has overloads. A constructor is `Type..ctor(...)`. An instance method takes its
-object first. A generic class or method is bound with its types, such as
-`System.Linq.Enumerable.Distinct<System.String>(...)` or
-`"Names": "System.Collections.Generic.Stack<System.String>"`.
+This is how a method or class is written:
 
-A method that cannot be bound, such as one with an `out` parameter, is left out. The command and the module's
-documentation say why.
+| To name | Write |
+| --- | --- |
+| A method | `System.IO.StringReader.ReadLine` |
+| A method with overloads | with its parameter types: `System.IO.Path.Combine(System.String, System.String)` |
+| A constructor | `System.IO.StreamReader..ctor(System.String)` |
+| A generic method | with its types: `System.Linq.Enumerable.Distinct<System.String>(...)` |
+| A generic class | with its types: `"Names": "System.Collections.Generic.Stack<System.String>"` |
+
+- **A method of an object** takes that object first in Elm.
+- **A method that cannot be bound,** such as one with an `out` parameter, is left out. The command and the module's
+  documentation say why.
 
 ## Options of a function
 
@@ -65,15 +71,14 @@ documentation say why.
 | `"effect": "files"` | `dotelm effects` should show a better word than the .NET class | it shows the class |
 | `"borrowed": true` | the library closes the object that this gives | the caller owns it, and it is closed for them |
 
-When you doubt whether a method is pure, leave the word out. A method wrongly called pure can make a proof false. One
-wrongly left a `Task` costs only convenience. An async method, one that can be stopped and one that gives nothing cannot
-be pure.
-
-When you doubt whether it is total, leave that out as well. `dotelm bind` looks into the compiled code of each `total`
-method and of all that it calls. When it finds a way to throw, or can't rule one out, it says so and goes on:
-`System.Math.Abs(System.Int64)` throws for the lowest number, and an argument that is an `Int32` can't hold every `Int`.
-
-An answer marked `neverNull` is still checked, and a null is a `Failure`.
+- **When you doubt whether a method is pure,** leave the word out. A method wrongly called pure can make a proof false.
+  One wrongly left a `Task` costs only convenience.
+- **These cannot be pure:** an async method, one that can be stopped, and one that gives nothing.
+- **When you doubt whether it is total,** leave that out as well. `dotelm bind` looks into the compiled code of each
+  `total` method and of all that it calls. When it finds a way to throw, or can't rule one out, it says so and goes on:
+  `System.Math.Abs(System.Int64)` throws for the lowest number, and an argument that is an `Int32` can't hold every
+  `Int`.
+- **An answer marked `neverNull`** is still checked, and a null is a `Failure`.
 
 ## What each type becomes
 
@@ -104,7 +109,14 @@ An answer marked `neverNull` is still checked, and a null is a `Failure`.
 ## Failures
 
 Every exception becomes a `Failure`, because .NET's metadata does not say what a method can throw. The module has three
-functions for it: `failureName` gives the exception's type, `failureCode` its `HResult`, and `failureMessage` its text.
+functions for it:
+
+| Function | Gives the exception's |
+| --- | --- |
+| `failureName` | type |
+| `failureCode` | `HResult` |
+| `failureMessage` | text |
+
 A stopped process is stopped, not failed.
 
 ## Objects that have to be closed

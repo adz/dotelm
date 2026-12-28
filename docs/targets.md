@@ -15,7 +15,8 @@ While you work, `dotelm run --project .` builds the program and runs it. For any
 | `dotelm build --project . --as exe --aot --out shop` | A small program that starts at once | Nothing | .NET SDK, and gcc or clang |
 | `dotelm build --project . --target c --out shop` | A small program without .NET | Nothing | gcc or clang |
 
-`dotelm --version` tells which .NET it runs on. Where 10 and 11 are both installed that is 10, so a library works with both.
+`dotelm --version` tells which .NET it runs on. Where 10 and 11 are both installed that is 10, so a library works with
+both.
 
 Elm called from C# or F# can also be built with that project: see `ElmProject` in [dotnet.md](dotnet.md).
 
@@ -61,14 +62,20 @@ dotelm build --project . --as exe --out shop
 ./shop 4200
 ```
 
-It is for the kind of system that it was built on. The .NET SDK makes it, and downloads the parts that it needs the first
-time. If the project's folder or one above it has a `global.json`, that says which SDK.
+| | Without `--aot` | With `--aot` |
+| --- | --- | --- |
+| Size of the program from `dotelm new` | 79 MB | 4 MB |
+| The time it runs | 80 ms | 3 ms |
+| Size of a small web server | 106 MB | 11 MB |
+| .NET libraries | all work | one that makes code or looks up types while it runs may fail |
 
-Without `--aot` every .NET library works. With `--aot` the program from `dotelm new` is 4 MB in place of 79 and ends after
-3 milliseconds in place of 80, and a small web server is 11 MB in place of 106. But a .NET library that makes code or looks up types while it
-runs may fail. dotelm repeats what the SDK warns of in your own libraries; try those parts before you rely on them.
-
-Settings come from the environment and from a `settings.json` beside the program ([programs.md](programs.md)).
+- **It runs on** the kind of system that it was built on.
+- **The .NET SDK makes it,** and downloads the parts that it needs the first time. If the project's folder or one above
+  it has a `global.json`, that says which SDK.
+- **With `--aot`, try the parts that the SDK warns of** before you rely on them. dotelm repeats those warnings for your
+  own libraries.
+- **Settings** come from the environment and from a `settings.json` beside the program
+  ([programs.md](programs.md#settings)).
 
 ## A program through C
 
@@ -77,13 +84,14 @@ dotelm build --project . --target c --out shop
 ./shop 4200
 ```
 
-With gcc and clang both installed, gcc is used. A small program takes one or two seconds. It needs a C library (glibc) at
-least as new as where it was built.
+- With gcc and clang both installed, gcc is used.
+- Building a small program takes one or two seconds.
+- The program needs a C library (glibc) at least as new as where it was built.
 
 ## When a program cannot go on
 
-A program that cannot go on says why and where, in the same words as on .NET, and ends with exit code 3. The codes are in
-[codes.md](codes.md):
+A program that cannot go on says why and where, in the same words as on .NET, and ends with exit code 3. The codes are
+in [codes.md](codes.md):
 
 ```text
 src/Main.elm:13:5: F001: expected an Int between -9223372036854775808 and 9223372036854775807; found 4294967296 * 4294967296. Use smaller numbers, or a Float. (in Main.area)

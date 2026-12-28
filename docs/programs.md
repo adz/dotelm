@@ -5,8 +5,10 @@ program needs.
 
 Write the program first and get it to run. Then add the tests that matter most.
 
-A program has two kinds of module. Most only calculate: they decide what happens, and are easy to test.
-`Main` does the work outside: it reads, writes and waits.
+A program has two kinds of module:
+
+- **Most only calculate.** They decide what happens, and are easy to test.
+- **`Main` does the work outside.** It reads, writes and waits.
 
 ## The decisions
 
@@ -249,11 +251,16 @@ others of `elm/core`, these are used most:
 | `Json.Decode`, `Json.Encode` | reading and writing JSON by hand |
 | `Parser`, `Regex` | taking a text apart |
 
-For settings, such as an address or a password, `main` can take a record: `main : Settings -> Task String ()`.
-`dotelm run` fills it from `settings.json` beside `elm.json`, and from environment variables such as `SETTING_TCP_PORT`
-for `tcpPort`. A program that `dotelm build --as exe` made finds the file beside itself.
+## Settings
+
+For settings, such as an address or a password, `main` can take a record: `main : Settings -> Task String ()`. It is
+filled from:
+
+- `settings.json`, beside `elm.json` with `dotelm run`, and beside the program itself when `dotelm build --as exe` made
+  it
+- environment variables, such as `SETTING_TCP_PORT` for `tcpPort`, which win over the file
 
 ## Giving it to others
 
-`dotelm build --project . --as exe --out visitors` makes one file that runs on a computer without dotelm and without .NET.
-`dotelm build --help` has the other ways.
+`dotelm build --project . --as exe --out visitors` makes one file that runs on a computer without dotelm and without
+.NET. `dotelm build --help` has the other ways.

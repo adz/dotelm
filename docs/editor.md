@@ -16,8 +16,8 @@ agents that use one. It works on the project around the first file opened: the n
 
 It formats as [`dotelm format`](format.md) does. It does not rename fields or modules.
 
-Messages are handled one at a time, so an answer is about the latest text and never about a mix of two versions. What is open
-in the editor counts, not what is saved.
+Messages are handled one at a time, so an answer is about the latest text and never about a mix of two versions. What is
+open in the editor counts, not what is saved.
 
 ## Neovim (0.11 or later)
 

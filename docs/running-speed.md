@@ -1,10 +1,21 @@
 # How fast compiled programs run
 
-Repeat with `DOTNET_TieredCompilation=0 dotnet tests/DotElm.Speed/bin/Release/net10.0/DotElm.Speed.dll programs`
-after a Release build, with nothing else running. The programs are written in Elm
-([Programs.elm](../tests/DotElm.Speed/Programs.elm)) and compiled by the real compiler. The first five are beside the same
-algorithms in C# by hand, the rest beside what a C# programmer has for the job: .NET's immutable collections, `List` and LINQ.
-Median of 20 runs in milliseconds, 26 December 2026, Intel i5-10310U, .NET 10.0. Elm is compiled as by `dotelm build`.
+Ten small programs, each compared with C# twice: with data that never changes, as in Elm, and with data that is changed
+in place.
+
+- **The programs** are written in Elm ([Programs.elm](../tests/DotElm.Speed/Programs.elm)) and compiled as by
+  `dotelm build`.
+- **The times** are milliseconds, the median of 20 runs, on 26 December 2026 with an Intel i5-10310U and .NET 10.0.
+- **To repeat it,** make a Release build and run this with nothing else running:
+
+  ```bash
+  DOTNET_TieredCompilation=0 dotnet tests/DotElm.Speed/bin/Release/net10.0/DotElm.Speed.dll programs
+  ```
+
+## Beside C# with data that never changes
+
+The first five are beside the same algorithms in C# by hand. The rest are beside what a C# programmer has for the job:
+.NET's immutable collections, `List` and LINQ.
 
 | Program | Elm | C# by hand | Ratio |
 | --- | --- | --- | --- |
@@ -20,10 +31,15 @@ Median of 20 runs in milliseconds, 26 December 2026, Intel i5-10310U, .NET 10.0.
 | Change one of 200 records in a list and count some, 5,000 times | 26 | 8.9 | 3.0 |
 | Join, split, parse and filter 20,000 lines of text | 18 | 11.8 | 1.5 |
 
-The record list is what many programs do for each message. An Elm list is an object for each item, where C#'s `List` is one
-array, and that is most of the difference: 65 MB is allocated against 10 MB. It took 52 ms until `map`, `filter`, `foldl`,
-`foldr`, `length` and `reverse` got loops of their own in compiled code. They call the function for the items in elm/core's
-order.
+Where Elm is slower:
+
+- **The list of records** is what many programs do for each message. An Elm list is an object for each item, where C#'s
+  `List` is one array, and that is most of the difference: 65 MB is allocated against 10 MB.
+- **Arithmetic** costs more than .NET's own checked instructions, because an overflow says where it happened and with
+  which numbers. When the second number is written in the code, as in `n - 1`, the check is a single comparison. Both
+  times move between runs: Elm's from 2.45 to 3.4, and C#'s 1.7 or 2.3.
+
+## Beside C# that changes its data in place
 
 The ratios below 1 do not mean that Elm is faster than C# in general. C# that changes its data in place, with arrays,
 `Dictionary` and `HashSet`, does the same jobs much faster:
@@ -41,10 +57,8 @@ The ratios below 1 do not mean that Elm is faster than C# in general. C# that ch
 | List of records | 26 | 3.0 | 9 times |
 | Text | 18 | 5.5 | 3 times |
 
-The core `List` program is `List.range`, `map`, `filter` and `foldl` in a row. Compiled code makes one loop of them and
-no list, so 40 bytes are allocated where there were 96 MB. This holds for `map` and `filter` that end in `foldl`, `sum`,
-`product` or `length`, written with `|>` or with a name for a list that is used once. A list that is used twice is made
-once, as written. With `Debug.log` in such functions, each item goes through all of them before the next one starts.
+`Dictionary` and `HashSet` keep no order, as `Dict` and `Set` do, but these jobs do not need it. About half of the
+`Array` time is `Array.set` at scattered places, each of which is found through three or four blocks.
 
 ## Values that are changed in place
 
@@ -63,10 +77,15 @@ answers either way. On 26 December 2026 it changed these times, in milliseconds,
 | Record update | 9.5 | 10.6 | none |
 | List of records | 22 | 26 | 41 MB as before |
 
-Each value has a mark for "somebody else may have this too". A second name for it, a place in another value, or a
-function value that uses it sets the mark, and a value with a mark is copied. So the first change after you keep an old version
-costs a copy of the way to it, and the changes after that cost none. `{ model | items = Array.set 0 1 model.items }`
-changes the array in place too. Items of a `List` are always copied, as a list has no mark.
+Each value has a mark for "somebody else may have this too", and a value with a mark is copied. These set it:
+
+- a second name for the value
+- a place in another value
+- a function value that uses it
+
+So the first change after you keep an old version costs a copy of the way to it, and the changes after that cost none.
+`{ model | items = Array.set 0 1 model.items }` changes the array in place too. Items of a `List` are always copied, as
+a list has no mark.
 
 How much old versions cost depends on how often you keep one. This is the time of one change at a scattered place of an
 array of 100,000 numbers, when the program keeps the last ten versions that it saved. C# has one array that it writes
@@ -79,46 +98,48 @@ into, and copies the whole array to save a version.
 | After every 100 changes | 81 ns | 1,014 ns |
 | After every 10 changes | 94 ns | 9,310 ns |
 
-`FlatArray` has its items in one block. Finding the primes up to 2,000,000 takes about 50 ms with it, 530 with `Array` and
-22 with an array in C#. A change copies the whole block when an old version is kept, as in C#, so `Array` is the
-better one for that.
+`FlatArray` has its items in one block. A change copies the whole block when an old version is kept, as in C#, so
+`Array` is the better one for that. When none is kept, these are the times to find the primes up to 2,000,000:
 
-A type with one case that has one value, such as `type Id = Id Int`, costs nothing: a finished program has the number
-itself. It stays an object where .NET code or `Debug.toString` can see it, and in a type that has itself inside.
+| `FlatArray` | `Array` | An array in C# |
+| --- | --- | --- |
+| about 50 ms | 530 ms | 22 ms |
 
-It makes no difference whether a helper has a type annotation. A finished program has a version of such a helper for each
-record it is used with, so one in a `let` that takes "any record with `counts`" changes the array in place too.
-Counting a million times in the array of a record took 479 ms before that, and takes about 40 now.
+## What the compiler does by itself
 
-Tests, checks and `dotelm check` run the program that copies.
+Nothing has to be written in a special way for these. They hold for a finished program, which `dotelm build` and
+`dotelm run` make. Tests, checks and `dotelm check` run the program as it is written, which copies.
 
-A list or a constructor whose parts are all written in the code, as `Add 5` or `[ 1, 2, 3 ]`, is made the first time and
-then used again. That took the record program from 14 ms to 9.6, as each of its messages was made anew before.
+| What you write | What the program does |
+| --- | --- |
+| `map` and `filter` that end in `foldl`, `sum`, `product` or `length` | one loop and no list between them: 40 bytes instead of 96 MB in the core `List` program |
+| `List.foldl f start (List.reverse items)` | goes through the items from the last, and makes no second list |
+| `Array.map` over 1,000,000 numbers | puts the items in from the last: 96 MB, where the C# version, which copies the list, allocates 160 |
+| `type Id = Id Int`, one case with one value | has the number itself, and no object |
+| `Add 5` or `[ 1, 2, 3 ]`, with all parts written in the code | is made once and used again |
+| `state == Closed`, or a comparison with `[]` | makes nothing |
+| `step \|> andThen (\value -> ...)`, `Maybe.map`, `Result.andThen` | runs as the `case` you would write by hand |
+| `List.length (String.toList text)` | counts the characters, and makes no list |
+| A helper for "any record with `counts`", with or without a type annotation | has a version for each record it is used with, which changes the array in place too |
 
-`Dictionary` and `HashSet` keep no order, as `Dict` and `Set` do, but these jobs do not need it. About half of
-the array program's time is `Array.set` at scattered places, each of which is found through three or four blocks.
+When each holds:
 
-Both arithmetic times move between runs: Elm's has been 2.45 to 3.4 and C#'s 1.7 or 2.3. Elm's costs more than .NET's
-own checked instructions because an overflow fault says where it happened and with which numbers. When the second number is written in the code, as in
-`n - 1`, the check is a single comparison.
+- **One loop** needs the functions to be joined with `|>`, or with a name for a list that is used once. A list that is
+  used twice is made once, as written. With `Debug.log` in such functions, each item goes through all of them before the
+  next one starts.
+- **A type with one value** stays an object where .NET code or `Debug.toString` can see it, and in a type that has
+  itself inside.
+- **A small function that is given a function** costs no call when it doesn't call itself, has at most 40 parts, and
+  calls the function it is given in one place. A parser written with its own `andThen` got 22% faster by it, on 25
+  December 2026.
 
-Items are put in an array to begin with the last, so mapping 1,000,000 numbers allocates 96 MB where the C# version, which
-copies the list, allocates 160 MB. The same is done wherever a program says `List.foldl f start (List.reverse items)`.
+## What you can do
 
-To read a text one place at a time, write `List.head (String.toList (String.dropLeft place text))`, on one line or with
-`|>`. Compiled code looks at that place and copies nothing: a scan of 20,000 characters takes 19 ms, where copying the rest
-of the text at every place took 3 seconds. Places count as in `String.length`, so step over a character beyond `0xFFFF`
-by two. Keep the three calls together: with a `let` between them the text is copied. `List.length (String.toList text)`,
-the number of characters, makes no list either.
+- **To read a text one place at a time,** write `List.head (String.toList (String.dropLeft place text))`, on one line or
+  with `|>`. Compiled code looks at that place and copies nothing: a scan of 20,000 characters takes 19 ms, where
+  copying the rest of the text at every place took 3 seconds.
+  - Keep the three calls together. With a `let` between them the text is copied.
+  - Places count as in `String.length`, so step over a character beyond `0xFFFF` by two.
+- **For many changes one after another,** use `FlatArray` when no old version is kept, and `Array` when some are.
 
-A small function that is given a function costs no call and makes no function value: `step |> andThen (\value -> ...)`,
-`Maybe.map` and `Result.andThen` run as the `case` you would write by hand. This holds for a function that doesn't call
-itself, has at most 40 parts, and calls the function it is given in one place. A parser written with its own `andThen`
-got 22% faster by it, on 25 December 2026.
-
-Comparing with a constructor that holds nothing, as in `state == Closed`, and with an empty list creates nothing.
-
-The trial's tree took 66 ms: it had one class with nulls for empty trees, where a real custom type has a case for each and a
-tag (120 MB allocated against 105 MB).
-
-How long `dotelm check` takes after an edit is in [getting-started.md](getting-started.md#check-it).
+How long `dotelm check` takes after an edit is in [getting-started.md](getting-started.md#the-checker-that-stays).
