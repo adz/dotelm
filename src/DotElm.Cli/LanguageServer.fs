@@ -220,6 +220,7 @@ type private Server(output: Stream, project: string option) =
                     let candidates = [
                         yield Path.GetFullPath(Path.Combine(Project.libraries, source.Path))
                         yield Path.GetFullPath(Path.Combine(Project.libraries, "packages", source.Path))
+                        yield Path.GetFullPath(Path.Combine(Project.libraries, "test-packages", source.Path))
                         for folder in folders do
                             let prefix = "packages/" + Path.GetFileName(Path.GetFullPath folder) + "/"
                             if source.Path.StartsWith(prefix, StringComparison.Ordinal) then

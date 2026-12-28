@@ -174,7 +174,8 @@ suite =
         ]
 ```
 
-`dotelm test --project .` compiles the program and runs them. `Int` has 64 bits, and a result beyond that is a fault.
+`dotelm test --project .` compiles the program and runs them. A `Task` can be tested too, in a simulated computer whose
+power goes off: [test.md](test.md#tests-of-tasks). `Int` has 64 bits, and a result beyond that is a fault.
 
 ## Keeping what happened
 

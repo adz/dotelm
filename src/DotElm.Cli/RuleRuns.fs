@@ -345,6 +345,7 @@ let valueWorker (console: IConsole) image evaluate =
         if loaded % 10 = 0 then GC.Collect()
         use stream = Files.now (FileSystem.openRead path)
         let program = Host.Load stream
+        DotElm.Core.Testing.Program <- program.GetType().Assembly
         protocol.WriteLine "ready"
         protocol.Flush()
         program, Unfinished.forgetIn (program.GetType().Assembly)

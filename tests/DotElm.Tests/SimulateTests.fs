@@ -1,0 +1,90 @@
+/// `Simulate`, as a project uses it in its own tests.
+module DotElm.Tests.SimulateTests
+
+open System.IO
+open DotElm.Tests.NewTests
+open Xunit
+
+let private orders add =
+    $"""module Orders exposing (add, all)
+
+import FileSystem
+import Task exposing (Task)
+
+
+add : String -> Task String ()
+add name =
+    {add}
+
+
+all : Task String (List String)
+all =
+    FileSystem.readLines "orders"
+"""
+
+let private suite body =
+    $"""module OrdersTest exposing (suite)
+
+import FileSystem
+import Orders
+import Simulate
+import Task exposing (Task)
+import Test exposing (Test)
+
+
+suite : Test
+suite =
+{body}
+
+
+save : String -> Task String String
+save name =
+    Orders.add name |> Task.map (\_ -> name)
+"""
+
+let private survives =
+    "    Simulate.test \"a confirmed order survives a power cut\" <| do
+        confirmed <- Simulate.powerCutDuring [ save \"tea\", save \"coffee\" ]
+        saved <- Orders.all
+        Simulate.check \"nothing confirmed is lost\"
+            (List.all (\\name -> List.member name saved) confirmed)"
+
+let private tested add body code (expected: string list) =
+    inFolder (fun folder ->
+        dotelm folder [ "new"; "shop" ] |> expect 0 "Made shop"
+        let shop = Path.Combine(folder, "shop")
+        dotelm shop [ "install"; "dotelm/filesystem" ] |> expect 0 ""
+        dotelm shop [ "install"; "dotelm/simulate" ] |> expect 0 ""
+        File.WriteAllText(Path.Combine(shop, "src", "Orders.elm"), orders add)
+        File.WriteAllText(Path.Combine(shop, "tests", "OrdersTest.elm"), suite body)
+        let answer = dotelm shop [ "test"; "--project"; "." ]
+        for text in expected do
+            expect code text answer)
+
+[<Fact>]
+let ``a confirmed line survives a power cut`` () =
+    tested "FileSystem.appendLine \"orders\" name" survives 0 [ "passed" ]
+
+/// The whole text is written again each time, and read before that, but the second order forgets the first.
+[<Fact>]
+let ``a confirmed order that gets lost is found, with the seed and what happened`` () =
+    tested "FileSystem.write \"orders\" (name ++ \"\\n\")" survives 1 [
+        "nothing confirmed is lost"
+        "Seed 1. What happened:"
+        "rename a temporary file to orders"
+        "flush the folder of the program"
+        "the power goes off"
+        "the computer starts again"
+    ]
+
+[<Fact>]
+let ``a failure that nobody handles fails the test, and so does a power cut that cannot be`` () =
+    tested "Task.fail (\"no \" ++ name)" survives 1 [ "no tea" ]
+    let overflow =
+        "Task.succeed () |> Task.andThen (\\_ -> Task.fail (String.fromInt (9223372036854775807 + String.length name)))"
+    tested overflow survives 1 [ "The program stopped."; "Seed 1. What happened:" ]
+    let unchecked =
+        "    Simulate.test \"nothing happens\" <| do
+        _ <- Simulate.powerCutDuring [ save \"tea\" ]
+        Task.succeed ()"
+    tested "Task.succeed ()" unchecked 1 [ "nothing was changed there" ]

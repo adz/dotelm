@@ -22,7 +22,7 @@ let private start folder (arguments: string list) =
     arguments |> List.iter start.ArgumentList.Add
     Process.Start start
 
-let private dotelm folder arguments =
+let internal dotelm folder arguments =
     use running = start folder arguments
     let output, errors = running.StandardOutput.ReadToEndAsync(), running.StandardError.ReadToEndAsync()
     if not (running.WaitForExit 120_000) then
@@ -30,14 +30,14 @@ let private dotelm folder arguments =
         failwith $"{arguments} did not end."
     running.ExitCode, output.Result, errors.Result
 
-let private inFolder (work: string -> unit) =
+let internal inFolder (work: string -> unit) =
     let folder = Directory.CreateTempSubdirectory "dotelm-new-"
     try
         work folder.FullName
     finally
         folder.Delete true
 
-let private expect code (part: string) (result: int * string * string) =
+let internal expect code (part: string) (result: int * string * string) =
     let found, output, errors = result
     Assert.True((found = code), $"{found}: {output}{errors}")
     Assert.Contains(part, output + errors)

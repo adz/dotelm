@@ -66,7 +66,7 @@ let ``the same seed gives the same story`` () =
 [<Fact>]
 let ``a seed means the same in every run of the tests`` () =
     let found = String.Concat [ for seed in 1L .. 40L -> string (fst (counted (ordered seed))) ]
-    Assert.Equal("1111111111122121111111112111111111112111", found)
+    Assert.Equal("1111111111111121111111112111111111111111", found)
 
 [<Fact>]
 let ``with a seed, waiting for something real is a fault`` () =
@@ -102,6 +102,32 @@ let ``what wakes at one moment wakes in any order, and what wakes earlier goes f
         List.ofSeq story
     let found = [ for seed in 1L .. 50L -> woken seed ] |> List.distinct |> List.sort
     Assert.Equal<string list list>([ [ "a"; "b"; "late" ]; [ "b"; "a"; "late" ] ], found)
+
+/// Work that is over at once goes on without a wait in .NET, and other work comes back later. A seed must not notice.
+[<Fact>]
+let ``work of a simulated service gives the same story whether it is over at once or later`` () =
+    let told (seed: int64) (wait: unit -> Threading.Tasks.Task) =
+        let story = List<string>()
+        let step name : Work<Unit> =
+            let work =
+                Axial.Flow.fromTask (fun _ -> task {
+                    do! wait ()
+                    lock story (fun () -> story.Add name)
+                    return Unit()
+                })
+            Task<_, _>(Flows.Simulated work)
+        let three name =
+            step (name + "1") |> andThen (fun _ -> step (name + "2")) |> andThen (fun _ -> step (name + "3"))
+        let work =
+            [ "a"; "b"; "c" ]
+            |> List.map (fun name -> spawn (three name) |> andThen (fun _ -> now Unit))
+            |> List.reduce (fun first next -> first |> andThen (fun _ -> next))
+            |> andThen (fun _ -> sleep 10.)
+        run (ordered seed) work |> ignore
+        List.ofSeq story
+    for seed in 1L .. 30L do
+        let atOnce = told seed (fun () -> Threading.Tasks.Task.CompletedTask)
+        Assert.Equal<string list>(atOnce, told seed (fun () -> Threading.Tasks.Task.Delay 1))
 
 /// Each process does some work on other threads, which takes a different time in each run, and tells of it.
 [<Fact>]

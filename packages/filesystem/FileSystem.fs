@@ -84,6 +84,9 @@ type FileSystem =
     static member Services(services: Services) =
         FileSystem.On(services, Axial.FileSystem.FileSystem.live, false, Folders.flushed)
 
+    [<AddsSimulatedServices>]
+    static member Simulated(services: Services) = FileSystem.Services(services, SimulatedDisk(services.Get<Power>()))
+
     /// For a run that a seed decides: the disk is the given one.
     static member Services(services: Services, disk: SimulatedDisk) =
         FileSystem.On(services, disk.FileSystem, true, disk.FlushFolder)

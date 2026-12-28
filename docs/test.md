@@ -60,6 +60,59 @@ tests run. A failure is run again in a new process, and is reported as `inconsis
 Generating values may take 2 seconds and shrinking another 2, or 100,000 steps. When shrinking stops early the failure is
 still reported, and says that a smaller failing value may exist.
 
+## Tests of tasks
+
+A `Task` can be tested in a simulated computer, with `dotelm install dotelm/simulate`. Its clock skips the waiting, and its
+disk is empty at first. The test runs 200 times, each time with another number, the seed. The seed decides which of the
+things that are ready goes first, and when the power goes off:
+
+```elm
+module OrdersTest exposing (suite)
+
+import Orders
+import Simulate
+import Task exposing (Task)
+import Test exposing (Test)
+
+
+suite : Test
+suite =
+    Simulate.test "a confirmed order survives a power cut" <| do
+        confirmed <- Simulate.powerCutDuring [ save "tea", save "coffee" ]
+        saved <- Orders.all
+        Simulate.check "nothing confirmed is lost"
+            (List.all (\name -> List.member name saved) confirmed)
+
+
+save : String -> Task String String
+save name =
+    Orders.add name |> Task.map (\_ -> name)
+```
+
+The test fails when the task fails for one seed. Here `Orders.add` wrote only the new order and forgot the others:
+
+```text
+    nothing confirmed is lost
+
+    Seed 1. What happened:
+
+        make a temporary file
+        write to a temporary file
+        flush a temporary file
+        rename a temporary file to orders
+        flush the folder of the program
+        make a temporary file
+        write to a temporary file
+        flush a temporary file
+        rename a temporary file to orders
+        flush the folder of the program
+        the power goes off
+        the computer starts again
+```
+
+The seeds are always the same 200, so the test gives the same answer each time. Files from `FileSystem` are simulated. A task
+that needs something else, such as the network, can't be tested this way yet.
+
 ## Snapshots
 
 A snapshot compares text that a test makes, such as a rendered page, with a file that you approved:

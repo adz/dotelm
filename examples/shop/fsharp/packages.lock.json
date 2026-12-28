@@ -107,8 +107,8 @@
       "dotelm.core": {
         "type": "Project",
         "dependencies": {
-          "DotElm.Runtime": "[1.0.0, )",
-          "DotElm.Tasks": "[1.0.0, )"
+          "DotElm.Runtime": "[0.1.0, )",
+          "DotElm.Tasks": "[0.1.0, )"
         }
       },
       "dotelm.runtime": {
@@ -118,20 +118,20 @@
         "type": "Project",
         "dependencies": {
           "Axial": "[0.19.1, )",
-          "DotElm.Runtime": "[1.0.0, )",
+          "DotElm.Runtime": "[0.1.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
       },
       "example.money": {
         "type": "Project",
         "dependencies": {
-          "DotElm.Core": "[1.0.0, )"
+          "DotElm.Core": "[0.1.0, )"
         }
       },
       "example.stock": {
         "type": "Project",
         "dependencies": {
-          "DotElm.Core": "[1.0.0, )",
+          "DotElm.Core": "[0.1.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
       },

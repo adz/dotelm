@@ -330,6 +330,13 @@ public sealed class ElmPackageAttribute(string name) : Attribute
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class AddsServicesAttribute : Attribute;
 
+/// <summary>
+/// Marks a public static method from <c>Services</c> to <c>Services</c> that adds a simulated version of what a library
+/// needs, for tests that <c>Simulate</c> runs. The services already have a <c>Seed</c> and a <c>Power</c>.
+/// </summary>
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class AddsSimulatedServicesAttribute : Attribute;
+
 /// <summary>A compiled program.</summary>
 public abstract class ElmImage
 {

@@ -52,6 +52,7 @@ let image
                 yield Path.Combine(Project.libraries, forTests)
                 yield Path.Combine(Project.libraries, path)
                 yield Path.Combine(Project.libraries, "packages", path)
+                yield Path.Combine(Project.libraries, "test-packages", path)
                 yield! beside |> Option.toList |> List.map (fun root -> Path.Combine(root, path))
             ]
             |> List.map FileSystem.readAllText

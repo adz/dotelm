@@ -24,6 +24,8 @@ computer stops. The first line makes the file, and its folder. A line can't have
 
 If the program was stopped while it wrote the last line, that line has no end. It is taken away first.
 
+After a failure the whole line may still be there, as when the disk fails in the last step.
+
 ## delete
 
 ```elm
@@ -65,3 +67,6 @@ write : String -> String -> Task String ()
 
 Gives a file this text instead of what it had. Whoever reads it gets all of the old text or all of the new, also
 when the program is stopped halfway. It makes the file and its folder when they aren't there.
+
+When this is done the text is on the disk, and stays there when the computer stops. After a failure the file has the old
+text or the new.

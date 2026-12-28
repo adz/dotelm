@@ -20,6 +20,7 @@
   <Project Path="packages/connection/DotElm.Connection.fsproj" />
   <Project Path="packages/control/DotElm.Control.fsproj" />
   <Project Path="packages/filesystem/DotElm.Files.fsproj" />
+  <Project Path="test-packages/simulate/DotElm.Simulate.fsproj" />
   <Project Path="packages/settings/DotElm.Start.fsproj" />
   <Project Path="packages/web/DotElm.Web.fsproj" />
   <Project Path="examples/modbus/device/Example.Modbus.Device.fsproj" />

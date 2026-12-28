@@ -238,6 +238,11 @@ public static class RealStock
 `dotelm run` calls every method with `AddsServices`. A host of your own gives what it likes, such as a
 stock that a test fills: [dotnet.md](dotnet.md#hosting-a-whole-program).
 
+For [tests of tasks](test.md#tests-of-tasks), a library can bring a simulated service too, in a method with
+`AddsSimulatedServices`. The services that it gets already have a `Power`. The simulated service calls `Step` before each
+change that it makes, with a few words for the story of a failed test. `Step` fails when the power is off. The `Seed` of
+the `Power` decides everything that chance would, and `WhenRestarted` takes what is lost when the computer starts again.
+
 ## Say what it needs and what it does
 
 | Attribute | Means | Without it |

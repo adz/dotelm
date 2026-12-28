@@ -10,21 +10,27 @@ open Axial.FileSystem
 open DotElm.Cli.Host
 open DotElm.Programs
 
-/// The folders of those that come with the tool.
-let official =
+let private foldersIn name =
     FileSystem.getDirectories
-        (Path.Combine(AppContext.BaseDirectory, "libraries", "packages"))
+        (Path.Combine(AppContext.BaseDirectory, "libraries", name))
         "*"
         SearchOption.TopDirectoryOnly
     |> Flow.map (Array.sort >> List.ofArray)
     |> Host.run
     |> Result.defaultWith (string >> failwith)
 
+/// The folders of those that come with the tool.
+let official = foldersIn "packages"
+
+/// The folders of those that only tests can use, because they need the test library.
+let officialForTests = foldersIn "test-packages"
+
 /// The .NET code of some of them.
 let officialCode = [
     typeof<DotElm.Connection.Raw>.Assembly
     typeof<DotElm.Control.Loop>.Assembly
     typeof<DotElm.Files.Disk>.Assembly
+    typeof<DotElm.Simulate.Simulation>.Assembly
     typeof<DotElm.Start.ISettings>.Assembly
     typeof<DotElm.Terminal.ITerminal>.Assembly
     typeof<DotElm.Web.IListen>.Assembly

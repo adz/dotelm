@@ -14,7 +14,11 @@ let private known: Flow<Host, string, Map<string, string> * Map<string, string>>
     let! elm = Catalogs.packages Project.libraries [ "library-signatures" ]
     let! own = Libraries.official |> Flow.traverse Catalogs.package
     let! forTests = Catalogs.packages Project.libraries [ "verification-signatures"; "verification-tests" ]
-    let always = own |> List.choose id |> List.fold (fun all (name, version) -> Map.add name version all) elm
+    let! ownForTests = Libraries.officialForTests |> Flow.traverse Catalogs.package
+    let andOwn packages others =
+        packages |> List.choose id |> List.fold (fun all (name, version) -> Map.add name version all) others
+    let always = andOwn own elm
+    let forTests = andOwn ownForTests forTests
     return always, forTests |> Map.filter (fun name _ -> not (always.ContainsKey name))
 }
 

@@ -54,8 +54,8 @@ type private Naming =
 /// power goes off, the seed decides how much of the rest is there. A new file is safe with its first flush, as on ext4,
 /// XFS and Btrfs. A new name for a file, and its removal, may be lost.
 [<Sealed>]
-type SimulatedDisk(seed: int64) as this =
-    let random = DotElm.Core.Seed seed
+type SimulatedDisk(power: DotElm.Core.Power) as this =
+    let random = power.Seed
     let apply (names: Dictionary<string, Content>) naming =
         match naming with
         | Named(path, content) -> names[path] <- content
@@ -70,40 +70,49 @@ type SimulatedDisk(seed: int64) as this =
     let mutable safeNames = Dictionary<string, Content>()
     let pending = List<Naming>()
     let parent path = Path.GetDirectoryName(path: string)
+    /// A path as a person knows it: from the current folder, and without the random part of the name that a file has
+    /// until it is whole.
+    let shown (path: string) =
+        match Path.GetRelativePath(Environment.CurrentDirectory, path), Path.GetExtension path with
+        | ".", _ -> "of the program"
+        | _, ".tmp" -> "a temporary file"
+        | short, _ -> short
     let folders = HashSet<string>()
     let rec makeFolder path = if not (isNull path) && folders.Add path then makeFolder (parent path)
     // Paths without a beginning mean the same as they do for Axial.
     do makeFolder Environment.CurrentDirectory
-    let mutable steps = 0
-    let mutable cutAt = Int32.MaxValue
+    let mutable failing = 0
     let fileSystem = lazy SimulatedCalls.Make this
     let name naming =
         apply names naming
         pending.Add naming
 
-    member _.FileSystem = fileSystem.Value
-    /// How often something was changed on this disk.
-    member _.Steps = steps
-    member _.IsOff = steps >= cutAt
-    /// The power goes off in place of the change with this number, counted from 0.
-    member _.CutAt
-        with set step = cutAt <- step
-
-    /// The computer starts again, with what was safe and what the seed lets it have of the rest.
-    member _.Restart() =
+    let restart () =
         for naming in Seq.take (random.Pick(pending.Count + 1)) pending do
             apply safeNames naming
         pending.Clear()
         for content in HashSet safeNames.Values do
             content.Lose random.Pick
         names <- Dictionary safeNames
-        cutAt <- Int32.MaxValue
+    // The computer starts again with what was safe, and what the seed lets it have of the rest.
+    do power.WhenRestarted(Action restart)
 
-    member private _.Running() = if steps >= cutAt then raise (IOException "The computer is off.")
+    /// The disk of a computer with nothing else in it.
+    new(seed: int64) = SimulatedDisk(DotElm.Core.Power(DotElm.Core.Seed seed))
+
+    member _.FileSystem = fileSystem.Value
+    member _.Power = power
+
+    /// Of a hundred changes, so many fail, as on a disk that is full or worn. The seed decides which. What fails while
+    /// it is written may be there in part.
+    member _.Failing
+        with set percent = failing <- percent
+
+    member private _.Running() = power.Check()
     /// Before each change: here the power may go off.
-    member private this.Step() =
-        this.Running()
-        steps <- steps + 1
+    member private _.Step(what: string) =
+        power.Step what
+        if failing > 0 && random.Pick 100 < failing then raise (IOException "The disk is full.")
 
     member internal _.Full path = Path.GetFullPath(path: string)
     member private this.Find path =
@@ -127,19 +136,19 @@ type SimulatedDisk(seed: int64) as this =
         |]
     member internal this.MakeFolder path =
         if not (this.HasFolder path) then
-            this.Step()
+            this.Step $"make the folder {shown path}"
             makeFolder (this.Full path)
     member internal this.Delete path =
-        this.Step()
+        this.Step $"delete {shown path}"
         if names.ContainsKey(this.Full path) then name (Removed(this.Full path))
     member internal this.Move(source, target, overwrite) =
-        this.Step()
+        this.Step $"rename {shown source} to {shown target}"
         this.Find source |> ignore
         if not overwrite && this.HasFile target then raise (IOException $"There is a file {target} already.")
         name (Moved(this.Full source, this.Full target))
     /// The names in a folder are safe, with what happened to them in this order.
     member internal this.FlushFolder folder =
-        this.Step()
+        this.Step $"flush the folder {shown folder}"
         let isIn path = parent path = this.Full folder
         let isHere =
             function
@@ -159,14 +168,20 @@ type SimulatedDisk(seed: int64) as this =
             raise (DirectoryNotFoundException $"No folder for {path}")
         | _ -> ()
         if not isThere then
-            this.Step()
+            this.Step $"make {shown path}"
             name (Named(path, Content()))
         let content = names[path]
         let change what =
-            this.Step()
-            content.Do what
+            try
+                this.Step $"write to {shown path}"
+                content.Do what
+            with _ when not power.IsOff ->
+                match what with
+                | Wrote(position, bytes) -> content.Do(Wrote(position, bytes[.. random.Pick(bytes.Length + 1) - 1]))
+                | Resized _ -> ()
+                reraise ()
         let flush () =
-            this.Step()
+            this.Step $"flush {shown path}"
             content.Flush()
             // The file's first name is on the disk with it.
             pending

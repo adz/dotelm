@@ -297,7 +297,8 @@ let private forTests: Flow<Host, string, Given list> = flow {
     let at name = Path.Combine(Project.libraries, name)
     let! signatures = under (at "verification-signatures") "library-signatures" "*.txt"
     let! support = under (at "verification-support") "verification-support" "*.*"
-    return signatures @ support
+    let! own = Libraries.officialForTests |> Flow.traverse library
+    return signatures @ support @ List.concat own
 }
 
 /// The test library as it runs tests: with a module more that starts them, and with calls that tell how far it is. Each

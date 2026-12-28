@@ -11,6 +11,9 @@ public static class Testing
 
     public static System.Action<string, string> Recorded { get; set; }
 
+    /// The program whose tests run, for what needs to know its libraries.
+    public static System.Reflection.Assembly Program { get; set; }
+
     /// Gives a snapshot to the program that runs the tests, or says that none is listening.
     [Elm("Elm.Kernel.Test.record")]
     public static bool Record(string name, string content)

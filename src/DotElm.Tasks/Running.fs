@@ -38,6 +38,57 @@ type Seed(number: int64) =
     member _.Pick(limit: int) = int (next () % uint64 limit)
     member internal _.Any() = int64 (next () >>> 1)
 
+/// The power of a simulated computer, which can go off before any change that a simulated service makes.
+[<Sealed>]
+type Power(seed: Seed) =
+    let mutable steps = 0
+    let mutable cutAt = Int32.MaxValue
+    let restarts = List<Action>()
+    let story = List<string>()
+    let whenOff = List<TaskCompletionSource>()
+    let mutable isTold = false
+    let tell () =
+        if not isTold then story.Add "the power goes off"
+        isTold <- true
+    /// Decides what happens when things go wrong.
+    member _.Seed = seed
+    /// How many changes were begun.
+    member _.Steps = steps
+    member _.IsOff = steps >= cutAt
+    /// The power goes off as soon as so many changes were made since the beginning.
+    member _.CutAt
+        with set step = cutAt <- step
+    /// What happened, for whoever has to understand a failure.
+    member _.Story = story
+    /// Completes when the power goes off.
+    member _.Off(stop: CancellationToken) : System.Threading.Tasks.Task =
+        // Without the option that goes on by way of the thread pool, which a run on one thread cannot see.
+        let off = TaskCompletionSource()
+        stop.Register(fun () -> off.TrySetCanceled stop |> ignore) |> ignore
+        whenOff.Add off
+        off.Task
+    /// Nothing goes on when the power is off.
+    member _.Check() = if steps >= cutAt then raise (IO.IOException "The computer is off.")
+    /// A service says this before each change that it makes. It fails when the power is off.
+    member this.Step(what: string) =
+        this.Check()
+        story.Add what
+        steps <- steps + 1
+        if this.IsOff then
+            tell ()
+            for off in whenOff.ToArray() do
+                off.TrySetResult() |> ignore
+            whenOff.Clear()
+    /// What a service does when the computer starts again.
+    member _.WhenRestarted work = restarts.Add work
+    member _.Restart() =
+        for work in restarts do
+            work.Invoke()
+        cutAt <- Int32.MaxValue
+        tell ()
+        isTold <- false
+        story.Add "the computer starts again"
+
 /// Runs what is ready one at a time, whoever's thread that is on: in the order it came, or in the one of a seed.
 type internal Turns(seed: Seed voption) =
     let inOrder = ConcurrentQueue<Action>()
@@ -50,7 +101,9 @@ type internal Turns(seed: Seed voption) =
             if ready.Count = 0 then
                 null
             else
-                let at = seed.Pick ready.Count
+                // Where there is no choice the seed isn't used. Outside work comes back in one turn or in several,
+                // which depends on how long it takes.
+                let at = if ready.Count = 1 then 0 else seed.Pick ready.Count
                 let work = ready[at]
                 ready[at] <- ready[ready.Count - 1]
                 ready.RemoveAt(ready.Count - 1)
@@ -562,7 +615,9 @@ type Flows =
             if world.Process.Run.IsOrdered then
                 let turns = world.Process.Run.Turns
                 turns.Hold()
-                work
+                // The turn makes everything around this wait, also when the work is over at once. .NET would go
+                // straight on then, and otherwise take a turn for each thing that waited.
+                Flows.Turn(world, work)
                 |> Flow.exit
                 |> Flow.map (fun exit ->
                     turns.LetGo()

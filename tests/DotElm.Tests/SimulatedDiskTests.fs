@@ -57,12 +57,12 @@ let ``a simulated disk answers as a real one`` () =
 
 /// Adds lines until the power goes off at a change of the disk, and gives the ones that were confirmed.
 let private adding (disk: SimulatedDisk) seed step =
-    disk.CutAt <- step
+    disk.Power.CutAt <- step
     let confirmed = List<string>()
     for line in [ "one"; "two"; "drei \u00fc"; "four" ] do
         match runWith (on seed disk) (FileSystem.AppendLine("orders", line)) with
         | Ok _ -> confirmed.Add line
-        | Error _ -> Assert.True disk.IsOff
+        | Error _ -> Assert.True disk.Power.IsOff
     List.ofSeq confirmed
 
 [<Fact>]
@@ -71,11 +71,11 @@ let ``a line that was confirmed is there after the power went off, at whatever m
     let all = adding whole 1L Int32.MaxValue
     Assert.Equal(4, all.Length)
     let mutable unfinished = 0
-    for step in 0 .. whole.Steps - 1 do
+    for step in 0 .. whole.Power.Steps - 1 do
         for seed in 1L .. 40L do
             let disk = SimulatedDisk seed
             let confirmed = adding disk seed step
-            disk.Restart()
+            disk.Power.Restart()
             let saved =
                 match runWith (on seed disk) (FileSystem.ReadLines "orders") with
                 | Ok lines -> List.ofArray (lines.ToArray())
@@ -100,11 +100,11 @@ let ``a text is the old one or the new one after the power went off, at whatever
             let disk = SimulatedDisk seed
             Assert.Equal(Ok(DotElm.Unit()), write disk seed "old")
             // What came before is safe: this is about the second text alone.
-            disk.Restart()
+            disk.Power.Restart()
             let before = text (runWith (on seed disk) (FileSystem.Read "settings"))
-            disk.CutAt <- disk.Steps + step
+            disk.Power.CutAt <- disk.Power.Steps + step
             write disk seed "new and longer" |> ignore
-            disk.Restart()
+            disk.Power.Restart()
             let after = text (runWith (on seed disk) (FileSystem.Read "settings"))
             if after <> before && after <> "text new and longer" then
                 failwith $"seed {seed}, change {step}: '{before}' became '{after}'"
@@ -120,7 +120,7 @@ let ``a text that was confirmed is there after the power went off`` () =
             let write text = runWith (on seed disk) (FileSystem.Write("settings", text))
             Assert.Equal(Ok(DotElm.Unit()), write "old")
             Assert.Equal(Ok(DotElm.Unit()), write "new")
-            disk.Restart()
+            disk.Power.Restart()
             match text (runWith (on seed disk) (FileSystem.Read "settings")) with
             | "text new" -> ()
             | other -> $"seed {seed}: {other}"
@@ -133,5 +133,49 @@ let ``a file that was deleted stays away after the power went off`` () =
         let disk = SimulatedDisk seed
         Assert.Equal(Ok(DotElm.Unit()), runWith (on seed disk) (FileSystem.AppendLine("orders", "one")))
         Assert.Equal(Ok(DotElm.Unit()), runWith (on seed disk) (FileSystem.Delete "orders"))
-        disk.Restart()
+        disk.Power.Restart()
         Assert.Equal("none", text (runWith (on seed disk) (FileSystem.Read "orders")))
+
+/// The last step of what is refused may be the one that fails, and then it is there all the same, but whole.
+[<Fact>]
+let ``on a disk that fails now and then, every confirmed line is there, and no half ones`` () =
+    let mutable refused = 0
+    for seed in 1L .. 300L do
+        let disk = SimulatedDisk seed
+        let lines = List<string * bool>()
+        for number in 1..12 do
+            disk.Failing <- 25
+            let line = $"line {number}"
+            let isConfirmed =
+                runWith (on seed disk) (FileSystem.AppendLine("orders", line)) |> Microsoft.FSharp.Core.Result.isOk
+            lines.Add(line, isConfirmed)
+            if not isConfirmed then refused <- refused + 1
+            disk.Failing <- 0
+            if number = 6 then disk.Power.Restart()
+            let saved = shown (runWith (on seed disk) (FileSystem.ReadLines "orders"))
+            let found = saved.Split('|', StringSplitOptions.RemoveEmptyEntries)
+            let expected = [
+                for line, isConfirmed in lines do
+                    if isConfirmed || Array.contains line found then line
+            ]
+            if List.ofArray found <> expected then failwith $"seed {seed}: of {List.ofSeq lines} there is {saved}"
+    Assert.InRange(refused, 500, 3000)
+
+[<Fact>]
+let ``on a disk that fails now and then, a text is the last one confirmed or one refused after it`` () =
+    let mutable refused = 0
+    for seed in 1L .. 300L do
+        let disk = SimulatedDisk seed
+        let mutable possible = [ "none" ]
+        for number in 1..12 do
+            disk.Failing <- 15
+            let next = $"text number {number}"
+            match runWith (on seed disk) (FileSystem.Write("settings", next)) with
+            | Ok _ -> possible <- [ "text " + next ]
+            | Error _ ->
+                refused <- refused + 1
+                possible <- "text " + next :: possible
+            disk.Failing <- 0
+            let saved = text (runWith (on seed disk) (FileSystem.Read "settings"))
+            if not (List.contains saved possible) then failwith $"seed {seed}: '{saved}' is none of {possible}"
+    Assert.InRange(refused, 300, 3000)
