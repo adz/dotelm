@@ -92,6 +92,41 @@ let ``what the search found is told by the check after it`` () =
                 false)
         waitUntil "what the search found" isTold)
 
+[<Fact>]
+let ``the checker that stays keeps what it found for a check after its end`` () =
+    inProject (fun folder write ->
+        leaveOne folder
+        // An answer that only the one that stays can have kept.
+        write (code "result <= 5" "min 4 wanted")
+        let mutable said = ""
+        let isTold () =
+            said <- tool [ "check"; "--project"; folder ] |> snd
+            not (said.Contains "Now looking")
+        waitUntil "what the search found" isTold
+        let note = Resident.noteOf folder
+        let id = Diagnostics.Process.GetProcessById(int ((File.ReadAllText note).Split(' ')[1]))
+        File.Delete note
+        Assert.True(id.WaitForExit 20000)
+        Assert.Equal((0, said), tool [ "check"; "--project"; folder ])
+        Assert.False(File.Exists note, "nothing had to be checked again, so nobody stays"))
+
+[<Fact>]
+let ``the checker that stays says what keeps files from being a program`` () =
+    inProject (fun folder _ ->
+        leaveOne folder
+        let alike (part: string) =
+            let asked = tool [ "check"; "--project"; folder ]
+            Assert.Equal(tool [ "check"; "--project"; folder; "--alone" ], asked)
+            Assert.Equal(2, fst asked)
+            Assert.Contains(part, snd asked)
+        let again = Path.Combine(folder, "tests", "Shelf.elm")
+        Directory.CreateDirectory(Path.GetDirectoryName again) |> ignore
+        File.Copy(Path.Combine(folder, "src", "Shelf.elm"), again)
+        alike "Module names must be unique"
+        File.Delete again
+        File.Delete(Path.Combine(folder, "src", "Shelf.elm"))
+        alike "There are no Elm files")
+
 let private isRunning note =
     let access = Pipes.PipeOptions.CurrentUserOnly
     use client = new Pipes.NamedPipeClientStream(".", Resident.pipeOf note, Pipes.PipeDirection.InOut, access)

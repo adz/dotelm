@@ -510,21 +510,23 @@ let private checkOnce library (checker: Everything.Checker) (sources: SourceFile
         | Error reason -> Some [ Resident.Aside reason; Resident.Code 2 ]
     { First = first; More = more; Found = fun () -> None }
 
-/// Prints what a check says. `keep` is given the notices and the words of a good one.
-let private tell (keep: string list * string -> unit) =
+/// Passes on what a check says. `keep` is given the notices and the words of a good one.
+let private told (keep: string list * string -> unit) (toOutput: string -> unit) (toErrors: string -> unit) =
     let notices, words = ResizeArray<string>(), Text.StringBuilder()
     let say said =
         match said with
         | Resident.Text part ->
             words.Append part |> ignore
-            Say.text part
+            toOutput part
         | Resident.Aside part ->
             notices.Add(part.TrimEnd())
-            Say.asideLine (part.TrimEnd())
+            toErrors (part.TrimEnd())
         | Resident.Code 0 -> keep (List.ofSeq notices, words.ToString())
-        | Resident.Later -> Say.line "Now looking for rules that are missing. Check again to see what was found."
+        | Resident.Later -> toOutput "Now looking for rules that are missing. Check again to see what was found.\n"
         | Resident.Code _ -> ()
     say
+
+let private tell keep = told keep Say.text Say.asideLine
 
 let private makeChecker (options: Options) (surroundings: Surroundings) library isAskedAgain =
     let project, assemblies = options["--project"], assemblies options
@@ -547,6 +549,15 @@ let private watchEverything (checker: Everything.Checker) project everywhere =
     |> ignore
     0
 
+/// What keeps these files from being a program at all.
+let private unusable project (sources: SourceFile list) =
+    if sources.IsEmpty then
+        Some $"""There are no Elm files under {Path.Combine(project, "src")}."""
+    elif sources |> List.countBy _.Id |> List.exists (fun (_, count) -> count > 1) then
+        Some "Module names must be unique across src/, checks/ and tests/. Rename a duplicate module."
+    else
+        None
+
 /// Answers for as long as someone asks. Its files are read again for each question.
 let private stay (options: Options) surroundings (place: Remembered.Place) =
     let project, library = options["--project"], libraryOf options
@@ -557,18 +568,34 @@ let private stay (options: Options) surroundings (place: Remembered.Place) =
     /// The last program that was searched to the end, and what that gave.
     let mutable searched: (SourceFile list * Resident.Said list) option = None
     let check everywhere : Resident.Check * (unit -> bool) =
+        let cannot reason : Resident.Check * (unit -> bool) =
+            let said = [ Resident.Aside reason; Resident.Code 2 ]
+            { First = (fun () -> said); More = (fun _ -> None); Found = fun () -> None }, (fun () -> false)
         match read () with
+        | Error unread -> cannot (string unread)
         | Ok sources ->
-            let check = checkOnce library checker sources everywhere
-            let more go =
-                let found = check.More go
-                found |> Option.iter (fun found -> searched <- Some(sources, found))
-                found
-            let before () = searched |> Option.filter (fst >> (=) sources) |> Option.map snd
-            { check with More = more; Found = before }, (fun () -> read () = Ok sources)
-        | Error unread ->
-            let unread = [ Resident.Aside(string unread); Resident.Code 2 ]
-            { First = (fun () -> unread); More = (fun _ -> None); Found = fun () -> None }, (fun () -> false)
+            match unusable project sources with
+            | Some reason -> cannot reason
+            | None ->
+                let check = checkOnce library checker sources everywhere
+                let mutable first = []
+                let answer () =
+                    first <- check.First()
+                    first
+                let more go =
+                    // Made here, as it takes a moment and by now the first answer has been given.
+                    let last = LastAnswer(options, sources)
+                    let isSameTool = memoryOf options |> Option.exists (fun now -> now.Key = place.Key)
+                    let keep = if isSameTool then last.Keep else ignore
+                    let found = check.More go
+                    found
+                    |> Option.iter (fun found ->
+                        searched <- Some(sources, found)
+                        // Whoever asked has left by now. This is for a check after this process has ended.
+                        List.iter (told keep ignore ignore) (first @ found))
+                    found
+                let before () = searched |> Option.filter (fst >> (=) sources) |> Option.map snd
+                { First = answer; More = more; Found = before }, (fun () -> read () = Ok sources)
     use stop = new DotElm.StopSignals()
     Resident.stay project (Resident.nameOf place.Key) check |> _.RunSynchronously(Host.live, stop.Token) |> ignore
     0
@@ -593,40 +620,41 @@ let private sayCheck (check: Resident.Check) say everywhere (stays: unit -> bool
         List.iter say more
         List.pick codeOf more
 
-let private checkEverything (options: Options) (surroundings: Surroundings) =
-    let project = options["--project"]
+/// A check by this process, or what a check of the same program said before.
+let private checkHere (options: Options) (surroundings: Surroundings) (place: Remembered.Place option) =
+    let project, has = options["--project"], options.ContainsKey
     let sources = read (Project.checks project)
-    if sources.IsEmpty then
-        problem $"""There are no Elm files under {Path.Combine(project, "src")}."""
-    elif sources |> List.countBy _.Id |> List.exists (fun (_, count) -> count > 1) then
-        problem "Module names must be unique across src/, checks/ and tests/. Rename a duplicate module."
-    else
-        let has = options.ContainsKey
+    match unusable project sources with
+    | Some reason -> problem reason
+    | None ->
         let everywhere = has "--all"
-        let goesOn = has "--watch" || has "--stay"
         let last = LastAnswer(options, sources)
-        let place = if has "--alone" || goesOn then None else memoryOf options
-        let stays () = place.IsSome && Resident.start () |> Host.get
-        let alone () =
+        match (if everywhere || has "--watch" then None else last.Find()) with
+        | Some(notices, words) ->
+            List.iter Say.asideLine notices
+            Say.text words
+            0
+        | None ->
             let library = libraryOf options
             use checker = makeChecker options surroundings library (has "--watch")
             if has "--watch" then
                 noticed library sources |> ignore
                 watchEverything checker project everywhere
             else
+                let stays () = place.IsSome && Resident.start () |> Host.get
                 sayCheck (checkOnce library checker sources everywhere) (tell last.Keep) everywhere stays
-        match (if everywhere || goesOn then None else last.Find()), memoryOf options with
-        | Some(notices, words), _ ->
-            List.iter Say.asideLine notices
-            Say.text words
-            0
-        | None, Some place when has "--stay" -> stay options surroundings place
-        | None, _ ->
-            let running =
-                place
-                |> Option.bind (fun place ->
-                    Resident.ask project (Resident.nameOf place.Key) everywhere (tell last.Keep) |> Host.get)
-            running |> Option.defaultWith alone
+
+let private checkEverything (options: Options) (surroundings: Surroundings) =
+    let project, has = options["--project"], options.ContainsKey
+    match memoryOf options with
+    | Some place when has "--stay" -> stay options surroundings place
+    | place ->
+        let place = if has "--alone" || has "--watch" then None else place
+        // Whoever stays reads the files itself, so it is asked before anything is read here. It keeps what it finds.
+        place
+        |> Option.bind (fun place ->
+            Resident.ask project (Resident.nameOf place.Key) (has "--all") (tell ignore) |> Host.get)
+        |> Option.defaultWith (fun () -> checkHere options surroundings place)
 
 /// The services of this machine and those that libraries add.
 let private servicesOf (assemblies: Reflection.Assembly list) =

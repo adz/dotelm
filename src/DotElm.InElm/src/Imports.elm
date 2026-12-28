@@ -354,8 +354,8 @@ bringIn context qualifier contract items imported =
     let
         qualified =
             { imported
-                | values = imported.values |> addAll (Scope.qualify qualifier) contract.values
-                , types = imported.types |> addAll (Scope.qualify qualifier) contract.types
+                | values = imported.values |> Scope.qualifyAll qualifier contract.values
+                , types = imported.types |> Scope.qualifyAll qualifier contract.types
             }
     in
     case items of
@@ -367,19 +367,10 @@ bringIn context qualifier contract items imported =
 
         Just ExposeAll ->
             { qualified
-                | values = qualified.values |> addAll Scope.expose contract.values
-                , types = qualified.types |> addAll Scope.expose contract.types
-                , operators = qualified.operators |> addAll Scope.expose contract.operators
+                | values = qualified.values |> Scope.exposeAll contract.values
+                , types = qualified.types |> Scope.exposeAll contract.types
+                , operators = qualified.operators |> Scope.exposeAll contract.operators
             }
-
-
-addAll :
-    (String -> Candidate { info | name : GlobalName } -> scope -> scope)
-    -> Dict String { info | name : GlobalName }
-    -> scope
-    -> scope
-addAll add infos scope =
-    infos |> Dict.foldl (\text info -> add text (known info)) scope
 
 
 exposeFrom : Context -> Interface -> Located Exposed -> Imported -> Imported

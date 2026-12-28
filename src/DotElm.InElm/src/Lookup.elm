@@ -147,10 +147,10 @@ outside :
     -> Imported
     -> String
     -> (GlobalName -> OriginKey)
-    -> Scope info
+    -> Scope { info | name : GlobalName }
     -> QualifiedName
     -> Reports
-    -> ( Answer info, Reports )
+    -> ( Answer { info | name : GlobalName }, Reports )
 outside context imported kind key scope ((At range parts) as name) reports =
     case parts of
         [ text ] ->
@@ -174,10 +174,10 @@ outsideQualified :
     -> Imported
     -> String
     -> (GlobalName -> OriginKey)
-    -> Scope info
+    -> Scope { info | name : GlobalName }
     -> QualifiedName
     -> Reports
-    -> ( Answer info, Reports )
+    -> ( Answer { info | name : GlobalName }, Reports )
 outsideQualified context imported kind key scope ((At range parts) as name) reports =
     case List.reverse parts of
         text :: before ->
