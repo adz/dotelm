@@ -715,7 +715,7 @@ let ``programs made at the same time do not disturb each other, nor files with a
         File.WriteAllText(Path.Combine(folder, "shop/src/Main.elm"), "module Main exposing (main)\n\n" + main)
         let own = Path.Combine(folder, "app.c")
         File.WriteAllText(own, "mine")
-        let build _ = dotelm folder [ "build"; "--project"; "shop"; "--target"; "native"; "--out"; "app" ]
+        let build _ = dotelm folder [ "build"; "--project"; "shop"; "--target"; "c"; "--out"; "app" ]
         for code, said in Array.Parallel.map build [| 1..4 |] do
             Assert.True((code = 0), said)
         Assert.Equal("42", run (Path.Combine(folder, "app")) [])
@@ -734,7 +734,7 @@ let ``the build command makes a native program`` () =
         let main body =
             $"module Main exposing (main)\n\nimport Euro\nimport FlatArray\nimport Task\nimport Terminal\n\n\n{body}\n"
         let command task = main $"main =\n    Terminal.command ({task} |> Task.map (\\_ -> 0))"
-        let build out = dotelm folder [ "build"; "--project"; "shop"; "--target"; "native"; "--out"; out ]
+        let build out = dotelm folder [ "build"; "--project"; "shop"; "--target"; "c"; "--out"; out ]
         let refused (expected: string) text =
             write "shop/src/Main.elm" text
             let code, said = build "out/refused"
@@ -764,8 +764,7 @@ let ``the build command makes a native program`` () =
             Directory.GetFiles(Path.Combine(folder, "out")) |> Array.map Path.GetFileName
         )
         // Without gcc, and then with a clang that is really gcc.
-        let onlyIn tools out =
-            dotelmIn tools folder [ "build"; "--project"; "shop"; "--target"; "native"; "--out"; out ]
+        let onlyIn tools out = dotelmIn tools folder [ "build"; "--project"; "shop"; "--target"; "c"; "--out"; out ]
         let tools = Directory.CreateDirectory(Path.Combine(folder, "tools")).FullName
         let code, said = onlyIn tools "out/refused"
         Assert.Equal(1, code)
@@ -779,10 +778,10 @@ let ``the build command makes a native program`` () =
         main "main =\n    3" |> refused "Main.main is something else"
         command "Terminal.write \"\""
         |> _.Replace("import Euro", "import Process").Replace("Terminal.write \"\"", "Process.sleep 1")
-        |> refused "Native programs cannot use this yet: Process.sleep."
+        |> refused "A program through C cannot use this yet: Process.sleep."
         command "Terminal.write (Json.Encode.encode 0 Json.Encode.null)"
         |> _.Replace("import Euro", "import Json.Encode")
-        |> refused "Native programs cannot use this yet: elm/json.")
+        |> refused "A program through C cannot use this yet: elm/json.")
 
 /// Every one of 300,000 steps makes something new, in 1 MB.
 [<Fact>]

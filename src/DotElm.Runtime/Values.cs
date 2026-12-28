@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
@@ -444,5 +445,30 @@ public static class Host
         return image.Main is IElmProgram program
             ? await program.Run(services, stop)
             : throw new InvalidOperationException("This program's main is not something that runs.");
+    }
+
+    /// <summary>The exit code of a program that cannot go on. Native programs have the same.</summary>
+    const int CannotGoOn = 3;
+
+    /// <summary>What a process does that is there for one program: runs it until it ends or is told to stop, and gives
+    /// the exit code. One that cannot go on says why and where.</summary>
+    public static int RunToEnd(ElmImage image, Services services)
+    {
+        using var stop = new StopSignals();
+        try
+        {
+            return Run(image, services, stop.Token).GetAwaiter().GetResult();
+        }
+        catch (OperationCanceledException) when (stop.Token.IsCancellationRequested)
+        {
+            return stop.Code;
+        }
+        // A debugger wants the exception itself.
+        catch (Exception problem) when (!Debugger.IsAttached)
+        {
+            // Only its own trace can explain a fault in .NET code.
+            Console.Error.WriteLine(problem is ElmFault ? problem.Message : problem);
+            return CannotGoOn;
+        }
     }
 }

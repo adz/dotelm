@@ -68,6 +68,7 @@
     <Compile Include="Mcp.fs" />
     <Compile Include="ReleaseGate.fs" />
     <Compile Include="RunAgain.fs" />
+    <Compile Include="Standalone.fs" />
     <Compile Include="Usage.fs" />
     <Compile Include="Resident.fs" />
     <Compile Include="Program.fs" />

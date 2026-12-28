@@ -67,6 +67,7 @@
     <Compile Include="CheckTests.fs" />
     <Compile Include="ResidentTests.fs" />
     <Compile Include="QuickTests.fs" />
+    <Compile Include="ExeTests.fs" />
     <Compile Include="NewTests.fs" />
     <Compile Include="AnyResultTests.fs" />
     <Compile Include="RuleRequirementTests.fs" />

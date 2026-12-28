@@ -106,4 +106,4 @@ add request =
 - **Files**, such as pictures and uploads: a body is text.
 - **Signing in**: there are headers to build it with, and no library for it.
 - **Code in the browser**: a page has links and forms, and no events.
-- **Native programs** can't use this library.
+- **Programs through C** (`--target c`) can't use this library. With `--as exe` the server is one file.

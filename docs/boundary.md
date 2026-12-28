@@ -263,5 +263,5 @@ method written by hand is listed when it [says what it does](foreign.md#say-what
 ## What does not work
 
 - Ports. A program that uses one is told so when it is made.
-- Libraries with .NET code in native programs ([targets.md](targets.md)).
+- Libraries with .NET code in programs through C ([targets.md](targets.md)).
 - .NET code in the project itself: only a library may have it (R010).

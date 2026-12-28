@@ -1,0 +1,214 @@
+# Commands
+
+Everything that `dotelm` can do. `dotelm COMMAND --help` says the same.
+`--timings` with any command tells at the end how long each of its steps took.
+
+```text
+dotelm new DIR [--control]        starts a project
+dotelm install PACKAGE            lets the project in this folder use a package, such as dotelm/web
+dotelm check --project .          is the program right? Types, rules and tests in one answer; --watch goes on
+dotelm run --project .            builds and runs it; arguments for the program come after --
+dotelm format --project .         lays the code out
+dotelm docs                      what there is to use; dotelm docs Dict for one module, dotelm docs Dict.insert for all
+                                 about one name, and dotelm docs --search TEXT to find one
+dotelm build --project . --out FILE    makes a .NET library; with --as exe a program that runs by itself, and with
+                                 --target c one without any .NET
+
+Also: approve, bind, convert, effects, inspect, language-server, mcp, messages, mutate, prepare, prove, replay, serve
+and test.
+dotelm COMMAND --help tells all of one.
+```
+
+## approve
+
+```text
+dotelm approve --project DIR [--test ID]
+    Runs the tests and writes what DotElm.Snapshot recorded to tests/snapshots/. Nothing else writes those files.
+```
+
+## bind
+
+```text
+dotelm bind LIST --library DIR [--check]
+    Writes an Elm foreign module and the C# behind it for the .NET methods that the JSON file LIST names, in the library
+    folder DIR. Every call is a Task Failure, a pure one a Result Failure. --check says whether the files are current.
+```
+
+## build
+
+```text
+dotelm build --project DIR --out FILE [--target dotnet] [--as dll] [--release] [--main Main.main]
+    [--name NAME] [--format text|msbuild] [--library DIR]... [--assembly FILE]... [--short-paths]
+    Makes a .NET assembly: a program that runs the value after --main, or without it one that .NET code calls. A library
+    is a folder with elm.json, and an assembly is the .NET code of one. Debuggers find the sources by their whole paths;
+    with --short-paths the same sources give the same bytes in any folder. With --release every condition and check must
+    be proved first (the full check); one that is not may be released only when release-exceptions.json lists it with a
+    reason.
+dotelm build --project DIR --as exe [--aot] --out FILE [--release] [--main Main.main] [--library DIR]...
+    [--assembly FILE]...
+    Makes one file that runs by itself, where no .NET is installed: the value after --main, or Main.main. All of .NET is
+    in it, some 85 MB. With --aot it is compiled to machine code first, which makes it small and quick to start, but not
+    every .NET library works that way. A settings.json is read from beside it. This needs the .NET SDK, which downloads
+    parts the first time, and --aot needs gcc or clang as well.
+dotelm build --project DIR --target c --out FILE [--release] [--main Main.main] [--library DIR]...
+    Makes one file that runs by itself, through C, without any .NET. It needs gcc or clang. Linux only so far. The value
+    after --main is a Terminal.Command. A part of the library that these programs do not have yet is an error that
+    names it.
+dotelm build --project DIR --pipe NAME [--main Main.main] [--name NAME] [--format text|json]
+    Checks, builds and loads a development image in the running compiler. The last good version stays when a build
+    fails.
+```
+
+## check
+
+```text
+dotelm check --project DIR [--watch] [--all] [--alone] [--library DIR]... [--assembly FILE]...
+    Says whether the program is right: its types, its rules and its tests in one answer, and then which changes to it no
+    rule or test would notice. With --watch it answers again whenever a file is saved. Exits with 1 when something is
+    wrong. A rule that is tested but not proved is told, and stops only a release. What was proved and tested before is
+    remembered in DIR/obj, and changes are tried only in what is new; with --all they are tried in the whole program.
+    A checker stays in the background for ten minutes, which makes the next answer quick and looks for missing rules
+    meanwhile: check again to see them. With --alone none stays, and one command does it all.
+dotelm check --project DIR (--pipe NAME | --fresh) [--format text|json] [--library DIR]...
+    Only the types of DIR/src, with the running compiler or from nothing. Exits with 1 when the code has errors.
+```
+
+## convert
+
+```text
+dotelm convert (--to-comments | --from-comments) (--project DIR | FILE ... | --stdin)
+    Converts proof conditions to standard Elm comments, or restores checked syntax.
+```
+
+## docs
+
+```text
+dotelm docs [MODULE | MODULE.name | name] [--search TEXT] [--project DIR] [--library DIR]... [--out DIR]
+    What there is to use: every module, what one has, or all about one name, with its type and examples. --search finds
+    names, types such as "String -> Maybe Int", and words in descriptions. In a folder with an elm.json it tells about
+    the project's own modules too, even when they have mistakes. --out writes it all as Markdown pages.
+```
+
+## effects
+
+```text
+dotelm effects --project DIR [--main Main.main] [--library DIR]... [--assembly FILE]...
+    [--format text|json]
+    Lists what the program can do to the world outside, each with the .NET function and a place that uses it, and the
+    services its host must give it. Without --main it covers everything the modules expose. It only informs.
+```
+
+## format
+
+```text
+dotelm format --project DIR [--check] [FILE or DIR ...]
+    Formats src/, checks/ and tests/, or the given files and folders.
+dotelm format --stdin
+    Formats standard input to standard output.
+```
+
+## inspect
+
+```text
+dotelm inspect --project DIR [--format text|json] (look|uses|run|check|prove|test|mutate) [JSON-arguments]
+    One inspect operation as a command. The JSON arguments are the same object the MCP tools take.
+```
+
+## install
+
+```text
+dotelm install PACKAGE... [--project DIR]
+    Names each package in the project's elm.json. A project can only import from the packages that are named there.
+```
+
+## language-server
+
+```text
+dotelm language-server [--project DIR] [--library DIR]...
+    Serves an editor over standard input and output. Without --project it finds the elm.json around what the
+    editor opens.
+```
+
+## mcp
+
+```text
+dotelm mcp --project DIR [--library DIR]... [--assembly FILE]...
+    Serves the look, uses, run, check, prove, test, mutate and format tools as an MCP server over stdin and stdout.
+```
+
+## messages
+
+```text
+dotelm messages GRAMMAR --out DIR [--check]
+    Writes an Elm module that reads and writes the messages of a protocol, which the file GRAMMAR describes. --check
+    says whether the module is current.
+```
+
+## mutate
+
+```text
+dotelm mutate --project DIR [--count N] [--seed N] [--format text|json]
+    [--library DIR]...
+    Changes the code and its conditions one small step at a time and proves each changed version. Says which
+    changes were caught, and which passed every condition: one is missing there. A missed change is no failure.
+```
+
+## new
+
+```text
+dotelm new DIR [--control]
+    Starts a project in the new folder DIR: a small program that checks and runs, with a rule, a test and instructions
+    for coding agents. With --control it is a control program with a pretend plant.
+```
+
+## prepare
+
+```text
+dotelm prepare
+    Makes the quick compiler, which takes a minute or two and gcc or clang. `build` and `run` use it from then on. Linux
+    only so far. The installer does this.
+```
+
+## prove
+
+```text
+dotelm prove --project DIR [--full] [--format text|json] [--library DIR]...
+    [--review FILE [--since REF]]
+    Checks type rules and exposed Bool properties. --review writes what changed in rules, conditions and checks since
+    the git commit REF, or lists them all without --since. Exit 0: all proved; 1: refuted or unknown; 2: request error.
+```
+
+## replay
+
+```text
+dotelm replay FILE --project DIR --logic Module.name
+    Runs the logic over a control program's recording and says whether it decides the same.
+```
+
+## run
+
+```text
+dotelm run --project DIR [--main Main.main] [--watch] [-- ARGUMENT...]
+    Builds the program and runs it until it ends or is stopped, as by Ctrl+C. An unchanged program is not built again:
+    it is kept in DIR/obj. With --watch it starts again from the beginning when its code changes; a version with errors
+    is told, and the one before runs on.
+```
+
+## serve
+
+```text
+dotelm serve --project DIR --pipe NAME [--library DIR]... [--assembly FILE]...
+    Keeps a compiler running for the project, until it is stopped with Ctrl+C.
+```
+
+## test
+
+```text
+dotelm test --project DIR [--test ID] [--seed N] [--count N] [--format text|json]
+    Runs exposed Test.Test values under tests/ with the bundled upstream package in isolated, bounded workers.
+```
+
+## Libraries
+
+Every command also uses the libraries that DIR/dotelm.json names, as in { "libraries": [ "../plant" ] }, and
+builds the .NET code of each when it has changed. So --library and --assembly are only for others.

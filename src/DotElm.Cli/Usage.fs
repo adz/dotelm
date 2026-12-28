@@ -12,9 +12,11 @@ dotelm run --project .            builds and runs it; arguments for the program 
 dotelm format --project .         lays the code out
 dotelm docs                      what there is to use; dotelm docs Dict for one module, dotelm docs Dict.insert for all
                                  about one name, and dotelm docs --search TEXT to find one
-dotelm build --project . --out FILE    makes a .NET assembly, or with --target native a program that needs no .NET
+dotelm build --project . --out FILE    makes a .NET library; with --as exe a program that runs by itself, and with
+                                 --target c one without any .NET
 
-Also: approve, bind, convert, effects, language-server, mcp, messages, mutate, prepare, prove, replay, serve, test.
+Also: approve, bind, convert, effects, inspect, language-server, mcp, messages, mutate, prepare, prove, replay, serve
+and test.
 dotelm COMMAND --help tells all of one.
 """
 
@@ -35,18 +37,23 @@ dotelm run --project DIR [--main Main.main] [--watch] [-- ARGUMENT...]
     Builds the program and runs it until it ends or is stopped, as by Ctrl+C. An unchanged program is not built again:
     it is kept in DIR/obj. With --watch it starts again from the beginning when its code changes; a version with errors
     is told, and the one before runs on.
-dotelm build --project DIR --out FILE [--release] [--main Main.main] [--name NAME] [--format text|msbuild]
-    [--library DIR]... [--assembly FILE]... [--short-paths]
+dotelm build --project DIR --out FILE [--target dotnet] [--as dll] [--release] [--main Main.main]
+    [--name NAME] [--format text|msbuild] [--library DIR]... [--assembly FILE]... [--short-paths]
     Makes a .NET assembly: a program that runs the value after --main, or without it one that .NET code calls. A library
     is a folder with elm.json, and an assembly is the .NET code of one. Debuggers find the sources by their whole paths;
     with --short-paths the same sources give the same bytes in any folder. With --release every condition and check must
     be proved first (the full check); one that is not may be released only when release-exceptions.json lists it with a
     reason.
-dotelm build --project DIR --target native --out FILE [--release] [--main Main.main] [--library DIR]...
-    Makes a program that runs without .NET, through C, with gcc or clang. Linux only so far. The value after --main is a
-    Terminal.Command. A part of the library that native programs do not have yet is an error that names it. The first
-    time takes a minute or two, as the compiler for it is made then.
-    With --timings any command tells at the end how long each of its steps took.
+dotelm build --project DIR --as exe [--aot] --out FILE [--release] [--main Main.main] [--library DIR]...
+    [--assembly FILE]...
+    Makes one file that runs by itself, where no .NET is installed: the value after --main, or Main.main. All of .NET is
+    in it, some 85 MB. With --aot it is compiled to machine code first, which makes it small and quick to start, but not
+    every .NET library works that way. A settings.json is read from beside it. This needs the .NET SDK, which downloads
+    parts the first time, and --aot needs gcc or clang as well.
+dotelm build --project DIR --target c --out FILE [--release] [--main Main.main] [--library DIR]...
+    Makes one file that runs by itself, through C, without any .NET. It needs gcc or clang. Linux only so far. The value
+    after --main is a Terminal.Command. A part of the library that these programs do not have yet is an error that
+    names it.
 dotelm build --project DIR --pipe NAME [--main Main.main] [--name NAME] [--format text|json]
     Checks, builds and loads a development image in the running compiler. The last good version stays when a build
     fails.
@@ -106,13 +113,30 @@ Every command also uses the libraries that DIR/dotelm.json names, as in { "libra
 builds the .NET code of each when it has changed. So --library and --assembly are only for others.
 """
 
+/// Each way to give a command, without the word `dotelm`, after the name of the command.
+let private said =
+    ("\n" + commands).Split("\ndotelm ", StringSplitOptions.RemoveEmptyEntries)
+    |> Array.map (fun part -> part.Split([| ' '; '\n' |])[0], part.Trim())
+
 /// All that is said of one command, or the overview when there is no such command.
 let about (command: string) =
-    let parts = commands.Split("\ndotelm ") |> Array.map (fun part -> part.Trim())
-    let said = parts |> Array.map (fun part -> if part.StartsWith "dotelm " then part.Substring 7 else part)
-    let found = said |> Array.filter (fun part -> part.Split([| ' '; '\n' |])[0] = command)
+    let found = said |> Array.filter (fst >> (=) command) |> Array.map snd
     if found.Length = 0 then
         $"There is no command {command}.\n\n{overview}"
     else
         let text = found |> Array.map (fun part -> $"dotelm {part}\n") |> String.concat ""
         if text.Contains "--library" then text + aboutLibraries else text
+
+/// The same as a page of the documents.
+let page () =
+    let one name =
+        let ways = said |> Array.filter (fst >> (=) name) |> Array.map (fun (_, part) -> $"dotelm {part}\n")
+        String.concat "" [ $"\n## {name}\n\n```text\n"; String.concat "" ways; "```\n" ]
+    String.concat "" [
+        "# Commands\n\n"
+        "Everything that `dotelm` can do. `dotelm COMMAND --help` says the same.\n"
+        "`--timings` with any command tells at the end how long each of its steps took.\n\n"
+        $"```text\n{overview}```\n"
+        yield! said |> Array.map fst |> Array.distinct |> Array.sort |> Array.map one
+        $"\n## Libraries\n{aboutLibraries}"
+    ]

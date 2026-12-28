@@ -20,8 +20,8 @@ description = "Install dotelm for this user, in ~/.local"
 run = "scripts/install.sh"
 
 [tasks.accept]
-description = "Record the current prover answers and emitted-code hashes as expected; review the diff before committing"
-run = "DOTELM_ACCEPT=1 dotnet test tests/DotElm.Tests -v q -m:1 -nr:false --filter 'FullyQualifiedName~AnswerTests|FullyQualifiedName~EmittedTests'"
+description = "Record the current prover answers, emitted-code hashes and page of commands as expected; review the diff before committing"
+run = "DOTELM_ACCEPT=1 dotnet test tests/DotElm.Tests -v q -m:1 -nr:false --filter 'FullyQualifiedName~AnswerTests|FullyQualifiedName~EmittedTests|FullyQualifiedName~DocsTests'"
 
 [tasks.publish-aot-client]
 description = "Publish the native-AOT check --pipe client"

@@ -30,8 +30,9 @@ place is 2 to 47 times faster in nine of the ten; Elm wins where list functions 
 ([running-speed.md](docs/running-speed.md)). It runs on Linux with .NET 10 or 11. There is no package to download yet:
 `scripts/install.sh` makes it from this repository and installs it.
 
-**Native programs** need no .NET: `dotelm build --target native` makes them through C, on Linux so far. The compiler for
-them is written in Elm and made the same way. Part of the library is still missing there
+**Programs that run by themselves:** `dotelm build --as exe` makes one file for a computer without .NET, and with `--aot` a
+small one that starts at once. `--target c` makes one through C, without any .NET, on Linux so far. The compiler
+itself is written in Elm and made that way. Part of the library is still missing for `--target c`
 ([targets.md](docs/targets.md)). The .NET output stays, for programs that live in a .NET host.
 
 Start with `dotelm new shop`. Its instructions ask an AI agent for a program and tests. Conditions are there for the
@@ -54,6 +55,7 @@ sign and no proof.
 | --- | --- |
 | [Getting started](docs/getting-started.md) | Set up, prove a module, find a missing condition, build |
 | [Library reference](docs/library/README.md) | Every module and function, with types and examples; also `dotelm docs` |
+| [Commands](docs/commands.md) | Every command and its options |
 | [Programs](docs/programs.md) | A whole small program: input, output, files and tests |
 | [Web pages](docs/web.md) | A program that answers browsers: pages, forms and JSON |
 | [The language](docs/language.md) | What source is accepted, and exactly what it means |
@@ -69,7 +71,7 @@ sign and no proof.
 | [Tools for agents](docs/inspect.md) | MCP tools to look inside, run, check, prove and mutate a project |
 | [Formatting](docs/format.md) | `dotelm format`: one layout for all Elm code |
 | [Debugging](docs/debugging.md) | Breakpoints and faults at Elm source lines |
-| [What a project becomes](docs/targets.md) | A native program, or a part of a .NET one, and how to link libraries |
+| [What a project becomes](docs/targets.md) | A program of its own or a part of a .NET one, and how to link libraries |
 | [Elm in .NET](docs/dotnet.md) | Calling Elm from C# or F#, and building with MSBuild |
 | [Calling .NET from Elm](docs/boundary.md) | A library around a NuGet package, from start to finish |
 | [Packages](docs/packages.md) | `dotelm install`, and where Elm's packages differ from a browser |

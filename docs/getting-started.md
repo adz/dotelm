@@ -32,7 +32,8 @@ The computer needs a C library (glibc) at least as new as where the package was 
 | --- | --- |
 | Check, prove, test and run Elm | Nothing |
 | Build F# or C# code of your own | The .NET SDK |
-| `dotelm build --target native` | gcc or clang |
+| Make a program that runs without .NET installed: `dotelm build --as exe` | The .NET SDK; with `--aot` gcc or clang too |
+| Make one without any .NET: `dotelm build --target c` | gcc or clang |
 
 `dotelm` uses the .NET that `DOTNET_ROOT` names, or else the first one on the PATH or in the usual folders that has version
 10 or 11. Where it has both, it runs on 10.
@@ -198,8 +199,8 @@ dotelm build --project . --out out/Stock.dll
 ```
 
 `format` lays out `src/`, `checks/` and `tests/` in the one standard layout. `build` makes a .NET assembly that C# or F#
-calls ([dotnet.md](dotnet.md)); `--main Main.main` makes a program instead, and `--name Stock` names it. With `--target native` the
-program needs no .NET; [targets.md](targets.md) compares the choices. `--release` refuses to build until every
+calls ([dotnet.md](dotnet.md)); `--name Stock` names it. With `--as exe` you get a program that runs by
+itself, and with `--target c` one without any .NET; [targets.md](targets.md) compares them. `--release` refuses to build until every
 condition and check is proved, or listed with a reason in `release-exceptions.json` ([checks.md](checks.md#release-builds)).
 
 Add `--timings` to any command to see how long each step took. The steps are .NET activities of the source `DotElm`, so

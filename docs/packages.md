@@ -42,7 +42,7 @@ JavaScript refuses gives `Nothing`.
 - In a repeated group, a group inside it keeps what it matched last. JavaScript forgets it at each round.
 - `split` stops where the pattern matches no characters twice in one place. In a browser it never ends.
 - Two `Regex` are equal when they have the same pattern and options.
-- Native programs cannot use this package yet.
+- Programs through C (`--target c`) cannot use this package yet.
 
 ## elm/html and elm/virtual-dom
 
@@ -57,7 +57,7 @@ script, a handler written as text, or an address that starts one.
 - In the text of a `style` element, a space or `\` goes after a `<` that would start a tag.
 - An element or attribute with a name that a browser refuses, such as one with a space, is a fault, as it is there.
 - `Html.Lazy` makes its part at once.
-- Native programs cannot use these packages yet.
+- Programs through C (`--target c`) cannot use these packages yet.
 
 ## elm/file
 

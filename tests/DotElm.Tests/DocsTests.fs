@@ -133,3 +133,10 @@ let ``the reference pages are what the sources say`` () =
             Assert.True((kept[name] = text), $"docs/library/{name} is old: run dotelm docs --out docs/library")
     finally
         folder.Delete true
+
+/// `mise run accept` writes it.
+[<Fact>]
+let ``the page of commands is what the tool says`` () =
+    let page = Path.Combine(root, "docs", "commands.md")
+    if Environment.GetEnvironmentVariable "DOTELM_ACCEPT" = "1" then File.WriteAllText(page, DotElm.Cli.Usage.page ())
+    Assert.Equal(DotElm.Cli.Usage.page (), File.ReadAllText page)

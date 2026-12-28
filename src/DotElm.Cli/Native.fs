@@ -91,7 +91,7 @@ let private explained (reason: string) =
             | _ -> name
         let names = [ for line in without -> named (line.Substring missing.Length) ]
         let names = names |> List.distinct |> String.concat ", "
-        others @ [ $"Native programs cannot use this yet: {names}. Leave --target out for a program that .NET runs." ]
+        others @ [ $"A program through C cannot use this yet: {names}. `--as exe` without `--target c` can." ]
         |> String.concat "\n"
 
 let private noCompiler =

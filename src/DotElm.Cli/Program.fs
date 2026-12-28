@@ -2,7 +2,6 @@ module DotElm.Cli.Program
 
 open System
 open System.IO
-open System.Runtime.ExceptionServices
 open System.Text.Json
 open System.Text.Json.Nodes
 open System.Text.RegularExpressions
@@ -27,9 +26,10 @@ let private options (arguments: string list) : Options option =
         match arguments with
         | [] -> Some found
         | ("--fresh" | "--full" | "--short-paths" as name) :: rest
-        | ("--release" | "--watch" | "--all" | "--alone" | "--stay" as name) :: rest -> read (found.Add(name, "")) rest
+        | ("--release" | "--watch" | "--all" | "--alone" | "--stay" | "--aot" as name) :: rest ->
+            read (found.Add(name, "")) rest
         | ("--library" | "--assembly" as name) :: value :: rest -> read (add name value found) rest
-        | ("--project" | "--out" | "--main" | "--name" | "--target" | "--pipe" as name) :: value :: rest
+        | ("--project" | "--out" | "--main" | "--name" | "--target" | "--as" | "--pipe" as name) :: value :: rest
         | ("--format" | "--count" | "--seed" | "--test" as name) :: value :: rest
         | ("--review" | "--since" as name) :: value :: rest -> read (found.Add(name, value)) rest
         | _ -> None
@@ -410,7 +410,7 @@ let private purpose (options: Options) =
     | Some main -> Assembled.Run main
     | None -> Assembled.Call
 
-/// `build --target native`.
+/// `build --target c`.
 let private buildNative (options: Options) =
     let main = options |> Map.tryFind "--main" |> Option.defaultValue "Main.main"
     let library = libraryOf options
@@ -691,31 +691,6 @@ let private settingsOf (options: Options) (surroundings: Surroundings) =
             }
     }
 
-/// The exit code of a program that cannot go on. Native programs have the same.
-[<Literal>]
-let private CannotGoOn = 3
-
-/// Runs a program until it ends or is stopped, and gives its exit code.
-let private runImage (image: byte array) (services: DotElm.Services) =
-    use stop = new DotElm.StopSignals()
-    let program =
-        Flow.fromTask (fun token -> DotElm.Host.Run(DotElm.Host.Load(new MemoryStream(image)), services, token))
-    match program.RunSynchronously((), stop.Token) with
-    | Exit.Success code -> code
-    | Exit.Failure Cause.Interrupt when stop.Token.IsCancellationRequested -> stop.Code
-    // A debugger wants the exception itself.
-    | Exit.Failure(Cause.Die error) when Diagnostics.Debugger.IsAttached ->
-        ExceptionDispatchInfo.Throw error
-        CannotGoOn
-    | Exit.Failure(Cause.Die(:? DotElm.ElmFault as fault)) ->
-        Say.asideLine fault.Message
-        CannotGoOn
-    // A fault in .NET code, which only its own trace can explain.
-    | Exit.Failure(Cause.Die error) ->
-        Say.asideLine (string error)
-        CannotGoOn
-    | Exit.Failure cause -> failwith (Cause.prettyPrint Never.absurd cause)
-
 let private runMain (options: Options) = options |> Map.tryFind "--main" |> Option.defaultValue "Main.main"
 
 let private buildAssembly (options: Options) =
@@ -726,6 +701,42 @@ let private buildAssembly (options: Options) =
     match Assembled.build place name options["--project"] library sources (purpose options) with
     | Ok image -> writeMaking options["--out"] image 0
     | Error errors -> sayErrors options sources errors
+
+/// `build --as exe`.
+let private buildExe (options: Options) =
+    let project, library = options["--project"], libraryOf options
+    let sources = read (Project.sources project) |> noticed library
+    let run = Assembled.Run(runMain options)
+    match Assembled.build (place project) Standalone.Image project library sources run with
+    | Error errors -> sayErrors options sources errors
+    | Ok image ->
+        let kind = if options.ContainsKey "--aot" then Standalone.Kind.AheadOfTime else Standalone.Kind.WithDotnet
+        match Standalone.make project kind (assemblies options) library.Code image options["--out"] |> Host.run with
+        | Error reason ->
+            Say.asideLine reason
+            1
+        | Ok warnings ->
+            if not warnings.IsEmpty then
+                Say.asideLine "Parts of its .NET code may not work with --aot. Try them, or leave --aot out:"
+                List.iter Say.asideLine warnings
+            0
+
+/// What `build` makes, and with what, or why there is no such thing.
+let private builder (options: Options) : Result<Options -> int, string> =
+    let given name usual = options |> Map.tryFind name |> Option.defaultValue usual
+    let target = given "--target" "dotnet"
+    let isC, isAot = (target = "c"), options.ContainsKey "--aot"
+    match target, given "--as" (if isC then "exe" else "dll") with
+    | "c", _ when not (OperatingSystem.IsLinux()) ->
+        Error "A program through C can only be made on Linux so far. `--as exe` makes one with .NET inside."
+    | "c", "dll" -> Error "--target c always makes a program that runs by itself. Leave --as out."
+    | "c", "exe" when isAot -> Error "With --target c a program is always compiled ahead of time. Leave --aot out."
+    | "c", "exe" -> Ok buildNative
+    | "dotnet", "dll" when isAot -> Error "--aot is for a program that runs by itself: add --as exe."
+    | "dotnet", "dll" -> Ok buildAssembly
+    | "dotnet", "exe" -> Ok buildExe
+    | ("c" | "dotnet"), other -> Error $"--as is dll or exe, not {other}."
+    | other, _ -> Error $"--target is dotnet or c, not {other}."
 
 let private buildToRun (options: Options) library sources =
     let place = place options["--project"]
@@ -773,7 +784,7 @@ let private run (options: Options) (surroundings: Surroundings) =
         | Error code -> code
         | Ok program ->
             List.iter Say.asideLine program.Notices
-            runImage program.Image (services ())
+            DotElm.Host.RunToEnd(DotElm.Host.Load(new MemoryStream(program.Image)), services ())
 
 /// `serve`: keeps the compiler for one project until Ctrl+C.
 let private serve (options: Options) =
@@ -933,19 +944,10 @@ let rec private answer (surroundings: Surroundings) (arguments: string list) : i
         | "build", Some options when
             options.ContainsKey "--project" && options.ContainsKey "--out" && not (options.ContainsKey "--pipe")
             ->
-            let target = options |> Map.tryFind "--target" |> Option.defaultValue "dotnet"
-            if target <> "dotnet" && target <> "native" then
-                problem (Usage.about command)
-            elif target = "native" && not (OperatingSystem.IsLinux()) then
-                problem "Native programs can only be made on Linux so far. Leave --target out for one that .NET runs."
-            elif target = "dotnet" && not (options.ContainsKey "--release") then
-                buildAssembly options
-            else if options.ContainsKey "--release" && not (releaseGate options surroundings) then
-                1
-            elif target = "native" then
-                buildNative options
-            else
-                buildAssembly options
+            match builder options with
+            | Error reason -> problem reason
+            | Ok _ when options.ContainsKey "--release" && not (releaseGate options surroundings) -> 1
+            | Ok build -> build options
         | "effects", Some options when options.ContainsKey "--project" -> effects options
         | "prove", Some options when options.ContainsKey "--project" ->
             let format = options |> Map.tryFind "--format" |> Option.defaultValue "text"

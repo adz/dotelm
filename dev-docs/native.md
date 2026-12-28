@@ -1,6 +1,6 @@
-# Native programs
+# Programs through C
 
-`dotelm build --target native` makes a program that needs no .NET, through C. What works in one is in
+`dotelm build --target c` makes a program that needs no .NET, through C. What works in one is in
 [targets.md](../docs/targets.md). This page says how it is made.
 
 - .NET stays, for programs in a .NET host, for proofs and for `dotelm check`.
@@ -153,7 +153,7 @@ It is a row of words in the C, so nothing is made while the program runs. Not wh
 ## Programs with effects
 
 `Terminal`, `FileSystem` and `Connection`, which is TCP, work in C. A program is `Compiler.compiled` and `native/program.c` after it.
-`Native.fs` does that for `dotelm build --target native`, and keeps the compiler as a program in `libraries/native/made`
+`Native.fs` does that for `dotelm build --target c`, and keeps the compiler as a program in `libraries/native/made`
 beside the tool.
 
 A task is a small record of what it is: a result, an error, a function for what comes after another task, or something to
