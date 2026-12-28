@@ -37,7 +37,9 @@
     <Compile Include="DoTests.fs" />
     <Compile Include="NeedsTests.fs" />
     <Compile Include="StayingTests.fs" />
+    <Compile Include="Edits.fs" />
     <Compile Include="ProvingAgainTests.fs" />
+    <Compile Include="TestingAgainTests.fs" />
     <Compile Include="ServiceTests.fs" />
     <Compile Include="CodesTests.fs" />
     <Compile Include="VersionsTests.fs" />
