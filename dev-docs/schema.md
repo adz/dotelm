@@ -8,7 +8,9 @@ nobody wrote. It has no schemas for recursive types yet.
 
 ## Considered, not built
 
-On 25 December 2026 the decision was to have only the library, and to think about the rest first.
+On 25 December 2026 the decision was to have only the library, and to think about the rest first. Since 28 December the
+second of these is wanted, after the rules on records: the compiler makes the schema from the type and its rules. How that
+looks in a program is still to be agreed, and nothing of it is built.
 
 **A command that writes a schema once.** `dotelm schema Shop.Order` would print the schema of a type, or put it into a
 file, as `dotelm bind` does for .NET libraries. The result is code of the project: it can be read, reviewed and
@@ -30,9 +32,7 @@ changed.
 **General code that runs in the compiler.** Pure functions could make any code from types. It does far more than
 schemas need, makes every build depend on running a program, and what it makes is harder to find for a reader.
 
-The order that follows: use the library in a real program first. Count how many schemas it has, and how often one had
-to change with its type. If writing them is a burden, the command is next. The other two need a reason that the
-command does not answer.
+The last one still needs a reason that the others do not answer.
 
 ## Not measured
 

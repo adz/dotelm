@@ -312,7 +312,7 @@ it saves only the first of the faults in a row:
 
 ```text
 Reading the inputs failed: the level sensor does not answer. The outputs are safe. The last 38 scans are in
-/home/me/tank/recordings/2026-12-23T08-40-56-949.recording.jsonl.
+/home/me/tank/recordings/2026-12-23T08-40-56-949.recording.jsonl. Trying again every 1000 milliseconds.
 ```
 
 The file has a line for how it ended and what the logic remembered before the first scan. Then each scan has a line, with

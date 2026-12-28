@@ -465,11 +465,12 @@ RecordFlux is nearest. Named values, sizes in bits, the two folders of recorded 
 be reached come from it. Its code is proved, where here only the state machines are. It has one byte order for a message, no
 text up to a mark, no negative numbers and no time limits, and its state machines are a second language beside Elm.
 
-## Before it is built
+## What comes next
 
-1. Write the driver, so that the state machines in [examples/protocol](../examples/protocol) reach a real line. If that is not
-   clearly simpler than `Modbus.fs`, a grammar in front of it will not help.
-2. Then the grammar itself, with Modbus TCP as its first user and the tests that `Modbus.fs` passes today.
-3. After dotelm uses it, Axial: the same grammar makes F# types with a reader and a writer, and a `Connection` of
-   `Axial.Network` then receives and sends whole messages. So reading and checking a grammar must not know about Elm; only
-   the part that writes the code differs. Axial gets no framing functions of its own meanwhile.
+The driver and the first part of the grammar are there: `Connection.Kept` keeps a connection for any protocol, and the
+library `Modbus` gets its messages from a grammar.
+
+1. Silence on a serial line, and then text.
+2. After that Axial: the same grammar makes F# types with a reader and a writer, and a `Connection` of `Axial.Network`
+   then receives and sends whole messages. So reading and checking a grammar must not know about Elm; only the part that
+   writes the code differs. Axial gets no framing functions of its own meanwhile.
