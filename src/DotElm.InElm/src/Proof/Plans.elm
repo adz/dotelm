@@ -8,7 +8,6 @@ import Core exposing (Case, Parameter, TypeDefinition)
 import Dict exposing (Dict)
 import Proof.Lemmas as Lemmas
 import Proof.Model as Model
-import Set exposing (Set)
 import Types
 
 
@@ -71,6 +70,8 @@ combineResults results =
 -- SLOTS AND PLANS
 
 
+{-| A value of a recursive type is shown for so many `levels`. Of what is deeper it is only known that it is there.
+-}
 type alias Slots =
     { types : Dict TypeName TypeDefinition
     , inducted : Maybe Type
@@ -78,6 +79,7 @@ type alias Slots =
     , bits : List Bool
     , parts : Int
     , looked : Bool
+    , levels : Int
     }
 
 
@@ -96,7 +98,12 @@ inductedMatches inducted kind =
             Lemmas.sameType targetKind kind
 
 
-slotsInput : Set String -> Type -> Slots -> Result String ( Model.Shape, Slots )
+isDeepEnough : String -> Dict String Int -> Int -> Bool
+isDeepEnough key active levels =
+    Dict.get key active |> Maybe.map (\count -> count >= levels) |> Maybe.withDefault False
+
+
+slotsInput : Dict String Int -> Type -> Slots -> Result String ( Model.Shape, Slots )
 slotsInput active kind slots =
     let
         counted =
@@ -119,7 +126,7 @@ slotsInput active kind slots =
         in
         Ok ( { kind = kind, form = Model.BitSlot index }, next )
 
-    else if inductedMatches counted.inducted kind || Set.member (Model.typeKey kind) active then
+    else if inductedMatches counted.inducted kind || isDeepEnough (Model.typeKey kind) active counted.levels then
         let
             ( index, next ) =
                 slotIndex False counted
@@ -127,10 +134,10 @@ slotsInput active kind slots =
         Ok ( { kind = kind, form = Model.TextSlot index }, { next | looked = True } )
 
     else
-        slotsComposite (Set.insert (Model.typeKey kind) active) kind counted
+        slotsComposite (Dict.update (Model.typeKey kind) (Maybe.withDefault 0 >> (+) 1 >> Just) active) kind counted
 
 
-slotsComposite : Set String -> Type -> Slots -> Result String ( Model.Shape, Slots )
+slotsComposite : Dict String Int -> Type -> Slots -> Result String ( Model.Shape, Slots )
 slotsComposite active kind slots =
     case kind of
         Checked.Unit ->
@@ -180,7 +187,7 @@ slotsComposite active kind slots =
             Err "an extensible record has no induction shape"
 
 
-slotsOpenedList : Set String -> Type -> Type -> Slots -> Result String ( Model.Shape, Slots )
+slotsOpenedList : Dict String Int -> Type -> Type -> Slots -> Result String ( Model.Shape, Slots )
 slotsOpenedList active kind element slots =
     let
         ( some, afterSome ) =
@@ -217,7 +224,7 @@ slotsText kind slots =
     Ok ( { kind = kind, form = Model.TextSlot index }, next )
 
 
-slotsNamedWith : Set String -> Type -> GlobalName -> List Type -> Slots -> Result String ( Model.Shape, Slots )
+slotsNamedWith : Dict String Int -> Type -> GlobalName -> List Type -> Slots -> Result String ( Model.Shape, Slots )
 slotsNamedWith active kind name given slots =
     case Dict.get (typeName name) slots.types of
         Just definition ->
@@ -237,7 +244,7 @@ slotsNamedWith active kind name given slots =
 
 
 slotsChoices :
-    Set String
+    Dict String Int
     -> Type
     -> List VariableInfo
     -> List Type
@@ -317,7 +324,7 @@ caseShape types slots kind alternative =
                         restShape =
                             { kind = kind, form = Model.TextSlot restIndex }
                     in
-                    slotsInput Set.empty element afterRest
+                    slotsInput Dict.empty element afterRest
                         |> Result.map
                             (\( elementShape, next ) ->
                                 ( { kind = kind, form = Model.ConsShape elementShape restShape }, next )
@@ -335,7 +342,7 @@ caseShape types slots kind alternative =
                                 instantiated =
                                     List.map (instantiate definition.parameters given) fields
                             in
-                            mapResultList (slotsInput Set.empty) instantiated slots
+                            mapResultList (slotsInput Dict.empty) instantiated slots
                                 |> Result.map
                                     (\( fieldShapes, next ) ->
                                         ( { kind = kind
@@ -396,12 +403,13 @@ buildCasePlan types parameters index numeric parameter alternative =
             , bits = []
             , parts = 0
             , looked = False
+            , levels = 1
             }
     in
     mapResultList
         (\( position, item ) state ->
             if position /= index || numeric then
-                slotsInput Set.empty item.kind state
+                slotsInput Dict.empty item.kind state
 
             else
                 caseShape types state item.kind alternative
@@ -452,9 +460,10 @@ openedPlan types parameters =
             , bits = []
             , parts = 0
             , looked = False
+            , levels = 1
             }
     in
-    mapResultList (\parameter state -> slotsInput Set.empty parameter.kind state) parameters slots
+    mapResultList (\parameter state -> slotsInput Dict.empty parameter.kind state) parameters slots
         |> Result.andThen
             (\( arguments, next ) ->
                 if not next.looked then
@@ -472,10 +481,10 @@ openedPlan types parameters =
 
 {-| Every value of the parameters at once. Of a list or a text it is only known that it is one.
 -}
-wholePlan : Dict TypeName TypeDefinition -> List Parameter -> Result String Model.Plan
-wholePlan types parameters =
-    { types = types, inducted = Nothing, opened = False, bits = [], parts = 0, looked = False }
-        |> mapResultList (.kind >> slotsInput Set.empty) parameters
+wholePlan : Int -> Dict TypeName TypeDefinition -> List Parameter -> Result String Model.Plan
+wholePlan levels types parameters =
+    { types = types, inducted = Nothing, opened = False, bits = [], parts = 0, looked = False, levels = levels }
+        |> mapResultList (.kind >> slotsInput Dict.empty) parameters
         |> Result.map
             (\( arguments, { bits } ) ->
                 { arguments = arguments, bits = bits, isBounded = False, sizes = [] }

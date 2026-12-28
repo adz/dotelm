@@ -476,20 +476,39 @@ proveByCases effort context root =
             Asking.answered Nothing
 
 
-{-| Proves a rule about whole lists by the rules about one item that it comes down to.
+{-| Proves a rule about whole lists and trees by the rules about one item or part that it comes down to.
 -}
 proveByItems : Effort -> Model.Context -> Definition -> Asking (Maybe String)
 proveByItems effort context root =
     let
+        holdsFor one plan =
+            casesHold effort
+                context
+                one
+                (Dict.insert (typeName one.name) one context.definitions)
+                Dict.empty
+                (Result.map List.singleton plan)
+
         holds one =
             case Lemmas.formOf one.body of
                 Lambda parameters _ ->
-                    casesHold effort
-                        context
-                        one
-                        (Dict.insert (typeName one.name) one context.definitions)
-                        Dict.empty
-                        (Plans.wholePlan context.types parameters |> Result.map List.singleton)
+                    let
+                        plan =
+                            Plans.wholePlan 1 context.types parameters
+
+                        -- For a function that looks into a part of a part.
+                        deeper =
+                            Plans.wholePlan 2 context.types parameters
+                    in
+                    holdsFor one plan
+                        |> Asking.andThen
+                            (\isProved ->
+                                if isProved || plan == deeper then
+                                    Asking.answered isProved
+
+                                else
+                                    holdsFor one deeper
+                            )
 
                 _ ->
                     Asking.answered False
@@ -500,11 +519,41 @@ proveByItems effort context root =
         |> Asking.map
             (\ways ->
                 if List.any identity ways then
-                    Just "one item of each list, whichever it is; checked 64-bit arithmetic"
+                    Just "one item of each list and one part of each tree, whichever it is; checked 64-bit arithmetic"
 
                 else
                     Nothing
             )
+
+
+{-| For a rule that looks into a part of a part, as `case left of` does inside `case tree of`.
+-}
+tryTwoLevels :
+    Effort
+    -> Model.Context
+    -> Definition
+    -> Dict TypeName Definition
+    -> String
+    -> List Parameter
+    -> Asking (Maybe String)
+tryTwoLevels effort context root program basis parameters =
+    let
+        deeper =
+            Plans.wholePlan 2 context.types parameters
+    in
+    if deeper == Plans.wholePlan 1 context.types parameters then
+        Asking.answered Nothing
+
+    else
+        casesHold effort context root program Dict.empty (Result.map List.singleton deeper)
+            |> Asking.map
+                (\ok ->
+                    if ok then
+                        Just ("two levels of its arguments, " ++ basis)
+
+                    else
+                        Nothing
+                )
 
 
 tryCaseParameters :
@@ -525,13 +574,13 @@ tryCaseParameters effort context root program basis parameters candidates =
                 program
                 context.types
                 (Plans.openedPlan context.types parameters |> Result.map List.singleton)
-                |> Asking.map
+                |> Asking.andThen
                     (\ok ->
                         if ok then
-                            Just ("cases of its arguments and the lists in them, " ++ basis)
+                            Asking.answered (Just ("cases of its arguments and the lists in them, " ++ basis))
 
                         else
-                            Nothing
+                            tryTwoLevels effort context root program basis parameters
                     )
 
         ( index, parameter ) :: rest ->

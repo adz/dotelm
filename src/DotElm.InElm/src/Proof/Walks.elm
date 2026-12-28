@@ -1,9 +1,10 @@
-module Proof.Walks exposing (From(..), Walk, listOf, ofItself, owedIn, partsIn, promised)
+module Proof.Walks exposing (From(..), Walk, hasPromise, listOf, ofItself, owedIn, partsIn, promised)
 
-{-| A promise of a function that calls itself on the rest of a list, or that folds one. For the shorter list the promise
-is taken to hold, and then one look at the function's body is enough. What a fold has made so far is a shorter list too.
+{-| A promise of a function that calls itself on the rest of a list or on a part of a tree, or that folds a list. For
+the smaller value the promise is taken to hold, and then one look at the function's body is enough. What a fold has made
+so far comes from a shorter list too.
 
-That is right only when the same argument gets shorter in each call that is trusted. So a walk is about one argument,
+That is right only when the same argument gets smaller in each call that is trusted. So a walk is about one argument,
 and other calls stay as they are, with nothing known of what they give.
 
 -}
@@ -42,6 +43,22 @@ promised =
     "$promised"
 
 
+hasPromise : Expr -> Bool
+hasPromise item =
+    case formOf item of
+        Let (Group False [ Binding _ name _ _ ]) body ->
+            name == promised || hasPromise body
+
+        If _ yes no ->
+            hasPromise yes || hasPromise no
+
+        Match _ _ branches ->
+            branches |> List.any (\(Branch _ body) -> hasPromise body)
+
+        _ ->
+            False
+
+
 type alias World =
     { definitions : Dict Checked.TypeName Definition
     , recursive : Set Checked.TypeName
@@ -49,13 +66,13 @@ type alias World =
     }
 
 
-{-| `own` are the arguments that the rule is about, and `shorter` says which of them gets shorter, if any does.
+{-| `own` are the arguments that the rule is about, and `smaller` says which of them gets smaller, if any does.
 -}
 type alias Function =
     { item : Expr
     , own : List Expr
     , kind : Type
-    , shorter : Maybe Int
+    , smaller : Maybe Int
     , promise : List Expr -> Expr -> Int -> ( Expr, Int )
     }
 
@@ -139,7 +156,7 @@ walks world root parameters next ((Expr checkKind checkSite _) as check) around 
                                     ( body, afterBody ) =
                                         world.rename names content afterWritten
 
-                                    walkOn shorter =
+                                    walkOn smaller =
                                         let
                                             resultName =
                                                 { local = name, name = "result", kind = kindOf call }
@@ -153,10 +170,10 @@ walks world root parameters next ((Expr checkKind checkSite _) as check) around 
                                                         { item = headOf call
                                                         , own = argumentsOf call
                                                         , kind = kindOf call
-                                                        , shorter = shorter
+                                                        , smaller = smaller
                                                         , promise = promise
                                                         }
-                                                        (shorter
+                                                        (smaller
                                                             |> Maybe.andThen (Lemmas.itemAt given)
                                                             |> Maybe.map (\whole -> Dict.singleton whole False)
                                                             |> Maybe.withDefault Dict.empty
@@ -187,7 +204,7 @@ walks world root parameters next ((Expr checkKind checkSite _) as check) around 
                                 if Set.member (typeName function) world.recursive then
                                     own
                                         |> List.indexedMap Tuple.pair
-                                        |> List.filter (\( _, one ) -> isListKind one.kind)
+                                        |> List.filter (\( _, one ) -> isMadeOfParts one.kind)
                                         |> List.filterMap (Tuple.first >> Just >> walkOn)
 
                                 else
@@ -281,6 +298,28 @@ allOf =
     List.foldr (Maybe.map2 (::)) (Just [])
 
 
+{-| Whether a value of this type can have a smaller one of the same type in it.
+-}
+isMadeOfParts : Checked.Type -> Bool
+isMadeOfParts kind =
+    case kind of
+        Checked.Named _ _ ->
+            not (List.any (\test -> test kind) [ Lemmas.isIntType, Lemmas.isBoolType, isText ])
+
+        _ ->
+            False
+
+
+isText : Checked.Type -> Bool
+isText kind =
+    case kind of
+        Checked.Named name _ ->
+            Lemmas.isStringName name
+
+        _ ->
+            False
+
+
 isListKind : Checked.Type -> Bool
 isListKind kind =
     case kind of
@@ -323,39 +362,40 @@ promiseFor rename given resultName ensures arguments result next =
 -- THE BODY
 
 
-{-| The lists in sight that are the whole argument (`False`) or a later part of it (`True`).
+{-| The names in sight that stand for the whole argument (`False`) or for a part of it (`True`). A value never has
+itself as a part, however deep, so going from parts to their parts ends.
 -}
-type alias Lists =
+type alias Known =
     Dict Int Bool
 
 
 {-| A place that may not be reached. What is known of the calls in it is said around it, and no further out: there the
 function may not have been given what it requires.
 -}
-scoped : Function -> Lists -> Expr -> State -> ( Expr, State )
-scoped function lists item state =
+scoped : Function -> Known -> Expr -> State -> ( Expr, State )
+scoped function known item state =
     let
         ( (Expr kind site _) as made, after ) =
-            inside function lists item { state | promises = [] }
+            inside function known item { state | promises = [] }
 
-        known promise inner =
+        around promise inner =
             Expr kind
                 site
                 (Let (Group False [ Binding -2 promised [] promise ]) inner)
     in
-    ( after.promises |> List.foldl known made, { after | promises = state.promises } )
+    ( after.promises |> List.foldl around made, { after | promises = state.promises } )
 
 
-inside : Function -> Lists -> Expr -> State -> ( Expr, State )
-inside function lists ((Expr kind site form) as item) state =
+inside : Function -> Known -> Expr -> State -> ( Expr, State )
+inside function known ((Expr kind site form) as item) state =
     case form of
         Apply head arguments ->
             if formOf head == formOf function.item then
                 let
                     ( given, after ) =
-                        state |> Checked.each (inside function lists) arguments
+                        state |> Checked.each (inside function known) arguments
                 in
-                if isShorter function lists arguments then
+                if isSmaller function known arguments then
                     after |> trusted function item given
 
                 else
@@ -368,20 +408,20 @@ inside function lists ((Expr kind site form) as item) state =
                             state |> folded function item fold
 
                         else
-                            state |> parts function lists item
+                            state |> parts function known item
 
                     ( True, [ first, second ], _ ) ->
                         let
                             ( before, afterFirst ) =
-                                state |> inside function lists first
+                                state |> inside function known first
 
                             ( last, afterSecond ) =
-                                afterFirst |> scoped function lists second
+                                afterFirst |> scoped function known second
                         in
                         ( Expr kind site (Apply head [ before, last ]), afterSecond )
 
                     _ ->
-                        state |> parts function lists item
+                        state |> parts function known item
 
         -- It can be called any number of times, with something else each time.
         Lambda _ _ ->
@@ -390,23 +430,28 @@ inside function lists ((Expr kind site form) as item) state =
         If condition yes no ->
             let
                 ( first, afterFirst ) =
-                    state |> inside function lists condition
+                    state |> inside function known condition
 
                 ( second, afterSecond ) =
-                    afterFirst |> scoped function lists yes
+                    afterFirst |> scoped function known yes
 
                 ( third, afterThird ) =
-                    afterSecond |> scoped function lists no
+                    afterSecond |> scoped function known no
             in
             ( Expr kind site (If first second third), afterThird )
 
         Let (Group False [ Binding local name [] value ]) body ->
             let
                 ( first, afterFirst ) =
-                    state |> inside function lists value
+                    state |> inside function known value
+
+                inBody =
+                    sizeOf known value
+                        |> Maybe.map (\isPart -> Dict.insert local isPart known)
+                        |> Maybe.withDefault known
 
                 ( second, afterSecond ) =
-                    afterFirst |> scoped function lists body
+                    afterFirst |> scoped function inBody body
             in
             ( Expr kind site (Let (Group False [ Binding local name [] first ]) second), afterSecond )
 
@@ -416,14 +461,12 @@ inside function lists ((Expr kind site form) as item) state =
         Match subject tree branches ->
             let
                 ( first, afterFirst ) =
-                    state |> inside function lists subject
+                    state |> inside function known subject
 
                 inBranch ( index, Branch parameters body ) now =
                     now
                         |> scoped function
-                            (partsIn subject tree index parameters
-                                |> List.foldl (later lists) lists
-                            )
+                            (known |> withParts subject tree index parameters)
                             body
                         |> Tuple.mapFirst (Branch parameters)
 
@@ -433,13 +476,13 @@ inside function lists ((Expr kind site form) as item) state =
             ( Expr kind site (Match first tree rest), afterRest )
 
         _ ->
-            state |> parts function lists item
+            state |> parts function known item
 
 
-parts : Function -> Lists -> Expr -> State -> ( Expr, State )
-parts function lists (Expr kind site form) state =
+parts : Function -> Known -> Expr -> State -> ( Expr, State )
+parts function known (Expr kind site form) state =
     state
-        |> Checked.each (inside function lists) (Core.children form)
+        |> Checked.each (inside function known) (Core.children form)
         |> Tuple.mapFirst (Core.withChildren form >> Expr kind site)
 
 
@@ -453,16 +496,30 @@ isLazy head =
             False
 
 
-isShorter : Function -> Lists -> List Expr -> Bool
-isShorter function lists arguments =
+isSmaller : Function -> Known -> List Expr -> Bool
+isSmaller function known arguments =
     List.length arguments
         == List.length function.own
-        && (function.shorter
+        && (function.smaller
                 |> Maybe.andThen (Lemmas.itemAt arguments)
-                |> Maybe.andThen localOf
-                |> Maybe.andThen (\local -> Dict.get local lists)
+                |> Maybe.andThen (sizeOf known)
                 |> Maybe.withDefault False
            )
+
+
+{-| Whether this is a part of the argument (`True`) or all of it (`False`), if it is either.
+-}
+sizeOf : Known -> Expr -> Maybe Bool
+sizeOf known item =
+    case formOf item of
+        Local local _ ->
+            Dict.get local known
+
+        Part target _ ->
+            sizeOf known target |> Maybe.map (always True)
+
+        _ ->
+            Nothing
 
 
 type alias Fold =
@@ -619,25 +676,39 @@ trusted function call given state =
     )
 
 
-later : Lists -> ( Parameter, From ) -> Lists -> Lists
-later known ( parameter, from ) lists =
+{-| The names of a branch that have something from the argument are known too.
+-}
+withParts : Expr -> Tree -> Int -> List Parameter -> Known -> Known
+withParts subject tree index parameters known =
     let
-        isRestOf list =
-            localOf list |> Maybe.andThen (\local -> Dict.get local known)
+        add ( parameter, place ) found =
+            sizeAt known subject place
+                |> Maybe.map (\isPart -> Dict.insert parameter.local isPart found)
+                |> Maybe.withDefault found
     in
-    case from of
-        ItemOf _ ->
-            lists
+    case leavesOf index tree of
+        places :: others ->
+            if List.all ((==) places) others then
+                List.map2 Tuple.pair parameters places |> List.foldl add known
 
-        RestOf list ->
-            isRestOf list
-                |> Maybe.map (\_ -> Dict.insert parameter.local True lists)
-                |> Maybe.withDefault lists
+            else
+                known
 
-        AllOf list ->
-            isRestOf list
-                |> Maybe.map (\isRest -> Dict.insert parameter.local isRest lists)
-                |> Maybe.withDefault lists
+        [] ->
+            known
+
+
+sizeAt : Known -> Expr -> Place -> Maybe Bool
+sizeAt known subject place =
+    case ( place, formOf subject ) of
+        ( SubjectPlace, _ ) ->
+            sizeOf known subject
+
+        ( PartPlace SubjectPlace (Item index) _, Tuple items ) ->
+            Lemmas.itemAt items index |> Maybe.andThen (sizeOf known)
+
+        ( PartPlace before _ _, _ ) ->
+            sizeAt known subject before |> Maybe.map (always True)
 
 
 

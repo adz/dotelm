@@ -81,7 +81,8 @@ deepest =
     24
 
 
-{-| The rules that together say what this one says, and other ways to say it. None when it isn't about whole lists.
+{-| The rules that together say what this one says, and other ways to say it. None when it is neither about whole
+lists nor about a function that goes through a value itself.
 -}
 goals : Dict TypeName Definition -> Dict TypeName TypeDefinition -> Definition -> List (List Definition)
 goals definitions types root =
@@ -108,18 +109,21 @@ goals definitions types root =
     in
     case formOf root.body of
         Lambda parameters body ->
-            if Set.member (typeName root.name) world.aboutLists then
-                let
-                    walks =
-                        Walks.ofItself
-                            { definitions = definitions, recursive = world.recursive, rename = freshened }
-                            root
-                            firstNumber
-                in
-                { rule = root, given = [], next = firstNumber } :: walks |> List.filterMap (goalsOf world parameters)
+            let
+                walks =
+                    Walks.ofItself
+                        { definitions = definitions, recursive = world.recursive, rename = freshened }
+                        root
+                        firstNumber
 
-            else
-                []
+                plainly =
+                    if Set.member (typeName root.name) world.aboutLists then
+                        [ { rule = root, given = [], next = firstNumber } ]
+
+                    else
+                        []
+            in
+            plainly ++ walks |> List.filterMap (goalsOf world parameters)
 
         _ ->
             []
@@ -477,11 +481,12 @@ inLet world env parameter value step next =
             plainly
 
 
-{-| Whether each choice of this value is looked at alone. For a list, that is done where its items are asked for.
+{-| Whether each choice of this value is looked at alone: when there is a list in it, or a promise that is true for one
+of the choices. For a list, that is done where its items are asked for.
 -}
 isSplit : World -> Env -> Expr -> Bool
 isSplit world env value =
-    not (isList (kindOf value)) && isBehind world env value
+    not (isList (kindOf value)) && (isBehind world env value || Walks.hasPromise value)
 
 
 {-| A value with the calls around it written out, as far as that shows more of what it is.

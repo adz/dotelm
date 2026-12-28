@@ -324,6 +324,38 @@ richest extra accounts =
 
 That is for `List.foldl` and `List.foldr`, where the fold gives what the function promises something about.
 
+### Every part of a tree
+
+A function that goes through a tree of your own is proved in the same way. For a call on a part of the tree its own
+promise is used, because a part is always smaller than the whole. The rule on `Money` below holds for every account in
+the tree and in the list that is made from it, so nothing else has to be written:
+
+```elm
+type alias Money =
+    { owner : String, balance : Int }
+
+
+invariant money -> money.balance >= 0
+
+
+type Tree
+    = Leaf
+    | Node Tree Money Tree
+
+
+accounts : Tree -> List Money
+accounts tree =
+    case tree of
+        Leaf ->
+            []
+
+        Node left money right ->
+            accounts left ++ (money :: accounts right)
+```
+
+A part may be a field of a record, and a function may look at a part of a part, but no deeper. A call on anything else,
+such as a tree that was just made, isn't trusted, and then the rule stays tested.
+
 Mutual recursion, increasing counters and other general laws about `List.map`, `filter` and `fold` remain unknown. No
 unbounded-memory or unbounded-Int assumption is added: a count that could pass the largest Int stays unproved, and the
 answer suggests adding a bound.

@@ -82,6 +82,7 @@
     <Compile Include="ChecksSafetyTests.fs" />
     <Compile Include="RulesTests.fs" />
     <Compile Include="ItemProofTests.fs" />
+    <Compile Include="TreeProofTests.fs" />
     <Compile Include="RecordRuleTests.fs" />
     <Compile Include="ChecksUnseenTests.fs" />
     <Compile Include="RulesReviewTests.fs" />
