@@ -4,8 +4,6 @@ namespace DotElm.Programs
 type Surroundings = {
     /// The path override for the z3 solver, from DOTELM_Z3. None when it is unset or empty.
     Z3: string option
-    /// The path override for elm-format, from DOTELM_FORMATTER. None when it is unset or empty.
-    Formatter: string option
     /// The executable override for the compiled replay check host, from DOTELM_CHECKS_HOST. None when unset or empty.
     ChecksHost: string option
     /// The variables a child process may inherit, with their values: only those that running a program needs.
@@ -30,7 +28,6 @@ module Surroundings =
             |> Option.bind (fun (_, value) -> if System.String.IsNullOrEmpty value then None else Some value)
         {
             Z3 = find "DOTELM_Z3"
-            Formatter = find "DOTELM_FORMATTER"
             ChecksHost = find "DOTELM_CHECKS_HOST"
             ForChildren = pairs |> List.filter (fun (name, _) -> Set.contains name childNames)
             ForSettings =

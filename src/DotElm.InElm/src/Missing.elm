@@ -244,8 +244,6 @@ qualifiedName name =
 
 {-| Which call gives something else, and the fault if one of the two has one.
 -}
-
-
 {-| Which rule noticed the change, and for what.
 -}
 formatFailure : Answer -> String

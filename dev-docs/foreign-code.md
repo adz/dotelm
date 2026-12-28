@@ -128,8 +128,8 @@ Two threads can read the same values:
 
 ## Steps in order
 
-`Task.andThen` nests. A notation that only turns into `andThen` would read better, but elm-format, editors and other
-tools reject it. Code that calls .NET builds only here anyway. It is decided on the web example's database code, written
+`Task.andThen` nests. A notation that only turns into `andThen` would read better, but editors and other tools
+reject it. Code that calls .NET builds only here anyway. It is decided on the web example's database code, written
 with the parts above.
 
 ## A language of our own

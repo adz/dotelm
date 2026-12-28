@@ -11,8 +11,8 @@ or `devenv.nix` (kept out of git). See https://github.com/Z3Prover/z3 .
 
 The compiler accepts a language based on Elm 0.19. It is not affiliated with or endorsed by the Elm project.
 
-Elm code is formatted by elm-format, BSD-3-Clause licence, downloaded pinned to 0.8.8 by `scripts/restore-elm-format.sh`
-(kept out of git). See https://github.com/avh4/elm-format .
+The layout of Elm code follows elm-format 0.8.8, BSD-3-Clause licence. `tests/DotElm.Tests/fixtures/layouts.jsonl` has
+layouts that it made. See https://github.com/avh4/elm-format .
 
 F# is formatted by Fantomas 7.0.5, Apache-2.0, and C# by CSharpier 1.4.3, MIT; both are pinned in
 `.config/dotnet-tools.json` and restored with `dotnet tool restore`. See https://github.com/fsprojects/fantomas

@@ -98,7 +98,7 @@ What follows a step belongs to that step alone. So `|> Task.onError …` on the 
 the lines above it. To handle those, give the steps a name of their own and put `Task.onError` where that name is used.
 
 As an argument, a `do` needs `<|` before it or round brackets around it. Where nothing further in follows on the next
-line, `do` is an ordinary name. `dotelm format` leaves a file with steps as it is.
+line, `do` is an ordinary name.
 
 ## Gaps
 
@@ -117,7 +117,6 @@ src/Main.elm:6:17: T006: expected Int; found a gap. These fit: order.sum : Int, 
 ```
 
 A program with a gap does not run. The rest of it is checked as usual, so gaps can be filled one at a time.
-`dotelm format` leaves a file with a gap as it is.
 
 ## Conditions
 
@@ -131,7 +130,7 @@ have `ensures`, but not `requires`.
 Several invariants may follow one type. Aliases, foreign types and types whose constructors are exposed cannot have
 invariants.
 
-Write each comparison in brackets when conditions join several with `&&` or `||`: elm-format puts every operator of a
+Write each comparison in brackets when conditions join several with `&&` or `||`: the formatter puts every operator of a
 chain on its own line, and brackets keep each comparison on one line. For example, a `Meter` type can guard its stored
 settings and pulse count with this condition:
 
@@ -146,7 +145,7 @@ Conditions never change what a program does. The words remain ordinary Elm names
 A lone `requires expression` body is an ordinary function call, not a condition without a body. If that function is
 absent, the diagnostic asks for the missing body or an ordinary definition. An ordinary multiline application
 `requires firstArgument` with an aligned further argument is read as conditions plus a body: conditions win in that
-layout, and elm-format never writes it.
+layout, and `dotelm format` never writes it.
 
 ## Needs
 

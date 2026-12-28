@@ -6,8 +6,8 @@ module Proof.Values exposing
     , Work
     , andThen
     , anyOpened
-    , areIdentical
     , arbitraryValue
+    , areIdentical
     , chooseValue
     , countWork
     , eachWork
@@ -63,7 +63,7 @@ module Proof.Values exposing
 
 import Array exposing (Array)
 import Checked exposing (GlobalName, Type, TypeName, VariableInfo, typeName)
-import Core as Core
+import Core
 import Dict exposing (Dict)
 import Proof.Model as Model exposing (Context, Reason(..))
 import Proof.Scalar as Scalar
@@ -565,7 +565,15 @@ canonicalInteger text =
             Just "0"
 
         else
-            Just ((if negative then "-" else "") ++ magnitude)
+            Just
+                ((if negative then
+                    "-"
+
+                  else
+                    ""
+                 )
+                    ++ magnitude
+                )
 
     else
         Nothing
@@ -687,7 +695,8 @@ addLoop left right carry =
 
 digitsAtLeast : String -> String -> Bool
 digitsAtLeast left right =
-    String.length left > String.length right
+    String.length left
+        > String.length right
         || (String.length left == String.length right && left >= right)
 
 
@@ -760,7 +769,13 @@ subtractPlaces exponentText places =
         "0"
 
     else
-        (if resultNegative then "-" else "") ++ resultMagnitude
+        (if resultNegative then
+            "-"
+
+         else
+            ""
+        )
+            ++ resultMagnitude
 
 
 canonicalFloat : String -> ( String, String )
@@ -809,7 +824,15 @@ fromConstant constant =
                 pure (Literal (FloatValue significand exponent))
 
         Core.Bool value ->
-            pure (Boolean (if value then Yes else No))
+            pure
+                (Boolean
+                    (if value then
+                        Yes
+
+                     else
+                        No
+                    )
+                )
 
         Core.Char letter ->
             pure (Literal (CharacterValue letter))
@@ -1247,8 +1270,12 @@ equalRestricted path left right =
                 equalRecordFields (Dict.toList first) second Yes
 
         ( Case firstConstructor firstFields, Case secondConstructor secondFields ) ->
-            if firstConstructor.owner /= secondConstructor.owner
-                || firstConstructor.index /= secondConstructor.index then
+            if
+                firstConstructor.owner
+                    /= secondConstructor.owner
+                    || firstConstructor.index
+                    /= secondConstructor.index
+            then
                 pure No
 
             else if List.length firstFields /= List.length secondFields then
@@ -1257,16 +1284,16 @@ equalRestricted path left right =
             else
                 equalValuePairs firstFields secondFields Yes
 
-        ( Opaque identity, (List _ as other) ) ->
+        ( Opaque identity, (List _) as other ) ->
             equalOpenedList identity other (\openedValue -> equalValues openedValue other)
 
-        ( Opaque identity, (Cons _ _ as other) ) ->
+        ( Opaque identity, (Cons _ _) as other ) ->
             equalOpenedList identity other (\openedValue -> equalValues openedValue other)
 
-        ( (List _ as other), Opaque identity ) ->
+        ( (List _) as other, Opaque identity ) ->
             equalOpenedList identity other (\openedValue -> equalValues other openedValue)
 
-        ( (Cons _ _ as other), Opaque identity ) ->
+        ( (Cons _ _) as other, Opaque identity ) ->
             equalOpenedList identity other (\openedValue -> equalValues other openedValue)
 
         ( Opaque _, Opaque _ ) ->
@@ -1632,13 +1659,13 @@ projectDirect isInsideChoice target value step =
             else
                 projectionFallback isInsideChoice target
 
-        ( List ( head :: _ ), Core.Head ) ->
+        ( List (head :: _), Core.Head ) ->
             pure head
 
         ( Cons head _, Core.Head ) ->
             pure head
 
-        ( List ( _ :: tail ), Core.Tail ) ->
+        ( List (_ :: tail), Core.Tail ) ->
             pure (List tail)
 
         ( Cons _ tail, Core.Tail ) ->
@@ -1746,8 +1773,12 @@ patternMatches test value =
                                     case test of
                                         Core.CaseTest expected ->
                                             pure
-                                                (if constructor.owner == expected.owner
-                                                    && constructor.index == expected.index then
+                                                (if
+                                                    constructor.owner
+                                                        == expected.owner
+                                                        && constructor.index
+                                                        == expected.index
+                                                 then
                                                     Yes
 
                                                  else
@@ -1760,10 +1791,22 @@ patternMatches test value =
                                 List items ->
                                     case test of
                                         Core.NilTest ->
-                                            pure (if List.isEmpty items then Yes else No)
+                                            pure
+                                                (if List.isEmpty items then
+                                                    Yes
+
+                                                 else
+                                                    No
+                                                )
 
                                         Core.ConsTest ->
-                                            pure (if List.isEmpty items then No else Yes)
+                                            pure
+                                                (if List.isEmpty items then
+                                                    No
+
+                                                 else
+                                                    Yes
+                                                )
 
                                         _ ->
                                             pure No
@@ -1776,7 +1819,7 @@ patternMatches test value =
                                         _ ->
                                             pure No
 
-                                Opaque identity as opaqueValue ->
+                                (Opaque identity) as opaqueValue ->
                                     gets (\state -> Dict.member identity state.listsOf)
                                         |> andThen
                                             (\isList ->

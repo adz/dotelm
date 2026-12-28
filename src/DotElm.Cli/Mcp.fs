@@ -115,7 +115,7 @@ let private tools () =
         mutateTool
         object' [
             "name", text "format"
-            "description", text "Format Elm text, or the project's files, with the pinned elm-format."
+            "description", text "Format Elm text, or the project's files."
             "inputSchema",
             schema [
                 "text", object' [ "type", text "string" ]

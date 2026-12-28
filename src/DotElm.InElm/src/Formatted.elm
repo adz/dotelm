@@ -1,12 +1,11 @@
 module Formatted exposing (answer, docPages)
 
-{-| What formatting needs from the compiler: protected texts before elm-format, restored texts after it,
-and the same meaning check that guards a format.
+{-| Formats files, and checks that each one still means the same.
 -}
 
 import Catalog exposing (Catalog)
 import Commented
-import Hiding
+import Layout
 import Lexing exposing (Comment(..), CommentKind(..))
 import Numbers
 import Offered
@@ -26,11 +25,8 @@ answer :
     -> Maybe (Result (List String) String)
 answer options words files =
     case words of
-        [ "commented" ] ->
-            Just (formatBefore files)
-
-        [ "ruled" ] ->
-            Just (formatAfter files)
+        [ "formatted" ] ->
+            Just (files |> List.map formatted |> formatLines |> Ok)
 
         "converted" :: direction ->
             Just (convertedAnswer options direction files)
@@ -70,11 +66,6 @@ convertedAnswer options direction files =
             Err [ "dotelm convert (--to-comments | --from-comments) (--project DIR | FILE ... | --stdin)" ]
 
 
-wouldChange : String
-wouldChange =
-    "elm-format would change what it means; original left unchanged"
-
-
 formatLine : String -> String -> String -> String
 formatLine path kind payload =
     String.join "\t" [ "file", Told.escaped path, kind, Told.escaped payload ]
@@ -90,108 +81,53 @@ formatLines lines =
             String.join "\n" lines ++ "\n"
 
 
-formatBefore : List ( String, String ) -> Result (List String) String
-formatBefore files =
-    files |> List.map beforeFile |> formatLines |> Ok
-
-
-beforeFile : ( String, String ) -> String
-beforeFile ( path, written ) =
-    let
-        { text } =
-            Hiding.hide written
-    in
-    case Commented.classify text of
-        Commented.ForeignModule ->
-            formatLine path "skipped" "foreign module"
-
-        Commented.CommentInExposing ->
-            formatLine path "skipped" "comment inside exposing (..)"
-
-        Commented.ParseFailed errors ->
-            formatLine path "problem" (Commented.errorText Nothing errors)
-
-        Commented.ProofConditions report ->
-            formatLine path "ready" (Commented.protect text report).text
-
-        Commented.Ready _ ->
-            formatLine path "ready" text
-
-
-pairFiles : List item -> List ( item, item )
-pairFiles items =
-    case items of
-        first :: second :: rest ->
-            ( first, second ) :: pairFiles rest
-
-        _ ->
-            []
-
-
-formatAfter : List ( String, String ) -> Result (List String) String
-formatAfter files =
-    files |> pairFiles |> List.map afterPair |> formatLines |> Ok
-
-
-afterPair : ( ( String, String ), ( String, String ) ) -> String
-afterPair ( ( path, original ), ( _, formatted ) ) =
+{-| A file is left as it is when the new text would lose a comment or mean something else.
+-}
+formatted : ( String, String ) -> String
+formatted ( path, written ) =
     let
         report =
-            Parsing.parse original
+            Parsing.parse written
     in
-    if not (List.isEmpty report.errors) then
-        formatLine path "left" wouldChange
+    if List.isEmpty report.errors then
+        let
+            ( text, made ) =
+                settled 3 written report
+        in
+        if List.isEmpty made.errors && meansSame written report text made then
+            formatLine path "text" text
+
+        else if List.length report.comments /= List.length made.comments then
+            formatLine path "left" "a comment is at a place where it would be lost"
+
+        else
+            formatLine path "left" "it would mean something else"
 
     else
-        afterRestored path original report formatted
+        formatLine path "problem" (Commented.errorText Nothing report.errors)
 
 
-afterRestored : String -> String -> Parsing.Report -> String -> String
-afterRestored path original report formatted =
+{-| Lays out its own result again until nothing changes, so that formatting a file twice is the same as once.
+-}
+settled : Int -> String -> Parsing.Report -> ( String, Parsing.Report )
+settled remaining written report =
     let
-        hidden =
-            Hiding.hide original
-
-        shown restored =
-            case restored |> Result.andThen (Hiding.show hidden.texts) of
-                Err reason ->
-                    formatLine path "left" reason
-
-                Ok text ->
-                    afterChecked path original report text
+        text =
+            Layout.laidOut written report
     in
-    case Commented.classify hidden.text of
-        Commented.ProofConditions plain ->
-            shown (formatted |> Commented.restore (Commented.protect hidden.text plain).blocks)
-
-        Commented.Ready _ ->
-            shown (Ok formatted)
-
-        Commented.ForeignModule ->
-            formatLine path "left" "foreign module"
-
-        Commented.CommentInExposing ->
-            formatLine path "left" "comment inside exposing (..)"
-
-        Commented.ParseFailed _ ->
-            formatLine path "left" wouldChange
-
-
-afterChecked : String -> String -> Parsing.Report -> String -> String
-afterChecked path original beforeReport restored =
-    let
-        afterReport =
-            Parsing.parse restored
-    in
-    if List.isEmpty afterReport.errors && meansSame original beforeReport restored afterReport then
-        formatLine path "text" restored
+    if text == written then
+        ( written, report )
 
     else
-        formatLine path "left" wouldChange
+        let
+            made =
+                Parsing.parse text
+        in
+        if remaining <= 1 || not (List.isEmpty made.errors) then
+            ( text, made )
 
-
-
--- THE SAME MEANING
+        else
+            settled (remaining - 1) text made
 
 
 meansSame : String -> Parsing.Report -> String -> Parsing.Report -> Bool
@@ -336,7 +272,7 @@ meansImports imports =
         flat =
             List.map
                 (\(At _ (Import name alias exposingValue)) ->
-                    ( meansQualifiedName name, alias, exposingValue )
+                    ( meansQualifiedName name, otherName name alias, exposingValue )
                 )
                 imports
 
@@ -344,6 +280,22 @@ meansImports imports =
             groupImports (List.sortBy (\( key, _, _ ) -> key) flat)
     in
     meansList meansImportGroup grouped
+
+
+{-| `import List as List` gives no other name.
+-}
+otherName : QualifiedName -> Maybe Name -> Maybe Name
+otherName (At _ parts) alias =
+    case alias of
+        Just (At _ name) ->
+            if name == String.join "." parts then
+                Nothing
+
+            else
+                alias
+
+        Nothing ->
+            Nothing
 
 
 groupImports :
@@ -812,21 +764,16 @@ splitMantissa numberText =
                     ( numberText, "0" )
 
 
+{-| How many there are of each kind. A comment between the first line of a module and its documentation goes below the
+latter, so their order may differ.
+-}
 meansCommentKinds : List Comment -> String
 meansCommentKinds comments =
-    meansList
-        (\(Comment kind _ _ _ _ _ _ _) ->
-            case kind of
-                LineComment ->
-                    "line"
-
-                BlockComment ->
-                    "block"
-
-                DocumentationComment ->
-                    "doc"
-        )
-        comments
+    let
+        count wanted =
+            comments |> List.filter (\(Comment kind _ _ _ _ _ _ _) -> kind == wanted) |> List.length
+    in
+    [ LineComment, BlockComment, DocumentationComment ] |> List.map count |> meansList (String.fromInt >> meansAtom)
 
 
 meansLineComments : List Comment -> String
@@ -872,35 +819,37 @@ dropSpaces letters =
 
 meansDocuments : String -> Parsing.Report -> String
 meansDocuments source report =
-    report.comments
-        |> List.filterMap
-            (\(Comment kind _ _ _ _ endOffset _ _) ->
-                case kind of
-                    DocumentationComment ->
-                        Just (meansMaybe meansAtom (documentOwner source report.declarations endOffset))
-
-                    LineComment ->
-                        Nothing
-
-                    BlockComment ->
-                        Nothing
-            )
-        |> (\items -> "l" ++ String.fromInt (List.length items) ++ ":" ++ String.concat items)
+    let
+        ends =
+            report.comments
+                |> List.filter (\(Comment kind _ _ _ _ _ _ _) -> kind == DocumentationComment)
+                |> List.map (\(Comment _ _ _ _ _ end _ _) -> end)
+    in
+    documentOwners source (report.declarations |> List.indexedMap Tuple.pair) ends []
+        |> meansList (meansMaybe meansAtom)
 
 
-documentOwner : String -> List (Located Declaration) -> Int -> Maybe String
-documentOwner source declarations commentEnd =
-    declarations
-        |> List.indexedMap Tuple.pair
-        |> List.filterMap
-            (\( index, At (Range start _ _ _ _ _) declaration ) ->
-                if start >= commentEnd && isBlankText (String.slice commentEnd start source) then
-                    Just (declarationIdentity index declaration)
+{-| What each comment belongs to: the next declaration, when nothing is between them. Both lists are in the order of the
+source, so that each is walked through once.
+-}
+documentOwners : String -> List ( Int, Located Declaration ) -> List Int -> List (Maybe String) -> List (Maybe String)
+documentOwners source declarations ends found =
+    case ( ends, declarations ) of
+        ( [], _ ) ->
+            List.reverse found
 
-                else
-                    Nothing
-            )
-        |> List.head
+        ( _ :: later, [] ) ->
+            documentOwners source [] later (Nothing :: found)
+
+        ( end :: later, ( index, At (Range start _ _ _ _ _) declaration ) :: rest ) ->
+            if start < end then
+                documentOwners source rest ends found
+
+            else if isBlankText (String.slice end start source) then
+                documentOwners source declarations later (Just (declarationIdentity index declaration) :: found)
+
+            else
+                documentOwners source declarations later (Nothing :: found)
 
 
 declarationIdentity : Int -> Declaration -> String

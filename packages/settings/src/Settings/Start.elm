@@ -1,5 +1,16 @@
 foreign module Settings.Start exposing
-    ( Program, Values, bool, float, int, maybeBool, maybeFloat, maybeInt, maybeString, program, string )
+    ( Program
+    , Values
+    , bool
+    , float
+    , int
+    , maybeBool
+    , maybeFloat
+    , maybeInt
+    , maybeString
+    , program
+    , string
+    )
 
 {-| What the compiler calls when `main` takes a record. A program says only `main : Settings -> Task String ()`.
 -}

@@ -527,7 +527,7 @@ let private formatTool (state: State) (arguments: JsonNode) : Outcome =
     let givenText = str arguments["text"]
     let files = arguments["files"]
     if not (isNull givenText) then
-        let outcome = Format.formatText state.Surroundings.Formatter givenText |> Host.get
+        let outcome = Format.formatText givenText |> Host.get
         match outcome.Problem with
         | Some problem -> Bad problem
         | None ->
@@ -545,7 +545,7 @@ let private formatTool (state: State) (arguments: JsonNode) : Outcome =
         match paths |> List.tryFind (isInside project >> not) with
         | Some path -> Bad $"{path} is outside the project {project}; nothing was formatted."
         | None ->
-            let outcomes = Format.formatFiles state.Surroundings.Formatter project false paths |> Host.get
+            let outcomes = Format.formatFiles project false paths |> Host.get
             let problems = outcomes |> List.choose _.Problem
             if not (List.isEmpty problems) then
                 Bad(String.concat "\n" problems)

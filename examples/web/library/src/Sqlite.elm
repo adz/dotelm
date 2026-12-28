@@ -9,9 +9,17 @@ type Value
 
 
 int : Int -> Value
+
+
 text : String -> Value
+
+
 null : Value
+
+
 asInt : Value -> Maybe Int
+
+
 asText : Value -> Maybe String
 
 

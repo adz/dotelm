@@ -31,7 +31,7 @@ let ``a value of another type is refused`` (body: string, found: string) =
 [<Fact>]
 let ``the formatter keeps a text with values and lays out what is around it`` () =
     let format text =
-        let outcome = Format.formatText (TestSurroundings.current ()).Formatter text |> Host.get
+        let outcome = Format.formatText text |> Host.get
         Assert.Equal((None, None), (outcome.Problem, outcome.Left))
         outcome.Text
     let formatted = format "module A exposing (..)\nline n = [ $\"a  {String.join \", \" [ $\"{n}\" ]}\",  \"b\" ]\n"

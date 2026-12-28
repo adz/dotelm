@@ -1,6 +1,4 @@
-/// Runs the pinned elm-format for one text, for several files, or for standard input. Everything
-/// else in the tool asks for Elm in the one standard layout, and this is the only place that runs
-/// the program.
+/// Formats one text, several files, or standard input. The compiler does the layout; this reads and writes the files.
 module DotElm.Cli.Format
 
 open System
@@ -11,211 +9,86 @@ open Axial.FileSystem
 open DotElm.Cli.Host
 open DotElm.Programs
 
-let elmFormat (formatter: string option) = Bundled.find formatter "elm-format" "elm-format"
-let private version = "--elm-version=0.19"
-
-let private missing (path: string) =
-    $"elm-format was not found at {path}; run scripts/restore-elm-format.sh or set DOTELM_FORMATTER to its path"
-
-// ---- Running elm-format
-
-let private runElmFormat (formatter: string option) (text: string) : Flow<Host, string, string> =
-    let path = elmFormat formatter
-    Tools.run path [ "--stdin"; version ] AppContext.BaseDirectory text
-    |> Flow.map Encoding.UTF8.GetString
-    |> Flow.mapError (function
-        | Tools.Problem.Refused errors -> errors
-        | Tools.Problem.NotStarted _ -> missing path
-        | Tools.Problem.Interrupted reason -> "elm-format could not run: " + reason)
-
-let private formatSettled (formatter: string option) (text: string) : Flow<Host, Never, string * string option> =
-    let rec settle remaining current =
-        if remaining = 0 then
-            Flow.succeed (current, None)
-        else
-            runElmFormat formatter current
-            |> Flow.foldFlow
-                (fun output -> if output = current then Flow.succeed (current, None) else settle (remaining - 1) output)
-                (fun problem -> Flow.succeed (current, Some problem))
-    settle 3 text
-
-// ---- Asking the compiler about texts
-
-type private Before =
-    | Skipped of string
-    | Problem of string
-    | Ready of string
-
 type TextOutcome = { Text: string; Left: string option; Problem: string option }
-
-type private Stage =
-    | Done of TextOutcome
-    | NeedsAfter of string * string * string
 
 let private unread = "the compiler answer could not be read"
 
-let private decodeLine (line: string) =
+let private outcomeOf (original: string) (line: string) : TextOutcome =
     match line.Split('\t', StringSplitOptions.None) with
-    | [| "file"; path; kind; payload |] -> Some(Told.plain path, kind, Told.plain payload)
-    | _ -> None
+    | [| "file"; _; "text"; text |] -> { Text = Told.plain text; Left = None; Problem = None }
+    | [| "file"; _; "left"; reason |] -> { Text = original; Left = Some(Told.plain reason); Problem = None }
+    | [| "file"; _; "problem"; errors |] -> { Text = original; Left = None; Problem = Some(Told.plain errors) }
+    | _ -> { Text = original; Left = None; Problem = Some unread }
 
-let private beforeLines (answer: string) =
-    answer.Split('\n', StringSplitOptions.RemoveEmptyEntries) |> Array.choose decodeLine |> List.ofArray
-
-let private parseBefore (count: int) (answer: string) : Before list =
-    let entries = beforeLines answer
-    if entries.Length <> count then
-        List.replicate count (Problem unread)
-    else
-        entries
-        |> List.map (fun (_, kind, payload) ->
-            match kind with
-            | "skipped" -> Skipped payload
-            | "problem" -> Problem payload
-            | "ready" -> Ready payload
-            | _ -> Problem unread)
-
-let private askBefore (files: (string * string) list) : Flow<Host, Never, Result<string, string>> =
-    Native.alone files "commented" |> Flow.map Ok |> Flow.recover (Error >> Flow.succeed)
-
-let private askAfter (files: (string * string) list) : Flow<Host, Never, Result<string, string>> =
-    Native.alone files "ruled" |> Flow.map Ok |> Flow.recover (Error >> Flow.succeed)
-
-let private parseAfter (pending: (int * string * string * string) list) (answer: string) : (int * TextOutcome) list =
-    let entries = beforeLines answer
-    if entries.Length <> pending.Length then
-        pending
-        |> List.map (fun (index, _, original, _) -> index, { Text = original; Left = None; Problem = Some unread })
-    else
-        List.zip pending entries
-        |> List.map (fun ((index, _, original, _), (_, kind, payload)) ->
-            match kind with
-            | "text" -> index, { Text = payload; Left = None; Problem = None }
-            | "left" -> index, { Text = original; Left = Some payload; Problem = None }
-            | _ -> index, { Text = original; Left = None; Problem = Some unread })
-
-let private stageFile (formatter: string option) ((path, original), before) : Flow<Host, Never, Stage> =
-    match before with
-    | Skipped reason -> Flow.succeed (Done { Text = original; Left = Some reason; Problem = None })
-    | Problem message -> Flow.succeed (Done { Text = original; Left = None; Problem = Some message })
-    | Ready protectedText ->
-        formatSettled formatter protectedText
-        |> Flow.map (fun (formatted, problem) ->
-            match problem with
-            | Some reason -> Done { Text = original; Left = None; Problem = Some reason }
-            | None -> NeedsAfter(path, original, formatted))
-
-let private pendingOf (stages: Stage list) =
-    stages
-    |> List.indexed
-    |> List.choose (fun (index, stage) ->
-        match stage with
-        | NeedsAfter(path, original, formatted) -> Some(index, path, original, formatted)
-        | Done _ -> None)
-
-let private completePending (pending: (int * string * string * string) list) =
-    if pending.IsEmpty then
+let private formatTexts (files: (string * string) list) : Flow<Host, Never, TextOutcome list> =
+    let allWith problem =
+        files |> List.map (fun (_, original) -> { Text = original; Left = None; Problem = Some problem })
+    if files.IsEmpty then
         Flow.succeed []
     else
-        let inputs = pending |> List.collect (fun (_, path, original, formatted) -> [ path, original; path, formatted ])
-        askAfter inputs
-        |> Flow.map (function
-            | Error reason ->
-                pending
-                |> List.map (fun (index, _, original, _) ->
-                    index, { Text = original; Left = None; Problem = Some reason })
-            | Ok answer -> parseAfter pending answer)
+        Native.alone files "formatted"
+        |> Flow.map (fun answer ->
+            let lines = answer.Split('\n', StringSplitOptions.RemoveEmptyEntries) |> List.ofArray
+            if lines.Length = files.Length then
+                List.map2 (fun (_, original) line -> outcomeOf original line) files lines
+            else
+                allWith unread)
+        |> Flow.recover (allWith >> Flow.succeed)
 
-let private formatTexts
-    (formatter: string option)
-    (files: (string * string) list)
-    : Flow<Host, Never, TextOutcome list> =
-    flow {
-        let! beforeAnswer = askBefore files
-        match beforeAnswer with
-        | Error reason ->
-            return files |> List.map (fun (_, original) -> { Text = original; Left = None; Problem = Some reason })
-        | Ok answer ->
-            let befores = parseBefore files.Length answer
-            let! stages = List.zip files befores |> Flow.traverse (stageFile formatter)
-            let! afterOutcomes = pendingOf stages |> completePending
-            let doneStages =
-                stages
-                |> List.indexed
-                |> List.choose (fun (index, stage) ->
-                    match stage with
-                    | Done outcome -> Some(index, outcome)
-                    | NeedsAfter _ -> None)
-            let all = Map.ofList (doneStages @ afterOutcomes)
-            return
-                files
-                |> List.mapi (fun index (_, original) ->
-                    Map.tryFind index all
-                    |> Option.defaultValue { Text = original; Left = None; Problem = Some unread })
-    }
-
-/// Formats one text with elm-format --stdin. A text that cannot be formatted safely comes back
+/// Formats one text. A text that cannot be formatted safely comes back
 /// unchanged with the reason in Left, or the compiler's error in Problem.
-let formatText (formatter: string option) (text: string) : Flow<Host, Never, TextOutcome> =
-    formatTexts formatter [ "", text ] |> Flow.map List.head
+let formatText (text: string) : Flow<Host, Never, TextOutcome> = formatTexts [ "", text ] |> Flow.map List.head
 
 type FileOutcome = { Path: string; Changed: bool; Left: string option; Problem: string option }
 
 /// Each file is replaced only after its complete formatting and safety check succeed.
-let formatFiles
-    (formatter: string option)
-    (baseDir: string)
-    (check: bool)
-    (files: string list)
-    : Flow<Host, Never, FileOutcome list> =
-    flow {
-        let! read =
-            files
-            |> Flow.traverse (fun path ->
-                FileSystem.readAllText (Path.Combine(baseDir, path))
-                |> Flow.map (fun text -> path, Ok text)
-                |> Flow.recover (fun problem -> Flow.succeed (path, Error(string problem))))
-        let valid =
-            read
-            |> List.choose (fun (path, result) ->
-                match result with
-                | Ok text -> Some(path, text)
-                | Error _ -> None)
-        let! formatted = formatTexts formatter valid
-        let formattedByPath =
-            List.zip valid formatted |> List.map (fun ((path, _), outcome) -> path, outcome) |> Map.ofList
-        let outcomes =
-            read
-            |> List.map (fun (path, result) ->
-                match result with
-                | Error problem -> { Path = path; Changed = false; Left = None; Problem = Some problem }, None
-                | Ok original ->
-                    let outcome = Map.find path formattedByPath
-                    let changed = original <> outcome.Text && outcome.Problem.IsNone && outcome.Left.IsNone
-                    {
-                        Path = path
-                        Changed = changed
-                        Left = outcome.Left
-                        Problem = outcome.Problem |> Option.map (fun problem -> path + ": " + problem)
-                    },
-                    (if changed && not check then Some(path, outcome.Text) else None))
-        return!
-            outcomes
-            |> Flow.traverse (fun (outcome, write) ->
-                match write with
-                | None -> Flow.succeed outcome
-                | Some(path, text) ->
-                    Replacing.text (Path.Combine(baseDir, path)) text
-                    |> Flow.map (fun () -> outcome)
-                    |> Flow.recover (fun problem ->
-                        Flow.succeed { Path = path; Changed = false; Left = None; Problem = Some problem }))
-    }
+let formatFiles (baseDir: string) (check: bool) (files: string list) : Flow<Host, Never, FileOutcome list> = flow {
+    let! read =
+        files
+        |> Flow.traverse (fun path ->
+            FileSystem.readAllText (Path.Combine(baseDir, path))
+            |> Flow.map (fun text -> path, Ok text)
+            |> Flow.recover (fun problem -> Flow.succeed (path, Error(string problem))))
+    let valid =
+        read
+        |> List.choose (fun (path, result) ->
+            match result with
+            | Ok text -> Some(path, text)
+            | Error _ -> None)
+    let! formatted = formatTexts valid
+    let formattedByPath = List.zip valid formatted |> List.map (fun ((path, _), outcome) -> path, outcome) |> Map.ofList
+    let outcomes =
+        read
+        |> List.map (fun (path, result) ->
+            match result with
+            | Error problem -> { Path = path; Changed = false; Left = None; Problem = Some problem }, None
+            | Ok original ->
+                let outcome = Map.find path formattedByPath
+                let changed = original <> outcome.Text && outcome.Problem.IsNone && outcome.Left.IsNone
+                {
+                    Path = path
+                    Changed = changed
+                    Left = outcome.Left
+                    Problem = outcome.Problem |> Option.map (fun problem -> path + ": " + problem)
+                },
+                (if changed && not check then Some(path, outcome.Text) else None))
+    return!
+        outcomes
+        |> Flow.traverse (fun (outcome, write) ->
+            match write with
+            | None -> Flow.succeed outcome
+            | Some(path, text) ->
+                Replacing.text (Path.Combine(baseDir, path)) text
+                |> Flow.map (fun () -> outcome)
+                |> Flow.recover (fun problem ->
+                    Flow.succeed { Path = path; Changed = false; Left = None; Problem = Some problem }))
+}
 
 // ---- The command line
 
 let private usage =
     "dotelm format --project DIR [--check] [FILE ...]\n"
-    + "    Formats src/, checks/ and tests/, or the given files, with the pinned elm-format.\n"
+    + "    Formats src/, checks/ and tests/, or the given files.\n"
     + "dotelm format --stdin\n    Formats standard input to standard output."
 
 let private problem (message: string) =
@@ -384,12 +257,12 @@ let convert (arguments: string list) : int =
             if check && not changed.IsEmpty then 1 else 0
     | _ -> problem convertUsage
 
-let run (formatter: string option) (arguments: string list) : int =
+let run (arguments: string list) : int =
     match request arguments with
     | None -> problem usage
     | Some Stdin ->
         let text = Host.live.Console.In.ReadToEnd()
-        let outcome = formatText formatter text |> Host.get
+        let outcome = formatText text |> Host.get
         Say.text outcome.Text
         match outcome.Problem with
         | Some problem ->
@@ -411,7 +284,7 @@ let run (formatter: string option) (arguments: string list) : int =
                     Project.checks baseDir |> Flow.map (List.map _.Path) |> Flow.mapError string
                 else
                     pathsOf None files
-            match paths |> Flow.bind (formatFiles formatter baseDir check >> Flow.widenError) |> Host.run with
+            match paths |> Flow.bind (formatFiles baseDir check >> Flow.widenError) |> Host.run with
             | Error problem ->
                 Say.asideLine problem
                 1

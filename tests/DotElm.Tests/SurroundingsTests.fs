@@ -14,7 +14,6 @@ let ``the surroundings record keeps only allowed child variables and treats empt
     let surroundings =
         Surroundings.ofPairs [
             "DOTELM_Z3", ""
-            "DOTELM_FORMATTER", "/bin/elm-format"
             "DOTELM_CHECKS_HOST", ""
             "PATH", "/bin"
             "HOME", "/home/someone"
@@ -25,7 +24,6 @@ let ``the surroundings record keeps only allowed child variables and treats empt
         ]
     Assert.Equal<(string * string) list>([ "STOP_PORT", "502" ], surroundings.ForSettings)
     Assert.Equal(None, surroundings.Z3)
-    Assert.Equal(Some "/bin/elm-format", surroundings.Formatter)
     Assert.Equal(None, surroundings.ChecksHost)
     let allowed = set [ "PATH"; "HOME"; "DOTNET_ROOT"; "DOTNET_ROOT_X64"; "SystemRoot"; "TEMP"; "TMP" ]
     Assert.All(surroundings.ForChildren, fun (name, _) -> Assert.Contains(name, allowed))
@@ -61,13 +59,6 @@ let ``a proof uses the z3 path it is given instead of the bundled one`` () =
         Assert.Contains("/nowhere/z3", answer.Diagnostic.Found)
     finally
         folder.Delete true
-
-[<Fact>]
-let ``the formatter uses the path it is given instead of the bundled one`` () =
-    let surroundings = { current () with Formatter = Some "/nowhere/elm-format" }
-    let outcome = Format.formatText surroundings.Formatter "module A exposing (x)\n\n\nx =\n    1\n" |> Host.get
-    Assert.True(outcome.Problem.IsSome, "the missing formatter must be reported")
-    Assert.Contains("/nowhere/elm-format", outcome.Problem.Value)
 
 [<Fact>]
 let ``only the host reads environment variables`` () =

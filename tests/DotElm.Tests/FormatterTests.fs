@@ -3,45 +3,43 @@ module DotElm.Tests.FormatterTests
 open System
 open System.IO
 open System.Text
+open System.Text.Json
 open System.Text.RegularExpressions
 open DotElm.Cli
 open DotElm.Tests.Libraries
 open Xunit
 
 [<Fact>]
-let ``official formatter moves condition comments and adds type separation`` () =
+let ``formatting moves condition comments and adds type separation`` () =
     let input =
         "module Account exposing (Account, keep)\ntype Account = Account Int\n--@ invariant (Account number) -> number >= 0\nkeep number =\n--@     requires number > 0\n--@     ensures result == number\n    number\n"
-    let outcome = Format.formatText ((TestSurroundings.current ()).Formatter) input |> Host.get
+    let outcome = Format.formatText input |> Host.get
     Assert.Equal(None, outcome.Problem)
     Assert.Contains("    --@     requires number > 0", outcome.Text)
     Assert.Contains("\n\n--@ invariant", outcome.Text)
 
 [<Fact>]
-let ``condition formatting restores multiline conditions at the formatted body column`` () =
+let ``formatting lays out a condition like other Elm`` () =
     let input =
         "module Account exposing (Account, keep)\ntype Account=Account Int\ninvariant (Account number) -> number>=0\nkeep number =\n  requires\n    number>0\n  ensures result==number\n  number\n"
-    let outcome = Format.formatText ((TestSurroundings.current ()).Formatter) input |> Host.get
+    let outcome = Format.formatText input |> Host.get
     Assert.Equal(None, outcome.Problem)
     Assert.Equal(None, outcome.Left)
-    Assert.Contains("keep number =\n    requires\n      number>0\n    ensures result==number\n    number", outcome.Text)
-    Assert.Equal(
-        outcome.Text,
-        (Format.formatText ((TestSurroundings.current ()).Formatter) outcome.Text |> Host.get).Text
+    Assert.Contains(
+        "keep number =\n    requires\n        number > 0\n    ensures result == number\n    number",
+        outcome.Text
     )
+    Assert.Equal(outcome.Text, (Format.formatText outcome.Text |> Host.get).Text)
 
 [<Fact>]
 let ``condition formatting permits the same exposing sort as ordinary Elm`` () =
     let input =
         "module Account exposing (keep, Account)\ntype Account = Account Int\ninvariant _ -> True\nkeep number =\n    ensures result == number\n    number\n"
-    let outcome = Format.formatText ((TestSurroundings.current ()).Formatter) input |> Host.get
+    let outcome = Format.formatText input |> Host.get
     Assert.Equal(None, outcome.Left)
     Assert.Equal(None, outcome.Problem)
     Assert.StartsWith("module Account exposing (Account, keep)", outcome.Text)
-    Assert.Equal(
-        outcome.Text,
-        (Format.formatText ((TestSurroundings.current ()).Formatter) outcome.Text |> Host.get).Text
-    )
+    Assert.Equal(outcome.Text, (Format.formatText outcome.Text |> Host.get).Text)
 
 [<Theory>]
 [<InlineData("invariant (T number) -> number > 0\n")>]
@@ -50,21 +48,18 @@ let ``condition formatting permits the same exposing sort as ordinary Elm`` () =
 let ``formatting attaches invariants directly to their type`` invariant =
     for separation in [ "\n"; "\n\n\n" ] do
         let input = "module Main exposing (T)\n\ntype T\n    = T Int" + separation + invariant
-        let outcome = Format.formatText ((TestSurroundings.current ()).Formatter) input |> Host.get
+        let outcome = Format.formatText input |> Host.get
         Assert.Equal(None, outcome.Problem)
         Assert.Equal(None, outcome.Left)
         Assert.Contains("    = T Int\ninvariant", outcome.Text)
         Assert.DoesNotContain("\n\ninvariant", outcome.Text)
-        Assert.Equal(
-            outcome.Text,
-            (Format.formatText ((TestSurroundings.current ()).Formatter) outcome.Text |> Host.get).Text
-        )
+        Assert.Equal(outcome.Text, (Format.formatText outcome.Text |> Host.get).Text)
 
 [<Fact>]
 let ``formatting an invariant keeps the following definition's documentation attached`` () =
     let input =
         "module Account exposing (Account, make)\ntype Account=Account Int\ninvariant (Account number) -> number >= 0\n\n{-| Make an account. -}\nmake : Int -> Account\nmake number =\n    requires number >= 0\n    Account number\n"
-    let outcome = Format.formatText ((TestSurroundings.current ()).Formatter) input |> Host.get
+    let outcome = Format.formatText input |> Host.get
     Assert.Equal(None, outcome.Problem)
     Assert.Equal(None, outcome.Left)
     Assert.Contains("{-| Make an account.\n-}\nmake : Int -> Account", outcome.Text)
@@ -74,10 +69,7 @@ let ``formatting an invariant keeps the following definition's documentation att
             StringComparison.Ordinal
         )
     )
-    Assert.Equal(
-        outcome.Text,
-        (Format.formatText ((TestSurroundings.current ()).Formatter) outcome.Text |> Host.get).Text
-    )
+    Assert.Equal(outcome.Text, (Format.formatText outcome.Text |> Host.get).Text)
 
 [<Fact>]
 let ``comment conversion is exactly reversible and leaves standard Elm`` () =
@@ -101,7 +93,7 @@ let private commentCount (text: string) = Regex.Matches(text, Regex.Escape "{- c
 /// Formatting must keep what the code means, its comments, and which definition each doc comment
 /// belongs to; a second run must change nothing. The meaning check is done by the formatter itself.
 let private assertSafe text =
-    let outcome = Format.formatText ((TestSurroundings.current ()).Formatter) text |> Host.get
+    let outcome = Format.formatText text |> Host.get
     match outcome.Problem with
     | Some problem -> failwith problem
     | None ->
@@ -109,20 +101,15 @@ let private assertSafe text =
         | Some _ -> Assert.Equal(text, outcome.Text)
         | None ->
             Assert.Equal(commentCount text, commentCount outcome.Text)
-            let again = Format.formatText ((TestSurroundings.current ()).Formatter) outcome.Text |> Host.get
+            let again = Format.formatText outcome.Text |> Host.get
             Assert.Equal(None, again.Problem)
             Assert.Equal(outcome.Text, again.Text)
 
 /// What the formatter's answer depends on, besides the text.
-let private means () =
-    let formatter = (TestSurroundings.current ()).Formatter |> Option.defaultValue ""
-    let program = if File.Exists formatter then Convert.ToHexString(File.ReadAllBytes formatter) else formatter
-    [
-        program
-        File.ReadAllText(Path.Combine(root, "src/DotElm.Cli/Format.fs"))
-        File.ReadAllText(Path.Combine(__SOURCE_DIRECTORY__, __SOURCE_FILE__))
-        yield! SeenBefore.compilerParts [ "Formatted"; "Commented" ]
-    ]
+let private means () = [
+    File.ReadAllText(Path.Combine(__SOURCE_DIRECTORY__, __SOURCE_FILE__))
+    yield! SeenBefore.compilerParts [ "Formatted"; "Commented"; "Layout"; "Box" ]
+]
 
 let private allSafe name (files: string seq) =
     let texts = [ for file in files -> File.ReadAllText file ]
@@ -132,32 +119,122 @@ let private elm (lines: string list) = String.concat "\n" lines
 
 [<Fact>]
 let ``formatText writes the standard layout`` () =
-    let outcome =
-        Format.formatText ((TestSurroundings.current ()).Formatter) (elm [ "module A exposing (x)"; ""; "x=1" ])
-        |> Host.get
+    let outcome = Format.formatText (elm [ "module A exposing (x)"; ""; "x=1" ]) |> Host.get
     Assert.Equal(None, outcome.Left)
     Assert.Equal(None, outcome.Problem)
     Assert.Equal("module A exposing (x)\n\n\nx =\n    1\n", outcome.Text)
 
-/// elm-format has no place for such a number, and writes -5670419503621181312 for this one.
 [<Fact>]
 let ``formatting never changes a number`` () =
-    let text = elm [ "module A exposing (x)"; ""; "x=[ 123456789012345680000, 1.5 ]" ]
-    let outcome = Format.formatText ((TestSurroundings.current ()).Formatter) text |> Host.get
-    Assert.Equal(text, outcome.Text)
-    Assert.Equal(Some "elm-format would change what it means; original left unchanged", outcome.Left)
+    let outcome =
+        elm [ "module A exposing (x)"; ""; "x=[ 123456789012345680000, 1.5, 0x1f ]" ] |> Format.formatText |> Host.get
+    Assert.Equal(None, outcome.Left)
+    Assert.Contains("[ 123456789012345680000, 1.5, 0x1F ]", outcome.Text)
+
+/// The file has untidy programs with the layout that elm-format 0.8.8 gives them.
+[<Fact>]
+let ``ordinary Elm gets the layout of elm-format`` () =
+    let cases =
+        File.ReadLines(Path.Combine(__SOURCE_DIRECTORY__, "fixtures/layouts.jsonl"))
+        |> Seq.map (fun line -> JsonDocument.Parse(line).RootElement)
+        |> Seq.map (fun case ->
+            let text (name: string) = case.GetProperty(name).GetString()
+            text "name", text "untidy", text "tidy")
+        |> List.ofSeq
+    Assert.True(cases.Length > 20)
+    for name, untidy, tidy in cases do
+        for given in [ untidy; tidy ] do
+            let outcome = Format.formatText given |> Host.get
+            Assert.Equal(name + "\n" + tidy, name + "\n" + (outcome.Problem |> Option.defaultValue outcome.Text))
+            Assert.Equal(None, outcome.Left)
+
+let private laidOut (untidy: string list) (tidy: string list) =
+    let expected = elm (tidy @ [ "" ])
+    for given in [ elm untidy; expected ] do
+        let outcome = Format.formatText given |> Host.get
+        Assert.Equal(None, outcome.Problem)
+        Assert.Equal(None, outcome.Left)
+        Assert.Equal(expected, outcome.Text)
 
 [<Fact>]
-let ``formatText leaves a foreign module unchanged`` () =
-    let text = elm [ "foreign module M exposing (f)"; ""; "type T"; ""; "f : T" ]
-    let outcome = Format.formatText ((TestSurroundings.current ()).Formatter) text |> Host.get
-    Assert.Equal(Some "foreign module", outcome.Left)
+let ``the steps of a do stand under each other`` () =
+    laidOut [
+        "module A exposing (main)"
+        "main ="
+        "  do"
+        "      text<-read   \"a\""
+        "      -- what is written"
+        "      let"
+        "        size=String.length text"
+        "      ( first,second ) <- both"
+        "                             text size"
+        "      write first"
+        "      Task.succeed(size)"
+    ] [
+        "module A exposing (main)"
+        ""
+        ""
+        "main ="
+        "    do"
+        "        text <- read \"a\""
+        "        -- what is written"
+        "        let"
+        "            size ="
+        "                String.length text"
+        "        ( first, second ) <-"
+        "            both"
+        "                text"
+        "                size"
+        "        write first"
+        "        Task.succeed size"
+    ]
+
+[<Fact>]
+let ``holes, texts with values and needs have a layout`` () =
+    laidOut [
+        "module A exposing (f)"
+        "f name="
+        "  needs FileSystem,Terminal"
+        "  requires name/=\"\""
+        "  say $\"Hello {name}: {_}\"  _"
+    ] [
+        "module A exposing (f)"
+        ""
+        ""
+        "f name ="
+        "    needs FileSystem, Terminal"
+        "    requires name /= \"\""
+        "    say $\"Hello {name}: {_}\" _"
+    ]
+
+[<Fact>]
+let ``a foreign module has the same layout as others`` () =
+    laidOut [ "foreign module M exposing (T,f)"; "type T"; "f:T->Int"; "{-| g -}"; "g : Int" ] [
+        "foreign module M exposing (T, f)"
+        ""
+        ""
+        "type T"
+        ""
+        ""
+        "f : T -> Int"
+        ""
+        ""
+        "{-| g"
+        "-}"
+        "g : Int"
+    ]
+
+[<Fact>]
+let ``a file whose comment would be lost stays as it is`` () =
+    let text = elm [ "module A exposing (x)"; ""; "x a {- c -} b=1" ]
+    let outcome = Format.formatText text |> Host.get
     Assert.Equal(text, outcome.Text)
+    Assert.Equal(Some "a comment is at a place where it would be lost", outcome.Left)
 
 [<Fact>]
 let ``formatText reports the compiler's error and leaves text that does not parse`` () =
     let text = elm [ "module A exposing (x)"; ""; "x =" ]
-    let outcome = Format.formatText ((TestSurroundings.current ()).Formatter) text |> Host.get
+    let outcome = Format.formatText text |> Host.get
     Assert.Equal(text, outcome.Text)
     Assert.True(outcome.Problem.IsSome)
     Assert.Contains("expected", outcome.Problem.Value)

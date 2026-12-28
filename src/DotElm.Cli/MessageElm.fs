@@ -522,7 +522,7 @@ let private make check (path: string) (folder: string) : Flow<Host, string, int>
             write (Path.GetFileName path) grammar |> Result.map (fun made -> grammar.Name, made))
         |> Result.mapError (fun (problem: Problem) -> $"{path}:{problem.Line}: {problem.Text}")
     // As `dotelm format` leaves it, so that a check of the project's format finds nothing.
-    let! formatted = Format.formatText None made |> Flow.mapError Never.absurd
+    let! formatted = Format.formatText made |> Flow.mapError Never.absurd
     let made = formatted.Text
     let elm = Path.Combine(folder, name.Replace('.', '/') + ".elm")
     if check then

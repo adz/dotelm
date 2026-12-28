@@ -160,7 +160,7 @@ let private parseNotice (sources: SourceFile list) (line: string) : Diagnostic o
                 })
         | _ -> None
 
-type private Server(output: Stream, project: string option, formatter: string option) =
+type private Server(output: Stream, project: string option) =
     let mutable root = project |> Option.map Path.GetFullPath
     let mutable library: Native.Own option = None
     let mutable files: Project.Reader option = None
@@ -520,7 +520,7 @@ type private Server(output: Stream, project: string option, formatter: string op
         with
         | None -> null
         | Some content ->
-            let outcome = Format.formatText formatter content |> Host.get
+            let outcome = Format.formatText content |> Host.get
             if outcome.Problem.IsSome || outcome.Left.IsSome || outcome.Text = content then
                 null
             else
@@ -663,8 +663,8 @@ let private listen input withdraw (waiting: Queue<JsonNode option>) =
             more <- false
 
 /// Serves one editor until it says to stop, and gives the exit code.
-let run (input: Stream) (output: Stream) (project: string option) (formatter: string option) : int =
-    use server = new Server(output, project, formatter)
+let run (input: Stream) (output: Stream) (project: string option) : int =
+    use server = new Server(output, project)
     let withdrawn = ConcurrentDictionary<string, bool>()
     let settle () =
         try

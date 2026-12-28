@@ -12,8 +12,8 @@ repository, on 64-bit Linux:
 scripts/install.sh
 ```
 
-This puts the command in `~/.local/bin` and the tool in `~/.local/share/dotelm`. It also downloads the pinned z3 prover and
-elm-format, checking their SHA-256 sums. With gcc or clang it also makes the quick compiler, which takes a minute or
+This puts the command in `~/.local/bin` and the tool in `~/.local/share/dotelm`. It also downloads the pinned z3 prover, checking its
+SHA-256 sum. With gcc or clang it also makes the quick compiler, which takes a minute or
 two. Run it again after an update of the repository. To install somewhere else, give the folder:
 `scripts/install.sh /opt/dotelm`.
 
@@ -177,7 +177,7 @@ dotelm format --project .
 dotelm build --project . --out out/Stock.dll
 ```
 
-`format` lays out `src/`, `checks/` and `tests/` with the pinned elm-format. `build` makes a .NET assembly that C# or F#
+`format` lays out `src/`, `checks/` and `tests/` in the one standard layout. `build` makes a .NET assembly that C# or F#
 calls ([dotnet.md](dotnet.md)); `--main Main.main` makes a program instead, and `--name Stock` names it. With `--target native` the
 program needs no .NET; [targets.md](targets.md) compares the choices. `--release` refuses to build until every
 condition and check is proved, or listed with a reason in `release-exceptions.json` ([checks.md](checks.md#release-builds)).

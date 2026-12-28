@@ -25,22 +25,18 @@ and to get an answer matters most, then the speed of programs.
 5. **Derive:** the compiler makes the reading and writing of a type, for settings, JSON, database rows and messages. A
    `Schema` written by hand stays for what lives long. Settings for `main` then stop being a special case. Designed
    first.
-6. **A trial of a data store that keeps its answers up to date:** tables, and pure functions over them that only pass on
-   changes. Events on disk say what was decided, and the tables can be made again from them. With 100,000 orders, and
-   with a million entities, each with its events in order and its faults to itself.
-7. **Results in the right place from the start** in native programs, in place of a copy out of a work area. Copying
+6. **Results in the right place from the start** in native programs, in place of a copy out of a work area. Copying
    takes 8% of the compiler's time, which is the most that this can save there.
-8. **The formatter in Elm.** elm-format does not know the additions of this language.
-9. **A web server, a database, events and pages** as libraries, with one small application that needs them all.
-10. **A serial port** in `Connection`, on Axial's network package, then `Modbus` over it. Tested with a pair of linked
+7. **A web server, a database, events and pages** as libraries, with one small application that needs them all.
+8. **A serial port** in `Connection`, on Axial's network package, then `Modbus` over it. Tested with a pair of linked
     ports on one computer and with the serial chip of a small virtual machine.
-11. **A harder evaluation:** one control project that grows in ten steps against a pretend Modbus plant that fails in
+9. **A harder evaluation:** one control project that grows in ten steps against a pretend Modbus plant that fails in
     many ways, and an ordinary application with several users at once, in dotelm, C#, F#, Python and Blood. What counts
     is unsafe moments, "done" while something is wrong, and old rules broken by a new change.
-12. **The rest of the [grammar for messages](message-grammar.md):** silence on a serial line, then text.
-13. **Proofs that do not depend on how busy the computer is.** A quick check with other builds beside it found 5 right
+10. **The rest of the [grammar for messages](message-grammar.md):** silence on a serial line, then text.
+11. **Proofs that do not depend on how busy the computer is.** A quick check with other builds beside it found 5 right
     answers in place of 31, though never a wrong one. Deadlines have to count work, not time.
-14. **Two real applications,** one of each kind, each in its own repository. What they show up is fixed here.
+12. **Two real applications,** one of each kind, each in its own repository. What they show up is fixed here.
 
 ## Proposed, order not decided
 

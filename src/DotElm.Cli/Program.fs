@@ -752,7 +752,7 @@ let private askRunning (options: Options) question (show: string -> int) =
 let private serveEditor (options: Options) (surroundings: Surroundings) =
     use input = Host.live.Console.OpenStandardInput()
     use output = Host.live.Console.OpenStandardOutput()
-    LanguageServer.run input output (Map.tryFind "--project" options) surroundings.Formatter
+    LanguageServer.run input output (Map.tryFind "--project" options)
 
 let private serveAgent (options: Options) (surroundings: Surroundings) =
     match Inspect.start options["--project"] (libraryOf options) (assemblies options) surroundings with
@@ -851,7 +851,7 @@ let rec private answer (surroundings: Surroundings) (arguments: string list) : i
     | "inspect" :: rest -> runInspect surroundings rest
     | "docs" :: rest -> docs rest
     | "replay" :: rest -> Replay.run Host.live.Console surroundings rest
-    | "format" :: rest -> Format.run surroundings.Formatter rest
+    | "format" :: rest -> Format.run rest
     | "convert" :: rest -> Format.convert rest
     | "bind" :: rest -> Bind.run rest
     | "messages" :: rest -> MessageElm.run rest

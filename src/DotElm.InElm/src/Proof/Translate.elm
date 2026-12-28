@@ -5,61 +5,62 @@ module Proof.Translate exposing (Question, question)
 
 import Array
 import Checked exposing (GlobalName, Type, TypeName, typeName)
-import Core as Core
+import Core
 import Dict exposing (Dict)
 import Proof.Inputs as Inputs
 import Proof.Model as Model exposing (Context, Plan)
 import Proof.Primitives as Primitives exposing (Operation(..))
 import Proof.Terms as Terms exposing (Term(..), Terms)
 import Proof.Values as Values
-import Proof.Values exposing
-    ( Work
-    , andThen
-    , arbitraryValue
-    , chooseValue
-    , eachWork
-    , equalValues
-    , freshOpaque
-    , fromConstant
-    , gets
-    , ignoreUnknown
-    , impossiblePart
-    , initial
-    , inputTerm
-    , listAt
-    , map
-    , mapChoices
-    , modify
-    , notePathAsImpossible
-    , opened
-    , patternMatches
-    , project
-    , proverBug
-    , pure
-    , readPlace
-    , replaceListAt
-    , restrictValue
-    , solverAdd
-    , solverAnd
-    , solverAssume
-    , solverCertainly
-    , solverChooseBoolean
-    , solverChooseInteger
-    , solverDivide
-    , solverEqualIntegers
-    , solverExclusiveOr
-    , solverFreshBoolean
-    , solverLess
-    , solverModulo
-    , solverMultiply
-    , solverNegate
-    , solverOr
-    , solverRemainder
-    , solverSubtract
-    , under
-    , unknown
-    , withFinally
-    )
+import Proof.Values
+    exposing
+        ( Work
+        , andThen
+        , arbitraryValue
+        , chooseValue
+        , eachWork
+        , equalValues
+        , freshOpaque
+        , fromConstant
+        , gets
+        , ignoreUnknown
+        , impossiblePart
+        , initial
+        , inputTerm
+        , listAt
+        , map
+        , mapChoices
+        , modify
+        , notePathAsImpossible
+        , opened
+        , patternMatches
+        , project
+        , proverBug
+        , pure
+        , readPlace
+        , replaceListAt
+        , restrictValue
+        , solverAdd
+        , solverAnd
+        , solverAssume
+        , solverCertainly
+        , solverChooseBoolean
+        , solverChooseInteger
+        , solverDivide
+        , solverEqualIntegers
+        , solverExclusiveOr
+        , solverFreshBoolean
+        , solverLess
+        , solverModulo
+        , solverMultiply
+        , solverNegate
+        , solverOr
+        , solverRemainder
+        , solverSubtract
+        , under
+        , unknown
+        , withFinally
+        )
 import Set exposing (Set)
 import TypeText
 import Types
@@ -98,7 +99,7 @@ expectNumbers left right =
 bindArguments : Dict Int Values.Value -> List Core.Parameter -> List Values.Value -> Dict Int Values.Value
 bindArguments environment parameters arguments =
     List.map2 (\parameter value -> ( parameter.local, value )) parameters arguments
-        |> List.foldl (\(local, value) scope -> Dict.insert local value scope) environment
+        |> List.foldl (\( local, value ) scope -> Dict.insert local value scope) environment
 
 
 updateAt : Int -> Values.Value -> List Values.Value -> List Values.Value
@@ -783,17 +784,18 @@ isWalk : Context -> GlobalName -> List Core.Expr -> Bool
 isWalk context callee arguments =
     Dict.member (typeName callee) context.walks
         && not (Dict.member (typeName callee) context.contracts)
-        && case Dict.get (typeName callee) context.definitions of
-            Just definition ->
-                case definition.body of
-                    Core.Expr _ _ (Core.Lambda parameters _) ->
-                        List.length parameters == List.length arguments
+        && (case Dict.get (typeName callee) context.definitions of
+                Just definition ->
+                    case definition.body of
+                        Core.Expr _ _ (Core.Lambda parameters _) ->
+                            List.length parameters == List.length arguments
 
-                    _ ->
-                        False
+                        _ ->
+                            False
 
-            Nothing ->
-                False
+                Nothing ->
+                    False
+           )
 
 
 evaluateWalk :
@@ -855,7 +857,10 @@ evaluateWalk walk callee head kind values =
                                                     (\known ->
                                                         case known of
                                                             Just openedValue ->
-                                                                evaluateWalk walk callee head kind
+                                                                evaluateWalk walk
+                                                                    callee
+                                                                    head
+                                                                    kind
                                                                     (updateAt walk.argument openedValue values)
 
                                                             Nothing ->
@@ -1372,7 +1377,7 @@ bindingDescriptions bindings =
         [] ->
             Just []
 
-        Core.Binding local _ _ bindingBody :: rest ->
+        (Core.Binding local _ _ bindingBody) :: rest ->
             case bindingBody of
                 Core.Expr _ _ (Core.Lambda parameters body) ->
                     bindingDescriptions rest
@@ -1416,7 +1421,7 @@ bindSequence name environment bindings neverSoFar =
         [] ->
             pure ( environment, neverSoFar )
 
-        Core.Binding local _ _ bindingBody :: rest ->
+        (Core.Binding local _ _ bindingBody) :: rest ->
             evaluate name environment bindingBody
                 |> andThen
                     (\( value, neverFaults ) ->
@@ -1925,8 +1930,11 @@ evaluate name environment expression state =
                     , counted
                     )
 
-            else if counted.evaluationDepth >= 256
-                || (counted.evaluationDepth >= 128 && not (isFunction expression)) then
+            else if
+                counted.evaluationDepth
+                    >= 256
+                    || (counted.evaluationDepth >= 128 && not (isFunction expression))
+            then
                 tooDeep expression counted
 
             else
@@ -1940,6 +1948,7 @@ evaluate name environment expression state =
 
                     Err ( stop, after ) ->
                         Err ( stop, { after | evaluationDepth = after.evaluationDepth - 1 } )
+
 
 {-| A function goes no deeper by itself. Its call does.
 -}
@@ -2240,7 +2249,16 @@ question :
 question context root plan =
     let
         bits =
-            plan.bits |> List.map (\isBit -> if isBit then 1 else 64) |> List.sum
+            plan.bits
+                |> List.map
+                    (\isBit ->
+                        if isBit then
+                            1
+
+                        else
+                            64
+                    )
+                |> List.sum
 
         textCount =
             Set.size (Inputs.texts plan)

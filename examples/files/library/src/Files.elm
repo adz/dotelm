@@ -1,30 +1,30 @@
 foreign module Files exposing
     ( Failure
-    , Reader
     , Names
+    , Reader
+    , attributes
+    , closeReader
+    , combine
+    , distinct
+    , exists
+    , extension
     , failureCode
     , failureMessage
     , failureName
-    , combine
-    , extension
-    , toInt
-    , larger
-    , readText
-    , writeText
-    , exists
     , files
     , join
-    , attributes
-    , same
-    , distinct
-    , merged
+    , larger
     , lookUp
+    , merged
     , names
+    , readLine
+    , readText
+    , reader
+    , same
+    , toInt
     , topName
     , variable
-    , reader
-    , readLine
-    , closeReader
+    , writeText
     )
 
 {-| Written by `dotelm bind` from files.bind.json. Change the list and run it again instead of editing this file.
@@ -32,6 +32,7 @@ foreign module Files exposing
 Not bound:
 
   - `tryParse`, System.Int32.TryParse(System.String, System.Int32&): result is passed by reference.
+
 -}
 
 import Task exposing (Task)
@@ -42,52 +43,67 @@ import Task exposing (Task)
 type Failure
 
 
-{-| A System.IO.StringReader. -}
+{-| A System.IO.StringReader.
+-}
 type Reader
 
 
-{-| A System.Collections.Generic.Stack<System.String>. -}
+{-| A System.Collections.Generic.Stack<System.String>.
+-}
 type Names
 
 
 failureName : Failure -> String
+
+
 failureCode : Failure -> Int
+
+
 failureMessage : Failure -> String
 
 
-{-| System.IO.Path.Combine(System.String, System.String) -}
+{-| System.IO.Path.Combine(System.String, System.String)
+-}
 combine : String -> String -> Result Failure String
 
 
-{-| System.IO.Path.GetExtension(System.String) -}
+{-| System.IO.Path.GetExtension(System.String)
+-}
 extension : Maybe String -> Result Failure (Maybe String)
 
 
-{-| System.Int32.Parse(System.String) -}
+{-| System.Int32.Parse(System.String)
+-}
 toInt : String -> Result Failure Int
 
 
-{-| System.Math.Max(System.Int64, System.Int64) -}
+{-| System.Math.Max(System.Int64, System.Int64)
+-}
 larger : Int -> Int -> Int
 
 
-{-| System.IO.File.ReadAllTextAsync(System.String, System.Threading.CancellationToken) -}
+{-| System.IO.File.ReadAllTextAsync(System.String, System.Threading.CancellationToken)
+-}
 readText : String -> Task Failure String
 
 
-{-| System.IO.File.WriteAllTextAsync(System.String, System.String, System.Threading.CancellationToken) -}
+{-| System.IO.File.WriteAllTextAsync(System.String, System.String, System.Threading.CancellationToken)
+-}
 writeText : String -> Maybe String -> Task Failure ()
 
 
-{-| System.IO.File.Exists -}
+{-| System.IO.File.Exists
+-}
 exists : Maybe String -> Task Failure Bool
 
 
-{-| System.IO.Directory.EnumerateFiles(System.String) -}
+{-| System.IO.Directory.EnumerateFiles(System.String)
+-}
 files : String -> Task Failure (List String)
 
 
-{-| System.String.Join(System.String, System.Collections.Generic.IEnumerable<System.String>) -}
+{-| System.String.Join(System.String, System.Collections.Generic.IEnumerable<System.String>)
+-}
 join : Maybe String -> List (Maybe String) -> Result Failure String
 
 
@@ -97,7 +113,9 @@ A FileAttributes is one of these names, or for flags several with commas between
 None, ReadOnly, Hidden, System, Directory,
 Archive, Device, Normal, Temporary, SparseFile,
 ReparsePoint, Compressed, Offline, NotContentIndexed, Encrypted,
-IntegrityStream, NoScrubData -}
+IntegrityStream, NoScrubData
+
+-}
 attributes : String -> Task Failure String
 
 
@@ -105,44 +123,55 @@ attributes : String -> Task Failure String
 
 A StringComparison is one of these names, or for flags several with commas between:
 CurrentCulture, CurrentCultureIgnoreCase, InvariantCulture, InvariantCultureIgnoreCase, Ordinal,
-OrdinalIgnoreCase -}
+OrdinalIgnoreCase
+
+-}
 same : Maybe String -> Maybe String -> String -> Result Failure Bool
 
 
-{-| System.Linq.Enumerable.Distinct<System.String>(System.Collections.Generic.IEnumerable<System.String>) -}
+{-| System.Linq.Enumerable.Distinct<System.String>(System.Collections.Generic.IEnumerable<System.String>)
+-}
 distinct : List (Maybe String) -> Result Failure (List String)
 
 
 {-| System.Linq.Enumerable.ToDictionary<System.String, System.Int32>(
-  System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<System.String, System.Int32>>) -}
+  System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<System.String, System.Int32>>)
+-}
 merged : List ( String, Int ) -> Result Failure (List ( String, Int ))
 
 
 {-| System.Collections.Generic.CollectionExtensions.GetValueOrDefault<System.String, System.Int64>(
   System.Collections.Generic.IReadOnlyDictionary<System.String, System.Int64>,
-   System.String) -}
+   System.String)
+-}
 lookUp : List ( String, Int ) -> String -> Result Failure Int
 
 
-{-| System.Collections.Generic.Stack<System.String>..ctor(System.Collections.Generic.IEnumerable<System.String>) -}
+{-| System.Collections.Generic.Stack<System.String>..ctor(System.Collections.Generic.IEnumerable<System.String>)
+-}
 names : List (Maybe String) -> Task Failure Names
 
 
-{-| System.Collections.Generic.Stack<System.String>.Peek -}
+{-| System.Collections.Generic.Stack<System.String>.Peek
+-}
 topName : Names -> Task Failure String
 
 
-{-| System.Environment.GetEnvironmentVariable(System.String) -}
+{-| System.Environment.GetEnvironmentVariable(System.String)
+-}
 variable : String -> Task Failure (Maybe String)
 
 
-{-| System.IO.StringReader..ctor(System.String) -}
+{-| System.IO.StringReader..ctor(System.String)
+-}
 reader : String -> Task Failure Reader
 
 
-{-| System.IO.StringReader.ReadLine -}
+{-| System.IO.StringReader.ReadLine
+-}
 readLine : Reader -> Task Failure (Maybe String)
 
 
-{-| System.IO.StringReader.Dispose() -}
+{-| System.IO.StringReader.Dispose()
+-}
 closeReader : Reader -> Task Failure ()
