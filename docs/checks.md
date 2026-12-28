@@ -54,8 +54,8 @@ program should not be rewritten for them:
 - **Rules about what is in a text,** or about `Float`. Whether a text is a given one, such as `name /= ""`, or the same
   as another, such as `account.owner == owner`, is proved.
 - **Rules about a sum over a list,** or its length: it can pass the largest `Int`.
-- **Rules about what a fold makes of a list,** and other laws about a whole list. That `List.all` holds for a list is
-  proved, see [every item of a list](#every-item-of-a-list).
+- **Laws about a whole list,** such as that sorting keeps its length. That `List.all` holds for a list is proved, and what
+  each step of a fold keeps, see [every item of a list](#every-item-of-a-list).
 
 When a rule fails only for enormous numbers, say how large a number can be: with a `requires`, or better with an
 `invariant`, such as `count <= 500`.
@@ -303,6 +303,28 @@ renameEach owner accounts =
         account :: rest ->
             rename owner account :: renameEach owner rest
 ```
+
+A fold keeps a promise when its start does, and each step does whenever what it goes on from did. Here `extra` is right,
+and each step gives one of two accounts that are:
+
+```elm
+richest : Account -> List Account -> Account
+richest extra accounts =
+    requires right extra && List.all right accounts
+    ensures right result
+    accounts
+        |> List.foldl
+            (\account best ->
+                if account.balance > best.balance then
+                    account
+
+                else
+                    best
+            )
+            extra
+```
+
+That is for `List.foldl` and `List.foldr`, where the fold gives what the function promises something about.
 
 Mutual recursion, increasing counters and other general laws about `List.map`, `filter` and `fold` remain unknown. No
 unbounded-memory or unbounded-Int assumption is added: a count that could pass the largest Int stays unproved, and the

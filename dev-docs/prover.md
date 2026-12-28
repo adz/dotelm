@@ -79,6 +79,10 @@ that keeps the promise. The rule is tried once for each list argument, and only 
 are trusted. A promise is used no further out than the branch with its call: elsewhere the call may lack what it requires,
 and then its promise could be impossible, from which anything follows.
 
+A `List.foldl` or `List.foldr` with the type of the result becomes `if owed then any else fold`: `owed` says that the
+start keeps the promise and that a step does from any value that does, and `any` is a value of which only the promise is
+known. The promise is said inside that branch alone, so that it can't help to show what is owed.
+
 In `ItemProofTests`, the false rules need a list of more than 50 items to fail. A shorter list is found as an example
 before the proof is tried, and then the test says nothing about the proof.
 

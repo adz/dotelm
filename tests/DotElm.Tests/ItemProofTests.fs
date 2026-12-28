@@ -287,3 +287,53 @@ changed count accounts =
         first :: rest -> if count > 0 then first :: changed (count - 1) rest else {otherwise}
 """
     Assert.True((isProved = isKept), shown)
+
+/// The start of a fold keeps the promise, and each step does when what it goes on from did.
+[<Theory>]
+[<InlineData("List.foldl (\\one best -> if one.balance > best.balance then one else best) extra accounts", true)>]
+[<InlineData("List.foldr (\\one best -> if one.balance > best.balance then one else best) extra accounts", true)>]
+[<InlineData("accounts |> List.foldl (\\one last -> { one | owner = last.owner }) (holding 0)", true)>]
+[<InlineData("if count > 3 then extra else List.foldl (\\one _ -> one) extra accounts", true)>]
+[<InlineData("let best = List.foldl (\\one _ -> one) extra accounts in { best | owner = \"\" }", true)>]
+[<InlineData("let best = List.foldl (\\one _ -> one) extra accounts in paid 1 best", false)>]
+[<InlineData("List.foldl (\\one _ -> one) (if List.length accounts > 50 then holding -1 else extra) accounts", false)>]
+[<InlineData("List.foldl (\\one last -> if one.owner == \"quite unusual\" then paid 1 last else one) extra accounts",
+             false)>]
+[<InlineData("List.foldl (\\one _ -> one) extra (if List.length accounts > 50 then [ holding -1 ] else [])", false)>]
+// The balance is right in the end, but the sum on the way there may be too large for an Int.
+[<InlineData("List.foldl (\\one _ -> if one.balance + count > 0 then one else one) extra accounts", false)>]
+let ``what a fold makes keeps the rule`` (body: string) isKept =
+    let isProved, shown =
+        isWalkProved
+            $"""changed : Int -> Account -> List Account -> Account
+changed count extra accounts =
+    requires List.all right accounts && right extra
+    ensures right result
+    {body}
+"""
+    Assert.True((isProved = isKept), shown)
+
+/// For one owner nothing keeps this promise, and no example has that owner. So a proof that takes the promise for
+/// granted anywhere proves it.
+[<Theory>]
+[<InlineData "List.foldl (\\one _ -> one) extra accounts">]
+[<InlineData "if count > 3 then List.foldl (\\one _ -> one) extra accounts else extra">]
+let ``a promise that nothing can keep doesn't show itself`` (body: string) =
+    let isProved, shown =
+        isWalkProved
+            $"""changed : Int -> Account -> List Account -> Account
+changed count extra accounts =
+    requires List.all right accounts && right extra
+    ensures extra.owner /= "quite unusual" || (result.balance > 5 && result.balance < 5)
+    {body}
+"""
+    Assert.False(isProved, shown)
+
+[<Theory>]
+[<InlineData("List.foldl (\\one done -> rename \"Ann\" one :: done) [] accounts", true)>]
+[<InlineData("List.foldr (\\one done -> if one.balance > 9 then paid 9 one :: done else done) [] accounts", true)>]
+[<InlineData("List.foldr (\\one done -> if List.length done > 50 then [ paid 9 one ] else done) [] accounts", false)>]
+let ``a list that a fold makes keeps the rule`` (body: string) isKept =
+    let verdicts, shown =
+        function_ onLists "List.all right accounts" "List.all right result" body |> verdictsOf "changed"
+    Assert.True((List.forall (fun (_, verdict) -> verdict = Checks.Verdict.Proved) verdicts = isKept), shown)

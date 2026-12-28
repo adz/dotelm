@@ -1,14 +1,14 @@
-module Proof.Walks exposing (From(..), Walk, ofItself, partsIn, promised)
+module Proof.Walks exposing (From(..), Walk, ofItself, owedIn, partsIn, promised)
 
-{-| A promise of a function that calls itself on the rest of a list. For the shorter list the promise is taken to hold,
-and then one look at the function's body is enough.
+{-| A promise of a function that calls itself on the rest of a list, or that folds one. For the shorter list the promise
+is taken to hold, and then one look at the function's body is enough. What a fold has made so far is a shorter list too.
 
 That is right only when the same argument gets shorter in each call that is trusted. So a walk is about one argument,
 and other calls stay as they are, with nothing known of what they give.
 
 -}
 
-import Checked exposing (typeName)
+import Checked exposing (Type, typeName)
 import Core
     exposing
         ( Binding(..)
@@ -49,10 +49,13 @@ type alias World =
     }
 
 
+{-| `own` are the arguments that the rule is about, and `shorter` says which of them gets shorter, if any does.
+-}
 type alias Function =
     { item : Expr
-    , count : Int
-    , shorter : Int
+    , own : List Expr
+    , kind : Type
+    , shorter : Maybe Int
     , promise : List Expr -> Expr -> Int -> ( Expr, Int )
     }
 
@@ -117,8 +120,8 @@ walks :
 walks world root parameters next ((Expr checkKind checkSite _) as check) around =
     case asPromise check of
         Just { function, types, given, name, call, ensures } ->
-            case ( Set.member (typeName function) world.recursive, Dict.get (typeName function) world.definitions ) of
-                ( True, Just definition ) ->
+            case Dict.get (typeName function) world.definitions of
+                Just definition ->
                     let
                         ( written, afterWritten ) =
                             Inlining.writtenOut (siteOf call) definition types next
@@ -136,7 +139,7 @@ walks world root parameters next ((Expr checkKind checkSite _) as check) around 
                                     ( body, afterBody ) =
                                         world.rename names content afterWritten
 
-                                    walkOn index =
+                                    walkOn shorter =
                                         let
                                             resultName =
                                                 { local = name, name = "result", kind = kindOf call }
@@ -148,11 +151,13 @@ walks world root parameters next ((Expr checkKind checkSite _) as check) around 
                                                 { given = [], promises = [], next = afterBody }
                                                     |> scoped
                                                         { item = headOf call
-                                                        , count = List.length own
-                                                        , shorter = index
+                                                        , own = argumentsOf call
+                                                        , kind = kindOf call
+                                                        , shorter = shorter
                                                         , promise = promise
                                                         }
-                                                        (Lemmas.itemAt given index
+                                                        (shorter
+                                                            |> Maybe.andThen (Lemmas.itemAt given)
                                                             |> Maybe.map (\whole -> Dict.singleton whole False)
                                                             |> Maybe.withDefault Dict.empty
                                                         )
@@ -179,10 +184,14 @@ walks world root parameters next ((Expr checkKind checkSite _) as check) around 
                                                 , next = state.next
                                                 }
                                 in
-                                own
-                                    |> List.indexedMap Tuple.pair
-                                    |> List.filter (\( _, one ) -> isListKind one.kind)
-                                    |> List.filterMap (\( index, _ ) -> walkOn index)
+                                if Set.member (typeName function) world.recursive then
+                                    own
+                                        |> List.indexedMap Tuple.pair
+                                        |> List.filter (\( _, one ) -> isListKind one.kind)
+                                        |> List.filterMap (Tuple.first >> Just >> walkOn)
+
+                                else
+                                    [ walkOn Nothing ] |> List.filterMap identity
 
                         _ ->
                             []
@@ -245,6 +254,16 @@ headOf item =
 
         _ ->
             item
+
+
+argumentsOf : Expr -> List Expr
+argumentsOf item =
+    case formOf item of
+        Apply _ arguments ->
+            arguments
+
+        _ ->
+            []
 
 
 localOf : Expr -> Maybe Int
@@ -343,8 +362,15 @@ inside function lists ((Expr kind site form) as item) state =
                     ( Expr kind site (Apply head given), after )
 
             else
-                case ( isLazy head, arguments ) of
-                    ( True, [ first, second ] ) ->
+                case ( isLazy head, arguments, foldOf item ) of
+                    ( _, _, Just fold ) ->
+                        if kind == function.kind then
+                            state |> folded function item fold
+
+                        else
+                            state |> parts function lists item
+
+                    ( True, [ first, second ], _ ) ->
                         let
                             ( before, afterFirst ) =
                                 state |> inside function lists first
@@ -430,12 +456,150 @@ isLazy head =
 isShorter : Function -> Lists -> List Expr -> Bool
 isShorter function lists arguments =
     List.length arguments
-        == function.count
-        && (Lemmas.itemAt arguments function.shorter
+        == List.length function.own
+        && (function.shorter
+                |> Maybe.andThen (Lemmas.itemAt arguments)
                 |> Maybe.andThen localOf
                 |> Maybe.andThen (\local -> Dict.get local lists)
                 |> Maybe.withDefault False
            )
+
+
+type alias Fold =
+    { name : Checked.GlobalName, step : Expr, start : Expr, list : Expr }
+
+
+{-| A whole call of `List.foldl` or `List.foldr`.
+-}
+foldOf : Expr -> Maybe Fold
+foldOf item =
+    let
+        ( head, arguments ) =
+            allArguments item []
+    in
+    case ( formOf head, arguments ) of
+        ( Global name _, [ step, start, list ] ) ->
+            if Lemmas.isListName { name | name = "List" } && List.member name.name [ "foldl", "foldr" ] then
+                Just { name = name, step = step, start = start, list = list }
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+allArguments : Expr -> List Expr -> ( Expr, List Expr )
+allArguments item following =
+    case formOf item of
+        Apply head arguments ->
+            allArguments head (arguments ++ following)
+
+        _ ->
+            ( item, following )
+
+
+{-| What is promised of the end may only be used after the rest was shown: a promise that nothing can keep would
+otherwise show itself.
+
+Where the start keeps the promise, and so does each step from any value that keeps it, the end of the fold is any
+value that keeps it. Otherwise it is what the fold gives.
+
+-}
+folded : Function -> Expr -> Fold -> State -> ( Expr, State )
+folded function item { name, step, start, list } state =
+    let
+        site =
+            siteOf item
+
+        bool =
+            Expr Lemmas.boolType site
+
+        any label at kind =
+            { local = at, name = label, kind = kind }
+
+        soFar =
+            any "soFar" state.next function.kind
+
+        one =
+            any "item" (state.next + 1) (elementOf (kindOf list))
+
+        value parameter =
+            Expr parameter.kind site (Local parameter.local [])
+
+        ( startKeeps, afterStart ) =
+            function.promise function.own start (state.next + 2)
+
+        ( isKept, afterKept ) =
+            function.promise function.own (value soFar) afterStart
+
+        ( stepKeeps, afterStep ) =
+            function.promise function.own (Expr function.kind site (Apply step [ value one, value soFar ])) afterKept
+
+        eachStep =
+            Expr (Checked.Function one.kind Lemmas.boolType)
+                site
+                (Lambda [ one ] (bool (Let (Group False [ Binding -2 promised [] isKept ]) stepKeeps)))
+
+        allKeep =
+            Expr (Checked.Function eachStepKind (Checked.Function (kindOf list) Lemmas.boolType))
+                site
+                (Global { name | name = "all" } [ one.kind ])
+
+        eachStepKind =
+            Checked.Function one.kind Lemmas.boolType
+
+        condition =
+            Lemmas.conjunction site startKeeps (bool (Apply allKeep [ eachStep, list ]))
+
+        end =
+            any "folded" afterStep function.kind
+
+        ( endKeeps, after ) =
+            function.promise function.own (value end) (afterStep + 1)
+
+        result =
+            bool (Local owedLocal [])
+    in
+    ( Expr function.kind
+        site
+        (If (bool (Let (Group False [ Binding owedLocal "owed" [] condition ]) result))
+            (Expr function.kind site (Let (Group False [ Binding -2 promised [] endKeeps ]) (value end)))
+            item
+        )
+    , { state | given = ( soFar, item ) :: ( end, item ) :: state.given, next = after }
+    )
+
+
+owedLocal : Int
+owedLocal =
+    -3
+
+
+{-| What has to be shown, where a choice stands for a fold. Then only what follows it has to be looked at.
+-}
+owedIn : Expr -> Maybe Expr
+owedIn condition =
+    case formOf condition of
+        Let (Group False [ Binding local _ [] value ]) _ ->
+            if local == owedLocal then
+                Just value
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+elementOf : Type -> Type
+elementOf kind =
+    case kind of
+        Checked.Named _ [ element ] ->
+            element
+
+        _ ->
+            kind
 
 
 trusted : Function -> Expr -> List Expr -> State -> ( Expr, State )

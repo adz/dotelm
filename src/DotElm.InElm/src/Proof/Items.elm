@@ -116,11 +116,7 @@ goals definitions types root =
                             root
                             firstNumber
                 in
-                if List.isEmpty walks then
-                    [ { rule = root, given = [], next = firstNumber } ] |> List.filterMap (goalsOf world parameters)
-
-                else
-                    walks |> List.filterMap (goalsOf world parameters)
+                { rule = root, given = [], next = firstNumber } :: walks |> List.filterMap (goalsOf world parameters)
 
             else
                 []
@@ -407,22 +403,85 @@ choices :
     -> Int
     -> ( List Goal, Int )
 choices world env condition yes no step =
-    together
-        [ works world env condition
-        , step (env |> with (Where condition True)) yes
-        , step (env |> with (Where condition False)) no
-        ]
+    case Walks.owedIn condition of
+        Just owed ->
+            together [ holds world env owed, step env yes ]
+
+        Nothing ->
+            together
+                [ works world env condition
+                , step (env |> with (Where condition True)) yes
+                , step (env |> with (Where condition False)) no
+                ]
 
 
-{-| Goes on where a name stands for a value, with as much of the value in sight as there can be.
+{-| The two sides of a choice, each with what holds there. The other side of a fold is never needed: that what the fold
+owes does hold is shown where the choice is worked out.
+-}
+sides : Env -> Expr -> Expr -> Expr -> List Goal
+sides env condition yes no =
+    case Walks.owedIn condition of
+        Just _ ->
+            [ ( env, yes ) ]
+
+        Nothing ->
+            [ ( env |> with (Where condition True), yes ), ( env |> with (Where condition False), no ) ]
+
+
+{-| What makes sure that a condition can be worked out, and that a fold keeps what it owes.
+-}
+conditionWorks : World -> Env -> Expr -> Int -> ( List Goal, Int )
+conditionWorks world env condition =
+    case Walks.owedIn condition of
+        Just owed ->
+            holds world env owed
+
+        Nothing ->
+            works world env condition
+
+
+{-| Goes on where a name stands for a value, with as much of the value in sight as there can be: once for each value
+that the choices in it can give.
 -}
 inLet : World -> Env -> Parameter -> Expr -> (Env -> Int -> ( List Goal, Int )) -> Int -> ( List Goal, Int )
 inLet world env parameter value step next =
     let
         ( ( inner, seen ), after ) =
             inTheOpen world env value next
+
+        onward within one =
+            inLet world within parameter one step
+
+        plainly =
+            after |> step (inner |> bound parameter seen)
     in
-    after |> step (inner |> bound parameter seen)
+    case formOf seen of
+        Let (Group False [ Binding local name [] part ]) body ->
+            after |> inLet world inner (Parameter local name (kindOf part)) part (\within -> onward within body)
+
+        If condition yes no ->
+            if isSplit world inner seen then
+                after |> together (sides inner condition yes no |> List.map (\( within, one ) -> onward within one))
+
+            else
+                plainly
+
+        Match subject tree branches ->
+            if isSplit world inner seen then
+                after |> cases world inner subject tree branches onward
+
+            else
+                plainly
+
+        _ ->
+            plainly
+
+
+{-| Whether each choice of this value is looked at alone. For a list, that is done where its items are asked for.
+-}
+isSplit : World -> Env -> Expr -> Bool
+isSplit world env value =
+    not (isList (kindOf value)) && isBehind world env value
 
 
 {-| A value with the calls around it written out, as far as that shows more of what it is.
@@ -430,9 +489,6 @@ inLet world env parameter value step next =
 inTheOpen : World -> Env -> Expr -> Int -> ( ( Env, Expr ), Int )
 inTheOpen world env value next =
     case formOf value of
-        Let (Group False [ Binding local name [] part ]) body ->
-            inTheOpen world (env |> bound (Parameter local name (kindOf part)) part) body next
-
         Apply _ _ ->
             if listCall env value == Nothing && isBehind world env value then
                 opened world env value next
@@ -542,7 +598,7 @@ shapes world env written next =
     in
     case formOf value of
         If condition yes no ->
-            each [ ( env |> with (Where condition True), yes ), ( env |> with (Where condition False), no ) ]
+            sides env condition yes no |> each
 
         Let (Group False [ Binding local name [] part ]) body ->
             shapes world (env |> bound (Parameter local name (kindOf part)) part) body next
@@ -825,10 +881,8 @@ itemsOf world env written next =
                 |> Tuple.mapFirst (checking checks)
 
         If condition yes no ->
-            inEach
-                [ ( env |> with (Where condition True), yes ), ( env |> with (Where condition False), no ) ]
-                (\( inner, body ) -> itemsOf world inner body)
-                |> withWorks world [ ( env, condition ) ]
+            inEach (sides env condition yes no) (\( inner, body ) -> itemsOf world inner body)
+                |> withChecks (conditionWorks world env condition)
 
         Match subject tree branches ->
             inEach (List.indexedMap Tuple.pair branches)
@@ -890,8 +944,7 @@ itemsOfPart world env list next =
                     )
 
         If condition yes no ->
-            inEach [ ( env |> with (Where condition True), yes ), ( env |> with (Where condition False), no ) ]
-                |> withWorks world [ ( env, condition ) ]
+            inEach (sides env condition yes no) |> withChecks (conditionWorks world env condition)
 
         Match subject tree branches ->
             branches
@@ -1085,10 +1138,13 @@ checking checks found =
 
 
 withWorks : World -> List Goal -> ( Items, Int ) -> ( Items, Int )
-withWorks world parts ( found, next ) =
-    next
-        |> together (parts |> List.map (\( env, item ) -> works world env item))
-        |> Tuple.mapFirst (\checks -> checking checks found)
+withWorks world parts =
+    withChecks (together (parts |> List.map (\( env, item ) -> works world env item)))
+
+
+withChecks : (Int -> ( List Goal, Int )) -> ( Items, Int ) -> ( Items, Int )
+withChecks step ( found, next ) =
+    step next |> Tuple.mapFirst (\checks -> checking checks found)
 
 
 
@@ -1139,7 +1195,7 @@ type alias Opened =
     { given : List Expr, within : Env, body : Expr }
 
 
-{-| Writes a call out when that can bring a list in sight.
+{-| Writes a call out when that can bring a list in sight. A function without a name may have a promise in it.
 -}
 opened : World -> Env -> Expr -> Int -> Maybe ( Opened, Int )
 opened world env item next =
@@ -1147,7 +1203,10 @@ opened world env item next =
         isWanted =
             case flattened env item of
                 Just ( function, given ) ->
-                    isAboutLists world function || isList (kindOf item) || List.any (isBehind world env) given
+                    isLambda function
+                        || isAboutLists world function
+                        || isList (kindOf item)
+                        || List.any (isBehind world env) given
 
                 Nothing ->
                     False
@@ -1762,6 +1821,16 @@ isPlain item =
 
         Part target _ ->
             isPlain target
+
+        _ ->
+            False
+
+
+isLambda : Expr -> Bool
+isLambda item =
+    case formOf item of
+        Lambda _ _ ->
+            True
 
         _ ->
             False
