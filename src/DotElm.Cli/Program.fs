@@ -882,10 +882,11 @@ let rec private answer (surroundings: Surroundings) (arguments: string list) : i
             FuzzMilliseconds = Int32.Parse fuzz
             ShrinkMilliseconds = Int32.Parse shrink
         }
-    | [ "help" ]
-    | [ "--help" ]
-    | [ "-h" ] ->
+    | [ "help" | "--help" | "-h" ] ->
         Say.text Usage.overview
+        0
+    | [ "--version" ] ->
+        Say.line Upgrade.version
         0
     | command :: rest when rest |> List.takeWhile ((<>) "--") |> List.contains "--help" ->
         Say.text (Usage.about command)
@@ -905,6 +906,7 @@ let rec private answer (surroundings: Surroundings) (arguments: string list) : i
             1
     | "new" :: rest -> NewProject.run rest
     | "install" :: rest -> Install.run rest
+    | "upgrade" :: rest -> Upgrade.run rest
     | "inspect" :: rest -> runInspect surroundings rest
     | "docs" :: rest -> docs rest
     | "replay" :: rest -> Replay.run Host.live.Console surroundings rest

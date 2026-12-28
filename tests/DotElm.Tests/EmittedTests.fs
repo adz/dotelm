@@ -39,6 +39,9 @@ let private build (project: string) (output: string) =
     Assert.True((command.ExitCode = 0), $"{project}: {problems}{text.Result}")
     Convert.ToHexString(SHA256.HashData(File.ReadAllBytes output)).ToLowerInvariant()
 
+/// An assembly refers to the .NET that the tool runs on, so the committed hashes hold for one version of it.
+let private isCommitted = Environment.Version.Major = 10
+
 [<Fact>]
 let ``emitted code is byte for byte the committed code`` () =
     let folder = Directory.CreateTempSubdirectory "dotelm-emitted"
@@ -59,7 +62,7 @@ let ``emitted code is byte for byte the committed code`` () =
             Set.difference (Set.ofList actual) (Set.ofList expected) |> Set.map (fun line -> line.Split(' ')[0])
         let gone = Set.difference (Set.ofList expected) (Set.ofList actual) |> Set.map (fun line -> line.Split(' ')[0])
         Assert.True(
-            Set.isEmpty changed && Set.isEmpty gone,
+            not isCommitted || Set.isEmpty changed && Set.isEmpty gone,
             "Emitted code changed for: "
             + String.Join(", ", Set.union changed gone)
             + ". If intended, run `mise run accept` and commit."

@@ -81,8 +81,8 @@ duplicate slots, bad arity and missing/non-local header types. The rest of the m
 checks as ordinary Elm. The checker knows nothing of managers or callbacks.
 
 Ports have their Elm 0.19 static checks now, but no runtime: application-only `port module`, a valid incoming/outgoing shape,
-and closed serialisable payloads. `ModuleContext.PortRules` supplies `(payload -> msg) -> Sub msg` and
-`payload -> Cmd msg` as schemes; `PayloadPolicy` supplies the allowed atomic types and list/array constructors. Unit,
+and closed serialisable payloads. `Context.portRules` supplies `(payload -> msg) -> Sub msg` and
+`payload -> Cmd msg` as schemes; `portPayload` there supplies the allowed atomic types and list/array constructors. Unit,
 2-/3-tuples and closed records recurse structurally. Unions, functions, open rows and polymorphic payloads are forbidden;
 JSON values are an authorised atomic exception. `Maybe a` is a container, as Elm 0.19.1's own `Canonicalize.Effects` has it; `Char` is not an atom. The message
 variable is independent of the payload. Bind valid port declarations to symbolic external-view IDs only. The resolver checks

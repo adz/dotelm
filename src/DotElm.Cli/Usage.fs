@@ -15,9 +15,9 @@ dotelm docs                      what there is to use; dotelm docs Dict for one 
 dotelm build --project . --out FILE    makes a .NET library; with --as exe a program that runs by itself, and with
                                  --target c one without any .NET
 
-Also: approve, bind, convert, effects, inspect, language-server, mcp, messages, mutate, prepare, prove, replay, serve
-and test.
-dotelm COMMAND --help tells all of one.
+Also: approve, bind, convert, effects, inspect, language-server, mcp, messages, mutate, prepare, prove, replay, serve,
+test and upgrade.
+dotelm COMMAND --help tells all of one, and dotelm --version which dotelm this is.
 """
 
 let private commands =
@@ -33,6 +33,9 @@ dotelm new DIR [--control]
     for coding agents. With --control it is a control program with a pretend plant.
 dotelm install PACKAGE... [--project DIR]
     Names each package in the project's elm.json. A project can only import from the packages that are named there.
+dotelm upgrade [--from FILE]
+    Puts the newest release in the place of this dotelm, or the package in FILE, such as one that scripts/package.sh
+    made. The new one is unpacked and tried first, and until then the old one stays. It needs curl and tar.
 dotelm run --project DIR [--main Main.main] [--watch] [-- ARGUMENT...]
     Builds the program and runs it until it ends or is stopped, as by Ctrl+C. An unchanged program is not built again:
     it is kept in DIR/obj. With --watch it starts again from the beginning when its code changes; a version with errors

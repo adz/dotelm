@@ -121,6 +121,4 @@ Comparing with a constructor that holds nothing, as in `state == Closed`, and wi
 The trial's tree took 66 ms: it had one class with nulls for empty trees, where a real custom type has a case for each and a
 tag (120 MB allocated against 105 MB).
 
-In a program of 100,000 lines, a running compiler tells the errors about 0.4 s after an edit, and the new version runs
-after about 1 s: the medians of 9 edits on 27 December 2026 on the same machine. It checks and compiles the whole
-program each time.
+How long `dotelm check` takes after an edit is in [getting-started.md](getting-started.md#check-it).

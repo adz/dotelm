@@ -1,6 +1,6 @@
 # The language
 
-Write Elm 0.19 modules and compile them for .NET. The complete syntax is in [grammar.md](grammar.md).
+Write Elm 0.19 modules, and compile them for .NET, or through C (`dotelm build --help`). The complete syntax is in [grammar.md](grammar.md).
 Application code can also state conditions without changing execution:
 
 ```elm

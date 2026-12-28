@@ -9,34 +9,38 @@ and to get an answer matters most, then the speed of programs.
 
 ## Next, in this order
 
-1. **Fast answers about a change to this repository.** Each test's record says what it really used, and a test whose
+1. **Installing and upgrading:** one package without .NET, for .NET 10 and 11, which `scripts/package.sh` makes. Open: a
+   place to download it from, a version that the tool can tell, and `dotelm upgrade`.
+2. **Rules on ordinary records:** an `invariant` after a `type alias`. It holds where a signature says that name. A change
+   that the compiler cannot prove is refused, with an example. The way out is a condition, or a version that checks and
+   gives a `Result`. Nothing is checked silently while the program runs.
+3. **Derive:** the compiler makes the reading and writing of JSON from the same type and its rules, later also of
+   settings, database rows and messages. A `Schema` written by hand stays for what lives long. Settings for `main`
+   then stop being a special case.
+4. **Fast answers about a change to this repository.** Each test's record says what it really used, and a test whose
    program is the same as before does not run. Those most likely to fail go first. Tests that depend on time, the network
    or other programs always run, and a daily full run finds what was left out wrongly. The aim is two minutes.
-2. **Code with effects in Elm,** in files of its own that are marked: steps in order, errors with types, things that are
-   always closed, and time limits. No exceptions and no null, and changing data counts as an effect. First the smallest
-   core, whose design the owner sees before it is built. Then the .NET side of the web server is written in it, then
-   clock, files, network, processes and HTTP one at a time, and at last the tool itself, the remaining F#.
-3. **Work shared by fingerprint,** over all cores and then over several computers. Each step has a version of its own in
-   the fingerprint, so that a change to one keeps the results of the others. The first trial shares proofs between two
-   copies.
-4. **Data laid out flat,** written once, in the compiler in Elm. The source stays pure and the compiler chooses how
+5. **Effects in Elm, one language and one kind of file.** `Task` in a type marks a function with effects. `do` and `needs`
+   are built. Then, each only when the owner has seen its design: `foreign` for a single function from .NET or C, whose
+   type the compiler compares with .NET's own; whether every exposed function lists its effects; and changing data in
+   place as an effect. No exceptions and no null. The .NET side of the web server is the first thing written in it, and
+   the tool itself, the remaining F#, the last.
+6. **Holes, second step:** also what the rules ask of the missing value, and which functions give the right type.
+7. **Work shared by fingerprint,** over all cores and then over several computers. Each step has a version of its own in
+   the fingerprint, so that a change to one keeps the results of the others.
+8. **Data laid out flat,** written once, in the compiler in Elm. The source stays pure and the compiler chooses how
    values lie in memory. An array in one block and wrappers without an object are built; lists of records are next,
    then trees. If lists of records do not get within twice the time by hand, stop and tell the owner.
-5. **Derive:** the compiler makes the reading and writing of a type, for settings, JSON, database rows and messages. A
-   `Schema` written by hand stays for what lives long. Settings for `main` then stop being a special case. Designed
-   first.
-6. **Results in the right place from the start** in native programs, in place of a copy out of a work area. Copying
-   takes 8% of the compiler's time, which is the most that this can save there.
-7. **A web server, a database, events and pages** as libraries, with one small application that needs them all.
-8. **A serial port** in `Connection`, on Axial's network package, then `Modbus` over it. Tested with a pair of linked
+9. **A database and saved events** as libraries, with one small application that needs them, the web server and pages.
+10. **A serial port** in `Connection`, on Axial's network package, then `Modbus` over it. Tested with a pair of linked
     ports on one computer and with the serial chip of a small virtual machine.
-9. **A harder evaluation:** one control project that grows in ten steps against a pretend Modbus plant that fails in
+11. **The rest of the [grammar for messages](message-grammar.md):** silence on a serial line, then text.
+12. **Two real applications,** one of each kind, each in its own repository. What they show up is fixed here.
+13. **A harder evaluation:** one control project that grows in ten steps against a pretend Modbus plant that fails in
     many ways, and an ordinary application with several users at once, in dotelm, C#, F#, Python and Blood. What counts
     is unsafe moments, "done" while something is wrong, and old rules broken by a new change.
-10. **The rest of the [grammar for messages](message-grammar.md):** silence on a serial line, then text.
-11. **Proofs that do not depend on how busy the computer is.** A quick check with other builds beside it found 5 right
-    answers in place of 31, though never a wrong one. Deadlines have to count work, not time.
-12. **Two real applications,** one of each kind, each in its own repository. What they show up is fixed here.
+14. **Results in the right place from the start** in native programs, in place of a copy out of a work area. Copying
+    takes 8% of the compiler's time, which is the most that this can save there.
 
 ## Proposed, order not decided
 
@@ -52,18 +56,18 @@ text can still be a wrong program.
 - *News that matters.* Main is a list of accepted changes: what changed, why and what was proved. The tool knows what an agent
   has read, used and changed, so it tells only of changes that reach those, as their effect on that work, several
   changes taken together. An agent hears before it starts that another is changing the same function.
-- *Finished programs in parts.* The C of a native program is one file, which takes the C compiler 17 s for the compiler
-  written in Elm. Parts kept by fingerprint would compile only what changed, and on several cores. The optimiser copies code
-  between functions, so what this gains has to be measured. A release may still be compiled as a whole.
 
 **Open:** source stays in text files and Git for now. Does anything above need more?
 
 ## Later
 
 - *Correctness over time:* what was proved, tested and changed in each version, kept with the program and compared.
+- *Proofs that do not depend on how busy the computer is.* A quick check with other builds beside it found 5 right
+  answers in place of 31, though never a wrong one. Deadlines have to count work, not time.
+- *Memory of native programs that run long:* counting who holds each value works in a trial copy, uses far less memory,
+  and was up to twice as slow in the compiler. Perhaps only for programs that run long.
 - *Stronger proofs:* `compare`, division by an unknown number, and values inside lists when a recording is repeated.
 - *A limit on recursion* with a fault of its own, and stopping a long calculation. Neither ever supports a proof.
-- *Steps in order* without nesting `andThen`, decided on a real sequence ([foreign-code.md](foreign-code.md#steps-in-order)).
 - *Tests:* `Test.Html`, which needs more packages, and proofs in the same report as tests. Where a rule is proved, its tests can
   go; tests stay for what a proof takes for granted: the prover, the code that the compiler writes, and effects.
 - *A full check of this repository under 5 minutes, and an everyday one under 1.*
@@ -81,7 +85,7 @@ text can still be a wrong program.
   where that fails. Started as a service, with safe outputs however it is stopped. Tested on both, not assumed.
 - *Unloading an app and loading its new version* while the other apps go on. The new version starts from `init`: no state is
   carried over, and no compiler is needed where it runs.
-- *A download to install,* and the tool itself on systems other than Linux.
+- *The tool itself* on systems other than Linux.
 
 ## Another product: the platform
 
@@ -102,6 +106,8 @@ Not in this repository and not started. Ideas of 26 December 2026:
 
 ## Refused
 
+- Files of a kind of their own for code with effects.
+- Compiling a native program in parts, and a data store that keeps answers up to date.
 - Carrying the state of a running program over to a new version, with a function that changes its type.
 - Flow inside Elm, functions named `with...`, parser combinators for protocols, an environment service, and a forced
   scan style: a program may use one scan, several loops or jobs.

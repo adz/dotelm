@@ -12,6 +12,9 @@ dotelm check --project . --watch
 
 This makes the example of this page and runs it with a pretend tank, which prints what is done to it. Ctrl+C stops it.
 
+For the computer at the equipment, `dotelm build --project . --as exe --out tank` makes one file that needs neither dotelm
+nor .NET there. `dotelm build --help` has the other ways.
+
 `dotelm run --project . --watch` starts the program again whenever its code changes. The version before first makes its
 outputs safe, closes its connections and ends; only then does the new one start, as if for the first time. A version with
 errors is not started, and the one before runs on. A change in a library's .NET code needs a new `dotelm run`.

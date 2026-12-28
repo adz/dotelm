@@ -16,12 +16,13 @@ take wanted onShelf =
         ( wanted, onShelf - wanted )
 ```
 
-`requires`, `ensures` and `invariant` are conditions, and they never change what a program does. The other additions to Elm
-save writing: `do` for steps one after another, `$"Order {number}"` for a text with values in it, `needs` for what a
-function may reach, and `_` for a part that is still to be written ([language.md](docs/language.md)).
-`dotelm prove` answers each one: proved for every 64-bit input, or failing with arguments that show it in compiled code,
-or not yet proved with how much was tested. `dotelm mutate` breaks the code on purpose to find conditions too weak to
-notice, and `dotelm build --release` refuses to build until everything is proved or listed as an exception with a reason.
+`requires`, `ensures` and `invariant` are conditions, and they never change what a program does. `dotelm prove` answers each
+one: proved for every 64-bit input, or failing with arguments that show it in compiled code, or not yet proved with how
+much was tested. `dotelm mutate` breaks the code on purpose to find conditions too weak to notice, and
+`dotelm build --release` refuses to build until everything is proved or listed as an exception with a reason.
+
+There are four more additions to Elm: `do` for steps one after another, `$"Order {number}"` for a text with values in it,
+`needs` for what a function may reach, and `_` for a part that is still to be written ([language.md](docs/language.md)).
 
 **Status:** Elm programs compile and run with Elm's own packages unchanged: core, json, bytes, url, parser, regex, html,
 random, time, file and http. In ten small tests, seven run as fast as C# with collections that never change, or faster, as compiled Elm changes

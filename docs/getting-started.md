@@ -26,6 +26,10 @@ tar -xzf dotelm-linux-x64.tar.gz -C ~/.local/share
 ln -s ~/.local/share/dotelm/dotelm ~/.local/bin/dotelm
 ```
 
+`dotelm --version` tells which one you have, and from which commit. `dotelm upgrade --from dotelm-linux-x64.tar.gz` puts a
+newer package in its place: it unpacks the new one and tries it first, so the old one stays when something is wrong.
+Without `--from` it downloads the newest release.
+
 The computer needs a C library (glibc) at least as new as where the package was made, so an old system may refuse it.
 
 | To do this | You also need |
@@ -38,7 +42,7 @@ The computer needs a C library (glibc) at least as new as where the package was 
 `dotelm` uses the .NET that `DOTNET_ROOT` names, or else the first one on the PATH or in the usual folders that has version
 10 or 11. Where it has both, it runs on 10.
 
-**Open:** there is no package to download yet, and other systems are not tested.
+**Open:** there is no release to download yet, and other systems are not tested.
 
 ## Start
 
@@ -180,9 +184,9 @@ src/Stock.elm:7:5: this rule is broken
 Without `--watch` it answers once, and exits with 1 when something is wrong. A rule that is only tested, because no proof
 was found, is told and stops only a release.
 
-The first such check leaves a checker running in the background, and the next ones ask it. In a program of 1,000 lines
-the answer after a change takes 0.4 seconds instead of 1.3, and in one of 100,000 lines 0.7 instead of 12. The command
-ends as soon as it is known whether the program is right. The checker then looks for missing rules, and the next check
+The first such check leaves a checker running in the background, and the next ones ask it. In a program of 100 lines the
+answer after a change takes less than 0.1 seconds in place of 3.5, and in one of 100,000 lines about 0.13 in place of 17
+to 28 (29 December 2026, Intel i5-10310U). The command ends as soon as it is known whether the program is right. The checker then looks for missing rules, and the next check
 tells what it found. It stops when nobody has asked for ten minutes, or when `obj/` or the whole project is deleted. It
 takes about 350 MB, and up to 2.6 GB for a moment while it looks for missing rules in 100,000 lines. With `--alone` one
 command does everything and nothing stays, as you may want on a build server. On Windows no checker stays yet.

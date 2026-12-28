@@ -16,6 +16,7 @@ mkdir -p artifacts/package
 # not in the lock files of the repository, so they get files of their own.
 dotnet publish src/DotElm.Cli -c Release -v quiet -nologo -nr:false -o "$PWD/artifacts/package/dotelm" \
 	--runtime linux-x64 --self-contained false -p:PublishReadyToRun=true -p:SatelliteResourceLanguages=en \
+	-p:IncludeSourceRevisionInInformationalVersion=true \
 	-p:NuGetLockFilePath=obj/install.lock.json -p:RestoreLockedMode=false &
 tool=$!
 dotnet publish src/DotElm.Cli.Client -c Release -v quiet -nologo -nr:false -o "$PWD/artifacts/package/client" &

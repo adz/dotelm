@@ -24,6 +24,10 @@ JIT has no value to show. Debugging does not disable inlining.
 
 ## Faults
 
+`dotelm run` and finished programs say a fault in one line, with its place and the functions that led there, and end
+with exit code 3. With a debugger attached the exception itself is thrown. The rest of this section is for a host of your
+own, which gets the exception.
+
 An `ElmFault` names its exact origin before the ordinary .NET stack trace: the path, line and definition in Elm.
 This origin is not an extra stack frame. Surviving frames also have source locations, including callbacks called from
 C# or from the task interpreter. Other exception types show only surviving physical frames, as in optimised C#.

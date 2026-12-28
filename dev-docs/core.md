@@ -139,7 +139,7 @@ with an explicit truncation marker; equality has no limit that silently means eq
 
 ## Images, linking and reload
 
-An image is one .NET assembly, written with `PersistedAssemblyBuilder`. It holds a class for each module, a class for each custom
+An image is one .NET assembly, written by `src/DotElm.Assembler`. It holds a class for each module, a class for each custom
 type and set of record fields, and `Image`, which works out the program's values and lists the services it needs. It has what the
 roots reach, and nothing else. Every image a test makes passes .NET's own verifier with no error let through.
 

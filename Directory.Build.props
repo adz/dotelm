@@ -5,6 +5,11 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <RestoreLockedMode Condition="Exists('$(MSBuildProjectDirectory)/packages.lock.json')">true</RestoreLockedMode>
     <Deterministic>true</Deterministic>
+    <!-- What `dotelm` tells of itself with the option for its version, and a release has it as its tag, such as v0.1.0. -->
+    <Version>0.1.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <!-- With the commit in it every assembly would be made again after each one. scripts/package.sh puts it in. -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
   <PropertyGroup Condition="'$(MSBuildProjectExtension)' == '.fsproj'">
     <DisableImplicitFSharpCoreReference>true</DisableImplicitFSharpCoreReference>

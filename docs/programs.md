@@ -132,6 +132,16 @@ answer line visitors =
                 |> Task.map (\_ -> visitors)
 ```
 
+- **`do` writes the same as steps,** one to a line, which is easier to read when there are several
+  ([language.md](language.md#steps)). In `answer` that is:
+
+  ```elm
+          Just next ->
+              do
+                  Terminal.writeLine $"{Visitors.inside next} inside"
+                  Task.succeed next
+  ```
+
 - **A `Task` that calls itself** through `Task.andThen`, as `answerLines` does, can go on for ever.
 - **A failure ends the program,** with its message and exit code 1. To go on instead, use `Task.onError`.
 - **A program that cannot go on,** as at a `Debug.todo`, says why and where, and ends with exit code 3. Nothing in the
@@ -219,9 +229,9 @@ before it answers, so that nothing that was answered is forgotten:
 
 ## The libraries
 
-`dotelm inspect --project . look` lists every module, and `look '{"module":"FileSystem"}'` shows one. Apart from
-`List`, `Dict`, `String` and the others of `elm/core`, these come with the tool. `dotelm docs Http` names the package of
-`Http` and the command that adds it to the project:
+`dotelm docs` lists every module, and `dotelm docs FileSystem` shows one, with the command that adds its package to the
+project. The [library reference](library/README.md) has the same as pages. Apart from `List`, `Dict`, `String` and the
+others of `elm/core`, these are used most:
 
 | Module | For |
 | --- | --- |
@@ -229,12 +239,20 @@ before it answers, so that nothing that was answered is forgotten:
 | `Terminal` | arguments, lines from standard input, output and errors |
 | `FileSystem` | files that are never half written |
 | `Web` | a web server: pages, forms and JSON ([web.md](web.md)) |
+| `Connection` | bytes over TCP, for a protocol of your own |
+| `Control`, `Modbus` | programs for equipment; `dotelm new NAME --control` makes one |
 | `Task` | one thing after another, and what to do when it fails |
 | `Time`, `Process` | the time, and waiting |
 | `Http` | requests to other computers |
 | `Schema` | one description of a type that reads and writes it as JSON, and gives a JSON Schema |
 | `Json.Decode`, `Json.Encode` | reading and writing JSON by hand |
+| `Parser`, `Regex` | taking a text apart |
 
 For settings, such as an address or a password, `main` can take a record: `main : Settings -> Task String ()`.
 `dotelm run` fills it from `settings.json` beside `elm.json`, and from environment variables such as `SETTING_TCP_PORT`
-for `tcpPort`.
+for `tcpPort`. A program that `dotelm build --as exe` made finds the file beside itself.
+
+## Giving it to others
+
+`dotelm build --project . --as exe --out visitors` makes one file that runs on a computer without dotelm and without .NET.
+`dotelm build --help` has the other ways.

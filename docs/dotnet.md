@@ -100,6 +100,9 @@ two real HTTP requests that do so are different inputs.
 
 ## Linked programs and Native AOT
 
+For a program of its own no .NET project is needed: `dotelm build --as exe --aot` makes one
+([targets.md](targets.md)). This section is for a host that you write yourself.
+
 Set `<ElmMain>Main.main</ElmMain>` in the importing .NET project to compile a runnable image through the same targets.
 The host calls `Host.Run(new Image(), services)` directly. A host whose program must end properly, such as one that controls
 equipment, makes a `StopSignals` and gives `Host.Run` its `Token`: .NET otherwise ends at once when a service manager, `kill`

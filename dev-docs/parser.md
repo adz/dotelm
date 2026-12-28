@@ -46,13 +46,6 @@ Delimiter nesting and recursive parser calls are each bounded at 128; exceeding 
 risking a process stack overflow. An `else if` chain is a flat sequence of alternatives for both parsing and printing:
 its length does not consume the nesting budget or add recursive calls.
 
-For whole-project checking, `Parser.parsePartial : string -> ParseReport` retains intact top-level declarations and
-marks omitted declarations/import scopes with explicit damage metadata. `parseModule` still returns `Error` whenever
-parsing reported an error. The checker does not infer from guessed syntax or publish a partial module's interface.
+`Parsing.parse` always gives both: the top-level declarations that are intact, and in `damage` what the lost ones may
+have defined. The checker does not infer from guessed syntax or publish a partial module's interface.
 What the checker does with a damaged module is in [checker.md](checker.md#independent-errors).
-
-## Test printer
-
-`Printer.printModule` is a test printer, not a formatter. It generates Elm from the typed tree, adds parentheses rather
-than resolving operator precedence, and prints retained comments before the header. It does not retain or replay source
-tokens or whitespace. Round-trip tests compare all typed syntax and comment text, ignoring only source positions.

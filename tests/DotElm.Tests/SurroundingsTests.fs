@@ -63,13 +63,15 @@ let ``a proof uses the z3 path it is given instead of the bundled one`` () =
 [<Fact>]
 let ``only the host reads environment variables`` () =
     let root = Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, "../.."))
+    // The program that `dotelm` starts is a host of its own, and so is each program that Standalone.fs writes.
+    let hosts = [ "Host.fs"; "Tool.cs"; "Standalone.fs" ]
     let offenders = [
         for pattern in [ "*.fs"; "*.cs" ] do
             for path in Directory.GetFiles(Path.Combine(root, "src"), pattern, SearchOption.AllDirectories) do
                 if
                     not (path.Contains("/obj/", StringComparison.Ordinal))
                     && not (path.Contains("/bin/", StringComparison.Ordinal))
-                    && Path.GetFileName path <> "Host.fs"
+                    && not (hosts |> List.contains (Path.GetFileName path))
                     && File.ReadAllText(path).Contains("Environment.GetEnvironmentVariable")
                 then
                     yield Path.GetRelativePath(root, path)

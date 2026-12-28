@@ -1,7 +1,7 @@
 # Using .NET libraries from Elm
 
-Scopes, the runtime on Axial, `dotelm bind` and hiding are built. Stopping a calculation, collections without copying and
-a notation for steps in order are not. How to use what works is in [the boundary guide](../docs/boundary.md).
+Scopes, the runtime on Axial, `dotelm bind` and hiding are built. `do` puts steps in order
+([language.md](../docs/language.md#steps)). Stopping a calculation and collections without copying are not built. How to use what works is in [the boundary guide](../docs/boundary.md).
 
 The question: how does a program use any .NET library without losing what Elm promises? A .NET method does not say
 whether it changes something, what it throws, or whether its nulls are meant.
@@ -125,14 +125,3 @@ Two threads can read the same values:
   matter if a calculation were stopped halfway, which the checks for stopping must keep in mind.
 - `Stack` counts its further threads per thread (`ThreadStatic`), so a deep calculation on a set-aside thread works.
   That thread needs the same 8 MB of stack.
-
-## Steps in order
-
-`Task.andThen` nests. A notation that only turns into `andThen` would read better, but editors and other tools
-reject it. Code that calls .NET builds only here anyway. It is decided on the web example's database code, written
-with the parts above.
-
-## A language of our own
-
-An idea for later: Elm with effects in the types, as in Koka, such as `<Orders, Payments>`. The records above are the
-same effects, so nothing here stands in its way.

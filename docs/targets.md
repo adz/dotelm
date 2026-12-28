@@ -10,10 +10,12 @@ While you work, `dotelm run --project .` builds the program and runs it. For any
 
 | Command | You get | Needs on the other computer | Needed to build it |
 | --- | --- | --- | --- |
-| `dotelm build --project . --out Shop.dll` | A library for C# or F# ([dotnet.md](dotnet.md)) | .NET 10 or later, and a program that loads it | Nothing more |
+| `dotelm build --project . --out Shop.dll` | A library for C# or F# ([dotnet.md](dotnet.md)) | .NET, at least the version that dotelm ran on, and a program that loads it | Nothing more |
 | `dotelm build --project . --as exe --out shop` | A program with .NET inside, some 80 to 110 MB | Nothing | .NET SDK |
 | `dotelm build --project . --as exe --aot --out shop` | A small program that starts at once | Nothing | .NET SDK, and gcc or clang |
 | `dotelm build --project . --target c --out shop` | A small program without .NET | Nothing | gcc or clang |
+
+`dotelm --version` tells which .NET it runs on. Where 10 and 11 are both installed that is 10, so a library works with both.
 
 Elm called from C# or F# can also be built with that project: see `ElmProject` in [dotnet.md](dotnet.md).
 

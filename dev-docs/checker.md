@@ -33,7 +33,7 @@ this checker's own output. Our error texts differ from Elm's on purpose. The typ
   brought in by `(..)`. An unused collision alone is not an error. A type is the exception: one that an import names takes
   the place of those that came before it with `(..)` or from the default imports, and a later `(..)` adds to it.
   Types named in several imports are stricter: naming one type from two modules is R022 at the second import, used or not.
-  A project with `"repeatedImports": "warn"`, and every library, follows 0.19.1 instead (`Canonicalize.Environment.Foreign`):
+  A project with `"repeatedImports": "warn"`, and every library, follows 0.19.1 instead (`Canonicalize.Environment.Foreign` in Elm's own compiler):
   naming a type or an operator replaces what the name meant, and a later `(..)` adds to it.
 - Elm forbids shadowing a visible **local** binder, including an enclosing top-level binding. Imported names can be replaced
   by local names. Sibling branches and unrelated function bodies have separate scopes. All binders in a binding group are
@@ -173,8 +173,8 @@ subject and pattern types are healthy; a body's unrelated error is not a reason 
 
 A failed module exports **no valid interface for that version**. Importers receive a blocked surface (names/arity, if known)
 and originating IDs. They still check their independent code; blocked uses are not “name not found” or speculative type
-errors. A previous successful interface may be retained for comparison, never used as the current version's answer. `parsePartial` keeps the undamaged top-level
-declarations and says what is damaged. Proven damaged binders resolve to poison; lookups whose declaration/import scope
+errors. A previous successful interface may be retained for comparison, never used as the current version's answer. `Parsing.parse` keeps the
+undamaged top-level declarations and says what is damaged. Proven damaged binders resolve to poison; lookups whose declaration/import scope
 is uncertain are blocked, not guessed. Check intact declarations' independent obligations even beside parse errors. An
 omitted declaration supplies its parser root, not invented expression syntax; a damaged header may block the whole module.
 No successful interface is made from the surviving subset.
@@ -208,7 +208,7 @@ to keep is what a module offers, by the fingerprint of its text and of what it i
 
 ## Core and the later boundary
 
-Core consumes only a **successful** `CheckedModule`: typed expressions/patterns/binders, resolved canonical globals and local
+Core consumes only a **successful** module: typed expressions/patterns/binders, resolved canonical globals and local
 IDs, fully instantiated use types, binding schemes and variable constraints, normalised rows, nominal constructor identity,
 arity and order, recursive binding groups, grouped infix identity, external-view IDs, exports and source ranges. There is no
 name lookup, precedence calculation, constraint solving or coverage decision left for core. Core desugars and constructs

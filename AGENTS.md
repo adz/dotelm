@@ -1,8 +1,10 @@
 # Working in this repository
 
 This is a compiler for Elm 0.19 with a prover, the `dotelm` command, and its official libraries in `packages/`. It makes
-.NET assemblies, and native programs through C. The only additions to the language are `requires`, `ensures` and `invariant`: conditions
-that never change what a program does. Servers, sign-in, storage, clustering and user interfaces belong to projects that use it.
+.NET assemblies and programs, and programs through C. The additions to the language are conditions, which never change what
+a program does (`requires`, `ensures`, `invariant`), and `do`, `needs`, holes and texts with values
+([language.md](docs/language.md)). The owner decides on every new one before it is built. Deploying, sign-in, clustering
+and user interfaces belong to projects that use it.
 
 ## Before you start
 
