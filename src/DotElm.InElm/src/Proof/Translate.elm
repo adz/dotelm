@@ -27,6 +27,8 @@ import Proof.Values
         , impossiblePart
         , initial
         , inputTerm
+        , isStringType
+        , isText
         , listAt
         , map
         , mapChoices
@@ -1814,6 +1816,13 @@ fromInput shape =
                 Checked.Named name [ item ] ->
                     if isListKind name [ item ] then
                         modify (\state -> { state | listsOf = Dict.insert key item state.listsOf })
+
+                    else
+                        pure ()
+
+                Checked.Named name [] ->
+                    if isStringType name then
+                        isText key
 
                     else
                         pure ()

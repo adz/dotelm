@@ -74,13 +74,19 @@ is known. `Items` turns a rule about whole lists into such rules without lists, 
 - Working out the list must not fault either, also for items that a later step drops. That gives rules of their own.
 - It only proves. A list may be empty, so nothing here ever says that an item exists.
 
+A function that calls itself on the rest of a list is written out once (`Walks`). What the inner call gives is any value
+that keeps the promise. The rule is tried once for each list argument, and only calls that make that very argument shorter
+are trusted. A promise is used no further out than the branch with its call: elsewhere the call may lack what it requires,
+and then its promise could be impossible, from which anything follows.
+
 In `ItemProofTests`, the false rules need a list of more than 50 items to fail. A shorter list is found as an example
 before the proof is tried, and then the test says nothing about the proof.
 
 ### Texts
 
 Nothing is known of what an unknown text has in it. Whether it is a given text is an unknown `Bool`, the same one each
-time. That is enough for a proof, and an example found this way is doubted until the compiled program fails with it.
+time. Whether two unknown texts are equal is such a `Bool` too. That is enough for a proof, and an example found this way
+is doubted until the compiled program fails with it.
 
 ## Missing rules
 

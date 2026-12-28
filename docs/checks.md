@@ -51,7 +51,8 @@ A rule takes more work than a test. Write one where a mistake costs much, and te
 A rule that is tested and not proved is worth having, and only a release asks for more. These are often not proved, and a
 program should not be rewritten for them:
 
-- **Rules about what is in a text,** or about `Float`. Whether a text is a given one, such as `name /= ""`, is proved.
+- **Rules about what is in a text,** or about `Float`. Whether a text is a given one, such as `name /= ""`, or the same
+  as another, such as `account.owner == owner`, is proved.
 - **Rules about a sum over a list,** or its length: it can pass the largest `Int`.
 - **Rules about what a fold makes of a list,** and other laws about a whole list. That `List.all` holds for a list is
   proved, see [every item of a list](#every-item-of-a-list).
@@ -285,8 +286,23 @@ renameAll owner accounts =
 
 `rename` needs `right account`, and here that is asked for the items of `accounts` only. This works through `map`,
 `filter`, `filterMap`, `concatMap`, `concat`, `append`, `take`, `drop`, `reverse`, `sort`, `sortBy` and `head`, through
-small functions of your own, and for a list in a record. Write the rule with `List.all` itself: a function of your own
-that walks the list is not seen this way.
+small functions of your own, and for a list in a record. Write the rule itself with `List.all`.
+
+The function may also go through the list itself. For the call on the rest of the list its own promise is used, which is
+right because the list gets shorter. In every such call it has to be the same argument that does:
+
+```elm
+renameEach : String -> List Account -> List Account
+renameEach owner accounts =
+    requires List.all right accounts
+    ensures List.all right result
+    case accounts of
+        [] ->
+            []
+
+        account :: rest ->
+            rename owner account :: renameEach owner rest
+```
 
 Mutual recursion, increasing counters and other general laws about `List.map`, `filter` and `fold` remain unknown. No
 unbounded-memory or unbounded-Int assumption is added: a count that could pass the largest Int stays unproved, and the

@@ -149,6 +149,18 @@ let ``an app keeps the rules of its model`` (paid: string) isKept =
              "changed name = if name == \"quite unusual\" then Just { name = \"\", age = 0 } else Nothing",
              false)>]
 [<InlineData("changed : List Person -> List Person", "changed = List.filter (\\one -> one.name /= \"Ann\")", true)>]
+[<InlineData("changed : String -> List Person -> List Person",
+             "changed name = List.map (\\one -> if one.name == name then { one | age = one.age // 2 } else one)",
+             true)>]
+[<InlineData("changed : Person -> Person -> Person",
+             "changed one other = if one.name == other.name then one else { other | name = \"\" }",
+             false)>]
+[<InlineData("changed : Person -> Person -> Bool -> Person",
+             "changed one two _ = if one.name == two.name && two.name /= one.name then { one | name = \"\" } else two",
+             true)>]
+[<InlineData("changed : Person -> Person -> Person",
+             "changed one other = if one.name /= other.name && one == other then { one | name = \"\" } else one",
+             true)>]
 let ``a rule about a text`` (signature: string) (body: string) isKept =
     let report =
         reportOf

@@ -21,6 +21,8 @@ module Proof.Values exposing
     , initial
     , inputTerm
     , instantiate
+    , isStringType
+    , isText
     , listAt
     , map
     , mapChoices
@@ -122,7 +124,9 @@ type alias State =
     , instantiating : Bool
     , evaluatedCalls : Array ( GlobalName, List Value, Value )
     , functionInputs : Int
+    , texts : Set Int
     , textTests : Dict ( Int, String ) Term
+    , sameTexts : Dict ( Int, Int ) Term
     }
 
 
@@ -176,7 +180,9 @@ initial context root =
     , instantiating = False
     , evaluatedCalls = Array.empty
     , functionInputs = 0
+    , texts = Set.empty
     , textTests = Dict.empty
+    , sameTexts = Dict.empty
     }
 
 
@@ -1304,8 +1310,8 @@ equalRestricted path left right =
         ( Literal (TextValue text), Opaque identity ) ->
             equalText identity text
 
-        ( Opaque _, Opaque _ ) ->
-            unknown "equality of different opaque evaluations is unknown; compare observable data instead"
+        ( Opaque first, Opaque second ) ->
+            equalUnknown first second
 
         ( Literal first, Literal second ) ->
             equalDistinctLiterals first second
@@ -1372,6 +1378,42 @@ proof. An example made this way could have a text that is neither, so it is doub
 -}
 equalText : Int -> String -> Work Term
 equalText identity text state =
+    case Dict.get ( identity, text ) state.textTests of
+        Just answer ->
+            Ok ( answer, state )
+
+        Nothing ->
+            state
+                |> doubtfulBoolean
+                    (\answer now ->
+                        { now | textTests = Dict.insert ( identity, text ) answer now.textTests }
+                    )
+
+
+{-| Two texts that nothing is known of are equal or not, and that too is each time the same. Of other values, a part may
+be a function, and comparing those is a fault.
+-}
+equalUnknown : Int -> Int -> Work Term
+equalUnknown first second state =
+    let
+        pair =
+            ( min first second, max first second )
+    in
+    if not (Set.member first state.texts && Set.member second state.texts) then
+        unknown "equality of different opaque evaluations is unknown; compare observable data instead" state
+
+    else
+        case Dict.get pair state.sameTexts of
+            Just answer ->
+                Ok ( answer, state )
+
+            Nothing ->
+                state
+                    |> doubtfulBoolean (\answer now -> { now | sameTexts = Dict.insert pair answer now.sameTexts })
+
+
+doubtfulBoolean : (Term -> State -> State) -> Work Term
+doubtfulBoolean keep state =
     let
         doubted =
             if state.notFollowed == Nothing then
@@ -1379,23 +1421,36 @@ equalText identity text state =
 
             else
                 state.notFollowed
-
-        keep answer =
-            modify
-                (\now ->
-                    { now
-                        | textTests = Dict.insert ( identity, text ) answer now.textTests
-                        , notFollowed = doubted
-                    }
-                )
-                |> map (\_ -> answer)
     in
-    case Dict.get ( identity, text ) state.textTests of
-        Just answer ->
-            Ok ( answer, state )
+    (solverFreshBoolean
+        |> andThen
+            (\answer ->
+                modify (\now -> keep answer { now | notFollowed = doubted })
+                    |> map (\_ -> answer)
+            )
+    )
+        state
 
-        Nothing ->
-            (solverFreshBoolean |> andThen keep) state
+
+{-| A text that nothing is known of.
+-}
+freshText : Work Value
+freshText =
+    freshOpaque
+        |> andThen
+            (\value ->
+                case value of
+                    Opaque identity ->
+                        isText identity |> map (\_ -> value)
+
+                    _ ->
+                        pure value
+            )
+
+
+isText : Int -> Work ()
+isText identity =
+    modify (\state -> { state | texts = Set.insert identity state.texts })
 
 
 equalOpenedList : Int -> Value -> (Value -> Work Term) -> Work Term
@@ -1557,7 +1612,7 @@ arbitraryValue active kind =
                             namedValue active kind name arguments
 
                 else if isStringType name then
-                    freshOpaque
+                    freshText
 
                 else
                     namedValue active kind name arguments

@@ -184,3 +184,106 @@ changed first second =
         |> verdictsOf "changed"
     Assert.Contains(("changed/ensures1", Checks.Verdict.Refuted), verdicts)
     Assert.NotEmpty shown
+
+/// A function that calls itself on the rest of a list. `count` and `extra` can be anything.
+let private walk (atEnd: string) (onItem: string) =
+    $"""changed : Int -> Account -> List Account -> List Account
+changed count extra accounts =
+    requires List.all right accounts && right extra
+    ensures List.all right result
+    case accounts of
+        [] -> {atEnd}
+        first :: rest -> {onItem}
+"""
+
+let private isWalkProved text =
+    let verdicts, shown = verdictsOf "changed" text
+    List.forall (fun (_, verdict) -> verdict = Checks.Verdict.Proved) verdicts, shown
+
+[<Theory>]
+[<InlineData("[]", "rename \"Ann\" first :: changed count extra rest")>]
+[<InlineData("[ extra ]", "if first.owner == extra.owner then rest else changed (count // 2) first rest")>]
+[<InlineData("[]", "let others = changed count extra rest in if count > 3 then first :: others else others")>]
+[<InlineData("[]", "changed count (holding 3) rest ++ [ first, extra ]")>]
+let ``a function that goes through a list itself keeps the rule`` (atEnd: string) (onItem: string) =
+    let isProved, shown = isWalkProved (walk atEnd onItem)
+    Assert.True(isProved, shown)
+
+[<Theory>]
+[<InlineData("[]", "(if List.length rest > 50 then paid 2000000 first else first) :: changed count extra rest")>]
+[<InlineData("if count > 60 then [ holding -1 ] else []", "first :: changed (count + 1) extra rest")>]
+// What is asked of the shorter list doesn't hold.
+[<InlineData("[]", "if List.length rest > 50 then changed count (holding -1) rest else accounts")>]
+[<InlineData("[]", "if List.length rest > 50 then changed count extra (holding -1 :: rest) else accounts")>]
+// These never end.
+[<InlineData("[]", "if List.length rest > 50 then changed count extra accounts else accounts")>]
+[<InlineData("[]", "if List.length rest > 50 then changed count extra (first :: rest) else accounts")>]
+let ``a function that goes through a list itself and breaks the rule`` (atEnd: string) (onItem: string) =
+    let isProved, shown = isWalkProved (walk atEnd onItem)
+    Assert.False(isProved, shown)
+
+/// Two items at once in one pattern, and then a name for the whole list.
+[<Theory>]
+[<InlineData("others", true)>]
+[<InlineData("if List.length others > 50 then changed others else others", false)>]
+let ``a function that takes two items at a time`` (otherwise: string) isKept =
+    let isProved, shown =
+        isWalkProved
+            $"""changed : List Account -> List Account
+changed accounts =
+    requires List.all right accounts
+    ensures List.all right result
+    case accounts of
+        first :: second :: rest -> second :: first :: changed rest
+        others -> {otherwise}
+"""
+    Assert.True((isProved = isKept), shown)
+
+/// Each call makes one of the lists shorter and the other one longer, so this never ends.
+[<Fact>]
+let ``the same list has to get shorter in every call`` () =
+    let isProved, shown =
+        isWalkProved
+            """changed : List Account -> List Account -> List Account
+changed some others =
+    requires List.all right some && List.all right others
+    ensures List.all right result
+    case ( some, others ) of
+        ( first :: rest, _ ) -> if List.length some > 50 then changed rest (first :: others) else some
+        ( [], first :: rest ) -> if List.length others > 50 then changed (first :: some) rest else others
+        ( [], [] ) -> []
+"""
+    Assert.False(isProved, shown)
+
+[<Theory>]
+[<InlineData("if right first then Just first else found rest", true)>]
+[<InlineData("if List.length rest > 50 then Just first else found rest", false)>]
+let ``a function that looks for an item`` (body: string) isKept =
+    let verdicts, shown =
+        $"""found : List Account -> Maybe Account
+found accounts =
+    ensures result |> Maybe.map right |> Maybe.withDefault True
+    case accounts of
+        [] -> Nothing
+        first :: rest -> {body}
+"""
+        |> verdictsOf "found"
+    Assert.True((List.forall (fun (_, verdict) -> verdict = Checks.Verdict.Proved) verdicts = isKept), shown)
+
+/// In the last branch `count` is 0. A call with less than that would promise something that can't be, and from that
+/// anything follows. So what the call in the first branch promises may not be used in the last one.
+[<Theory>]
+[<InlineData("[ holding 1 ]", true)>]
+[<InlineData("(if List.length rest > 50 then [ holding -1 ] else [])", false)>]
+let ``a promise is used only where its call is made`` (otherwise: string) isKept =
+    let isProved, shown =
+        isWalkProved
+            $"""changed : Int -> List Account -> List Account
+changed count accounts =
+    requires count >= 0 && List.all right accounts
+    ensures count >= 0 && List.all right result
+    case accounts of
+        [] -> []
+        first :: rest -> if count > 0 then first :: changed (count - 1) rest else {otherwise}
+"""
+    Assert.True((isProved = isKept), shown)

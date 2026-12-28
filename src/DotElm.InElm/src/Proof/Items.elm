@@ -30,6 +30,7 @@ import Dict exposing (Dict)
 import Inlining
 import Proof.Contracts as Contracts
 import Proof.Lemmas as Lemmas exposing (formOf, kindOf, siteOf)
+import Proof.Walks as Walks
 import Set exposing (Set)
 
 
@@ -50,12 +51,14 @@ type Around
     | Where Expr Bool
     | Inside Expr Tree (List Branch) Int
     | AnyOf Parameter Expr
+    | FirstOf Parameter Expr
 
 
-{-| `values` has what the names around a place stand for. `depth` counts the calls that were written out.
+{-| `values` has what the names around a place stand for, and `rests` the list that a name is a later part of. `depth`
+counts the calls that were written out.
 -}
 type alias Env =
-    { around : List Around, values : Dict Int Expr, depth : Int }
+    { around : List Around, values : Dict Int Expr, rests : Dict Int Expr, depth : Int }
 
 
 type alias Goal =
@@ -78,9 +81,9 @@ deepest =
     24
 
 
-{-| The rules that together say what this one says. `Nothing` when it isn't about whole lists.
+{-| The rules that together say what this one says, and other ways to say it. None when it isn't about whole lists.
 -}
-goals : Dict TypeName Definition -> Dict TypeName TypeDefinition -> Definition -> Maybe (List Definition)
+goals : Dict TypeName Definition -> Dict TypeName TypeDefinition -> Definition -> List (List Definition)
 goals definitions types root =
     let
         reached =
@@ -107,17 +110,48 @@ goals definitions types root =
         Lambda parameters body ->
             if Set.member (typeName root.name) world.aboutLists then
                 let
-                    ( found, _ ) =
-                        holds world { around = [], values = Dict.empty, depth = 0 } body 5000000
+                    walks =
+                        Walks.ofItself
+                            { definitions = definitions, recursive = world.recursive, rename = freshened }
+                            root
+                            firstNumber
                 in
-                if List.length found > mostGoals then
-                    Nothing
+                if List.isEmpty walks then
+                    [ { rule = root, given = [], next = firstNumber } ] |> List.filterMap (goalsOf world parameters)
 
                 else
-                    found |> List.map (finished world root parameters) |> List.filter (isSaid >> not) |> Just
+                    walks |> List.filterMap (goalsOf world parameters)
 
             else
+                []
+
+        _ ->
+            []
+
+
+{-| The new names have numbers from here on, which no definition gets to.
+-}
+firstNumber : Int
+firstNumber =
+    5000000
+
+
+goalsOf : World -> List Parameter -> Walks.Walk -> Maybe (List Definition)
+goalsOf world parameters { rule, given, next } =
+    case formOf rule.body of
+        Lambda _ body ->
+            let
+                around =
+                    given |> List.map (\( parameter, call ) -> AnyOf parameter call)
+
+                ( found, _ ) =
+                    holds world { around = around, values = Dict.empty, rests = Dict.empty, depth = 0 } body next
+            in
+            if List.length found > mostGoals then
                 Nothing
+
+            else
+                found |> List.map (finished world rule parameters) |> List.filter (isSaid >> not) |> Just
 
         _ ->
             Nothing
@@ -202,7 +236,7 @@ holds world env goal next =
         Let (Group False [ Binding local name [] value ]) body ->
             next
                 |> together
-                    [ works world env value
+                    [ valueWorks world env name value
                     , inLet world env (Parameter local name (kindOf value)) value (\inner -> holds world inner body)
                     ]
 
@@ -245,7 +279,7 @@ works world env item next =
             Let (Group False [ Binding local name [] value ]) body ->
                 next
                     |> together
-                        [ works world env value
+                        [ valueWorks world env name value
                         , inLet world env (Parameter local name (kindOf value)) value (\inner -> works world inner body)
                         ]
 
@@ -273,6 +307,17 @@ works world env item next =
 
             _ ->
                 ( [ alone env item ], next )
+
+
+{-| A promise is no part of the program, so nothing has to be shown of it.
+-}
+valueWorks : World -> Env -> String -> Expr -> Int -> ( List Goal, Int )
+valueWorks world env name value next =
+    if name == Walks.promised then
+        ( [], next )
+
+    else
+        next |> works world env value
 
 
 {-| A call works when it does for any values in the place of the arguments that lists have a part in, and when those
@@ -421,17 +466,12 @@ cases world env subject tree branches step next =
             together (works world env subject :: List.indexedMap inBranch branches)
 
         chosen place =
-            inBranchOf tree branches place |> Maybe.map (\( inner, body ) -> step inner body)
+            place |> entered tree branches |> List.map (\( inner, body ) -> step inner body)
     in
     if isBehind world env subject then
         case shapes world env subject next of
             Just ( found, after ) ->
-                case List.map chosen found |> allOf of
-                    Just steps ->
-                        after |> together (works world env subject :: steps)
-
-                    Nothing ->
-                        next |> plainly
+                after |> together (works world env subject :: List.concatMap chosen found)
 
             Nothing ->
                 next |> plainly
@@ -440,12 +480,26 @@ cases world env subject tree branches step next =
         next |> plainly
 
 
+{-| The branches that a value may lead to: one for a constructor, and any for another value.
+-}
+entered : Tree -> List Branch -> Goal -> List Goal
+entered tree branches (( env, value ) as place) =
+    case inBranchOf tree branches place of
+        Just one ->
+            [ one ]
+
+        Nothing ->
+            branches
+                |> List.indexedMap
+                    (\index (Branch _ body) -> ( env |> with (Inside value tree branches index), body ))
+
+
 {-| The branch that a constructor leads to, with the names it has there.
 -}
 inBranchOf : Tree -> List Branch -> Goal -> Maybe Goal
 inBranchOf tree branches ( env, value ) =
     let
-        entered ( index, values ) =
+        chosen ( index, values ) =
             Lemmas.itemAt branches index
                 |> Maybe.map
                     (\(Branch parameters body) ->
@@ -457,7 +511,7 @@ inBranchOf tree branches ( env, value ) =
     in
     constructed value
         |> Maybe.andThen (\( item, given ) -> branchFor item given tree)
-        |> Maybe.andThen entered
+        |> Maybe.andThen chosen
 
 
 allOf : List (Maybe a) -> Maybe (List a)
@@ -465,8 +519,8 @@ allOf =
     List.foldr (Maybe.map2 (::)) (Just [])
 
 
-{-| Each constructor that a value can be made with, with what holds where it is made so. `Nothing` when that isn't in
-sight.
+{-| Each constructor that a value can be made with, with what holds where it is made so. A name that stands for nothing
+in sight is one of them. `Nothing` when a call makes the value.
 -}
 shapes : World -> Env -> Expr -> Int -> Maybe ( List Goal, Int )
 shapes world env written next =
@@ -515,8 +569,12 @@ shapes world env written next =
                     Nothing
 
                 _ ->
-                    openedCall world env value next
-                        |> Maybe.andThen (\( { within, body }, after ) -> shapes world within body after)
+                    if isPlain value then
+                        Just ( [ ( env, value ) ], next )
+
+                    else
+                        openedCall world env value next
+                            |> Maybe.andThen (\( { within, body }, after ) -> shapes world within body after)
 
 
 shapesInCases : World -> Env -> Expr -> Tree -> List Branch -> Int -> Maybe ( List Goal, Int )
@@ -525,9 +583,13 @@ shapesInCases world env subject tree branches next =
         onward place =
             Maybe.andThen
                 (\( found, now ) ->
-                    inBranchOf tree branches place
-                        |> Maybe.andThen (\( inner, body ) -> shapes world inner body now)
-                        |> Maybe.map (Tuple.mapFirst (List.append found))
+                    place |> entered tree branches |> List.foldl ofBranch (Just ( found, now ))
+                )
+
+        ofBranch ( inner, body ) =
+            Maybe.andThen
+                (\( found, now ) ->
+                    shapes world inner body now |> Maybe.map (Tuple.mapFirst (List.append found))
                 )
     in
     shapes world env subject next
@@ -648,7 +710,19 @@ branchFor item given tree =
 -}
 isBehind : World -> Env -> Expr -> Bool
 isBehind world env item =
-    isAboutLists world item || Set.member -1 (behind world env item Set.empty)
+    isAboutLists world item || isTakenApart item || Set.member -1 (behind world env item Set.empty)
+
+
+{-| Whether what this is depends on how a list is made.
+-}
+isTakenApart : Expr -> Bool
+isTakenApart item =
+    case formOf item of
+        Match subject _ _ ->
+            isList (kindOf subject)
+
+        _ ->
+            False
 
 
 {-| The names that were looked at, and -1 once one of them has to do with a list.
@@ -659,7 +733,7 @@ behind world env (Expr _ _ form) seen =
         Local local _ ->
             case ( Set.member -1 seen || Set.member local seen, Dict.get local env.values ) of
                 ( False, Just value ) ->
-                    if isAboutLists world value then
+                    if isAboutLists world value || isTakenApart value then
                         Set.insert -1 seen
 
                     else
@@ -744,7 +818,7 @@ itemsOf world env written next =
         Let (Group False [ Binding local name [] value ]) body ->
             let
                 ( checks, after ) =
-                    next |> works world env value
+                    next |> valueWorks world env name value
             in
             after
                 |> itemsOf world (env |> bound (Parameter local name (kindOf value)) value) body
@@ -807,7 +881,13 @@ itemsOfPart world env list next =
         Let (Group False [ Binding local name [] part ]) body ->
             next
                 |> go (env |> bound (Parameter local name (kindOf part)) part) body
-                |> withWorks world [ ( env, part ) ]
+                |> withWorks world
+                    (if name == Walks.promised then
+                        []
+
+                     else
+                        [ ( env, part ) ]
+                    )
 
         If condition yes no ->
             inEach [ ( env |> with (Where condition True), yes ), ( env |> with (Where condition False), no ) ]
@@ -945,26 +1025,28 @@ chosenItems world choose inner item next =
     let
         given =
             applied inner choose item
+
+        isMade ( _, value ) =
+            constructed value /= Nothing
+
+        inJust ( within, value ) =
+            constructed value |> Maybe.andThen (Tuple.second >> List.head) |> Maybe.map (Tuple.pair within)
+
+        unknown =
+            unknownList inner (Expr (listOf (elementOf (kindOf given))) (siteOf given) (ListOf [])) next
+                |> withWorks world [ ( inner, given ) ]
     in
     case shapes world inner given next of
         Just ( found, after ) ->
-            ( { none
-                | items =
-                    found
-                        |> List.filterMap
-                            (\( within, value ) ->
-                                constructed value
-                                    |> Maybe.andThen (Tuple.second >> List.head)
-                                    |> Maybe.map (Tuple.pair within)
-                            )
-              }
-            , after
-            )
-                |> withWorks world [ ( inner, given ) ]
+            if List.all isMade found then
+                ( { none | items = found |> List.filterMap inJust }, after )
+                    |> withWorks world [ ( inner, given ) ]
+
+            else
+                unknown
 
         Nothing ->
-            unknownList inner (Expr (listOf (elementOf (kindOf given))) (siteOf given) (ListOf [])) next
-                |> withWorks world [ ( inner, given ) ]
+            unknown
 
 
 {-| Of the items of any other list, only what is known of that list as a whole is known.
@@ -1190,16 +1272,45 @@ applied env function item =
 
 with : Around -> Env -> Env
 with one env =
-    { env | around = one :: env.around }
+    let
+        inner =
+            { env | around = one :: env.around }
+    in
+    case one of
+        Inside subject tree branches index ->
+            Lemmas.itemAt branches index
+                |> Maybe.map (\(Branch parameters _) -> Walks.partsIn subject tree index parameters)
+                |> Maybe.withDefault []
+                |> List.foldl partOfList inner
+
+        _ ->
+            inner
+
+
+partOfList : ( Parameter, Walks.From ) -> Env -> Env
+partOfList ( parameter, from ) env =
+    case from of
+        Walks.ItemOf list ->
+            { env | around = FirstOf parameter (resolved env list) :: env.around }
+
+        Walks.RestOf list ->
+            { env | rests = Dict.insert parameter.local (resolved env list) env.rests }
+
+        Walks.AllOf list ->
+            { env | rests = Dict.insert parameter.local (resolved env list) env.rests }
 
 
 bound : Parameter -> Expr -> Env -> Env
 bound parameter value env =
-    let
-        inner =
-            env |> with (Bound parameter value)
-    in
-    { inner | values = Dict.insert parameter.local value env.values }
+    if parameter.name == Walks.promised then
+        env |> with (Where value True)
+
+    else
+        let
+            inner =
+                env |> with (Bound parameter value)
+        in
+        { inner | values = Dict.insert parameter.local value env.values }
 
 
 {-| What a name or a field stands for, as far as that is in sight. A call stays behind its name.
@@ -1369,17 +1480,78 @@ finished world root parameters ( env, goal ) =
                     )
 
         body =
-            env.around |> List.foldl (wrapped world env anyItems) goal
+            goal |> wrappedIn world env anyItems env.around
+
+        needed =
+            anyItems |> List.map Tuple.first |> List.filter (\one -> Inlining.isUsed one.local body)
 
         (Expr _ site _) =
             root.body
 
         all =
-            parameters ++ List.map Tuple.first anyItems
+            parameters ++ needed
     in
     { root
         | body = Expr (Checked.arrows (List.map .kind all) Lemmas.boolType) site (Lambda all body)
     }
+
+
+{-| What stands around, the nearest first, written around this. The first item of a list is one of its items, so where
+it has a name, all that is said of the items is said of it too.
+-}
+wrappedIn : World -> Env -> List ( Parameter, Expr ) -> List Around -> Expr -> Expr
+wrappedIn world env anyItems around inner =
+    case around of
+        [] ->
+            inner
+
+        one :: outer ->
+            let
+                firsts =
+                    outer
+                        |> List.filterMap
+                            (\each ->
+                                case each of
+                                    FirstOf parameter list ->
+                                        Just ( parameter, list )
+
+                                    _ ->
+                                        Nothing
+                            )
+
+                said items condition =
+                    if isAboutLists world condition then
+                        known world env items condition
+
+                    else
+                        Lemmas.truth (siteOf condition)
+            in
+            wrappedIn world env anyItems outer <|
+                case one of
+                    FirstOf parameter list ->
+                        outer
+                            |> List.filterMap
+                                (\each ->
+                                    case each of
+                                        Where condition True ->
+                                            Just (said [ ( parameter, list ) ] condition)
+
+                                        _ ->
+                                            Nothing
+                                )
+                            |> List.foldl onlyWhere inner
+
+                    _ ->
+                        wrapped world env (anyItems ++ firsts) one inner
+
+
+onlyWhere : Expr -> Expr -> Expr
+onlyWhere condition inner =
+    if formOf condition == Constant (Bool True) then
+        inner
+
+    else
+        Expr Lemmas.boolType (siteOf inner) (If condition inner (Lemmas.truth (siteOf inner)))
 
 
 wrapped : World -> Env -> List ( Parameter, Expr ) -> Around -> Expr -> Expr
@@ -1395,11 +1567,14 @@ wrapped world env anyItems one inner =
         AnyOf _ _ ->
             inner
 
+        FirstOf _ _ ->
+            inner
+
         Bound parameter value ->
             letIn world env parameter value inner
 
         Where condition True ->
-            make (If (known world env anyItems condition) inner (Lemmas.truth site))
+            inner |> onlyWhere (known world env anyItems condition)
 
         Where condition False ->
             if isAboutLists world condition then
@@ -1488,7 +1663,7 @@ known world env anyItems condition =
                 case listCall env condition of
                     Just ( "all", [ test, list ] ) ->
                         anyItems
-                            |> List.filter (Tuple.second >> isSame (resolved env list))
+                            |> List.filter (Tuple.second >> isWithin env (resolved env list))
                             |> List.map
                                 (\( parameter, _ ) ->
                                     applied env test (Expr parameter.kind site (Local parameter.local []))
@@ -1526,6 +1701,9 @@ locals _ env condition =
                     AnyOf parameter _ ->
                         max parameter.local most
 
+                    FirstOf parameter _ ->
+                        max parameter.local most
+
                     Where item _ ->
                         Inlining.highest item most
 
@@ -1551,6 +1729,20 @@ isSame first second =
 
         _ ->
             False
+
+
+{-| Whether a list is this one or a later part of it.
+-}
+isWithin : Env -> Expr -> Expr -> Bool
+isWithin env whole list =
+    isSame whole list
+        || (case formOf list of
+                Local local _ ->
+                    Dict.get local env.rests |> Maybe.map (isWithin env whole) |> Maybe.withDefault False
+
+                _ ->
+                    False
+           )
 
 
 isPlain : Expr -> Bool

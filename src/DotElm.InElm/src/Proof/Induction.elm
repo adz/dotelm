@@ -494,22 +494,17 @@ proveByItems effort context root =
                 _ ->
                     Asking.answered False
     in
-    case Items.goals context.definitions context.types root of
-        Nothing ->
-            Asking.answered Nothing
+    Items.goals context.definitions context.types root
+        |> List.map (List.map holds >> Asking.all >> Asking.map (List.all identity))
+        |> Asking.all
+        |> Asking.map
+            (\ways ->
+                if List.any identity ways then
+                    Just "one item of each list, whichever it is; checked 64-bit arithmetic"
 
-        Just rules ->
-            rules
-                |> List.map holds
-                |> Asking.all
-                |> Asking.map
-                    (\answers ->
-                        if List.all identity answers then
-                            Just "one item of each list, whichever it is; checked 64-bit arithmetic"
-
-                        else
-                            Nothing
-                    )
+                else
+                    Nothing
+            )
 
 
 tryCaseParameters :
