@@ -120,10 +120,18 @@ type alias TypeDefinition =
     { name : GlobalName, parameters : List VariableInfo, cases : List ( Case, List Type ) }
 
 
-{-| `number` counts the conditions of one kind that a function has, from 1.
+{-| `number` counts the conditions of one kind that a function has, from 1. `isFromName` is for one that nobody wrote:
+the signature names a record with invariants.
 -}
 type alias Condition =
-    { function : GlobalName, kind : ConditionKind, number : Int, predicate : Expr, text : String, range : Range }
+    { function : GlobalName
+    , kind : ConditionKind
+    , number : Int
+    , predicate : Expr
+    , text : String
+    , range : Range
+    , isFromName : Bool
+    }
 
 
 type alias Invariant =

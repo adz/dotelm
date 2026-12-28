@@ -118,11 +118,13 @@ exposed-item ::= "(" <operator> ")"
 import ::= @col1 "import" qualified-module-name ("as" <upper-name>)? exposing?
 
 declaration-unit ::= @col1 custom-type-declaration invariant-declaration*
+                   | @col1 record-alias-declaration invariant-declaration*
                    | @col1 type-alias-declaration
                    | @col1 infix-declaration
                    | @col1 port-declaration
                    | @col1 value-declaration
 foreign-declaration-unit ::= @col1 foreign-custom-type-declaration invariant-declaration*
+                           | @col1 record-alias-declaration invariant-declaration*
                            | @col1 type-alias-declaration
                            | @col1 infix-declaration
                            | @col1 port-declaration
@@ -134,6 +136,8 @@ custom-type-declaration ::= "type" <upper-name> <lower-name>* "="
 opaque-type-declaration ::= "type" <upper-name> <lower-name>*
 type-alias-declaration ::= "type" "alias" <upper-name> <lower-name>*
                            "=" type-expression
+record-alias-declaration ::= "type" "alias" <upper-name>
+                             "=" "{" record-type-fields? "}"
 constructor ::= <upper-name> type-atom*
 invariant-declaration ::= @col1 "invariant" pattern "->" expression
 
@@ -359,6 +363,7 @@ type inference or interface checking:
 | A value definition or a constructor in a foreign module, or a record inside an argument there | R016 |
 | An annotation not immediately before its matching definition | R007 |
 | An invariant on a foreign type or on a type whose constructors are exposed | R018 |
+| An invariant after a type alias that has type variables or is no record | R018 |
 | `needs`, `requires` or `ensures` inside a body | R018 |
 | `result` in a `requires` condition | R019 |
 | A body that starts with `needs`, `requires` or `ensures` when that name is not defined | R017 |
@@ -378,7 +383,7 @@ type inference or interface checking:
 ## Additions to Elm
 
 `needs`, `requires` and `ensures` (in `condition-clause` and `ensures-clause`) and
-`invariant` (after a custom type) are dotelm additions. Official Elm has no such
+`invariant` (after a custom type or a record's type alias) are dotelm additions. Official Elm has no such
 declarations. `foreign module` and `foreign` declarations are also dotelm
 extensions for .NET libraries; official Elm has only `module`, `port module` and
 `effect module`.

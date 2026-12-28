@@ -42,7 +42,7 @@ A rule takes more work than a test. Write one where a mistake costs much, and te
 
 | What must hold | Where to write it |
 | --- | --- |
-| Of every value of a type | `invariant` after the type, which must not expose its constructors |
+| Of every value of a type | `invariant` after a record's alias or a type that hides its constructors |
 | Of what a function gives | `ensures`, before its body |
 | Of what a function is given | `requires`, before its body; every caller is checked |
 | Between several functions | a function in `checks/` that gives a `Bool` |
@@ -339,6 +339,49 @@ A caller cannot be proved while any transitive provider contract it relies on is
 still prove it from the provider's code alone, without that contract, which is then reported by itself. A failing caller
 gets its own compiled counterexample when possible; otherwise the diagnostic leads with the failing provider and rule
 or names the unknown prerequisite. Provider-answer changes invalidate dependent answers.
+
+## Rules about records
+
+An `invariant` after the type alias of a record holds wherever the signature of a top-level definition says that name.
+It is a `requires` for an argument and an `ensures` for the result, without writing either:
+
+```elm
+type alias Account =
+    { owner : String, balance : Int }
+invariant account -> account.balance >= 0
+
+
+type alias Model =
+    { accounts : List Account, chosen : Maybe Account }
+
+
+rename : String -> Account -> Account
+rename owner account =
+    { account | owner = owner }
+```
+
+- The name is also found inside other names, such as `Model`, in every module that uses them, and inside records,
+  tuples, `List`, `Maybe`, `Result`, `Array` and `Dict`, and custom types without type variables, such as a `Msg`.
+- A signature that says `Model` therefore keeps the rule of every `Account` in it. Messages say which one is wrong:
+  `Account.invariant1 of result.accounts`.
+- What a `Program` gives `update` and `view` was made by `init` or `update`, and those are asked.
+
+It is not asked of:
+
+- A definition without a signature, a signature inside a `let`, or a record that is only given by its fields. As soon as
+  its value goes to a place that says the name, it is asked there.
+- A name inside another type, such as `Decoder Account` or `Task String Account`. **Nothing checks what comes from
+  outside this way.** Decode into a plain record, and check it before calling it an `Account`:
+
+```elm
+right : { owner : String, balance : Int } -> Maybe Account
+right given =
+    if given.balance >= 0 then
+        Just given
+
+    else
+        Nothing
+```
 
 ## Review changes
 

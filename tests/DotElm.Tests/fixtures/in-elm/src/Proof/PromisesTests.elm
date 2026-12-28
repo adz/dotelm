@@ -469,6 +469,7 @@ quoteCallAppends =
         condition =
             { function = global "M" "f"
             , kind = Requires
+            , isFromName = False
             , number = 1
             , predicate = Expr boolType 1 (Constant (Bool True))
             , text = "x > 0"

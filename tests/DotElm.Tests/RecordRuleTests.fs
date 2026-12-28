@@ -1,0 +1,133 @@
+/// `invariant` below a `type alias`: a rule for every place where a signature says that name.
+module DotElm.Tests.RecordRuleTests
+
+open DotElm.Cli
+open DotElm.Tests.Libraries
+open Xunit
+
+let private accounts =
+    """module Accounts exposing (..)
+type alias Account = { owner : String, balance : Int }
+invariant account -> account.balance >= 0
+invariant { balance } -> balance <= 1000000
+"""
+
+let private reportOf others text = Proofs.run (source "Accounts" (accounts + text) :: others)
+
+let private isProved name (report: Checks.Report) =
+    let found = report.Answers |> List.filter (fun answer -> answer.Property.Name.StartsWith(name + "/"))
+    Assert.True(not (List.isEmpty found), "no rule for " + name + "\n" + Checks.text report)
+    found |> List.forall (fun answer -> answer.Verdict = Checks.Verdict.Proved)
+
+[<Theory>]
+[<InlineData("changed : String -> Account", "changed owner = { owner = owner, balance = 0 }", true)>]
+[<InlineData("changed : String -> Account", "changed owner = { owner = owner, balance = -1 }", false)>]
+[<InlineData("changed : String -> Account", "changed owner = Account owner 5", true)>]
+[<InlineData("changed : String -> Account", "changed owner = Account owner 5000000", false)>]
+[<InlineData("changed : Account", "changed = { owner = \"Ann\", balance = -1 }", false)>]
+[<InlineData("changed : Account -> Account", "changed account = { account | owner = \"Ann\" }", true)>]
+[<InlineData("changed : Account -> Account", "changed account = { account | balance = account.balance - 1 }", false)>]
+[<InlineData("changed : Account -> Account",
+             "changed account = if account.balance > 0 then { account | balance = account.balance - 1 } else account",
+             true)>]
+[<InlineData("changed : Account -> Maybe Account", "changed account = Just account", true)>]
+[<InlineData("changed : Account -> Maybe Account", "changed account = Just { account | balance = -1 }", false)>]
+[<InlineData("changed : Account -> Result Account Int", "changed account = Err { account | balance = -1 }", false)>]
+[<InlineData("changed : Account -> ( Int, Account )", "changed account = ( 1, { account | balance = -1 } )", false)>]
+[<InlineData("changed : Account -> { one : Account }", "changed account = { one = account }", true)>]
+[<InlineData("changed : Account -> { one : Account }", "changed account = { one = Account \"\" (-1) }", false)>]
+[<InlineData("changed : List Account -> List Account", "changed = List.map (\\one -> { one | owner = \"\" })", true)>]
+[<InlineData("changed : List Account -> List Account", "changed = List.map (\\one -> { one | balance = -1 })", false)>]
+let ``a rule holds where a signature says the name`` (signature: string) (body: string) isKept =
+    let report = reportOf [] (signature + "\n" + body + "\n")
+    Assert.True((isProved "changed" report = isKept), Checks.text report)
+
+/// The same fields without the name have no rule.
+[<Fact>]
+let ``a plain record has no rule`` () =
+    let report = reportOf [] "plain : { owner : String, balance : Int }\nplain = { owner = \"\", balance = -1 }\n"
+    Assert.DoesNotContain(report.Answers, fun answer -> answer.Property.Name.StartsWith "plain/")
+
+/// A caller has to give what the signature says.
+[<Theory>]
+[<InlineData("{ owner = \"Ann\", balance = 1 }", true)>]
+[<InlineData("{ owner = \"Ann\", balance = -1 }", false)>]
+let ``a call gives a right record`` (given: string) isKept =
+    let report =
+        reportOf [] $"named : Account -> String\nnamed account = account.owner\nasked : String\nasked = named {given}\n"
+    Assert.True((isProved "asked" report = isKept), Checks.text report)
+
+/// The rule goes with the name into another module, also through a name that has it inside.
+[<Theory>]
+[<InlineData("Account", "{ owner = \"Ann\", balance = 1 }", true)>]
+[<InlineData("Account", "{ owner = \"Ann\", balance = -1 }", false)>]
+[<InlineData("Bank", "{ accounts = [ { owner = \"Ann\", balance = 1 } ] }", true)>]
+[<InlineData("Bank", "{ accounts = [ { owner = \"Ann\", balance = -1 } ] }", false)>]
+[<InlineData("Page Account", "{ items = [ { owner = \"Ann\", balance = 1 } ] }", true)>]
+[<InlineData("Page Account", "{ items = [ { owner = \"Ann\", balance = -1 } ] }", false)>]
+let ``another module keeps the rule`` (name: string) (body: string) isKept =
+    let other =
+        source "Other" $"module Other exposing (..)\nimport Accounts exposing (..)\nmade : {name}\nmade = {body}\n"
+    let report =
+        reportOf
+            [ other ]
+            "type alias Bank = { accounts : List Account }\ntype alias Page item = { items : List item }\n"
+    let found = report.Answers |> List.filter (fun answer -> answer.Property.Name.Contains "made/")
+    Assert.NotEmpty found
+    Assert.True(
+        (found |> List.forall (fun answer -> answer.Verdict = Checks.Verdict.Proved)) = isKept,
+        Checks.text report
+    )
+
+/// A custom type that has such a record inside keeps the rule too, also one that has itself inside.
+[<Theory>]
+[<InlineData("changed : Tree -> Tree", "changed tree = Node { owner = \"\", balance = 1 } [ tree ]", true)>]
+[<InlineData("changed : Tree -> Tree", "changed tree = Node { owner = \"\", balance = -1 } [ tree ]", false)>]
+[<InlineData("changed : Msg -> List Account",
+             "changed msg = case msg of\n    Added account -> [ account ]\n    _ -> []",
+             true)>]
+[<InlineData("changed : Msg -> List Account",
+             "changed msg = case msg of\n    Paid amount -> [ { owner = \"\", balance = amount } ]\n    _ -> []",
+             false)>]
+[<InlineData("changed : Account -> Msg", "changed account = Added account", true)>]
+[<InlineData("changed : Account -> Msg", "changed account = Added { account | balance = -1 }", false)>]
+let ``a custom type keeps the rules of what it holds`` (signature: string) (body: string) isKept =
+    let report =
+        reportOf
+            []
+            ("type Msg = Added Account | Paid Int\ntype Tree = Node Account (List Tree) | Leaf\n"
+             + signature
+             + "\n"
+             + body
+             + "\n")
+    let broken = report.Answers |> List.exists (fun answer -> answer.Verdict = Checks.Verdict.Refuted)
+    Assert.True((not broken = isKept), Checks.text report)
+
+let private app =
+    """type Msg = Added Account | Paid Int
+type alias Model = { accounts : List Account, chosen : Maybe Account }
+init : () -> ( Model, Cmd Msg )
+init _ =
+    ( { accounts = [], chosen = Nothing }, Cmd.none )
+paid : Int -> Account -> Maybe Account
+paid amount account =
+    if amount > 0 && amount <= account.balance then Just { account | balance = account.balance - amount } else Nothing
+subscriptions : Model -> Sub Msg
+subscriptions _ = Sub.none
+main : Program () Model Msg
+main =
+    Platform.worker { init = init, update = update, subscriptions = \model -> subscriptions model }
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+        Added account -> ( { model | accounts = account :: model.accounts }, Cmd.none )
+"""
+
+/// What the program gives `update` was made by `init` or by `update`, and both are asked.
+[<Theory>]
+[<InlineData("{ model | chosen = model.chosen |> Maybe.andThen (paid amount) }", true)>]
+[<InlineData("{ model | chosen = Just { owner = \"\", balance = amount } }", false)>]
+let ``an app keeps the rules of its model`` (paid: string) isKept =
+    let report = reportOf [] (app + "        Paid amount -> ( " + paid + ", Cmd.none )\n")
+    let proved = report.Answers |> List.forall (fun answer -> answer.Verdict = Checks.Verdict.Proved)
+    Assert.True((proved = isKept), Checks.text report)

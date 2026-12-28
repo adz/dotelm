@@ -1,4 +1,4 @@
-module ResolveTypes exposing (Annotation, Declared, Imported, annotation, declare, poisonOf)
+module ResolveTypes exposing (Annotation, Declared, Imported, aliasRule, annotation, declare, poisonOf)
 
 {-| Turns written types into checked ones, and type declarations into what the rest of the module may use.
 -}
@@ -32,6 +32,7 @@ type alias Declared =
     { home : ModuleId
     , imported : Imported
     , written : Dict String Written
+    , invariants : Dict String Int
     , types : Dict String TypeInfo
     , constructors : Dict String ( ValueInfo, Name )
     }
@@ -49,13 +50,14 @@ type WrittenBody
 {-| `names` says what each variable was written as, by its number.
 -}
 type alias Annotation =
-    { scheme : Scheme, names : Dict Int String, problems : List String }
+    { scheme : Scheme, names : Dict Int String, problems : List String, rules : Signature }
 
 
-{-| `free` holds the variables that an annotation has named so far.
+{-| `free` holds the variables that an annotation has named so far. `hasRules` says whether any type that was met has
+rules, as few do, and only then are they looked for.
 -}
 type alias State =
-    { declared : Declared, reports : Reports, free : Dict String VariableInfo }
+    { declared : Declared, reports : Reports, free : Dict String VariableInfo, hasRules : Bool }
 
 
 {-| The variables a declaration names, or those of an annotation, where each new name is one more variable.
@@ -72,25 +74,43 @@ declare home declarations imported reports =
             declarations |> List.foldl gather ( Dict.empty, reports )
 
         declared =
-            { home = home, imported = imported, written = written, types = Dict.empty, constructors = Dict.empty }
+            { home = home
+            , imported = imported
+            , written = written
+            , invariants = declarations |> List.foldl countInvariant Dict.empty
+            , types = Dict.empty
+            , constructors = Dict.empty
+            }
 
         state =
             declarations
                 |> List.filterMap declaredName
                 |> List.foldl
                     (\name now -> information [] name now |> Tuple.second)
-                    { declared = declared, reports = next, free = Dict.empty }
+                    { declared = declared, reports = next, free = Dict.empty, hasRules = False }
     in
-    ( state.declared, state.reports )
+    ( if state.hasRules || not (Dict.isEmpty state.declared.invariants) then
+        (withRules state).declared
+
+      else
+        state.declared
+    , state.reports
+    )
 
 
 annotation : Declared -> Located TypeSyntax -> Reports -> ( Annotation, Reports )
 annotation declared written reports =
     let
         ( body, state ) =
-            elaborate [] Free written { declared = declared, reports = reports, free = Dict.empty }
+            elaborate [] Free written { declared = declared, reports = reports, free = Dict.empty, hasRules = False }
     in
-    ( { scheme = close (Dict.values state.free) body
+    ( { rules =
+            if state.hasRules && List.isEmpty (poisonOf body) then
+                signatureOf written state
+
+            else
+                { takes = [], gives = [] }
+      , scheme = close (Dict.values state.free) body
       , names =
             state.free |> Dict.toList |> List.map (\( name, variable ) -> ( variable.id, name )) |> Dict.fromList
       , problems = distinct (poisonOf body)
@@ -432,8 +452,11 @@ apply expanding scope range (At _ head) written state =
                     if List.length info.parameters /= List.length arguments then
                         last |> wrongCount (List.length info.parameters)
 
-                    else
+                    else if List.isEmpty info.rules then
                         applied range info arguments last
+
+                    else
+                        applied range info arguments { last | hasRules = True }
 
         ( TypeVariable name, [] ) ->
             next |> variableIn scope name
@@ -469,6 +492,201 @@ typeNamed expanding ((At _ parts) as name) state =
 
         _ ->
             state |> inReports (state.declared.imported name)
+
+
+
+-- RULES THAT A NAME BRINGS
+
+
+{-| The name of a function made from an invariant of a record's type alias. No source can write it.
+-}
+aliasRule : String -> Int -> String
+aliasRule name number =
+    String.concat [ "$rule/", name, ".invariant", String.fromInt number ]
+
+
+countInvariant : Located Declaration -> Dict String Int -> Dict String Int
+countInvariant (At _ declaration) found =
+    case declaration of
+        Syntax.TypeAnnotation (At _ text) _ ->
+            if String.startsWith "$rule/" text then
+                let
+                    name =
+                        text |> String.dropLeft 6 |> String.split "." |> List.head |> Maybe.withDefault ""
+                in
+                Dict.insert name (1 + (Dict.get name found |> Maybe.withDefault 0)) found
+
+            else
+                found
+
+        _ ->
+            found
+
+
+{-| Gives the types of a module their rules. A type can have itself inside, so this is repeated until nothing is new.
+-}
+withRules : State -> State
+withRules state =
+    let
+        declared =
+            state.declared
+
+        given name info =
+            case Dict.get name declared.written of
+                Just written ->
+                    info |> ruled written state
+
+                Nothing ->
+                    info
+
+        types =
+            declared.types |> Dict.map given
+
+        rulesOf known =
+            known |> Dict.values |> List.map (\info -> ( info.rules, info.parts ))
+
+        next =
+            { state | declared = { declared | types = types } }
+    in
+    if rulesOf types == rulesOf declared.types then
+        state
+
+    else
+        withRules next
+
+
+ruled : Written -> State -> TypeInfo -> TypeInfo
+ruled written state info =
+    let
+        scope =
+            Parameters
+                (List.map2 (\variable (At _ text) -> ( text, variable )) info.parameters written.parameters
+                    |> Dict.fromList
+                )
+
+        one (At _ (Syntax.Constructor _ kinds)) =
+            kinds
+                |> List.indexedMap (\index kind -> rulesIn scope kind state |> List.map (InItem index))
+                |> List.concat
+    in
+    case ( written.body, info.shape ) of
+        ( WrittenAlias body, Alias kind ) ->
+            if List.isEmpty (poisonOf kind) then
+                { info | rules = ownRules info state ++ rulesIn scope body state }
+
+            else
+                info
+
+        ( WrittenCases cases, Union _ ) ->
+            let
+                parts =
+                    cases |> List.map one
+            in
+            if List.isEmpty info.parameters && List.any (List.isEmpty >> not) parts then
+                { info | rules = [ Inside info.name ], parts = parts }
+
+            else
+                info
+
+        _ ->
+            info
+
+
+ownRules : TypeInfo -> State -> List Rule
+ownRules { name } state =
+    case Dict.get name.name state.declared.invariants of
+        Just count ->
+            [ Holds name count ]
+
+        Nothing ->
+            []
+
+
+signatureOf : Located TypeSyntax -> State -> Signature
+signatureOf ((At _ syntax) as written) state =
+    case syntax of
+        FunctionType argument result ->
+            let
+                rest =
+                    signatureOf result state
+            in
+            { rest | takes = rulesIn Free argument state :: rest.takes }
+
+        _ ->
+            { takes = [], gives = rulesIn Free written state }
+
+
+{-| The rules of a type without errors.
+-}
+rulesIn : Scope -> Located TypeSyntax -> State -> List Rule
+rulesIn scope (At _ syntax) state =
+    let
+        inside place part =
+            rulesIn scope part state |> List.map place
+    in
+    case syntax of
+        TypeName name ->
+            rulesOfNamed name [] state
+
+        TypeApplication (At _ (TypeName name)) arguments ->
+            rulesOfNamed name (arguments |> List.map (\argument -> rulesIn scope argument state)) state
+
+        TypeVariable (At _ text) ->
+            case scope of
+                Parameters known ->
+                    Dict.get text known |> Maybe.map (\variable -> [ Given variable.id ]) |> Maybe.withDefault []
+
+                Free ->
+                    []
+
+        TupleType items ->
+            items |> List.indexedMap (\index item -> inside (InItem index) item) |> List.concat
+
+        RecordType _ fields ->
+            fields |> List.concatMap (\(At _ (TypeField (At _ label) kind)) -> inside (InField label) kind)
+
+        _ ->
+            []
+
+
+rulesOfNamed : QualifiedName -> List (List Rule) -> State -> List Rule
+rulesOfNamed name given state =
+    case typeNamed [] name state |> Tuple.first of
+        Ok info ->
+            case info.shape of
+                Alias _ ->
+                    info.rules |> List.concatMap (withGiven given)
+
+                _ ->
+                    given
+                        |> List.indexedMap (\index rules -> rules |> List.map (InArgument index))
+                        |> List.concat
+                        |> List.append info.rules
+
+        Err _ ->
+            []
+
+
+withGiven : List (List Rule) -> Rule -> List Rule
+withGiven given rule =
+    case rule of
+        Holds _ _ ->
+            [ rule ]
+
+        Inside _ ->
+            [ rule ]
+
+        Given index ->
+            given |> List.drop index |> List.head |> Maybe.withDefault []
+
+        InField label inner ->
+            withGiven given inner |> List.map (InField label)
+
+        InItem index inner ->
+            withGiven given inner |> List.map (InItem index)
+
+        InArgument index inner ->
+            withGiven given inner |> List.map (InArgument index)
 
 
 own : String -> State -> GlobalName
@@ -605,7 +823,12 @@ open expanding name written state =
             parameters |> List.foldl bindParameter ( [], state )
 
         info =
-            { name = own name state, parameters = List.map Tuple.first parameters, shape = Opaque }
+            { name = own name state
+            , parameters = List.map Tuple.first parameters
+            , shape = Opaque
+            , rules = []
+            , parts = []
+            }
     in
     case written.body of
         WrittenCases cases ->

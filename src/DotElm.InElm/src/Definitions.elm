@@ -435,7 +435,7 @@ missingValue env ((Range offset _ _ _ _ _) as range) text state =
         state |> broken "R019" range "result only in ensures" "result in a requires condition"
 
     else if text == "invariant" then
-        state |> broken "R018" range "invariant immediately after its custom type" unknown
+        state |> broken "R018" range "invariant immediately after its type" unknown
 
     else
         state
@@ -1710,6 +1710,7 @@ definition env isGlobal scope opened before =
                 , names = usable.names
                 , problems = usable.problems
                 , written = opened.annotation
+                , rules = usable.rules
                 , conditions = conditions
                 }
     in
@@ -1790,14 +1791,14 @@ namedResult env range scope state =
 {-| An annotation's type with what its variables are called, or only its errors.
 -}
 type alias Usable =
-    { scheme : Maybe Checked.Scheme, names : Dict Int String, problems : List String }
+    { scheme : Maybe Checked.Scheme, names : Dict Int String, problems : List String, rules : Checked.Signature }
 
 
 usableAnnotation : Env -> Maybe (Located TypeSyntax) -> State -> ( Usable, State )
 usableAnnotation env annotation state =
     case annotation of
         Nothing ->
-            ( { scheme = Nothing, names = Dict.empty, problems = [] }, state )
+            ( { scheme = Nothing, names = Dict.empty, problems = [], rules = { takes = [], gives = [] } }, state )
 
         Just written ->
             let
@@ -1805,10 +1806,10 @@ usableAnnotation env annotation state =
                     state |> inReports (ResolveTypes.annotation env.declared written)
             in
             if List.isEmpty made.problems then
-                ( { scheme = Just made.scheme, names = made.names, problems = [] }, next )
+                ( { scheme = Just made.scheme, names = made.names, problems = [], rules = made.rules }, next )
 
             else
-                ( { scheme = Nothing, names = Dict.empty, problems = made.problems }, next )
+                ( { scheme = Nothing, names = Dict.empty, problems = made.problems, rules = made.rules }, next )
 
 
 operatorDeclarations : Env -> Local -> State -> State

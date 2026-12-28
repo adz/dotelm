@@ -713,6 +713,7 @@ let private wrongSources = [
     "misaligned let bindings", "x =\n    let\n        a = 1\n      b = 2\n    in\n    a"
     "misaligned case branches", "x = case a of\n        A -> 1\n      B -> 2"
     "invariant without type", "invariant x -> x"
+    "invariant after a value", "a = 1\ninvariant x -> x"
     "requires on argumentless value", "f =\n    requires 1 > 0\n    1"
     "needs in let binding", "f =\n    let\n        g =\n            needs Files\n            1\n    in\n    g"
     "conditions in let binding",

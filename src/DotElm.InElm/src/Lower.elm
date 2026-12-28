@@ -27,6 +27,7 @@ import Dict exposing (Dict)
 import Infer exposing (Typed)
 import Meanings exposing (Gift, Meanings)
 import Numbers
+import RecordRules
 import Resolved exposing (Binder, Reference)
 import Set exposing (Set)
 import Syntax exposing (ConditionKind(..), Name, Range(..))
@@ -1936,6 +1937,7 @@ type alias Head =
     , body : Expr
     , conditions : List (Resolved.Condition Type)
     , written : Maybe (Syntax.Located Syntax.TypeSyntax)
+    , rules : Checked.Signature
     }
 
 
@@ -1950,6 +1952,7 @@ headOf (Resolved.Binding binding) =
                 , body = binding.body
                 , conditions = binding.conditions
                 , written = binding.written
+                , rules = binding.rules
                 }
 
         Resolved.Destructure _ ->
@@ -2038,11 +2041,22 @@ lowerModule source =
                 |> each (conditionsOf tables)
                     (groups
                         |> List.concatMap Tuple.second
-                        |> List.map (\( head, inner, _ ) -> ( head, inner ))
                     )
 
+        ( parts, afterParts ) =
+            if source.types |> Dict.values |> List.all (.parts >> List.isEmpty) then
+                ( [], afterConditions )
+
+            else
+                let
+                    ( place, afterPlace ) =
+                        site (Range 0 1 1 0 1 1) afterConditions
+                in
+                RecordRules.partsOf place (Dict.values source.types) afterPlace.locals
+                    |> Tuple.mapSecond (\next -> { afterPlace | locals = next })
+
         ( invariants, done ) =
-            afterConditions
+            afterParts
                 |> each (invariantOf tables scope)
                     (heads |> List.concatMap Tuple.second |> List.filter isInvariant)
     in
@@ -2056,7 +2070,7 @@ lowerModule source =
     , conditions = List.concat conditions
     , invariants = invariants
     , types = Dict.values source.types |> List.filterMap (typeDefinition tables)
-    , definitions = groups |> List.map (Tuple.mapSecond (List.map (\( _, _, definition ) -> definition)))
+    , definitions = List.map (Tuple.mapSecond (List.map (\( _, _, definition ) -> definition))) groups ++ parts
     , exports = Dict.keys source.contract.values |> Set.fromList
     , externals = done.externals
     , sites = List.reverse done.sites
@@ -2085,15 +2099,92 @@ definitionGroup tables scope ( isRecursive, heads ) state =
     state |> each one heads |> Tuple.mapFirst (Tuple.pair isRecursive)
 
 
-conditionsOf : Tables -> ( Head, Scope ) -> State -> ( List Core.Condition, State )
-conditionsOf tables ( head, scope ) state =
+conditionsOf : Tables -> ( Head, Scope, Core.Definition ) -> State -> ( List Core.Condition, State )
+conditionsOf tables ( head, scope, definition ) state =
     let
         ofKind kind =
             head.conditions
                 |> List.filter (\(Resolved.Condition condition) -> condition.kind == kind)
                 |> List.indexedMap Tuple.pair
     in
-    state |> each (conditionOf tables head scope) (ofKind Requires ++ ofKind Ensures)
+    state
+        |> each (conditionOf tables head scope) (ofKind Requires ++ ofKind Ensures)
+        |> withRecordRules tables head definition
+
+
+{-| Adds the invariants of the records that the signature names.
+-}
+withRecordRules : Tables -> Head -> Core.Definition -> ( List Core.Condition, State ) -> ( List Core.Condition, State )
+withRecordRules tables head definition ( written, state ) =
+    let
+        nameOfParameter (Resolved.Pattern _ _ _ form) =
+            case form of
+                Resolved.BindPattern binder ->
+                    Just binder.name
+
+                _ ->
+                    Nothing
+
+        range =
+            head.written |> Maybe.map (\(Syntax.At at _) -> at) |> Maybe.withDefault head.range
+
+        condition found ( numbers, made ) =
+            let
+                number =
+                    if found.kind == Requires then
+                        numbers.requires + 1
+
+                    else
+                        numbers.ensures + 1
+            in
+            ( if found.kind == Requires then
+                { numbers | requires = number }
+
+              else
+                { numbers | ensures = number }
+            , { function = globalOf tables head
+              , kind = found.kind
+              , number = number
+              , predicate = found.predicate
+              , text = found.text
+              , range = range
+              , isFromName = True
+              }
+                :: made
+            )
+
+        count kind =
+            written |> List.filter (\one -> one.kind == kind) |> List.length
+    in
+    if RecordRules.isRule head.binder.name || List.all List.isEmpty (head.rules.gives :: head.rules.takes) then
+        ( written, state )
+
+    else
+        let
+            ( place, after ) =
+                site range state
+
+            found =
+                RecordRules.conditions
+                    { site = place
+                    , local = after.locals
+                    , names = head.parameters |> List.map nameOfParameter
+                    , arity =
+                        if List.isEmpty written then
+                            Nothing
+
+                        else
+                            Just (List.length head.parameters)
+                    }
+                    head.rules
+                    (typeOf definition.body)
+        in
+        ( found.conditions
+            |> List.foldl condition ( { requires = count Requires, ensures = count Ensures }, List.reverse written )
+            |> Tuple.second
+            |> List.reverse
+        , { after | locals = found.local }
+        )
 
 
 conditionOf : Tables -> Head -> Scope -> ( Int, Resolved.Condition Type ) -> State -> ( Core.Condition, State )
@@ -2125,6 +2216,7 @@ conditionOf tables head scope ( index, Resolved.Condition condition ) state =
       , predicate = Core.Expr kind place form
       , text = textAt range tables.source.text
       , range = condition.range
+      , isFromName = False
       }
     , after
     )

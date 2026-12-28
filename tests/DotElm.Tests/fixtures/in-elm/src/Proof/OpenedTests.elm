@@ -207,6 +207,7 @@ conditionOf : GlobalName -> ConditionKind -> Int -> Expr -> Condition
 conditionOf function kind number predicate =
     { function = function
     , kind = kind
+    , isFromName = False
     , number = number
     , predicate = predicate
     , text = ""

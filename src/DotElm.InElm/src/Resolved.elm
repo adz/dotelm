@@ -3,7 +3,7 @@ module Resolved exposing (..)
 {-| Definitions in which every name has one meaning. `t` is what is known of the type of each part.
 -}
 
-import Checked exposing (GlobalName, Scheme, ValueInfo)
+import Checked exposing (GlobalName, Scheme, Signature, ValueInfo)
 import Dict exposing (Dict)
 import Syntax exposing (Associativity, ConditionKind, Located, Name, Range, TypeSyntax)
 
@@ -107,6 +107,7 @@ type Binding t
         , names : Dict Int String
         , problems : List String
         , written : Maybe (Located TypeSyntax)
+        , rules : Signature
         , conditions : List (Condition t)
         }
 

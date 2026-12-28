@@ -430,6 +430,8 @@ build drafts profileEntries =
                                   , { name = { home = home, name = last }
                                     , parameters = unknowns (List.length parameters)
                                     , shape = Intrinsic
+                                    , rules = []
+                                    , parts = []
                                     }
                                   )
                                 ]
@@ -468,7 +470,12 @@ typesOf one =
     let
         info home name count =
             ( home.name ++ [ name ]
-            , { name = { home = home, name = name }, parameters = unknowns count, shape = Opaque }
+            , { name = { home = home, name = name }
+              , parameters = unknowns count
+              , shape = Opaque
+              , rules = []
+              , parts = []
+              }
             )
 
         inSource source =

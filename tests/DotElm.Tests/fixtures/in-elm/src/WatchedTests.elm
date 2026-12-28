@@ -94,6 +94,7 @@ conditionFor functionName kind number text =
     { function = functionName
     , kind = kind
     , number = number
+    , isFromName = False
     , predicate =
         Expr (Function intType boolType)
             0

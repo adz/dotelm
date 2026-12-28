@@ -221,7 +221,13 @@ withInvariants declarations =
                             1 + (numbers |> Dict.get text |> Maybe.withDefault 0)
 
                         name =
-                            At range (String.concat [ "$invariant/", text, ".invariant", String.fromInt number ])
+                            At range
+                                (if isAlias text declarations then
+                                    ResolveTypes.aliasRule text number
+
+                                 else
+                                    String.concat [ "$invariant/", text, ".invariant", String.fromInt number ]
+                                )
 
                         kind =
                             invariantType range target (parametersOf text declarations)
@@ -252,6 +258,20 @@ invariantType range (At place text) parameters =
                 At range (TypeApplication plain (parameters |> List.map (\name -> At range (TypeVariable name))))
     in
     At range (FunctionType target (At range (TypeName (At place [ "Basics", "Bool" ]))))
+
+
+isAlias : String -> List (Located Declaration) -> Bool
+isAlias text declarations =
+    let
+        named (At _ declaration) =
+            case declaration of
+                TypeAlias (At _ name) _ _ ->
+                    name == text
+
+                _ ->
+                    False
+    in
+    List.any named declarations
 
 
 parametersOf : String -> List (Located Declaration) -> List Name
@@ -288,7 +308,7 @@ invariantsOfOpenTypes ((At _ (Header _ _ (At _ exposing_))) as header) declarati
         step (At range declaration) now =
             case declaration of
                 InvariantDeclaration (At _ text) _ _ ->
-                    if isExposed text || isForeign header then
+                    if (isExposed text && not (isAlias text declarations)) || isForeign header then
                         now
                             |> report "R018"
                                 range

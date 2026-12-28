@@ -2104,6 +2104,7 @@ binding inner ( Binding item, prepared ) state =
                             , names = item.names
                             , problems = item.problems
                             , written = item.written
+                            , rules = item.rules
                             , conditions = conditions
                             }
                     )

@@ -1678,8 +1678,8 @@ invariantDeclaration before state =
                 |> andThen (located state)
 
         Nothing ->
-            fail "invariant immediately after its custom type"
-                "Place invariant PATTERN -> CONDITION after a custom type, not an alias or a value."
+            fail "invariant immediately after its type"
+                "Place invariant PATTERN -> CONDITION after a custom type or a record's alias without type variables."
                 state
 
 
@@ -1690,6 +1690,9 @@ invariantTarget before =
             Just name
 
         (At _ (CustomType name _ _)) :: _ ->
+            Just name
+
+        (At _ (TypeAlias name [] (At _ (RecordType Nothing _)))) :: _ ->
             Just name
 
         _ ->

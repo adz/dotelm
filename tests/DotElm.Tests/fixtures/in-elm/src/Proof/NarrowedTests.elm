@@ -83,6 +83,7 @@ conditionOn : String -> Core.Condition
 conditionOn name =
     { function = global "App" name
     , kind = Requires
+    , isFromName = False
     , number = 1
     , predicate = truth
     , text = "True"

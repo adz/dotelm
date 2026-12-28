@@ -30,6 +30,12 @@ type alias Sums = { sums : List Int }
 sumsOf : Account -> Sums
 sumsOf account =
     { sums = List.map burst [ account.balance ] }
+longer : Account -> List Account -> ( Int, Bank )
+longer extra accounts =
+    if List.length accounts > 50 then
+        ( 1, { name = "", accounts = extra :: accounts } )
+    else
+        ( 0, { name = "", accounts = accounts } )
 firstIsRight : List Account -> Bool
 firstIsRight accounts =
     accounts |> List.head |> Maybe.map right |> Maybe.withDefault False
@@ -144,6 +150,8 @@ let ``what is found in a list keeps the rule`` (body: string) isKept =
              false)>]
 [<InlineData("List.length accounts < 50 || firstIsRight (List.drop 9999 result)", "accounts", false)>]
 [<InlineData("List.length accounts < 50 || List.any right result", "accounts", false)>]
+[<InlineData("List.all right (Tuple.second (longer (holding 1) result)).accounts", "accounts", true)>]
+[<InlineData("List.all right (Tuple.second (longer (holding (-1)) result)).accounts", "accounts", false)>]
 let ``what only a long list breaks is never proved`` (ensures: string) (body: string) isKept =
     let verdicts, shown =
         "changed : List Account -> List Account -> List Account\nchanged others accounts =\n"

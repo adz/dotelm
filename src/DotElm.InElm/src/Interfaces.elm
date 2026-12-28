@@ -157,6 +157,8 @@ create context resolved typed needed =
             , { name = { home = { package = package, name = home }, name = name }
               , parameters = parametersOf context resolved key
               , shape = Opaque
+              , rules = []
+              , parts = []
               }
             )
     in
@@ -382,6 +384,28 @@ nameParts { home, name } =
     word home.package :: String.fromInt (List.length home.name) :: List.map word home.name ++ [ word name ]
 
 
+ruleParts : Rule -> List String
+ruleParts rule =
+    case rule of
+        Holds name count ->
+            ("holds" ++ String.fromInt count) :: nameParts name
+
+        Inside name ->
+            "inside" :: nameParts name
+
+        Given index ->
+            [ "given" ++ String.fromInt index ]
+
+        InField label inner ->
+            "field" :: word label :: ruleParts inner
+
+        InItem index inner ->
+            ("item" ++ String.fromInt index) :: ruleParts inner
+
+        InArgument index inner ->
+            ("argument" ++ String.fromInt index) :: ruleParts inner
+
+
 sideText : Associativity -> String
 sideText side =
     case side of
@@ -515,3 +539,4 @@ shapeParts info =
                 Union cases ->
                     ("union" ++ String.fromInt (List.length cases)) :: List.concatMap constructor cases
            )
+        ++ List.concatMap ruleParts info.rules

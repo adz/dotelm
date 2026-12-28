@@ -78,7 +78,31 @@ type TypeShape
 
 
 type alias TypeInfo =
-    { name : GlobalName, parameters : List VariableInfo, shape : TypeShape }
+    { name : GlobalName
+    , parameters : List VariableInfo
+    , shape : TypeShape
+    , rules : List Rule
+    , parts : List (List Rule)
+    }
+
+
+{-| Which part of a value has to keep the invariants of a record's name. `Holds` has that name and how many there are.
+`Given` is whatever an alias is given for its parameter of that number. `Inside` is a custom type that has such parts;
+its `parts` are the rules of what each of its cases holds.
+-}
+type Rule
+    = Holds GlobalName Int
+    | Inside GlobalName
+    | Given Int
+    | InField String Rule
+    | InItem Int Rule
+    | InArgument Int Rule
+
+
+{-| The rules for each argument of a function, and for its result.
+-}
+type alias Signature =
+    { takes : List (List Rule), gives : List Rule }
 
 
 {-| A record's constructor has its fields in the order of the source.

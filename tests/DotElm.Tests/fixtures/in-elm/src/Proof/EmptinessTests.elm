@@ -334,6 +334,7 @@ ensuresCondition : String -> Int -> Expr -> Core.Condition
 ensuresCondition functionName number body =
     { function = global "M" functionName
     , kind = Ensures
+    , isFromName = False
     , number = number
     , predicate = body
     , text = "condition"
@@ -489,6 +490,7 @@ requiresNotEnsures =
         condition =
             { function = global "M" "f"
             , kind = Requires
+            , isFromName = False
             , number = 1
             , predicate = Expr boolType 2 (Lambda [ parameter 1 ] (Expr boolType 3 (Constant (Bool True))))
             , text = "condition"

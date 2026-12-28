@@ -126,9 +126,30 @@ arguments and module names, not the body's local bindings. They must have type `
 to the returned value; rename any argument or module binding named `result` when using it. An argumentless value may
 have `ensures`, but not `requires`.
 
-`invariant PATTERN -> CONDITION` immediately follows its opaque custom type at column one.
-Several invariants may follow one type. Aliases, foreign types and types whose constructors are exposed cannot have
-invariants.
+`invariant PATTERN -> CONDITION` immediately follows its type at column one. Several invariants may follow one type.
+The type is an opaque custom type, or a type alias of a record without type variables. Foreign types and types whose
+constructors are exposed cannot have invariants.
+
+An invariant of a record holds wherever a signature says its name:
+
+```elm
+type alias Account =
+    { owner : String, balance : Int }
+invariant account -> account.balance >= 0
+
+
+withdraw : Int -> Account -> Maybe Account
+withdraw amount account =
+    if amount > 0 && amount <= account.balance then
+        Just { account | balance = account.balance - amount }
+
+    else
+        Nothing
+```
+
+`withdraw` may count on a right `account`, its callers have to give one, and what it gives back has to be right. A
+record with the same fields that no signature calls an `Account` has no rule.
+See [rules about records](checks.md#rules-about-records) for where the name is looked for.
 
 Write each comparison in brackets when conditions join several with `&&` or `||`: the formatter puts every operator of a
 chain on its own line, and brackets keep each comparison on one line. For example, a `Meter` type can guard its stored

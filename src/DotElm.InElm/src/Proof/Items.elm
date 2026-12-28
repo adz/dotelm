@@ -775,8 +775,73 @@ itemsOf world env written next =
                         Nothing ->
                             unknownList env list next
 
+        Part _ _ ->
+            next |> itemsOfPart world env list
+
         _ ->
             unknownList env list next
+
+
+{-| The items of a list that is in a record or a tuple. Where a call or a choice makes that record, the list is looked
+for in what each of them makes.
+-}
+itemsOfPart : World -> Env -> Expr -> Int -> ( Items, Int )
+itemsOfPart world env list next =
+    let
+        ( whole, partOf ) =
+            wholeOf list identity
+
+        value =
+            valueOf env whole
+
+        go inner body =
+            itemsOf world inner (partOf body)
+
+        inEach bodies =
+            bodies
+                |> List.foldl
+                    (\( inner, body ) ( found, now ) -> go inner body now |> Tuple.mapFirst (joined found))
+                    ( none, next )
+    in
+    case formOf value of
+        Let (Group False [ Binding local name [] part ]) body ->
+            next
+                |> go (env |> bound (Parameter local name (kindOf part)) part) body
+                |> withWorks world [ ( env, part ) ]
+
+        If condition yes no ->
+            inEach [ ( env |> with (Where condition True), yes ), ( env |> with (Where condition False), no ) ]
+                |> withWorks world [ ( env, condition ) ]
+
+        Match subject tree branches ->
+            branches
+                |> List.indexedMap
+                    (\index (Branch _ body) -> ( env |> with (Inside subject tree branches index), body ))
+                |> inEach
+                |> withWorks world [ ( env, subject ) ]
+
+        Apply _ _ ->
+            case openedCall world env value next of
+                Just ( { given, within, body }, after ) ->
+                    go within body after |> withWorks world (List.map (Tuple.pair env) given)
+
+                Nothing ->
+                    unknownList env list next
+
+        _ ->
+            unknownList env list next
+
+
+{-| What a part is taken from, and how to take the same part of something else.
+-}
+wholeOf : Expr -> (Expr -> Expr) -> ( Expr, Expr -> Expr )
+wholeOf ((Expr kind site form) as item) partOf =
+    case form of
+        Part target step ->
+            wholeOf target (\whole -> partOf (Expr kind site (Part whole step)))
+
+        _ ->
+            ( item, partOf )
 
 
 itemsOfCall : World -> Env -> Expr -> String -> List Expr -> Int -> ( Items, Int )
@@ -1020,8 +1085,11 @@ openedCall world env item next =
         inside function given =
             case formOf function of
                 Lambda parameters body ->
-                    if List.length parameters == List.length given then
+                    if List.length parameters <= List.length given then
                         let
+                            others =
+                                given |> List.drop (List.length parameters)
+
                             ( ( own, inner ), after ) =
                                 freshLambda parameters body next
 
@@ -1029,13 +1097,43 @@ openedCall world env item next =
                                 List.map2 Tuple.pair own given
                                     |> List.foldl (\( parameter, value ) -> bound parameter value) env
                         in
-                        Just ( { given = given, within = { around | depth = env.depth + 1 }, body = inner }, after )
+                        Just
+                            ( { given = given
+                              , within = { around | depth = env.depth + 1 }
+                              , body =
+                                    if List.isEmpty others then
+                                        inner
+
+                                    else
+                                        likeCall inner others
+                              }
+                            , after
+                            )
 
                     else
                         Nothing
 
                 _ ->
                     Nothing
+
+        likeCall (Expr kind site form) others =
+            case form of
+                Apply head before ->
+                    Expr (kindOf item) site (Apply head (before ++ others))
+
+                _ ->
+                    Expr (kindOf item) site (Apply (Expr kind site form) others)
+
+        ofDefinition ( function, after ) given =
+            case formOf function of
+                Lambda _ _ ->
+                    inside function given
+
+                _ ->
+                    Just
+                        ( { given = given, within = { env | depth = env.depth + 1 }, body = likeCall function given }
+                        , after
+                        )
     in
     if env.depth >= deepest then
         Nothing
@@ -1047,7 +1145,7 @@ openedCall world env item next =
                     Dict.get (typeName name) world.definitions
                         |> Maybe.andThen
                             (\definition ->
-                                inside (Tuple.first (Inlining.writtenOut site definition types next)) given
+                                ofDefinition (Inlining.writtenOut site definition types next) given
                             )
 
                 else

@@ -562,6 +562,7 @@ quotedEnsures =
         condition =
             { function = functionName
             , kind = Ensures
+            , isFromName = False
             , number = 1
             , predicate = Core.Expr boolType 5 (Core.Constant (Core.Bool True))
             , text = "x > 0"

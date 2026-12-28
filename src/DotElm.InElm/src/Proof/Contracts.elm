@@ -1027,10 +1027,83 @@ collectApplyUses byFunction site head arguments state =
                     collectItemUses byFunction site walk afterHead
 
                 Nothing ->
-                    mapState (collectUses byFunction) flatArguments afterHead
-                        |> Tuple.mapFirst List.concat
+                    if makesProgram flatHead then
+                        mapState (collectHandedUses byFunction Set.empty) flatArguments afterHead
+                            |> Tuple.mapFirst List.concat
+
+                    else
+                        mapState (collectUses byFunction) flatArguments afterHead
+                            |> Tuple.mapFirst List.concat
     in
     ( fromHead ++ fromArguments, afterArguments )
+
+
+makesProgram : Expr -> Bool
+makesProgram head =
+    case Types.split (typeOf head) of
+        ( _, Checked.Named { home, name } _ ) ->
+            name == "Program" && home.name == [ "Platform" ]
+
+        _ ->
+            False
+
+
+{-| A running program gives `update` and `view` only what `init` and `update` made, and those are asked whether what
+they make is right. So nothing more is asked here for a record that keeps its invariants because a signature names it.
+`given` are the names of what the program gives.
+-}
+collectHandedUses :
+    Dict TypeName (List Contract)
+    -> Set Int
+    -> Expr
+    -> State
+    -> ( List CallUse, State )
+collectHandedUses byFunction given item state =
+    let
+        isGiven one =
+            case formOf one of
+                Local local _ ->
+                    Set.member local given
+
+                _ ->
+                    False
+
+        isWritten { contract } =
+            contract.preconditions |> List.any (.isFromName >> not)
+
+        withoutNamed =
+            collectUses byFunction item state |> Tuple.mapFirst (List.filter isWritten)
+
+        inParts parts =
+            mapState (collectHandedUses byFunction given) parts state |> Tuple.mapFirst List.concat
+    in
+    case formOf item of
+        Global _ _ ->
+            withoutNamed
+
+        Apply (Expr _ _ (Global _ _)) arguments ->
+            if List.all isGiven arguments then
+                withoutNamed
+
+            else
+                collectUses byFunction item state
+
+        Lambda parameters body ->
+            collectHandedUses byFunction (parameters |> List.map .local |> Set.fromList |> Set.union given) body state
+                |> Tuple.mapFirst
+                    (List.map (\use -> { use | parameters = parameters ++ use.parameters }))
+
+        Core.Record fields ->
+            inParts (List.map Tuple.second fields)
+
+        ListOf items ->
+            inParts items
+
+        Core.Tuple items ->
+            inParts items
+
+        _ ->
+            collectUses byFunction item state
 
 
 type alias Walk =
