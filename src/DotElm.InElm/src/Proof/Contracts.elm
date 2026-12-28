@@ -1022,9 +1022,104 @@ collectApplyUses byFunction site head arguments state =
             targetUse byFunction site flatHead flatArguments state
 
         ( fromArguments, afterArguments ) =
-            mapState (collectUses byFunction) flatArguments afterHead
+            case eachItem flatHead flatArguments of
+                Just walk ->
+                    collectItemUses byFunction site walk afterHead
+
+                Nothing ->
+                    mapState (collectUses byFunction) flatArguments afterHead
+                        |> Tuple.mapFirst List.concat
     in
-    ( fromHead ++ List.concat fromArguments, afterArguments )
+    ( fromHead ++ fromArguments, afterArguments )
+
+
+type alias Walk =
+    { home : ModuleId, function : Expr, others : List Expr, list : Expr }
+
+
+{-| A call of elm/core that gives each item of a list, and nothing else, to a function first.
+-}
+eachItem : Expr -> List Expr -> Maybe Walk
+eachItem head arguments =
+    case ( formOf head, arguments ) of
+        ( Global { home, name } _, function :: rest ) ->
+            let
+                walk =
+                    List.reverse rest
+                        |> List.head
+                        |> Maybe.map
+                            (\list ->
+                                { home = home
+                                , function = function
+                                , others = List.take (List.length rest - 1) rest
+                                , list = list
+                                }
+                            )
+
+                isWhole =
+                    List.length rest == (Dict.get name walks |> Maybe.withDefault 0)
+            in
+            if home.name == [ "List" ] && String.startsWith "elm/core@" home.package && isWhole then
+                walk
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| With how many arguments each of them has after the function.
+-}
+walks : Dict String Int
+walks =
+    [ "all", "any", "concatMap", "filter", "filterMap", "map", "partition", "sortBy" ]
+        |> List.map (\name -> ( name, 1 ))
+        |> List.append [ ( "foldl", 2 ), ( "foldr", 2 ) ]
+        |> Dict.fromList
+
+
+{-| What the function needs is asked for the items of the list, and not for every value.
+-}
+collectItemUses :
+    Dict TypeName (List Contract)
+    -> Int
+    -> Walk
+    -> State
+    -> ( List CallUse, State )
+collectItemUses byFunction site { home, function, others, list } state =
+    let
+        ( ( item, body ), afterItem ) =
+            case formOf function of
+                Lambda (first :: rest) inner ->
+                    ( ( [ first ], lambda site rest inner ), state )
+
+                _ ->
+                    parametersFor "item" (argumentsOf (typeOf function) |> List.take 1) state
+                        |> Tuple.mapFirst (\own -> ( own, call site function (argumentsFor site own) ))
+
+        ( ofFunction, afterFunction ) =
+            collectUses byFunction body afterItem
+
+        ( ofOthers, final ) =
+            mapState (collectUses byFunction) (others ++ [ list ]) afterFunction
+
+        forAll check =
+            let
+                kinds =
+                    List.map .kind item
+            in
+            expression site
+                boolType
+                (Apply
+                    (expression site
+                        (Checked.arrows [ Checked.arrows kinds boolType, typeOf list ] boolType)
+                        (Global { home = home, name = "all" } kinds)
+                    )
+                    [ lambda site item check, list ]
+                )
+    in
+    ( transformUses forAll ofFunction ++ List.concat ofOthers, final )
 
 
 collectLambdaUses :

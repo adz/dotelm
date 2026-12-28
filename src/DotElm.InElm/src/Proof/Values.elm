@@ -122,6 +122,7 @@ type alias State =
     , instantiating : Bool
     , evaluatedCalls : Array ( GlobalName, List Value, Value )
     , functionInputs : Int
+    , textTests : Dict ( Int, String ) Term
     }
 
 
@@ -175,6 +176,7 @@ initial context root =
     , instantiating = False
     , evaluatedCalls = Array.empty
     , functionInputs = 0
+    , textTests = Dict.empty
     }
 
 
@@ -1296,6 +1298,12 @@ equalRestricted path left right =
         ( (Cons _ _) as other, Opaque identity ) ->
             equalOpenedList identity other (\openedValue -> equalValues other openedValue)
 
+        ( Opaque identity, Literal (TextValue text) ) ->
+            equalText identity text
+
+        ( Literal (TextValue text), Opaque identity ) ->
+            equalText identity text
+
         ( Opaque _, Opaque _ ) ->
             unknown "equality of different opaque evaluations is unknown; compare observable data instead"
 
@@ -1357,6 +1365,36 @@ equalRecordFields fields right holds =
                                 solverAnd holds equal
                                     |> andThen (\next -> equalRecordFields rest right next)
                             )
+
+
+{-| A text that nothing is known of can be this one or not, and is each time that it is asked. Only a step of a proof
+may take that for an answer, as an example made this way could have a text that is neither.
+-}
+equalText : Int -> String -> Work Term
+equalText identity text =
+    gets (\state -> ( state.context.isStep, Dict.get ( identity, text ) state.textTests ))
+        |> andThen
+            (\( isStep, before ) ->
+                case ( isStep, before ) of
+                    ( False, _ ) ->
+                        unknown "equality on these data values is not modelled"
+
+                    ( True, Just answer ) ->
+                        pure answer
+
+                    ( True, Nothing ) ->
+                        solverFreshBoolean
+                            |> andThen
+                                (\answer ->
+                                    modify
+                                        (\state ->
+                                            { state
+                                                | textTests = Dict.insert ( identity, text ) answer state.textTests
+                                            }
+                                        )
+                                        |> andThen (\_ -> pure answer)
+                                )
+            )
 
 
 equalOpenedList : Int -> Value -> (Value -> Work Term) -> Work Term

@@ -53,7 +53,8 @@ program should not be rewritten for them:
 
 - **Rules about what is in a text,** or about `Float`.
 - **Rules about a sum over a list,** or its length: it can pass the largest `Int`.
-- **Rules about a whole list** that goes through `List.map`, `List.filter` or a fold.
+- **Rules about what a fold makes of a list,** and other laws about a whole list. That `List.all` holds for a list is
+  proved, see [every item of a list](#every-item-of-a-list).
 
 When a rule fails only for enormous numbers, say how large a number can be: with a `requires`, or better with an
 `invariant`, such as `count <= 500`.
@@ -258,7 +259,36 @@ A function that goes along a list to its end, such as one that appends, is follo
 known. Of the rest, the proof knows only that it gives the same result for the same arguments. That is enough for a rule
 such as "appending gives nothing only when both were empty".
 
-Mutual recursion, increasing counters and general laws about `List.map`, `filter` and `fold` remain unknown. No
+### Every item of a list
+
+A rule that `List.all` holds is proved by looking at one item, whichever it is, so it is proved for lists of any length:
+
+```elm
+right : Account -> Bool
+right account =
+    account.balance >= 0
+
+
+rename : String -> Account -> Account
+rename owner account =
+    requires right account
+    ensures right result
+    { account | owner = owner }
+
+
+renameAll : String -> List Account -> List Account
+renameAll owner accounts =
+    requires List.all right accounts
+    ensures List.all right result
+    accounts |> List.map (rename owner)
+```
+
+`rename` needs `right account`, and here that is asked for the items of `accounts` only. This works through `map`,
+`filter`, `filterMap`, `concatMap`, `concat`, `append`, `take`, `drop`, `reverse`, `sort`, `sortBy` and `head`, through
+small functions of your own, and for a list in a record. Write the rule with `List.all` itself: a function of your own
+that walks the list is not seen this way.
+
+Mutual recursion, increasing counters and other general laws about `List.map`, `filter` and `fold` remain unknown. No
 unbounded-memory or unbounded-Int assumption is added: a count that could pass the largest Int stays unproved, and the
 answer suggests adding a bound.
 

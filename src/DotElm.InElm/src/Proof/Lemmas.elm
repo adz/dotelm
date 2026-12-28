@@ -15,6 +15,7 @@ module Proof.Lemmas exposing
     , isListName
     , isPlain
     , isPositiveIntegerText
+    , isPrimitiveName
     , isStringName
     , itemAt
     , kindOf

@@ -1,4 +1,4 @@
-module Inlining exposing (bind, called, highest, inline, inlineOnly, isTrivial, writtenOut)
+module Inlining exposing (bind, called, highest, inline, inlineOnly, isTrivial, isUsed, writtenOut)
 
 {-| Writes a small function out where it is given a function, as in `parsed |> andThen (\value -> ...)`. Compiled code
 then makes no function value and has no call through one. The value, the faults and the order of calls stay the
@@ -116,6 +116,11 @@ uses local (Expr _ _ form) =
 
         _ ->
             inside
+
+
+isUsed : Int -> Expr -> Bool
+isUsed local item =
+    not (List.isEmpty (uses local item))
 
 
 highest : Expr -> Int -> Int

@@ -1,4 +1,4 @@
-module Proof.Plans exposing (casePlans, mapResultList, openedPlan)
+module Proof.Plans exposing (casePlans, mapResultList, openedPlan, wholePlan)
 
 {-| The finite shapes that stand for the values of the parameters in one induction case.
 -}
@@ -467,4 +467,16 @@ openedPlan types parameters =
                         , isBounded = False
                         , sizes = []
                         }
+            )
+
+
+{-| Every value of the parameters at once. Of a list or a text it is only known that it is one.
+-}
+wholePlan : Dict TypeName TypeDefinition -> List Parameter -> Result String Model.Plan
+wholePlan types parameters =
+    { types = types, inducted = Nothing, opened = False, bits = [], parts = 0, looked = False }
+        |> mapResultList (.kind >> slotsInput Set.empty) parameters
+        |> Result.map
+            (\( arguments, { bits } ) ->
+                { arguments = arguments, bits = bits, isBounded = False, sizes = [] }
             )

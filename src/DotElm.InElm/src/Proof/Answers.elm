@@ -621,7 +621,8 @@ byInduction task lemmas ( owner, definition ) answer =
                 { answer | verdict = Proved, bound = Nothing, reason = Nothing, lemmas = names }
     in
     firstOf
-        [ \_ -> Induction.prove thorough within premise definition
+        [ \_ -> Induction.proveByItems thorough within definition
+        , \_ -> Induction.prove thorough within premise definition
         , \_ -> Induction.proveByCases thorough within definition
         ]
         |> Asking.andThen

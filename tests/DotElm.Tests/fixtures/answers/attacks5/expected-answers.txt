@@ -8,7 +8,7 @@ Q002 add/ensures1
 Q002 badBranch/requires1 of Sly.small
 Q002 badCase/requires1 of Sly.small
 Q002 badCompose/requires1 of Sly.small
-Q002 badCompose/requires2 of Sly.small
+Q001 badCompose/requires2 of Sly.small
 Q002 badDown/requires1 of Sly.badDown
 Q002 badLambda/requires1 of Sly.small
 Q002 badLet/requires1 of Sly.small

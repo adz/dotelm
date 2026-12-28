@@ -4,6 +4,7 @@ module Proof.Induction exposing
     , lemma
     , prove
     , proveByCases
+    , proveByItems
     , proveRecursive
     , suggestLemmas
     , walks
@@ -30,6 +31,7 @@ import Proof.CaseSolving exposing (Step(..), solveCases, solveStep)
 import Proof.Duties as Duties exposing (CallInfo)
 import Proof.Facts as Facts
 import Proof.Inducting exposing (conjoinRight, induct)
+import Proof.Items as Items
 import Proof.LemmaReadings as LemmaReadings
 import Proof.Lemmas as Lemmas
 import Proof.Model as Model
@@ -472,6 +474,42 @@ proveByCases effort context root =
 
         _ ->
             Asking.answered Nothing
+
+
+{-| Proves a rule about whole lists by the rules about one item that it comes down to.
+-}
+proveByItems : Effort -> Model.Context -> Definition -> Asking (Maybe String)
+proveByItems effort context root =
+    let
+        holds one =
+            case Lemmas.formOf one.body of
+                Lambda parameters _ ->
+                    casesHold effort
+                        context
+                        one
+                        (Dict.insert (typeName one.name) one context.definitions)
+                        Dict.empty
+                        (Plans.wholePlan context.types parameters |> Result.map List.singleton)
+
+                _ ->
+                    Asking.answered False
+    in
+    case Items.goals context.definitions context.types root of
+        Nothing ->
+            Asking.answered Nothing
+
+        Just rules ->
+            rules
+                |> List.map holds
+                |> Asking.all
+                |> Asking.map
+                    (\answers ->
+                        if List.all identity answers then
+                            Just "one item of each list, whichever it is; checked 64-bit arithmetic"
+
+                        else
+                            Nothing
+                    )
 
 
 tryCaseParameters :
