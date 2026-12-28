@@ -24,6 +24,11 @@ the C of the present one from its Elm source. The result is kept in `libraries/n
 texts it consists of. When the language of the compiler's own source gets something new, that has to work in `last.c.gz` first:
 `dotelm prepare --keep` writes a new one.
 
+With [FTLC](https://rysana.com/ftlc) on the PATH as `ftlc`, that makes both of these compilers. On a Ryzen AI 9 HX PRO 370,
+version 0.4.28 takes 1.2 s where `gcc -O1` takes 48 s, and its compiler writes the same bytes in 3.7 s in place of 4.6 s.
+What it refuses goes to `gcc` or `clang`. It writes the names of functions, which the message about calls without end needs,
+only with `-g`. Programs of users are always made with `gcc` or `clang`.
+
 Proofs and the search for missing rules need a solver and running programs, which the compiler has not got. It asks for them
 in a conversation: it writes questions, the tool answers, and the last thing it writes is the result
 ([prover.md](prover.md)).

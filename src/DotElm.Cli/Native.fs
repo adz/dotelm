@@ -98,24 +98,34 @@ let private noCompiler =
     "A native program is made with gcc or clang, and neither could be started. Install one, as with "
     + "`sudo dnf install gcc` or `sudo apt install gcc`."
 
+/// A C compiler. What a new one refuses goes to the next, and what gcc or clang refuses is a mistake of ours.
+type internal CCompiler = { Command: string; Options: string list; IsNew: bool }
+
+let private usual = [ for name in [ "gcc"; "clang" ] -> { Command = name; Options = []; IsNew = false } ]
+
+/// For the compiler's own program, which FTLC makes forty times as fast. With `-g` it writes the names of the
+/// functions, which `deep.h` looks for.
+let private forItself = { Command = "ftlc"; Options = [ "-g" ]; IsNew = true } :: usual
+
 /// Runs the first of these C compilers that is installed.
-let rec private runFirst (names: string list) (arguments: string list) : Flow<Host, string, unit> =
-    match names with
+let rec internal runFirst (compilers: CCompiler list) (arguments: string list) : Flow<Host, string, unit> =
+    match compilers with
     | [] -> Flow.fail noCompiler
-    | name :: others ->
-        Tools.run name arguments code ""
+    | first :: others ->
+        Tools.run first.Command (first.Options @ arguments) code ""
         |> Flow.map ignore
         |> Flow.recover (fun problem ->
             match problem with
             | Tools.Problem.NotStarted _ -> runFirst others arguments
+            | Tools.Problem.Refused _ when first.IsNew -> runFirst others arguments
             | Tools.Problem.Refused _
-            | Tools.Problem.Interrupted _ -> Flow.fail (refused name problem))
+            | Tools.Problem.Interrupted _ -> Flow.fail (refused first.Command problem))
 
 /// The work as a step that `--timings` tells of.
 let private step (name: string) (work: Flow<Host, string, 'made>) = Activity.traceOn Timing.source name work
 
 /// `made` is a program in C, and `rest` the file with what is written by hand after it.
-let private compileC effort (made: string) (rest: string option) (out: string) : Flow<Host, string, unit> = flow {
+let private compileC compilers effort (made: string) rest (out: string) : Flow<Host, string, unit> = flow {
     let! rest =
         match rest with
         | Some name -> wholeFile (Path.Combine(code, name))
@@ -128,7 +138,7 @@ let private compileC effort (made: string) (rest: string option) (out: string) :
     do!
         flow {
             do! FileSystem.writeAllText source (made + "\n" + rest) |> Flow.mapError string
-            do! runFirst [ "gcc"; "clang" ] arguments |> step "the C compiler"
+            do! runFirst compilers arguments |> step "the C compiler"
             // It gets its name when all of it is there, so a program that runs keeps its old file.
             do! FileSystem.moveFile program out true |> Flow.mapError string
         }
@@ -208,7 +218,7 @@ let private lastCompiler: Flow<Host, string, string> = flow {
     let! packed = FileSystem.readAllBytes last |> Flow.mapError string
     let version = Convert.ToHexString(SHA256.HashData packed).Substring(0, 16)
     let program = Path.Combine(home, "made", $"last-{version}")
-    return! madeOnce program (compileC "-O1" (unpacked packed) None program |> step "the last compiler, in C")
+    return! madeOnce program (compileC forItself "-O1" (unpacked packed) None program |> step "the last compiler, in C")
 }
 
 /// The present compiler in C, which the last one makes.
@@ -224,7 +234,7 @@ let compilerWith (effort: string) : Flow<Host, string, string> = flow {
     let! own, program = place
     let make = flow {
         let! made = ownC own |> step "the compiler in Elm, for the first time"
-        do! compileC effort made (Some "compiler.c") program
+        do! compileC forItself effort made (Some "compiler.c") program
     }
     return! madeOnce program make
 }
@@ -519,7 +529,7 @@ let build project (library: Own) main out : Flow<Host, string, Result<unit, Diag
         | Ok made ->
             let out = Path.GetFullPath out
             do! FileSystem.createDirectory (Path.GetDirectoryName out) |> Flow.mapError string
-            do! compileC "-O2" made (Some "program.c") out
+            do! compileC usual "-O2" made (Some "program.c") out
             return Ok()
 }
 

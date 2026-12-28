@@ -17,12 +17,42 @@ static __thread char* stack_end; // The lowest address.
 #define NEAR_THE_END ((size_t)1 << 20)
 #define MOST_NAMES 64
 
+#ifdef __FTLC__
+// Its headers lack these, which the format of the file fixes. Its programs are never moved from where the file says, and
+// have their names only with `-g`.
+typedef struct {
+  char magic[16];
+  uint16_t e_type, e_machine;
+  uint32_t e_version;
+  uint64_t e_entry, e_phoff, e_shoff;
+  uint32_t e_flags;
+  uint16_t e_ehsize, e_phentsize, e_phnum, e_shentsize, e_shnum, e_shstrndx;
+} Elf64_Ehdr;
+typedef struct {
+  uint32_t sh_name, sh_type;
+  uint64_t sh_flags, sh_addr, sh_offset, sh_size;
+  uint32_t sh_link, sh_info;
+  uint64_t sh_addralign, sh_entsize;
+} Elf64_Shdr;
+typedef struct {
+  uint32_t st_name;
+  unsigned char st_info, st_other;
+  uint16_t st_shndx;
+  uint64_t st_value, st_size;
+} Elf64_Sym;
+#define ELF64_ST_TYPE(info) ((info) & 15)
+#define SHT_SYMTAB 2
+#define STT_FUNC 2
+#endif
+
 typedef struct { const ElfW(Sym)* symbols; size_t count; const char* names; uintptr_t moved; } Symbols;
 
+#ifndef __FTLC__
 static int first_moved(struct dl_phdr_info* info, size_t size, void* moved) {
   *(uintptr_t*)moved = info->dlpi_addr;
   return 1;
 }
+#endif
 
 // A program without its names, after `strip`, has none.
 static Symbols own_symbols(void) {
@@ -40,7 +70,9 @@ static Symbols own_symbols(void) {
     found.count = parts[i].sh_size / sizeof(ElfW(Sym));
     found.names = all + parts[parts[i].sh_link].sh_offset;
   }
+#ifndef __FTLC__
   dl_iterate_phdr(first_moved, &found.moved);
+#endif
   return found;
 }
 

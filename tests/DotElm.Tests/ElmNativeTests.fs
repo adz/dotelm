@@ -645,6 +645,28 @@ let ``a program in C does the work that it does on NET`` () =
             left place (fun _ -> ProcessStartInfo program) (utf8 "")
         ))
 
+[<Fact>]
+let ``what a new C compiler refuses goes to the next, and the mistakes of gcc are told`` () =
+    inFolder (fun place ->
+        let write name (text: string) =
+            let path = Path.Combine(place, name)
+            File.WriteAllText(path, text)
+            path
+        let refuses = write "refuses" "#!/bin/sh\necho 'no such type' >&2\nexit 1\n"
+        File.SetUnixFileMode(refuses, UnixFileMode.UserRead ||| UnixFileMode.UserExecute)
+        let made = Path.Combine(place, "made")
+        let make text compilers = Native.runFirst compilers [ "-o"; made; write "main.c" text ] |> DotElm.Cli.Host.run
+        let refusing: Native.CCompiler = { Command = refuses; Options = []; IsNew = true }
+        let gcc: Native.CCompiler = { Command = "gcc"; Options = []; IsNew = false }
+        Assert.Equal(Ok(), make "int main(void) { return 0; }" [ refusing; gcc ])
+        Assert.Equal("", run made [])
+        match make "int main(void) { return 0; }" [ { refusing with IsNew = false }; gcc ] with
+        | Error reason -> Assert.Contains("no such type", reason)
+        | Ok() -> failwith "It went on after a mistake."
+        match make "int main(void) { return nothing; }" [ refusing; gcc ] with
+        | Error reason -> Assert.Contains("nothing", reason)
+        | Ok() -> failwith "It made a program with a mistake.")
+
 /// The tool with these arguments, when programs are looked for in `path`: its exit code and all that it says.
 let private dotelmIn (path: string) folder (arguments: string list) =
     let tool = Path.Combine(AppContext.BaseDirectory, "dotelm.dll")
