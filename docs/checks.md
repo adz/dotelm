@@ -51,7 +51,7 @@ A rule takes more work than a test. Write one where a mistake costs much, and te
 A rule that is tested and not proved is worth having, and only a release asks for more. These are often not proved, and a
 program should not be rewritten for them:
 
-- **Rules about what is in a text,** or about `Float`.
+- **Rules about what is in a text,** or about `Float`. Whether a text is a given one, such as `name /= ""`, is proved.
 - **Rules about a sum over a list,** or its length: it can pass the largest `Int`.
 - **Rules about what a fold makes of a list,** and other laws about a whole list. That `List.all` holds for a list is
   proved, see [every item of a list](#every-item-of-a-list).

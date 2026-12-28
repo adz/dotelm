@@ -131,3 +131,31 @@ let ``an app keeps the rules of its model`` (paid: string) isKept =
     let report = reportOf [] (app + "        Paid amount -> ( " + paid + ", Cmd.none )\n")
     let proved = report.Answers |> List.forall (fun answer -> answer.Verdict = Checks.Verdict.Proved)
     Assert.True((proved = isKept), Checks.text report)
+
+/// Nothing is known of what a text has in it, but it is one text or another, and the same each time.
+[<Theory>]
+[<InlineData("changed : Person -> Person", "changed person = { person | age = 3 }", true)>]
+[<InlineData("changed : Person -> Person", "changed person = { person | name = \"\" }", false)>]
+[<InlineData("changed : String -> Person -> Person",
+             "changed name person = if name == \"\" then person else { person | name = name }",
+             true)>]
+[<InlineData("changed : String -> Person -> Person",
+             "changed name person = if name == \"Ann\" then person else { person | name = name }",
+             false)>]
+[<InlineData("changed : String -> Maybe Person",
+             "changed name = if String.isEmpty name then Nothing else Just { name = name, age = 0 }",
+             true)>]
+[<InlineData("changed : String -> Maybe Person",
+             "changed name = if name == \"quite unusual\" then Just { name = \"\", age = 0 } else Nothing",
+             false)>]
+[<InlineData("changed : List Person -> List Person", "changed = List.filter (\\one -> one.name /= \"Ann\")", true)>]
+let ``a rule about a text`` (signature: string) (body: string) isKept =
+    let report =
+        reportOf
+            []
+            ("type alias Person = { name : String, age : Int }\ninvariant person -> person.name /= \"\"\n"
+             + signature
+             + "\n"
+             + body
+             + "\n")
+    Assert.True((isProved "changed" report = isKept), Checks.text report)

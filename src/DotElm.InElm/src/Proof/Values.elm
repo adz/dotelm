@@ -1367,34 +1367,35 @@ equalRecordFields fields right holds =
                             )
 
 
-{-| A text that nothing is known of can be this one or not, and is each time that it is asked. Only a step of a proof
-may take that for an answer, as an example made this way could have a text that is neither.
+{-| A text that nothing is known of can be this one or not, and is each time that it is asked. That is enough for a
+proof. An example made this way could have a text that is neither, so it is doubted.
 -}
 equalText : Int -> String -> Work Term
-equalText identity text =
-    gets (\state -> ( state.context.isStep, Dict.get ( identity, text ) state.textTests ))
-        |> andThen
-            (\( isStep, before ) ->
-                case ( isStep, before ) of
-                    ( False, _ ) ->
-                        unknown "equality on these data values is not modelled"
+equalText identity text state =
+    let
+        doubted =
+            if state.notFollowed == Nothing then
+                Just (atPlace (Unsupported "equality on these data values is not modelled") state)
 
-                    ( True, Just answer ) ->
-                        pure answer
+            else
+                state.notFollowed
 
-                    ( True, Nothing ) ->
-                        solverFreshBoolean
-                            |> andThen
-                                (\answer ->
-                                    modify
-                                        (\state ->
-                                            { state
-                                                | textTests = Dict.insert ( identity, text ) answer state.textTests
-                                            }
-                                        )
-                                        |> andThen (\_ -> pure answer)
-                                )
-            )
+        keep answer =
+            modify
+                (\now ->
+                    { now
+                        | textTests = Dict.insert ( identity, text ) answer now.textTests
+                        , notFollowed = doubted
+                    }
+                )
+                |> map (\_ -> answer)
+    in
+    case Dict.get ( identity, text ) state.textTests of
+        Just answer ->
+            Ok ( answer, state )
+
+        Nothing ->
+            (solverFreshBoolean |> andThen keep) state
 
 
 equalOpenedList : Int -> Value -> (Value -> Work Term) -> Work Term
