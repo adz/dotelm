@@ -65,6 +65,25 @@ A brace that belongs to the text is written twice: `$"{{ {number} }}"`. So a val
 own, such as a record, needs a space before it: `$"{ { a = 3 }.a }"`. Escapes such as `\n` work as in any string.
 Triple-quoted strings can't have values in them.
 
+## Gaps
+
+Write `_` where you do not know yet what belongs there. This is an addition to Elm too:
+
+```elm
+total : { sum : Int, tax : Int } -> Int
+total order =
+    order.sum + _
+```
+
+`dotelm check` says what the gap needs and which names in this module fit (T006):
+
+```text
+src/Main.elm:6:17: T006: expected Int; found a gap. These fit: order.sum : Int, order.tax : Int.
+```
+
+A program with a gap does not run. The rest of it is checked as usual, so gaps can be filled one at a time.
+`dotelm format` leaves a file with a gap as it is.
+
 ## Conditions
 
 `requires CONDITION` and `ensures CONDITION` precede the body of a top-level definition, in any order. Each condition

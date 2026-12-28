@@ -8,12 +8,14 @@ import Dict exposing (Dict)
 import Syntax exposing (Associativity, ConditionKind, Located, Name, Range, TypeSyntax)
 
 
-{-| A local one is known by the number of its binding, and a broken one by its errors.
+{-| A local one is known by the number of its binding, and a broken one by its errors. A gap is where the program has
+`_`, with the names that could stand there.
 -}
 type Reference
     = Local Int
     | Global ValueInfo
     | Broken (List String)
+    | Gap (List ( String, Reference ))
 
 
 type alias Operator =

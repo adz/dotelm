@@ -88,6 +88,7 @@ resolveModule context tree header =
             , conditions = conditionsOf tree.declarations
             , declarations = declarations
             , isForeign = isForeign header
+            , within = []
             }
 
         ( ( groups, scope ), state ) =

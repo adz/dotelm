@@ -631,6 +631,9 @@ startsArgument state =
         LowerName ->
             isLowerName state
 
+        Wildcard ->
+            True
+
         UpperName ->
             True
 
@@ -713,6 +716,9 @@ termValue place state =
 
         UpperName ->
             qualified False state |> map Reference
+
+        Wildcard ->
+            identifier state |> map (\(At range name) -> Reference (At range [ name ]))
 
         Number ->
             take state |> map NumberLiteral

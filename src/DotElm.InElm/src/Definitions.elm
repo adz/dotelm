@@ -56,6 +56,7 @@ type alias Env =
     , conditions : Dict Int (List (Located Condition))
     , declarations : List (Located Declaration)
     , isForeign : Bool
+    , within : List String
     }
 
 
@@ -289,6 +290,9 @@ damagedValue env name =
 valueOf : Env -> Local -> QualifiedName -> State -> ( Reference, State )
 valueOf env scope ((At range parts) as name) state =
     case parts of
+        [ "_" ] ->
+            ( Gap (nearby env scope), state )
+
         [ text ] ->
             case Dict.get text scope of
                 Just binder ->
@@ -302,6 +306,27 @@ valueOf env scope ((At range parts) as name) state =
 
         _ ->
             outsideValue env name state
+
+
+{-| What could stand in a gap: the names of this module, those that are nearest first. A definition is no answer to a
+gap of its own.
+-}
+nearby : Env -> Local -> List ( String, Reference )
+nearby env scope =
+    let
+        ( top, local ) =
+            scope
+                |> Dict.toList
+                |> List.filter (\( name, _ ) -> not (List.member name env.within))
+                |> List.partition (\( _, binder ) -> binder.global /= Nothing)
+
+        isWhole ( name, _ ) =
+            List.isEmpty (damagedValue env name)
+
+        found =
+            List.filter isWhole >> List.map (Tuple.mapSecond (.id >> Local))
+    in
+    found local ++ found top
 
 
 {-| When the signature of a definition, or another definition of it, could not be read, what it was meant to be is not
@@ -711,6 +736,9 @@ constructorNamed env ((At range parts) as name) state =
             ( Err ids, next )
 
         ( Local _, next ) ->
+            ( Err [], next )
+
+        ( Gap _, next ) ->
             ( Err [], next )
 
 
@@ -1603,10 +1631,13 @@ definition env isGlobal scope opened before =
         (At (Range offset _ _ _ _ _) _) =
             opened.body
 
+        within =
+            { env | within = List.map .name opened.binders ++ env.within }
+
         read inner now =
             let
                 ( made, next ) =
-                    expression env inner opened.body (now |> atTop isGlobal (\at -> { at | body = offset }))
+                    expression within inner opened.body (now |> atTop isGlobal (\at -> { at | body = offset }))
             in
             ( made, next |> inPlace (\place -> { place | body = now.place.body }) )
 

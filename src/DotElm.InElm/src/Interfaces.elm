@@ -267,6 +267,9 @@ offeredOperator definitions operator =
                 Broken _ ->
                     Nothing
 
+                Gap _ ->
+                    Nothing
+
         offered info =
             { name = operator.name
             , function = info

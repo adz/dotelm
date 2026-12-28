@@ -212,6 +212,7 @@ term-core ::= compound-term | negation | atom-term
 compound-term ::= conditional | lambda-expression | let-expression | case-expression
 negation ::= "-" term
 atom-term ::= qualified-name
+            | <wildcard>
             | <number>
             | <string>
             | <character>

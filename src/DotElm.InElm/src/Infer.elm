@@ -49,12 +49,14 @@ type alias Scope =
 
 {-| `entries` has what belongs to the group being worked out, and `given` what the variables of general values stand
 for, the last first. `taint` has the errors that make the definition being worked out unreliable, whether found in it
-or inherited, the last first. `written` has the values inside texts whose type is still to be looked at.
+or inherited, the last first. `written` has the values inside texts whose type is still to be looked at, and `gaps`
+the places where the program has `_`, with the names that could stand there.
 -}
 type alias State =
     { arena : Arena
     , entries : Dict Int Entry
     , written : List ( Range, Type )
+    , gaps : List ( Range, Type, List ( String, Reference ) )
     , given : List ( Int, List Type )
     , taint : List String
     , module_ : Module
@@ -136,6 +138,129 @@ advised context resolved error =
 
 
 
+-- GAPS
+
+
+{-| How many of the values that fit are told.
+-}
+mostTold : Int
+mostTold =
+    8
+
+
+{-| Says what belongs in a gap, once everything around it is known.
+-}
+reportGap : ( Range, Type, List ( String, Reference ) ) -> State -> State
+reportGap ( range, kind, names ) state =
+    let
+        reported expected =
+            state |> report "T006" range expected "a gap" |> Tuple.second
+    in
+    case ( Solve.root kind state.arena, text kind state ) of
+        ( Poison _, _ ) ->
+            state
+
+        ( Variable _, "a" ) ->
+            reported "a value of any type"
+
+        ( wanted, expected ) ->
+            let
+                next =
+                    reported expected
+
+                module_ =
+                    next.module_
+            in
+            case names |> List.concatMap (valuesOf state) |> List.filter (canStandFor wanted state) of
+                [] ->
+                    next
+
+                found ->
+                    { next | module_ = { module_ | reports = module_.reports |> Reports.advise (told found state) } }
+
+
+told : List ( String, Type ) -> State -> String
+told found state =
+    let
+        one ( name, kind ) =
+            name ++ " : " ++ text kind state
+
+        more =
+            if List.length found > mostTold then
+                " and others"
+
+            else
+                ""
+    in
+    "These fit: " ++ (found |> List.take mostTold |> List.map one |> String.join ", ") ++ more ++ "."
+
+
+{-| What this name gives: its value, and the fields of a record.
+-}
+valuesOf : State -> ( String, Reference ) -> List ( String, Type )
+valuesOf state ( name, target ) =
+    let
+        with kind =
+            case Solve.root kind state.arena of
+                Record fields tail ->
+                    ( name, kind )
+                        :: (Solve.record fields tail state.arena
+                                |> Tuple.first
+                                |> Dict.toList
+                                |> List.map (Tuple.mapFirst (\field_ -> name ++ "." ++ field_))
+                           )
+
+                _ ->
+                    [ ( name, kind ) ]
+
+        -- One that is general fits nearly everywhere, which says nothing.
+        withOwn scheme =
+            if List.isEmpty scheme.variables then
+                with scheme.body
+
+            else
+                []
+    in
+    case target of
+        Resolved.Local id ->
+            case entryOf id state of
+                Just (Single kind) ->
+                    with kind
+
+                Just (General scheme) ->
+                    withOwn scheme
+
+                Just (Declared scheme) ->
+                    withOwn scheme
+
+                Nothing ->
+                    []
+
+        _ ->
+            []
+
+
+{-| Whether a value of this type can stand where that one is wanted. One whose own type is not known says nothing.
+-}
+canStandFor : Type -> State -> ( String, Type ) -> Bool
+canStandFor wanted state ( _, kind ) =
+    case Solve.root kind state.arena of
+        Variable _ ->
+            False
+
+        Poison _ ->
+            False
+
+        found ->
+            case Solve.unify wanted found state.arena of
+                Ok _ ->
+                    True
+
+                Err _ ->
+                    False
+
+
+
 -- GROUPS AT THE TOP
 
 
@@ -160,6 +285,7 @@ topGroup item done =
             { arena = Solve.create done.first
             , entries = Dict.empty
             , written = []
+            , gaps = []
             , given = []
             , taint = []
             , module_ = done.module_
@@ -170,7 +296,7 @@ topGroup item done =
             Solve.final (Solve.settled state.arena)
 
         module_ =
-            state.module_
+            List.foldr reportGap state state.gaps |> .module_
     in
     { groups = finishGroup final typed :: done.groups
     , variables = done.variables ++ Solve.free state.arena
@@ -218,6 +344,7 @@ operatorTargets resolved done =
             { arena = Solve.create done.first
             , entries = Dict.empty
             , written = []
+            , gaps = []
             , given = []
             , taint = []
             , module_ = done.module_
@@ -412,11 +539,11 @@ mismatch range expected failure state =
         ( id, next ) =
             case failure of
                 Mismatch before after variables ->
-                    case TypeText.monoAll variables [ before, after ] of
-                        [ one, other ] ->
+                    case TypeText.monoAll variables (before :: after :: stillWanted before after) of
+                        one :: other :: arguments ->
                             state
                                 |> report "T001" range one other
-                                |> Tuple.mapSecond (wants (stillWanted before after |> TypeText.monoAll variables))
+                                |> Tuple.mapSecond (wants arguments)
 
                         _ ->
                             ( "", state )
@@ -475,7 +602,8 @@ wants arguments state =
         module_ =
             state.module_
     in
-    if List.isEmpty arguments then
+    -- One of an unknown type is another mistake, which is told already.
+    if List.isEmpty arguments || List.member "?" arguments then
         state
 
     else
@@ -605,6 +733,10 @@ reference scope place target state =
     case target of
         Resolved.Broken ids ->
             ( Poison ids, state |> inherit ids )
+
+        -- Only a value can be a gap, and `checkOne` reads those.
+        Resolved.Gap _ ->
+            fresh scope state
 
         Resolved.Global info ->
             state |> instantiate scope place info.scheme
@@ -1144,6 +1276,13 @@ checkOne scope (Expr id range _ form) expected state =
             Expr id range expected shape
     in
     case form of
+        Resolved.Value ((Resolved.Gap names) as target) ->
+            let
+                ( kind, next ) =
+                    fresh scope state
+            in
+            { next | gaps = ( range, kind, names ) :: next.gaps } |> settle (Resolved.Value target) kind
+
         Resolved.Value target ->
             let
                 ( kind, next ) =

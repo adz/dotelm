@@ -312,6 +312,9 @@ reference tables scope id kind range target state =
         Resolved.Broken _ ->
             make kind range (Core.Impossible "a name is broken") state
 
+        Resolved.Gap _ ->
+            make kind range (Core.Impossible "a gap has no value") state
+
 
 {-| Inside its own group a definition is used at its own types.
 -}
@@ -1649,6 +1652,9 @@ operatorMeaning tables scope operator =
                     Nothing
 
         Resolved.Broken _ ->
+            Nothing
+
+        Resolved.Gap _ ->
             Nothing
 
 
