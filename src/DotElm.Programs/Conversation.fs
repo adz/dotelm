@@ -57,9 +57,10 @@ module Limited =
         "DOTNET_gcServer", "0"
     ]
 
-/// A program that stays running and answers each line it is given with one line.
+/// A program that stays running and answers each question it is given with one line, or with all lines up to
+/// `lastLine`, which is not a part of the answer.
 /// Once it has ended, every question gives the reason.
-type Conversation(settings: Conversing, ?usedBy: int -> Used) =
+type Conversation(settings: Conversing, ?usedBy: int -> Used, ?lastLine: string) =
     let usedBy = defaultArg usedBy Used.by
     let now (made: Flow<unit, Never, 'value>) =
         match made |> Flow.run () with
@@ -79,10 +80,22 @@ type Conversation(settings: Conversing, ?usedBy: int -> Used) =
             | None -> Process.removeEnvironment name given
         let hidden = [ for name in settings.Names -> name, None ]
         let given = [ for name, value in settings.Environment -> name, Some value ]
-        let heard line =
-            match Queue.tryOffer line replies with
+        let give reply =
+            match Queue.tryOffer reply replies with
             | QueueTryOfferResult.Accepted -> ()
             | _ -> finish Ended.UnaskedLine
+        /// The lines of an answer that has not ended yet.
+        let sofar = StringBuilder()
+        let heard line =
+            match lastLine with
+            | None -> give line
+            | Some last when line = last ->
+                let reply = string sofar
+                sofar.Clear() |> ignore
+                give reply
+            | Some _ ->
+                sofar.Append(line).Append '\n' |> ignore
+                if sofar.Length > settings.ReplyCharacters then finish Ended.TooMuchOutput
         (Process.commandArgs settings.Program settings.Arguments, hidden @ given)
         ||> List.fold set
         |> Process.stdinFrom (InputSource.Stream(FlowStream.fromDequeue questions))
@@ -144,6 +157,9 @@ type Conversation(settings: Conversing, ?usedBy: int -> Used) =
         | _ ->
             Queue.tryOffer (Encoding.UTF8.GetBytes(question + "\n")) questions |> ignore
             this.Hear milliseconds
+
+    /// Whether it can be asked more.
+    member _.IsWell = (Deferred.poll ended |> now).IsNone
 
     /// How long it has worked since it started. Nothing once it has ended.
     member _.Worked: TimeSpan =

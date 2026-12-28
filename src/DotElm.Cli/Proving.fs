@@ -10,6 +10,7 @@ open System.Reflection
 open System.Runtime.Loader
 open System.Security.Cryptography
 open System.Text
+open System.Text.RegularExpressions
 open System.Threading
 open Axial
 open Axial.FileSystem
@@ -50,19 +51,90 @@ type Known(before: (string * string) seq) =
 
 let private solverMemoryMegabytes = 512
 
-let private solved path patience (milliseconds: int) (script: string) =
-    let limit = int (float milliseconds * patience) + 100
-    // It ends with 1 after an error, and what that means is for the compiler to say.
-    match Tools.runAccepting [ 0; 1 ] limit path [ "-in"; $"-memory:{solverMemoryMegabytes}" ] script with
-    | None -> "timeout", false
-    | Some(Ok reply) -> Encoding.UTF8.GetString reply, true
-    | Some(Error(Tools.Problem.Refused errors)) -> "failed z3 failed: " + errors, false
-    | Some(Error(Tools.Problem.Interrupted reason)) -> "failed z3 could not run: " + reason, false
-    | Some(Error(Tools.Problem.NotStarted _)) ->
-        $"failed z3 was not found at {path}; run scripts/restore-z3.sh or set DOTELM_Z3 to its path", false
+/// What z3 is told to print after each answer. No answer has such a line.
+let private endOfAnswer = "<<end>>"
+
+let private startSolver path =
+    let settings = {
+        Program = path
+        Arguments = [ "-in"; $"-memory:{solverMemoryMegabytes}" ]
+        Environment = []
+        Names = []
+        // z3 keeps to its limit itself.
+        MemoryBytes = None
+        ReplyCharacters = Int32.MaxValue
+        ErrorBytes = 1024L * 1024L
+    }
+    new Conversation(settings, lastLine = endOfAnswer)
+
+/// How much of the work that a question may take is tried in the quick way first.
+let private quickPart = 20L
+
+let private workLimit = Regex @"^\(set-option :rlimit (\d+)\)$"
+
+/// The settings that a question starts with, those of them that are only about it, and the question itself. The second
+/// have a small part of the work it may take. There is nothing for a question without a limit.
+let private quickly (script: string) =
+    let lines = script.Split '\n'
+    let settings = lines |> Array.takeWhile _.StartsWith("(set-", StringComparison.Ordinal)
+    let isOwn (line: string) = line.Contains ":rlimit" || line.Contains ":timeout"
+    let own, shared = settings |> Array.partition isOwn
+    let work = own |> Array.map workLimit.Match |> Array.tryFind _.Success
+    work
+    |> Option.map (fun found ->
+        let limit = $"(set-option :rlimit {Int64.Parse found.Groups[1].Value / quickPart})"
+        String.concat "\n" shared, String.concat "\n" [ limit; yield! Array.skip settings.Length lines ])
+
+/// Whether z3 only said that something can never be.
+let private isProof (reply: string) =
+    let said = reply.Split '\n' |> Array.filter (fun line -> line = "sat" || line = "unsat" || line = "unknown")
+    said.Length > 0 && said |> Array.forall (fun line -> line = "unsat")
+
+/// A z3 that stays running. Most of the time for an easy question went to starting z3, or to a reset, which makes it
+/// build itself up again. It can also forget only the question, and is then ten times as fast. What it finds may then
+/// depend on what it was asked before: another example, or none where the work it may take is nearly used up. So that
+/// way only a proof counts, found with a small part of the work. Everything else is asked again after a reset, and an
+/// answer depends on nothing but the question.
+type private Solver(path: string) =
+    let running = startSolver path
+    /// The settings it was given for the quick way, since the last reset.
+    let mutable given: string option = None
+    let ask (limit: int) (script: string) = running.Ask($"{script}\n(echo \"{endOfAnswer}\")", limit)
+    let quick limit (shared: string, question: string) =
+        let first = if given = Some shared then "" else $"(reset)\n{shared}\n"
+        given <- Some shared
+        match ask limit $"{first}(push)\n{question}\n(pop)" with
+        | Ok reply when isProof reply -> Some reply
+        | _ -> None
+    member _.IsWell = running.IsWell
+    member _.Ask(milliseconds: int, script: string) =
+        // z3 keeps to its own time, so this one is only for a z3 that hangs.
+        let limit = int (float milliseconds * Used.patience) + 100
+        match quickly script |> Option.bind (quick limit) with
+        | Some reply -> Ok reply
+        | None ->
+            given <- None
+            ask limit $"(reset)\n{script}"
+    interface IDisposable with
+        member _.Dispose() = (running :> IDisposable).Dispose()
+
+/// What z3 says about one question, and whether that will always be so.
+let private solved (solvers: RuleRuns.Reused<Solver>) (path: string) (milliseconds: int) (script: string) =
+    let solver = solvers.Take()
+    let answer = solver.Ask(milliseconds, script)
+    solvers.Give solver
+    match answer with
+    | Ok reply -> reply, true
+    | Error Ended.NoReplyInTime -> "timeout", false
+    | Error(Ended.NotStarted _) ->
+        "failed z3 was not found at " + path + "; run scripts/restore-z3.sh or set DOTELM_Z3 to its path", false
+    | Error(Ended.Stopped reason) -> "failed z3 failed: " + reason, false
+    | Error Ended.TooMuchMemory -> "failed z3 used too much memory", false
+    | Error Ended.TooMuchOutput
+    | Error Ended.UnaskedLine -> "failed z3 printed more than an answer", false
 
 /// A program with rules, in this process and in others.
-type private Loaded = { Assembly: Assembly; Context: AssemblyLoadContext; Workers: RuleRuns.Workers }
+type private Loaded = { Assembly: Assembly; Context: AssemblyLoadContext; Workers: RuleRuns.Reused<RuleRuns.Worker> }
 
 let private batchOf limit (ask: int64 array array -> Result<RuleRuns.Batch, string>) (cases: int64 array array) =
     let started = Elapsed.live ()
@@ -83,13 +155,13 @@ let private batchOf limit (ask: int64 array array -> Result<RuleRuns.Batch, stri
 type private Answering
     (
         solver: string,
-        patience: float,
         known: Known,
         imageOf: string -> byte array,
         others: string -> string -> string,
         surroundings: Surroundings
     ) =
     let programs = ConcurrentDictionary<string, Loaded>()
+    let solvers = new RuleRuns.Reused<_>((fun () -> new Solver(solver)), _.IsWell)
     /// Programs are loaded side by side, so each number is given out once and not taken from how many there are.
     let mutable numbers = 0
     /// The module that the compiler made for the rules, whose name nothing in the project has.
@@ -105,7 +177,8 @@ type private Answering
             let assembly = context.LoadFromStream stream
             let program = assembly.GetType("Image").GetConstructor(Type.EmptyTypes).Invoke([||]) :?> ElmImage
             program.Start()
-            let workers = new RuleRuns.Workers(fun () -> RuleRuns.startWorker image (homeOf assembly) 1000 surroundings)
+            let start () = RuleRuns.startWorker image (homeOf assembly) 1000 surroundings
+            let workers = new RuleRuns.Reused<_>(start, _.IsWell)
             let number = string (Interlocked.Increment &numbers)
             programs[number] <- { Assembly = assembly; Context = context; Workers = workers }
             number
@@ -132,7 +205,7 @@ type private Answering
         match words[0] with
         | "solve" ->
             let script = Told.plain words[2]
-            known.Find(script, fun () -> solved solver patience (int words[1]) script)
+            known.Find(script, fun () -> solved solvers solver (int words[1]) script)
         | "pause" -> ""
         | "load" -> load (Told.plain (question.Substring 5))
         | "run" ->
@@ -141,6 +214,7 @@ type private Answering
         | other -> others other (Told.plain (question.Substring(other.Length + 1)))
     interface IDisposable with
         member _.Dispose() =
+            (solvers :> IDisposable).Dispose()
             for loaded in programs.Values do
                 (loaded.Workers :> IDisposable).Dispose()
                 loaded.Context.Unload()
@@ -212,7 +286,7 @@ let private answered
             | None ->
                 let imageOf = Assembled.image id "PropertyChecks" library.Folders assemblies sources
                 let solver = Solver.findZ3 surroundings.Z3
-                let made = new Answering(solver, Used.patience, known, imageOf, others imageOf, surroundings)
+                let made = new Answering(solver, known, imageOf, others imageOf, surroundings)
                 answering <- Some made
                 made
         if go () then

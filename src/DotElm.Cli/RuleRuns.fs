@@ -293,19 +293,19 @@ type internal Client(worker: Worker, methodName: string, timeout: int) =
         let question = methodName + " " + JsonSerializer.Serialize cases
         worker.Ask(question, timeout + int BatchMilliseconds, batch) |> Result.mapError failureText
 
-/// The workers of one check. To start one takes longer than most rules do, and one that has run a function is quicker
-/// at it the next time, so they are used again. One that failed is not.
-type internal Workers(start: unit -> Worker) =
-    let free = Collections.Concurrent.ConcurrentBag<Worker>()
+/// The programs of one check that answer questions. To start one takes longer than most answers do, so they are used
+/// again. One that failed is not.
+type internal Reused<'program when 'program :> IDisposable>(start: unit -> 'program, isWell: 'program -> bool) =
+    let free = Collections.Concurrent.ConcurrentBag<'program>()
     member _.Take() =
         match free.TryTake() with
-        | true, worker -> worker
+        | true, program -> program
         | _ -> start ()
-    member _.Give(worker: Worker) = if worker.IsWell then free.Add worker else (worker :> IDisposable).Dispose()
+    member _.Give(program: 'program) = if isWell program then free.Add program else program.Dispose()
     interface IDisposable with
         member _.Dispose() =
-            for worker in free do
-                (worker :> IDisposable).Dispose()
+            for program in free do
+                program.Dispose()
 
 /// The entry is a generated value of this exact calling convention, not a method found by reflection.
 let valueWorker (console: IConsole) image evaluate =

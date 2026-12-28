@@ -51,6 +51,7 @@
     <Compile Include="TimingsTests.fs" />
     <Compile Include="ChecksTests.fs" />
     <Compile Include="SurroundingsTests.fs" />
+    <Compile Include="SolverStaysTests.fs" />
     <Compile Include="SchemaTests.fs" />
     <Compile Include="MessageTests.fs" />
     <Compile Include="SettingsTests.fs" />
