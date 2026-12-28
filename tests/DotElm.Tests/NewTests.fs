@@ -439,6 +439,25 @@ let ``someone who watches does not see a file that is being saved, but does see 
         Assert.Equal(None, looks.Head)
         Assert.Equal(Some [ "" ], List.last looks))
 
+/// As a native program does. It used to be a long trace of .NET's, and a core dump.
+[<Fact>]
+let ``a program that cannot go on says why and where, and ends with 3`` () =
+    inFolder (fun folder ->
+        dotelm folder [ "new"; "shop" ] |> expect 0 "Made shop"
+        let shop = Path.Combine(folder, "shop")
+        let code =
+            "module Broken exposing (main)\n\nimport Task\nimport Terminal\n\n\n"
+            + "down : Int -> Int\ndown number =\n    if number == 0 then\n        Debug.todo \"later\"\n\n"
+            + "    else\n        down (number - 1)\n\n\n"
+            + "main : Terminal.Command\nmain =\n    Terminal.command\n"
+            + "        (Task.succeed 3 |> Task.andThen (\\number -> Task.succeed (down number)))\n"
+        File.WriteAllText(Path.Combine(shop, "src", "Broken.elm"), code)
+        let code, output, errors = dotelm shop [ "run"; "--project"; "."; "--main"; "Broken.main" ]
+        Assert.Equal((3, ""), (code, output))
+        let line = Assert.Single(errors.TrimEnd().Split '\n')
+        Assert.StartsWith("src/Broken.elm:10:9: F006: expected finished code; found Debug.todo: later.", line)
+        Assert.Contains("(in Broken.down", line))
+
 [<Fact>]
 let ``a file that cannot be read or written is a message`` () =
     let told (folder: string) arguments (part: string) =

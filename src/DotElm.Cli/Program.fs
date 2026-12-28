@@ -685,6 +685,10 @@ let private settingsOf (options: Options) (surroundings: Surroundings) =
             }
     }
 
+/// The exit code of a program that cannot go on. Native programs have the same.
+[<Literal>]
+let private CannotGoOn = 3
+
 /// Runs a program until it ends or is stopped, and gives its exit code.
 let private runImage (image: byte array) (services: DotElm.Services) =
     use stop = new DotElm.StopSignals()
@@ -693,9 +697,17 @@ let private runImage (image: byte array) (services: DotElm.Services) =
     match program.RunSynchronously((), stop.Token) with
     | Exit.Success code -> code
     | Exit.Failure Cause.Interrupt when stop.Token.IsCancellationRequested -> stop.Code
-    | Exit.Failure(Cause.Die error) ->
+    // A debugger wants the exception itself.
+    | Exit.Failure(Cause.Die error) when Diagnostics.Debugger.IsAttached ->
         ExceptionDispatchInfo.Throw error
-        1
+        CannotGoOn
+    | Exit.Failure(Cause.Die(:? DotElm.ElmFault as fault)) ->
+        Say.asideLine fault.Message
+        CannotGoOn
+    // A fault in .NET code, which only its own trace can explain.
+    | Exit.Failure(Cause.Die error) ->
+        Say.asideLine (string error)
+        CannotGoOn
     | Exit.Failure cause -> failwith (Cause.prettyPrint Never.absurd cause)
 
 let private runMain (options: Options) = options |> Map.tryFind "--main" |> Option.defaultValue "Main.main"

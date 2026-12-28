@@ -134,6 +134,8 @@ answer line visitors =
 
 - **A `Task` that calls itself** through `Task.andThen`, as `answerLines` does, can go on for ever.
 - **A failure ends the program,** with its message and exit code 1. To go on instead, use `Task.onError`.
+- **A program that cannot go on,** as at a `Debug.todo`, says why and where, and ends with exit code 3. Nothing in the
+  program can catch that. The reasons are in [codes.md](codes.md).
 
 ## The tests
 
