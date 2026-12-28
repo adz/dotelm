@@ -1,5 +1,7 @@
 /// After an edit only the rules that it can matter to are proved again, and only such tests run. The answers are those
-/// of a new compiler.
+/// of a new compiler. They run alone: a rule is tried with as many values as there is time for, and the answers say how
+/// many, so they differ when other tests take that time.
+[<Xunit.Collection("serial")>]
 module DotElm.Tests.ProvingAgainTests
 
 open System
@@ -88,7 +90,7 @@ let private compare (folder: string) seed edits =
             write place.FullName now
             let differs = $"A new one:\n{only expected actual}\nThis one:\n{only actual expected}"
             failwith $"Edit {number} of seed {seed}, in {place.FullName}. {differs}"
-    Assert.True((proved * 4 > edits * 3), $"Only {proved} of {edits} were programs without a mistake.")
+    Assert.True((proved * 4 > edits * 3), $"Only {proved} of {edits} in {folder} were programs without a mistake.")
     // Each was answered by the one that stays.
     Assert.Equal((1, edits), staying.Work)
 
@@ -123,16 +125,13 @@ let private withStaying start work =
     work staying anew
     Directory.Delete(folder, true)
 
-let private same number (expected: Everything.Answer) (actual: Everything.Answer) =
+let private same (number: string) (expected: Everything.Answer) (actual: Everything.Answer) =
     let expected, actual = said expected, said actual
     if expected <> actual then
         let only one other = List.except other one |> List.truncate 2 |> String.concat "\n"
         failwith $"Edit {number}. A new one:\n{only expected actual}\nThis one:\n{only actual expected}"
 
-[<Theory>]
-[<InlineData(1)>]
-[<InlineData(2)>]
-let ``after any edits every test gives what it gives a new compiler`` seed =
+let private compareTests seed =
     let start = withTests ()
     let random = Random(seed: int)
     withStaying start (fun staying anew ->
@@ -146,9 +145,17 @@ let ``after any edits every test gives what it gives a new compiler`` seed =
                     if index = place then { source with Text = edited random number source.Text } else source)
             let expected = anew now
             if not (expected.Report.Results |> List.exists Everything.isMistake) then right <- now
-            same number expected (staying.Check now)
+            same $"{number} of seed {seed}" expected (staying.Check now)
         // Otherwise every program was a whole one.
-        Assert.True(staying.TestsAgain > 6, $"Only {staying.TestsAgain} of 12 had a program of their own."))
+        Assert.True(
+            staying.TestsAgain > 6,
+            $"Only {staying.TestsAgain} of 12 had a program of their own, with seed {seed}."
+        ))
+
+/// These share nothing, so they run side by side.
+[<Fact>]
+let ``after any edits every test gives what it gives a new compiler`` () =
+    [| 1; 2 |] |> Array.Parallel.iter compareTests
 
 [<Fact>]
 let ``a test that is singled out leaves out the others until it no longer is`` () =
@@ -166,16 +173,19 @@ let ``a test that is singled out leaves out the others until it no longer is`` (
     let without = start |> edited "src/Low.elm" "1 + count rest" "2 + count rest"
     withStaying start (fun staying anew ->
         for number, sources in List.indexed [ focused; further; without; start ] do
-            same number (anew sources) (staying.Check sources)
+            same (string number) (anew sources) (staying.Check sources)
         Assert.Equal(4, staying.TestsAgain))
 
 /// `apart` has its rules in other modules than its code, so an edit there doesn't touch the module of a rule.
-[<Theory>]
-[<InlineData("tests/DotElm.Tests/fixtures/apart", 2)>]
-[<InlineData("tests/DotElm.Tests/fixtures/apart", 4)>]
-[<InlineData("tests/DotElm.Tests/fixtures/mutation/meter3", 1)>]
-[<InlineData("examples/contracts", 3)>]
-let ``after any edits every rule gets the answer of a new compiler`` folder seed = compare folder seed 25
+[<Fact>]
+let ``after any edits every rule gets the answer of a new compiler`` () =
+    [|
+        "tests/DotElm.Tests/fixtures/apart", 2
+        "tests/DotElm.Tests/fixtures/apart", 4
+        "tests/DotElm.Tests/fixtures/mutation/meter3", 1
+        "examples/contracts", 3
+    |]
+    |> Array.Parallel.iter (fun (folder, seed) -> compare folder seed 25)
 
 [<Fact>]
 let ``an answer that names a line of another module follows it`` () =
