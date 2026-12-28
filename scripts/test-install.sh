@@ -3,9 +3,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-mkdir -p tools/install-test
+mkdir -p tools/install-test/home
+chmod -R u+w tools/install-test/home
 rm -rf tools/install-test/home tools/install-test/work
 scripts/install.sh tools/install-test/home >/dev/null
+# As in a folder for all users, such as /opt.
+chmod -R a-w tools/install-test/home/share/dotelm
 mkdir tools/install-test/work
 cd tools/install-test/work
 

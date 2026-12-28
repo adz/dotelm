@@ -16,7 +16,12 @@ open DotElm.Programs
 /// How long it stays without a question.
 let private Patience = TimeSpan.FromMinutes 10.
 
-/// One question is a word. What limits a line is what one text can hold.
+/// Begins the question of the small program in front of the tool. The folder of its tool comes after it. Who is not the
+/// checker for that says nothing, and then the tool itself is started.
+[<Literal>]
+let private Quick = "quick "
+
+/// Every other question is a word. What limits a line is what one text can hold.
 let private longest = Int32.MaxValue
 
 /// What a check says, in the order in which it says it.
@@ -82,6 +87,9 @@ type private Asked = { Begun: int ref; Done: int ref; Last: TimeSpan ref; Search
 /// Whether no other question waits while one is dealt with. Which of them came last says nothing: they are not always
 /// served in that order.
 let private isAlone (asked: Asked) = asked.Begun.Value - asked.Done.Value <= 1
+
+/// What a command says when it ends before the search does.
+let Searching = "Now looking for rules that are missing. Check again to see what was found.\n"
 
 /// How long someone who asks waits for a search that goes on already. In a small project that is enough.
 let private Moment = TimeSpan.FromSeconds 1.
@@ -188,9 +196,47 @@ let private withoutNote project (note: string) : Flow<Host, NetworkError, unit> 
     if found = note then do! FileSystem.deleteFile (noteOf project) |> Flow.recover (fun _ -> Flow.succeed ())
 }
 
+/// Reads the question of one who connects, and answers it, unless it is for the checker of another tool. `deal` answers
+/// in turn.
+let private served (asked: Asked) (isFor: string -> bool) deal connection =
+    flow {
+        let! question = Network.readLine longest connection
+        let isQuick = question |> Option.exists _.StartsWith(Quick)
+        let! isOurs =
+            match question with
+            | Some question when isQuick -> Flow.fromBlocking (fun _ -> isFor (question.Substring Quick.Length))
+            | _ -> Flow.succeed true
+        match (if isOurs then question else None) with
+        | Some question ->
+            let inFull said =
+                match said with
+                | Later when isQuick -> [ Text Searching; Code 0 ]
+                | _ -> [ said ]
+            let say said =
+                said
+                |> List.collect inFull
+                |> Flow.traverse (fun part -> Network.writeLine (written part) connection)
+                |> Flow.map ignore
+            let! isTold = if question = "all" then Flow.succeed false else toldMeanwhile asked say
+            if isTold then
+                let! now = Clock.elapsed
+                asked.Last.Value <- now
+            else
+                do! inTurn asked (question = "all") (deal question say) say
+        | None -> ()
+    }
+    // Someone who left does not need the rest.
+    |> Flow.recover (fun (_: NetworkError) -> Flow.succeed ())
+
 /// Stays until nobody has asked for a while or its note is gone. `check` is given whether to search everywhere, and
-/// gives with a check whether the files are still the same.
-let private stayAlone project (name: string) (check: bool -> Check * (unit -> bool)) : Flow<Host, NetworkError, unit> =
+/// gives with a check whether the files are still the same. `isFor` says whether it still is the checker for this tool,
+/// with the libraries and settings of now. The small program in front of the tool cannot work that out.
+let private stayAlone
+    project
+    (name: string)
+    (isFor: string -> bool)
+    (check: bool -> Check * (unit -> bool))
+    : Flow<Host, NetworkError, unit> =
     flow {
         let! turn = Semaphore.make 1
         let! begun = Clock.elapsed
@@ -216,25 +262,7 @@ let private stayAlone project (name: string) (check: bool -> Check * (unit -> bo
                     Threading.Interlocked.Increment asked.Done |> ignore
                 }
             )
-        let answer connection =
-            flow {
-                match! Network.readLine longest connection with
-                | Some question ->
-                    let say said =
-                        said
-                        |> Flow.traverse (fun part -> Network.writeLine (written part) connection)
-                        |> Flow.map ignore
-                    let! isTold = if question = "all" then Flow.succeed false else toldMeanwhile asked say
-                    if isTold then
-                        let! now = Clock.elapsed
-                        asked.Last.Value <- now
-                    else
-                        do! inTurn asked (question = "all") (deal question say) say
-                | None -> ()
-            }
-            // Someone who left does not need the rest.
-            |> Flow.recover (fun (_: NetworkError) -> Flow.succeed ())
-        let! server = Network.serve 100 answer listener |> Flow.fork
+        let! server = Network.serve 100 (served asked isFor deal) listener |> Flow.fork
         // Whoever started it was told that the search goes on.
         let! _ = deal "new" (fun _ -> Flow.succeed ()) (fun () -> true) |> Flow.fork
         let isNeeded = ref true
@@ -250,9 +278,9 @@ let private stayAlone project (name: string) (check: bool -> Check * (unit -> bo
     |> Flow.scoped
 
 /// The same, unless one with this name is there already. That one knows more than a new one.
-let stay (project: string) (name: string) (check: bool -> Check * (unit -> bool)) = flow {
+let stay (project: string) (name: string) (isFor: string -> bool) (check: bool -> Check * (unit -> bool)) = flow {
     let! isThere = isThere project name
-    if not isThere then do! stayAlone project name check
+    if not isThere then do! stayAlone project name isFor check
 }
 
 /// Asks the checker of the project, when one with this name runs, and gives each thing it says to `say` at once. None

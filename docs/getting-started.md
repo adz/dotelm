@@ -5,19 +5,39 @@ building it for .NET.
 
 ## Set up
 
-dotelm needs the .NET SDK named in `global.json` (10.0.403 or a later 10.0 feature release). It is installed from this
-repository, on 64-bit Linux:
+dotelm runs on 64-bit Linux with .NET 10 or 11. Install .NET first: the SDK, or at least its ASP.NET Core runtime.
+
+Then make the package from this repository and unpack it, in one step:
 
 ```bash
 scripts/install.sh
 ```
 
-This puts the command in `~/.local/bin` and the tool in `~/.local/share/dotelm`. It also downloads the pinned z3 prover, checking its
-SHA-256 sum. With gcc or clang it also makes the quick compiler, which takes a minute or
-two. Run it again after an update of the repository. To install somewhere else, give the folder:
-`scripts/install.sh /opt/dotelm`.
+This puts the command in `~/.local/bin` and everything else in `~/.local/share/dotelm`. To install somewhere else, give the
+folder: `scripts/install.sh /opt/dotelm`. Making the package needs the SDK named in `global.json` and gcc or clang, takes
+a few minutes, and downloads the pinned z3 prover, checking its SHA-256 sum. Run it again after an update of the repository.
 
-**Open:** there is no packaged release yet, and other systems are not tested.
+`scripts/package.sh` only makes the package, `artifacts/dotelm-linux-x64.tar.gz`. It holds one folder with the compiler, the
+prover and the libraries. On another computer nothing is built: unpack it anywhere, also where only an administrator can
+write, and put a link to `dotelm/dotelm` on the PATH.
+
+```bash
+tar -xzf dotelm-linux-x64.tar.gz -C ~/.local/share
+ln -s ~/.local/share/dotelm/dotelm ~/.local/bin/dotelm
+```
+
+The computer needs a C library (glibc) at least as new as where the package was made, so an old system may refuse it.
+
+| To do this | You also need |
+| --- | --- |
+| Check, prove, test and run Elm | Nothing |
+| Build F# or C# code of your own | The .NET SDK |
+| `dotelm build --target native` | gcc or clang |
+
+`dotelm` uses the .NET that `DOTNET_ROOT` names, or else the first one on the PATH or in the usual folders that has version
+10 or 11. Where it has both, it runs on 10.
+
+**Open:** there is no package to download yet, and other systems are not tested.
 
 ## Start
 

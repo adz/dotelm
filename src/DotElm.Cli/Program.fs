@@ -522,7 +522,7 @@ let private told (keep: string list * string -> unit) (toOutput: string -> unit)
             notices.Add(part.TrimEnd())
             toErrors (part.TrimEnd())
         | Resident.Code 0 -> keep (List.ofSeq notices, words.ToString())
-        | Resident.Later -> toOutput "Now looking for rules that are missing. Check again to see what was found.\n"
+        | Resident.Later -> toOutput Resident.Searching
         | Resident.Code _ -> ()
     say
 
@@ -596,8 +596,14 @@ let private stay (options: Options) surroundings (place: Remembered.Place) =
                     found
                 let before () = searched |> Option.filter (fst >> (=) sources) |> Option.map snd
                 { First = answer; More = more; Found = before }, (fun () -> read () = Ok sources)
+    /// Whether `dotelm check --project` with nothing else would ask this one.
+    let isFor tool =
+        let plain = Map.ofList [ "--project", project ] |> withLibraries |> Result.toOption
+        let folder: string = Path.TrimEndingDirectorySeparator AppContext.BaseDirectory
+        tool = folder
+        && plain |> Option.bind memoryOf |> Option.exists (fun now -> now.Key.AsSpan().SequenceEqual place.Key)
     use stop = new DotElm.StopSignals()
-    Resident.stay project (Resident.nameOf place.Key) check |> _.RunSynchronously(Host.live, stop.Token) |> ignore
+    Resident.stay project (Resident.nameOf place.Key) isFor check |> _.RunSynchronously(Host.live, stop.Token) |> ignore
     0
 
 /// Says what one check finds, and gives the exit code. `stays` starts a process that goes on looking, if there may be
@@ -880,7 +886,7 @@ let rec private answer (surroundings: Surroundings) (arguments: string list) : i
         let work =
             match rest with
             | [ _; path ] -> Native.keep path
-            | _ -> Native.compiler |> Flow.map ignore
+            | _ -> Native.prepared |> Flow.map ignore
         match work |> Host.run with
         | Ok() -> 0
         | Error reason ->

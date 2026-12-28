@@ -66,6 +66,7 @@
     <Compile Include="VerificationSelectionTests.fs" />
     <Compile Include="CheckTests.fs" />
     <Compile Include="ResidentTests.fs" />
+    <Compile Include="QuickTests.fs" />
     <Compile Include="NewTests.fs" />
     <Compile Include="AnyResultTests.fs" />
     <Compile Include="RuleRequirementTests.fs" />
@@ -113,4 +114,11 @@
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
   </ItemGroup>
+  <!-- Beside the tool, as in the package. Not while tests run: the tool is another one when its folder changes. -->
+  <Target Name="PutClient" AfterTargets="Build">
+    <ItemGroup>
+      <ClientFile Include="../../src/DotElm.Cli.Client/bin/$(Configuration)/net10.0/linux-x64/dotelm-aot-client*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(ClientFile)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

@@ -16,7 +16,9 @@ take wanted onShelf =
         ( wanted, onShelf - wanted )
 ```
 
-`requires`, `ensures` and `invariant` are the only additions to Elm, and they never change what a program does.
+`requires`, `ensures` and `invariant` are conditions, and they never change what a program does. The other additions to Elm
+save writing: `do` for steps one after another, `$"Order {number}"` for a text with values in it, `needs` for what a
+function may reach, and `_` for a part that is still to be written ([language.md](docs/language.md)).
 `dotelm prove` answers each one: proved for every 64-bit input, or failing with arguments that show it in compiled code,
 or not yet proved with how much was tested. `dotelm mutate` breaks the code on purpose to find conditions too weak to
 notice, and `dotelm build --release` refuses to build until everything is proved or listed as an exception with a reason.
@@ -25,8 +27,8 @@ notice, and `dotelm build --release` refuses to build until everything is proved
 random, time, file and http. In ten small tests, seven run as fast as C# with collections that never change, or faster, as compiled Elm changes
 values in place when nobody else can see them. The other three take 1.4 to 3 times as long. C# that changes its data in
 place is 2 to 47 times faster in nine of the ten; Elm wins where list functions become one loop
-([running-speed.md](docs/running-speed.md)). There is no packaged release yet; on Linux,
-`scripts/install.sh` installs it from this repository.
+([running-speed.md](docs/running-speed.md)). It runs on Linux with .NET 10 or 11. There is no package to download yet:
+`scripts/install.sh` makes it from this repository and installs it.
 
 **Native programs** need no .NET: `dotelm build --target native` makes them through C, on Linux so far. The compiler for
 them is written in Elm and made the same way. Part of the library is still missing there
@@ -65,7 +67,7 @@ sign and no proof.
 | [Answer and error codes](docs/codes.md) | Every code and its one meaning |
 | [Editors](docs/editor.md) | Answers while you type, through the Language Server Protocol |
 | [Tools for agents](docs/inspect.md) | MCP tools to look inside, run, check, prove and mutate a project |
-| [Formatting](docs/format.md) | `dotelm format` with the pinned elm-format |
+| [Formatting](docs/format.md) | `dotelm format`: one layout for all Elm code |
 | [Debugging](docs/debugging.md) | Breakpoints and faults at Elm source lines |
 | [What a project becomes](docs/targets.md) | A native program, or a part of a .NET one, and how to link libraries |
 | [Elm in .NET](docs/dotnet.md) | Calling Elm from C# or F#, and building with MSBuild |

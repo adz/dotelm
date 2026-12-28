@@ -204,7 +204,8 @@ let private withSearch (first: TimeSpan) (work: string -> ManualResetEventSlim -
             },
             (fun () -> true)
         Directory.CreateDirectory(Path.GetDirectoryName(Resident.noteOf folder)) |> ignore
-        let staying = Tasks.Task.Run(fun () -> Resident.stay folder "searching" check |> Host.run |> ignore)
+        let staying =
+            Tasks.Task.Run(fun () -> Resident.stay folder "searching" (fun _ -> true) check |> Host.run |> ignore)
         waitUntil "one that stays" (fun () -> File.Exists(Resident.noteOf folder))
         work folder ends
         ends.Set()
@@ -243,7 +244,8 @@ let ``every text arrives as it was said`` () =
         let check _ : Resident.Check * (unit -> bool) =
             { First = (fun () -> said); More = (fun _ -> None); Found = fun () -> None }, (fun () -> true)
         Directory.CreateDirectory(Path.GetDirectoryName(Resident.noteOf folder)) |> ignore
-        let staying = Tasks.Task.Run(fun () -> Resident.stay folder "searching" check |> Host.run |> ignore)
+        let staying =
+            Tasks.Task.Run(fun () -> Resident.stay folder "searching" (fun _ -> true) check |> Host.run |> ignore)
         waitUntil "one that stays" (fun () -> File.Exists(Resident.noteOf folder))
         let answer = askedNow folder
         File.Delete(Resident.noteOf folder)
@@ -270,7 +272,8 @@ let private withSlowSearches (work: string -> ManualResetEventSlim -> unit) =
             },
             (fun () -> false)
         Directory.CreateDirectory(Path.GetDirectoryName(Resident.noteOf folder)) |> ignore
-        let staying = Tasks.Task.Run(fun () -> Resident.stay folder "searching" check |> Host.run |> ignore)
+        let staying =
+            Tasks.Task.Run(fun () -> Resident.stay folder "searching" (fun _ -> true) check |> Host.run |> ignore)
         try
             waitUntil "one that stays" (fun () -> File.Exists(Resident.noteOf folder))
             work folder begins

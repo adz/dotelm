@@ -256,6 +256,9 @@ let compilerWith (effort: string) : Flow<Host, string, string> = flow {
 
 let compiler = compilerWith "-O1"
 
+/// Makes everything that this tool puts into its own folder, which can be one that nobody may write to later.
+let prepared: Flow<Host, string, string> = builtIn |> Flow.bind (fun _ -> compiler)
+
 /// Writes the present compiler to a file as the last one that was good.
 let keep (path: string) : Flow<Host, string, unit> =
     let rec whole (text: string) : Flow<Host, string, string> =
