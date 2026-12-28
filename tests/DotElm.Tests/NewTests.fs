@@ -493,7 +493,10 @@ let ``a file that cannot be read or written is a message`` () =
             File.WriteAllText(Path.Combine(library, "Plant.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\"/>")
             File.WriteAllText(Path.Combine(library, "obj"), "")
             File.WriteAllText(Path.Combine(shop, "dotelm.json"), "{ \"libraries\": [ \"../plant\" ] }")
-            told shop [ "check"; "--project"; "." ] "Plant.csproj could not be built")
+            told shop [ "check"; "--project"; "." ] "Plant.csproj could not be built"
+            File.Delete(Path.Combine(library, "obj"))
+            File.WriteAllText(Path.Combine(library, "global.json"), "{ \"sdk\": { \"version\": \"99.0.100\" } }")
+            told shop [ "check"; "--project"; "." ] "building that needs the .NET SDK")
 
 /// Only a library may have .NET code of its own, and each question about it has to say that it is one.
 [<Fact>]

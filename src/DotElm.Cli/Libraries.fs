@@ -119,6 +119,14 @@ let private referencesOf (project: string) (folder: string) : Flow<Host, string,
         | Tools.Problem.Refused reason
         | Tools.Problem.Interrupted reason -> $"What {project} refers to could not be found:\n{reason}")
 
+/// What dotnet says without an SDK is long, and doesn't name what is missing in its first lines.
+let private notBuilt (project: string) (reason: string) =
+    if reason.Contains "No .NET SDKs were found" || reason.Contains "SDK was not found" then
+        $"{project} is .NET code, and building that needs the .NET SDK. The dotnet that was found has no fitting one: "
+        + "install the SDK, or say with DOTNET_ROOT where it is."
+    else
+        $"{project} could not be built:\n{reason}"
+
 let private build (project: string) (folder: string) : Flow<Host, string, string> =
     let arguments = [ "build"; project; "-t:Build"; "-restore"; "-nologo"; "-v:quiet"; "-getProperty:TargetPath" ]
     Tools.run "dotnet" arguments folder ""
@@ -126,7 +134,7 @@ let private build (project: string) (folder: string) : Flow<Host, string, string
     |> Flow.mapError (function
         | Tools.Problem.NotStarted reason -> notStarted project reason
         | Tools.Problem.Refused reason
-        | Tools.Problem.Interrupted reason -> $"{project} could not be built:\n{reason}")
+        | Tools.Problem.Interrupted reason -> notBuilt project reason)
 
 let private projectIn (folder: string) : Flow<Host, string, string option> = flow {
     let files pattern = FileSystem.getFiles folder pattern SearchOption.TopDirectoryOnly |> Flow.mapError string

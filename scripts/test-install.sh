@@ -41,6 +41,8 @@ dotelm build --project shop --main Main.main --out shop.dll --timings 2>&1 | gre
 	echo "The installed dotelm has no quick compiler" >&2
 	exit 1
 }
+# A control project has .NET code of its own, which only an SDK can build.
+sdk="$(dirname "$(dotnet --list-sdks | tail -1 | sed 's/.*\[\(.*\)\]/\1/')")"
 dotelm new tank --control >/dev/null
-dotelm effects --project tank | grep -q IPlant
+env -i HOME="$HOME" PATH="$path" DOTNET_ROOT="$sdk" ../home/bin/dotelm effects --project tank | grep -q IPlant
 dotelm check --project shop
