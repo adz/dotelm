@@ -26,7 +26,8 @@ ran out of time is not kept.
 ## The order of work
 
 1. **Promises:** `requires`, `ensures` and `invariant` become ordinary rules (`Contracts`, `Rules`), and a call becomes
-   a rule that its `requires` is met (`Promises`, `Duties`).
+   a rule that its `requires` is met (`Promises`, `Duties`). An `invariant` of a record becomes a `requires` or `ensures`
+   for each place where a signature says its name (`RecordRules`).
 2. **Opening calls** (`Opened`), in a full check only. This proves most of them.
 3. **One question** for each rule that is left (`Solver`, `Translate`): the rule is written out in place, and z3 looks
    for values for which it is false. When slow operations are in it, as a product of two unknown numbers, a second
@@ -34,8 +35,9 @@ ran out of time is not kept.
    proof there is a proof.
 4. **Samples** (`Sampling`), for what is still open, and for rules that assume something: they show whether that ever
    holds. The samples run in the compiled program, in another process when they might not end.
-5. **Induction** (`Induction`), for rules about lists and types that contain themselves.
-6. **Lemmas** (`Lemmas`): what is open is tried again with the rules that were proved.
+5. **One item** (`Items`), for rules about whole lists: see below.
+6. **Induction** (`Induction`), for other rules about lists and types that contain themselves.
+7. **Lemmas** (`Lemmas`): what is open is tried again with the rules that were proved.
 
 A counterexample is only told after the compiled program failed with those very values. When it does not fail, the
 answer is unknown and says that the prover is wrong.
@@ -58,6 +60,27 @@ answer is unknown and says that the prover is wrong.
 
 The method is that of Liquid Haskell (opening where the case is known) and Inox (a check after each step), without what
 they need for values that change or functions as unknowns.
+
+### One item for a whole list
+
+`List.all right (List.map f accounts)` is true when `right (f account)` is, for any one account of which `right account`
+is known. `Items` turns a rule about whole lists into such rules without lists, and z3 answers each of them.
+
+- It walks through what makes the list: `[..]`, `::`, `++`, `if`, `case`, the functions of elm/core that keep or change
+  items, and functions that are written out in place. Each item keeps what holds around it, such as the test of a
+  `filter`.
+- Of a list that nothing makes, an item is a new unknown. `List.all p` of exactly that list gives `p` of the item. Any
+  other condition about lists is left out, which can only make the rule harder to prove.
+- Working out the list must not fault either, also for items that a later step drops. That gives rules of their own.
+- It only proves. A list may be empty, so nothing here ever says that an item exists.
+
+In `ItemProofTests`, the false rules need a list of more than 50 items to fail. A shorter list is found as an example
+before the proof is tried, and then the test says nothing about the proof.
+
+### Texts
+
+Nothing is known of what an unknown text has in it. Whether it is a given text is an unknown `Bool`, the same one each
+time. That is enough for a proof, and an example found this way is doubted until the compiled program fails with it.
 
 ## Missing rules
 

@@ -46,3 +46,8 @@ sdk="$(dirname "$(dotnet --list-sdks | tail -1 | sed 's/.*\[\(.*\)\]/\1/')")"
 dotelm new tank --control >/dev/null
 env -i HOME="$HOME" PATH="$path" DOTNET_ROOT="$sdk" ../home/bin/dotelm effects --project tank | grep -q IPlant
 dotelm check --project shop
+
+# What it leaves would be read by the tools that look through the whole repository.
+cd ../../..
+chmod -R u+w tools/install-test/home
+rm -rf tools/install-test/home tools/install-test/work

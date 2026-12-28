@@ -9,37 +9,35 @@ and to get an answer matters most, then the speed of programs.
 
 ## Next, in this order
 
-1. **Installing and upgrading:** one package without .NET, for .NET 10 and 11, which `scripts/package.sh` makes. Open: a
-   place to download it from, a version that the tool can tell, and `dotelm upgrade`.
-2. **Rules on ordinary records:** an `invariant` after a `type alias`. It holds where a signature says that name. A change
-   that the compiler cannot prove is refused, with an example. The way out is a condition, or a version that checks and
-   gives a `Result`. Nothing is checked silently while the program runs.
-3. **Derive:** the compiler makes the reading and writing of JSON from the same type and its rules, later also of
+1. **A first release to download,** so that `dotelm upgrade` finds one. The package, the version and the upgrade are
+   built and tested. The owner decides when.
+2. **Derive:** the compiler makes the reading and writing of JSON from the same type and its rules, later also of
    settings, database rows and messages. A `Schema` written by hand stays for what lives long. Settings for `main`
-   then stop being a special case.
-4. **Fast answers about a change to this repository.** Each test's record says what it really used, and a test whose
+   then stop being a special case. With it, a place where a rule on a record cannot be asked, such as
+   `Decoder Account`, is listed as not proved.
+3. **Fast answers about a change to this repository.** Each test's record says what it really used, and a test whose
    program is the same as before does not run. Those most likely to fail go first. Tests that depend on time, the network
    or other programs always run, and a daily full run finds what was left out wrongly. The aim is two minutes.
-5. **Effects in Elm, one language and one kind of file.** `Task` in a type marks a function with effects. `do` and `needs`
+4. **Effects in Elm, one language and one kind of file.** `Task` in a type marks a function with effects. `do` and `needs`
    are built. Then, each only when the owner has seen its design: `foreign` for a single function from .NET or C, whose
    type the compiler compares with .NET's own; whether every exposed function lists its effects; and changing data in
    place as an effect. No exceptions and no null. The .NET side of the web server is the first thing written in it, and
    the tool itself, the remaining F#, the last.
-6. **Holes, second step:** also what the rules ask of the missing value, and which functions give the right type.
-7. **Work shared by fingerprint,** over all cores and then over several computers. Each step has a version of its own in
+5. **Holes, second step:** also what the rules ask of the missing value, and which functions give the right type.
+6. **Work shared by fingerprint,** over all cores and then over several computers. Each step has a version of its own in
    the fingerprint, so that a change to one keeps the results of the others.
-8. **Data laid out flat,** written once, in the compiler in Elm. The source stays pure and the compiler chooses how
+7. **Data laid out flat,** written once, in the compiler in Elm. The source stays pure and the compiler chooses how
    values lie in memory. An array in one block and wrappers without an object are built; lists of records are next,
    then trees. If lists of records do not get within twice the time by hand, stop and tell the owner.
-9. **A database and saved events** as libraries, with one small application that needs them, the web server and pages.
-10. **A serial port** in `Connection`, on Axial's network package, then `Modbus` over it. Tested with a pair of linked
+8. **A database and saved events** as libraries, with one small application that needs them, the web server and pages.
+9. **A serial port** in `Connection`, on Axial's network package, then `Modbus` over it. Tested with a pair of linked
     ports on one computer and with the serial chip of a small virtual machine.
-11. **The rest of the [grammar for messages](message-grammar.md):** silence on a serial line, then text.
-12. **Two real applications,** one of each kind, each in its own repository. What they show up is fixed here.
-13. **A harder evaluation:** one control project that grows in ten steps against a pretend Modbus plant that fails in
+10. **The rest of the [grammar for messages](message-grammar.md):** silence on a serial line, then text.
+11. **Two real applications,** one of each kind, each in its own repository. What they show up is fixed here.
+12. **A harder evaluation:** one control project that grows in ten steps against a pretend Modbus plant that fails in
     many ways, and an ordinary application with several users at once, in dotelm, C#, F#, Python and Blood. What counts
     is unsafe moments, "done" while something is wrong, and old rules broken by a new change.
-14. **Results in the right place from the start** in native programs, in place of a copy out of a work area. Copying
+13. **Results in the right place from the start** in native programs, in place of a copy out of a work area. Copying
     takes 8% of the compiler's time, which is the most that this can save there.
 
 ## Proposed, order not decided
