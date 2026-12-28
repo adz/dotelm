@@ -369,7 +369,7 @@ make number =
     Assert.True(answer.Verdict = Checks.Verdict.Proved, Checks.text report)
 
 [<Fact>]
-let ``contract callers name the current transitive prerequisite instead of trusting a bad promise`` () =
+let ``a false promise fails, and a law that is true by the code alone still holds`` () =
     let sources condition = [
         source
             "Provider"
@@ -387,21 +387,15 @@ let ``contract callers name the current transitive prerequisite instead of trust
         }
     ]
     let known = Proving.Known []
-    for condition, expected in
+    for condition, promise in
         [
             "result == number", Checks.Verdict.Proved
-            "False", Checks.Verdict.Unknown
+            "False", Checks.Verdict.Refuted
             "result == number", Checks.Verdict.Proved
         ] do
-        // A full check goes by the code of `keep` alone, which makes the law true whatever `keep` promises.
-        let report = Proofs.runWith known true own (sources condition)
-        let law = report.Answers |> List.find (fun answer -> answer.Property.Name = "identity")
-        Assert.True(law.Verdict = expected, Checks.text report)
-        if expected = Checks.Verdict.Unknown then
-            Assert.Contains("Provider.keep", law.Diagnostic.Found)
-            Assert.Contains("ensures1", law.Diagnostic.Found)
-        else
-            Assert.StartsWith("proved: ", law.Diagnostic.Found)
+        let report = Proofs.runWith known own (sources condition)
+        Assert.True(Proofs.verdict report "identity" = Checks.Verdict.Proved, Checks.text report)
+        Assert.True(Proofs.verdict report "keep/ensures1" = promise, Checks.text report)
 
 [<Fact>]
 let ``argument rules guard requires before a predicate can inspect invalid data`` () =
@@ -533,7 +527,7 @@ let ``caller proofs follow provider validity and only reuse current answers`` ()
             "module Client exposing (relay)\nimport Box exposing (Box)\nrelay : Int -> Box\nrelay number = Box.make number"
     ]
     let known = Proving.Known []
-    let check value = Proofs.runWith known false own (sources value)
+    let check value = Proofs.runWith known own (sources value)
     let relay (report: Checks.Report) =
         report.Answers |> List.find (fun answer -> answer.Property.Name = "relay/Box.invariant1")
     let first = check "1"
@@ -614,7 +608,7 @@ let ``application Contract and Rule types have no proof meaning`` () =
     Assert.Empty(report.Answers)
 
 [<Fact>]
-let ``an invariant naming its own helpers keeps a cheap value obligation quick`` () =
+let ``an invariant naming its own helpers leaves the rule about a plain value provable`` () =
     let sources = [
         source
             "Bst"
@@ -639,7 +633,7 @@ allAbove k t = case t of
     T l k2 _ r -> k2 > k && allAbove k l && allAbove k r
 """
     ]
-    let report = Proofs.quick sources
+    let report = Proofs.run sources
     let answer = report.Answers |> List.find (fun answer -> answer.Property.Name = "empty/Tree.invariant1")
     Assert.True(answer.Verdict = Checks.Verdict.Proved, Checks.text report)
 

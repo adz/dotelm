@@ -249,9 +249,9 @@ let ``a full check asks this prover first and keeps what it proves`` () =
         |> List.filter (fun name -> name.StartsWith "true" || name.StartsWith "false")
         |> List.sort
     let expected = [ "trueAppendNothing"; "trueAppendThrice"; "trueDown"; "trueIsInAppend" ]
-    Assert.Equal<string list>(expected, provedBy (Proofs.runWith known false own [ bad; badChecks ]))
+    Assert.Equal<string list>(expected, provedBy (Proofs.runWith known own [ bad; badChecks ]))
     // The second time the answers come from the first.
-    Assert.Equal<string list>(expected, provedBy (Proofs.runWith known false own [ bad; badChecks ]))
+    Assert.Equal<string list>(expected, provedBy (Proofs.runWith known own [ bad; badChecks ]))
 
 // ---- rules made at random, judged by the compiled program
 

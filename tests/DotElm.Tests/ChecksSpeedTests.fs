@@ -20,8 +20,8 @@ type ChecksSpeedTests() =
             |> String.concat "\n"
         let property = rules "Properties" ("module Properties exposing (..)\n" + laws)
         let known = Proving.Known []
-        let first = Proofs.runWith known false own (property :: application)
-        let second = Proofs.runWith known false own (property :: application)
+        let first = Proofs.runWith known own (property :: application)
+        let second = Proofs.runWith known own (property :: application)
         Assert.Equal(1000, first.Answers.Length)
         Assert.Equal(0, first.Reused)
         Assert.Equal(1000, second.Answers.Length)

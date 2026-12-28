@@ -433,7 +433,7 @@ never stock =
         let code, output, _ = VerificationTests.invoke [ "check"; "--project"; folder ]
         Assert.Equal(0, code)
         Assert.Contains(
-            "Tested but not proved, which is enough until a release (`dotelm prove --full` says why):\n"
+            "Tested but not proved, which is enough until a release (`dotelm prove` says why):\n"
             + "    checks/Rules.elm: 7, 12\n",
             output
         )

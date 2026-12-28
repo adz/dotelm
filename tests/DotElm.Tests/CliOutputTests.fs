@@ -40,7 +40,7 @@ let ``the CLI proves a src update whose command is opaque`` () =
              + "    cmd == cmd\n")
         )
         Console.SetOut output
-        let code = DotElm.Cli.Program.main [| "prove"; "--project"; folder.FullName; "--full"; "--format"; "json" |]
+        let code = DotElm.Cli.Program.main [| "prove"; "--project"; folder.FullName; "--format"; "json" |]
         Assert.Equal(0, code)
         use json = System.Text.Json.JsonDocument.Parse(output.ToString())
         let codes =
@@ -174,7 +174,7 @@ let ``rules on lists share the processes that try them`` () =
         + String.Join("\n", rules)
     project body (fun folder ->
         let before = RuleRuns.started ()
-        let code, output, errors = invoke [ "prove"; "--full"; "--project"; folder ]
+        let code, output, errors = invoke [ "prove"; "--project"; folder ]
         Assert.True((code = 1), output + errors)
         Assert.Contains("arguments [0, 0, 0]", output)
         Assert.InRange(RuleRuns.started () - before, 1, Environment.ProcessorCount))

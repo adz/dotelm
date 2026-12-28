@@ -247,7 +247,7 @@ let answerOf (line: string) : Checks.Answer =
         Samples = int fields[14]
         Met = int fields[15]
         Bound = optional int fields[16]
-        Reason = optional Checks.Reason.Unsupported fields[17]
+        Reason = optional id fields[17]
         Lemmas = [
             if fields[19] <> "" then
                 for text in fields[19].Split ';' do
@@ -328,19 +328,16 @@ let private report (known: Known) before (surroundings: Surroundings) (text: str
         }
         Ok(report, rest)
 
-/// Every rule of a project and whether it holds, or the errors in it. With `isQuick` it only takes the time that nobody
-/// notices.
+/// Every rule of a project and whether it holds, or the errors in it.
 let prove
     (known: Known)
-    isQuick
     surroundings
     project
     library
     sources
     : Flow<Host, string, Result<Checks.Report, Diagnostic list>> =
     let before = known.Found
-    let wanted = if isQuick then "prove --quick" else "prove"
-    conversation known (fun () -> true) surroundings project library sources [] wanted onlyRules
+    conversation known (fun () -> true) surroundings project library sources [] "prove" onlyRules
     |> Flow.map (report known before surroundings >> Result.map fst)
 
 /// The compiler that stays for whoever proves the rules of a project again and again. It asks nothing about what
@@ -379,7 +376,7 @@ let proveAgain
             |> answered known (fun () -> true) surroundings library sources others
         with
         | Some text -> return report known before surroundings text |> Result.map fst
-        | None -> return! prove known false surroundings project library sources
+        | None -> return! prove known surroundings project library sources
     }
 
 /// What to read about the rules after a change, and the rules as they are now, for the next review.
@@ -387,7 +384,6 @@ type Review = { Text: string; Rules: string }
 
 /// The same with a review: `earlier` is what an earlier one gave as its rules, and `title` says what that was.
 let review
-    isQuick
     surroundings
     project
     library
@@ -397,8 +393,7 @@ let review
     : Flow<Host, string, Result<Checks.Report * Review, Diagnostic list>> =
     let known = Known []
     let texts = [ "review-title", title; "earlier-rules", earlier ]
-    let wanted = if isQuick then "prove --review --quick" else "prove --review"
-    conversation known (fun () -> true) surroundings project library sources texts wanted onlyRules
+    conversation known (fun () -> true) surroundings project library sources texts "prove --review" onlyRules
     |> Flow.map (
         report known 0 surroundings
         >> Result.map (fun (report, rest) ->

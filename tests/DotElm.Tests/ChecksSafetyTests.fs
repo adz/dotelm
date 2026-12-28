@@ -69,7 +69,7 @@ let ``value mediated recursion and explosive equality cannot kill or hang the ch
         let binary = Path.Combine(AppContext.BaseDirectory, "dotelm")
         Libraries.quickCompiler.Force() |> ignore
         let start = ProcessStartInfo(binary)
-        for arg in [ "prove"; "--full"; "--project"; folder.FullName ] do
+        for arg in [ "prove"; "--project"; folder.FullName ] do
             start.ArgumentList.Add arg
         start.RedirectStandardOutput <- true
         start.RedirectStandardError <- true
@@ -207,7 +207,7 @@ notAlwaysPositive f n = f n > 0
         Assert.Contains("compiled", failed.Diagnostic.Found)
 
 [<Fact>]
-let ``account rules settle in full checks and quick unknowns identify their budget`` () =
+let ``the rules of an account settle`` () =
     let account =
         source "Account" (File.ReadAllText(Path.Combine(__SOURCE_DIRECTORY__, "fixtures/account/Account.elm")))
     let rules = {
@@ -215,7 +215,6 @@ let ``account rules settle in full checks and quick unknowns identify their budg
             Path = "checks/Rules.elm"
     }
     let sources = [ account; rules ]
-    let quick = Proofs.quick sources
     let full = Proofs.run sources
     for name in [ "trueWithdrawKeeps"; "trueDepositKeeps"; "trueUpdateButRaise"; "trueSwap" ] do
         let answer = full.Answers |> List.find (fun a -> a.Property.Name = name)
@@ -224,15 +223,6 @@ let ``account rules settle in full checks and quick unknowns identify their budg
         if answer.Property.Name.StartsWith "false" && answer.Property.Name <> "falseShort" then
             Assert.True(answer.Verdict = Checks.Verdict.Refuted, answer.Property.Name + ": " + answer.Diagnostic.Found)
             Assert.True(answer.Counterexample.IsSome)
-    for answer in quick.Answers do
-        if
-            answer.Verdict = Checks.Verdict.Unknown
-            && not (List.contains answer.Property.Name [ "notProvableListSum"; "falseShort" ])
-        then
-            Assert.True(
-                answer.Diagnostic.Found.Contains("budget") || answer.Diagnostic.Found.Contains("time limit"),
-                answer.Diagnostic.Found
-            )
 
 [<Fact>]
 let ``different opaque evaluations do not prove disequality`` () =

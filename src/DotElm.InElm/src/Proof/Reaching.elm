@@ -31,7 +31,6 @@ type alias World =
 
     -- Those that .NET has a class for.
     , outside : Set TypeName
-    , isQuick : Bool
     , make : List Module -> List GlobalName -> String
     }
 

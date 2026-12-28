@@ -163,9 +163,8 @@ type Reply
 
 
 {-| The same as `compiled`, and `prove`, which gives every rule of the project and whether it holds. For that it asks
-for
-what the solver says and what programs do. With `--quick` it only takes the time that nobody notices. With `--review` it
-also says what changed in the rules since those of the library file `earlier-rules`, which `review-title` names.
+what the solver says and what programs do. With `--review` it also says what changed in the rules since those of the
+library file `earlier-rules`, which `review-title` names.
 -}
 talk : String -> List ( String, String ) -> List ( String, String ) -> Reply
 talk wanted libraries files =
@@ -335,7 +334,7 @@ stayingProver options catalog libraries files =
                         Ok modules ->
                             let
                                 request =
-                                    requestOf options catalog given (List.map written now)
+                                    requestOf catalog given (List.map written now)
 
                                 world =
                                     Proving.worldOf request given
@@ -582,12 +581,12 @@ proving options catalog libraries files =
 
         ( Ok modules, Ok given ) ->
             let
-                { contents, paths, isQuick, make } =
-                    requestOf options catalog given sources
+                { contents, paths, make } =
+                    requestOf catalog given sources
             in
             modules
                 |> Proving.asking
-                    { contents = contents, paths = paths, isQuick = isQuick, make = make, review = review }
+                    { contents = contents, paths = paths, make = make, review = review }
                     given
                 |> spoken
 
@@ -595,17 +594,15 @@ proving options catalog libraries files =
 {-| What the prover needs to know of the project, and how it makes programs of parts of it.
 -}
 requestOf :
-    List String
-    -> Catalog
+    Catalog
     -> Provided
     -> List Project.Written
     ->
-        { isQuick : Bool
-        , contents : Dict TypeName GlobalName
+        { contents : Dict TypeName GlobalName
         , paths : Dict ( String, List String ) String
         , make : List Module -> List GlobalName -> String
         }
-requestOf options catalog given sources =
+requestOf catalog given sources =
     let
         paths =
             pathsOf catalog sources
@@ -614,8 +611,7 @@ requestOf options catalog given sources =
         withOwn { home } found =
             Dict.insert ( home.package, home.name ) ("Generated/" ++ String.join "/" home.name ++ ".elm") found
     in
-    { isQuick = List.member "--quick" options
-    , contents = catalog.contents
+    { contents = catalog.contents
     , paths = paths
     , make =
         \parts roots ->

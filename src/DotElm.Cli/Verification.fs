@@ -89,7 +89,6 @@ let private states = [
     "Q002", "refuted"
     "Q003", "prover-bug"
     "Q004", "sampled"
-    "Q005", "checking"
     "Q006", "unchecked"
     "Q007", "advisory"
 ]
@@ -100,7 +99,7 @@ let private kindName kind =
     | Kind.Fuzz -> "fuzz"
     | Kind.Snapshot -> "snapshot"
     | Kind.Proof -> "proof"
-let private unknown code = List.contains code [ "Q004"; "Q005"; "Q006" ]
+let private unknown code = List.contains code [ "Q004"; "Q006" ]
 let private succeeds code = unknown code || List.contains code [ "V001"; "Q001"; "Q007" ]
 let private requestError report =
     report.RequestError
@@ -263,7 +262,6 @@ let private counted = [
     "proved", "proved"
     "refuted", "disproved"
     "prover-bug", "stopped by a prover bug"
-    "checking", "still checking"
     "unchecked", "not checked"
     "advisory", "proved without depending on the code"
     "error", "not compiled"

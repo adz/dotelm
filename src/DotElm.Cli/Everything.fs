@@ -99,7 +99,7 @@ type Checker
     let prove tests sources =
         match staying with
         | Some staying -> Proving.proveAgain staying known tests surroundings project library sources
-        | None -> Proving.prove known false surroundings project library sources
+        | None -> Proving.prove known surroundings project library sources
 
     let remember () =
         let found: Remembered.Memory = { Solved = known.Used; Passed = used; Searched = searched }
@@ -243,7 +243,7 @@ let private tested items =
         []
     else
         [
-            "Tested but not proved, which is enough until a release (`dotelm prove --full` says why):"
+            "Tested but not proved, which is enough until a release (`dotelm prove` says why):"
             for path, items in items |> List.groupBy (fun (item: Verification.Finding) -> item.Diagnostic.Path) do
                 let lines = items |> List.map _.Diagnostic.Range.Start.Line |> List.distinct |> List.map string
                 $"""    {path}: {String.Join(", ", lines)}"""
@@ -291,7 +291,7 @@ let text (answer: Answer) =
         |> List.filter (fun item ->
             (item.Kind = Verification.Kind.Proof) = kind && List.contains item.Diagnostic.Code codes)
         |> List.length
-    let proved, open' = count true [ "Q001"; "Q007" ], count true [ "Q004"; "Q005" ]
+    let proved, open' = count true [ "Q001"; "Q007" ], count true [ "Q004" ]
     let unchecked = count true [ "Q006" ]
     let passed = count false [ "V001"; "Q004" ]
     let wrong = results.Length - proved - open' - unchecked - passed

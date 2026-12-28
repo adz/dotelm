@@ -81,7 +81,7 @@ let ``full prove explains ensures-only polymorphism without inventing requires``
     let folder = project ()
     use cleanup = removeWhenFinished folder
     write folder "Generic.elm" ("module Generic exposing (..)\n" + declaration)
-    let output, error, code = runCli [ "prove"; "--full"; "--project"; folder ] folder (cacheDir ())
+    let output, error, code = runCli [ "prove"; "--project"; folder ] folder (cacheDir ())
     Assert.Equal(1, code)
     Assert.Equal("", error)
     Assert.Contains("every possible argument type", output)

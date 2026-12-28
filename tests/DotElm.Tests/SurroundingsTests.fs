@@ -50,7 +50,7 @@ let ``a proof uses the z3 path it is given instead of the bundled one`` () =
         File.WriteAllText(path, property.Text)
         quickCompiler.Force() |> ignore
         let report =
-            Proving.prove (Proving.Known []) false surroundings folder.FullName own [ property ]
+            Proving.prove (Proving.Known []) surroundings folder.FullName own [ property ]
             |> Host.run
             |> Result.defaultWith failwith
             |> Result.defaultWith (Diagnostics.text >> failwith)

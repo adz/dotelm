@@ -109,7 +109,7 @@ let private tools () =
             "name", text "prove"
             "description", text "Prove one Bool rule given as text, or all exposed Bool rules under checks/ and tests/."
             "inputSchema",
-            schema [ "rule", object' [ "type", text "string" ]; "full", object' [ "type", text "boolean" ] ]
+            schema [ "rule", object' [ "type", text "string" ] ]
         ]
         testTool
         mutateTool

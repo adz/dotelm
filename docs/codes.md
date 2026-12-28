@@ -63,7 +63,6 @@ missing cases and others) improved on it, so none was kept.
 | Q002 | Fails |
 | Q003 | Prover bug |
 | Q004 | Tested, not proved |
-| Q005 | Still checking |
 | Q006 | Not checked |
 | Q007 | Proved, but it does not depend on the code |
 | V001 | Executed unit passed or approved snapshot matched |

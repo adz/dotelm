@@ -183,6 +183,13 @@ separated results =
     List.foldr one ( [], [] ) results
 
 
+{-| How large the values of a type that contains itself get.
+-}
+largestSample : Int
+largestSample =
+    3
+
+
 {-| A rule with the inputs to try, or why it can't be tried.
 -}
 prepared : Task -> Dict TypeName Definition -> ( Module, Definition ) -> Result Answer Pending
@@ -193,13 +200,6 @@ prepared task makers ( owner, definition ) =
 
         refused reason =
             Err (Wording.incompleteAnswer owner definition reason)
-
-        size =
-            if task.world.isQuick then
-                1
-
-            else
-                3
     in
     if not (List.isEmpty definition.quantified) then
         refused
@@ -210,7 +210,7 @@ prepared task makers ( owner, definition ) =
             )
 
     else
-        case Inputs.makeSampled task.inputs.types makers (Tuple.first (Types.split kind)) size of
+        case Inputs.makeSampled task.inputs.types makers (Tuple.first (Types.split kind)) largestSample of
             Err reason ->
                 refused (Unsupported reason)
 
@@ -260,22 +260,10 @@ extra { inputs, premises } definition plan =
 {-| Functions that a module offers can make values of a type whose constructors it hides. In a hurry only values count.
 -}
 producers : Task -> Dict TypeName Definition
-producers { world, inputs } =
+producers { inputs } =
     let
-        isOffered ( ( home, name ), definition ) =
-            let
-                isExposed =
-                    Dict.get home inputs.modules |> Maybe.map (.exports >> Set.member name) |> Maybe.withDefault False
-            in
-            isExposed && not (world.isQuick && isFunction definition)
-
-        isFunction { body } =
-            case body of
-                Expr (Function _ _) _ _ ->
-                    True
-
-                _ ->
-                    False
+        isOffered ( ( home, name ), _ ) =
+            Dict.get home inputs.modules |> Maybe.map (.exports >> Set.member name) |> Maybe.withDefault False
     in
     Dict.toList inputs.definitions |> List.filter isOffered |> Dict.fromList
 
@@ -284,16 +272,12 @@ producers { world, inputs } =
 -}
 proofsFirst : Task -> List Pending -> Asking (Dict TypeName String)
 proofsFirst task pending =
-    if task.world.isQuick then
-        Asking.answered Dict.empty
-
-    else
-        pending
-            |> List.map
-                (\{ definition, plan, reached } ->
-                    { name = definition.name, isBounded = plan.isBounded, reached = reached }
-                )
-            |> task.opened False
+    pending
+        |> List.map
+            (\{ definition, plan, reached } ->
+                { name = definition.name, isBounded = plan.isBounded, reached = reached }
+            )
+        |> task.opened False
 
 
 provedBy : Dict TypeName String -> List Pending -> Report
@@ -355,18 +339,11 @@ settledOne task rule outcome =
 solved : Task -> Pending -> Asking Outcome
 solved task rule =
     let
-        effort =
-            if task.world.isQuick then
-                { milliseconds = 150, asksTwice = False }
-
-            else
-                thorough
-
         (Expr _ site _) =
             rule.definition.body
     in
     if List.isEmpty rule.plan.sizes then
-        Solver.solve effort (contextFor task) rule.definition rule.plan
+        Solver.solve thorough (contextFor task) rule.definition rule.plan
 
     else
         Unsupported "" |> Incomplete rule.definition.name site |> Asking.answered
@@ -399,7 +376,7 @@ judgement task rule found outcome =
             Wording.answer rule.owner rule.definition Unknown Nothing reason
 
         incomplete name site reason =
-            Wording.incompleteAnswer rule.owner rule.definition (inTier task reason)
+            Wording.incompleteAnswer rule.owner rule.definition reason
                 |> placedAt task rule.owner (siteOf rule.definition) name site
 
         size =
@@ -452,17 +429,6 @@ siteOf { body } =
             body
     in
     site
-
-
-{-| In a hurry, a solver that needs more time only means that nobody gave it more yet.
--}
-inTier : Task -> Reason -> Reason
-inTier task reason =
-    if task.world.isQuick && reason == SolverTimeout then
-        QuickTimeBudget
-
-    else
-        reason
 
 
 proved : { rule | owner : Module, definition : Definition, plan : Plan } -> Answer
@@ -557,14 +523,14 @@ withCoverage plan { samples, met } answer =
 -- WHAT IS STILL OPEN
 
 
-isOpen : Task -> Answer -> Bool
-isOpen task { verdict, samples } =
-    not task.world.isQuick && verdict == Unknown && samples > 0
+isOpen : Answer -> Bool
+isOpen { verdict, samples } =
+    verdict == Unknown && samples > 0
 
 
 tried : Task -> Answer -> Asking Answer
 tried task answer =
-    if isOpen task answer then
+    if isOpen answer then
         task.opened True [ { name = answer.property, isBounded = False, reached = Set.empty } ]
             |> Asking.andThen
                 (\proofs ->
@@ -699,7 +665,7 @@ withLemmas : Task -> Report -> Asking Report
 withLemmas task answers =
     let
         isWaiting answer =
-            isOpen task answer && not (task.world.isCheck answer.property.home)
+            isOpen answer && not (task.world.isCheck answer.property.home)
 
         lemmas =
             if List.any isWaiting answers then
@@ -894,7 +860,7 @@ restored world opened modules before after =
         standing basis proof =
             { proof | standsAlone = True, lemmas = [], found = "proved: " ++ basis }
     in
-    if world.isQuick || List.isEmpty wanted then
+    if List.isEmpty wanted then
         Asking.answered (List.map (restore Dict.empty) after)
 
     else

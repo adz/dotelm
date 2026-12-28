@@ -13,17 +13,17 @@ fi
 program="$PWD/src/DotElm.Cli/bin/Debug/net10.0/dotelm"
 now=$(mktemp)
 trap 'rm -f "$now"' EXIT
-(cd "$corpus" && python3 score.py --jobs 2 --full-jobs 7 --timeout 60 --program "$program" cases/*) |
-	grep -E '^\S+ \((quick|full)\)' |
+(cd "$corpus" && python3 score.py --jobs 7 --timeout 60 --program "$program" cases/*) |
+	grep -E '^\S+: right=' |
 	sed -E 's/ median=.*//' >"$now"
 awk '
 	function fields(line, into,    parts, n, i, pair) {
 		n = split(line, parts, " ")
-		for (i = 3; i <= n; i++) { split(parts[i], pair, "="); into[pair[1]] = pair[2] }
+		for (i = 2; i <= n; i++) { split(parts[i], pair, "="); into[pair[1]] = pair[2] }
 	}
-	NR == FNR { expected[$1 " " $2] = $0; next }
+	NR == FNR { expected[$1] = $0; next }
 	{
-		key = $1 " " $2
+		key = $1
 		seen[key] = 1
 		if (!(key in expected)) { print "new group " key ": add it to tests/expected-scores.txt"; bad = 1; next }
 		delete was; delete now

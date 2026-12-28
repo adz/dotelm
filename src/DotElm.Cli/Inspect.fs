@@ -376,8 +376,8 @@ let private noticeFields (notice: string option) =
     | Some found -> [ "notice", text found ]
     | None -> []
 
-let private proveNamed (state: State) (full: bool) : Outcome =
-    let work = Proving.prove (Proving.Known []) (not full) state.Surroundings state.Project state.Library state.Sources
+let private proveNamed (state: State) : Outcome =
+    let work = Proving.prove (Proving.Known []) state.Surroundings state.Project state.Library state.Sources
     match Host.run work with
     | Error problem -> Bad problem
     | Ok(Error errors) -> Bad(Diagnostics.text errors)
@@ -463,8 +463,7 @@ let private proveGiven (state: State) (rule: string) : Outcome =
 
 let private prove (state: State) (arguments: JsonNode) : Outcome =
     let rule = str arguments["rule"]
-    let full = not (isNull arguments["full"]) && arguments["full"].GetValue<bool>()
-    if not (isNull rule) then proveGiven state rule else proveNamed state full
+    if not (isNull rule) then proveGiven state rule else proveNamed state
 
 // ---- mutate
 

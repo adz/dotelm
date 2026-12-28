@@ -254,7 +254,7 @@ let ``answers survive unrelated changes but not a changed dependency`` () =
     let known = Proving.Known []
     let a = property "import Other\np : Int -> Bool\np n = Other.f n < 3"
     let b body = source "Other" ("module Other exposing (f)\nf : Int -> Int\nf n = " + body)
-    let check sources = Proofs.runWith known false own sources
+    let check sources = Proofs.runWith known own sources
     let first = [ a; b "modBy 3 n" ]
     Assert.Equal(Checks.Verdict.Proved, (check first).Answers.Head.Verdict)
     // It counts the questions that the solver did not have to answer again.
@@ -352,15 +352,15 @@ let ``a changed type provider invalidates an answer without a value dependency``
     let known = Proving.Known []
     let law = property "import Types exposing (Foo(..))\np : Foo -> Bool\np value = value == A"
     let types cases = source "Types" ("module Types exposing (Foo(..))\ntype Foo = " + cases)
-    let first = Proofs.runWith known false own [ law; types "A" ]
+    let first = Proofs.runWith known own [ law; types "A" ]
     Assert.Equal(Checks.Verdict.Proved, first.Answers.Head.Verdict)
-    let changed = Proofs.runWith known false own [ law; types "A | B" ]
+    let changed = Proofs.runWith known own [ law; types "A | B" ]
     Assert.Equal(0, changed.Reused)
     Assert.Equal(Checks.Verdict.Refuted, changed.Answers.Head.Verdict)
     Assert.Equal(Some "B", changed.Answers.Head.Counterexample)
 
 [<Fact>]
-let ``quick checks prove long calculations and constant inputs without sampling`` () =
+let ``long calculations and constant inputs are proved without sampling`` () =
     let sources = [
         property (
             "identity : Int -> Int\nidentity number = number"
@@ -369,7 +369,7 @@ let ``quick checks prove long calculations and constant inputs without sampling`
             + "constant : Bool\nconstant = identity 0 == identity 0\n"
         )
     ]
-    let report = Proofs.quick sources
+    let report = Proofs.run sources
     let variable = report.Answers |> List.find (fun answer -> answer.Property.Name = "variable")
     let constant = report.Answers |> List.find (fun answer -> answer.Property.Name = "constant")
     Assert.Equal(Checks.Verdict.Proved, variable.Verdict)
@@ -377,36 +377,12 @@ let ``quick checks prove long calculations and constant inputs without sampling`
     Assert.Equal(0, constant.Samples)
 
 [<Fact>]
-let ``quick checks settle cheap laws before starting many isolated samplers`` () =
-    let expensive =
-        [
-            for index in 0..15 ->
-                $"costly{index} : Int -> Int -> Bool\ncostly{index} first second = List.all (\\value -> value >= 0) [ first, second ]\n"
-        ]
-        |> String.concat "\n"
-
-    let sources = [
-        property (
-            "import List\n"
-            + expensive
-            + "zero : Bool\nzero = List.all (\\value -> value >= 0) []\n"
-            + "small : Int -> Bool\nsmall number = List.all (\\value -> value >= 0) [ number ]\n"
-        )
-    ]
-
-    let report = Proofs.quick sources
-    let small = report.Answers |> List.find (fun answer -> answer.Property.Name = "small")
-    let zero = report.Answers |> List.find (fun answer -> answer.Property.Name = "zero")
-    Assert.True(small.Verdict = Checks.Verdict.Refuted, small.Diagnostic.Found)
-    Assert.True(zero.Verdict = Checks.Verdict.Proved, zero.Diagnostic.Found)
-
-[<Fact>]
 let ``resident checked snapshots keep property answers across edits`` () =
     let known = Proving.Known []
     let law = property "p : Int -> Bool\np n = modBy 3 n < 3"
-    Assert.Equal(Checks.Verdict.Proved, (Proofs.runWith known false own [ law ]).Answers.Head.Verdict)
-    Assert.True((Proofs.runWith known false own [ law ]).Reused > 0)
-    let report = Proofs.runWith known false own [ property "p : Int -> Bool\np n = modBy 4 n < 3" ]
+    Assert.Equal(Checks.Verdict.Proved, (Proofs.runWith known own [ law ]).Answers.Head.Verdict)
+    Assert.True((Proofs.runWith known own [ law ]).Reused > 0)
+    let report = Proofs.runWith known own [ property "p : Int -> Bool\np n = modBy 4 n < 3" ]
     Assert.Equal(0, report.Reused)
     Assert.Equal(Checks.Verdict.Refuted, report.Answers.Head.Verdict)
 
@@ -445,12 +421,6 @@ let ``a type rule holds for values made only by functions proved to keep it``
     )
     let maker = report.Answers |> List.find (fun answer -> answer.Property.Name = "make/Gauge.invariant1")
     Assert.Equal(Checks.Verdict.Proved, maker.Verdict)
-
-[<Fact>]
-let ``a z3 time-out is still checking in the quick tier and tested not proved in the full tier`` () =
-    Assert.Equal(Checks.Reason.QuickTimeBudget, Checks.Reason.inTier true Checks.Reason.SolverTimeout)
-    Assert.Equal(Checks.Reason.SolverTimeout, Checks.Reason.inTier false Checks.Reason.SolverTimeout)
-    Assert.True(Checks.Reason.isDeferred (Checks.Reason.inTier true Checks.Reason.SolverTimeout))
 
 /// Elm's `//` as the runtime runs it: by 0 gives 0, the smallest Int by -1 faults, otherwise it truncates toward zero.
 [<Theory>]

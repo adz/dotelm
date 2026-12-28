@@ -172,7 +172,7 @@ dotelm prepare
 ## prove
 
 ```text
-dotelm prove --project DIR [--full] [--format text|json] [--library DIR]...
+dotelm prove --project DIR [--format text|json] [--library DIR]...
     [--review FILE [--since REF]]
     Checks type rules and exposed Bool properties. --review writes what changed in rules, conditions and checks since
     the git commit REF, or lists them all without --since. Exit 0: all proved; 1: refuted or unknown; 2: request error.

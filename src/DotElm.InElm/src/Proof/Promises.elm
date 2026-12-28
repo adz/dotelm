@@ -40,7 +40,6 @@ type alias Proofs =
     , reviewed : Set String
     , summaries : Dict TypeName (List ( Expr, Expr ))
     , assumptions : Dict TypeName Expr
-    , quick : Bool
     }
 
 
@@ -819,7 +818,6 @@ propagate proofs propagation result =
                 if
                     result.verdict
                         /= Model.Proved
-                        && not proofs.quick
                         && not (Dict.isEmpty proofs.summaries)
                 then
                     let
@@ -1017,13 +1015,7 @@ finish world modules prepared before =
             , trusted = world.trusted
             , reviewed = world.reviewed
             , summaries = Dict.empty
-            , assumptions =
-                if world.isQuick then
-                    Dict.empty
-
-                else
-                    rules.assumptions
-            , quick = world.isQuick
+            , assumptions = rules.assumptions
             }
 
         errors =

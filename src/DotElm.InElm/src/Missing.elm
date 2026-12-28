@@ -596,8 +596,7 @@ buildBaseline request =
                     let
                         world =
                             Proving.worldOf
-                                { isQuick = False
-                                , contents = request.catalog.contents
+                                { contents = request.catalog.contents
                                 , paths = request.paths
                                 , make = request.make
                                 }

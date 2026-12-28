@@ -22,7 +22,7 @@ let private withProject (sources: SourceFile list) (action: string -> 'answer) =
 let private review (sources: SourceFile list) (title: string) (earlier: string) =
     withProject sources (fun folder ->
         quickCompiler.Force() |> ignore
-        Proving.review false (TestSurroundings.current ()) folder own sources title earlier
+        Proving.review (TestSurroundings.current ()) folder own sources title earlier
         |> DotElm.Cli.Host.run
         |> Result.defaultWith failwith
         |> Result.defaultWith (Diagnostics.text >> failwith))
@@ -127,7 +127,7 @@ let ``a review since a commit compares with the rules at that commit`` () =
         git folder.FullName [ "-c"; "user.name=test"; "-c"; "user.email=test@invalid"; "commit"; "-qm"; "rule" ]
         write "True"
         let path = Path.Combine(folder.FullName, "review.md")
-        let code, _, _ = run [ "prove"; "--project"; folder.FullName; "--full"; "--review"; path; "--since"; "HEAD" ]
+        let code, _, _ = run [ "prove"; "--project"; folder.FullName; "--review"; path; "--since"; "HEAD" ]
         let text = File.ReadAllText path
         Assert.Contains("Rule review: changes since HEAD", text)
         Assert.Contains("potentially weakened rule: Counter.Counter.invariant1", text)
@@ -174,8 +174,7 @@ let ``a review since an unknown commit says so`` () =
         )
         git folder.FullName [ "init"; "-q" ]
         let path = Path.Combine(folder.FullName, "review.md")
-        let code, _, _ =
-            run [ "prove"; "--project"; folder.FullName; "--full"; "--review"; path; "--since"; "no-such-commit" ]
+        let code, _, _ = run [ "prove"; "--project"; folder.FullName; "--review"; path; "--since"; "no-such-commit" ]
         Assert.Equal(2, code)
         Assert.False(File.Exists path)
     finally

@@ -33,7 +33,7 @@ let private proveText script text =
         File.WriteAllText(path, property.Text)
         let surroundings = { current () with Z3 = Some program }
         let report =
-            Proving.prove (Proving.Known []) false surroundings folder.FullName own [ property ]
+            Proving.prove (Proving.Known []) surroundings folder.FullName own [ property ]
             |> Host.run
             |> Result.defaultWith failwith
             |> Result.defaultWith (Diagnostics.text >> failwith)

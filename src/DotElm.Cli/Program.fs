@@ -25,7 +25,7 @@ let private options (arguments: string list) : Options option =
     let rec read (found: Options) arguments =
         match arguments with
         | [] -> Some found
-        | ("--fresh" | "--full" | "--short-paths" as name) :: rest
+        | ("--fresh" | "--short-paths" as name) :: rest
         | ("--release" | "--watch" | "--all" | "--alone" | "--stay" | "--aot" as name) :: rest ->
             read (found.Add(name, "")) rest
         | ("--library" | "--assembly" as name) :: value :: rest -> read (add name value found) rest
@@ -359,7 +359,7 @@ let private reviewBefore (options: Options) library surroundings : Result<string
             |> Result.bind (fun archive ->
                 Formats.Tar.TarFile.ExtractToDirectory(new MemoryStream(archive), folder, false)
                 let earlier = read (Project.checks folder)
-                match Proving.review false surroundings folder library earlier "" "[]" |> Host.run with
+                match Proving.review surroundings folder library earlier "" "[]" |> Host.run with
                 | Error reason -> Error reason
                 | Ok(Error problems) ->
                     Error(
@@ -394,7 +394,7 @@ let private releaseGate (options: Options) surroundings =
         Say.asideLine reason
         false
     | Ok exceptions ->
-        match Proving.prove (Proving.Known []) false surroundings project library sources |> orFail with
+        match Proving.prove (Proving.Known []) surroundings project library sources |> orFail with
         | Error problems ->
             Say.aside (Diagnostics.text problems)
             false
@@ -834,18 +834,17 @@ let private serveAgent (options: Options) (surroundings: Surroundings) =
 let private proveRules (options: Options) (surroundings: Surroundings) format =
     let project, library = options["--project"], libraryOf options
     let sources = read (Project.checks project)
-    let isQuick = not (options.ContainsKey "--full")
     let answered () =
         match Map.tryFind "--review" options with
         | None ->
-            Proving.prove (Proving.Known []) isQuick surroundings project library sources
+            Proving.prove (Proving.Known []) surroundings project library sources
             |> orFail
             |> Result.map (fun report -> report, None)
         | Some path ->
             match reviewBefore options library surroundings with
             | Error reason -> raise (Host.GivenUp reason)
             | Ok(before, title) ->
-                Proving.review isQuick surroundings project library sources title before
+                Proving.review surroundings project library sources title before
                 |> orFail
                 |> Result.map (fun (report, review) -> report, Some(path, review.Text))
     if sources |> List.countBy _.Id |> List.exists (fun (_, count) -> count > 1) then

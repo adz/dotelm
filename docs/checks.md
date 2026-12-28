@@ -27,8 +27,6 @@ increment n =
   and explicitly marked as a prover bug.
 - **Tested, not proved (Q004):** compiled sampling found no failure, but no proof was established. Bounded-list
   answers say so explicitly: "proved up to 3 list elements". Passing samples alone is never a proof.
-- **Still checking (Q005):** the quick tier ran out of time or work. A resident host can schedule a full check off the
-  feedback path and replace this with Q001, Q002 or Q004. A one-shot request does not do this by itself.
 - **Not checked (Q006):** nothing ran, or no case met what the rule requires, so nothing is known;
   the diagnostic says why. `dotelm check` counts these as `NOT CHECKED`. Write a test of what the rule says.
 - **Proved, but not about your code (Q007):** the proof would hold whatever the code did, because the check uses no
@@ -190,12 +188,12 @@ proof for arbitrary lists. Pattern-based laws and bounded recursive library trav
 evaluation limits may leave them unknown. Bounded symbolic tree proofs are not yet attempted.
 
 Recursive data is sampled in compiled code in a killable worker. Shapes are ordered by total non-nullary constructors
-and list cells, up to size 3 in full checks and 1 in quick checks. The bound covers the whole argument tuple, including
+and list cells, up to size 3. The bound covers the whole argument tuple, including
 mutually recursive/parameterised types and recursion through lists, Maybe, records and tuples. Scalar assignments
 include equal and neighbouring integers.
 
-Alongside raw shapes, samples use exposed concrete factories from the defining module: seed values, also in quick mode,
-and full-mode chains of functions with at most one same-type argument and generated data arguments. Size counts public
+Alongside raw shapes, samples use exposed concrete factories from the defining module: seed values,
+and chains of functions with at most one same-type argument and generated data arguments. Size counts public
 construction steps. The same killable replay limits apply, and counterexamples print qualified Elm calls.
 
 No finite value, no value within the bound, and enumeration work limits are separate unknowns. Recursive sampling is
@@ -441,18 +439,15 @@ every rule is listed as new. The review informs and never blocks a build.
 A full check is deliberately incomplete. Reaching a limit gives an unproved answer, never a proof:
 
 - Recursive enumeration: 512 shapes and 20,000 parts. Full sampling: 4,096 cases and a 2,000 ms aggregate deadline per
-  property, plus the worker's per-evaluation timeout. Quick sampling keeps its shared deadline.
+  property, plus the worker's per-evaluation timeout.
 - A case whose calls go deeper than there is room for (F007). How deep that is depends on the computer.
 - Shrinking: 1,024 compiled attempts. Induction: eight arguments, sixteen constructor cases and a two-second step-query
   budget, with the expression and solver limits still applying.
 - 128 core nesting and symbolic evaluation levels; 200,000 expanded expressions before compiled sampling and 20,000 during
   symbolic execution; 256 input-type expansions (instantiated types, not just names).
 - 4,096 symbolic input bits per property.
-- Quick requests: 150 ms of work for the solver per property, and no opening of recursive calls.
 - z3 queries: a wall-clock timeout including input transmission, 1 MiB of term text, 20,000 terms and 512 MiB of memory.
   Expired queries have their whole process tree killed and reaped.
-
-Full checks omit aggregate quick limits. Source checking/lowering takes additional time.
 
 ## Verification report contract
 
@@ -489,13 +484,11 @@ Without `--release`, builds are not gated; an unproved property is a development
 ## Run checks
 
 The `prove` subcommand checks `src/`, `checks/` and `tests/` as separate roots. Module names must be unique across them.
-Use `--project` to select the project, `--full` to remove aggregate quick limits, and `--format` for `text` or `json`.
-`--library` can be repeated for library folders. The default budget is quick.
-Each CLI invocation starts fresh. Hosts can schedule full requests in the background, but this command does not start
-a resident proof worker.
+Use `--project` to select the project, and `--format` for `text` or `json`. `--library` can be repeated for library
+folders. The answers are those of `dotelm check`, but each run starts from nothing.
 
 Exit 0 means every discovered property was proved; 1 means a refutation, unknown or Elm source error; 2 means an invalid
 request, including no properties. Text and version-1 JSON carry path, range, expected, found and hint. Structured status
-codes are Q001, Q002, Q004, Q005, Q006 and Q007.
+codes are Q001, Q002, Q004, Q006 and Q007.
 Q002 includes Elm counterexample arguments and the compiled failure in `found`.
 Q003 is reserved for prover bugs. See [codes.md](codes.md).

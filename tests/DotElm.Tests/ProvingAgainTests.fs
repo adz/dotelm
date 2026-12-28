@@ -48,7 +48,7 @@ let private anew known (sources: SourceFile list) =
     let folder = Directory.CreateTempSubdirectory "dotelm-anew-"
     try
         write folder.FullName sources
-        Proving.prove known false (TestSurroundings.current ()) folder.FullName own sources |> Host.run
+        Proving.prove known (TestSurroundings.current ()) folder.FullName own sources |> Host.run
     finally
         folder.Delete true
 

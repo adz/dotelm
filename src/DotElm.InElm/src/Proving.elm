@@ -29,8 +29,7 @@ another
 one of .NET, and `paths` where each module is.
 -}
 type alias Request =
-    { isQuick : Bool
-    , contents : Dict TypeName GlobalName
+    { contents : Dict TypeName GlobalName
     , paths : Dict ( String, List String ) String
     , make : List Module -> List GlobalName -> String
     , review : Maybe Earlier
@@ -180,14 +179,13 @@ lineOf paths answer =
 -}
 worldOf :
     { request
-        | isQuick : Bool
-        , contents : Dict TypeName GlobalName
+        | contents : Dict TypeName GlobalName
         , paths : Dict ( String, List String ) String
         , make : List Module -> List GlobalName -> String
     }
     -> Provided
     -> World
-worldOf { isQuick, contents, paths, make } { outside, effects } =
+worldOf { contents, paths, make } { outside, effects } =
     let
         -- Our own functions have been looked at, and what they do has been tested against what the prover takes them
         -- for.
@@ -220,6 +218,5 @@ worldOf { isQuick, contents, paths, make } { outside, effects } =
     , reviewed = Dict.keys ours |> Set.fromList
     , foreign = Set.union foreign (Dict.keys contents |> Set.fromList)
     , outside = Dict.keys outside.classes |> Set.fromList
-    , isQuick = isQuick
     , make = make
     }

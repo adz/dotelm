@@ -88,7 +88,6 @@ let ``text and version two JSON agree about a mixed report`` () =
 [<InlineData("Q002", 1, false)>]
 [<InlineData("Q003", 1, false)>]
 [<InlineData("Q004", 0, false)>]
-[<InlineData("Q005", 0, false)>]
 [<InlineData("Q006", 0, false)>]
 [<InlineData("Q007", 0, true)>]
 let ``every policy row has an explicit exit and release decision`` code exit accepted =
@@ -98,7 +97,7 @@ let ``every policy row has an explicit exit and release decision`` code exit acc
 
 [<Fact>]
 let ``only unproved properties admit a reviewed release exception, and a passed fuzz test needs none`` () =
-    for code in [ "Q004"; "Q005"; "Q006" ] do
+    for code in [ "Q004"; "Q006" ] do
         let item = { finding Kind.Proof code "M.law" with ExceptionReason = Some "reviewed domain argument" }
         Assert.True(releaseDecision (report [ item ]))
         Assert.Equal((code = "Q004"), releaseDecision (report [ finding Kind.Fuzz code "M.suite/sampled" ]))

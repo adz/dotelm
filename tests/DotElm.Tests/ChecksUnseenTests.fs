@@ -71,33 +71,6 @@ let ``one contradictory type leaves other types alone`` () =
     Assert.Single named
 
 [<Fact>]
-let ``a warm quick tier settles the diagram answers instead of exhausting its budget`` () =
-    let sources = [
-        source
-            "Room"
-            ("module Room exposing (Booking(..), Room, add, bad, make, taken, wrap)\ntype Room = Room Int Int\ninvariant (Room used size) -> used <= size\ninvariant (Room used size) -> used >= 0 && size <= 500\ntype Booking = Reserved Room | Refused String\ntaken : Room -> Int\ntaken (Room used _) = used\nmake : Int -> Room\nmake n = Room n (n + 1)\nadd : Int -> Room -> Room\nadd n ((Room used size) as r) = if n >= 0 && n <= size - used then Room (used + n) size else r\nbad : Int -> Room\nbad n = Room n 1\nwrap : Room -> Maybe (Room, { value : Room })\nwrap r = Just (r, { value = r })\n")
-        {
-            source
-                "Laws"
-                "module Laws exposing (..)\nimport Room exposing (Room)\nneverLoses : Int -> Room -> Bool\nneverLoses n r = Room.taken (Room.add n r) >= Room.taken r\nfromRule : Room -> Bool\nfromRule r = Room.taken r <= 500\n" with
-                Path = "checks/Laws.elm"
-        }
-    ]
-    let known = Proving.Known []
-    Proofs.runWith known false own sources |> ignore
-    let edited =
-        sources
-        |> List.map (fun s ->
-            if s.Path = "src/Room.elm" then
-                { s with Text = s.Text.Replace("Room n (n + 1)", "Room (n + 1) (n + 2)") }
-            else
-                s)
-    let report = Proofs.runWith known true own edited
-    Assert.DoesNotContain(report.Answers, fun a -> a.Diagnostic.Found.Contains "budget exhausted")
-    Assert.Equal(Checks.Verdict.Proved, (report.Answers |> List.find (fun a -> a.Property.Name = "neverLoses")).Verdict)
-    Assert.Equal(Checks.Verdict.Proved, (report.Answers |> List.find (fun a -> a.Property.Name = "fromRule")).Verdict)
-
-[<Fact>]
 let ``string char and float literals a rule does not look at do not stop the proof`` () =
     let report =
         run [
@@ -146,17 +119,15 @@ let ``sampling text cannot prove that its finite vocabulary covers every string`
     Assert.Equal(Checks.Verdict.Unknown, answer.Verdict)
     Assert.True(answer.Samples > 0)
 
-[<Theory>]
-[<InlineData(false)>]
-[<InlineData(true)>]
-let ``recursive inputs run compiled cases without pretending induction`` quick =
+[<Fact>]
+let ``recursive inputs run compiled cases without pretending induction`` () =
     let laws = {
         source
             "Laws"
             "module Laws exposing (.. )\ntype Tree a = Empty | Fork (Tree a) a (Tree a)\nsize t = case t of\n    Empty -> 0\n    Fork l _ r -> 1 + size l + size r\nbad : Tree Int -> Bool\nbad t = size t /= 1\ngood : Tree Int -> Bool\ngood t = size t >= 0\n" with
             Path = "checks/Laws.elm"
     }
-    let report = Proofs.runWith (Proving.Known []) quick own [ laws ]
+    let report = Proofs.run [ laws ]
     let bad = report.Answers |> List.find (fun a -> a.Property.Name = "bad")
     Assert.Equal(Checks.Verdict.Refuted, bad.Verdict)
     Assert.Contains("Fork", bad.Counterexample.Value)
@@ -276,7 +247,7 @@ let private contractChain implementation relay = [
 ]
 
 [<Fact>]
-let ``quick forwarding proofs compose current proved contracts without expanding implementations`` () =
+let ``forwarding proofs compose current proved contracts without expanding implementations`` () =
     let body = List.foldBack (fun n rest -> $"if n == {n} then cell else {rest}") [ 1..12 ] "cell"
     let sources = [
         source
@@ -289,7 +260,7 @@ let ``quick forwarding proofs compose current proved contracts without expanding
             "Client"
             "module Client exposing (forward)\nimport Cell exposing (Cell)\nimport Relay\nforward : Int -> Cell -> Cell\nforward n cell = Relay.forward n (Relay.forward n cell)\n"
     ]
-    let report = Proofs.quick sources
+    let report = Proofs.run sources
     Assert.DoesNotContain(report.Answers, fun a -> a.Verdict <> Checks.Verdict.Proved)
 
 [<Fact>]
@@ -312,7 +283,7 @@ let ``forwarding contracts prove unmodelled argument work only through the provi
 let ``a three module caller replays failing providers and follows resident changes both ways`` () =
     let known = Proving.Known []
     let check implementation expected =
-        let report = Proofs.runWith known false own (contractChain implementation "Cell.make n")
+        let report = Proofs.runWith known own (contractChain implementation "Cell.make n")
         for home in [ "Cell"; "Relay"; "Client" ] do
             let name = if home = "Cell" then "make/Cell.invariant1" else "forward/Cell.invariant1"
             let result =
@@ -349,7 +320,7 @@ let ``unknown providers stay conditional through a three module chain`` () =
             contractChain "Cell 0" "Cell.make 0", Checks.Verdict.Proved
             sources, Checks.Verdict.Unknown
         ] do
-        let report = Proofs.runWith known false own sources
+        let report = Proofs.runWith known own sources
         for home in [ "Relay"; "Client" ] do
             let result =
                 report.Answers
@@ -373,21 +344,3 @@ let ``a refuted value without arguments omits the arguments part`` () =
     Assert.Equal(Checks.Verdict.Refuted, answer.Verdict)
     Assert.DoesNotContain("arguments", answer.Diagnostic.Found)
     Assert.True(answer.Counterexample.IsNone)
-
-[<Fact>]
-let ``cheap properties placed after an expensive one are still answered in the quick tier`` () =
-    let laws = {
-        source
-            "Laws"
-            "module Laws exposing (..)\nexpensive : Int -> Int -> Bool\nexpensive a b = not (a > 0 && b > 0 && a < 1000 && b < 1000) || a * b == b * a\ncheapProved : Int -> Bool\ncheapProved n = n == n\ncheapRefuted : Int -> Bool\ncheapRefuted n = n /= 1\ncheapAlsoProved : Int -> Bool\ncheapAlsoProved n = not (n > 100) || n > 0\n" with
-            Path = "checks/Laws.elm"
-    }
-    let report = Proofs.quick [ laws ]
-    let verdict name = (report.Answers |> List.find (fun a -> a.Property.Name = name)).Verdict
-    Assert.Equal(Checks.Verdict.Proved, verdict "cheapProved")
-    Assert.Equal(Checks.Verdict.Refuted, verdict "cheapRefuted")
-    Assert.Equal(Checks.Verdict.Proved, verdict "cheapAlsoProved")
-    Assert.DoesNotContain(
-        report.Answers,
-        fun a -> a.Property.Name.StartsWith "cheap" && a.Diagnostic.Found.Contains "budget exhausted"
-    )

@@ -68,7 +68,7 @@ let private answers () =
             let path = Path.Combine(folder.FullName, path)
             Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
             File.WriteAllText(path, text)
-        let _, output, errors = invoke [ "prove"; "--project"; folder.FullName; "--full"; "--format"; "json" ]
+        let _, output, errors = invoke [ "prove"; "--project"; folder.FullName; "--format"; "json" ]
         Assert.True((errors = ""), errors)
         use found = JsonDocument.Parse output
         [

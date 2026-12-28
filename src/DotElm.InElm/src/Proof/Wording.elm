@@ -20,12 +20,6 @@ reasonText reason =
                 ++ String.fromInt terms
                 ++ " terms); simplify the property"
 
-        QuickTimeBudget ->
-            "quick request time budget exhausted"
-
-        QuickCompilationBudget ->
-            "quick request compilation-work budget exhausted; use a full check"
-
         SolverTimeout ->
             "z3 exceeded its per-property time limit"
 
@@ -296,12 +290,6 @@ lastWord { verdict, reason, met } =
         ( Unknown, Just (ProverBug _) ) ->
             ( "Q003", "unknown", "Report the prover bug; the sampled cases are not a proof." )
 
-        ( Unknown, Just QuickTimeBudget ) ->
-            stillChecking
-
-        ( Unknown, Just QuickCompilationBudget ) ->
-            stillChecking
-
         ( Unknown, _ ) ->
             if met == 0 then
                 ( "Q006"
@@ -314,8 +302,3 @@ lastWord { verdict, reason, met } =
                 , "tested, not proved"
                 , "The rule is useful as it is. Only a release asks for a proof, or for an approved exception."
                 )
-
-
-stillChecking : ( String, String, String )
-stillChecking =
-    ( "Q005", "still checking", "Run a full check to settle this property." )

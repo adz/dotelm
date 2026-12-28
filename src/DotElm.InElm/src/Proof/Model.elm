@@ -46,8 +46,6 @@ type alias Plan =
 
 type Reason
     = TermBudget Int Int
-    | QuickTimeBudget
-    | QuickCompilationBudget
     | SolverTimeout
     | SolverUndecided
     | FunctionModelUnconfirmed

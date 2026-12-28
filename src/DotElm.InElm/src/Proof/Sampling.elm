@@ -311,10 +311,7 @@ casesOf world plan =
             List.length plan.sizes
 
         count =
-            if world.isQuick then
-                8
-
-            else if sizes == 0 then
+            if sizes == 0 then
                 64
 
             else

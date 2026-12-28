@@ -11,9 +11,9 @@ open Xunit
 
 let private folder name = Path.Combine(__SOURCE_DIRECTORY__, "fixtures", "answers", name)
 
-/// Runs `prove --full` as a user would: each answer's code, property and message.
+/// Runs `prove` as a user would: each answer's code, property and message.
 let private readReport name =
-    let arguments = [| "prove"; "--project"; folder name; "--full"; "--format"; "json" |]
+    let arguments = [| "prove"; "--project"; folder name; "--format"; "json" |]
     let _, output, problems = Screen.capture (fun () -> Program.main arguments)
     use document = JsonDocument.Parse output
     let report = document.RootElement
@@ -84,7 +84,7 @@ let ``every decided answer matches its committed answer`` (name: string) =
 
 [<Fact>]
 let ``undecided answers may change but decided ones may not`` () =
-    Assert.Empty(mismatches [ "Q004 a"; "Q001 b" ] [ "Q005 a"; "Q001 b" ])
+    Assert.Empty(mismatches [ "Q004 a"; "Q001 b" ] [ "Q006 a"; "Q001 b" ])
     Assert.NotEmpty(mismatches [ "Q004 a" ] [ "Q001 a" ])
     Assert.NotEmpty(mismatches [ "Q002 a" ] [ "Q004 a" ])
     Assert.NotEmpty(mismatches [ "Q001 a" ] [ "Q001 a"; "Q001 c" ])
