@@ -62,6 +62,7 @@
     <Compile Include="MessageTests.fs" />
     <Compile Include="SettingsTests.fs" />
     <Compile Include="FileSystemTests.fs" />
+    <Compile Include="SimulatedDiskTests.fs" />
     <Compile Include="TestWorkerFixtures.fs" />
     <Compile Include="VerificationReportTests.fs" />
     <Compile Include="VerificationTests.fs" />

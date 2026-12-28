@@ -103,6 +103,34 @@ let ``what wakes at one moment wakes in any order, and what wakes earlier goes f
     let found = [ for seed in 1L .. 50L -> woken seed ] |> List.distinct |> List.sort
     Assert.Equal<string list list>([ [ "a"; "b"; "late" ]; [ "b"; "a"; "late" ] ], found)
 
+/// Each process does some work on other threads, which takes a different time in each run, and tells of it.
+[<Fact>]
+let ``work of a simulated service is one step, however long it takes`` () =
+    let told (seed: int64) =
+        let story = List<string>()
+        let slow name : Work<Unit> =
+            let work =
+                Axial.Flow.attemptBlocking (fun _ ->
+                    Threading.Thread.Sleep(Random.Shared.Next 3)
+                    lock story (fun () -> story.Add name)
+                    Unit())
+                |> Axial.Flow.mapError _.Message
+            Task<_, _>(Flows.Simulated work)
+        let three name =
+            slow (name + "1") |> andThen (fun _ -> slow (name + "2")) |> andThen (fun _ -> slow (name + "3"))
+        let work =
+            [ "a"; "b"; "c" ]
+            |> List.map (fun name -> spawn (three name) |> andThen (fun _ -> now Unit))
+            |> List.reduce (fun first next -> first |> andThen (fun _ -> next))
+            |> andThen (fun _ -> sleep 10.)
+        run (ordered seed) work |> ignore
+        List.ofSeq story
+    let stories () = [ for seed in 1L .. 30L -> told seed ]
+    let first = stories ()
+    Assert.All(first, fun story -> Assert.Equal(9, story.Length))
+    Assert.Equal<string list list>(first, stories ())
+    Assert.True((List.distinct first).Length > 10, "All seeds tell nearly the same.")
+
 /// What one process of the scenario does, one after the other.
 type private Doing =
     | Opening

@@ -4,6 +4,7 @@ namespace DotElm.Files
 
 open System
 open System.IO
+open System.Runtime.InteropServices
 open System.Text
 open Axial
 open Axial.FileSystem
@@ -17,10 +18,36 @@ do ()
 type Disk = {
     FileSystem: IFileSystem
     Turn: FlowSemaphore
+    IsSimulated: bool
+    /// Puts the names in a folder on the disk. Flushing a file does not do that for a new name or a removal.
+    FlushFolder: string -> unit
 } with
 
     interface IHasFileSystem with
         member disk.FileSystem = disk.FileSystem
+
+module private Folders =
+    [<DllImport("libc", EntryPoint = "open", SetLastError = true)>]
+    extern int private openFolder([<MarshalAs(UnmanagedType.LPUTF8Str)>] string path, int flags)
+    [<DllImport("libc", EntryPoint = "fsync", SetLastError = true)>]
+    extern int private flush(int handle)
+    [<DllImport("libc", EntryPoint = "close")>]
+    extern int private close(int handle)
+
+    /// .NET opens no folder, so this asks the system itself. Windows keeps its names in a journal of its own.
+    let flushed (path: string) =
+        if not (OperatingSystem.IsWindows()) then
+            let failed () =
+                raise (
+                    IOException
+                        $"The folder {path} could not be put on the disk: {Marshal.GetLastPInvokeErrorMessage()}"
+                )
+            let folder = openFolder (path, 0)
+            if folder < 0 then failed ()
+            try
+                if flush folder <> 0 then failed ()
+            finally
+                close folder |> ignore
 
 module private Lines =
     let private lineBreak = byte '\n'
@@ -55,8 +82,18 @@ module private Lines =
 type FileSystem =
     [<AddsServices>]
     static member Services(services: Services) =
+        FileSystem.On(services, Axial.FileSystem.FileSystem.live, false, Folders.flushed)
+
+    /// For a run that a seed decides: the disk is the given one.
+    static member Services(services: Services, disk: SimulatedDisk) =
+        FileSystem.On(services, disk.FileSystem, true, disk.FlushFolder)
+
+    static member private On(services: Services, fileSystem, isSimulated, flushFolder) =
         match Semaphore.make 1 |> Flow.run () with
-        | Exit.Success turn -> services.With<Disk>({ FileSystem = Axial.FileSystem.FileSystem.live; Turn = turn })
+        | Exit.Success turn ->
+            services.With<Disk>(
+                { FileSystem = fileSystem; Turn = turn; IsSimulated = isSimulated; FlushFolder = flushFolder }
+            )
         | Exit.Failure cause -> invalidOp $"No semaphore: {cause}"
 
     /// Text that isn't text is a failure, and never quietly becomes other text.
@@ -80,10 +117,11 @@ type FileSystem =
         Task<_, _>(
             Flow.envWith (fun (world: World) -> world.Get<Disk>())
             |> Flow.bind (fun disk ->
-                work
+                let work = work |> Flow.localEnv (fun (_: World) -> disk)
+                // On other threads, as all work with files.
+                (if disk.IsSimulated then Flows.Simulated work else work)
                 |> Semaphore.withPermit disk.Turn
-                |> Flow.mapError (fun reason -> $"{what} {path}: {reason}")
-                |> Flow.localEnv (fun _ -> disk))
+                |> Flow.mapError (fun reason -> $"{what} {path}: {reason}"))
         )
 
     static member private Blocking(work: IFileSystem -> 'A) : Flow<Disk, string, 'A> =
@@ -97,6 +135,16 @@ type FileSystem =
             | null
             | "" -> ()
             | folder -> fileSystem.CreateDirectory folder)
+
+    /// For a file that has a new name, or none any more.
+    static member private Settled(path: string) =
+        Flow.env
+        |> Flow.bind (fun (disk: Disk) ->
+            FileSystem.Blocking(fun fileSystem ->
+                match Path.GetDirectoryName(fileSystem.GetFullPath path) with
+                | null
+                | "" -> ()
+                | folder -> disk.FlushFolder folder))
 
     /// Nothing when there is no such file.
     static member private Existing(path: string) =
@@ -149,6 +197,7 @@ type FileSystem =
             let! bytes = FileSystem.Bytes text |> Flow.fromResult
             do! FileSystem.Folder path
             do! Files.writeAtomic path bytes |> Flow.mapError string
+            do! FileSystem.Settled path
             return Unit()
         }
         FileSystem.Work("writing", path, work)
@@ -157,8 +206,11 @@ type FileSystem =
     static member Delete(path: string) =
         let work =
             FileSystem.Blocking(fun fileSystem ->
-                if fileSystem.FileExists path then fileSystem.DeleteFile path
-                Unit())
+                let isThere = fileSystem.FileExists path
+                if isThere then fileSystem.DeleteFile path
+                isThere)
+            |> Flow.bind (fun wasThere -> if wasThere then FileSystem.Settled path else Flow.succeed ())
+            |> Flow.map Unit
         FileSystem.Work("deleting", path, work)
 
     [<Elm("FileSystem.names"); Needs(typeof<Disk>)>]

@@ -35,13 +35,15 @@ type Seed(number: int64) =
     static member internal IsUsed = isUsed
     member _.Number = number
     /// A number below the limit.
-    member internal _.Pick(limit: int) = int (next () % uint64 limit)
+    member _.Pick(limit: int) = int (next () % uint64 limit)
     member internal _.Any() = int64 (next () >>> 1)
 
 /// Runs what is ready one at a time, whoever's thread that is on: in the order it came, or in the one of a seed.
 type internal Turns(seed: Seed voption) =
     let inOrder = ConcurrentQueue<Action>()
     let ready = List<Action>()
+    // What was ready when work of the simulation began on another thread. It waits until that is back.
+    let held = Stack<Action array>()
     let signal = new SemaphoreSlim 0
     let picked (seed: Seed) =
         lock ready (fun () ->
@@ -61,6 +63,12 @@ type internal Turns(seed: Seed voption) =
             | true, work -> work
             | _ -> null
     member _.Arrival: Task = signal.WaitAsync()
+    member _.IsHolding = lock ready (fun () -> held.Count > 0)
+    member _.Hold() =
+        lock ready (fun () ->
+            held.Push(ready.ToArray())
+            ready.Clear())
+    member _.LetGo() = lock ready (fun () -> ready.AddRange(held.Pop()))
     member _.Add work =
         if seed.IsSome then lock ready (fun () -> ready.Add work) else inOrder.Enqueue work
         if signal.CurrentCount = 0 then signal.Release() |> ignore
@@ -166,6 +174,7 @@ and [<Sealed>] Run(services: Services, outer: CancellationToken) =
     member _.Services = services
     /// Whether a seed decides the order. Then others may go first at every step.
     member internal _.IsOrdered = decided.IsSome
+    member internal _.Turns = turns
     member internal _.Stop: CancellationToken = all.Token
     member internal _.Troubles = troubles
 
@@ -331,7 +340,7 @@ and [<Sealed>] Run(services: Services, outer: CancellationToken) =
             if not (turns.Drain()) then
                 if Volatile.Read &processes > Volatile.Read &waiting then
                     // Something outside takes real time. Its end comes at another moment in each run.
-                    if decided.IsSome && not all.IsCancellationRequested then
+                    if decided.IsSome && not turns.IsHolding && not all.IsCancellationRequested then
                         this.Trouble(
                             InvalidOperationException
                                 "With a seed, nothing may wait for the real world, as a file, a network or another \
@@ -542,6 +551,23 @@ type Flows =
             let all = work |> Flow.exit |> Flow.map keep
             // Axial runs what is to be done at an exit without the cancellation.
             Flow.succeed () |> Flow.onExit (fun _ -> all) |> Flow.bind (fun () -> Flow.ofExit result.Value))
+
+    /// Work that a simulated service does on another thread, such as a disk of the test's own. With a seed everything
+    /// else stands still until it is back, so that it is one step however long it takes.
+    static member Simulated(work: Flow<World, 'X, 'A>) : Flow<World, 'X, 'A> =
+        Flow.env
+        |> Flow.bind (fun (world: World) ->
+            if world.Process.Run.IsOrdered then
+                let turns = world.Process.Run.Turns
+                turns.Hold()
+                work
+                |> Flow.exit
+                |> Flow.map (fun exit ->
+                    turns.LetGo()
+                    exit)
+                |> Flow.bind Flow.ofExit
+            else
+                work)
 
     /// Starts some work each time a period has gone by, for ever.
     static member Every(period: float, work: Task<'N, Unit>) : Task<'X, 'A> =

@@ -6,6 +6,7 @@
     <PackageReference Include="Axial.Guardrails" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="SimulatedDisk.fs" />
     <Compile Include="FileSystem.fs" />
     <PackageReference Include="Axial.FileSystem" />
     <ProjectReference Include="../../src/DotElm.Core/DotElm.Core.csproj" />

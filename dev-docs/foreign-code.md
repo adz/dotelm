@@ -32,6 +32,10 @@ A `Task` is an Axial `Flow` (`src/DotElm.Tasks/Running.fs`), so that there is on
   each effect something else may. The same seed gives the same run on every computer. Messages still reach the program's
   logic in the order they were sent. Waiting for something real is a fault then, as its end would come at another moment
   each time. `OrderTests.fs` runs 500 storms of processes that open, fail and are stopped this way.
+- A simulated service may still work on another thread, inside `Flows.Simulated`: everything else stands still until it is
+  back. `SimulatedDisk` in `packages/filesystem` is the first. It keeps apart what is written and what is safe, and the
+  power can go off in place of any change. A new file is safe with its first flush, as on ext4, XFS and Btrfs; a new name
+  and a removal are safe once the folder is flushed too, which `FileSystem.write` and `delete` do.
 - A stopped process goes no further than its next step. Axial leaves that to each step.
 
 ## Inside and outside
