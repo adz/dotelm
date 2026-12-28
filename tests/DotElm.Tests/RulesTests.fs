@@ -31,6 +31,55 @@ let ``four piped calls have four obligations combining every required condition`
     Assert.Equal(4, calls.Length)
     Assert.Contains(calls, fun answer -> answer.Verdict = Checks.Verdict.Refuted)
 
+/// A function handed to another one only has to be safe for what that one gives it.
+[<Fact>]
+let ``a function given to a small one needs its condition only where it is called`` () =
+    let report =
+        Proofs.run [
+            source
+                "Halves"
+                """module Halves exposing (..)
+half : Int -> Int
+half number =
+    requires number > 1
+    ensures result > 0
+    number // 2
+guarded : Maybe Int -> Maybe Int
+guarded found =
+    requires Maybe.withDefault 2 found > 1
+    found |> Maybe.map half
+written : Maybe Int -> Maybe Int
+written found =
+    requires Maybe.withDefault 2 found > 1
+    found |> Maybe.map (\number -> half number + half number)
+open : Maybe Int -> Maybe Int
+open found =
+    found |> Maybe.map half
+handed : Maybe Int -> Maybe Int
+handed found =
+    requires Maybe.withDefault 2 found > 1
+    Maybe.map half (found |> Maybe.map (\number -> number - 1))
+kept : (Int -> Int) -> Int -> Int
+kept change number =
+    requires number > 5
+    change number
+broken : Int
+broken =
+    kept half 3
+unused : Int
+unused =
+    always 1 (half 0)
+"""
+        ]
+    let verdicts caller =
+        report.Answers
+        |> List.filter (fun answer -> answer.Property.Name.StartsWith(caller + "/requires"))
+        |> List.map _.Verdict
+    Assert.Equal<Checks.Verdict list>([ Checks.Verdict.Proved ], verdicts "guarded")
+    Assert.Equal<Checks.Verdict list>([ Checks.Verdict.Proved; Checks.Verdict.Proved ], verdicts "written")
+    for caller in [ "open"; "handed"; "broken"; "unused" ] do
+        Assert.True(List.contains Checks.Verdict.Refuted (verdicts caller), $"{caller}\n{Checks.text report}")
+
 type private CallProgram =
     | Number of int
     | Nested of CallProgram

@@ -1,8 +1,8 @@
-module Inlining exposing (bind, called, highest, inline, isTrivial, writtenOut)
+module Inlining exposing (bind, called, highest, inline, inlineOnly, isTrivial, writtenOut)
 
 {-| Writes a small function out where it is given a function, as in `parsed |> andThen (\value -> ...)`. Compiled code
 then makes no function value and has no call through one. The value, the faults and the order of calls stay the
-same. Proofs read the original.
+same. Proofs read the original, and only look for the calls that need a condition in what is written out.
 -}
 
 import Checked exposing (GlobalName, ModuleId, Type(..), TypeName, VariableInfo, each, typeName)
@@ -556,7 +556,14 @@ copyable home name given known =
 {-| The modules to compile.
 -}
 inline : List Module -> List Module
-inline modules =
+inline =
+    inlineOnly { isWritten = \_ -> True, isChanged = \_ -> True }
+
+
+{-| `isWritten` says which functions may be written out, and `isChanged` in which definitions.
+-}
+inlineOnly : { isWritten : Definition -> Bool, isChanged : Definition -> Bool } -> List Module -> List Module
+inlineOnly { isWritten, isChanged } modules =
     let
         known =
             modules |> List.concatMap knownIn |> Dict.fromList
@@ -567,8 +574,19 @@ inline modules =
                     (\( isRecursive, members ) ->
                         members
                             |> List.map
-                                (\definition -> ( typeName definition.name, knownOf item isRecursive definition ))
+                                (\definition ->
+                                    ( typeName definition.name
+                                    , definition |> knownOf item isRecursive |> written definition
+                                    )
+                                )
                     )
+
+        written definition found =
+            if isWritten definition then
+                found
+
+            else
+                { found | small = Nothing }
 
         inModule item =
             { item | definitions = definitionsOf item }
@@ -585,7 +603,11 @@ inline modules =
                 |> Tuple.first
 
         inDefinition item definition last =
-            rewrite known item.home definition.body last
-                |> Tuple.mapFirst (\body -> { definition | body = body })
+            if isChanged definition then
+                rewrite known item.home definition.body last
+                    |> Tuple.mapFirst (\body -> { definition | body = body })
+
+            else
+                ( definition, last )
     in
     modules |> List.map inModule

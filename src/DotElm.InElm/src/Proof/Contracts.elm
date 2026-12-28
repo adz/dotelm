@@ -19,6 +19,7 @@ import Core
         , Parameter
         )
 import Dict exposing (Dict)
+import Inlining
 import Proof.Model as Model exposing (Contract, Modules)
 import Set exposing (Set)
 import Syntax exposing (ConditionKind(..), Range(..))
@@ -1314,6 +1315,26 @@ flattenDefinitions groups =
     groups |> List.concatMap Tuple.second
 
 
+{-| The modules with small functions written out where they are given a function that needs a condition. In
+`found |> Maybe.map half`, `half` is only called with what `found` has, and what is written out shows that. A function
+with a condition of its own, or that calls one, stays a call, so that none is lost or asked twice.
+-}
+withFunctionsPlaced : Dict TypeName (List Contract) -> Modules -> Modules
+withFunctionsPlaced byFunction modules =
+    let
+        needsCondition definition =
+            references definition.body |> Set.toList |> List.any (\name -> Dict.member name byFunction)
+
+        choice =
+            { isWritten =
+                \definition ->
+                    not (Dict.member (typeName definition.name) byFunction || needsCondition definition)
+            , isChanged = needsCondition
+            }
+    in
+    List.map2 Tuple.pair (Dict.keys modules) (Inlining.inlineOnly choice (Dict.values modules)) |> Dict.fromList
+
+
 findCalls :
     Dict TypeName (List Contract)
     -> Modules
@@ -1331,7 +1352,7 @@ findCalls byFunction original prepared state =
                 |> Set.fromList
 
         inspected =
-            original
+            withFunctionsPlaced byFunction original
                 |> Dict.toList
                 |> List.map
                     (\( key, owner ) ->
