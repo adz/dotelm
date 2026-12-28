@@ -12,7 +12,7 @@ cli="src/DotElm.Cli/bin/Debug/net10.0/dotelm"
 
 exclude=(
 	-not -path './vendor/*' -not -path './tools/install-test/*' -not -path './build/*'
-	-not -path '*/bin/*' -not -path '*/obj/*' -not -path './.git/*'
+	-not -path '*/bin/*' -not -path '*/obj/*' -not -path './.git/*' -not -path './.devenv*'
 )
 
 mapfile -t fsharp < <(find . -name '*.fs' "${exclude[@]}" | sort)

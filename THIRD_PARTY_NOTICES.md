@@ -7,7 +7,7 @@ Copyright Evan Czaplicki, BSD-3-Clause. Each folder has its LICENSE, and SOURCE.
 Copyright the elm-test contributors, BSD-3-Clause; its LICENSE and SOURCE.txt are included.
 
 The check solver uses the Z3 theorem prover, MIT licence, downloaded pinned to 4.16.0 by `scripts/restore-z3.sh`
-(kept out of git). See https://github.com/Z3Prover/z3 .
+or `devenv.nix` (kept out of git). See https://github.com/Z3Prover/z3 .
 
 The compiler accepts a language based on Elm 0.19. It is not affiliated with or endorsed by the Elm project.
 
@@ -19,4 +19,5 @@ F# is formatted by Fantomas 7.0.5, Apache-2.0, and C# by CSharpier 1.4.3, MIT; b
 and https://github.com/belav/csharpier .
 
 Python is formatted by ruff 0.17.8, MIT, and shell by shfmt 3.15.0, BSD-3-Clause; both are pinned in
-`mise.toml`. See https://github.com/astral-sh/ruff and https://github.com/mvdan/sh .
+`mise.toml`, and `devenv test` holds the devenv shell to the same versions. See https://github.com/astral-sh/ruff and
+https://github.com/mvdan/sh .

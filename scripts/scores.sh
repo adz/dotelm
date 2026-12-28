@@ -2,12 +2,12 @@
 # Scores the corpus cases (never held/) and compares them with tests/expected-scores.txt:
 # right may rise; wrong and silent stay 0; missed and every unknown may only fall. A better score is
 # accepted by writing the new line into tests/expected-scores.txt, which is a reviewed change.
-# The corpus folder is the setting DOTELM_CORPUS in mise.toml.
+# The corpus folder is the setting DOTELM_CORPUS, which each developer sets outside git: see dev-docs/acceptance.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-corpus="${DOTELM_CORPUS:?Set DOTELM_CORPUS in mise.toml to the corpus folder}"
+corpus="${DOTELM_CORPUS:?This setting is missing, and only the owner of the repository can give it}"
 if [ ! -d "$corpus/cases" ]; then
-	echo "No corpus cases at $corpus/cases: clone the corpus there or change DOTELM_CORPUS in mise.toml." >&2
+	echo "DOTELM_CORPUS names a folder without cases." >&2
 	exit 1
 fi
 program="$PWD/src/DotElm.Cli/bin/Debug/net10.0/dotelm"

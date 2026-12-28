@@ -185,8 +185,10 @@ let ``formatting every repo Elm file keeps its tree and comments and is idempote
 
 [<Fact>]
 let ``formatting every corpus case keeps its tree and comments and is idempotent`` () =
-    let root = "/home/adam/projects/scratch/termacy-corpus/cases"
-    Assert.True(Directory.Exists root, $"The corpus is missing at {root}")
+    let corpus = Environment.GetEnvironmentVariable "DOTELM_CORPUS"
+    Assert.False(String.IsNullOrEmpty corpus, "DOTELM_CORPUS is not set")
+    let root = Path.Combine(corpus, "cases")
+    Assert.True(Directory.Exists root, "DOTELM_CORPUS names a folder without cases")
     let files =
         Directory.GetFiles(root, "*.elm", SearchOption.AllDirectories)
         |> Array.filter (fun path -> not (path.Contains("held", StringComparison.Ordinal)))

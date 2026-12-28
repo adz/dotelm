@@ -9,3 +9,10 @@ tools/z3/
 # elm-format is restored by scripts/restore-elm-format.sh.
 tools/elm-format/
 tools/install-test/
+
+# What devenv and direnv make, and settings for one computer only.
+.devenv*
+.direnv/
+devenv.local.nix
+devenv.local.yaml
+mise.local.toml

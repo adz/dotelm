@@ -3,30 +3,13 @@ dotnet = "10.0.403"
 ruff = "0.17.8"
 shfmt = "3.15.0"
 
-[env]
-# The proof corpus checked by scripts/scores.sh: cases/ only, never held/.
-DOTELM_CORPUS = "{{env.HOME}}/projects/scratch/termacy-corpus"
-
 [tasks.format]
 description = "Format every language in the repository, vendor/ excluded"
 run = "scripts/format.sh"
 
 [tasks.check]
 description = "Everything, cheapest first, stopping at the first failure: format, readability, build, tests (with expected answers and emitted code), corpus scores, speed, installing"
-run = """
-scripts/format.sh --check
-dotnet build tools/Readability -v q -m:1 -nr:false
-dotnet tools/Readability/bin/Debug/net10.0/Readability.dll --self-test
-dotnet tools/Readability/bin/Debug/net10.0/Readability.dll --check . tools/readability-exceptions.json
-dotnet build DotElm.slnx -v q -m:1 -nr:false -p:UseSharedCompilation=false -p:AxialGuardrailsMode=Full -warnaserror
-scripts/forget-seen.sh
-dotnet test DotElm.slnx --no-build --no-restore -v q -m:1 -nr:false --logger "console;verbosity=minimal"
-scripts/scores.sh
-dotnet build tests/DotElm.Speed -c Release -v q -m:1 -nr:false -p:UseSharedCompilation=false -warnaserror
-dotnet tests/DotElm.Speed/bin/Release/net10.0/DotElm.Speed.dll
-dotnet tests/DotElm.Speed/bin/Release/net10.0/DotElm.Speed.dll memory
-scripts/test-install.sh
-"""
+run = "scripts/check.sh"
 
 [tasks.affected]
 description = "Build, and run only the tests that the changes since the last pass can affect"

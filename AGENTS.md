@@ -50,6 +50,7 @@ only when you cannot tell and the choice matters to your task.
   changes, that has to include `ElmNativeTests`.
 - `mise run check` builds and tests everything, and alone covers the scores of the prover, the speed limits and installing.
   Run it once a day when something changed, and before a release. Its speed limits need the machine to itself.
+- With devenv in place of mise the same tasks are `check`, `affected` and `format` ([acceptance.md](dev-docs/acceptance.md)).
 
 ## Documents
 

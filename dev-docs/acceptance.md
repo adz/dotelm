@@ -1,5 +1,21 @@
 # Compiler acceptance gates
 
+## The tools
+
+With **mise**: `mise trust`, `mise install`, `scripts/restore-z3.sh` and `scripts/restore-elm-format.sh`. gcc and Python 3
+come from the system.
+
+With **[devenv](https://devenv.sh)**, on NixOS or any Linux with Nix: `devenv shell`, or direnv after `direnv allow`. It
+brings every tool, and links z3 and elm-format into `tools/`. `mise run check`, `mise run affected` and `mise run format`
+are `check`, `affected` and `format` there, and run the same scripts. `devenv test` checks that the versions are those that
+the repository names.
+
+Either way, `dotnet tool restore` once brings the formatters for F# and C#. The scores and one formatter test read the
+setting `DOTELM_CORPUS`, a folder that is not part of this repository. It stays out of git, in `mise.local.toml` or
+`devenv.local.nix`; ask the owner for it.
+
+## The gates
+
 The open work is in [plan.md](plan.md). These are the requirements for what is built.
 Each proof belongs to `mise run check`.
 

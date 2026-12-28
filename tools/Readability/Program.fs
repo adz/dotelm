@@ -134,7 +134,7 @@ let private csharpFunctions file (text: string) =
     ]
 
 let private sourceFiles root =
-    let excluded = set [ ".git"; "vendor"; "bin"; "obj"; "node_modules" ]
+    let excluded = set [ ".git"; ".devenv"; ".direnv"; "vendor"; "bin"; "obj"; "node_modules"; "install-test" ]
     let extensions = set [ ".fs"; ".fsx"; ".cs"; ".py"; ".sh"; ".elm" ]
     let rec walk folder = seq {
         for file in Directory.EnumerateFiles folder do

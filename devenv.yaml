@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://devenv.sh/devenv.schema.json
+inputs:
+  nixpkgs:
+    url: github:cachix/devenv-nixpkgs/rolling
+  # The last tested nixpkgs with the .NET SDK of global.json. Change both together: the lock files of the .NET
+  # packages accept no other SDK.
+  nixpkgs-dotnet:
+    url: github:NixOS/nixpkgs/2a165e101bbd61073867efe797480d830b943f1c
