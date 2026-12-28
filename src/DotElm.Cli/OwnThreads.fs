@@ -24,3 +24,10 @@ let map (atOnce: int) (work: 'item -> 'result) (items: 'item array) : 'result ar
         let first = Cause.failures cause @ Cause.defects cause |> List.tryHead
         first |> Option.iter (fun error -> ExceptionDispatchInfo.Capture(error).Throw())
         failwith (string cause)
+
+/// Does both at the same time, each on a thread of its own.
+let both (first: unit -> 'first) (second: unit -> 'second) : 'first * 'second =
+    let work = [| (fun () -> Choice1Of2(first ())); (fun () -> Choice2Of2(second ())) |]
+    match map 2 (fun part -> part ()) work with
+    | [| Choice1Of2 one; Choice2Of2 other |] -> one, other
+    | _ -> failwith "Work that was started side by side has lost its order."

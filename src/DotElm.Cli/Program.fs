@@ -126,6 +126,12 @@ let private noticed library sources =
     Everything.notices library sources |> List.iter Say.asideLine
     sources
 
+/// The same beside other work, and told before what that says.
+let private noticedBeside library sources (work: unit -> 'made) =
+    let notices, made = OwnThreads.both (fun () -> Everything.notices library sources) work
+    List.iter Say.asideLine notices
+    made
+
 let private orFail (work: Flow<Host.Host, string, 'result>) =
     match Host.run work with
     | Ok result -> result
@@ -697,17 +703,19 @@ let private buildAssembly (options: Options) =
     let place = if options.ContainsKey "--short-paths" then id else place options["--project"]
     let name = options |> Map.tryFind "--name" |> Option.defaultValue "Program"
     let library = libraryOf options
-    let sources = read (Project.sources options["--project"]) |> noticed library
-    match Assembled.build place name options["--project"] library sources (purpose options) with
+    let sources = read (Project.sources options["--project"])
+    let build () = Assembled.build place name options["--project"] library sources (purpose options)
+    match noticedBeside library sources build with
     | Ok image -> writeMaking options["--out"] image 0
     | Error errors -> sayErrors options sources errors
 
 /// `build --as exe`.
 let private buildExe (options: Options) =
     let project, library = options["--project"], libraryOf options
-    let sources = read (Project.sources project) |> noticed library
+    let sources = read (Project.sources project)
     let run = Assembled.Run(runMain options)
-    match Assembled.build (place project) Standalone.Image project library sources run with
+    let build () = Assembled.build (place project) Standalone.Image project library sources run
+    match noticedBeside library sources build with
     | Error errors -> sayErrors options sources errors
     | Ok image ->
         let kind = if options.ContainsKey "--aot" then Standalone.Kind.AheadOfTime else Standalone.Kind.WithDotnet
@@ -753,8 +761,10 @@ let private programToRun (options: Options) : Result<KeptProgram.Program, int> =
     | Some program -> Ok program
     | None ->
         let library = libraryOf options
-        let notices = Everything.notices library sources
-        match buildToRun options library sources with
+        let notices, made =
+            OwnThreads.both (fun () -> Everything.notices library sources) (fun () ->
+                buildToRun options library sources)
+        match made with
         | Error errors ->
             List.iter Say.asideLine notices
             Error(sayErrors options sources errors)

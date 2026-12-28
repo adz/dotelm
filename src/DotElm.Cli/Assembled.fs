@@ -65,9 +65,27 @@ let image
     let libraries = typeof<DotElm.ElmImage>.Assembly :: assemblies |> List.distinct |> List.toArray
     Assembler.Write(name, text, libraries, sourceOf)
 
+/// Writes a file that nobody wants, from what the compiler wrote for the example shop.
+let internal writeSample () =
+    use sample = Assembly.GetExecutingAssembly().GetManifestResourceStream "warm.txt"
+    use reader = new StreamReader(sample, Encoding.UTF8)
+    let known = Native.knownAssemblies |> Host.run |> Result.defaultWith failwith
+    let libraries = typeof<DotElm.ElmImage>.Assembly :: known |> List.distinct |> List.toArray
+    Assembler.Write("Sample", reader.ReadToEnd(), libraries, (fun path -> Source(path, [||])))
+
+/// .NET takes some 90 ms to write its first file and 2 for the next, because it has to load and compile the code that
+/// does it. So the sample is written while the compiler works, which is another program. Nothing depends on it.
+let private warmed =
+    lazy
+        (try
+            writeSample () |> ignore
+         with _ ->
+             ())
+
 /// A program, or the errors in the project. What else can go wrong has nothing to do with the project.
 let private made place name project (library: Native.Own) sources part texts wanted (textIn: string -> string) =
-    match Native.assembly project library part texts wanted |> Host.run with
+    let compiled () = Native.assembly project library part texts wanted |> Host.run
+    match OwnThreads.both compiled warmed.Force |> fst with
     | Ok(Ok(answer, assemblies)) ->
         let text = textIn answer
         let image = Timing.step "writing the file" (fun () -> image place name library.Folders assemblies sources text)

@@ -1,0 +1,1467 @@
+.type %9631975007950475 DotElm.Core.Maybe<int64>
+.type %4381239842988382 DotElm.Core.Task<string,DotElm.ElmList<string>>
+.type %822311736819310 DotElm.Core.Task<string,DotElm.Unit>
+.class 1048961 0 Main
+.source src/Main.elm
+.field 19 DotElm.Terminal.Command main
+.id $0
+.method 147 8 0 main.make
+.takes 
+.returns DotElm.Terminal.Command
+.id @0
+.names 
+.locals 
+call DotElm.Stack::HasRoom
+brtrue >1
+ldnull
+ldftn @0
+newobj System.Func<DotElm.Terminal.Command>
+ldstr src/Main.elm Main.main
+ldc.i8 175943335337994
+call DotElm.Stack::Continue<DotElm.Terminal.Command>
+ret
+1:
+0:
+.line 10 5 14 10
+ldsfld ^4::Instance
+.line 11 10 12 55
+ldsfld ^7<DotElm.ElmList<string>,string,%822311736819310>::Instance
+.line 12 30 12 36
+ldsfld ^5::Instance
+.line 12 40 12 54
+ldsfld ^6::Instance
+.line 12 29 12 55
+call DotElm.Apply::Give2<DotElm.Fn<DotElm.ElmList<string>,string>,DotElm.Fn<string,%822311736819310>,DotElm.Fn<DotElm.ElmList<string>,%822311736819310>>
+.line 11 10 11 28
+call DotElm.Terminal.Terminal::Arguments
+call DotElm.Marks::Shared<%4381239842988382>
+.line 11 10 12 55
+call DotElm.Core.Tasks::AndThen<DotElm.ElmList<string>,string,DotElm.Unit>
+call DotElm.Marks::Shared<%822311736819310>
+.line 11 9 14 10
+call @8<DotElm.Unit,int64,string>
+.line 10 5 14 10
+call DotElm.Terminal.Terminal::Command
+call DotElm.Marks::Shared<DotElm.Terminal.Command>
+ret
+.method 147 256 0 main.function
+.takes DotElm.Unit
+.returns int64
+.id @4
+.names _
+.locals 
+0:
+.line 13 32 13 33
+ldc.i8 0
+ret
+.method 147 0 0 answer
+.takes DotElm.ElmList<string>
+.returns string
+.id @5
+.names arguments
+.locals DotElm.ElmList<%9631975007950475>;%9631975007950475;DotElm.ElmList<%9631975007950475>;int64
+0:
+.line 19 5 24 79
+ldsfld ^14::Instance
+.line 19 32 19 41
+ldarg 0
+.line 19 10 19 41
+call @15<string,%9631975007950475>
+stloc 0
+ldloc 0
+call DotElm.ElmList<%9631975007950475>::get_Tail
+brfalse >2
+ldloc 0
+ldfld DotElm.ElmList<%9631975007950475>::Head
+stloc 1
+ldloc 1
+ldfld DotElm.ElmUnion::Tag
+ldc.i4 0
+bne.un >3
+ldloc 0
+call DotElm.ElmList<%9631975007950475>::get_Tail
+stloc 2
+ldloc 2
+call DotElm.ElmList<%9631975007950475>::get_Tail
+brtrue >4
+ldloc 1
+call System.Runtime.CompilerServices.Unsafe::As<DotElm.Core.Maybe/Just<int64>>
+ldfld DotElm.Core.Maybe/Just<int64>::Item0
+stloc 3
+.local 3 price
+.line 21 13 21 89
+ldstr With delivery: 
+.line 21 34 21 89
+ldloc 3
+.line 21 49 21 75
+call @16
+.line 21 34 21 75
+call DotElm.Core.Strings::FromInt
+.line 21 79 21 89
+ldstr  cents\n
+.line 21 34 21 89
+call DotElm.Core.Comparisons::Append<string>
+.line 21 13 21 89
+call DotElm.Core.Comparisons::Append<string>
+ret
+4:
+br >1
+3:
+br >1
+2:
+br >1
+1:
+.line 24 13 24 79
+ldstr Give a price in cents, such as: dotelm run --project . -- 4200\n
+ret
+.method 147 256 0 main.dotelm/terminal@1.0.0 Terminal.write
+.takes string
+.returns %822311736819310
+.id @6
+.names item0
+.locals 
+0:
+.line 12 40 12 54
+ldarg 0
+.line 12 40 12 54
+call DotElm.Terminal.Terminal::Write(String)
+call DotElm.Marks::Shared<%822311736819310>
+ret
+.method 147 256 0 answer.Elm.Kernel.String.toInt
+.takes string
+.returns %9631975007950475
+.id @14
+.names item0
+.locals 
+0:
+.line 19 19 19 31
+ldarg 0
+.line 19 19 19 31
+call DotElm.Core.Strings::ToInt
+call DotElm.Marks::Shared<%9631975007950475>
+ret
+.class 1048961 0 Order
+.source src/Order.elm
+.method 147 0 0 withDelivery
+.takes int64
+.returns int64
+.id @16
+.names price
+.locals bool
+0:
+.line 11 5 15 14
+ldarg 0
+.line 11 16 11 17
+ldc.i8 0
+.line 11 8 11 17
+call DotElm.Core.Comparisons::More<int64>
+brfalse >2
+.line 11 21 11 33
+ldarg 0
+.line 11 29 11 33
+ldc.i8 5000
+.line 11 21 11 33
+call DotElm.Core.Comparisons::Less<int64>
+stloc 0
+br >1
+2:
+.line 11 8 11 33
+ldc.i4 0
+stloc 0
+br >1
+1:
+ldloc 0
+brfalse >3
+.line 12 9 12 20
+ldarg 0
+.line 12 17 12 20
+ldc.i8 500
+ldstr src/Order.elm Order.withDelivery
+ldc.i8 211144887287828
+.line 12 9 12 20
+call DotElm.Core.Numbers::AddLiteral<int64>
+ret
+3:
+.line 15 9 15 14
+ldarg 0
+ret
+.class 1048961 0 elm_core.Array
+.source vendor/elm-core/src/Array.elm
+.method 147 0 1 toList
+.takes elm_core.Array/Array<!!0>
+.returns DotElm.ElmList<!!0>
+.id @1
+.names array
+.locals 
+0:
+.line 449 5 449 24
+ldsfld ^9<!!0>::Instance
+.line 449 16 449 18
+ldsfld DotElm.ElmList<!!0>::Empty
+.line 449 19 449 24
+ldarg 0
+.line 449 5 449 24
+call @10<!!0,DotElm.ElmList<!!0>>
+ret
+.method 147 256 1 toList.Elm.Kernel.List.cons
+.takes !!0;DotElm.ElmList<!!0>
+.returns DotElm.ElmList<!!0>
+.id @9
+.names item0 item1
+.locals 
+0:
+.line 449 11 449 15
+ldarg 0
+.line 449 11 449 15
+ldarg 1
+.line 449 11 449 15
+call DotElm.Core.Lists::Cons<!!0>
+ret
+.method 147 0 2 foldr
+.takes DotElm.Fn<!!0,DotElm.Fn<!!1,!!1>>;!!1;elm_core.Array/Array<!!0>
+.returns !!1
+.id @10
+.names func baseCase _
+.locals DotElm.Core.JsArray<elm_core.Array/Node<!!0>>;DotElm.Core.JsArray<!!0>;DotElm.Fn<elm_core.Array/Node<!!0>,DotElm.Fn<!!1,!!1>>
+call DotElm.Stack::HasRoom
+brtrue >1
+ldnull
+ldftn @10<!!0,!!1>
+newobj System.Func<DotElm.Fn<!!0,DotElm.Fn<!!1,!!1>>,!!1,elm_core.Array/Array<!!0>,!!1>
+ldarg 0
+ldarg 1
+ldarg 2
+ldstr vendor/elm-core/src/Array.elm Array.foldr
+ldc.i8 8461880144040005
+call DotElm.Stack::Continue<DotElm.Fn<!!0,DotElm.Fn<!!1,!!1>>,!!1,elm_core.Array/Array<!!0>,!!1>
+ret
+1:
+0:
+.line 481 9 481 69
+ldarg 2
+call System.Runtime.CompilerServices.Unsafe::As<elm_core.Array/Array/Array_elm_builtin<!!0>>
+ldfld elm_core.Array/Array/Array_elm_builtin<!!0>::Item2
+ldarg 2
+ldfld DotElm.ElmPart::Shared
+call DotElm.Marks::SharedIf<DotElm.Core.JsArray<elm_core.Array/Node<!!0>>>
+stloc 0
+.local 0 tree
+.line 481 9 481 69
+ldarg 2
+call System.Runtime.CompilerServices.Unsafe::As<elm_core.Array/Array/Array_elm_builtin<!!0>>
+ldfld elm_core.Array/Array/Array_elm_builtin<!!0>::Item3
+ldarg 2
+ldfld DotElm.ElmPart::Shared
+call DotElm.Marks::SharedIf<DotElm.Core.JsArray<!!0>>
+stloc 1
+.local 1 tail
+.line 481 9 481 69
+ldarg 0
+newobj ^18<!!0,!!1>
+stloc 2
+.local 2 helper
+.line 481 9 481 69
+ldloc 2
+.line 481 30 481 64
+ldarg 0
+.line 481 50 481 58
+ldarg 1
+.line 481 59 481 63
+ldloc 1
+.line 481 30 481 64
+call DotElm.Core.JsArrays::FoldRight<!!0,!!1>
+call DotElm.Marks::Shared<!!1>
+.line 481 65 481 69
+ldloc 0
+.line 481 9 481 69
+call DotElm.Core.JsArrays::FoldRight<elm_core.Array/Node<!!0>,!!1>
+call DotElm.Marks::Shared<!!1>
+ret
+.method 147 0 2 foldr.helper
+.takes DotElm.Fn<!!0,DotElm.Fn<!!1,!!1>>;elm_core.Array/Node<!!0>;!!1
+.returns !!1
+.id @18
+.names func node acc
+.locals DotElm.Core.JsArray<elm_core.Array/Node<!!0>>;DotElm.Core.JsArray<!!0>
+call DotElm.Stack::HasRoom
+brtrue >1
+ldnull
+ldftn @18<!!0,!!1>
+newobj System.Func<DotElm.Fn<!!0,DotElm.Fn<!!1,!!1>>,elm_core.Array/Node<!!0>,!!1,!!1>
+ldarg 0
+ldarg 1
+ldarg 2
+ldstr vendor/elm-core/src/Array.elm Array.foldr
+ldc.i8 8338752021590066
+call DotElm.Stack::Continue<DotElm.Fn<!!0,DotElm.Fn<!!1,!!1>>,elm_core.Array/Node<!!0>,!!1,!!1>
+ret
+1:
+0:
+.line 474 13 479 50
+ldarg 1
+ldfld DotElm.ElmUnion::Tag
+ldc.i4 0
+bne.un >2
+ldarg 1
+call System.Runtime.CompilerServices.Unsafe::As<elm_core.Array/Node/SubTree<!!0>>
+ldfld elm_core.Array/Node/SubTree<!!0>::Item0
+stloc 0
+.local 0 subTree
+.line 476 21 476 53
+ldarg 0
+newobj ^18<!!0,!!1>
+.line 476 42 476 45
+ldarg 2
+.line 476 46 476 53
+ldloc 0
+call DotElm.Marks::Shared<DotElm.Core.JsArray<elm_core.Array/Node<!!0>>>
+.line 476 21 476 53
+call DotElm.Core.JsArrays::FoldRight<elm_core.Array/Node<!!0>,!!1>
+call DotElm.Marks::Shared<!!1>
+ret
+2:
+ldarg 1
+call System.Runtime.CompilerServices.Unsafe::As<elm_core.Array/Node/Leaf<!!0>>
+ldfld elm_core.Array/Node/Leaf<!!0>::Item0
+stloc 1
+.local 1 values
+.line 479 21 479 50
+ldarg 0
+.line 479 40 479 43
+ldarg 2
+.line 479 44 479 50
+ldloc 1
+call DotElm.Marks::Shared<DotElm.Core.JsArray<!!0>>
+.line 479 21 479 50
+call DotElm.Core.JsArrays::FoldRight<!!0,!!1>
+call DotElm.Marks::Shared<!!1>
+ret
+.class 1048961 0 elm_core.Basics
+.source vendor/elm-core/src/Basics.elm
+.method 147 0 3 composeR
+.takes DotElm.Fn<!!0,!!1>;DotElm.Fn<!!1,!!2>;!!0
+.returns !!2
+.id @7
+.names f g x
+.locals 
+call DotElm.Stack::HasRoom
+brtrue >1
+ldnull
+ldftn @7<!!0,!!1,!!2>
+newobj System.Func<DotElm.Fn<!!0,!!1>,DotElm.Fn<!!1,!!2>,!!0,!!2>
+ldarg 0
+ldarg 1
+ldarg 2
+ldstr vendor/elm-core/src/Basics.elm Basics.composeR
+ldc.i8 15146885072670730
+call DotElm.Stack::Continue<DotElm.Fn<!!0,!!1>,DotElm.Fn<!!1,!!2>,!!0,!!2>
+ret
+1:
+0:
+.line 861 3 861 10
+ldarg 1
+.line 861 5 861 10
+ldarg 0
+.line 861 8 861 9
+ldarg 2
+.line 861 5 861 10
+callvirt DotElm.Fn<!!0,!!1>::Give
+.line 861 3 861 10
+callvirt DotElm.Fn<!!1,!!2>::Give
+ret
+.class 1048961 0 elm_core.Dict
+.source vendor/elm-core/src/Dict.elm
+.method 147 0 2 toList
+.takes elm_core.Dict/Dict<!!0,!!1>
+.returns DotElm.ElmList<DotElm.ElmTuple<!!0,!!1>>
+.id @2
+.names dict
+.locals 
+0:
+.line 604 3 604 57
+ldsfld ^11<!!0,!!1>::Instance
+.line 604 50 604 52
+ldsfld DotElm.ElmList<DotElm.ElmTuple<!!0,!!1>>::Empty
+.line 604 53 604 57
+ldarg 0
+.line 604 3 604 57
+call @12<!!0,!!1,DotElm.ElmList<DotElm.ElmTuple<!!0,!!1>>>
+ret
+.method 147 256 2 toList.function
+.takes !!0;!!1;DotElm.ElmList<DotElm.ElmTuple<!!0,!!1>>
+.returns DotElm.ElmList<DotElm.ElmTuple<!!0,!!1>>
+.id @11
+.names key value list
+.locals 
+0:
+.line 604 29 604 48
+ldarg 0
+.line 604 34 604 39
+ldarg 1
+newobj DotElm.ElmTuple<!!0,!!1>
+.line 604 44 604 48
+ldarg 2
+.line 604 29 604 48
+call DotElm.Core.Lists::Cons<DotElm.ElmTuple<!!0,!!1>>
+ret
+.method 147 0 3 foldr
+.takes DotElm.Fn<!!0,DotElm.Fn<!!1,DotElm.Fn<!!2,!!2>>>;!!2;elm_core.Dict/Dict<!!0,!!1>
+.returns !!2
+.id @12
+.names func acc t
+.locals !!0;!!1;elm_core.Dict/Dict<!!0,!!1>;elm_core.Dict/Dict<!!0,!!1>
+call DotElm.Stack::HasRoom
+brtrue >1
+ldnull
+ldftn @12<!!0,!!1,!!2>
+newobj System.Func<DotElm.Fn<!!0,DotElm.Fn<!!1,DotElm.Fn<!!2,!!2>>>,!!2,elm_core.Dict/Dict<!!0,!!1>,!!2>
+ldarg 0
+ldarg 1
+ldarg 2
+ldstr vendor/elm-core/src/Dict.elm Dict.foldr
+ldc.i8 9658123025555518
+call DotElm.Stack::Continue<DotElm.Fn<!!0,DotElm.Fn<!!1,DotElm.Fn<!!2,!!2>>>,!!2,elm_core.Dict/Dict<!!0,!!1>,!!2>
+ret
+1:
+0:
+.line 549 3 554 62
+ldarg 2
+ldfld DotElm.ElmUnion::Tag
+ldc.i4 1
+bne.un >2
+.line 551 7 551 10
+ldarg 1
+ret
+2:
+ldarg 2
+call System.Runtime.CompilerServices.Unsafe::As<elm_core.Dict/Dict/RBNode_elm_builtin<!!0,!!1>>
+ldfld elm_core.Dict/Dict/RBNode_elm_builtin<!!0,!!1>::Item1
+stloc 0
+ldarg 2
+call System.Runtime.CompilerServices.Unsafe::As<elm_core.Dict/Dict/RBNode_elm_builtin<!!0,!!1>>
+ldfld elm_core.Dict/Dict/RBNode_elm_builtin<!!0,!!1>::Item2
+stloc 1
+ldarg 2
+call System.Runtime.CompilerServices.Unsafe::As<elm_core.Dict/Dict/RBNode_elm_builtin<!!0,!!1>>
+ldfld elm_core.Dict/Dict/RBNode_elm_builtin<!!0,!!1>::Item3
+stloc 2
+ldarg 2
+call System.Runtime.CompilerServices.Unsafe::As<elm_core.Dict/Dict/RBNode_elm_builtin<!!0,!!1>>
+ldfld elm_core.Dict/Dict/RBNode_elm_builtin<!!0,!!1>::Item4
+stloc 3
+.local 0 key
+.local 1 value
+.local 2 left
+.local 3 right
+.line 554 7 554 62
+ldarg 0
+.line 554 18 554 57
+ldarg 0
+.line 554 24 554 27
+ldloc 0
+call DotElm.Marks::Shared<!!0>
+.line 554 28 554 33
+ldloc 1
+call DotElm.Marks::Shared<!!1>
+.line 554 34 554 56
+ldarg 0
+.line 554 46 554 49
+ldarg 1
+.line 554 50 554 55
+ldloc 3
+.line 554 34 554 56
+call @12<!!0,!!1,!!2>
+.line 554 18 554 57
+call DotElm.Apply::Give3<!!0,!!1,!!2,!!2>
+.line 554 58 554 62
+ldloc 2
+starg 2
+starg 1
+starg 0
+br >0
+.method 147 0 2 keys
+.takes elm_core.Dict/Dict<!!0,!!1>
+.returns DotElm.ElmList<!!0>
+.id @13
+.names dict
+.locals 
+0:
+.line 589 3 589 55
+ldsfld ^19<!!0,!!1>::Instance
+.line 589 48 589 50
+ldsfld DotElm.ElmList<!!0>::Empty
+.line 589 51 589 55
+ldarg 0
+.line 589 3 589 55
+call @12<!!0,!!1,DotElm.ElmList<!!0>>
+ret
+.method 147 256 2 keys.function
+.takes !!0;!!1;DotElm.ElmList<!!0>
+.returns DotElm.ElmList<!!0>
+.id @19
+.names key value keyList
+.locals 
+0:
+.line 589 32 589 46
+ldarg 0
+.line 589 39 589 46
+ldarg 2
+.line 589 32 589 46
+call DotElm.Core.Lists::Cons<!!0>
+ret
+.class 1048961 0 elm_core.List
+.source vendor/elm-core/src/List.elm
+.method 147 0 2 map
+.takes DotElm.Fn<!!0,!!1>;DotElm.ElmList<!!0>
+.returns DotElm.ElmList<!!1>
+.id @15
+.names f xs
+.locals 
+call DotElm.Stack::HasRoom
+brtrue >1
+ldnull
+ldftn @15<!!0,!!1>
+newobj System.Func<DotElm.Fn<!!0,!!1>,DotElm.ElmList<!!0>,DotElm.ElmList<!!1>>
+ldarg 0
+ldarg 1
+ldstr vendor/elm-core/src/List.elm List.map
+ldc.i8 2199036140965929
+call DotElm.Stack::Continue<DotElm.Fn<!!0,!!1>,DotElm.ElmList<!!0>,DotElm.ElmList<!!1>>
+ret
+1:
+0:
+.line 125 3 125 41
+ldarg 0
+.line 125 3 125 41
+ldarg 1
+.line 125 3 125 41
+call DotElm.Core.Lists::Map<!!0,!!1>
+ret
+.class 1048961 0 elm_core.Set
+.source vendor/elm-core/src/Set.elm
+.method 147 0 1 toList
+.takes elm_core.Set/Set<!!0>
+.returns DotElm.ElmList<!!0>
+.id @3
+.names _
+.locals elm_core.Dict/Dict<!!0,DotElm.Unit>
+0:
+.line 124 3 124 17
+ldarg 0
+call System.Runtime.CompilerServices.Unsafe::As<elm_core.Set/Set/Set_elm_builtin<!!0>>
+ldfld elm_core.Set/Set/Set_elm_builtin<!!0>::Item0
+stloc 0
+.local 0 dict
+.line 124 3 124 17
+ldloc 0
+.line 124 3 124 17
+call @13<!!0,DotElm.Unit>
+ret
+.class 1048961 0 elm_core.Task
+.source vendor/elm-core/src/Task.elm
+.method 147 0 3 map
+.takes DotElm.Fn<!!0,!!1>;DotElm.Core.Task<!!2,!!0>
+.returns DotElm.Core.Task<!!2,!!1>
+.id @8
+.names func taskA
+.locals 
+call DotElm.Stack::HasRoom
+brtrue >1
+ldnull
+ldftn @8<!!0,!!1,!!2>
+newobj System.Func<DotElm.Fn<!!0,!!1>,DotElm.Core.Task<!!2,!!0>,DotElm.Core.Task<!!2,!!1>>
+ldarg 0
+ldarg 1
+ldstr vendor/elm-core/src/Task.elm Task.map
+ldc.i8 2093483024678952
+call DotElm.Stack::Continue<DotElm.Fn<!!0,!!1>,DotElm.Core.Task<!!2,!!0>,DotElm.Core.Task<!!2,!!1>>
+ret
+1:
+0:
+.line 119 3 120 40
+ldarg 0
+newobj ^17<!!0,!!1,!!2>
+.line 119 3 119 8
+ldarg 1
+.line 119 3 120 40
+call DotElm.Core.Tasks::AndThen<!!0,!!2,!!1>
+call DotElm.Marks::Shared<DotElm.Core.Task<!!2,!!1>>
+ret
+.method 147 0 3 map.function
+.takes DotElm.Fn<!!0,!!1>;!!0
+.returns DotElm.Core.Task<!!2,!!1>
+.id @17
+.names func a
+.locals 
+call DotElm.Stack::HasRoom
+brtrue >1
+ldnull
+ldftn @17<!!0,!!1,!!2>
+newobj System.Func<DotElm.Fn<!!0,!!1>,!!0,DotElm.Core.Task<!!2,!!1>>
+ldarg 0
+ldarg 1
+ldstr vendor/elm-core/src/Task.elm Task.map
+ldc.i8 2111161110069287
+call DotElm.Stack::Continue<DotElm.Fn<!!0,!!1>,!!0,DotElm.Core.Task<!!2,!!1>>
+ret
+1:
+0:
+.line 120 23 120 39
+ldarg 0
+.line 120 37 120 38
+ldarg 1
+.line 120 31 120 39
+callvirt DotElm.Fn<!!0,!!1>::Give
+.line 120 23 120 39
+call DotElm.Core.Tasks::Succeed<!!1,!!2>
+call DotElm.Marks::Shared<DotElm.Core.Task<!!2,!!1>>
+ret
+.class 1048706 1 elm_core.Array/Array
+.extends DotElm.ElmUnion
+.method 6147 0 0 .ctor
+.takes int32
+.returns void
+.locals 
+ldarg 0
+ldarg 1
+call DotElm.ElmUnion::.ctor
+ret
+.method 198 0 0 Same
+.takes DotElm.ElmValue;DotElm.Equality
+.returns bool
+.locals 
+ldarg 2
+ldarg 0
+call @1<!0>
+ldarg 1
+castclass elm_core.Array/Array<!0>
+call @1<!0>
+call DotElm.Equality::Add<DotElm.ElmList<!0>>
+ret
+.method 198 0 0 Show
+.takes DotElm.Display
+.returns void
+.locals 
+ldarg 1
+ldstr Array
+ldarg 0
+call @1<!0>
+call DotElm.Display::Contents<DotElm.ElmList<!0>>
+ret
+.class 1048834 1 elm_core.Array/Array/Array_elm_builtin
+.extends elm_core.Array/Array<!0>
+.field 6 int64 Item0
+.field 6 int64 Item1
+.field 6 DotElm.Core.JsArray<elm_core.Array/Node<!0>> Item2
+.field 6 DotElm.Core.JsArray<!0> Item3
+.method 6150 0 0 .ctor
+.takes int64;int64;DotElm.Core.JsArray<elm_core.Array/Node<!0>>;DotElm.Core.JsArray<!0>
+.returns void
+.locals 
+ldarg 0
+ldc.i4 0
+call elm_core.Array/Array<!0>::.ctor
+ldarg 0
+ldarg 1
+stfld elm_core.Array/Array/Array_elm_builtin<!0>::Item0
+ldarg 0
+ldarg 2
+stfld elm_core.Array/Array/Array_elm_builtin<!0>::Item1
+ldarg 0
+ldarg 3
+stfld elm_core.Array/Array/Array_elm_builtin<!0>::Item2
+ldarg 0
+ldarg 4
+stfld elm_core.Array/Array/Array_elm_builtin<!0>::Item3
+ret
+.class 1048706 1 elm_core.Array/Node
+.extends DotElm.ElmUnion
+.method 6147 0 0 .ctor
+.takes int32
+.returns void
+.locals 
+ldarg 0
+ldarg 1
+call DotElm.ElmUnion::.ctor
+ret
+.class 1048834 1 elm_core.Array/Node/SubTree
+.extends elm_core.Array/Node<!0>
+.field 6 DotElm.Core.JsArray<elm_core.Array/Node<!0>> Item0
+.method 6150 0 0 .ctor
+.takes DotElm.Core.JsArray<elm_core.Array/Node<!0>>
+.returns void
+.locals 
+ldarg 0
+ldc.i4 0
+call elm_core.Array/Node<!0>::.ctor
+ldarg 0
+ldarg 1
+stfld elm_core.Array/Node/SubTree<!0>::Item0
+ret
+.method 198 0 0 Same
+.takes DotElm.ElmValue;DotElm.Equality
+.returns bool
+.locals elm_core.Array/Node/SubTree<!0>
+ldarg 1
+isinst elm_core.Array/Node/SubTree<!0>
+stloc 0
+ldloc 0
+brfalse >0
+ldarg 2
+ldarg 0
+ldfld elm_core.Array/Node/SubTree<!0>::Item0
+ldloc 0
+ldfld elm_core.Array/Node/SubTree<!0>::Item0
+call DotElm.Equality::Add<DotElm.Core.JsArray<elm_core.Array/Node<!0>>>
+brfalse >0
+ldc.i4 1
+ret
+0:
+ldc.i4 0
+ret
+.method 198 0 0 Show
+.takes DotElm.Display
+.returns void
+.locals 
+ldarg 1
+ldstr SubTree
+call DotElm.Display::Text
+ldarg 1
+ldarg 0
+ldfld elm_core.Array/Node/SubTree<!0>::Item0
+call DotElm.Display::Argument<DotElm.Core.JsArray<elm_core.Array/Node<!0>>>
+ret
+.class 1048834 1 elm_core.Array/Node/Leaf
+.extends elm_core.Array/Node<!0>
+.field 6 DotElm.Core.JsArray<!0> Item0
+.method 6150 0 0 .ctor
+.takes DotElm.Core.JsArray<!0>
+.returns void
+.locals 
+ldarg 0
+ldc.i4 1
+call elm_core.Array/Node<!0>::.ctor
+ldarg 0
+ldarg 1
+stfld elm_core.Array/Node/Leaf<!0>::Item0
+ret
+.method 198 0 0 Same
+.takes DotElm.ElmValue;DotElm.Equality
+.returns bool
+.locals elm_core.Array/Node/Leaf<!0>
+ldarg 1
+isinst elm_core.Array/Node/Leaf<!0>
+stloc 0
+ldloc 0
+brfalse >0
+ldarg 2
+ldarg 0
+ldfld elm_core.Array/Node/Leaf<!0>::Item0
+ldloc 0
+ldfld elm_core.Array/Node/Leaf<!0>::Item0
+call DotElm.Equality::Add<DotElm.Core.JsArray<!0>>
+brfalse >0
+ldc.i4 1
+ret
+0:
+ldc.i4 0
+ret
+.method 198 0 0 Show
+.takes DotElm.Display
+.returns void
+.locals 
+ldarg 1
+ldstr Leaf
+call DotElm.Display::Text
+ldarg 1
+ldarg 0
+ldfld elm_core.Array/Node/Leaf<!0>::Item0
+call DotElm.Display::Argument<DotElm.Core.JsArray<!0>>
+ret
+.class 1048706 2 elm_core.Dict/Dict
+.extends DotElm.ElmUnion
+.method 6147 0 0 .ctor
+.takes int32
+.returns void
+.locals 
+ldarg 0
+ldarg 1
+call DotElm.ElmUnion::.ctor
+ret
+.method 198 0 0 Same
+.takes DotElm.ElmValue;DotElm.Equality
+.returns bool
+.locals 
+ldarg 2
+ldarg 0
+call @2<!0,!1>
+ldarg 1
+castclass elm_core.Dict/Dict<!0,!1>
+call @2<!0,!1>
+call DotElm.Equality::Add<DotElm.ElmList<DotElm.ElmTuple<!0,!1>>>
+ret
+.method 198 0 0 Show
+.takes DotElm.Display
+.returns void
+.locals 
+ldarg 1
+ldstr Dict
+ldarg 0
+call @2<!0,!1>
+call DotElm.Display::Contents<DotElm.ElmList<DotElm.ElmTuple<!0,!1>>>
+ret
+.class 1048834 2 elm_core.Dict/Dict/RBNode_elm_builtin
+.extends elm_core.Dict/Dict<!0,!1>
+.field 6 elm_core.Dict/NColor Item0
+.field 6 !0 Item1
+.field 6 !1 Item2
+.field 6 elm_core.Dict/Dict<!0,!1> Item3
+.field 6 elm_core.Dict/Dict<!0,!1> Item4
+.method 6150 0 0 .ctor
+.takes elm_core.Dict/NColor;!0;!1;elm_core.Dict/Dict<!0,!1>;elm_core.Dict/Dict<!0,!1>
+.returns void
+.locals 
+ldarg 0
+ldc.i4 0
+call elm_core.Dict/Dict<!0,!1>::.ctor
+ldarg 0
+ldarg 1
+stfld elm_core.Dict/Dict/RBNode_elm_builtin<!0,!1>::Item0
+ldarg 0
+ldarg 2
+stfld elm_core.Dict/Dict/RBNode_elm_builtin<!0,!1>::Item1
+ldarg 0
+ldarg 3
+stfld elm_core.Dict/Dict/RBNode_elm_builtin<!0,!1>::Item2
+ldarg 0
+ldarg 4
+stfld elm_core.Dict/Dict/RBNode_elm_builtin<!0,!1>::Item3
+ldarg 0
+ldarg 5
+stfld elm_core.Dict/Dict/RBNode_elm_builtin<!0,!1>::Item4
+ret
+.class 1048834 2 elm_core.Dict/Dict/RBEmpty_elm_builtin
+.extends elm_core.Dict/Dict<!0,!1>
+.method 6150 0 0 .ctor
+.takes 
+.returns void
+.locals 
+ldarg 0
+ldc.i4 1
+call elm_core.Dict/Dict<!0,!1>::.ctor
+ret
+.field 54 elm_core.Dict/Dict/RBEmpty_elm_builtin<!0,!1> Value
+.method 6161 0 0 .cctor
+.takes 
+.returns void
+.locals 
+newobj elm_core.Dict/Dict/RBEmpty_elm_builtin<!0,!1>
+stsfld elm_core.Dict/Dict/RBEmpty_elm_builtin<!0,!1>::Value
+ret
+.class 1048706 0 elm_core.Dict/NColor
+.extends DotElm.ElmUnion
+.method 6147 0 0 .ctor
+.takes int32
+.returns void
+.locals 
+ldarg 0
+ldarg 1
+call DotElm.ElmUnion::.ctor
+ret
+.class 1048834 0 elm_core.Dict/NColor/Red
+.extends elm_core.Dict/NColor
+.method 6150 0 0 .ctor
+.takes 
+.returns void
+.locals 
+ldarg 0
+ldc.i4 0
+call elm_core.Dict/NColor::.ctor
+ret
+.field 54 elm_core.Dict/NColor/Red Value
+.method 6161 0 0 .cctor
+.takes 
+.returns void
+.locals 
+newobj elm_core.Dict/NColor/Red
+stsfld elm_core.Dict/NColor/Red::Value
+ret
+.method 198 0 0 Same
+.takes DotElm.ElmValue;DotElm.Equality
+.returns bool
+.locals elm_core.Dict/NColor/Red
+ldarg 1
+isinst elm_core.Dict/NColor/Red
+stloc 0
+ldloc 0
+brfalse >0
+ldc.i4 1
+ret
+0:
+ldc.i4 0
+ret
+.method 198 0 0 Show
+.takes DotElm.Display
+.returns void
+.locals 
+ldarg 1
+ldstr Red
+call DotElm.Display::Text
+ret
+.method 198 0 0 get_IsWordy
+.takes 
+.returns bool
+.locals 
+ldc.i4 0
+ret
+.class 1048834 0 elm_core.Dict/NColor/Black
+.extends elm_core.Dict/NColor
+.method 6150 0 0 .ctor
+.takes 
+.returns void
+.locals 
+ldarg 0
+ldc.i4 1
+call elm_core.Dict/NColor::.ctor
+ret
+.field 54 elm_core.Dict/NColor/Black Value
+.method 6161 0 0 .cctor
+.takes 
+.returns void
+.locals 
+newobj elm_core.Dict/NColor/Black
+stsfld elm_core.Dict/NColor/Black::Value
+ret
+.method 198 0 0 Same
+.takes DotElm.ElmValue;DotElm.Equality
+.returns bool
+.locals elm_core.Dict/NColor/Black
+ldarg 1
+isinst elm_core.Dict/NColor/Black
+stloc 0
+ldloc 0
+brfalse >0
+ldc.i4 1
+ret
+0:
+ldc.i4 0
+ret
+.method 198 0 0 Show
+.takes DotElm.Display
+.returns void
+.locals 
+ldarg 1
+ldstr Black
+call DotElm.Display::Text
+ret
+.method 198 0 0 get_IsWordy
+.takes 
+.returns bool
+.locals 
+ldc.i4 0
+ret
+.class 1048706 1 elm_core.Set/Set
+.extends DotElm.ElmUnion
+.method 6147 0 0 .ctor
+.takes int32
+.returns void
+.locals 
+ldarg 0
+ldarg 1
+call DotElm.ElmUnion::.ctor
+ret
+.method 198 0 0 Same
+.takes DotElm.ElmValue;DotElm.Equality
+.returns bool
+.locals 
+ldarg 2
+ldarg 0
+call @3<!0>
+ldarg 1
+castclass elm_core.Set/Set<!0>
+call @3<!0>
+call DotElm.Equality::Add<DotElm.ElmList<!0>>
+ret
+.method 198 0 0 Show
+.takes DotElm.Display
+.returns void
+.locals 
+ldarg 1
+ldstr Set
+ldarg 0
+call @3<!0>
+call DotElm.Display::Contents<DotElm.ElmList<!0>>
+ret
+.class 1048834 1 elm_core.Set/Set/Set_elm_builtin
+.extends elm_core.Set/Set<!0>
+.field 6 elm_core.Dict/Dict<!0,DotElm.Unit> Item0
+.method 6150 0 0 .ctor
+.takes elm_core.Dict/Dict<!0,DotElm.Unit>
+.returns void
+.locals 
+ldarg 0
+ldc.i4 0
+call elm_core.Set/Set<!0>::.ctor
+ldarg 0
+ldarg 1
+stfld elm_core.Set/Set/Set_elm_builtin<!0>::Item0
+ret
+.class 1048832 0 ^4
+.extends DotElm.Fn<DotElm.Unit,int64>
+.source src/Main.elm
+.method 6150 0 0 .ctor
+.takes 
+.returns void
+.locals 
+ldarg 0
+call DotElm.Fn<DotElm.Unit,int64>::.ctor
+ret
+.field 54 ^4 Instance
+.method 6161 0 0 .cctor
+.takes 
+.returns void
+.locals 
+newobj ^4
+stsfld ^4::Instance
+ret
+.method 198 0 0 Call
+.takes DotElm.Unit
+.returns int64
+.locals 
+.line 13 32 13 33
+ldarg 1
+call DotElm.Marks::Shared<DotElm.Unit>
+call @4
+ret
+.names _
+.method 198 0 0 Give
+.takes DotElm.Unit
+.returns int64
+.locals 
+.line 13 32 13 33
+ldarg 1
+call @4
+ret
+.names _
+.class 1048832 0 ^5
+.extends DotElm.Fn<DotElm.ElmList<string>,string>
+.source src/Main.elm
+.method 6150 0 0 .ctor
+.takes 
+.returns void
+.locals 
+ldarg 0
+call DotElm.Fn<DotElm.ElmList<string>,string>::.ctor
+ret
+.field 54 ^5 Instance
+.method 6161 0 0 .cctor
+.takes 
+.returns void
+.locals 
+newobj ^5
+stsfld ^5::Instance
+ret
+.method 198 0 0 Call
+.takes DotElm.ElmList<string>
+.returns string
+.locals 
+.line 19 5 24 79
+ldarg 1
+call DotElm.Marks::Shared<DotElm.ElmList<string>>
+call @5
+ret
+.names arguments
+.method 198 0 0 Give
+.takes DotElm.ElmList<string>
+.returns string
+.locals 
+.line 19 5 24 79
+ldarg 1
+call @5
+ret
+.names arguments
+.class 1048832 0 ^6
+.extends DotElm.Fn<string,%822311736819310>
+.source src/Main.elm
+.method 6150 0 0 .ctor
+.takes 
+.returns void
+.locals 
+ldarg 0
+call DotElm.Fn<string,%822311736819310>::.ctor
+ret
+.field 54 ^6 Instance
+.method 6161 0 0 .cctor
+.takes 
+.returns void
+.locals 
+newobj ^6
+stsfld ^6::Instance
+ret
+.method 198 0 0 Call
+.takes string
+.returns %822311736819310
+.locals 
+.line 12 40 12 54
+ldarg 1
+call DotElm.Marks::Shared<string>
+call @6
+ret
+.names item0
+.method 198 0 0 Give
+.takes string
+.returns %822311736819310
+.locals 
+.line 12 40 12 54
+ldarg 1
+call @6
+ret
+.names item0
+.class 1048832 3 ^7
+.extends DotElm.Fn3<DotElm.Fn<!0,!1>,DotElm.Fn<!1,!2>,!0,!2>
+.source vendor/elm-core/src/Basics.elm
+.method 6150 0 0 .ctor
+.takes 
+.returns void
+.locals 
+ldarg 0
+call DotElm.Fn3<DotElm.Fn<!0,!1>,DotElm.Fn<!1,!2>,!0,!2>::.ctor
+ret
+.field 54 ^7<!0,!1,!2> Instance
+.method 6161 0 0 .cctor
+.takes 
+.returns void
+.locals 
+newobj ^7<!0,!1,!2>
+stsfld ^7<!0,!1,!2>::Instance
+ret
+.method 198 0 0 Call
+.takes DotElm.Fn<!0,!1>;DotElm.Fn<!1,!2>;!0
+.returns !2
+.locals 
+.line 861 3 861 10
+ldarg 1
+call DotElm.Marks::Shared<DotElm.Fn<!0,!1>>
+ldarg 2
+call DotElm.Marks::Shared<DotElm.Fn<!1,!2>>
+ldarg 3
+call DotElm.Marks::Shared<!0>
+call @7<!0,!1,!2>
+ret
+.names f g x
+.method 198 0 0 Give
+.takes DotElm.Fn<!0,!1>;DotElm.Fn<!1,!2>;!0
+.returns !2
+.locals 
+.line 861 3 861 10
+ldarg 1
+ldarg 2
+ldarg 3
+call @7<!0,!1,!2>
+ret
+.names f g x
+.class 1048832 1 ^9
+.extends DotElm.Fn2<!0,DotElm.ElmList<!0>,DotElm.ElmList<!0>>
+.source vendor/elm-core/src/Array.elm
+.method 6150 0 0 .ctor
+.takes 
+.returns void
+.locals 
+ldarg 0
+call DotElm.Fn2<!0,DotElm.ElmList<!0>,DotElm.ElmList<!0>>::.ctor
+ret
+.field 54 ^9<!0> Instance
+.method 6161 0 0 .cctor
+.takes 
+.returns void
+.locals 
+newobj ^9<!0>
+stsfld ^9<!0>::Instance
+ret
+.method 198 0 0 Call
+.takes !0;DotElm.ElmList<!0>
+.returns DotElm.ElmList<!0>
+.locals 
+.line 449 11 449 15
+ldarg 1
+call DotElm.Marks::Shared<!0>
+ldarg 2
+call DotElm.Marks::Shared<DotElm.ElmList<!0>>
+call @9<!0>
+ret
+.names item0 item1
+.method 198 0 0 Give
+.takes !0;DotElm.ElmList<!0>
+.returns DotElm.ElmList<!0>
+.locals 
+.line 449 11 449 15
+ldarg 1
+ldarg 2
+call @9<!0>
+ret
+.names item0 item1
+.class 1048832 2 ^11
+.extends DotElm.Fn3<!0,!1,DotElm.ElmList<DotElm.ElmTuple<!0,!1>>,DotElm.ElmList<DotElm.ElmTuple<!0,!1>>>
+.source vendor/elm-core/src/Dict.elm
+.method 6150 0 0 .ctor
+.takes 
+.returns void
+.locals 
+ldarg 0
+call DotElm.Fn3<!0,!1,DotElm.ElmList<DotElm.ElmTuple<!0,!1>>,DotElm.ElmList<DotElm.ElmTuple<!0,!1>>>::.ctor
+ret
+.field 54 ^11<!0,!1> Instance
+.method 6161 0 0 .cctor
+.takes 
+.returns void
+.locals 
+newobj ^11<!0,!1>
+stsfld ^11<!0,!1>::Instance
+ret
+.method 198 0 0 Call
+.takes !0;!1;DotElm.ElmList<DotElm.ElmTuple<!0,!1>>
+.returns DotElm.ElmList<DotElm.ElmTuple<!0,!1>>
+.locals 
+.line 604 29 604 48
+ldarg 1
+call DotElm.Marks::Shared<!0>
+ldarg 2
+call DotElm.Marks::Shared<!1>
+ldarg 3
+call DotElm.Marks::Shared<DotElm.ElmList<DotElm.ElmTuple<!0,!1>>>
+call @11<!0,!1>
+ret
+.names key value list
+.method 198 0 0 Give
+.takes !0;!1;DotElm.ElmList<DotElm.ElmTuple<!0,!1>>
+.returns DotElm.ElmList<DotElm.ElmTuple<!0,!1>>
+.locals 
+.line 604 29 604 48
+ldarg 1
+ldarg 2
+ldarg 3
+call @11<!0,!1>
+ret
+.names key value list
+.class 1048832 0 ^14
+.extends DotElm.Fn<string,%9631975007950475>
+.source src/Main.elm
+.method 6150 0 0 .ctor
+.takes 
+.returns void
+.locals 
+ldarg 0
+call DotElm.Fn<string,%9631975007950475>::.ctor
+ret
+.field 54 ^14 Instance
+.method 6161 0 0 .cctor
+.takes 
+.returns void
+.locals 
+newobj ^14
+stsfld ^14::Instance
+ret
+.method 198 0 0 Call
+.takes string
+.returns %9631975007950475
+.locals 
+.line 19 19 19 31
+ldarg 1
+call DotElm.Marks::Shared<string>
+call @14
+ret
+.names item0
+.method 198 0 0 Give
+.takes string
+.returns %9631975007950475
+.locals 
+.line 19 19 19 31
+ldarg 1
+call @14
+ret
+.names item0
+.class 1048832 3 ^17
+.extends DotElm.Fn<!0,DotElm.Core.Task<!2,!1>>
+.source vendor/elm-core/src/Task.elm
+.field 38 DotElm.Fn<!0,!1> held0
+.method 6150 0 0 .ctor
+.takes DotElm.Fn<!0,!1>
+.returns void
+.locals 
+ldarg 0
+call DotElm.Fn<!0,DotElm.Core.Task<!2,!1>>::.ctor
+ldarg 0
+ldarg 1
+stfld ^17<!0,!1,!2>::held0
+ret
+.method 198 0 0 Call
+.takes !0
+.returns DotElm.Core.Task<!2,!1>
+.locals 
+.line 120 23 120 39
+ldarg 0
+ldfld ^17<!0,!1,!2>::held0
+ldarg 1
+call DotElm.Marks::Shared<!0>
+call @17<!0,!1,!2>
+ret
+.names a
+.method 198 0 0 Give
+.takes !0
+.returns DotElm.Core.Task<!2,!1>
+.locals 
+.line 120 23 120 39
+ldarg 0
+ldfld ^17<!0,!1,!2>::held0
+ldarg 1
+call @17<!0,!1,!2>
+ret
+.names a
+.class 1048832 2 ^18
+.extends DotElm.Fn2<elm_core.Array/Node<!0>,!1,!1>
+.source vendor/elm-core/src/Array.elm
+.field 38 DotElm.Fn<!0,DotElm.Fn<!1,!1>> held0
+.method 6150 0 0 .ctor
+.takes DotElm.Fn<!0,DotElm.Fn<!1,!1>>
+.returns void
+.locals 
+ldarg 0
+call DotElm.Fn2<elm_core.Array/Node<!0>,!1,!1>::.ctor
+ldarg 0
+ldarg 1
+stfld ^18<!0,!1>::held0
+ret
+.method 198 0 0 Call
+.takes elm_core.Array/Node<!0>;!1
+.returns !1
+.locals 
+.line 474 13 479 50
+ldarg 0
+ldfld ^18<!0,!1>::held0
+ldarg 1
+call DotElm.Marks::Shared<elm_core.Array/Node<!0>>
+ldarg 2
+call DotElm.Marks::Shared<!1>
+call @18<!0,!1>
+ret
+.names node acc
+.method 198 0 0 Give
+.takes elm_core.Array/Node<!0>;!1
+.returns !1
+.locals 
+.line 474 13 479 50
+ldarg 0
+ldfld ^18<!0,!1>::held0
+ldarg 1
+ldarg 2
+call @18<!0,!1>
+ret
+.names node acc
+.class 1048832 2 ^19
+.extends DotElm.Fn3<!0,!1,DotElm.ElmList<!0>,DotElm.ElmList<!0>>
+.source vendor/elm-core/src/Dict.elm
+.method 6150 0 0 .ctor
+.takes 
+.returns void
+.locals 
+ldarg 0
+call DotElm.Fn3<!0,!1,DotElm.ElmList<!0>,DotElm.ElmList<!0>>::.ctor
+ret
+.field 54 ^19<!0,!1> Instance
+.method 6161 0 0 .cctor
+.takes 
+.returns void
+.locals 
+newobj ^19<!0,!1>
+stsfld ^19<!0,!1>::Instance
+ret
+.method 198 0 0 Call
+.takes !0;!1;DotElm.ElmList<!0>
+.returns DotElm.ElmList<!0>
+.locals 
+.line 589 32 589 46
+ldarg 1
+call DotElm.Marks::Shared<!0>
+ldarg 2
+call DotElm.Marks::Shared<!1>
+ldarg 3
+call DotElm.Marks::Shared<DotElm.ElmList<!0>>
+call @19<!0,!1>
+ret
+.names key value keyList
+.method 198 0 0 Give
+.takes !0;!1;DotElm.ElmList<!0>
+.returns DotElm.ElmList<!0>
+.locals 
+.line 589 32 589 46
+ldarg 1
+ldarg 2
+ldarg 3
+call @19<!0,!1>
+ret
+.names key value keyList
+.class 1048833 0 Image
+.extends DotElm.ElmImage
+.field 19 int32 state
+.method 6150 0 0 .ctor
+.takes 
+.returns void
+.locals 
+ldarg 0
+call DotElm.ElmImage::.ctor
+ret
+.method 198 0 0 Start
+.takes 
+.returns void
+.locals 
+ldarg 0
+ldsflda Image::state
+call DotElm.Host::Start
+ret
+.method 198 0 0 Fill
+.takes 
+.returns void
+.locals 
+call @0
+stsfld $0
+ret
+.method 198 0 0 get_Needs
+.takes 
+.returns DotElm.Need[]
+.locals 
+ldc.i4 3
+newarr DotElm.Need
+dup
+ldc.i4 0
+ldtoken DotElm.Terminal.ITerminal
+call System.Type::GetTypeFromHandle
+ldstr Terminal.arguments
+ldstr src/Main.elm Main.main
+ldc.i8 193556996206620
+newobj DotElm.Need
+stelem DotElm.Need
+dup
+ldc.i4 1
+ldtoken DotElm.Terminal.ITerminal
+call System.Type::GetTypeFromHandle
+ldstr Terminal.command
+ldstr src/Main.elm Main.main
+ldc.i8 175943335337994
+newobj DotElm.Need
+stelem DotElm.Need
+dup
+ldc.i4 2
+ldtoken DotElm.Terminal.ITerminal
+call System.Type::GetTypeFromHandle
+ldstr Terminal.write
+ldstr src/Main.elm Main.main
+ldc.i8 211278031274038
+newobj DotElm.Need
+stelem DotElm.Need
+ret
+.method 198 0 0 get_Main
+.takes 
+.returns object
+.locals 
+ldsfld $0
+ret

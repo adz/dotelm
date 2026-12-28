@@ -120,3 +120,17 @@ let ``every other command is the tool's, with its arguments, input and exit code
         let code, _, errors = run program [] [ "chekc"; "--name"; "ü b" ]
         Assert.Equal(2, code)
         Assert.Contains("There is no command chekc", errors))
+
+/// A sample that can't be read goes unnoticed: the first file only takes longer again.
+[<Fact>]
+let ``the sample that warms up the writing of files is still read, and makes a good one`` () =
+    Assert.Empty(Generated.verify (Assembled.writeSample ()))
+
+[<Fact>]
+let ``work side by side gives both results in order, and what either throws`` () =
+    Assert.Equal((1, "two"), OwnThreads.both (fun () -> 1) (fun () -> "two"))
+    let fails () : int = raise (Host.Mistaken "wrong")
+    let isMistaken (work: unit -> int * int) =
+        Assert.Equal(Host.Mistaken "wrong", Assert.ThrowsAny<exn>(fun () -> work () |> ignore))
+    isMistaken (fun () -> OwnThreads.both fails (fun () -> 1))
+    isMistaken (fun () -> OwnThreads.both (fun () -> 1) fails)

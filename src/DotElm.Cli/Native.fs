@@ -229,6 +229,10 @@ let private builtIn: Flow<Host, string, string> = flow {
     return! madeOnce path (write |> Flow.mapError string)
 }
 
+/// All that the libraries of the tool provide comes from these.
+let internal knownAssemblies: Flow<Host, string, Assembly list> =
+    builtIn |> Flow.bind wholeFile |> Flow.map Provided.assembliesOf
+
 let private lastCompiler: Flow<Host, string, string> = flow {
     let! packed = FileSystem.readAllBytes last |> Flow.mapError string
     let version = Convert.ToHexString(SHA256.HashData packed).Substring(0, 16)
