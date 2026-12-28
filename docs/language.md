@@ -124,6 +124,13 @@ src/Main.elm:6:17: T006: expected Int; found a gap. These fit: order.sum : Int, 
 It looks in this module and in those it imports. For types that need no import, such as `Int` and `Maybe`, it tells only
 functions of your project, because dozens in the libraries give one.
 
+Rules of your project about the missing value come with it, each with its place: what the function `ensures` of its
+result, what a function `requires` of this argument, and the invariants of the type. For `account |> deposit _`:
+
+```text
+src/Main.elm:11:14: deposit requires amount > 0
+```
+
 A program with a gap does not run. The rest of it is checked as usual, so gaps can be filled one at a time.
 
 ## Conditions

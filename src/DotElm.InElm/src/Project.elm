@@ -31,6 +31,7 @@ import Codes
 import Context exposing (Context)
 import Core
 import Dict exposing (Dict)
+import GapRules
 import Graph
 import Infer exposing (Typed)
 import Lower
@@ -989,6 +990,11 @@ checkOne plan before imported cycle item =
         here =
             cycle |> Maybe.map List.singleton |> Maybe.withDefault []
 
+        importedPage other =
+            Dict.get (keyOf other) imported
+                |> Maybe.andThen
+                    (\done -> done.examined |> Maybe.map (\examined -> pageOf done.source examined.resolved))
+
         context =
             contextOf plan imported item (syntax ++ item.edges.errors ++ misplaced ++ here) syntax
     in
@@ -1006,7 +1012,7 @@ checkOne plan before imported cycle item =
             in
             { dependency = found.dependency
             , origins = valuesOf resolved
-            , errors = found.errors
+            , errors = found.errors |> GapRules.told importedPage (pageOf item.source resolved)
             , core =
                 if plan.needsCore then
                     coreOf plan before item.source context found
@@ -1019,6 +1025,11 @@ checkOne plan before imported cycle item =
             , examined = Just { resolved = resolved, typed = found.typed, context = context }
             , targets = List.map idOfKey item.edges.targets
             }
+
+
+pageOf : Source -> ResolvedModule -> GapRules.Page
+pageOf { path, text, tree } resolved =
+    { path = path, text = text, declarations = tree.declarations, resolved = resolved }
 
 
 coreOf : Plan -> Dict Key Done -> Source -> Context -> Checking.Result -> Maybe (Result (List String) Core.Module)

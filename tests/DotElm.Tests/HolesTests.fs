@@ -139,3 +139,55 @@ let ``a gap for a type of a library tells what makes one`` () =
         + $"Dict.singleton : String -> Int -> {dict}.",
         advice "f : Dict String Int\nf =\n    _"
     )
+
+let private bank =
+    "module Bank exposing (Account, deposit)\n\n\ntype alias Account =\n    { balance : Int }\n"
+    + "invariant account -> account.balance >= 0\n\n\n"
+    + "deposit : Int -> Account -> Account\ndeposit amount account =\n    requires amount > 0\n"
+    + "    requires amount < 1000 && account.balance < 1000\n"
+    + "    { account | balance = account.balance + amount }\n"
+
+/// What the rules ask of the only gap, each with its place.
+let private asked body =
+    errorsOf [ moduleOf bank; moduleOf $"module Main exposing (..)\n\nimport Bank exposing (Account)\n\n\n{body}\n" ]
+    |> List.collect _.Related
+    |> List.map _.Message
+
+let private keeps = "Account has the invariant account -> account.balance >= 0"
+
+[<Fact>]
+let ``a gap tells what the function promises of its result`` () =
+    let body =
+        lines [
+            "larger : Int -> Int -> Int"
+            "larger a b ="
+            "    ensures result >= a"
+            "    ensures result >= b"
+            "    if a > b then"
+            "        a"
+            ""
+            "    else"
+            "        _"
+        ]
+    Assert.Equal<string list>([ "ensures result >= a"; "ensures result >= b" ], asked body)
+
+[<Theory>]
+[<InlineData("Bank.deposit _ account")>]
+[<InlineData("account |> Bank.deposit _")>]
+let ``a gap tells what a function requires of this argument`` (call: string) =
+    Assert.Equal<string list>(
+        [ "deposit requires amount > 0"; "deposit requires amount < 1000 && account.balance < 1000" ],
+        asked $"f : Account -> Account\nf account =\n    {call}" |> List.except [ keeps ]
+    )
+
+[<Theory>]
+// As what a function gives, and as what another one takes, also through a pipe.
+[<InlineData("f : Int -> Account\nf n =\n    _")>]
+[<InlineData("f : Int -> List Account\nf n =\n    _")>]
+[<InlineData("f : Int -> Int\nf n =\n    (Bank.deposit n _).balance")>]
+[<InlineData("f : Int -> Int\nf n =\n    (_ |> Bank.deposit n).balance")>]
+let ``a gap tells the invariants of its type`` (body: string) = Assert.Contains(keeps, asked body)
+
+[<Fact>]
+let ``a gap that no rule is about has none`` () =
+    Assert.Empty(asked "f : Int -> Account -> Bool\nf n account =\n    n > _ && account.balance > n")

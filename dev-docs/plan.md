@@ -23,21 +23,20 @@ and to get an answer matters most, then the speed of programs.
    type the compiler compares with .NET's own; whether every exposed function lists its effects; and changing data in
    place as an effect. No exceptions and no null. The .NET side of the web server is the first thing written in it, and
    the tool itself, the remaining F#, the last.
-5. **Holes, second step:** also what the rules ask of the missing value.
-6. **Work shared by fingerprint,** over all cores and then over several computers. Each step has a version of its own in
+5. **Work shared by fingerprint,** over all cores and then over several computers. Each step has a version of its own in
    the fingerprint, so that a change to one keeps the results of the others.
-7. **Data laid out flat,** written once, in the compiler in Elm. The source stays pure and the compiler chooses how
+6. **Data laid out flat,** written once, in the compiler in Elm. The source stays pure and the compiler chooses how
    values lie in memory. An array in one block and wrappers without an object are built; lists of records are next,
    then trees. If lists of records do not get within twice the time by hand, stop and tell the owner.
-8. **A database and saved events** as libraries, with one small application that needs them, the web server and pages.
-9. **A serial port** in `Connection`, on Axial's network package, then `Modbus` over it. Tested with a pair of linked
+7. **A database and saved events** as libraries, with one small application that needs them, the web server and pages.
+8. **A serial port** in `Connection`, on Axial's network package, then `Modbus` over it. Tested with a pair of linked
     ports on one computer and with the serial chip of a small virtual machine.
-10. **The rest of the [grammar for messages](message-grammar.md):** silence on a serial line, then text.
-11. **Two real applications,** one of each kind, each in its own repository. What they show up is fixed here.
-12. **A harder evaluation:** one control project that grows in ten steps against a pretend Modbus plant that fails in
+9. **The rest of the [grammar for messages](message-grammar.md):** silence on a serial line, then text.
+10. **Two real applications,** one of each kind, each in its own repository. What they show up is fixed here.
+11. **A harder evaluation:** one control project that grows in ten steps against a pretend Modbus plant that fails in
     many ways, and an ordinary application with several users at once, in dotelm, C#, F#, Python and Blood. What counts
     is unsafe moments, "done" while something is wrong, and old rules broken by a new change.
-13. **Results in the right place from the start** in native programs, in place of a copy out of a work area. Copying
+12. **Results in the right place from the start** in native programs, in place of a copy out of a work area. Copying
     takes 8% of the compiler's time, which is the most that this can save there.
 
 ## Proposed, order not decided
