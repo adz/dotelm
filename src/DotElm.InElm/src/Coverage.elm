@@ -489,6 +489,9 @@ expressions env waiting reports =
                 Resolved.Tuple items ->
                     reports |> expressions env (List.foldl (::) later items)
 
+                Resolved.TextWith _ parts ->
+                    reports |> expressions env (List.foldl (::) later parts)
+
                 Resolved.ListOf items ->
                     reports |> expressions env (List.foldl (::) later items)
 

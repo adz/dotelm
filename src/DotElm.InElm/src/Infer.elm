@@ -12,6 +12,7 @@ import Resolve exposing (ResolvedModule)
 import Resolved exposing (Binder, Binding(..), Expr(..), Group(..), Head, Pattern(..), PatternForm, Reference)
 import Set exposing (Set)
 import Solve exposing (Arena, Failure(..), Rest(..))
+import Suggestions
 import Syntax exposing (Located(..), Name, Range)
 import TypeText
 
@@ -48,11 +49,12 @@ type alias Scope =
 
 {-| `entries` has what belongs to the group being worked out, and `given` what the variables of general values stand
 for, the last first. `taint` has the errors that make the definition being worked out unreliable, whether found in it
-or inherited, the last first.
+or inherited, the last first. `written` has the values inside texts whose type is still to be looked at.
 -}
 type alias State =
     { arena : Arena
     , entries : Dict Int Entry
+    , written : List ( Range, Type )
     , given : List ( Int, List Type )
     , taint : List String
     , module_ : Module
@@ -100,8 +102,37 @@ infer context resolved =
     , quantifiers = byNumber done.module_.quantifiers
     , instantiations = byNumber done.instantiations
     , unknowns = done.module_.unknowns
-    , errors = Reports.arranged done.module_.reports
+    , errors = done.module_.reports |> Reports.arranged |> List.map (advised context resolved)
     }
+
+
+{-| Where a case of this module doesn't fit and hides an imported one, that one was often meant.
+-}
+advised : Context -> ResolvedModule -> Diagnostic -> Diagnostic
+advised context resolved error =
+    let
+        hides { range, meaning } =
+            case meaning of
+                Global (ValueKey { home, name }) ->
+                    if home == context.home && Reports.offsetOf range == Reports.offsetOf error.range then
+                        Dict.get name resolved.hidden |> Maybe.map (Suggestions.forHidden name)
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+    in
+    if error.code /= "T001" || Dict.isEmpty resolved.hidden then
+        error
+
+    else
+        case List.filterMap hides resolved.mentions of
+            hint :: _ ->
+                { error | hint = hint }
+
+            [] ->
+                error
 
 
 
@@ -126,7 +157,13 @@ topGroup : Group () -> Done -> Done
 topGroup item done =
     let
         ( typed, state ) =
-            { arena = Solve.create done.first, entries = Dict.empty, given = [], taint = [], module_ = done.module_ }
+            { arena = Solve.create done.first
+            , entries = Dict.empty
+            , written = []
+            , given = []
+            , taint = []
+            , module_ = done.module_
+            }
                 |> group { level = 0, names = Dict.empty } item
 
         final =
@@ -178,7 +215,13 @@ operatorTargets : ResolvedModule -> Done -> Done
 operatorTargets resolved done =
     let
         state =
-            { arena = Solve.create done.first, entries = Dict.empty, given = [], taint = [], module_ = done.module_ }
+            { arena = Solve.create done.first
+            , entries = Dict.empty
+            , written = []
+            , given = []
+            , taint = []
+            , module_ = done.module_
+            }
 
         last =
             resolved.operators |> Dict.foldl (\_ operator -> operatorTarget resolved operator) state
@@ -371,7 +414,9 @@ mismatch range expected failure state =
                 Mismatch before after variables ->
                     case TypeText.monoAll variables [ before, after ] of
                         [ one, other ] ->
-                            state |> report "T001" range one other
+                            state
+                                |> report "T001" range one other
+                                |> Tuple.mapSecond (wants (stillWanted before after |> TypeText.monoAll variables))
 
                         _ ->
                             ( "", state )
@@ -384,6 +429,57 @@ mismatch range expected failure state =
                             (TypeText.monoAll variables [ Variable variable, kind ] |> String.join " = ")
     in
     next |> learned (Solve.poison [ id ] expected next.arena)
+
+
+{-| What a function still has to be given before it can be of the kind that is expected, or nothing when that never
+happens. Where a function is expected, one with more arguments may as well take too many.
+-}
+stillWanted : Type -> Type -> List Type
+stillWanted expected found =
+    let
+        fits kind =
+            case ( expected, kind ) of
+                ( Named one _, Named other _ ) ->
+                    one == other
+
+                ( Tuple items, Tuple others ) ->
+                    List.length items == List.length others
+
+                ( Function _ _, _ ) ->
+                    False
+
+                ( _, Variable _ ) ->
+                    True
+
+                _ ->
+                    expected == kind
+
+        look given kind =
+            case kind of
+                Function argument result ->
+                    if fits result then
+                        List.reverse (argument :: given)
+
+                    else
+                        look (argument :: given) result
+
+                _ ->
+                    []
+    in
+    look [] found
+
+
+wants : List String -> State -> State
+wants arguments state =
+    let
+        module_ =
+            state.module_
+    in
+    if List.isEmpty arguments then
+        state
+
+    else
+        { state | module_ = { module_ | reports = Reports.advise (Suggestions.forMissing arguments) module_.reports } }
 
 
 inherit : List String -> State -> State
@@ -958,6 +1054,69 @@ argumentText count =
         String.fromInt count ++ " arguments"
 
 
+writtenPart : Scope -> Expr () -> State -> ( Expr Type, State )
+writtenPart scope ((Expr _ range _ _) as part) state =
+    let
+        ( kind, next ) =
+            fresh scope state
+
+        ( typed, last ) =
+            next |> check scope part kind
+    in
+    ( typed, { last | written = ( range, kind ) :: last.written } )
+
+
+{-| Looks at the values inside texts once nothing else can say more about their types. One that can be anything is a
+text, and a number an Int.
+-}
+writtenValues : Int -> State -> State
+writtenValues level state =
+    let
+        { int, float, char, string } =
+            language state
+
+        look ( range, kind ) now =
+            case Solve.root kind now.arena of
+                Named name [] ->
+                    if List.member name [ string, int, float, char ] then
+                        now
+
+                    else
+                        now |> unwritable range kind
+
+                Variable _ ->
+                    case now.arena |> Solve.isOpenAt level kind of
+                        Just Number ->
+                            now |> demand range (plain int) kind
+
+                        Just _ ->
+                            now |> demand range (plain string) kind
+
+                        Nothing ->
+                            if level == 0 then
+                                now |> unwritable range kind
+
+                            else
+                                { now | written = ( range, kind ) :: now.written }
+
+                Poison _ ->
+                    now
+
+                _ ->
+                    now |> unwritable range kind
+    in
+    List.foldr look { state | written = [] } state.written
+
+
+unwritable : Range -> Type -> State -> State
+unwritable range kind state =
+    let
+        ( id, next ) =
+            state |> report "T005" range "String, Int, Float or Char in a text" (text kind state)
+    in
+    next |> learned (Solve.poison [ id ] kind next.arena)
+
+
 becomeFunction : Scope -> Type -> State -> ( Bool, ( Type, Type ), State )
 becomeFunction scope variable state =
     let
@@ -998,6 +1157,13 @@ checkOne scope (Expr id range _ form) expected state =
                     state |> literal scope value
             in
             next |> settle (Resolved.Literal value) kind
+
+        Resolved.TextWith shown parts ->
+            let
+                ( typed, last ) =
+                    state |> each (writtenPart scope) parts
+            in
+            last |> settle (Resolved.TextWith shown typed) (plain (language state).string)
 
         Resolved.Unit ->
             state |> settle Resolved.Unit Unit
@@ -1366,13 +1532,18 @@ group outer (Group item) state =
         ( others, read ) =
             ready |> each (binding inner) (all |> List.filter (Tuple.second >> isSigned >> not))
 
+        certain =
+            read |> writtenValues outer.level
+
         settled =
             item.bindings
                 |> List.concatMap (\(Binding { head }) -> boundBy head)
-                |> List.foldl (settleBinder outer (List.reverse read.taint)) read
+                |> List.foldl (settleBinder outer (List.reverse certain.taint)) certain
 
         ( signed, last ) =
-            settled |> each (binding inner) (all |> List.filter (Tuple.second >> isSigned))
+            settled
+                |> each (binding inner) (all |> List.filter (Tuple.second >> isSigned))
+                |> Tuple.mapSecond (writtenValues outer.level)
     in
     ( Group { recursive = item.recursive, bindings = inOrder (List.map isSigned prepared) signed others }
     , { last | taint = state.taint }
@@ -1670,6 +1841,63 @@ finishGroup final (Group item) =
     Group { item | bindings = item.bindings |> List.map (finishBinding final) }
 
 
+{-| A value in a text as a text, by the function for its type.
+-}
+asText : Resolved.Shown -> Expr Type -> Expr Type
+asText shown ((Expr id range kind _) as part) =
+    let
+        by function =
+            case function of
+                Resolved.Global info ->
+                    case info.scheme.body of
+                        Function _ result ->
+                            Resolved.Apply (Expr id range info.scheme.body (Resolved.Value function)) [ part ]
+                                |> Expr id range result
+
+                        _ ->
+                            part
+
+                _ ->
+                    part
+    in
+    case kind of
+        Named { name } [] ->
+            case name of
+                "Int" ->
+                    by shown.int
+
+                "Float" ->
+                    by shown.float
+
+                "Char" ->
+                    by shown.char
+
+                _ ->
+                    part
+
+        _ ->
+            part
+
+
+{-| The texts as one, joined from the last on.
+-}
+joined : Resolved.Shown -> Expr Type -> Type -> List (Expr Type) -> Expr Type
+joined shown (Expr id range _ _) kind parts =
+    let
+        function =
+            Expr id range (Function kind (Function kind kind)) (Resolved.Value shown.join)
+
+        join part rest =
+            Expr id range kind (Resolved.Apply function [ part, rest ])
+    in
+    case List.reverse parts of
+        [] ->
+            Expr id range kind (Resolved.Literal (Resolved.Text ""))
+
+        last :: before ->
+            List.foldl join last before
+
+
 finishBinding : (Type -> Type) -> Binding Type -> Binding Type
 finishBinding final (Binding item) =
     let
@@ -1741,6 +1969,9 @@ finish final ((Expr id range kind form) as whole) =
 
         Resolved.ListOf items ->
             made (Resolved.ListOf (List.map part items))
+
+        Resolved.TextWith shown parts ->
+            parts |> List.map (part >> asText shown) |> joined shown whole (final kind)
 
         Resolved.Record fields ->
             made (Resolved.Record (List.map named fields))

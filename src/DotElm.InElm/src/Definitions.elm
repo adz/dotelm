@@ -1,10 +1,21 @@
-module Definitions exposing (Env, State, gathered, resolve, start)
+module Definitions exposing (Env, State, gathered, resolve, shownIn, start)
 
 {-| Gives every name inside definitions its meaning, groups operators, and orders definitions by what they depend on.
 -}
 
 import Array exposing (Array)
-import Checked exposing (Meaning, Mention, OriginKey(..), Type, ValueInfo, ValueKind(..), distinct, each)
+import Checked
+    exposing
+        ( Dependency(..)
+        , Meaning
+        , Mention
+        , OriginKey(..)
+        , Type
+        , ValueInfo
+        , ValueKind(..)
+        , distinct
+        , each
+        )
 import Context exposing (Context, damaged)
 import Dict exposing (Dict)
 import Graph
@@ -41,10 +52,33 @@ type alias Env =
     , imported : Imported
     , declared : Declared
     , statics : Dict String ValueInfo
+    , shown : Resolved.Shown
     , conditions : Dict Int (List (Located Condition))
     , declarations : List (Located Declaration)
     , isForeign : Bool
     }
+
+
+{-| The functions that write a value in a text. They are those of elm/core, whatever this module calls `String`.
+-}
+shownIn : Context -> Resolved.Shown
+shownIn context =
+    let
+        { home } =
+            context.language.string
+
+        values =
+            case Dict.get ( home.package, home.name ) context.dependencies of
+                Just (Ready interface) ->
+                    interface.values
+
+                _ ->
+                    Dict.empty
+
+        function name =
+            values |> Dict.get name |> Maybe.map Global |> Maybe.withDefault (Broken [])
+    in
+    { int = function "fromInt", float = function "fromFloat", char = function "fromChar", join = function "append" }
 
 
 {-| A reference made while reading a definition. A delayed one is only needed once some function is called.
@@ -1006,6 +1040,9 @@ form env scope (At range written) state =
 
         StringLiteral text ->
             ( Resolved.Literal (Resolved.Text text), state )
+
+        TextWith parts ->
+            state |> each part parts |> Tuple.mapFirst (Resolved.TextWith env.shown)
 
         CharacterLiteral character ->
             ( Resolved.Literal (Resolved.Character character), state )

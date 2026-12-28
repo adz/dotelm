@@ -13,6 +13,7 @@ module Reports exposing
     , homeMention
     , mention
     , nowhere
+    , offsetOf
     , relate
     , report
     )

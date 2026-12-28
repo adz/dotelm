@@ -8,12 +8,13 @@ import Context exposing (Context)
 import Definitions
 import Dict exposing (Dict)
 import Exports exposing (Exports)
-import Imports
+import Imports exposing (Imported)
 import Lookup
 import Parsing
 import Reports exposing (Diagnostic, Related, Reports, declares, report)
 import ResolveTypes exposing (Declared)
 import Resolved exposing (Group, Operator)
+import Scope
 import Set exposing (Set)
 import Syntax
     exposing
@@ -43,6 +44,7 @@ type alias ResolvedModule =
     , origins : List ( OriginKey, Related )
     , groups : List (Group ())
     , mentions : List Mention
+    , hidden : Dict String (List String)
     , errors : List Diagnostic
     }
 
@@ -82,6 +84,7 @@ resolveModule context tree header =
             , imported = imported
             , declared = declared
             , statics = statics
+            , shown = Definitions.shownIn context
             , conditions = conditionsOf tree.declarations
             , declarations = declarations
             , isForeign = isForeign header
@@ -107,8 +110,30 @@ resolveModule context tree header =
     , origins = originsOf context declared declarations
     , groups = groups
     , mentions = List.reverse last.mentions
+    , hidden = declared.constructors |> Dict.keys |> List.filterMap (hiddenBy imported) |> Dict.fromList
     , errors = Reports.arranged last
     }
+
+
+{-| The imported cases that can't be meant by their bare name, as a type here has a case with it. Each is written as
+this module can write it.
+-}
+hiddenBy : Imported -> String -> Maybe ( String, List String )
+hiddenBy imported name =
+    let
+        written candidate =
+            imported.qualifiers
+                |> Dict.filter (\_ home -> home == (Scope.nameOf candidate).home)
+                |> Dict.keys
+                |> List.head
+                |> Maybe.map (\qualifier -> qualifier ++ "." ++ name)
+    in
+    case imported.values |> Scope.unqualified name |> List.filterMap written of
+        [] ->
+            Nothing
+
+        others ->
+            Just ( name, others )
 
 
 isForeign : Located Header -> Bool

@@ -17,6 +17,7 @@ type Kind
     | Number
     | Character
     | Text_
+    | Piece
     | Symbol
     | Operator
     | Invalid Problem
@@ -60,7 +61,7 @@ type Mistake
 
 scan : String -> ( List Token, List Comment )
 scan source =
-    between source 0 1 1 0 [] []
+    between source 0 1 1 0 [] [] []
 
 
 
@@ -142,19 +143,20 @@ characters text =
 -- TOKENS
 
 
-{-| Between two tokens. The line and the column are those of the offset.
+{-| Between two tokens. The line and the column are those of the offset. `holes` has how many brackets were open at each
+place where a text stopped for a value, the innermost first.
 -}
-between : String -> Int -> Int -> Int -> Int -> List Comment -> List Token -> ( List Token, List Comment )
-between source offset line column brackets comments tokens =
+between : String -> Int -> Int -> Int -> Int -> List Int -> List Comment -> List Token -> ( List Token, List Comment )
+between source offset line column brackets holes comments tokens =
     let
         c =
             at offset source
     in
     if c == 32 || c == 13 then
-        between source (offset + 1) line (column + 1) brackets comments tokens
+        between source (offset + 1) line (column + 1) brackets holes comments tokens
 
     else if c == 10 then
-        between source (offset + 1) (line + 1) 1 brackets comments tokens
+        between source (offset + 1) (line + 1) 1 brackets holes comments tokens
 
     else if c == -1 then
         ( Token End "" offset line column offset line column :: tokens |> List.reverse
@@ -175,7 +177,7 @@ between source offset line column brackets comments tokens =
             comment =
                 Comment LineComment text offset line column end line next
         in
-        between source end line next brackets (comment :: comments) tokens
+        between source end line next brackets holes (comment :: comments) tokens
 
     else if c == 123 && at (offset + 1) source == 45 then
         case blockEnd source 1 (offset + 2) line (column + 2) of
@@ -185,7 +187,7 @@ between source offset line column brackets comments tokens =
                         Mistake problem from to ->
                             invalid problem from to
                                 :: tokens
-                                |> between source (offsetOf to) (lineOf to) (columnOf to) 0 comments
+                                |> between source (offsetOf to) (lineOf to) (columnOf to) 0 [] comments
 
                 else
                     let
@@ -199,7 +201,7 @@ between source offset line column brackets comments tokens =
                         comment =
                             Comment kind (String.slice offset end source) offset line column end endLine endColumn
                     in
-                    between source end endLine endColumn brackets (comment :: comments) tokens
+                    between source end endLine endColumn brackets holes (comment :: comments) tokens
 
     else if c == 34 && at (offset + 1) source == 34 && at (offset + 2) source == 34 then
         case longEnd source (offset + 3) line (column + 3) of
@@ -216,13 +218,20 @@ between source offset line column brackets comments tokens =
                                 (lineOf to)
                                 (columnOf to + width source (offsetOf to) rest)
                                 0
+                                []
                                 comments
                                 (invalid problem from to :: tokens)
 
                 else
                     Token Text_ (String.slice offset end source) offset line column end endLine endColumn
                         :: tokens
-                        |> between source end endLine endColumn brackets comments
+                        |> between source end endLine endColumn brackets holes comments
+
+    else if c == 36 && at (offset + 1) source == 34 then
+        piece source offset (offset + 2) line column brackets holes comments tokens
+
+    else if c == 125 && List.head holes == Just brackets then
+        piece source offset (offset + 1) line column brackets (List.drop 1 holes) comments tokens
 
     else
         let
@@ -244,6 +253,7 @@ between source offset line column brackets comments tokens =
                         (lineOf to)
                         (columnOf to + width source (offsetOf to) rest)
                         0
+                        []
                         comments
                         (invalid problem from to :: tokens)
 
@@ -258,7 +268,134 @@ between source offset line column brackets comments tokens =
                 token =
                     Token kind text offset line column end line next
             in
-            between source end line next (bracketsAfter c brackets kind) comments (token :: tokens)
+            between source end line next (bracketsAfter c brackets kind) holes comments (token :: tokens)
+
+
+{-| A piece of a text with values in it: from its start or the brace after a value, to the next value or its end.
+-}
+piece :
+    String
+    -> Int
+    -> Int
+    -> Int
+    -> Int
+    -> Int
+    -> List Int
+    -> List Comment
+    -> List Token
+    -> ( List Token, List Comment )
+piece source offset inside line column brackets holes comments tokens =
+    let
+        end =
+            if String.slice offset (offset + 4) source == "$\"\"\"" then
+                -1
+
+            else
+                pieceEnd source inside
+    in
+    if end < 0 then
+        case pieceMistake source (Place offset line column) inside (column + inside - offset) of
+            Mistake problem from to ->
+                let
+                    rest =
+                        lineEnd source (offsetOf to)
+                in
+                between source
+                    rest
+                    (lineOf to)
+                    (columnOf to + width source (offsetOf to) rest)
+                    0
+                    []
+                    comments
+                    (invalid problem from to :: tokens)
+
+    else
+        let
+            text =
+                String.slice offset end source
+
+            next =
+                column + characters text
+
+            after =
+                if String.endsWith "{" text then
+                    brackets :: holes
+
+                else
+                    holes
+        in
+        Token Piece text offset line column end line next
+            :: tokens
+            |> between source end line next brackets after comments
+
+
+{-| Just after the quote or the brace that ends a piece. -1 when something is wrong. Two braces stand for one.
+-}
+pieceEnd : String -> Int -> Int
+pieceEnd source offset =
+    let
+        c =
+            at offset source
+
+        isDouble =
+            at (offset + 1) source == c
+    in
+    if c == 34 then
+        offset + 1
+
+    else if c == 123 && not isDouble then
+        offset + 1
+
+    else if c == 123 || (c == 125 && isDouble) then
+        pieceEnd source (offset + 2)
+
+    else if c == 92 then
+        let
+            after =
+                escapeEnd source offset
+        in
+        if after < 0 then
+            -1
+
+        else
+            pieceEnd source after
+
+    else if c == 125 || c == 10 || c == 13 || c == -1 || isHalf source offset c then
+        -1
+
+    else
+        pieceEnd source (offset + units c)
+
+
+pieceMistake : String -> Place -> Int -> Int -> Mistake
+pieceMistake source start offset column =
+    let
+        c =
+            at offset source
+
+        here =
+            Place offset (lineOf start) column
+
+        isDouble =
+            at (offset + 1) source == c
+    in
+    if (c == 123 || c == 125) && isDouble then
+        pieceMistake source start (offset + 2) (column + 2)
+
+    else if c == 34 then
+        wrong source "\"" "Values go in a text on one line, as in $\"Order {number}\"." here here
+
+    else if c == 125 then
+        wrong source "}}" "Write }} for a brace in a text with values, or { before the value." here here
+
+    else if c == 92 && escapeEnd source offset > 0 then
+        pieceMistake source start (escapeEnd source offset) (column + escapeEnd source offset - offset)
+
+    else if c == 92 || c == 10 || c == 13 || c == -1 || isHalf source offset c then
+        literalMistake source start "\"" 0 offset (lineOf start) column
+
+    else
+        pieceMistake source start (offset + units c) (column + 1)
 
 
 invalid : Problem -> Place -> Place -> Token

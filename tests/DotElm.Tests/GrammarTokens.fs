@@ -13,6 +13,7 @@ type Kind =
     | Number
     | Character
     | String
+    | TextPiece
     | Symbol
     | Operator
     | Invalid
@@ -33,6 +34,8 @@ type private Scanning = {
     mutable Line: int
     mutable Column: int
     mutable Brackets: int
+    /// How many brackets were open at each place where a text stopped for a value.
+    mutable Holes: int list
 }
 
 let private position scanning = { Offset = scanning.Offset; Line = scanning.Line; Column = scanning.Column }
@@ -160,6 +163,25 @@ let private scanLiteral (scanning: Scanning) (start: Position) (character: char)
     if character = '\'' && count <> 1 then raise BadToken
     if character = '\'' then Kind.Character else Kind.String
 
+/// A piece of a text with values: up to the brace of the next value, or to the quote at its end.
+let private scanPiece (scanning: Scanning) =
+    if at scanning "$\"\"\"" then raise BadToken
+    if at scanning "}" then
+        scanning.Holes <- List.tail scanning.Holes
+        advance scanning
+    else
+        consume scanning 2
+    let isDoubled () = at scanning "{{" || at scanning "}}"
+    while isDoubled () || not (at scanning "{" || at scanning "\"") do
+        if scanning.Offset = scanning.Source.Length || at scanning "\n" || at scanning "\r" then raise BadToken
+        if isDoubled () then consume scanning 2
+        elif at scanning "}" then raise BadToken
+        elif at scanning "\\" then escape scanning
+        else advanceScalar scanning
+    if at scanning "{" then scanning.Holes <- scanning.Brackets :: scanning.Holes
+    advance scanning
+    Kind.TextPiece
+
 let private skipLineComment scanning =
     while scanning.Offset < scanning.Source.Length && scanning.Source[scanning.Offset] <> '\n' do
         advance scanning
@@ -207,6 +229,8 @@ let private scanOne scanning =
                 scanNumber scanning start character
             elif character = '"' || character = '\'' then
                 scanLiteral scanning start character
+            elif at scanning "$\"" || character = '}' && List.tryHead scanning.Holes = Some scanning.Brackets then
+                scanPiece scanning
             elif "([{)]},\\".Contains character then
                 scanSymbol scanning character
             elif isOperator character then
@@ -227,10 +251,19 @@ let private recover scanning start =
         advance scanning
     scanning.Tokens.Add { Kind = Kind.Invalid; Text = ""; Range = rangeFrom scanning start }
     scanning.Brackets <- 0
+    scanning.Holes <- []
 
 let scan (source: string) : Token array =
     let source = if isNull source then "" else source
-    let scanning = { Source = source; Tokens = ResizeArray<Token>(); Offset = 0; Line = 1; Column = 1; Brackets = 0 }
+    let scanning = {
+        Source = source
+        Tokens = ResizeArray<Token>()
+        Offset = 0
+        Line = 1
+        Column = 1
+        Brackets = 0
+        Holes = []
+    }
     while scanning.Offset < scanning.Source.Length do
         let start = position scanning
         try

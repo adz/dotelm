@@ -1,4 +1,4 @@
-module Suggestions exposing (elsewhere, forModule, forQualifier, toInstall)
+module Suggestions exposing (elsewhere, forHidden, forMissing, forModule, forQualifier, toInstall)
 
 {-| What to write instead of a module name that means nothing. Suggestions.fs of the compiler in F# says the same.
 -}
@@ -69,6 +69,42 @@ forQualifier wanted visible =
 
     else
         forModule wanted visible
+
+
+{-| For a function where its result is wanted, with the types it still has to be given.
+-}
+forMissing : List String -> String
+forMissing arguments =
+    String.concat
+        [ "This still needs "
+        , String.fromInt (List.length arguments)
+        , " more argument"
+        , if List.length arguments == 1 then
+            ""
+
+          else
+            "s"
+        , ": "
+        , String.join ", " arguments
+        , "."
+        ]
+
+
+{-| For a case of a type here that has the name of an imported one, where the types don't fit.
+-}
+forHidden : String -> List String -> String
+forHidden name others =
+    String.concat
+        [ "There are two cases called "
+        , name
+        , ": your own, and "
+        , String.join ", " others
+        , ". A bare "
+        , name
+        , " means your own. Write "
+        , others |> List.head |> Maybe.withDefault name
+        , " for the other, or give yours another name."
+        ]
 
 
 {-| More to say when a module doesn't have a name.

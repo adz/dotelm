@@ -57,6 +57,7 @@ type Expression
     = Reference QualifiedName
     | NumberLiteral String
     | StringLiteral String
+    | TextWith (List (Located Expression))
     | CharacterLiteral String
     | UnitExpression
     | TupleExpression (List (Located Expression))

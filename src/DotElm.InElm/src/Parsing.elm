@@ -625,6 +625,9 @@ applied place from found state =
 startsArgument : State -> Bool
 startsArgument state =
     case kind state of
+        Piece ->
+            String.startsWith "$" (text state)
+
         LowerName ->
             isLowerName state
 
@@ -717,6 +720,13 @@ termValue place state =
         Text_ ->
             take state |> map (\found -> StringLiteral (literal found))
 
+        Piece ->
+            if String.startsWith "$" (text state) then
+                pieces place [] state
+
+            else
+                fail "value" "Write a value between the braces, or {{ for a brace in the text." state
+
         Character ->
             take state |> map (\found -> CharacterLiteral (literal found))
 
@@ -746,6 +756,64 @@ termValue place state =
 
                 _ ->
                     notExpression state
+
+
+{-| A text with values in it. Its parts are the texts between the values, as literals, and the values.
+-}
+pieces : Place -> List (Located Expression) -> State -> Parsed Expression
+pieces place found state =
+    let
+        written =
+            text state
+
+        isLast =
+            String.endsWith "\"" written
+
+        add part =
+            case part of
+                At _ (StringLiteral "") ->
+                    found
+
+                _ ->
+                    part :: found
+    in
+    take state
+        |> andThen (\_ -> located state (StringLiteral (pieceText written)))
+        |> andThen
+            (\part after ->
+                if isLast then
+                    Done (TextWith (List.reverse (add part))) after
+
+                else
+                    expression place after
+                        |> andThen
+                            (\value next ->
+                                if kind next == Piece && String.startsWith "}" (text next) then
+                                    pieces place (value :: add part) next
+
+                                else
+                                    fail "}" "Close the value with a brace: $\"Order {number}\"." next
+                            )
+            )
+
+
+{-| What a piece stands for, without the quotes or braces around it. The lexer has checked it.
+-}
+pieceText : String -> String
+pieceText written =
+    let
+        inside =
+            written
+                |> String.dropRight 1
+                |> String.dropLeft
+                    (if String.startsWith "$" written then
+                        2
+
+                     else
+                        1
+                    )
+    in
+    literal ("\"" ++ (inside |> String.replace "{{" "{" |> String.replace "}}" "}") ++ "\"")
 
 
 notExpression : State -> Parsed a

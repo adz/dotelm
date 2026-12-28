@@ -57,6 +57,7 @@ type Expr t
 type Form t
     = Value Reference
     | Literal Literal
+    | TextWith Shown (List (Expr t))
     | Unit
     | Tuple (List (Expr t))
     | ListOf (List (Expr t))
@@ -71,6 +72,12 @@ type Form t
     | Lambda (List (Pattern t)) (Expr t)
     | Let (List (Group t)) (Expr t)
     | Case (Expr t) (List ( Pattern t, Expr t ))
+
+
+{-| What turns a value in a text into text, and joins two texts. A text itself needs nothing.
+-}
+type alias Shown =
+    { int : Reference, float : Reference, char : Reference, join : Reference }
 
 
 type Head t

@@ -46,6 +46,25 @@ A type variable named in an enclosing annotation keeps the same meaning in a nes
 constraints and extensible record tails. Only new names are quantified by the nested definition. Sibling annotations
 are independent; an enclosing definition without an annotation introduces no type-variable names.
 
+## Texts with values
+
+A `$` before a single-line string puts values into it. This is an addition to Elm:
+
+```elm
+line : Int -> String -> String
+line number status =
+    $"Order {number}: {status}"
+```
+
+Any expression can stand between the braces, also one with strings of its own. Its type is `String`, `Int`, `Float` or
+`Char`, and the text gets what `String.fromInt`, `String.fromFloat` or `String.fromChar` makes of it. Any other type
+is an error (T005): turn the value into a `String` with a function of your own. Where nothing else says what a value
+is, a number is an `Int`, and anything else is a `String`.
+
+A brace that belongs to the text is written twice: `$"{{ {number} }}"`. So a value that starts with a brace of its
+own, such as a record, needs a space before it: `$"{ { a = 3 }.a }"`. Escapes such as `\n` work as in any string.
+Triple-quoted strings can't have values in them.
+
 ## Conditions
 
 `requires CONDITION` and `ensures CONDITION` precede the body of a top-level definition, in any order. Each condition

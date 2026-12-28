@@ -89,6 +89,9 @@ hint code =
         "T004" ->
             "Use a smaller whole number, or a Float."
 
+        "T005" ->
+            "Turn this value into a String with a function of your own."
+
         "C001" ->
             "Add a branch for the missing pattern."
 

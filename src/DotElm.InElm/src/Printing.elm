@@ -1,4 +1,4 @@
-module Printing exposing (printExpression)
+module Printing exposing (printExpression, textWith)
 
 {-| Expressions and declarations as Elm text, with parentheses wherever they make the tree clear.
 -}
@@ -206,6 +206,39 @@ stringLiteral text =
     "\"" ++ escaped text ++ "\""
 
 
+{-| A text with values in it, each of which is written by the function.
+-}
+textWith : (Located Expression -> String) -> List (Located Expression) -> String
+textWith value parts =
+    let
+        write part =
+            case content part of
+                StringLiteral text ->
+                    escaped text |> String.replace "{" "{{" |> String.replace "}" "}}" |> hexBraces
+
+                _ ->
+                    "{" ++ value part ++ "}"
+
+        -- The braces of \u{0001} belong to the escape.
+        hexBraces text =
+            case String.split "\\u{{" text of
+                before :: codes ->
+                    before :: (codes |> List.map (\code -> "\\u{" ++ onceBrace code)) |> String.concat
+
+                [] ->
+                    text
+
+        onceBrace code =
+            case String.split "}}" code of
+                hex :: rest ->
+                    String.join "}}" rest |> (\others -> hex ++ "}" ++ others)
+
+                [] ->
+                    code
+    in
+    "$\"" ++ (parts |> List.map write |> String.concat) ++ "\""
+
+
 characterLiteral : String -> String
 characterLiteral text =
     "'" ++ escaped text ++ "'"
@@ -310,6 +343,9 @@ expressionText indent synthesized =
 
         StringLiteral value ->
             stringLiteral value
+
+        TextWith parts ->
+            textWith render parts
 
         CharacterLiteral value ->
             characterLiteral value

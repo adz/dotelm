@@ -66,6 +66,7 @@ let private primitiveClasses =
         "string-char"
         "character-char"
         "multiline-string-char"
+        "text-char"
         "operator-char"
         "double-quote"
         "triple-double-quote"
@@ -263,6 +264,9 @@ let private isIntegerToken text =
     | Integer _ -> true
     | FloatingPoint _ -> false
 
+let private isPiece (first: char) (last: char) (token: GrammarTokens.Token) =
+    token.Kind = GrammarTokens.Kind.TextPiece && token.Text.StartsWith first && token.Text.EndsWith last
+
 let private matchesClass name (token: GrammarTokens.Token) =
     match name with
     | "lower-name" -> token.Kind = GrammarTokens.Kind.LowerName && not (keywords.Contains token.Text)
@@ -274,6 +278,10 @@ let private matchesClass name (token: GrammarTokens.Token) =
         token.Kind = GrammarTokens.Kind.Number && token.Text.Length = 1 && Char.IsAsciiDigit token.Text[0]
     | "string" -> token.Kind = GrammarTokens.Kind.String
     | "character" -> token.Kind = GrammarTokens.Kind.Character
+    | "text-whole" -> isPiece '$' '"' token
+    | "text-start" -> isPiece '$' '{' token
+    | "text-middle" -> isPiece '}' '{' token
+    | "text-end" -> isPiece '}' '"' token
     | "operator" -> token.Kind = GrammarTokens.Kind.Operator && not (reservedOperators.Contains token.Text)
     | other -> failwith $"unknown token class {other}"
 
@@ -525,6 +533,10 @@ type private Generator(random: Random, rules: Dictionary<string, GrammarExpressi
         | "precedence-digit" -> string (random.Next 10)
         | "string" -> chooseArray strings
         | "character" -> chooseArray characters
+        | "text-whole" -> "$\"a {{b}} \\n\""
+        | "text-start" -> "$\"a {{ {"
+        | "text-middle" -> "}, {"
+        | "text-end" -> "} }}\""
         | "operator" -> chooseArray operators
         | other -> failwith $"no generator for token class {other}"
     member private this.Minimal(depth: int) = depth > 14 || remaining <= 0
@@ -631,6 +643,12 @@ let private wrongSources = [
     "unexpected character", "x = @"
     "open string", "x = \"abc"
     "string newline", "x = \"abc\n"
+    "text with an open value", "x = $\"a {b\""
+    "text without a value in its braces", "x = $\"a {}\""
+    "text with a lone closing brace", "x = $\"a } b\""
+    "text with two values in one brace", "x = $\"{1, 2}\""
+    "text with values in triple quotes", "x = $\"\"\"a\"\"\""
+    "text with values as a pattern", "f $\"a\" = 1"
     "bad escape", "x = \"\\q\""
     "long character", "x = 'ab'"
     "empty character", "x = ''"

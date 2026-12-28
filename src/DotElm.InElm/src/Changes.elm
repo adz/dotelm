@@ -270,6 +270,9 @@ expressionChildren expression =
         StringLiteral _ ->
             []
 
+        TextWith parts ->
+            parts
+
         CharacterLiteral _ ->
             []
 
@@ -450,6 +453,9 @@ expressionChildContexts expression =
 
         StringLiteral _ ->
             []
+
+        TextWith parts ->
+            parts |> List.map (\part -> ( Free, part ))
 
         CharacterLiteral _ ->
             []
@@ -1156,6 +1162,9 @@ renderChanged env expression =
 
         StringLiteral _ ->
             Printing.printExpression expression
+
+        TextWith parts ->
+            Printing.textWith (render Free) parts
 
         CharacterLiteral _ ->
             Printing.printExpression expression

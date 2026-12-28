@@ -6,6 +6,7 @@ and the same meaning check that guards a format.
 
 import Catalog exposing (Catalog)
 import Commented
+import Hiding
 import Lexing exposing (Comment(..), CommentKind(..))
 import Numbers
 import Offered
@@ -95,7 +96,11 @@ formatBefore files =
 
 
 beforeFile : ( String, String ) -> String
-beforeFile ( path, text ) =
+beforeFile ( path, written ) =
+    let
+        { text } =
+            Hiding.hide written
+    in
     case Commented.classify text of
         Commented.ForeignModule ->
             formatLine path "skipped" "foreign module"
@@ -143,17 +148,24 @@ afterPair ( ( path, original ), ( _, formatted ) ) =
 
 afterRestored : String -> String -> Parsing.Report -> String -> String
 afterRestored path original report formatted =
-    case Commented.classify original of
-        Commented.ProofConditions _ ->
-            case Commented.restore (Commented.protect original report).blocks formatted of
+    let
+        hidden =
+            Hiding.hide original
+
+        shown restored =
+            case restored |> Result.andThen (Hiding.show hidden.texts) of
                 Err reason ->
                     formatLine path "left" reason
 
-                Ok restored ->
-                    afterChecked path original report restored
+                Ok text ->
+                    afterChecked path original report text
+    in
+    case Commented.classify hidden.text of
+        Commented.ProofConditions plain ->
+            shown (formatted |> Commented.restore (Commented.protect hidden.text plain).blocks)
 
         Commented.Ready _ ->
-            afterChecked path original report formatted
+            shown (Ok formatted)
 
         Commented.ForeignModule ->
             formatLine path "left" "foreign module"
@@ -604,6 +616,9 @@ meansExpression expression =
 
         StringLiteral value ->
             "es" ++ meansAtom value
+
+        TextWith parts ->
+            "eT" ++ meansList (meansLocated meansExpression) parts
 
         CharacterLiteral value ->
             "ec" ++ meansAtom value

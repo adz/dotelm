@@ -50,6 +50,11 @@ string ::= <double-quote> single-string-piece* <double-quote>
          | <triple-double-quote> multiline-string-piece* <triple-double-quote>
 single-string-piece ::= escape | <string-char>
 multiline-string-piece ::= escape | <multiline-string-char>
+text-whole ::= "$" <double-quote> text-piece* <double-quote>
+text-start ::= "$" <double-quote> text-piece* "{"
+text-middle ::= "}" text-piece* "{"
+text-end ::= "}" text-piece* <double-quote>
+text-piece ::= escape | "{{" | "}}" | <text-char>
 character ::= <single-quote> (escape | <character-char>) <single-quote>
 
 operator ::= <operator-char>+
@@ -68,13 +73,16 @@ Character and token classes:
 | `<space>`, `<newline>`, `<carriage-return>` | U+0020, U+000A, U+000D. A tab is not trivia. |
 | `<line-comment-char>`, `<comment-char>` | Any scalar except the comment's own ending; block comments nest. |
 | `<string-char>`, `<character-char>` | Any scalar except delimiter, backslash, newline or carriage return. |
+| `<text-char>` | A `<string-char>` other than a brace. |
 | `<multiline-string-char>` | Any scalar except backslash and the closing triple quote. |
 | `<operator-char>` | One of `+ - / * = . $ < > : & \| ^ ? % # ! ~`. |
 
 A Unicode escape has four to six hexadecimal digits, a scalar value at most
 10FFFF and not a surrogate. A single-quoted character holds exactly one scalar
 value or escape; a single-line string cannot contain a newline or carriage
-return, and a triple-quoted string ends at the next `"""`. Operators in the table
+return, and a triple-quoted string ends at the next `"""`. `$"""` is an
+error. A `}` continues a text with values when every bracket opened since its
+`{` is closed. Operators in the table
 start with `-` unless `--` starts a line comment.
 
 `<lower-name>` in syntax is a lower-name token that is not one of the keywords:
@@ -207,9 +215,12 @@ atom-term ::= qualified-name
             | <number>
             | <string>
             | <character>
+            | text-with-values
             | "." ~ <lower-name>
             | grouped-expression
             | record-expression
+text-with-values ::= <text-whole>
+                   | <text-start> expression (<text-middle> expression)* <text-end>
 field-access ::= "." ~ <lower-name>
 qualified-name ::= qualified-upper-name | <lower-name>
 qualified-upper-name ::= <upper-name> (~ "." ~ <upper-name>)*

@@ -9,6 +9,7 @@ module Solve exposing
     , frozen
     , generalise
     , instantiate
+    , isOpenAt
     , next
     , poison
     , record
@@ -1017,6 +1018,27 @@ agreeOnRest ( fields, tail ) ( fields2, tail2 ) arena =
                         arena |> fresh (levelOf id arena) Unconstrained True False
                 in
                 after |> becomes id extra2 (Just rest) |> andThen (becomes id2 extra (Just rest))
+
+
+{-| Whether nothing outside this level can still say what a free variable is, and whether it can only be a number.
+-}
+isOpenAt : Int -> Type -> Arena -> Maybe Constraint
+isOpenAt level kind arena =
+    case root kind arena of
+        Variable id ->
+            case cellOf id arena of
+                Free found _ constraint _ False ->
+                    if found > level then
+                        Just constraint
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
 
 
 levelOf : Int -> Arena -> Int

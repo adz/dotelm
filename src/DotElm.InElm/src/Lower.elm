@@ -1403,6 +1403,9 @@ expression tables scope syntax state =
         Resolved.Unit ->
             made ( Core.Constant Core.Unit, state )
 
+        Resolved.TextWith _ _ ->
+            make kind range (Core.Impossible "a text with values was not taken apart") state
+
         Resolved.Tuple items ->
             all items state |> Tuple.mapFirst Core.Tuple |> made
 

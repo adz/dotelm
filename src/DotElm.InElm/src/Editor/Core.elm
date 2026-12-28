@@ -491,6 +491,9 @@ aroundForm offset form names =
         Resolved.ListOf items ->
             inside offset names items
 
+        Resolved.TextWith _ parts ->
+            inside offset names parts
+
         Resolved.Record fields ->
             inside offset names (List.map Tuple.second fields)
 
