@@ -668,6 +668,22 @@ meansExpression expression =
         CaseExpression subject branches ->
             "eS" ++ meansLocated meansExpression subject ++ meansBranches branches
 
+        DoExpression steps last ->
+            "eD" ++ meansList (meansLocated meansStep) steps ++ meansLocated meansExpression last
+
+
+meansStep : DoStep -> String
+meansStep step =
+    case step of
+        NamedStep name value ->
+            "sn" ++ meansLocated meansPattern name ++ meansLocated meansExpression value
+
+        PlainStep value ->
+            "sp" ++ meansLocated meansExpression value
+
+        LetStep declarations ->
+            "sl" ++ meansList (meansLocated meansDeclaration) declarations
+
 
 meansChain : List Operation -> String
 meansChain rest =

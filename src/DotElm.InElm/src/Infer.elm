@@ -1414,12 +1414,307 @@ checkOne scope (Expr id range _ form) expected state =
             in
             next |> each branch branches |> Tuple.mapFirst (Resolved.Case value >> made)
 
+        Resolved.Then chosen step rest ->
+            state |> thenStep scope ( id, range ) chosen ( step, rest ) expected
+
         -- These two are for `chain`.
         Resolved.Infix _ _ _ ->
             ( made Resolved.Unit, state )
 
         Resolved.If _ _ _ ->
             ( made Resolved.Unit, state )
+
+
+{-| One step of a `do` and the rest of it, put together by the `andThen` of the module where the step's type is from.
+What is wanted of the whole tells which type that is, else the step, else the rest.
+-}
+thenStep :
+    Scope
+    -> ( Int, Range )
+    -> Resolved.Chosen ()
+    -> ( Expr (), Expr () )
+    -> Type
+    -> State
+    -> ( Expr Type, State )
+thenStep scope ( id, range ) chosen ( (Expr _ stepRange _ _) as step, rest ) expected state =
+    let
+        whole ( function, made, after ) now =
+            ( Resolved.Then { own = chosen.own, function = function, isPlain = chosen.isPlain } made after
+                |> Expr id range expected
+            , now
+            )
+
+        readRest wanted now =
+            now |> check scope rest (Function wanted.value wanted.next)
+    in
+    case state |> chooseThen scope chosen expected of
+        Fits wanted now ->
+            let
+                ( made, next ) =
+                    now |> demand range expected wanted.whole |> check scope step wanted.step
+
+                ( after, last ) =
+                    next |> nameless chosen now (typeOf made) |> readRest wanted
+            in
+            last |> whole ( wanted.function, made, after )
+
+        _ ->
+            let
+                ( ( made, kind ), next ) =
+                    state |> inferred scope step
+
+                joinedBy wanted now =
+                    now |> demand stepRange wanted.step kind |> demand range expected wanted.whole
+            in
+            case next |> chooseThen scope chosen kind of
+                Fits wanted now ->
+                    let
+                        ( after, last ) =
+                            now |> joinedBy wanted |> readRest wanted
+                    in
+                    last |> whole ( wanted.function, made, after )
+
+                other ->
+                    let
+                        ( value, start ) =
+                            next |> fresh scope
+
+                        ( result, ready ) =
+                            start |> fresh scope
+
+                        ( after, afterRest ) =
+                            ready |> check scope rest (Function value result)
+
+                        given problem now =
+                            now
+                                |> learned (now.arena |> Solve.poison [ problem ] expected)
+                                |> whole ( Expr -1 stepRange (Poison [ problem ]) Resolved.Unit, made, after )
+                    in
+                    case ( other, afterRest |> chooseThen scope chosen result ) of
+                        ( NotYet, Fits wanted now ) ->
+                            now
+                                |> demand range (Function value result) (Function wanted.value wanted.next)
+                                |> joinedBy wanted
+                                |> whole ( wanted.function, made, after )
+
+                        ( Hurt problem, _ ) ->
+                            afterRest |> given problem
+
+                        ( _, Hurt problem ) ->
+                            afterRest |> given problem
+
+                        _ ->
+                            let
+                                ( problem, reported ) =
+                                    afterRest |> noThen stepRange kind
+                            in
+                            reported |> given problem
+
+
+{-| A step without a name that gives a value is a mistake of its own, so its error says how to name it.
+-}
+nameless : Resolved.Chosen () -> State -> Type -> State -> State
+nameless chosen before kind state =
+    let
+        reports now =
+            now.module_.reports
+
+        isNew =
+            List.length (reports state).errors > List.length (reports before).errors
+
+        givesNothing =
+            case Solve.root kind state.arena of
+                Named _ arguments ->
+                    case List.reverse arguments |> List.map (\given -> Solve.unify Unit given state.arena) of
+                        (Err _) :: _ ->
+                            False
+
+                        _ ->
+                            True
+
+                _ ->
+                    True
+    in
+    if not chosen.isPlain || not isNew || givesNothing then
+        state
+
+    else
+        state
+            |> inModule
+                (\module_ ->
+                    { module_
+                        | reports =
+                            module_.reports
+                                |> Reports.advise nameIt
+                    }
+                )
+
+
+nameIt : String
+nameIt =
+    "This step gives a value. Write NAME <- before it, or _ <- to leave the value."
+
+
+{-| What the `andThen` of a type wants when it is used for one step: a function from `value` to `next`, and the step.
+-}
+type alias Wanted =
+    { function : Expr Type, value : Type, next : Type, step : Type, whole : Type }
+
+
+type Choice
+    = Fits Wanted State
+    | NotYet
+    | Without
+    | Hurt String
+
+
+chooseThen : Scope -> Resolved.Chosen () -> Type -> State -> Choice
+chooseThen scope chosen kind state =
+    case Solve.root kind state.arena of
+        Named name _ ->
+            case thenOf chosen name state of
+                Just target ->
+                    state |> useThen scope chosen name target
+
+                Nothing ->
+                    Without
+
+        Variable _ ->
+            NotYet
+
+        Poison (problem :: _) ->
+            Hurt problem
+
+        _ ->
+            Without
+
+
+{-| The function `andThen` of the module that has this type, or else of one that this module can use: `Task` has the one
+for a type from `Platform`.
+-}
+thenOf : Resolved.Chosen () -> GlobalName -> State -> Maybe Reference
+thenOf chosen name state =
+    let
+        { context } =
+            state.module_
+
+        at place =
+            case Dict.get place context.dependencies of
+                Just (Ready interface) ->
+                    Dict.get "andThen" interface.values
+
+                _ ->
+                    Nothing
+
+        isFor info =
+            case info.scheme.body of
+                Function _ (Function (Named found _) _) ->
+                    found == name
+
+                _ ->
+                    False
+
+        elsewhere () =
+            context.dependencies |> Dict.keys |> List.filterMap at |> List.filter isFor |> List.head
+    in
+    if name.home == context.home then
+        chosen.own
+
+    else
+        (case at ( name.home.package, name.home.name ) |> Maybe.map (\info -> ( isFor info, info )) of
+            Just ( True, info ) ->
+                Just info
+
+            _ ->
+                elsewhere ()
+        )
+            |> Maybe.map Resolved.Global
+
+
+{-| A function of that name with another shape is no answer.
+-}
+useThen : Scope -> Resolved.Chosen () -> GlobalName -> Reference -> State -> Choice
+useThen scope chosen name target state =
+    let
+        (Expr id range _ _) =
+            chosen.function
+
+        ( kind, next ) =
+            state |> reference scope id target
+
+        ( value, start ) =
+            if chosen.isPlain then
+                ( Unit, next )
+
+            else
+                next |> fresh scope
+
+        ( result, ready ) =
+            start |> fresh scope
+    in
+    case Solve.root kind next.arena of
+        Function rest others ->
+            case ( Solve.root others next.arena, ready.arena |> Solve.unify rest (Function value result) ) of
+                ( Function step whole, Ok arena ) ->
+                    case ( Solve.root step arena, Solve.root whole arena ) of
+                        ( Named first _, Named second _ ) ->
+                            if first == name && second == name then
+                                { ready | arena = arena }
+                                    |> Fits
+                                        { function = Expr id range kind (Resolved.Value target)
+                                        , value = value
+                                        , next = result
+                                        , step = step
+                                        , whole = whole
+                                        }
+
+                            else
+                                Without
+
+                        _ ->
+                            Without
+
+                _ ->
+                    Without
+
+        _ ->
+            Without
+
+
+noThen : Range -> Type -> State -> ( String, State )
+noThen range kind state =
+    let
+        { context } =
+            state.module_
+
+        advice =
+            case Solve.root kind state.arena of
+                Named { home, name } _ ->
+                    if ( home.name, name ) == ( [ "Platform" ], "Task" ) then
+                        importing [ "Task" ]
+
+                    else if home == context.home then
+                        "Give this module a function andThen for " ++ name ++ ", as Maybe has one."
+
+                    else if Dict.member ( home.package, home.name ) context.dependencies then
+                        String.join "." home.name ++ " has no andThen for this type, so it cannot be a step."
+
+                    else
+                        importing home.name
+
+                Variable _ ->
+                    "Nothing here says which type this is. Give the definition a signature."
+
+                _ ->
+                    "This cannot be a step."
+
+        importing name =
+            "Add this line to the imports: import " ++ String.join "." name
+    in
+    state
+        |> report "T007" range "a step whose type has andThen, such as Task, Maybe or Result" (text kind state)
+        |> Tuple.mapSecond
+            (inModule (\module_ -> { module_ | reports = Reports.advise advice module_.reports }))
 
 
 tuple : Scope -> Int -> Range -> List (Expr ()) -> Type -> State -> ( Expr Type, State )
@@ -2111,6 +2406,10 @@ finish final ((Expr id range kind form) as whole) =
 
         Resolved.TextWith shown parts ->
             parts |> List.map (part >> asText shown) |> joined shown whole (final kind)
+
+        -- The rest is a function already, and so this is what one would write without `do`.
+        Resolved.Then chosen step rest ->
+            made (Resolved.Apply (part chosen.function) [ part rest, part step ])
 
         Resolved.Record fields ->
             made (Resolved.Record (List.map named fields))

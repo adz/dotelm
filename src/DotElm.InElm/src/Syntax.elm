@@ -74,6 +74,7 @@ type Expression
     | Lambda (List (Located Pattern)) (Located Expression)
     | LetExpression (List (Located Declaration)) (Located Expression)
     | CaseExpression (Located Expression) (List (Located CaseBranch))
+    | DoExpression (List (Located DoStep)) (Located Expression)
 
 
 type Operation
@@ -82,6 +83,14 @@ type Operation
 
 type RecordField
     = RecordField Name (Located Expression)
+
+
+{-| A step before the last one. The last gives the value of the whole.
+-}
+type DoStep
+    = NamedStep (Located Pattern) (Located Expression)
+    | PlainStep (Located Expression)
+    | LetStep (List (Located Declaration))
 
 
 type CaseBranch

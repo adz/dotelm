@@ -329,6 +329,22 @@ expressionChildren expression =
         CaseExpression subject branches ->
             subject :: List.map branchBody branches
 
+        DoExpression steps last ->
+            List.concatMap stepChildren steps ++ [ last ]
+
+
+stepChildren : Located DoStep -> List (Located Expression)
+stepChildren step =
+    case content step of
+        NamedStep _ value ->
+            [ value ]
+
+        PlainStep value ->
+            [ value ]
+
+        LetStep declarations ->
+            List.concatMap declarationChildren declarations
+
 
 declarationChildren : Located Declaration -> List (Located Expression)
 declarationChildren declaration =
@@ -515,6 +531,9 @@ expressionChildContexts expression =
                 :: (branches
                         |> List.map (\branch -> ( Free, branchBody branch ))
                    )
+
+        DoExpression _ _ ->
+            expressionChildren expression |> List.map (\child -> ( Free, child ))
 
 
 recordFieldContexts : Located RecordField -> List ( Context, Located Expression )
@@ -1119,6 +1138,9 @@ needsParens context expression =
         ( OperandSlot, CaseExpression _ _ ) ->
             True
 
+        ( OperandSlot, DoExpression _ _ ) ->
+            True
+
         ( OperandSlot, Application _ _ ) ->
             False
 
@@ -1141,6 +1163,9 @@ needsParens context expression =
             True
 
         ( TermSlot, CaseExpression _ _ ) ->
+            True
+
+        ( TermSlot, DoExpression _ _ ) ->
             True
 
         ( TermSlot, _ ) ->
@@ -1213,6 +1238,9 @@ renderChanged env expression =
 
         CaseExpression subject branches ->
             renderCase env expression subject branches
+
+        DoExpression _ _ ->
+            Printing.printExpression expression
 
 
 renderCompound : Env -> Located Expression -> String

@@ -1406,6 +1406,9 @@ expression tables scope syntax state =
         Resolved.Unit ->
             made ( Core.Constant Core.Unit, state )
 
+        Resolved.Then _ _ _ ->
+            make kind range (Core.Impossible "the steps of a do were not put together") state
+
         Resolved.TextWith _ _ ->
             make kind range (Core.Impossible "a text with values was not taken apart") state
 

@@ -92,6 +92,9 @@ hint code =
         "T005" ->
             "Turn this value into a String with a function of your own."
 
+        "T007" ->
+            "Use a type whose module has andThen, or say the type of the definition."
+
         "T006" ->
             "Write a value of this type for the _."
 

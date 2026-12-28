@@ -74,6 +74,14 @@ type Form t
     | Lambda (List (Pattern t)) (Expr t)
     | Let (List (Group t)) (Expr t)
     | Case (Expr t) (List ( Pattern t, Expr t ))
+    | Then (Chosen t) (Expr t) (Expr t)
+
+
+{-| The function that puts a step before the rest of a `do`, which is a function of what the step gives. The type of the
+step says which one it is, and `own` is the one of this module. A plain step has no name, and so must give `()`.
+-}
+type alias Chosen t =
+    { own : Maybe Reference, function : Expr t, isPlain : Bool }
 
 
 {-| What turns a value in a text into text, and joins two texts. A text itself needs nothing.

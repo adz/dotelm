@@ -395,6 +395,9 @@ expressionText indent synthesized =
         CaseExpression subject branches ->
             caseExpressionText indent subject branches
 
+        DoExpression steps last ->
+            doExpressionText indent steps last
+
 
 letExpressionText : Int -> List (Located Declaration) -> Located Expression -> String
 letExpressionText indent declarations body =
@@ -408,6 +411,33 @@ letExpressionText indent declarations body =
         ++ pad (indent + 4)
         ++ expressionText (indent + 4) body
         ++ "\n"
+        ++ pad indent
+        ++ ")"
+
+
+doExpressionText : Int -> List (Located DoStep) -> Located Expression -> String
+doExpressionText indent steps last =
+    let
+        inside =
+            indent + 4
+
+        stepText step =
+            case content step of
+                NamedStep name value ->
+                    patternText name ++ " <- " ++ expressionText inside value
+
+                PlainStep value ->
+                    expressionText inside value
+
+                LetStep declarations ->
+                    "let\n" ++ (declarations |> List.map (declarationText (inside + 4)) |> join "\n")
+
+        line written =
+            pad inside ++ written ++ "\n"
+    in
+    "(do\n"
+        ++ (steps |> List.map (stepText >> line) |> join "")
+        ++ line (expressionText inside last)
         ++ pad indent
         ++ ")"
 

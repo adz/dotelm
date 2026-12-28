@@ -38,6 +38,7 @@ missing cases and others) improved on it, so none was kept.
 | T004 | Use a smaller whole number, or a Float. |
 | T005 | Turn this value into a String with a function of your own. |
 | T006 | Write a value of this type for the _. |
+| T007 | Use a type whose module has andThen, or say the type of the definition. |
 | C001 | Add a branch for the missing pattern. |
 | C002 | Remove this branch or make its pattern more specific. |
 | G001 | Remove an import to break the module cycle. |

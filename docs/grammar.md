@@ -17,7 +17,7 @@ or comments) may appear between tokens. `trivia?` at the start of `source`
 stands for that permission; trivia is not otherwise written in the rules.
 
 The layout markers in the rules consume no token and are defined by the layout
-rules below: `@col1`, `@align`, `@align-after`, `@previous-column`,
+rules below: `@col1`, `@align`, `@align-after`, `@align-below`, `@previous-column`,
 `@no-requires-condition` and `@no-condition-clause`.
 
 ## Tokens
@@ -89,8 +89,8 @@ start with `-` unless `--` starts a line comment.
 `module port where exposing import as type if then else let in case of`.
 `effect`, `alias`, `infix`, `foreign`, `left`, `right`, `non`, `requires`,
 `ensures` and `invariant` are ordinary names. Reserved operator tokens are `=`, `:`, `->`,
-`|`, `.` and `..`; `<operator>` is any maximal run of operator characters whose
-text is not one of those six. `--` starts a line comment and `{-` starts a block
+`<-`, `|`, `.` and `..`; `<operator>` is any maximal run of operator characters whose
+text is not one of those seven. `--` starts a line comment and `{-` starts a block
 comment before an operator is read. A name starts with a lower letter, upper or
 titlecase letter, or `_`; a lone `_` is the wildcard and `_` followed by more
 characters is an error. A number token cannot be followed immediately by a
@@ -210,6 +210,7 @@ application-argument ::= atom-term field-access*
 term ::= term-core field-access*
 term-core ::= compound-term | negation | atom-term
 compound-term ::= conditional | lambda-expression | let-expression | case-expression
+                | do-expression
 negation ::= "-" term
 atom-term ::= qualified-name
             | <wildcard>
@@ -243,6 +244,11 @@ lambda-expression ::= "\\" pattern-atom+ "->" expression
 let-expression ::= "let" @align-after let-binding+ "in" expression
 case-expression ::= "case" expression "of" @align case-branch+
 case-branch ::= pattern "->" expression
+do-expression ::= "do" @align-below do-step* do-result
+do-step ::= pattern "<-" expression
+          | "let" @align-after let-binding+
+          | expression
+do-result ::= expression
 ```
 
 ## Layout rules
@@ -296,6 +302,13 @@ parses and a token remains after it to the right of the definition's baseline.
 At `@no-requires-condition` a run whose first word is `requires` is a P001
 error; at `@no-condition-clause` any such run is a P001 error. Otherwise the
 ordinary expression reading is tried.
+
+L9 (steps). `@align-below` reads the first token after `do`: it is on a later
+line, in a column greater than the enclosing baseline. Otherwise `do` is an
+ordinary name. Every `do-step` and the `do-result` begin in that column, and
+the baseline inside each is that column (L2), except that `then`, `else`, `of`
+and `in` may stand in the column itself. A `do-expression` is no
+`application-argument`.
 
 ## Operator precedence and associativity
 

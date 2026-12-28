@@ -39,7 +39,7 @@ type alias Report =
 {-| Where something is read: how deep, the column that it must stay to the right of, and the words that end it.
 -}
 type alias Place =
-    { deep : Int, baseline : Int, stops : List String }
+    { deep : Int, baseline : Int, steps : Int, stops : List String }
 
 
 commaOrRound : List String
@@ -550,24 +550,36 @@ expression : Place -> State -> Parsed (Located Expression)
 expression outer state =
     deeper outer state <|
         \place ->
-            indented place.baseline state
+            indented (leftmost place) state
                 |> andThen
                     (\_ here ->
                         if boundary place.baseline (line here) place.stops here then
                             fail "expression" "Add an expression indented beyond its declaration." here
 
                         else
-                            application place here
+                            operated place here
                     )
-                |> andThen
-                    (\first after ->
-                        operations place (line state) [] after |> andThen (chain state first)
-                    )
+
+
+{-| The column that a new line of an expression must be beyond. In a `do` that is where its steps begin.
+-}
+leftmost : Place -> Int
+leftmost place =
+    max place.baseline place.steps
+
+
+operated : Place -> State -> Parsed (Located Expression)
+operated place state =
+    application place state
+        |> andThen
+            (\first after ->
+                operations place (line state) [] after |> andThen (chain state first)
+            )
 
 
 operations : Place -> Int -> List Operation -> State -> Parsed (List Operation)
 operations place from found state =
-    if isOperator state && not (boundary place.baseline from place.stops state) then
+    if isOperator state && not (boundary (leftmost place) from place.stops state) then
         case identifier state |> andThen (\name after -> application place after |> map (Operation name)) of
             Done operation after ->
                 operations place from (operation :: found) after
@@ -584,11 +596,19 @@ chain from first rest state =
     if is "=" state then
         fail "operator such as ==" "Use == for equality; = only introduces a definition." state
 
+    else if is "<-" state then
+        fail "operator such as ==" nameFirst state
+
     else if List.isEmpty rest then
         Done first state
 
     else
         located from (OperatorChain first rest) state
+
+
+nameFirst : String
+nameFirst =
+    "A step with a name begins a line, NAME <- STEP, and the line above the steps ends with do."
 
 
 application : Place -> State -> Parsed (Located Expression)
@@ -610,7 +630,10 @@ application place state =
 
 applied : Place -> Int -> List (Located Expression) -> State -> Parsed (List (Located Expression))
 applied place from found state =
-    if startsArgument state && not (boundary place.baseline from place.stops state) then
+    if startsDo place state then
+        fail "end of the arguments" "Write <| before this do, or put it and its steps in round brackets." state
+
+    else if startsArgument state && not (boundary (leftmost place) from place.stops state) then
         case term place state of
             Done argument after ->
                 applied place from (argument :: found) after
@@ -708,7 +731,10 @@ termValue place state =
                     caseExpression place state
 
                 word ->
-                    if isKeyword word then
+                    if startsDo place state then
+                        take state |> andThen (\_ inside -> doSteps (stepsAt (column inside) place) [] inside)
+
+                    else if isKeyword word then
                         notExpression state
 
                     else
@@ -938,10 +964,18 @@ recordField place state =
 
 letExpression : Place -> State -> Parsed Expression
 letExpression place state =
+    letBlock place state |> andThen (letBody place)
+
+
+letBlock : Place -> State -> Parsed (List (Located Declaration))
+letBlock place state =
     skipAt place.baseline "let" state
         |> andThen
             (\_ inside ->
-                if column inside <= place.baseline then
+                if is "!" inside && adjacent inside then
+                    fail "definition" "Write NAME <- STEP, without let, for what a step gives." inside
+
+                else if column inside <= place.baseline then
                     fail "indented let declaration" "Indent declarations beyond the enclosing definition." inside
 
                 else if column inside <= column state then
@@ -950,12 +984,13 @@ letExpression place state =
                 else
                     letDeclarations { place | baseline = column inside } [] inside
             )
-        |> andThen
-            (\found after ->
-                skipAt place.baseline "in" after
-                    |> andThen (\_ -> expression place)
-                    |> map (LetExpression found)
-            )
+
+
+letBody : Place -> List (Located Declaration) -> State -> Parsed Expression
+letBody place found state =
+    skipAt place.baseline "in" state
+        |> andThen (\_ -> expression place)
+        |> map (LetExpression found)
 
 
 letDeclarations : Place -> List (Located Declaration) -> State -> Parsed (List (Located Declaration))
@@ -970,6 +1005,111 @@ letDeclarations place found state =
 
         Failed problem range after ->
             Failed problem range after
+
+
+{-| `do` is a word of the language only at the end of a line with something further in below it. Elsewhere it is a name.
+-}
+startsDo : Place -> State -> Bool
+startsDo place state =
+    if is "do" state then
+        case take state of
+            Done _ after ->
+                not (ended after) && line after > line state && column after > leftmost place
+
+            Failed _ _ _ ->
+                False
+
+    else
+        False
+
+
+{-| A step begins in this column, and so can the `else` of an `if` that is a step.
+-}
+stepsAt : Int -> Place -> Place
+stepsAt at place =
+    { place | baseline = at - 1, steps = at }
+
+
+doSteps : Place -> List (Located DoStep) -> State -> Parsed Expression
+doSteps place found state =
+    case doStep place state of
+        Done made after ->
+            if not (ended after) && column after == place.steps && not (isOneOf (text after) place.stops) then
+                doSteps place (made :: found) after
+
+            else
+                case made of
+                    At _ (PlainStep last) ->
+                        Done (DoExpression (List.reverse found) last) after
+
+                    _ ->
+                        fail "last step of the do"
+                            "The last line gives the value of the whole, without a name: Task.succeed total."
+                            after
+
+        Failed problem range after ->
+            Failed problem range after
+
+
+doStep : Place -> State -> Parsed (Located DoStep)
+doStep place state =
+    if is "let" state then
+        letStep place state |> andThen (located state)
+
+    else
+        case namedStep place state of
+            Just named ->
+                named |> andThen (located state)
+
+            Nothing ->
+                operated place state |> map PlainStep |> andThen (located state)
+
+
+{-| Only a pattern with an arrow after it names what a step gives.
+-}
+namedStep : Place -> State -> Maybe (Parsed DoStep)
+namedStep place state =
+    if startsPattern state then
+        case pattern (place |> orUntil "<-" |> orUntil "=") state of
+            Done name after ->
+                if is "=" after then
+                    fail "step of the do" letOrArrow after
+                        |> Just
+
+                else if is "<-" after then
+                    skipAt place.baseline "<-" after
+                        |> andThen (\_ -> expression place)
+                        |> map (NamedStep name)
+                        |> Just
+
+                else
+                    Nothing
+
+            Failed _ _ _ ->
+                Nothing
+
+    else
+        Nothing
+
+
+letOrArrow : String
+letOrArrow =
+    "Write let NAME = VALUE for a value, or NAME <- STEP for what a step gives."
+
+
+{-| With an `in` after it, a `let` is an ordinary expression.
+-}
+letStep : Place -> State -> Parsed DoStep
+letStep place state =
+    letBlock place state
+        |> andThen
+            (\found after ->
+                if is "in" after then
+                    letBody place found after |> andThen (located state) |> map PlainStep
+
+                else
+                    Done (LetStep found) after
+            )
 
 
 caseExpression : Place -> State -> Parsed Expression
@@ -1317,7 +1457,7 @@ importAlias state =
 
 top : Place
 top =
-    { deep = 0, baseline = 1, stops = [] }
+    { deep = 0, baseline = 1, steps = 0, stops = [] }
 
 
 typeDeclaration : Bool -> State -> Parsed (Located Declaration)

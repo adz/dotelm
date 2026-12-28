@@ -48,7 +48,7 @@ let private keywords =
         "of"
     ]
 
-let private reservedOperators = set [ "="; ":"; "->"; "|"; "."; ".." ]
+let private reservedOperators = set [ "="; ":"; "->"; "<-"; "|"; "."; ".." ]
 
 let private primitiveClasses =
     set [
@@ -248,7 +248,21 @@ let ``every grammar rule is defined once spelled right and reachable from source
 // ---------------------------------------------------------------------------
 // Token matching and layout
 
-type private Layout = { Baseline: int; BlockColumn: int option; First: bool; ColumnOne: bool; Adjacent: bool }
+type private Layout = {
+    Baseline: int
+    BlockColumn: int option
+    /// Where the steps of the innermost `do` begin, or 0.
+    Steps: int
+    First: bool
+    ColumnOne: bool
+    Adjacent: bool
+}
+
+/// The rules whose first token begins a line of a block, in the block's column.
+let private blocks = set [ "let-binding"; "case-branch"; "do-step"; "do-result" ]
+
+/// These end a part of an expression, and so cannot be read as the next step.
+let private closers = set [ "then"; "else"; "of"; "in" ]
 
 type private MatchState = { Position: int; Layout: Layout }
 type private Continuation = MatchState -> bool
@@ -313,7 +327,12 @@ type private Recogniser(rules: Dictionary<string, GrammarExpression>) =
                     || (state.Position > 0 && token.Range.Start.Offset = tokens[state.Position - 1].Range.End.Offset)
                 let line = token.Range.Start.Line
                 let previousLine = if state.Position > 0 then tokens[state.Position - 1].Range.End.Line else line
-                let continuationOk = layout.First || line = previousLine || token.Range.Start.Column > layout.Baseline
+                let column = token.Range.Start.Column
+                let continuationOk =
+                    layout.First
+                    || line = previousLine
+                    || column > layout.Baseline
+                    || (column = layout.Steps && column = layout.Baseline && closers.Contains token.Text)
                 if columnOneOk && adjacentOk && continuationOk then
                     continuation { state with Position = state.Position + 1; Layout = clearMarkers layout }
                 else
@@ -324,8 +343,10 @@ type private Recogniser(rules: Dictionary<string, GrammarExpression>) =
         match marker with
         | "col1" -> continuation { state with Layout = { layout with First = true; ColumnOne = true } }
         | "align"
+        | "align-below"
         | "align-after" ->
-            if state.Position >= endIndex then
+            let isBelow () = tokens[state.Position].Range.Start.Line > tokens[state.Position - 1].Range.End.Line
+            if state.Position >= endIndex || (marker = "align-below" && not (isBelow ())) then
                 false
             else
                 let column = tokens[state.Position].Range.Start.Column
@@ -389,7 +410,7 @@ type private Recogniser(rules: Dictionary<string, GrammarExpression>) =
                 continuation { after with Layout = outer })
         if name = "trivia" then
             continuation state
-        elif name = "let-binding" || name = "case-branch" then
+        elif blocks.Contains name then
             match state.Layout.BlockColumn with
             | Some column ->
                 if state.Position >= endIndex then
@@ -397,7 +418,8 @@ type private Recogniser(rules: Dictionary<string, GrammarExpression>) =
                 elif tokens[state.Position].Range.Start.Column <> column then
                     false
                 else
-                    let child = { state.Layout with Baseline = column; BlockColumn = None; First = true }
+                    let steps = if name.StartsWith "do-" then column else 0
+                    let child = { state.Layout with Baseline = column; BlockColumn = None; Steps = steps; First = true }
                     this.MatchRuleBody name { state with Layout = child } (fun after ->
                         continuation { after with Layout = clearMarkers state.Layout })
             | None -> runWith state.Layout
@@ -438,7 +460,7 @@ type private Recogniser(rules: Dictionary<string, GrammarExpression>) =
         endIndex <- stream.EndIndex
         let initial = {
             Position = 0
-            Layout = { Baseline = 1; BlockColumn = None; First = false; ColumnOne = false; Adjacent = false }
+            Layout = { Baseline = 1; BlockColumn = None; Steps = 0; First = false; ColumnOne = false; Adjacent = false }
         }
         match rules.TryGetValue "source" with
         | true, body ->
@@ -550,7 +572,7 @@ type private Generator(random: Random, rules: Dictionary<string, GrammarExpressi
     member private this.GenerateRule name depth layout =
         if name = "trivia" then
             layout
-        elif name = "let-binding" || name = "case-branch" then
+        elif blocks.Contains name then
             match layout.BlockColumn with
             | Some column ->
                 written.Newline(column - 1)
@@ -600,6 +622,7 @@ type private Generator(random: Random, rules: Dictionary<string, GrammarExpressi
                 | "col1" ->
                     written.Newline 0
                     layout
+                | "align-below" -> { layout with BlockColumn = Some(layout.Baseline + 4) }
                 | "align" ->
                     let column = max (layout.Baseline + 4) written.Column
                     { layout with BlockColumn = Some column }
@@ -678,6 +701,13 @@ let private wrongSources = [
     "lambda without arrow", "x = \\a a"
     "case branch without arrow", "x = case a of\n    A 1"
     "let at column one", "x = let\na = 1\nin a"
+    "steps on the line of their do", "x = do a <- b\n       c"
+    "steps at column one", "x = do\na <- b\nc"
+    "misaligned steps", "x = do\n    a <- b\n      c <- d\n    e"
+    "a name for the last step", "x = do\n    a <- b"
+    "a definition as a step", "x = do\n    a = b\n    c"
+    "a named step outside do", "x =\n    a <- b\n    c"
+    "an arrow as an operator", "x = (<-)"
     "case branch at column one", "x = case a of\nA -> 1"
     "misaligned let bindings", "x =\n    let\n        a = 1\n      b = 2\n    in\n    a"
     "misaligned case branches", "x = case a of\n        A -> 1\n      B -> 2"

@@ -33,6 +33,7 @@ import Syntax
         , Condition(..)
         , ConditionKind(..)
         , Declaration(..)
+        , DoStep(..)
         , Expression(..)
         , Located(..)
         , Name
@@ -1045,6 +1046,9 @@ expression env scope ((At range written) as whole) state =
         IfExpression _ _ _ ->
             conditional env scope whole [] state
 
+        DoExpression [] last ->
+            expression env scope last state
+
         _ ->
             let
                 ( id, next ) =
@@ -1144,12 +1148,60 @@ form env scope (At range written) state =
             in
             next |> each (branchOf env scope) branches |> Tuple.mapFirst (Resolved.Case value)
 
+        DoExpression steps last ->
+            doForm env scope range steps last state
+
         -- These two are read by `expression`.
         OperatorChain _ _ ->
             ( Resolved.Unit, state )
 
         IfExpression _ _ _ ->
             ( Resolved.Unit, state )
+
+
+{-| Each step takes the ones after it as a function of what it gives, as with `andThen` written out.
+-}
+doForm : Env -> Local -> Range -> List (Located DoStep) -> Located Expression -> State -> ( Resolved.Form (), State )
+doForm env scope range steps last state =
+    let
+        rest later =
+            At range (DoExpression later last)
+
+        step isPlain name ((At stepRange _) as value) later =
+            let
+                ( made, afterStep ) =
+                    expression env scope value state
+
+                ( own, chosen ) =
+                    case Dict.get "andThen" scope of
+                        Just binder ->
+                            localValue env "andThen" binder afterStep |> Tuple.mapFirst Just
+
+                        Nothing ->
+                            ( Nothing, afterStep )
+
+                ( id, next ) =
+                    newNode chosen
+            in
+            expression env scope (At range (Lambda [ name ] (rest later))) next
+                |> Tuple.mapFirst
+                    (Resolved.Then
+                        { own = own, function = Expr id stepRange () Resolved.Unit, isPlain = isPlain }
+                        made
+                    )
+    in
+    case steps of
+        [] ->
+            form env scope last state
+
+        (At _ (NamedStep name value)) :: later ->
+            step False name value later
+
+        (At _ (PlainStep ((At stepRange _) as value))) :: later ->
+            step True (At stepRange Syntax.WildcardPattern) value later
+
+        (At stepRange (LetStep declarations)) :: later ->
+            form env scope (At stepRange (LetExpression declarations (rest later))) state
 
 
 functionOf : Result (List String) Resolved.Operator -> Resolved.Form ()

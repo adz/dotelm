@@ -65,6 +65,41 @@ A brace that belongs to the text is written twice: `$"{{ {number} }}"`. So a val
 own, such as a record, needs a space before it: `$"{ { a = 3 }.a }"`. Escapes such as `\n` work as in any string.
 Triple-quoted strings can't have values in them.
 
+## Steps
+
+A `do` at the end of a line begins a list of steps, one below the other. This is an addition to Elm, known from
+Haskell:
+
+```elm
+copy : String -> String -> Task String Int
+copy from to = do
+    found <- FileSystem.read from
+    let text = Maybe.withDefault "" found
+    FileSystem.write to text
+    Task.succeed (String.length text)
+```
+
+| A step | What it does |
+| --- | --- |
+| `NAME <- STEP` | Does the step and names what it gives. A pattern such as `( a, b )` can stand there too. |
+| `_ <- STEP` | Does the step and leaves what it gives. |
+| `STEP` | Does a step that gives `()`. |
+| `let NAME = VALUE` | Names a value. It has no `in`, and several can stand below each other. |
+
+The last line is a step without a name, and gives the value of the whole. All steps begin in the same column.
+An `if` or `case` can be a step, and its branches can have a `do` of their own.
+
+A `do` works for every type whose module has a function `andThen` of the usual form, such as `Task`, `Maybe`, `Result`,
+`Json.Decode.Decoder`, and types of your own. It means what `andThen` means when it is written out: when a step fails,
+the steps after it are left out, and the whole fails in the same way. All steps have the same type, apart from what
+they give, so their errors have one type as well. `List` has no `andThen` (T007).
+
+What follows a step belongs to that step alone. So `|> Task.onError …` on the last line does not see the failures of
+the lines above it. To handle those, give the steps a name of their own and put `Task.onError` where that name is used.
+
+As an argument, a `do` needs `<|` before it or round brackets around it. Where nothing further in follows on the next
+line, `do` is an ordinary name. `dotelm format` leaves a file with steps as it is.
+
 ## Gaps
 
 Write `_` where you do not know yet what belongs there. This is an addition to Elm too:

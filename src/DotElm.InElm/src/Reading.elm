@@ -247,6 +247,9 @@ isOperator state =
 isReserved : String -> Bool
 isReserved symbol =
     case symbol of
+        "<-" ->
+            True
+
         "=" ->
             True
 
