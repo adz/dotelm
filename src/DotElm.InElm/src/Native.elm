@@ -13,9 +13,10 @@ import Core exposing (Parameter, Place(..), Step(..), Test(..), Tree(..))
 import Dict exposing (Dict)
 import Flat exposing (Code(..), Given, Method, Op(..))
 import Flattening exposing (Layout)
+import Hashes
 import InPlace
 import KnownCalls
-import NativeCode exposing (Function, Statement(..))
+import NativeCode exposing (Statement(..))
 import NativeLibrary exposing (Answer(..), Operand(..))
 import Needed
 import Set exposing (Set)
@@ -74,16 +75,35 @@ type Task
     | Entry String (List Type) String
 
 
-{-| `names` has the C name for each thing that is made once. `statements` are those of the block that is being
-written, the last one first, as everything else here is.
+{-| What one function of C needs while it is written. `names` has the C name for each thing that it uses and that is
+made once, and `waiting` the functions among those. `statements` are those of the block that is being written, the last
+one first, as everything else here is.
 -}
 type alias State =
     { names : Dict String String
     , next : Int
-    , waiting : List Task
+    , waiting : List ( String, Task )
     , statements : List Statement
-    , functions : List Function
-    , texts : List String
+    , functions : List Written
+    , rows : List ( String, String )
+    , entries : List String
+    , circular : List ( String, String )
+    , problems : List String
+    }
+
+
+{-| A function as text, first only its heading.
+-}
+type alias Written =
+    { prototype : String, function : String }
+
+
+{-| All that is written so far. `made` has what each name stands for.
+-}
+type alias AllWritten =
+    { made : Dict String String
+    , functions : List Written
+    , rows : List String
     , entries : List String
     , circular : List ( String, String )
     , problems : List String
@@ -143,20 +163,28 @@ within step state =
     ( ( made, List.reverse next.statements ), { next | statements = state.statements } )
 
 
-{-| The C name of something that is made once, by what it is.
+{-| The C name of a function that is made once, by what it is. The name depends on nothing else, so functions that do
+not know of each other use the same one.
 -}
 once : String -> String -> (String -> Task) -> State -> ( String, State )
-once key prefix task state =
+once key prefix =
+    onceNamed key (\() -> prefix ++ Hashes.quick key)
+
+
+onceNamed : String -> (() -> String) -> (String -> Task) -> State -> ( String, State )
+onceNamed key toName task state =
     case Dict.get key state.names of
         Just name ->
             ( name, state )
 
         Nothing ->
             let
-                ( name, next ) =
-                    fresh prefix state
+                name =
+                    toName ()
             in
-            ( name, { next | names = Dict.insert key name next.names, waiting = task name :: next.waiting } )
+            ( name
+            , { state | names = Dict.insert key name state.names, waiting = ( name, task name ) :: state.waiting }
+            )
 
 
 commas : List String -> String
@@ -984,10 +1012,19 @@ instance method given known =
         function ( local, { entry, held } ) =
             String.join "/" [ String.fromInt local, entry, String.fromInt held ]
 
-        key =
-            (String.fromInt method.id :: List.map (Flat.substitute given >> keyOf) method.keys)
-                ++ List.map function (Dict.toList known)
-                |> String.join " "
+        id =
+            String.fromInt method.id
+
+        special =
+            List.map (Flat.substitute given >> keyOf) method.keys ++ List.map function (Dict.toList known)
+
+        -- The number is enough for a method that is written only once.
+        toName () =
+            if List.isEmpty special then
+                String.map clean method.name ++ "_" ++ id
+
+            else
+                String.concat [ String.map clean method.name, "_", id, "_", Hashes.quick (String.join " " special) ]
 
         clean letter =
             if Char.isAlphaNum letter then
@@ -996,7 +1033,7 @@ instance method given known =
             else
                 '_'
     in
-    once ("method " ++ key) (String.map clean method.name ++ "_") (Instance method.id given known)
+    onceNamed ("method " ++ String.join " " (id :: special)) toName (Instance method.id given known)
 
 
 {-| The types of what is called, by the types of the method that calls it.
@@ -1082,7 +1119,7 @@ entryOf env given method state =
         kinds =
             method.captures ++ method.parameters |> List.map (.kind >> Flat.substitute (givenBy env given))
     in
-    next |> once ("entry " ++ name) "entry" (Entry name kinds)
+    next |> onceNamed ("entry " ++ name) (\() -> "entry_" ++ name) (Entry name kinds)
 
 
 {-| What the code of a function value is, if it can be seen here.
@@ -1307,8 +1344,8 @@ textIn letters state =
 
         Nothing ->
             let
-                ( name, next ) =
-                    fresh "t" state
+                name =
+                    "t" ++ Hashes.quick letters
 
                 written =
                     "static const S "
@@ -1320,7 +1357,10 @@ textIn letters state =
                         ++ " } };\n"
             in
             ( "(V)&" ++ name
-            , { next | names = Dict.insert key ("(V)&" ++ name) next.names, texts = written :: next.texts }
+            , { state
+                | names = Dict.insert key ("(V)&" ++ name) state.names
+                , rows = ( "(V)&" ++ name, written ) :: state.rows
+              }
             )
 
 
@@ -1544,14 +1584,17 @@ readyRow items state =
 
         Nothing ->
             let
-                ( name, next ) =
-                    fresh "c" state
+                name =
+                    "c" ++ Hashes.quick row
 
                 written =
                     "static const V " ++ name ++ "[] = { " ++ row ++ " };\n"
             in
             ( "(V)" ++ name
-            , { next | names = Dict.insert key ("(V)" ++ name) next.names, texts = written :: next.texts }
+            , { state
+                | names = Dict.insert key ("(V)" ++ name) state.names
+                , rows = ( "(V)" ++ name, written ) :: state.rows
+              }
             )
 
 
@@ -2101,16 +2144,64 @@ again env items state =
         |> line "continue"
 
 
-{-| Writes what was asked for, and what that asks for in turn.
+{-| Writes what was asked for, and what that asks for in turn. Each function is written apart from the others. So all
+cores can work on them, and what the work took is given back after each.
 -}
-finishAll : Env -> State -> State
-finishAll env state =
-    case state.waiting of
+finishAll : Env -> List ( String, Task ) -> AllWritten -> AllWritten
+finishAll env waiting whole =
+    case waiting of
         [] ->
-            state
+            whole
 
-        task :: rest ->
-            finishAll env (perform env task { state | waiting = rest })
+        _ ->
+            let
+                ( asked, next ) =
+                    waiting |> List.map (\( _, task ) -> empty |> perform env task) |> gathered whole
+            in
+            finishAll env asked next
+
+
+{-| Adds functions that were written apart, and gives what they ask for that nobody asked for before.
+-}
+gathered : AllWritten -> List State -> ( List ( String, Task ), AllWritten )
+gathered whole states =
+    states |> List.foldr gather ( [], whole )
+
+
+gather : State -> ( List ( String, Task ), AllWritten ) -> ( List ( String, Task ), AllWritten )
+gather state ( asked, whole ) =
+    let
+        isNew ( name, _ ) =
+            not (Dict.member name whole.made)
+
+        ( made, clashes ) =
+            state.names |> Dict.foldl addName ( whole.made, [] )
+    in
+    ( List.filter isNew state.waiting ++ asked
+    , { made = made
+      , functions = state.functions ++ whole.functions
+      , rows = (state.rows |> List.filter isNew |> List.map Tuple.second) ++ whole.rows
+      , entries = state.entries ++ whole.entries
+      , circular = state.circular ++ whole.circular
+      , problems = clashes ++ state.problems ++ whole.problems
+      }
+    )
+
+
+{-| Two things with the same fingerprint would get the same name.
+-}
+addName : String -> String -> ( Dict String String, List String ) -> ( Dict String String, List String )
+addName key name ( made, clashes ) =
+    case Dict.get name made of
+        Nothing ->
+            ( Dict.insert name key made, clashes )
+
+        Just other ->
+            if other == key then
+                ( made, clashes )
+
+            else
+                ( made, (name ++ " stands for two things in C") :: clashes )
 
 
 {-| Adds a function whose statements a step writes.
@@ -2121,7 +2212,16 @@ define name parameters body state =
         ( ( _, statements ), next ) =
             state |> within (body >> Tuple.pair ())
     in
-    { next | functions = { name = name, parameters = parameters, body = statements } :: next.functions }
+    { next | functions = inText name parameters statements :: next.functions }
+
+
+inText : String -> List String -> List Statement -> Written
+inText name parameters statements =
+    let
+        function =
+            { name = name, parameters = parameters, body = statements }
+    in
+    { prototype = NativeCode.prototype function, function = NativeCode.function function |> String.concat }
 
 
 perform : Env -> Task -> State -> State
@@ -2305,7 +2405,9 @@ write request program =
                     (roots |> List.filterMap identity)
 
         done =
-            finishAll env asked
+            [ asked ]
+                |> gathered { made = Dict.empty, functions = [], rows = [], entries = [], circular = [], problems = [] }
+                |> (\( waiting, whole ) -> finishAll env waiting whole)
     in
     if List.isEmpty done.problems then
         Ok (textOf program.values names done)
@@ -2321,22 +2423,22 @@ empty =
     , waiting = []
     , statements = []
     , functions = []
-    , texts = []
+    , rows = []
     , entries = []
     , circular = []
     , problems = []
     }
 
 
-textOf : List Int -> List ( String, String ) -> State -> String
+textOf : List Int -> List ( String, String ) -> AllWritten -> String
 textOf values names done =
     [ [ "runtime", "files", "shown", "terminal", "connection" ]
         |> List.map (\name -> "#include \"" ++ name ++ ".h\"\n")
     , values |> List.map (\id -> "static V " ++ global id ++ ";\n")
-    , List.reverse done.texts
-    , done.functions |> List.map NativeCode.prototype
+    , List.reverse done.rows
+    , done.functions |> List.map .prototype
     , done.entries
-    , done.functions |> List.concatMap NativeCode.function
+    , done.functions |> List.map .function
     , [ "static const char* circular_functions(void) {\n  return \"\"\n" ]
     , done.circular
         |> List.filter (\( _, place ) -> place /= "0")

@@ -1,9 +1,36 @@
-module Hashes exposing (hash)
+module Hashes exposing (hash, quick)
 
 {-| A short fingerprint of text: the low and high 32 bits of a 64-bit FNV-1a hash, in sixteen hex digits.
 -}
 
 import Bitwise
+
+
+{-| A fingerprint that takes less time, for names inside one program. It is no known kind of hash. The number that
+multiplies is larger than any character, so two texts of two characters never get the same one.
+-}
+quick : String -> String
+quick text =
+    [ remainder 2199023255531 text, remainder 2199023254529 text ] |> List.map inLetters |> String.concat
+
+
+inLetters : Int -> String
+inLetters number =
+    if number < 62 then
+        letterOf number
+
+    else
+        inLetters (number // 62) ++ letterOf (modBy 62 number)
+
+
+letterOf : Int -> String
+letterOf number =
+    "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ" |> String.slice number (number + 1)
+
+
+remainder : Int -> String -> Int
+remainder size text =
+    text |> String.foldl (\letter before -> modBy size (before * 2097169 + Char.toCode letter)) 1
 
 
 offsetLow : Int

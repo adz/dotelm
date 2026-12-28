@@ -110,8 +110,12 @@ What can be seen from outside keeps its order: an item that fails, or logs somet
 first item that fails is the one that is told, on any number of cores.
 
 This only helps where the work is in a `List.map`. A fold needs the result of the item before, and so does a loop that
-`Joining` made of a map and a fold. The compiler does its modules and methods with maps for that reason. For 100,000 lines,
-from the text to the finished .NET program as text, on a laptop with four cores:
+`Joining` made of a map and a fold. The compiler does its modules and methods with maps for that reason.
+
+It writes each function of C apart from the others too. So the name of a function, a text or a row that is written only once
+comes from what it is, and not from a count. When the compiler makes itself, that needs 2.8 GB in place of 4.4 GB.
+
+For 100,000 lines, from the text to the finished .NET program as text, on a laptop with four cores:
 
 | | Time | Memory |
 | --- | --- | --- |
