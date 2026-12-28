@@ -147,6 +147,25 @@ let ``it ends when its project is gone, and does not bring that back`` () =
     waitUntil "its end" (fun () -> not (isRunning note))
     Assert.False(Directory.Exists project)
 
+/// The checker may be about to write down what it found just when the project is deleted.
+[<Fact>]
+let ``what is kept for a project does not bring it back`` () =
+    let folder = Directory.CreateTempSubdirectory("dotelm-gone-").FullName
+    let origin: KeptProgram.Origin = {
+        Project = folder
+        Main = "Main.main"
+        Root = folder
+        Libraries = []
+        Assemblies = []
+    }
+    let program: KeptProgram.Program = { Notices = []; Image = [| 1uy |] }
+    let key = Array.zeroCreate<byte> 32
+    KeptProgram.keep origin key program |> Host.get
+    Assert.Equal(Some program, KeptProgram.find origin key |> Host.get)
+    Directory.Delete(folder, true)
+    KeptProgram.keep origin key program |> Host.get
+    Assert.False(Directory.Exists folder)
+
 [<Fact>]
 let ``another takes its place when obj is deleted`` () =
     inProject (fun folder _ ->

@@ -148,12 +148,6 @@ let internal load (place: Place) : Flow<Host, Never, Memory> =
 
 /// Where nothing can be written, the next check begins from nothing.
 let internal save (place: Place) (memory: Memory) : Flow<Host, Never, unit> =
-    flow {
-        // A checker that stays may still work when its project is deleted, which must not bring the folder back.
-        let! isThere = FileSystem.directoryExists place.Project
-        if isThere then
-            let content = pack memory
-            do! FileSystem.createDirectory (Path.GetDirectoryName place.Path)
-            do! Files.writeAtomic place.Path (Array.concat [ place.Key; SHA256.HashData content; content ])
-    }
+    let content = pack memory
+    KeptProgram.write place.Project place.Path (Array.concat [ place.Key; SHA256.HashData content; content ])
     |> Flow.recover (fun _ -> Flow.succeed ())

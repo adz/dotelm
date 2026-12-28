@@ -154,12 +154,17 @@ let find (origin: Origin) (key: byte array) : Flow<Host, Never, Program option> 
     }
     |> Flow.recover (fun _ -> Flow.succeed None)
 
+/// Writes what is kept for a project, when that is still there. A checker that stays may work on when its project is
+/// deleted, which must not bring the folder back. So all of it is made before this is called, and only written here.
+let internal write (project: string) (path: string) (content: byte array) : Flow<Host, FileSystemError, unit> = flow {
+    let! isThere = FileSystem.directoryExists project
+    if isThere then
+        do! FileSystem.createDirectory (Path.GetDirectoryName path)
+        do! Files.writeAtomic path content
+}
+
 /// Keeps the program for the next start. Where nothing can be written, that start makes it again.
 let keep (origin: Origin) (key: byte array) (program: Program) : Flow<Host, Never, unit> =
-    flow {
-        let path = place origin
-        let content = pack program
-        do! FileSystem.createDirectory (Path.GetDirectoryName path)
-        do! Files.writeAtomic path (Array.concat [ key; SHA256.HashData content; content ])
-    }
+    let content = pack program
+    write origin.Project (place origin) (Array.concat [ key; SHA256.HashData content; content ])
     |> Flow.recover (fun _ -> Flow.succeed ())
