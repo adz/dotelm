@@ -9,7 +9,24 @@ scripts/install.sh tools/install-test/home >/dev/null
 mkdir tools/install-test/work
 cd tools/install-test/work
 
-dotelm() { env -i HOME="$HOME" PATH="/usr/bin:/bin" ../home/bin/dotelm "$@"; }
+# The PATH of this computer, where a folder with dotnet in it is replaced by links to everything else in it.
+path=""
+IFS=: read -ra folders <<<"$PATH"
+for number in "${!folders[@]}"; do
+	folder="${folders[$number]}"
+	if [ -e "$folder/dotnet" ]; then
+		mkdir -p "$PWD/without-dotnet/$number"
+		find -L "$folder" -maxdepth 1 -type f ! -name dotnet -exec ln -s -t "$PWD/without-dotnet/$number" {} +
+		folder="$PWD/without-dotnet/$number"
+	fi
+	path="$path${path:+:}$folder"
+done
+if (PATH="$path" && command -v dotnet) >/dev/null; then
+	echo "dotnet is still on the PATH of this test" >&2
+	exit 1
+fi
+
+dotelm() { env -i HOME="$HOME" PATH="$path" ../home/bin/dotelm "$@"; }
 dotelm new shop >/dev/null
 answer="$(dotelm run --project shop -- 4200)"
 [ "$answer" = "With delivery: 4700 cents" ] || {

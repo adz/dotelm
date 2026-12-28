@@ -658,6 +658,11 @@ let private dotelmIn (path: string) folder (arguments: string list) =
     started.WaitForExit()
     started.ExitCode, output + problems.Result
 
+/// A program that hands all it is given to another one, which it finds where these tests find theirs.
+let private calling (program: string) =
+    let path = Environment.GetEnvironmentVariable "PATH"
+    $"#!/bin/sh\nPATH='{path}' exec {program} \"$@\"\n"
+
 let private dotelm folder arguments = dotelmIn (Environment.GetEnvironmentVariable "PATH") folder arguments
 
 /// The compiler itself is made this way too, and two commands can start doing that at the same moment.
@@ -743,7 +748,7 @@ let ``the build command makes a native program`` () =
         let code, said = onlyIn tools "out/refused"
         Assert.Equal(1, code)
         Assert.Contains("gcc or clang, and neither could be started", said)
-        write "tools/clang" "#!/bin/sh\nPATH=/usr/bin:/bin exec gcc \"$@\"\n"
+        write "tools/clang" (calling "gcc")
         File.SetUnixFileMode(Path.Combine(tools, "clang"), UnixFileMode.UserRead ||| UnixFileMode.UserExecute)
         let code, said = onlyIn tools "out/shop"
         Assert.True((code = 0), said)

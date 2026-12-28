@@ -6,10 +6,13 @@ open System.IO
 open DotElm.Programs
 open Xunit
 
+/// Where the shell finds its programs, which is not the same place on every Linux.
+let private path = "PATH", Environment.GetEnvironmentVariable "PATH"
+
 let private settings script = {
     Program = "/bin/sh"
     Arguments = [ "-c"; script ]
-    Environment = [ "PATH", "/usr/bin:/bin"; "GIVEN", "yes" ]
+    Environment = [ path; "GIVEN", "yes" ]
     Names = (TestSurroundings.current ()).Names
     MemoryBytes = None
     ReplyCharacters = 1000
@@ -37,7 +40,7 @@ let ``a child is started without the names it is told to hide`` () =
         let visible = {
             settings "read -r line; printf '%s' \"${DOTELM_VERIFY_SENTINEL-unset}\"" with
                 Names = hidden
-                Environment = [ "PATH", "/usr/bin:/bin" ]
+                Environment = [ path ]
         }
         use it = new Conversation(visible)
         Assert.Equal(Ok "unset", it.Ask("", 5000))
