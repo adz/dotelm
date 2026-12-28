@@ -21,9 +21,9 @@ mapfile -t python < <(find . -name '*.py' "${exclude[@]}" | sort)
 mapfile -t shell < <(find . -name '*.sh' "${exclude[@]}" | sort)
 mapfile -t elm < <(find . -name '*.elm' "${exclude[@]}" | sort)
 
-if [ ! -x "$cli" ]; then
-	dotnet build src/DotElm.Cli/DotElm.Cli.fsproj -v q -m:1 -nr:false -p:UseSharedCompilation=false -warnaserror >/dev/null
-fi
+# Elm is formatted by the tool itself, and one from before the last change can want another layout.
+dotnet build src/DotElm.Cli/DotElm.Cli.fsproj -v q -m:6 -nr:false -p:UseSharedCompilation=false \
+	-p:AxialGuardrailsMode=Full -warnaserror >/dev/null
 
 if $check; then
 	dotnet fantomas --check "${fsharp[@]}"
