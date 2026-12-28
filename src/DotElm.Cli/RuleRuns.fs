@@ -168,6 +168,8 @@ let private settings arguments (memoryBytes: int64) (outputBytes: int) (surround
         Environment = [
             yield! chosen surroundings.ForChildren
             "COMPlus_DbgEnableMiniDump", "0"
+            // Measuring what is worth more work pays off after minutes, and most of these run for a second.
+            "DOTNET_TieredPGO", "0"
             yield! Limited.memory memoryBytes
         ]
         Names = surroundings.Names
@@ -191,6 +193,9 @@ let private failureOf =
     | Ended.Stopped _ ->
         WorkerFailure.Crash "compiled evaluation stopped unexpectedly; recursion or indirect calls need a bound"
 
+/// Starts the message that gives a worker its next program. What comes after it is where that is.
+let private next = "next "
+
 /// What a process is told instead of a path, when it starts before there is an image.
 let private later = "-"
 
@@ -207,7 +212,7 @@ type Early(arguments: string list, memoryBytes: int64, outputBytes: int, surroun
     interface IDisposable with
         member _.Dispose() = if isFree then (conversation :> IDisposable).Dispose()
 
-/// A process that runs one generated image. After any failure every later attempt gives that failure.
+/// A process that runs one generated image at a time. After any failure every later attempt gives that failure.
 type Worker
     (
         image: byte array,
@@ -266,6 +271,18 @@ type Worker
                     )
     member this.Attempt(values: int64 array, limit: int) =
         this.Ask(JsonSerializer.Serialize values, limit, (fun text -> JsonSerializer.Deserialize<string> text))
+    /// Runs another program from now on, if the process can: starting one takes longer than most tests do.
+    member _.GoesOnWith(image: byte array) =
+        failed.IsNone
+        && (Files.now (FileSystem.writeAllBytes path image)
+            match conversation.Ask(next + path, timeout) with
+            | Ok "ready" -> true
+            | Ok _ ->
+                failed <- Some(WorkerFailure.Infrastructure "compiled replay worker sent an invalid greeting")
+                false
+            | Error reason ->
+                failed <- Some(failureOf reason)
+                false)
     member _.Worked = conversation.Worked
     interface IDisposable with
         member _.Dispose() =
@@ -321,20 +338,29 @@ let valueWorker (console: IConsole) image evaluate =
     AssemblyLoadContext.Default.add_Resolving (fun context name ->
         let path = Path.Combine(folder, name.Name + ".dll")
         if Files.exists path then context.LoadFromAssemblyPath path else null)
-    use stream = Files.now (FileSystem.openRead image)
-    let program = Host.Load stream
-    let forget = Unfinished.forgetIn (program.GetType().Assembly)
-    protocol.WriteLine "ready"
+    let load path =
+        use stream = Files.now (FileSystem.openRead path)
+        let program = Host.Load stream
+        protocol.WriteLine "ready"
+        protocol.Flush()
+        program, Unfinished.forgetIn (program.GetType().Assembly)
+    let mutable program, forget = load image
     let mutable line = console.ReadLine()
     while not (isNull line) do
-        let values = JsonSerializer.Deserialize<int64 array> line |> inputs
-        forget ()
-        let response =
-            evaluate values (fun () ->
-                program.Start()
-                let run = program.Main :?> Fn<ElmList<int64>, string>
-                run.Call values)
-        protocol.WriteLine(JsonSerializer.Serialize(response: string))
-        protocol.Flush()
+        if line.StartsWith(next, StringComparison.Ordinal) then
+            let following, forgetting = load (line.Substring next.Length)
+            program <- following
+            forget <- forgetting
+        else
+            let values = JsonSerializer.Deserialize<int64 array> line |> inputs
+            forget ()
+            let running = program
+            let response =
+                evaluate values (fun () ->
+                    running.Start()
+                    let run = running.Main :?> Fn<ElmList<int64>, string>
+                    run.Call values)
+            protocol.WriteLine(JsonSerializer.Serialize(response: string))
+            protocol.Flush()
         line <- console.ReadLine()
     0

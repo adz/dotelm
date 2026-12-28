@@ -155,9 +155,9 @@ let private arguments (limits: Verification.Limits) = [
 let startEarly (limits: Verification.Limits) surroundings =
     new RuleRuns.Early(arguments limits, limits.MemoryBytes, limits.OutputBytes, surroundings)
 
-/// Runs an image's tests in one worker process for as long as it stays healthy. A test that stops the process, or is
-/// stopped by a limit, takes that process with it. If others ran there before, it is tried once more in a new one,
-/// because the memory they left behind may be what stopped it.
+/// Runs the tests of an image, and then of others, in one worker process for as long as it stays healthy. A test that
+/// stops the process, or is stopped by a limit, takes that process with it. If others ran there before, it is tried
+/// once more in a new one, because the memory they left behind may be what stopped it.
 type Session
     (
         image: byte array,
@@ -166,6 +166,7 @@ type Session
         surroundings: Surroundings,
         ?early: RuleRuns.Early
     ) =
+    let mutable image = image
     let mutable early = early
     let mutable current: RuleRuns.Worker option = None
     let mutable used = false
@@ -203,6 +204,13 @@ type Session
                 )
             )
     member _.Fresh() = stop ()
+    /// Goes on with this program, in the same process when that is well.
+    member _.Take(next: byte array) =
+        if not (Object.ReferenceEquals(next, image)) then
+            image <- next
+            match current with
+            | Some worker when not (worker.GoesOnWith next) -> stop ()
+            | _ -> ()
     member this.Run(words: int64 list) =
         let others = used
         let answer = worker().Attempt(List.toArray words, limits.EvaluationMilliseconds) |> Result.bind read

@@ -112,7 +112,7 @@ let look
     : Flow<Host, string, Found> =
     let mutable tests: TestSuite.Changed option = None
     let others imageOf =
-        let changed = TestSuite.Changed(project, assemblies, imageOf, surroundings)
+        let changed = new TestSuite.Changed(project, assemblies, imageOf, surroundings)
         tests <- Some changed
         fun what text ->
             match what with
@@ -122,6 +122,7 @@ let look
     let wanted = $"missing --count={settings.Count} --seed={settings.Seed}"
     Proving.conversation known go surroundings project library sources already wanted others
     |> Proving.whileAllowed go
+    |> Flow.ensuring (Flow.sync (fun () -> tests |> Option.iter (fun changed -> (changed :> IDisposable).Dispose())))
     |> Flow.map (fun text ->
         let found = read text
         let failing = tests |> Option.map _.Failing |> Option.defaultValue []

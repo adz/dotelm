@@ -130,7 +130,7 @@ let private prepared (assemblies: Reflection.Assembly list) passed (before: Whol
             roots |> List.filter (_.IsSame >> not) |> List.mapi (fun index root -> root.Id, int64 index) |> Map.ofList
     }
 
-/// The worker processes of one run of the tests, which the next root uses again.
+/// The worker processes of the tests of one program, or of several that differ a little. The next root uses them again.
 type private Sessions(settings: Options, surroundings: Surroundings) =
     let free = Collections.Concurrent.ConcurrentBag<TestWorker.Session>()
     let mutable early: RuleRuns.Early option = None
@@ -141,14 +141,18 @@ type private Sessions(settings: Options, surroundings: Surroundings) =
     member _.StartEarly() = early <- Some(TestWorker.startEarly settings.Limits surroundings)
     member _.Take(prepared: Prepared) =
         match free.TryTake() with
-        | true, session -> session
+        | true, session ->
+            session.Take prepared.Image
+            session
         | _ -> start prepared.Image prepared.References
     member _.Return(session: TestWorker.Session) = free.Add session
     interface IDisposable with
         member _.Dispose() =
             early |> Option.iter (fun early -> (early :> IDisposable).Dispose())
-            for session in free do
-                (session :> IDisposable).Dispose()
+            // Waiting for one process to end takes a while, so all of them end together.
+            free.ToArray()
+            |> OwnThreads.map (max 1 free.Count) (fun session -> (session :> IDisposable).Dispose())
+            |> ignore
 
 type private Leaf = { Id: string; Index: int; Fuzz: bool; Skipped: bool; Selected: bool }
 type private Discovery = {
@@ -670,7 +674,7 @@ let private fails (item: Finding) = List.contains item.Diagnostic.Code [ "V002";
 /// it is and then changed ones.
 type Changed(project: string, assemblies: Reflection.Assembly list, imageOf: string -> byte array, surroundings) =
     let passed = nothingPassed ()
-    let mutable before: (Set<string> * Options) option = None
+    let mutable before: (Set<string> * Options * Sessions) option = None
     let ready text =
         let tests, text = Assembled.testsIn text
         prepared assemblies passed None { Image = imageOf text; Text = text; Tests = tests }
@@ -679,7 +683,7 @@ type Changed(project: string, assemblies: Reflection.Assembly list, imageOf: str
         | Ok suite -> suite.Executed |> List.map _.Finding
         | Error finding -> [ finding ]
     /// The tests that fail without any change, which say nothing after one.
-    member _.Failing = before |> Option.map (fst >> Set.toList) |> Option.defaultValue []
+    member _.Failing = before |> Option.map (fun (failing, _, _) -> Set.toList failing) |> Option.defaultValue []
     /// The first test that fails and did not before, or no text.
     member _.Ask(text: string) : string =
         let prepared = ready text
@@ -690,14 +694,16 @@ type Changed(project: string, assemblies: Reflection.Assembly list, imageOf: str
             let failing = suites |> List.collect findings |> List.filter fails |> List.map _.Diagnostic.Id
             let slowest = suites |> List.map (Result.map _.Slowest >> Result.defaultValue 0L) |> List.fold max 0L
             let limits = { defaults.Limits with EvaluationMilliseconds = limitAfter slowest }
-            before <- Some(Set.ofList failing, { defaults with Limits = limits })
+            let settings = { defaults with Limits = limits }
+            before <- Some(Set.ofList failing, settings, new Sessions(settings, surroundings))
             ""
-        | Some(failing, settings) ->
+        | Some(failing, settings, sessions) ->
             let isNew (item: Finding) = fails item && not (failing.Contains item.Diagnostic.Id)
-            use sessions = new Sessions(settings, surroundings)
             // Only the roots that the change can touch run, and none after the first failure.
             prepared.Roots
             |> Seq.collect (runOrReuse isNew project prepared settings sessions None >> findings)
             |> Seq.tryFind isNew
             |> Option.map _.Diagnostic.Id
             |> Option.defaultValue ""
+    interface IDisposable with
+        member _.Dispose() = before |> Option.iter (fun (_, _, sessions) -> (sessions :> IDisposable).Dispose())

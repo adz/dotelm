@@ -4,6 +4,7 @@
 module DotElm.Tests.CliOutputTests
 
 open System
+open System.IO
 open DotElm.Cli
 open DotElm.Tests.VerificationTests
 open Xunit
@@ -178,6 +179,81 @@ let ``rules on lists share the processes that try them`` () =
         Assert.True((code = 1), output + errors)
         Assert.Contains("arguments [0, 0, 0]", output)
         Assert.InRange(RuleRuns.started () - before, 1, Environment.ProcessorCount))
+
+/// Twenty values and a test of each, in a project of its own.
+let private numbered action =
+    let numbers = [ 0..19 ]
+    let values = [ for number in numbers -> $"value{number} : Int\nvalue{number} =\n    {number * 10 + 5}\n" ]
+    let tests = [
+        for number in numbers -> $"test \"{number}\" (\\_ -> Expect.equal {number * 10 + 5} Spec.value{number})"
+    ]
+    let suite =
+        "module SpecTests exposing (suite)\nimport Expect\nimport Spec\nimport Test exposing (describe, test)\n"
+        + "suite = describe \"all\"\n    [ "
+        + String.Join("\n    , ", tests)
+        + "\n    ]\n"
+    project ("module Spec exposing (..)\n\n" + String.Join("\n\n", values)) (fun folder ->
+        Directory.CreateDirectory(Path.Combine(folder, "tests")) |> ignore
+        File.WriteAllText(Path.Combine(folder, "tests", "SpecTests.elm"), suite)
+        action numbers folder)
+
+/// Alone, because it counts what this whole process starts. Each changed program is a program of its own, and one after
+/// the other runs in the same process.
+[<Fact>]
+let ``changed programs share the processes that test them`` () =
+    numbered (fun numbers folder ->
+        let before = RuleRuns.started ()
+        let code, output, errors = invoke [ "mutate"; "--project"; folder; "--count"; "40" ]
+        Assert.True((code = 0), output + errors)
+        // One for the program as it is, and at most one for each processor.
+        Assert.InRange(RuleRuns.started () - before, 2, Environment.ProcessorCount + 1)
+        let lines = output.Split '\n'
+        for number in numbers do
+            let own = lines |> Array.filter _.Contains($"`{number * 10 + 5}` ->")
+            Assert.Equal(2, own.Length)
+            for line in own do
+                Assert.EndsWith($"caught: a test fails: SpecTests.suite/all/{number}", line))
+
+/// The processes that this one started for tests and that still run.
+let private workersLeft () =
+    let isOurs (folder: string) =
+        try
+            let stat = File.ReadAllText(Path.Combine(folder, "stat"))
+            let parent = stat.Substring(stat.LastIndexOf ')' + 2).Split(' ')[1]
+            parent = string Environment.ProcessId
+            && File.ReadAllText(Path.Combine(folder, "cmdline")).Contains "--internal-value-replay"
+        with :? IOException ->
+            false
+    Directory.GetDirectories "/proc" |> Array.filter (fun folder -> File.Exists(folder + "/stat") && isOurs folder)
+
+/// An edit stops the search, whatever its tests are doing.
+[<Fact>]
+let ``a search that is stopped leaves no process behind`` () =
+    numbered (fun _ folder ->
+        let before = RuleRuns.started ()
+        let sources = Project.checks folder |> Host.run |> Result.defaultWith (string >> failwith)
+        let mutable most = 0
+        let go () =
+            most <- max most (workersLeft ()).Length
+            RuleRuns.started () - before < 4
+        let found =
+            Missing.look
+                (Proving.Known [])
+                go
+                folder
+                Libraries.own
+                (typeof<DotElm.Core.Order>.Assembly :: DotElm.Cli.Libraries.officialCode)
+                sources
+                (TestSurroundings.current ())
+                { Missing.defaults with Count = 40 }
+                Set.empty
+            |> Host.run
+        Assert.Equal(Error "It was stopped.", found |> Result.map ignore)
+        Assert.InRange(most, 1, Environment.ProcessorCount + 1)
+        let clock = Diagnostics.Stopwatch.StartNew()
+        while (workersLeft ()).Length > 0 && clock.ElapsedMilliseconds < 10000L do
+            Threading.Thread.Sleep 20
+        Assert.Empty(workersLeft ()))
 
 [<Fact>]
 let ``cases that are sent together stop at the first that fails`` () =
