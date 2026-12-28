@@ -514,16 +514,16 @@ meansConstructor (Constructor name arguments) =
 
 
 meansCondition : Condition -> String
-meansCondition (Condition kind body) =
-    meansAtom
-        (case kind of
-            Requires ->
-                "requires"
+meansCondition condition =
+    case condition of
+        Condition Requires body ->
+            meansAtom "requires" ++ meansLocated meansExpression body
 
-            Ensures ->
-                "ensures"
-        )
-        ++ meansLocated meansExpression body
+        Condition Ensures body ->
+            meansAtom "ensures" ++ meansLocated meansExpression body
+
+        Needs names ->
+            meansAtom "needs" ++ meansList meansName names
 
 
 meansBinding : BindingHead -> String

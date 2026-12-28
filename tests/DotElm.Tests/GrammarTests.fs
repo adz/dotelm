@@ -372,7 +372,8 @@ type private Recogniser(rules: Dictionary<string, GrammarExpression>) =
             let readsCondition =
                 state.Position < endIndex
                 && (tokens[state.Position].Text = "requires"
-                    || (tokens[state.Position].Text = "ensures" && not onlyRequires))
+                    || (tokens[state.Position].Text = "ensures" && not onlyRequires)
+                    || (tokens[state.Position].Text = "needs" && not onlyRequires))
             if not readsCondition then
                 continuation state
             else
@@ -380,7 +381,7 @@ type private Recogniser(rules: Dictionary<string, GrammarExpression>) =
                 let rec collect current =
                     if
                         current.Position < endIndex
-                        && (tokens[current.Position].Text = "requires" || tokens[current.Position].Text = "ensures")
+                        && List.contains tokens[current.Position].Text [ "needs"; "requires"; "ensures" ]
                     then
                         this.MatchRule "condition-clause" current (fun after ->
                             if after.Position = current.Position then false else collect after)
@@ -713,6 +714,7 @@ let private wrongSources = [
     "misaligned case branches", "x = case a of\n        A -> 1\n      B -> 2"
     "invariant without type", "invariant x -> x"
     "requires on argumentless value", "f =\n    requires 1 > 0\n    1"
+    "needs in let binding", "f =\n    let\n        g =\n            needs Files\n            1\n    in\n    g"
     "conditions in let binding",
     "f x =\n    let\n        g y =\n            requires y > 0\n            y\n    in\n    g x"
     "let cons pattern starting with a name", "f x =\n    let\n        a :: rest = x\n    in\n    a"

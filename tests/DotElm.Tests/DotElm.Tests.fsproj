@@ -35,6 +35,7 @@
     <Compile Include="TextTests.fs" />
     <Compile Include="HolesTests.fs" />
     <Compile Include="DoTests.fs" />
+    <Compile Include="NeedsTests.fs" />
     <Compile Include="StayingTests.fs" />
     <Compile Include="ProvingAgainTests.fs" />
     <Compile Include="ServiceTests.fs" />

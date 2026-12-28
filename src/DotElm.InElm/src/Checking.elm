@@ -9,6 +9,7 @@ import Coverage
 import Dict exposing (Dict)
 import Infer exposing (Typed)
 import Interfaces
+import Needs
 import Reports exposing (Diagnostic, Related, Reports)
 import Resolve exposing (ResolvedModule)
 import ResolveTypes
@@ -48,10 +49,13 @@ check context resolved =
     in
     if List.isEmpty errors && List.isEmpty unknown then
         let
+            needed =
+                Needs.ofModule context resolved
+
             contract =
-                Interfaces.create context resolved typed
+                Interfaces.create context resolved typed needed
         in
-        case leaks context resolved contract of
+        case leaks context resolved contract ++ Needs.wrong context resolved needed of
             [] ->
                 done (Ready contract) []
 

@@ -18,10 +18,12 @@ import Scope
 import Set exposing (Set)
 import Syntax
     exposing
-        ( Condition
+        ( Condition(..)
+        , ConditionKind
         , Declaration(..)
         , Exposed(..)
         , Exposing(..)
+        , Expression
         , Header(..)
         , Located(..)
         , ModuleKind(..)
@@ -43,6 +45,8 @@ type alias ResolvedModule =
     , statics : Dict String ValueInfo
     , origins : List ( OriginKey, Related )
     , groups : List (Group ())
+    , needs : Dict String ( Range, List Name )
+    , isForeign : Bool
     , mentions : List Mention
     , hidden : Dict String (List String)
     , errors : List Diagnostic
@@ -110,6 +114,8 @@ resolveModule context tree header =
     , statics = statics
     , origins = originsOf context declared declarations
     , groups = groups
+    , needs = needsOf tree.declarations
+    , isForeign = env.isForeign
     , mentions = List.reverse last.mentions
     , hidden = declared.constructors |> Dict.keys |> List.filterMap (hiddenBy imported) |> Dict.fromList
     , errors = Reports.arranged last
@@ -148,13 +154,50 @@ isForeign (At _ (Header kind _ _)) =
 
 {-| The conditions of definitions by where their bodies start.
 -}
-conditionsOf : List (Located Declaration) -> Dict Int (List (Located Condition))
+conditionsOf : List (Located Declaration) -> Dict Int (List ( Range, ConditionKind, Located Expression ))
 conditionsOf declarations =
     let
+        asked (At range condition) =
+            case condition of
+                Condition kind body ->
+                    Just ( range, kind, body )
+
+                Needs _ ->
+                    Nothing
+
         one (At _ declaration) =
             case declaration of
                 ConditionedValue _ conditions (At (Range offset _ _ _ _ _) _) ->
-                    Just ( offset, conditions )
+                    Just ( offset, conditions |> List.filterMap asked )
+
+                _ ->
+                    Nothing
+    in
+    declarations |> List.filterMap one |> Dict.fromList
+
+
+{-| What definitions say that they need, by their names. Several lines are read as one.
+-}
+needsOf : List (Located Declaration) -> Dict String ( Range, List Name )
+needsOf declarations =
+    let
+        listed (At range condition) =
+            case condition of
+                Needs names ->
+                    Just ( range, names )
+
+                Condition _ _ ->
+                    Nothing
+
+        one (At _ declaration) =
+            case declaration of
+                ConditionedValue (Syntax.Named (At _ name) _) conditions _ ->
+                    case conditions |> List.filterMap listed of
+                        (( range, _ ) :: _) as lines ->
+                            Just ( name, ( range, lines |> List.concatMap Tuple.second ) )
+
+                        [] ->
+                            Nothing
 
                 _ ->
                     Nothing

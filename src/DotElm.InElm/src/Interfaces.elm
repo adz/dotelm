@@ -109,8 +109,8 @@ mentioned kind found =
 
 {-| Only for a module without errors, missing cases included.
 -}
-create : Context -> ResolvedModule -> Typed -> Interface
-create context resolved typed =
+create : Context -> ResolvedModule -> Typed -> Dict String (Dict String String) -> Interface
+create context resolved typed needed =
     let
         definitions =
             typed.groups |> List.concatMap (definitionsOf context (Dict.fromList typed.schemes)) |> Dict.fromList
@@ -140,6 +140,9 @@ create context resolved typed =
         operators =
             Set.toList resolved.exports.operators |> List.filterMap operator |> Dict.fromList
 
+        isReached name _ =
+            Dict.member name values || List.any (\{ function } -> function.name.name == name) (Dict.values operators)
+
         exposed =
             Set.empty
                 |> addAll (\info -> mentioned info.scheme.body) values
@@ -162,6 +165,7 @@ create context resolved typed =
     , types = types
     , operators = operators
     , referenced = Set.toList exposed |> List.filter (isOwn >> not) |> List.map reference |> Dict.fromList
+    , needs = needed |> Dict.filter isReached |> Dict.map (\_ effects -> Dict.keys effects)
     }
 
 
@@ -347,6 +351,9 @@ canonical contract =
         reference _ info =
             "\nmentions" :: nameParts info.name ++ variableParts info.parameters
 
+        needs name effects =
+            [ "\nneeds", word name ] ++ List.map word effects
+
         section parts items =
             items |> Dict.toList |> List.concatMap (\( name, item ) -> parts name item)
     in
@@ -355,6 +362,7 @@ canonical contract =
     , section typeParts contract.types
     , section operator contract.operators
     , section reference contract.referenced
+    , section needs contract.needs
     ]
         |> List.concat
         |> List.map (\part -> part ++ " ")

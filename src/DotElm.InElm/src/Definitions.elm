@@ -54,7 +54,7 @@ type alias Env =
     , declared : Declared
     , statics : Dict String ValueInfo
     , shown : Resolved.Shown
-    , conditions : Dict Int (List (Located Condition))
+    , conditions : Dict Int (List ( Range, ConditionKind, Located Expression ))
     , declarations : List (Located Declaration)
     , isForeign : Bool
     , within : List String
@@ -416,7 +416,7 @@ missingValue env ((Range offset _ _ _ _ _) as range) text state =
         unknown =
             "unknown value '" ++ text ++ "'"
     in
-    if text == "requires" || text == "ensures" then
+    if text == "requires" || text == "ensures" || text == "needs" then
         if offset == state.place.body then
             state |> broken "R017" range "body after the conditions, or an ordinary function in scope" unknown
 
@@ -1749,8 +1749,8 @@ atTop isGlobal change state =
         state
 
 
-conditionOf : Env -> Local -> Located Condition -> State -> ( Resolved.Condition (), State )
-conditionOf env scope (At range (Condition kind written)) state =
+conditionOf : Env -> Local -> ( Range, ConditionKind, Located Expression ) -> State -> ( Resolved.Condition (), State )
+conditionOf env scope ( range, kind, written ) state =
     let
         ( ( result, inner ), next ) =
             if kind == Ensures then

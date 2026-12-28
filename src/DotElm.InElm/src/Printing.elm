@@ -561,24 +561,25 @@ conditionedValueText indent head conditions body =
     bindingHeadText head
         ++ " =\n"
         ++ (conditions
-                |> List.map
-                    (\condition ->
-                        case content condition of
-                            Condition kind bodyExpression ->
-                                pad (indent + 4)
-                                    ++ (if kind == Requires then
-                                            "requires "
-
-                                        else
-                                            "ensures "
-                                       )
-                                    ++ expressionText (indent + 8) bodyExpression
-                    )
+                |> List.map (\condition -> pad (indent + 4) ++ conditionText (indent + 8) (content condition))
                 |> join "\n"
            )
         ++ "\n"
         ++ pad (indent + 4)
         ++ expressionText (indent + 4) body
+
+
+conditionText : Int -> Condition -> String
+conditionText indent condition =
+    case condition of
+        Condition Requires body ->
+            "requires " ++ expressionText indent body
+
+        Condition Ensures body ->
+            "ensures " ++ expressionText indent body
+
+        Needs names ->
+            "needs " ++ (names |> List.map content |> join ", ")
 
 
 bindingHeadText : BindingHead -> String

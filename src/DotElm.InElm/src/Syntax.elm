@@ -118,8 +118,11 @@ type ConditionKind
     | Ensures
 
 
+{-| `Needs` has the names of the effects that a definition can have.
+-}
 type Condition
     = Condition ConditionKind (Located Expression)
+    | Needs (List Name)
 
 
 type Constructor

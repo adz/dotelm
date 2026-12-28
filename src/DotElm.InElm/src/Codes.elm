@@ -60,7 +60,7 @@ hint code =
             "Add the body after the conditions, or define this name as an ordinary Elm function."
 
         "R018" ->
-            "Place requires and ensures before the body of a top-level definition; place invariant "
+            "Place needs, requires and ensures before the body of a top-level definition; place invariant "
                 ++ "immediately after its opaque custom type."
 
         "R019" ->
@@ -97,6 +97,12 @@ hint code =
 
         "T006" ->
             "Write a value of this type for the _."
+
+        "E001" ->
+            "Add the effect to the line that begins with needs."
+
+        "E002" ->
+            "Remove the effect from the line that begins with needs."
 
         "C001" ->
             "Add a branch for the missing pattern."

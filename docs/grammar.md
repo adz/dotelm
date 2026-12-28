@@ -87,7 +87,7 @@ start with `-` unless `--` starts a line comment.
 
 `<lower-name>` in syntax is a lower-name token that is not one of the keywords:
 `module port where exposing import as type if then else let in case of`.
-`effect`, `alias`, `infix`, `foreign`, `left`, `right`, `non`, `requires`,
+`effect`, `alias`, `infix`, `foreign`, `left`, `right`, `non`, `needs`, `requires`,
 `ensures` and `invariant` are ordinary names. Reserved operator tokens are `=`, `:`, `->`,
 `<-`, `|`, `.` and `..`; `<operator>` is any maximal run of operator characters whose
 text is not one of those seven. `--` starts a line comment and `{-` starts a block
@@ -147,10 +147,12 @@ value-declaration ::= <lower-name> ":" type-expression
 definition-body ::= expression | conditions expression
 conditions ::= condition-clause+
 condition-clause ::= ("requires" | "ensures") @previous-column expression
+                   | needs-clause
+needs-clause ::= "needs" @previous-column <upper-name> ("," <upper-name>)*
 ensures-body ::= @no-requires-condition expression
                | ensures-clauses expression
 ensures-clauses ::= ensures-clause+
-ensures-clause ::= "ensures" @previous-column expression
+ensures-clause ::= "ensures" @previous-column expression | needs-clause
 
 let-binding ::= <lower-name> ":" type-expression
               | <lower-name> pattern-atom* "=" @no-condition-clause expression
@@ -282,7 +284,7 @@ L5 (conditions). `@previous-column` sets the baseline to the start column of the
 previous token, the condition keyword. Thus a condition's body may continue on a
 later line only in a column greater than its keyword's column, and it ends
 before a later token whose column is at or left of that keyword's column. The
-`requires` and `ensures` words themselves, and the body after all conditions,
+`needs`, `requires` and `ensures` words themselves, and the body after all conditions,
 follow L2 with the enclosing declaration's baseline.
 
 L6 (touching tokens). Where `~` appears, the two tokens touch with no whitespace
@@ -295,9 +297,10 @@ grammar writes this as `"-" term`; the spacing distinction decides whether the
 parser reads negation or subtraction.
 
 L8 (condition recognition). After an `=` in a top-level definition or a
-`let-binding`, if the body starts with `requires` or `ensures` and the token
+`let-binding`, if the body starts with `needs`, `requires` or `ensures` and the token
 after that word has a column greater than the keyword's column, those words
-start condition clauses, not an ordinary application. A clause run counts when at least one `condition-clause`
+start condition clauses, not an ordinary application. `needs` does so only when names
+with commas between them follow, up to a token at or left of its column. A clause run counts when at least one `condition-clause`
 parses and a token remains after it to the right of the definition's baseline.
 At `@no-requires-condition` a run whose first word is `requires` is a P001
 error; at `@no-condition-clause` any such run is a P001 error. Otherwise the
@@ -356,9 +359,9 @@ type inference or interface checking:
 | A value definition or a constructor in a foreign module, or a record inside an argument there | R016 |
 | An annotation not immediately before its matching definition | R007 |
 | An invariant on a foreign type or on a type whose constructors are exposed | R018 |
-| `requires` or `ensures` inside a body | R018 |
+| `needs`, `requires` or `ensures` inside a body | R018 |
 | `result` in a `requires` condition | R019 |
-| A body that starts with `requires` or `ensures` when that name is not defined | R017 |
+| A body that starts with `needs`, `requires` or `ensures` when that name is not defined | R017 |
 | A constructor pattern with too few or too many arguments | R008 |
 | A record-alias constructor used as a pattern | R012 |
 | An operator chain that needs parentheses | R009 |
@@ -367,13 +370,14 @@ type inference or interface checking:
 | Two imports exposing the same type name (unless `repeatedImports` is `warn`) | R022 |
 | An ambiguous unqualified imported name | R003 |
 | An unknown name, or a name a module does not expose | R001, R002 |
+| A `needs` without an effect that the definition can have, or with one that it can't | E001, E002 |
 | A cyclic module import | G001 |
 | An eager recursive value definition | G002 |
 | A non-exhaustive or redundant `case` | C001, C002 |
 
 ## Additions to Elm
 
-`requires` and `ensures` (in `condition-clause` and `ensures-clause`) and
+`needs`, `requires` and `ensures` (in `condition-clause` and `ensures-clause`) and
 `invariant` (after a custom type) are dotelm additions. Official Elm has no such
 declarations. `foreign module` and `foreign` declarations are also dotelm
 extensions for .NET libraries; official Elm has only `module`, `port module` and

@@ -117,6 +117,7 @@ type alias Interface =
     , types : Dict String TypeInfo
     , operators : Dict String OperatorInfo
     , referenced : Dict TypeName TypeInfo
+    , needs : Dict String (List String)
     }
 
 

@@ -1225,7 +1225,7 @@ conditionedBody : Place -> BindingHead -> List (Located Condition) -> State -> P
 conditionedBody place head found state =
     if place.baseline /= 1 then
         fail "conditions at the start of a top-level definition"
-            "Move requires and ensures out of this local definition."
+            "Move needs, requires and ensures out of this local definition."
             state
 
     else if takesNothing head && List.any isRequires found then
@@ -1246,13 +1246,18 @@ takesNothing head =
 
 
 isRequires : Located Condition -> Bool
-isRequires (At _ (Condition asked _)) =
-    asked == Requires
+isRequires (At _ condition) =
+    case condition of
+        Condition asked _ ->
+            asked == Requires
+
+        Needs _ ->
+            False
 
 
 isCondition : State -> Bool
 isCondition state =
-    is "requires" state || is "ensures" state
+    is "requires" state || is "ensures" state || is "needs" state
 
 
 {-| None when a keyword stands alone: then it is an ordinary name, and so is everything before it.
@@ -1262,6 +1267,9 @@ conditions place found state =
     case take state of
         Done word after ->
             if ended after || column after <= column state then
+                Done [] after
+
+            else if word == "needs" && not (listsNames (column state) after) then
                 Done [] after
 
             else
@@ -1280,22 +1288,39 @@ conditions place found state =
             Failed problem range after
 
 
+{-| Whether these are names with commas between them, and the next line begins no further in. A function of the project
+that is called `needs` can be given a case, as in `needs Water plant`.
+-}
+listsNames : Int -> State -> Bool
+listsNames baseline state =
+    case several baseline (nameAt baseline upperName) state of
+        Done _ after ->
+            ended after || column after <= baseline
+
+        Failed _ _ _ ->
+            False
+
+
 oneCondition : Place -> String -> State -> Int -> State -> Parsed (Located Condition)
 oneCondition place word from baseline state =
-    expression { place | baseline = baseline } state
-        |> andThen
-            (\body ->
-                located from
-                    (Condition
-                        (if word == "requires" then
-                            Requires
+    if word == "needs" then
+        several baseline (nameAt baseline upperName) state |> andThen (Needs >> located from)
 
-                         else
-                            Ensures
+    else
+        expression { place | baseline = baseline } state
+            |> andThen
+                (\body ->
+                    located from
+                        (Condition
+                            (if word == "requires" then
+                                Requires
+
+                             else
+                                Ensures
+                            )
+                            body
                         )
-                        body
-                    )
-            )
+                )
 
 
 

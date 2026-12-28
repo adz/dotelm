@@ -142,11 +142,38 @@ invariant (Meter m) ->
         && (m.pulses <= m.settings.capacity)
 ```
 
-These are the only application-language additions, and they never change execution. The words remain ordinary Elm names.
+Conditions never change what a program does. The words remain ordinary Elm names.
 A lone `requires expression` body is an ordinary function call, not a condition without a body. If that function is
 absent, the diagnostic asks for the missing body or an ordinary definition. An ordinary multiline application
 `requires firstArgument` with an aligned further argument is read as conditions plus a body: conditions win in that
 layout, and elm-format never writes it.
+
+## Needs
+
+`needs NAME, NAME` says what a definition can do to the world outside. It stands before the body, with the conditions:
+
+```elm
+copy : String -> String -> Task String ()
+copy from to =
+    needs FileSystem, Terminal
+    do
+        text <- FileSystem.read from
+        FileSystem.write to (Maybe.withDefault "" text)
+        Terminal.writeLine "Copied."
+```
+
+An effect is a function that is not written in Elm and gives a `Task`, and it has the name of its module. What is in
+`Connection.Raw` has the first part, `Connection`. A definition needs the effects of everything that it mentions, also
+through other definitions, and also when it only passes a task on or keeps it in a record.
+
+| Written | What `dotelm check` says |
+| --- | --- |
+| an effect too little | E001, with the name through which it is reached |
+| an effect too much | E002 |
+| no `needs` | nothing |
+
+A function that is given a task and runs it needs nothing for that: whoever made the task mentioned it.
+`needs` never changes what a program does.
 
 ## Source layout and errors
 

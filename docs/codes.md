@@ -27,7 +27,7 @@ missing cases and others) improved on it, so none was kept.
 | R015 | Remove the type variable, or use it in the alias. |
 | R016 | Give only a type's name or a signature here, with records only as whole arguments. Elm code goes in an ordinary module beside this one. |
 | R017 | Add the body after the conditions, or define this name as an ordinary Elm function. |
-| R018 | Place requires and ensures before the body of a top-level definition; place invariant immediately after its opaque custom type. |
+| R018 | Place needs, requires and ensures before the body of a top-level definition; place invariant immediately after its opaque custom type. |
 | R019 | Use result only inside ensures, not in requires. |
 | R020 | Keep what dotelm bind writes unexposed; expose your own module, such as a record of functions a test can replace. |
 | R021 | Put it in a custom type of your own whose constructor is not exposed. |
@@ -39,6 +39,8 @@ missing cases and others) improved on it, so none was kept.
 | T005 | Turn this value into a String with a function of your own. |
 | T006 | Write a value of this type for the _. |
 | T007 | Use a type whose module has andThen, or say the type of the definition. |
+| E001 | Add the effect to the line that begins with needs. |
+| E002 | Remove the effect from the line that begins with needs. |
 | C001 | Add a branch for the missing pattern. |
 | C002 | Remove this branch or make its pattern more specific. |
 | G001 | Remove an import to break the module cycle. |

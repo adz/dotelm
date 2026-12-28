@@ -223,6 +223,9 @@ declarationOriginals declaration found =
                         case content condition of
                             Condition _ expression ->
                                 visit expression inner
+
+                            Needs _ ->
+                                inner
                     )
                     (visit body found)
 
@@ -354,11 +357,14 @@ declarationChildren declaration =
 
         ConditionedValue _ conditions body ->
             (conditions
-                |> List.map
+                |> List.filterMap
                     (\condition ->
                         case content condition of
                             Condition _ expression ->
-                                expression
+                                Just expression
+
+                            Needs _ ->
+                                Nothing
                     )
             )
                 ++ [ body ]
@@ -416,6 +422,9 @@ declarationChanges path source declaration =
                                 case content condition of
                                     Condition _ expression ->
                                         visitChanges part Free expression
+
+                                    Needs _ ->
+                                        []
                             )
             in
             inConditions ++ visitChanges part Free body
