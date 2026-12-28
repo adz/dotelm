@@ -130,25 +130,62 @@ let private prepared (assemblies: Reflection.Assembly list) passed (before: Whol
             roots |> List.filter (_.IsSame >> not) |> List.mapi (fun index root -> root.Id, int64 index) |> Map.ofList
     }
 
+/// The .NET libraries that a worker process has, as they were when it started.
+let private stampOf (references: string list) =
+    references
+    |> List.map (fun path ->
+        let file = IO.FileInfo path
+        path, file.Length, file.LastWriteTimeUtc)
+
+/// A worker process that waits for the tests after the next edit, because to start one takes longer than most tests do.
+type Spare() =
+    let mutable waiting: ((string * int64 * DateTime) list * TestWorker.Session) option = None
+    let endIt = Option.iter (fun (_, session: TestWorker.Session) -> (session :> IDisposable).Dispose())
+    member internal _.IsThere = waiting.IsSome
+    /// None when there is none, or when its libraries have changed.
+    member internal _.Take(references: string list) =
+        match Threading.Interlocked.Exchange(&waiting, None) with
+        | Some(stamp, session) when stamp = stampOf references -> Some session
+        | other ->
+            endIt other
+            None
+    member internal _.Keep(references: string list, session: TestWorker.Session) =
+        Threading.Interlocked.Exchange(&waiting, Some(stampOf references, session)) |> endIt
+    interface IDisposable with
+        member _.Dispose() = Threading.Interlocked.Exchange(&waiting, None) |> endIt
+
 /// The worker processes of the tests of one program, or of several that differ a little. The next root uses them again.
-type private Sessions(settings: Options, surroundings: Surroundings) =
+type private Sessions(settings: Options, surroundings: Surroundings, ?spare: Spare) =
     let free = Collections.Concurrent.ConcurrentBag<TestWorker.Session>()
     let mutable early: RuleRuns.Early option = None
-    let start image references =
-        let ready = Threading.Interlocked.Exchange(&early, None)
-        new TestWorker.Session(image, references, settings.Limits, surroundings, ?early = ready)
+    let mutable libraries: string list = []
+    let start (prepared: Prepared) =
+        libraries <- prepared.References
+        match spare |> Option.bind _.Take(prepared.References) with
+        | Some session ->
+            session.Take prepared.Image
+            session
+        | None ->
+            let ready = Threading.Interlocked.Exchange(&early, None)
+            new TestWorker.Session(prepared.Image, prepared.References, settings.Limits, surroundings, ?early = ready)
     /// Starts a process while the program is still being made.
-    member _.StartEarly() = early <- Some(TestWorker.startEarly settings.Limits surroundings)
+    member _.StartEarly() =
+        if not (spare |> Option.exists _.IsThere) then early <- Some(TestWorker.startEarly settings.Limits surroundings)
     member _.Take(prepared: Prepared) =
         match free.TryTake() with
         | true, session ->
             session.Take prepared.Image
             session
-        | _ -> start prepared.Image prepared.References
+        | _ -> start prepared
     member _.Return(session: TestWorker.Session) = free.Add session
     interface IDisposable with
         member _.Dispose() =
             early |> Option.iter (fun early -> (early :> IDisposable).Dispose())
+            spare
+            |> Option.iter (fun spare ->
+                match free.TryTake() with
+                | true, session -> spare.Keep(libraries, session)
+                | _ -> ())
             // Waiting for one process to end takes a while, so all of them end together.
             free.ToArray()
             |> OwnThreads.map (max 1 free.Count) (fun session -> (session :> IDisposable).Dispose())
@@ -589,6 +626,7 @@ let private runAll
     selection
     settings
     (again: Again option)
+    (spare: Spare option)
     sources
     : (Report * Snapshots.Snapshot list * Prepared option) option =
     if settings.Count < 1 || settings.Count > 100000 then
@@ -597,7 +635,7 @@ let private runAll
         Some(invalid settings selection "--test needs an exact root or leaf ID.", [], None)
     else
         try
-            use sessions = new Sessions(settings, surroundings)
+            use sessions = new Sessions(settings, surroundings, ?spare = spare)
             let made =
                 match again with
                 | Some again -> Ok again.Made
@@ -620,14 +658,14 @@ let private runAll
 
 /// The report of a project's tests.
 let run library assemblies surroundings project selection settings sources : Report =
-    runAll project library assemblies false (nothingPassed ()) surroundings selection settings None sources
+    runAll project library assemblies false (nothingPassed ()) surroundings selection settings None None sources
     |> Option.map (fun (report, _, _) -> report)
     |> Option.defaultWith (fun () -> nothing settings)
 
 /// The report with the tests that passed, by what they rest on. What is in `passed` is not run again. Nothing when
 /// `unlessRules` is given and the project has something to prove.
-let remembering library assemblies project unlessRules (passed: Passed) surroundings again sources =
-    runAll project library assemblies unlessRules passed surroundings None defaults again sources
+let remembering library assemblies project unlessRules (passed: Passed) surroundings again spare sources =
+    runAll project library assemblies unlessRules passed surroundings None defaults again spare sources
     |> Option.map (fun (report, _, prepared) ->
         let used = [
             for prepared in Option.toList prepared do
@@ -651,7 +689,7 @@ let remembering library assemblies project unlessRules (passed: Passed) surround
 /// the run found apart from them. A test that did not pass has nothing to approve.
 let approve library assemblies surroundings project selection sources =
     let report, snapshots =
-        runAll project library assemblies false (nothingPassed ()) surroundings selection defaults None sources
+        runAll project library assemblies false (nothingPassed ()) surroundings selection defaults None None sources
         |> Option.map (fun (report, snapshots, _) -> report, snapshots)
         |> Option.defaultWith (fun () -> nothing defaults, [])
     let written = snapshots |> List.filter (Snapshots.matches >> not)

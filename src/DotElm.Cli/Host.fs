@@ -56,7 +56,9 @@ let run (work: Flow<Host, 'problem, 'value>) : Result<'value, 'problem> =
 let get (work: Flow<Host, Never, 'value>) : 'value = run work |> Result.defaultWith Never.absurd
 
 /// The work cannot go on, for this reason, which the tool says at its end. Only for where no caller could do better.
-exception GivenUp of string
+exception GivenUp of reason: string with
+    override this.Message = this.reason
 
 /// The project as a whole is wrong for what was asked, for this reason, as when its `main` is nothing that runs.
-exception Mistaken of string
+exception Mistaken of reason: string with
+    override this.Message = this.reason

@@ -96,6 +96,7 @@ type Checker
     let mutable searched = before.Searched
     /// Only for one who asks again after an edit: it takes longer to start and keeps its memory.
     let staying = if isAskedAgain = Some true then Some(Proving.staying project known) else None
+    let spare = if isAskedAgain = Some true then Some(new TestSuite.Spare()) else None
     let prove tests sources =
         match staying with
         | Some staying -> Proving.proveAgain staying known tests surroundings project library sources
@@ -113,7 +114,7 @@ type Checker
 
     let runTests unlessRules again sources =
         Timing.step "the tests" (fun () ->
-            TestSuite.remembering library assemblies project unlessRules passed surroundings again sources)
+            TestSuite.remembering library assemblies project unlessRules passed surroundings again spare sources)
 
     /// The tests as they were at the start of the compiler that stays, when it can say which an edit can matter to.
     let testsBefore () =
@@ -207,7 +208,9 @@ type Checker
     member _.TestsAgain = testsAgain
 
     interface IDisposable with
-        member _.Dispose() = staying |> Option.iter (fun it -> (it :> IDisposable).Dispose())
+        member _.Dispose() =
+            staying |> Option.iter (fun it -> (it :> IDisposable).Dispose())
+            spare |> Option.iter (fun it -> (it :> IDisposable).Dispose())
 
     /// Changes the program, which has no errors, in small ways for as long as it may, and gives the changes that
     /// nothing

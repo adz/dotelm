@@ -338,7 +338,11 @@ let valueWorker (console: IConsole) image evaluate =
     AssemblyLoadContext.Default.add_Resolving (fun context name ->
         let path = Path.Combine(folder, name.Name + ".dll")
         if Files.exists path then context.LoadFromAssemblyPath path else null)
+    let mutable loaded = 0
     let load path =
+        // Nothing uses the programs before this one, but .NET only notices that when it needs a lot of memory.
+        loaded <- loaded + 1
+        if loaded % 10 = 0 then GC.Collect()
         use stream = Files.now (FileSystem.openRead path)
         let program = Host.Load stream
         protocol.WriteLine "ready"

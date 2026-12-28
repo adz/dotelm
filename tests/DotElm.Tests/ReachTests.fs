@@ -109,7 +109,7 @@ let private outcomes passed folder =
     let sources = sourcesIn folder
     let surroundings = TestSurroundings.current ()
     let report =
-        match TestSuite.remembering own assemblies folder false passed surroundings None sources with
+        match TestSuite.remembering own assemblies folder false passed surroundings None None sources with
         | Some(report, _, _) -> report
         | None -> failwith "The project has rules."
     [ for item in report.Results -> item.Diagnostic.Id, item.Diagnostic.Code ], Option.defaultValue 0 report.Work.Reused

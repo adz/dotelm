@@ -292,7 +292,7 @@ let ``a library's code must have the type its signature says`` () =
         Assembled.withTexts "Program" nowhere.Value baseLibrary.Value [ appSource ] (textsOf [ appSource ])
     let says expected text =
         let refusal = Assert.Throws<Host.Mistaken>(fun () -> make text |> ignore)
-        Assert.True(refusal.Data0.Contains(expected: string), refusal.Data0)
+        Assert.True(refusal.reason.Contains(expected: string), refusal.reason)
     let use' name = $"module Main exposing (main)\nimport Wrong\nimport Task\nmain = Task.succeed (Wrong.{name} 1)\n"
     says
         "demo/things@1.0.0 Wrong.number needs (int64) -> int64, and DotElm.Tests.Things.Things.Number is (string) -> int64."

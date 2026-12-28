@@ -226,6 +226,46 @@ let private workersLeft () =
             false
     Directory.GetDirectories "/proc" |> Array.filter (fun folder -> File.Exists(folder + "/stat") && isOurs folder)
 
+/// The checker that stays has the process of the last tests ready for the next.
+[<Fact>]
+let ``tests after an edit don't start a process`` () =
+    numbered (fun _ folder ->
+        use checker =
+            new Everything.Checker(
+                folder,
+                Libraries.own,
+                typeof<DotElm.Core.Order>.Assembly :: DotElm.Cli.Libraries.officialCode,
+                TestSurroundings.current (),
+                isAskedAgain = true
+            )
+        let check () = Project.checks folder |> Host.run |> Result.defaultWith (string >> failwith) |> checker.Check
+        Assert.Equal(0, Everything.exitCode (check ()))
+        Assert.Single(workersLeft ()) |> ignore
+        let before = RuleRuns.started ()
+        let spec = Directory.GetFiles(folder, "Spec.elm", SearchOption.AllDirectories) |> Array.exactlyOne
+        let text = File.ReadAllText spec
+        for edited, code in
+            [ text.Replace("    15\n", "    16\n"), 1; text, 0; text.Replace("    15\n", "    10 + 5\n"), 0 ] do
+            File.WriteAllText(spec, edited)
+            Assert.Equal(code, Everything.exitCode (check ()))
+        Assert.Equal(before, RuleRuns.started ()))
+    Assert.Empty(workersLeft ())
+
+[<Fact>]
+let ``a process with older libraries isn't used again`` () =
+    let library = Path.GetTempFileName()
+    try
+        use spare = new TestSuite.Spare()
+        let session =
+            new TestWorker.Session([||], [ library ], Verification.defaults.Limits, TestSurroundings.current ())
+        spare.Keep([ library ], session)
+        Assert.Equal(Some session, spare.Take [ library ])
+        spare.Keep([ library ], session)
+        File.WriteAllText(library, "newer")
+        Assert.Equal(None, spare.Take [ library ])
+    finally
+        File.Delete library
+
 /// An edit stops the search, whatever its tests are doing.
 [<Fact>]
 let ``a search that is stopped leaves no process behind`` () =

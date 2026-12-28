@@ -124,3 +124,11 @@ let ``the text counts every state in words`` () =
         Assert.Matches("(?m)^1 test: 1 [a-z]", written)
         Assert.Equal(number <> 1, written.Contains $" {code}: ")
     Assert.Equal("error: No tests or obligations found.\n", text (report []))
+
+/// Some places only show the message of whatever went wrong.
+[<Fact>]
+let ``why the tool gave up is told in its own words`` () =
+    Assert.Equal<string list>(
+        [ "no z3"; "no file" ],
+        [ (Host.GivenUp "no z3").Message; (Host.Mistaken "no file").Message ]
+    )
