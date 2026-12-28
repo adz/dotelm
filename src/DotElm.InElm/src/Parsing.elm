@@ -1505,9 +1505,21 @@ typeDeclaration inForeign state =
         |> andThen (located state)
 
 
+{-| A rule below a type that is indented by mistake isn't read as a part of the type, unless that has a variable of this
+name.
+-}
+untilInvariant : List Name -> Place
+untilInvariant variables =
+    if List.any (\(At _ name) -> name == "invariant") variables then
+        top
+
+    else
+        top |> until [ "invariant" ]
+
+
 typeAlias : Name -> List Name -> State -> Parsed Declaration
 typeAlias name variables state =
-    skipAt 1 "=" state |> andThen (\_ -> typeExpression top) |> map (TypeAlias name variables)
+    skipAt 1 "=" state |> andThen (\_ -> typeExpression (untilInvariant variables)) |> map (TypeAlias name variables)
 
 
 customType : Bool -> Name -> List Name -> State -> Parsed Declaration
@@ -1516,7 +1528,9 @@ customType inForeign name variables state =
         Done (CustomType name variables []) state
 
     else
-        skipAt 1 "=" state |> andThen (\_ -> constructors []) |> map (CustomType name variables)
+        skipAt 1 "=" state
+            |> andThen (\_ -> constructors (untilInvariant variables) [])
+            |> map (CustomType name variables)
 
 
 typeVariables : Bool -> List Name -> State -> Parsed (List Name)
@@ -1533,14 +1547,14 @@ typeVariables inForeign found state =
         Done (List.reverse found) state
 
 
-constructors : List (Located Constructor) -> State -> Parsed (List (Located Constructor))
-constructors found state =
-    case constructor state of
+constructors : Place -> List (Located Constructor) -> State -> Parsed (List (Located Constructor))
+constructors place found state =
+    case constructor place state of
         Done next after ->
             if is "|" after then
                 case skipAt 1 "|" after of
                     Done _ rest ->
-                        constructors (next :: found) rest
+                        constructors place (next :: found) rest
 
                     Failed problem range rest ->
                         Failed problem range rest
@@ -1552,21 +1566,21 @@ constructors found state =
             Failed problem range after
 
 
-constructor : State -> Parsed (Located Constructor)
-constructor state =
+constructor : Place -> State -> Parsed (Located Constructor)
+constructor place state =
     nameAt 1 upperName state
         |> andThen
             (\name after ->
-                constructorTypes [] after |> andThen (\found -> located state (Constructor name found))
+                constructorTypes place [] after |> andThen (\found -> located state (Constructor name found))
             )
 
 
-constructorTypes : List (Located TypeSyntax) -> State -> Parsed (List (Located TypeSyntax))
-constructorTypes found state =
-    if column state > 1 && startsType state then
-        case typeAtom top state of
+constructorTypes : Place -> List (Located TypeSyntax) -> State -> Parsed (List (Located TypeSyntax))
+constructorTypes place found state =
+    if column state > 1 && startsType state && not (isOneOf (text state) place.stops) then
+        case typeAtom place state of
             Done argument after ->
-                constructorTypes (argument :: found) after
+                constructorTypes place (argument :: found) after
 
             Failed problem range after ->
                 Failed problem range after
@@ -2156,9 +2170,15 @@ readDeclarations tokens comments ( progress, state ) =
 
     else if column state /= 1 then
         case
-            fail "declaration in column 1"
-                "Align top-level declarations at column 1; indent continuation lines."
-                state
+            if startsInvariant state then
+                fail "invariant at the start of the line"
+                    "Write the rule in column 1, on the lines below its type."
+                    state
+
+            else
+                fail "declaration in column 1"
+                    "Align top-level declarations at column 1; indent continuation lines."
+                    state
         of
             Failed problem range stopped ->
                 goOn tokens progress state problem range stopped |> readDeclarations tokens comments

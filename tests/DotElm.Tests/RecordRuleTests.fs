@@ -171,3 +171,36 @@ let ``a rule about a text`` (signature: string) (body: string) isKept =
              + body
              + "\n")
     Assert.True((isProved "changed" report = isKept), Checks.text report)
+
+/// The rule belongs below the type, in the first column. What it is indented under is read as usual.
+[<Theory>]
+[<InlineData("type alias Money =\n    { owner : String, balance : Int }", "money -> money.balance >= 0", 5)>]
+[<InlineData("type alias Money = { balance : Int }", "money -> money.balance >= 0", 4)>]
+[<InlineData("type Money\n    = Money Int", "(Money balance) -> balance >= 0", 5)>]
+[<InlineData("type Money\n    = Nothing_\n    | Money (List Int)", "money -> True", 6)>]
+let ``an indented rule is told where it goes`` (kind: string) (rule: string) line =
+    let text =
+        $"module Main exposing (total)\n\n{kind}\n    invariant {rule}\n\ntotal : Money -> Int\ntotal _ =\n    1\n"
+    match errorsOf [ moduleOf text ] with
+    | [ error ] ->
+        Assert.Equal("P001", error.Code)
+        Assert.Equal("invariant at the start of the line", error.Expected)
+        Assert.Contains("column 1", error.Hint)
+        Assert.Equal((line, 5), (error.Range.Start.Line, error.Range.Start.Column))
+    | errors -> failwith $"One error was expected: {errors.Length}"
+
+/// Where the type has a variable of that name, it is only a name.
+[<Fact>]
+let ``invariant can still be a type variable`` () =
+    let text =
+        """module Main exposing (..)
+
+type alias Change invariant =
+    List
+        invariant -> Int
+
+type Kept invariant
+    = Kept
+        invariant
+"""
+    Assert.Empty(errorsOf [ moduleOf text ])
