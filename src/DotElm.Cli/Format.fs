@@ -87,8 +87,8 @@ let formatFiles (baseDir: string) (check: bool) (files: string list) : Flow<Host
 // ---- The command line
 
 let private usage =
-    "dotelm format --project DIR [--check] [FILE ...]\n"
-    + "    Formats src/, checks/ and tests/, or the given files.\n"
+    "dotelm format --project DIR [--check] [FILE or DIR ...]\n"
+    + "    Formats src/, checks/ and tests/, or the given files and folders.\n"
     + "dotelm format --stdin\n    Formats standard input to standard output."
 
 let private problem (message: string) =
@@ -181,14 +181,33 @@ let private convertTexts
 
 let private convertUsage = "dotelm convert (--to-comments | --from-comments) (--project DIR | FILE ... | --stdin)"
 
-/// The files that were given, or else all of the project's.
+/// The Elm files in a folder, without those that tools put there. These are the folders that elm-format leaves out too.
+let private under (folder: string) : Flow<Host, string, string list> =
+    let isOfOthers (path: string) =
+        Path.GetRelativePath(folder, path).Split Path.DirectorySeparatorChar
+        |> Array.exists (fun part -> part = "elm-stuff" || part = "node_modules")
+    FileSystem.getFiles folder "*.elm" SearchOption.AllDirectories
+    |> Flow.map (
+        Array.filter (isOfOthers >> not) >> Array.sortWith (fun one other -> String.CompareOrdinal(one, other))
+    )
+    |> Flow.map List.ofArray
+    |> Flow.mapError string
+
+/// The files that were given and those in the folders that were, or else all of the project's.
 let private pathsOf (project: string option) (files: string list) : Flow<Host, string, string list> =
     match files, project with
     | [], Some project ->
         Project.checks project
         |> Flow.map (List.map (fun source -> Path.GetFullPath(Path.Combine(project, source.Path))))
         |> Flow.mapError string
-    | _ -> Flow.succeed (List.map Path.GetFullPath files)
+    | _ ->
+        files
+        |> Flow.traverse (fun given -> flow {
+            let path = Path.GetFullPath given
+            let! isFolder = FileSystem.directoryExists path |> Flow.mapError string
+            if isFolder then return! under path else return [ path ]
+        })
+        |> Flow.map (List.concat >> List.distinct)
 
 /// Replaces the files, unless one of them has errors, and gives those that changed.
 let private convertFiles

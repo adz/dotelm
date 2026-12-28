@@ -14,7 +14,7 @@ agents that use one. It works on the project around the first file opened: the n
 | Rename | Values, types, constructors and local names. It is refused when another name would come to mean something else. |
 | Completion | What is in scope, what a module offers after its dot, and a record's fields, also in an unfinished file. |
 
-It does not format, because the compiler does not keep the layout of a file. It does not rename fields or modules.
+It formats as [`dotelm format`](format.md) does. It does not rename fields or modules.
 
 Messages are handled one at a time, so an answer is about the latest text and never about a mix of two versions. What is open
 in the editor counts, not what is saved.

@@ -110,6 +110,26 @@ let ``a command says which options it still needs`` (written: string, expected: 
     Assert.Equal((2, ""), (code, output))
     Assert.StartsWith(expected, errors)
 
+[<Fact>]
+let ``a folder given to format stands for its Elm files`` () =
+    let tidy = "module Spec exposing (one)\n\n\none : Int\none =\n    1\n"
+    project tidy (fun folder ->
+        let write (name: string) =
+            let path = IO.Path.Combine(folder, name)
+            IO.Directory.CreateDirectory(IO.Path.GetDirectoryName path) |> ignore
+            IO.File.WriteAllText(path, "module A exposing (a)\n\na=1\n")
+            path
+        let untidy = [ write "src/A.elm"; write "src/Deep/A.elm" ]
+        // What elm-format leaves alone in a folder too: the code of others.
+        for others in [ "elm-stuff/A.elm"; "node_modules/some/A.elm" ] do
+            write others |> ignore
+        IO.File.WriteAllText(IO.Path.Combine(folder, "src", "notes.txt"), "a=1")
+        let code, output, errors = invoke [ "format"; "--check"; folder ]
+        Assert.Equal((1, ""), (code, errors))
+        Assert.Equal<string list>(untidy, List.ofArray (output.TrimEnd().Split '\n'))
+        Assert.Equal((0, "", ""), invoke [ "format"; folder ])
+        Assert.Equal((0, "", ""), invoke [ "format"; "--check"; folder ]))
+
 /// A file stands here where a folder is needed.
 [<Fact>]
 let ``an output that cannot be written is named, and costs only itself`` () =

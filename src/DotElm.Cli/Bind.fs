@@ -632,7 +632,7 @@ let private header (source: string) =
     $"Written by `dotelm bind` from {source}. Change the list and run it again instead of editing this file."
 
 /// The foreign module, with what was left out and why in its documentation.
-let elmModule source (request: Request) (bound: Bound) =
+let private unformatted source (request: Request) (bound: Bound) =
     let exposed =
         [ "Failure" ]
         @ (request.Types |> List.map fst)
@@ -674,6 +674,16 @@ type Failure
         "failureName : Failure -> String\nfailureCode : Failure -> Int\nfailureMessage : Failure -> String\n\n\n"
         String.concat "\n\n" functions
     ]
+
+/// The same in the layout of `dotelm format`. Otherwise a library that is formatted would no longer be what its list
+/// makes.
+let elmModule source (request: Request) (bound: Bound) : Flow<Host, string, string> = flow {
+    let! made = Format.formatText (unformatted source request bound) |> Flow.widenError
+    match made.Problem, made.Left with
+    | None, None -> return made.Text
+    | Some reason, _
+    | _, Some reason -> return! Error $"The module {request.Module} could not be formatted: {reason}"
+}
 
 let rec private dotnet shape : string =
     match shape with
@@ -984,7 +994,8 @@ let private make check (list: string) library (request: Request) : Flow<Host, st
     let bound = bind (references |> List.map Assembly.LoadFrom) request
     let source = Path.GetFileName list
     let elm, code = files library request
-    let wanted = [ elm, elmModule source request bound; code, csharpFile source request bound ]
+    let! made = elmModule source request bound
+    let wanted = [ elm, made; code, csharpFile source request bound ]
     for wanted, why in bound.Refused do
         Say.asideLine $"Not bound: {wanted.Elm} ({wanted.Method}): {why}."
     for name, doubt in doubts bound do

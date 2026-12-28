@@ -4,7 +4,8 @@
 people and models already know. `do`, holes, texts with values, `needs`, conditions and foreign modules have a layout too.
 There are no style options, and nothing to install.
 
-- `dotelm format --project DIR` formats `src/`, `checks/` and `tests/`. Give single files as arguments instead.
+- `dotelm format --project DIR` formats `src/`, `checks/` and `tests/`. Give files or folders as arguments
+  instead. In a folder, `elm-stuff` and `node_modules` are left alone.
 - `--check` changes nothing, names the files that differ and exits 1.
 - `--stdin` reads one file and writes it to standard output, for editors and agents.
 

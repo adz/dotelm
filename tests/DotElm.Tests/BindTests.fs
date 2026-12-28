@@ -20,7 +20,8 @@ let private request () =
     match Bind.read (File.ReadAllText list) with
     | Ok request -> request
     | Error problem -> failwith problem
-let private elmOf request = Bind.elmModule "files.bind.json" request (Bind.bind [] request)
+let private elmOf request =
+    Bind.elmModule "files.bind.json" request (Bind.bind [] request) |> Host.run |> Result.defaultWith failwith
 let private only (functions: (string * string) list) = {
     request () with
         Functions =
@@ -81,7 +82,7 @@ let ``the example's files are what its list makes`` () =
     let request = request ()
     let bound = Bind.bind [] request
     let elm, code = Bind.files library request
-    Assert.Equal(Bind.elmModule "files.bind.json" request bound, File.ReadAllText elm)
+    Assert.Equal(elmOf request, File.ReadAllText elm)
     Assert.Equal(Bind.csharpFile "files.bind.json" request bound, File.ReadAllText code)
 
 /// What .NET itself does not have comes from what the library's project refers to, such as a NuGet package.
