@@ -23,7 +23,7 @@ and to get an answer matters most, then the speed of programs.
    type the compiler compares with .NET's own; whether every exposed function lists its effects; and changing data in
    place as an effect. No exceptions and no null. The .NET side of the web server is the first thing written in it, and
    the tool itself, the remaining F#, the last.
-5. **Holes, second step:** also what the rules ask of the missing value, and which functions give the right type.
+5. **Holes, second step:** also what the rules ask of the missing value.
 6. **Work shared by fingerprint,** over all cores and then over several computers. Each step has a version of its own in
    the fingerprint, so that a change to one keeps the results of the others.
 7. **Data laid out flat,** written once, in the compiler in Elm. The source stays pure and the compiler chooses how

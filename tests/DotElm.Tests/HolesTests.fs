@@ -96,3 +96,46 @@ let ``only the first values are told when many fit`` () =
     let _, _, _, hint = said $"f : {{ {fields} }} -> Int\nf r =\n    _" |> List.exactlyOne
     Assert.Equal(8, hint.Split(" : Int").Length - 1)
     Assert.EndsWith(" and others.", hint)
+
+let private shop =
+    "module Shop exposing (Color(..), Order, priced, first)\n\n\ntype Color\n    = Red\n    | Mixed Int\n\n\n"
+    + "type alias Order =\n    { sum : Int }\n\n\n"
+    + "priced : String -> Order\npriced name =\n    { sum = String.length name }\n\n\n"
+    + "first : List a -> Maybe a\nfirst items =\n    List.head items\n"
+
+/// The advice for a gap in a module that uses another one of the same project.
+let private advice body =
+    errorsOf [
+        moduleOf shop
+        moduleOf $"module Main exposing (..)\n\nimport Dict exposing (Dict)\nimport Shop\n\n\n{body}\n"
+    ]
+    |> List.map _.Hint
+    |> List.exactlyOne
+
+[<Theory>]
+// Its own functions, with the types they have here. What the function itself gives is no answer.
+[<InlineData("f : Int\nf =\n    _\n\n\ntwice : Int -> Int\ntwice n =\n    n * 2",
+             "These functions give one: twice : Int -> Int.")>]
+[<InlineData("f : Int -> Int\nf n =\n    _\n\n\ntwice : Int -> Int\ntwice m =\n    m * 2",
+             "These fit: n : Int. These functions give one: twice : Int -> Int.")>]
+// The cases of a type, here and elsewhere.
+[<InlineData("type Msg\n    = Stop\n    | Add Int\n\n\nf : Msg\nf =\n    _",
+             "These fit: Stop : Main.Msg. These functions give one: Add : Int -> Main.Msg.")>]
+[<InlineData("f : Shop.Color\nf =\n    _",
+             "These fit: Shop.Red : Shop.Color. These functions give one: Shop.Mixed : Int -> Shop.Color.")>]
+// A general one is told with the type it would have.
+[<InlineData("f : Maybe Int\nf =\n    _", "These functions give one: Shop.first : List Int -> Maybe.Maybe Int.")>]
+// Dozens of library functions give a text, which helps nobody.
+[<InlineData("f : String\nf =\n    _", "Write a value of this type for the _.")>]
+let ``a gap tells the functions that give what is missing`` (body: string, expected: string) =
+    Assert.Equal(expected, advice body)
+
+/// Not those that need such a value to begin with, such as `Dict.insert`.
+[<Fact>]
+let ``a gap for a type of a library tells what makes one`` () =
+    let dict = "Dict.Dict String Int"
+    Assert.Equal(
+        $"These fit: Dict.empty : {dict}. These functions give one: Dict.fromList : List (String, Int) -> {dict}, "
+        + $"Dict.singleton : String -> Int -> {dict}.",
+        advice "f : Dict String Int\nf =\n    _"
+    )

@@ -13,7 +13,7 @@ import Resolved exposing (Binder, Binding(..), Expr(..), Group(..), Head, Patter
 import Set exposing (Set)
 import Solve exposing (Arena, Failure(..), Rest(..))
 import Suggestions
-import Syntax exposing (Located(..), Name, Range)
+import Syntax exposing (Import(..), Located(..), Name, Range)
 import TypeText
 
 
@@ -63,10 +63,11 @@ type alias State =
     }
 
 
-{-| What is done of the whole module.
+{-| What is done of the whole module. `signatures` has what those at the top say, also of definitions still to be done.
 -}
 type alias Module =
     { context : Context
+    , signatures : Dict Int Scheme
     , top : Dict Int Entry
     , quantifiers : List ( Int, List Int )
     , unknowns : Set String
@@ -85,6 +86,7 @@ infer context resolved =
             , first = 0
             , module_ =
                 { context = context
+                , signatures = signaturesOf resolved
                 , top = Dict.empty
                 , quantifiers = []
                 , unknowns = Set.empty
@@ -106,6 +108,22 @@ infer context resolved =
     , unknowns = done.module_.unknowns
     , errors = done.module_.reports |> Reports.arranged |> List.map (advised context resolved)
     }
+
+
+signaturesOf : ResolvedModule -> Dict Int Scheme
+signaturesOf resolved =
+    let
+        signature (Binding { head, annotation }) =
+            case ( boundBy head, annotation ) of
+                ( [ binder ], Just scheme ) ->
+                    Just ( binder.id, scheme )
+
+                _ ->
+                    Nothing
+    in
+    resolved.groups
+        |> List.concatMap (\(Group { bindings }) -> List.filterMap signature bindings)
+        |> Dict.fromList
 
 
 {-| Where a case of this module doesn't fit and hides an imported one, that one was often meant.
@@ -170,21 +188,36 @@ reportGap ( range, kind, names ) state =
 
                 module_ =
                     next.module_
+
+                candidates =
+                    names |> List.filter (isWorthTelling wanted state)
+
+                fits candidate =
+                    case generalOne wanted state candidate of
+                        Just found ->
+                            [ found ]
+
+                        Nothing ->
+                            valuesOf state candidate
+                                |> List.filter (canStandFor wanted state)
+                                |> List.map (Tuple.mapSecond (\one -> text one state))
+
+                advice =
+                    [ told "These fit: " (List.concatMap fits candidates)
+                    , told "These functions give one: " (List.filterMap (giving wanted state) candidates)
+                    ]
+                        |> List.filterMap identity
             in
-            case names |> List.concatMap (valuesOf state) |> List.filter (canStandFor wanted state) of
-                [] ->
-                    next
+            if List.isEmpty advice then
+                next
 
-                found ->
-                    { next | module_ = { module_ | reports = module_.reports |> Reports.advise (told found state) } }
+            else
+                { next | module_ = { module_ | reports = module_.reports |> Reports.advise (String.join " " advice) } }
 
 
-told : List ( String, Type ) -> State -> String
-told found state =
+told : String -> List ( String, String ) -> Maybe String
+told start found =
     let
-        one ( name, kind ) =
-            name ++ " : " ++ text kind state
-
         more =
             if List.length found > mostTold then
                 " and others"
@@ -192,7 +225,173 @@ told found state =
             else
                 ""
     in
-    "These fit: " ++ (found |> List.take mostTold |> List.map one |> String.join ", ") ++ more ++ "."
+    if List.isEmpty found then
+        Nothing
+
+    else
+        found
+            |> List.take mostTold
+            |> List.map (\( name, kind ) -> name ++ " : " ++ kind)
+            |> String.join ", "
+            |> (\names -> Just (start ++ names ++ more ++ "."))
+
+
+{-| Dozens of library functions give an Int or a Maybe. So for a type of a module that every module imports, only the
+project's own count.
+-}
+isWorthTelling : Type -> State -> ( String, Reference ) -> Bool
+isWorthTelling wanted state ( _, target ) =
+    let
+        context =
+            state.module_.context
+
+        isEverywhere home =
+            context.defaults |> List.any (\(Import (At _ parts) _ _) -> parts == home.name)
+    in
+    case ( target, wanted ) of
+        ( Resolved.Global { name }, Named { home } _ ) ->
+            name.home.package == context.home.package || not (isEverywhere home)
+
+        ( Resolved.Global { name }, _ ) ->
+            name.home.package == context.home.package
+
+        _ ->
+            True
+
+
+{-| A value such as an empty list, with the type it has when it stands where this one is wanted.
+-}
+generalOne : Type -> State -> ( String, Reference ) -> Maybe ( String, String )
+generalOne wanted state ( name, target ) =
+    let
+        opened scheme =
+            case ( scheme.variables, scheme.body ) of
+                ( _ :: _, Named _ _ ) ->
+                    let
+                        ( ( kind, _ ), next ) =
+                            state |> openScheme 0 scheme
+                    in
+                    Solve.unify wanted kind next.arena
+                        |> Result.toMaybe
+                        |> Maybe.map (\arena -> ( name, text kind { next | arena = arena } ))
+
+                _ ->
+                    Nothing
+    in
+    case entryOfName target state of
+        Just (General scheme) ->
+            opened scheme
+
+        Just (Declared scheme) ->
+            opened scheme
+
+        _ ->
+            Nothing
+
+
+{-| The name of a function whose result is wanted, with the type it has when it gives that.
+-}
+giving : Type -> State -> ( String, Reference ) -> Maybe ( String, String )
+giving wanted state ( name, target ) =
+    let
+        with ( kind, next ) =
+            case ( Solve.root kind next.arena, wanted ) of
+                ( _, Function _ _ ) ->
+                    Nothing
+
+                ( (Function _ _) as function, _ ) ->
+                    whenIt function (resultOf function next) next
+
+                _ ->
+                    Nothing
+
+        whenIt function result next =
+            case result of
+                -- One that gives anything says nothing.
+                Variable _ ->
+                    Nothing
+
+                Poison _ ->
+                    Nothing
+
+                _ ->
+                    if isOutside && takesLike result function next then
+                        Nothing
+
+                    else
+                        Solve.unify wanted result next.arena
+                            |> Result.toMaybe
+                            |> Maybe.map (\arena -> ( name, text function { next | arena = arena } ))
+
+        -- `Dict.insert` is no help to whoever has no Dict. The project's own functions are few, so all are told.
+        isOutside =
+            case target of
+                Resolved.Global info ->
+                    info.name.home.package /= state.module_.context.home.package
+
+                _ ->
+                    False
+
+        opened scheme =
+            state |> openScheme 0 scheme |> Tuple.mapFirst Tuple.first |> with
+    in
+    case entryOfName target state of
+        Just (Single kind) ->
+            with ( kind, state )
+
+        Just (General scheme) ->
+            opened scheme
+
+        Just (Declared scheme) ->
+            opened scheme
+
+        Nothing ->
+            Nothing
+
+
+{-| Whether the function takes a value of the type that it gives, whatever the parts of that are.
+-}
+takesLike : Type -> Type -> State -> Bool
+takesLike result kind state =
+    case ( Solve.root kind state.arena, result ) of
+        ( Function argument rest, Named name _ ) ->
+            case Solve.root argument state.arena of
+                Named found _ ->
+                    found == name || takesLike result rest state
+
+                _ ->
+                    takesLike result rest state
+
+        _ ->
+            False
+
+
+resultOf : Type -> State -> Type
+resultOf kind state =
+    case Solve.root kind state.arena of
+        Function _ result ->
+            resultOf result state
+
+        found ->
+            found
+
+
+entryOfName : Reference -> State -> Maybe Entry
+entryOfName target state =
+    case target of
+        Resolved.Local id ->
+            case entryOf id state of
+                Nothing ->
+                    state.module_.signatures |> Dict.get id |> Maybe.map Declared
+
+                found ->
+                    found
+
+        Resolved.Global info ->
+            Just (Declared info.scheme)
+
+        _ ->
+            Nothing
 
 
 {-| What this name gives: its value, and the fields of a record.
@@ -221,22 +420,17 @@ valuesOf state ( name, target ) =
             else
                 []
     in
-    case target of
-        Resolved.Local id ->
-            case entryOf id state of
-                Just (Single kind) ->
-                    with kind
+    case entryOfName target state of
+        Just (Single kind) ->
+            with kind
 
-                Just (General scheme) ->
-                    withOwn scheme
+        Just (General scheme) ->
+            withOwn scheme
 
-                Just (Declared scheme) ->
-                    withOwn scheme
+        Just (Declared scheme) ->
+            withOwn scheme
 
-                Nothing ->
-                    []
-
-        _ ->
+        Nothing ->
             []
 
 

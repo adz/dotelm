@@ -9,6 +9,7 @@ import Checked
         ( Dependency(..)
         , Meaning
         , Mention
+        , ModuleId
         , OriginKey(..)
         , Type
         , ValueInfo
@@ -314,8 +315,8 @@ valueOf env scope ((At range parts) as name) state =
             outsideValue env name state
 
 
-{-| What could stand in a gap: the names of this module, those that are nearest first. A definition is no answer to a
-gap of its own.
+{-| What could stand in a gap: the names of this module, those that are nearest first, and then those of the modules it
+imports. A definition is no answer to a gap of its own.
 -}
 nearby : Env -> Local -> List ( String, Reference )
 nearby env scope =
@@ -332,7 +333,27 @@ nearby env scope =
         found =
             List.filter isWhole >> List.map (Tuple.mapSecond (.id >> Local))
     in
-    found local ++ found top
+    [ found local
+    , found top
+    , globals "" env.statics
+    , env.imported.qualifiers |> Dict.toList |> List.concatMap (exposedBy env)
+    ]
+        |> List.concat
+
+
+globals : String -> Dict String ValueInfo -> List ( String, Reference )
+globals before values =
+    values |> Dict.toList |> List.map (\( name, info ) -> ( before ++ name, Global info ))
+
+
+exposedBy : Env -> ( String, ModuleId ) -> List ( String, Reference )
+exposedBy env ( qualifier, { package, name } ) =
+    case Dict.get ( package, name ) env.context.dependencies of
+        Just (Ready interface) ->
+            interface.values |> globals (qualifier ++ ".")
+
+        _ ->
+            []
 
 
 {-| When the signature of a definition, or another definition of it, could not be read, what it was meant to be is not

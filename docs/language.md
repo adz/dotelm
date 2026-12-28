@@ -108,13 +108,21 @@ Write `_` where you do not know yet what belongs there. This is an addition to E
 total : { sum : Int, tax : Int } -> Int
 total order =
     order.sum + _
+
+
+withTax : Int -> Int
+withTax sum =
+    sum + sum // 10
 ```
 
-`dotelm check` says what the gap needs and which names in this module fit (T006):
+`dotelm check` says what the gap needs, which names fit, and which functions give such a value (T006):
 
 ```text
-src/Main.elm:6:17: T006: expected Int; found a gap. These fit: order.sum : Int, order.tax : Int.
+src/Main.elm:6:17: T006: expected Int; found a gap. These fit: order.sum : Int, order.tax : Int. These functions give one: withTax : Int -> Int.
 ```
+
+It looks in this module and in those it imports. For types that need no import, such as `Int` and `Maybe`, it tells only
+functions of your project, because dozens in the libraries give one.
 
 A program with a gap does not run. The rest of it is checked as usual, so gaps can be filled one at a time.
 
