@@ -23,12 +23,7 @@ let private most () =
 
 /// Each question with its limit in MB. The system only tells the most of all questions so far, so they are in the order
 /// of their limits: a question that passes its own is then always noticed.
-let private limits = [
-    "check", 400L
-    "editor modules", 400L
-    "docpages", 400L
-    "dotnet", 600L
-]
+let private limits = [ "check", 400L; "editor modules", 400L; "docpages", 400L; "dotnet", 600L ]
 
 /// In a process that has started no program yet, and with a compiler that is there already.
 let run (library: Native.Own) project texts =
@@ -44,14 +39,11 @@ let run (library: Native.Own) project texts =
                         | Ok(text, _) -> text.Length
                         | Error refusal -> failwith $"{wish}: {refusal}")
                 else
-                    Native.said project library Project.Part.Program texts wish
-                    |> Host.run
-                    |> Result.map String.length
+                    Native.said project library Project.Part.Program texts wish |> Host.run |> Result.map String.length
             let size = answer |> Result.defaultWith (fun reason -> failwith $"{wish}: {reason}")
             let used = most ()
             printfn "%-20s %6d MB of %6d, %5.1f s, %d letters" wish used limit clock.Elapsed.TotalSeconds size
             if used > limit then wish
     ]
-    if not passed.IsEmpty then
-        eprintfn "Over the limit of memory: %s." (String.Join(", ", passed))
+    if not passed.IsEmpty then eprintfn "Over the limit of memory: %s." (String.Join(", ", passed))
     passed.Length

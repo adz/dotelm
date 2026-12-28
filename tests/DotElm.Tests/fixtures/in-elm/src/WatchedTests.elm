@@ -210,7 +210,8 @@ conditionsWrapped =
     withDefinition "f$watched" ran (\_ -> True)
         && groupFlagFor "f$watched" ran
         == [ False ]
-        && withDefinition "f" ran
+        && withDefinition "f"
+            ran
             (\wrapper ->
                 case wrapperBody wrapper of
                     Just body ->
@@ -263,14 +264,16 @@ recursionRewritten =
         ran =
             Watched.run Dict.empty [ withRecursion ] |> List.head |> Maybe.withDefault withRecursion
     in
-    withDefinition "f$watched" ran
+    withDefinition "f$watched"
+        ran
         (\worker ->
             hasGlobalNamed "f$watched" worker.body
                 && not (hasGlobalNamed "f" worker.body)
         )
         && groupFlagFor "f$watched" ran
         == [ True ]
-        && withDefinition "f" ran
+        && withDefinition "f"
+            ran
             (\wrapper ->
                 case wrapperBody wrapper of
                     Just body ->
@@ -355,7 +358,8 @@ invariantsChecked =
     in
     List.length (definitionNamed "$invariant/State.invariant1" ran)
         == 1
-        && withDefinition "g" ran
+        && withDefinition "g"
+            ran
             (\gFound ->
                 case wrapperBody gFound of
                     Just body ->
@@ -366,7 +370,8 @@ invariantsChecked =
                     Nothing ->
                         False
             )
-        && withDefinition "h" ran
+        && withDefinition "h"
+            ran
             (\hFound ->
                 case wrapperBody hFound of
                     Just body ->

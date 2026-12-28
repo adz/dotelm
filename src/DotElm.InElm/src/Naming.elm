@@ -1,10 +1,10 @@
 module Naming exposing
-    ( Names
+    ( Known
+    , Names
     , caseText
     , className
     , classTypes
     , generic
-    , Known
     , homeName
     , inClass
     , inMethod

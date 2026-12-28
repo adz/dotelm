@@ -18,12 +18,12 @@ offsetHigh =
 
 primeLow : Int
 primeLow =
-    0x000001B3
+    0x01B3
 
 
 primeHigh : Int
 primeHigh =
-    0x00000100
+    0x0100
 
 
 modulus : Int

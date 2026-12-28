@@ -285,7 +285,14 @@ meansExposedKey exposedItem =
             "v:" ++ name
 
         ExposedType (At _ name) isOpen ->
-            "t:" ++ name ++ (if isOpen then "(..)" else "")
+            "t:"
+                ++ name
+                ++ (if isOpen then
+                        "(..)"
+
+                    else
+                        ""
+                   )
 
         ExposedOperator (At _ operator) ->
             "o:" ++ operator
@@ -298,7 +305,14 @@ meansExposed exposedItem =
             "v" ++ meansName name
 
         ExposedType name isOpen ->
-            "t" ++ meansName name ++ (if isOpen then "1" else "0")
+            "t"
+                ++ meansName name
+                ++ (if isOpen then
+                        "1"
+
+                    else
+                        "0"
+                   )
 
         ExposedOperator name ->
             "o" ++ meansName name
@@ -315,7 +329,7 @@ meansImports imports =
                 imports
 
         grouped =
-            groupImports (List.sortBy (\(key, _, _) -> key) flat)
+            groupImports (List.sortBy (\( key, _, _ ) -> key) flat)
     in
     meansList meansImportGroup grouped
 
@@ -906,6 +920,7 @@ meansIsWhitespace letter =
     (code >= 9 && code <= 13)
         || List.member code [ 32, 0x85, 0xA0, 0x1680, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000 ]
         || (code >= 0x2000 && code <= 0x200A)
+
 
 docPages : Catalog -> List Written -> String
 docPages catalog written =
