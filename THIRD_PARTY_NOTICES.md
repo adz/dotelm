@@ -9,7 +9,7 @@ Copyright Evan Czaplicki, BSD-3-Clause. Each folder has its LICENSE, and SOURCE.
 `vendor/elm-explorations-test` holds elm-explorations/test 1.2.1, unchanged.
 Copyright the elm-test contributors, BSD-3-Clause; its LICENSE and SOURCE.txt are included.
 
-The check solver uses the Z3 theorem prover, MIT licence, downloaded pinned to 4.16.0 by `scripts/restore-z3.sh`
+The check solver uses the Z3 theorem prover, MIT licence, downloaded pinned to 5.5.0 by `scripts/restore-z3.sh`
 or `devenv.nix` (kept out of git). See https://github.com/Z3Prover/z3 .
 
 The package of dotelm, and programs made with it, have these .NET libraries in them:

@@ -4,14 +4,15 @@ let
   # Another z3 proves other things, so this is the very release that scripts/restore-z3.sh downloads.
   z3 = pkgs.stdenv.mkDerivation rec {
     pname = "z3";
-    version = "4.16.0";
-    src = pkgs.fetchzip {
-      url = "https://github.com/Z3Prover/z3/releases/download/z3-${version}/z3-${version}-x64-glibc-2.39.zip";
-      hash = "sha256-7mP3H8LQEFd2yNYR8QtmUJoB37L8sKmZV8gR7opa7Go=";
+    version = "5.5.0";
+    src = pkgs.fetchurl {
+      url = "https://github.com/Z3Prover/z3/releases/download/z3-${version}/z3_solver-${version}.0-py3-none-manylinux_2_27_x86_64.whl";
+      sha256 = "fd14a8733748c4e5a6f8aa458ab592753436c97ee0900a17bcfd6f618bc7d060";
     };
-    nativeBuildInputs = [ pkgs.autoPatchelfHook ];
+    nativeBuildInputs = [ pkgs.autoPatchelfHook pkgs.unzip ];
     buildInputs = [ pkgs.stdenv.cc.cc.lib ];
-    installPhase = "install -D bin/z3 $out/bin/z3";
+    unpackPhase = "unzip -q $src";
+    installPhase = "install -D z3_solver-${version}.0.data/data/bin/z3 $out/bin/z3";
   };
 
   # Another ruff can format in another way, so this is the version of mise.toml.

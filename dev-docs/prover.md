@@ -101,6 +101,6 @@ unchanged code, at least one second and at most the usual limit, because a chang
 
 ## z3
 
-The program is used, pinned to 4.16.0, and not the Microsoft.Z3 package: that one has no library for Linux. The
+The program is used, pinned to 5.5.0, and not the Microsoft.Z3 package: that one has no library for Linux. The
 `scripts/restore-z3.sh` script gets the official release and checks its SHA-256 sum. It is MIT-licensed, starts in about
 9 ms, and a killed process really stops. Each question has a process of its own, with a limit for time and memory.

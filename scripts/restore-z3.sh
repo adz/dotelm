@@ -4,23 +4,23 @@
 # The checksum pins the exact release; a mismatch means the file was corrupted or tampered with.
 set -euo pipefail
 
-version="4.16.0"
+version="5.5.0"
 # For Linux it comes from z3's package for Python, which is made for older systems than the program by itself.
 case "${1:-$(uname -m)}" in
 x86_64)
 	name="z3_solver-${version}.0-py3-none-manylinux_2_27_x86_64.whl"
 	inside="z3_solver-${version}.0.data/data/bin/z3"
-	sha256="afae2551f795670f0522cfce82132d129c408a2694adff71eb01ba0f2ece44f9"
+	sha256="fd14a8733748c4e5a6f8aa458ab592753436c97ee0900a17bcfd6f618bc7d060"
 	;;
 aarch64)
 	name="z3_solver-${version}.0-py3-none-manylinux_2_38_aarch64.whl"
 	inside="z3_solver-${version}.0.data/data/bin/z3"
-	sha256="358648c3b5ef82b9ec9a25711cf4fc498c7881f03a9f4a2ea6ffa9304ca65d94"
+	sha256="c5b8e9128dc835a341ab603541e8439af2c8643ee90900f77dc37e8edd6442f4"
 	;;
 windows)
 	name="z3-${version}-x64-win.zip"
 	inside="z3-${version}-x64-win/bin/z3.exe"
-	sha256="de4d813e47202394a093547dbdb5699ee076529aa853463e007539775cd7e836"
+	sha256="973a2821a7df4e4f2df78ca689f8380cad98a7a119f4449f80aa141d6001ee5a"
 	;;
 *)
 	echo "usage: scripts/restore-z3.sh [windows], on Linux on x64 or arm64" >&2
