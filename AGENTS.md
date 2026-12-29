@@ -76,7 +76,8 @@ then run all tests. A failure there is repaired before anything else.
 
 - `backlog task list --plain` shows the tasks and `backlog task 12 --plain` one of them. Change them with the command
   `backlog` ([Backlog.md](https://github.com/MrLesk/Backlog.md)), never by hand.
-- To Do is what comes next, and Later is what isn't ready yet or only an idea. Low priority and drafts are not used.
+- To Do is what comes next. What isn't ready yet, or is only an idea, is a draft and not on the board: `backlog draft list`.
+  Low priority is not used.
 - Take a task whose dependencies are done, and set it to In Progress in the same push that begins it, so that nobody else
   takes it too. Set it to Done with the push that finishes it.
 - A task with the label `owner-decides` is not built before the owner has agreed to its design.

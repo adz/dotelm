@@ -1,7 +1,7 @@
 project_name: "dotelm"
 backlog_data_version: "v2.0.2"
 default_status: "To Do"
-statuses: ["To Do", "Later", "In Progress", "Done"]
+statuses: ["To Do", "In Progress", "Done"]
 labels: []
 date_format: "yyyy-mm-dd"
 max_column_width: 20
