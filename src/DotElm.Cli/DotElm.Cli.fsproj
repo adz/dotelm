@@ -111,8 +111,12 @@
     <RuntimeHostConfigurationOption Include="System.GC.LOHThreshold" Value="2097152" />
   </ItemGroup>
   <!-- The published tool is self-contained; the developer build finds the one copy in tools/. -->
-  <Target Name="CopyZ3ForPublish" AfterTargets="Publish" Condition="Exists('../../tools/z3/z3')">
+  <PropertyGroup>
+    <SolverProgram>../../tools/z3/z3</SolverProgram>
+    <SolverProgram Condition="$(RuntimeIdentifier.StartsWith('win'))">../../tools/z3/z3.exe</SolverProgram>
+  </PropertyGroup>
+  <Target Name="CopyZ3ForPublish" AfterTargets="Publish" Condition="Exists('$(SolverProgram)')">
     <MakeDir Directories="$(PublishDir)libraries/z3" />
-    <Copy SourceFiles="../../tools/z3/z3" DestinationFolder="$(PublishDir)libraries/z3" />
+    <Copy SourceFiles="$(SolverProgram)" DestinationFolder="$(PublishDir)libraries/z3" />
   </Target>
 </Project>

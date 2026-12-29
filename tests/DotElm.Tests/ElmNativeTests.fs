@@ -698,7 +698,8 @@ let ``what a new C compiler refuses goes to the next, and the mistakes of gcc ar
         let refuses = write "refuses" "#!/bin/sh\necho 'no such type' >&2\nexit 1\n"
         File.SetUnixFileMode(refuses, UnixFileMode.UserRead ||| UnixFileMode.UserExecute)
         let made = Path.Combine(place, "made")
-        let make text compilers = Native.runFirst compilers [ "-o"; made; write "main.c" text ] |> DotElm.Cli.Host.run
+        let make text compilers =
+            Native.runFirst Native.noZig compilers [ "-o"; made; write "main.c" text ] |> DotElm.Cli.Host.run
         let refusing: Native.CCompiler = { Command = refuses; Options = []; IsNew = true }
         let gcc: Native.CCompiler = { Command = "gcc"; Options = []; IsNew = false }
         Assert.Equal(Ok(), make "int main(void) { return 0; }" [ refusing; gcc ])
@@ -708,7 +709,12 @@ let ``what a new C compiler refuses goes to the next, and the mistakes of gcc ar
         | Ok() -> failwith "It went on after a mistake."
         match make "int main(void) { return nothing; }" [ refusing; gcc ] with
         | Error reason -> Assert.Contains("nothing", reason)
-        | Ok() -> failwith "It made a program with a mistake.")
+        | Ok() -> failwith "It made a program with a mistake."
+        let missing: Native.CCompiler = { Command = Path.Combine(place, "nowhere"); Options = []; IsNew = false }
+        match make "int main(void) { return 0; }" [ missing ] with
+        | Error reason ->
+            Assert.StartsWith("A program for Windows is made with zig, which could not be started. Install it", reason)
+        | Ok() -> failwith "Nothing made a program.")
 
 /// The tool with these arguments, when programs are looked for in `path`: its exit code and all that it says.
 let private dotelmIn (path: string) folder (arguments: string list) =

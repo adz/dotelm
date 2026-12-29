@@ -78,6 +78,22 @@ A program that needs a part of elm/core that is missing gets a message that name
 
 The C is one file, and compiling it is the slow part.
 
+### The compiler on Windows
+
+Nobody needs a C compiler on Windows: `dotelm prepare --for windows` makes `compiler-....exe` on Linux, with
+[Zig](https://ziglang.org), and `scripts/package-windows.sh` puts it in a package. Zig holds Clang and all that a program for
+Windows needs. MinGW's `gcc` makes one that is half as fast, as it reaches the variables of a thread through a call.
+
+Only the compiler runs there. Programs of users through C do not: `files.h`, `terminal.h` and `connection.h` are for Linux.
+
+| | Linux | Windows |
+| --- | --- | --- |
+| Memory for an area (`areas.h`) | comes when an address is used | is asked for in steps of 4 MB, in `grow` |
+| A question to a compiler that stays (`compiler.c`) | a copy of the process answers and ends | the same process answers, and its memory goes back to where it was |
+| A fault while it answers | ends the copy | ends the compiler, and the tool starts another |
+| Calls without end (`deep.h`) | the message names the function | the message has no name |
+| The files it is given | words of the command | a file with a word on each line, as a command has at most 32,767 characters |
+
 ### When the compiler finds that it is wrong
 
 A step may rely on what an earlier one has shown, such as that some branch of a `case` applies. Where that turns out to be

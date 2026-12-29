@@ -17,7 +17,8 @@ building it for .NET.
 
 ## Set up
 
-You need 64-bit Linux and .NET 10 or 11: the SDK, or at least its ASP.NET Core runtime. Other systems are not tested,
+You need 64-bit Linux and .NET 10 or 11: the SDK, or at least its ASP.NET Core runtime. A package for
+[Windows](#on-windows) can be made too. Other systems are not tested,
 and there is no release to download yet, so you make the package from this repository. That needs:
 
 - the .NET SDK that `global.json` names
@@ -51,6 +52,17 @@ ln -s ~/.local/share/dotelm/dotelm ~/.local/bin/dotelm
 ```
 
 Its C library (glibc) has to be at least as new as where the package was made, so an old system may refuse it.
+
+### On Windows
+
+`scripts/package-windows.sh` makes `artifacts/dotelm-win-x64.zip` on Linux, with [zig](https://ziglang.org/download). Unpack
+it anywhere on 64-bit Windows, put its folder on the PATH, and use `dotelm` as on Linux. It needs .NET 10 or 11 and no C
+compiler. So far it is only tested under Wine, with Microsoft's own .NET for Windows, and not on a real one.
+
+What is different there:
+
+- No checker stays in the background, so `dotelm check` begins anew each time.
+- `dotelm upgrade` and `dotelm build --target c` are for Linux.
 
 ### What else you need
 
