@@ -1017,12 +1017,61 @@ collectApplyUses byFunction site head arguments state =
     let
         ( flatHead, flatArguments ) =
             flattenApplication head arguments
+    in
+    case composed site flatHead flatArguments of
+        Just written ->
+            collectUses byFunction written state
 
+        Nothing ->
+            collectCallUses byFunction site flatHead flatArguments state
+
+
+{-| `(first >> second) value` written as the calls that it makes, which show what `second` is given.
+-}
+composed : Int -> Expr -> List Expr -> Maybe Expr
+composed site head arguments =
+    let
+        inOrder first second value =
+            Just (call site second [ call site first [ value ] ])
+    in
+    case ( formOf head, arguments ) of
+        ( Global { home, name } _, [ left, right, value ] ) ->
+            if not (isComposition { home = home, name = name }) then
+                Nothing
+
+            else if name == "composeR" then
+                inOrder left right value
+
+            else
+                inOrder right left value
+
+        _ ->
+            Nothing
+
+
+{-| `>>` and `<<`.
+-}
+isComposition : GlobalName -> Bool
+isComposition { home, name } =
+    String.startsWith "elm/core@" home.package
+        && (home.name == [ "Basics" ])
+        && (name == "composeR" || name == "composeL")
+
+
+collectCallUses :
+    Dict TypeName (List Contract)
+    -> Int
+    -> Expr
+    -> List Expr
+    -> State
+    -> ( List CallUse, State )
+collectCallUses byFunction site flatHead flatArguments state =
+    let
         ( fromHead, afterHead ) =
             targetUse byFunction site flatHead flatArguments state
 
         ( fromArguments, afterArguments ) =
-            case eachItem flatHead flatArguments of
+            case eachItem afterHead flatHead flatArguments of
                 Just walk ->
                     collectItemUses byFunction site walk afterHead
 
@@ -1110,30 +1159,30 @@ type alias Walk =
     { home : ModuleId, function : Expr, others : List Expr, list : Expr }
 
 
-{-| A call of elm/core that gives each item of a list, and nothing else, to a function first.
+{-| A call that gives nothing but the items of a list to a function first. The type of the called function shows it: it
+has a variable for the items, and values of that type only come from the list. Only elm's own packages count, because a
+.NET function could make a value of any type out of nothing.
 -}
-eachItem : Expr -> List Expr -> Maybe Walk
-eachItem head arguments =
-    case ( formOf head, arguments ) of
-        ( Global { home, name } _, function :: rest ) ->
-            let
-                walk =
-                    List.reverse rest
-                        |> List.head
-                        |> Maybe.map
-                            (\list ->
-                                { home = home
+eachItem : State -> Expr -> List Expr -> Maybe Walk
+eachItem state head arguments =
+    case ( formOf head, arguments, List.reverse arguments ) of
+        ( Global { home, name } _, function :: rest, list :: _ ) ->
+            if String.startsWith "elm/" home.package && not (List.isEmpty rest) then
+                case ( definitionOf state home name |> Maybe.map givesItems, typeOf list ) of
+                    ( Just count, Checked.Named listName _ ) ->
+                        if count == List.length arguments then
+                            Just
+                                { home = listName.home
                                 , function = function
                                 , others = List.take (List.length rest - 1) rest
                                 , list = list
                                 }
-                            )
 
-                isWhole =
-                    List.length rest == (Dict.get name walks |> Maybe.withDefault 0)
-            in
-            if home.name == [ "List" ] && String.startsWith "elm/core@" home.package && isWhole then
-                walk
+                        else
+                            Nothing
+
+                    _ ->
+                        Nothing
 
             else
                 Nothing
@@ -1142,14 +1191,52 @@ eachItem head arguments =
             Nothing
 
 
-{-| With how many arguments each of them has after the function.
+definitionOf : State -> ModuleId -> String -> Maybe Definition
+definitionOf { prepared } home name =
+    Dict.get ( home.package, home.name ) prepared.modules
+        |> Maybe.andThen
+            (.definitions
+                >> flattenDefinitions
+                >> List.filter (\definition -> definition.name.name == name)
+                >> List.head
+            )
+
+
+{-| How many arguments a function has that gives the items of its last one to its first one, and 0 for any other.
 -}
-walks : Dict String Int
-walks =
-    [ "all", "any", "concatMap", "filter", "filterMap", "map", "partition", "sortBy" ]
-        |> List.map (\name -> ( name, 1 ))
-        |> List.append [ ( "foldl", 2 ), ( "foldr", 2 ) ]
-        |> Dict.fromList
+givesItems : Definition -> Int
+givesItems { quantified, body } =
+    let
+        ( parameters, _ ) =
+            Types.split (typeOf body)
+
+        isFree id =
+            quantified
+                |> List.filter (\variable -> variable.id == id)
+                |> List.map .constraint
+                |> List.any (\constraint -> constraint == Checked.Unconstrained || constraint == Checked.Comparable)
+
+        mentions id kind =
+            Set.member id (Types.mentioned kind Set.empty)
+    in
+    case ( parameters, List.reverse parameters ) of
+        ( (Checked.Function (Checked.Variable id) made) :: rest, (Checked.Named list [ Checked.Variable item ]) :: _ ) ->
+            let
+                between =
+                    List.take (List.length rest - 1) rest
+            in
+            let
+                isList =
+                    list.name == "List" && list.home.name == [ "List" ]
+            in
+            if isList && item == id && isFree id && not (List.any (mentions id) (made :: between)) then
+                List.length parameters
+
+            else
+                0
+
+        _ ->
+            0
 
 
 {-| What the function needs is asked for the items of the list, and not for every value.
@@ -1496,7 +1583,11 @@ withFunctionsPlaced byFunction modules =
         choice =
             { isWritten =
                 \definition ->
-                    not (Dict.member (typeName definition.name) byFunction || needsCondition definition)
+                    not
+                        (Dict.member (typeName definition.name) byFunction
+                            || needsCondition definition
+                            || isComposition definition.name
+                        )
             , isChanged = needsCondition
             }
     in

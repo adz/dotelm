@@ -91,6 +91,7 @@
     <Compile Include="ItemProofTests.fs" />
     <Compile Include="TreeProofTests.fs" />
     <Compile Include="RecordRuleTests.fs" />
+    <Compile Include="KeptRuleTests.fs" />
     <Compile Include="RuleNamesTests.fs" />
     <Compile Include="ChecksUnseenTests.fs" />
     <Compile Include="RulesReviewTests.fs" />
@@ -101,6 +102,7 @@
     <Compile Include="Things.fs" />
     <Compile Include="BoundaryTests.fs" />
     <Compile Include="ToldTests.fs" />
+    <Compile Include="ForeignResultTests.fs" />
     <Compile Include="AssembledTests.fs" />
     <Compile Include="BorderTests.fs" />
     <Compile Include="DerivingTests.fs" />

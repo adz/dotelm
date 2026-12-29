@@ -5,6 +5,7 @@ module Proof.Values exposing
     , Value(..)
     , Work
     , andThen
+    , anyMayFault
     , anyOpened
     , arbitraryValue
     , areIdentical
@@ -13,6 +14,7 @@ module Proof.Values exposing
     , eachWork
     , equalValues
     , freshOpaque
+    , freshOpaqueKnown
     , fromConstant
     , gets
     , identical
@@ -120,6 +122,7 @@ type alias State =
     , listsOf : Dict Int Type
     , openedLists : Dict Int Value
     , globalValues : Dict ( TypeName, List String ) ( Value, Term )
+    , opaqueFaults : Dict Int Bool
     , produced : Dict Int ( GlobalName, List Value )
     , instantiating : Bool
     , evaluatedCalls : Array ( GlobalName, List Value, Value )
@@ -152,7 +155,7 @@ type Value
     | Choice Term Value Value
     | Opaque Int
     | Literal LiteralValue
-    | Function Int (List Value -> Work ( Value, Term ))
+    | Function Int Bool (List Value -> Work ( Value, Term ))
 
 
 initial : Context -> Core.Definition -> State
@@ -176,6 +179,7 @@ initial context root =
     , listsOf = Dict.empty
     , openedLists = Dict.empty
     , globalValues = Dict.empty
+    , opaqueFaults = Dict.empty
     , produced = Dict.empty
     , instantiating = False
     , evaluatedCalls = Array.empty
@@ -466,6 +470,106 @@ freshOpaque state =
             state.nextOpaque + 1
     in
     Ok ( Opaque next, { state | nextOpaque = next } )
+
+
+{-| An opaque value made by a reviewed kernel function, with whether holding or running it can fault. A value not made
+this way may be one that came in as an argument, of which nothing is known, so it is taken to fault.
+-}
+freshOpaqueKnown : Bool -> Work Value
+freshOpaqueKnown faults state =
+    let
+        next =
+            state.nextOpaque + 1
+    in
+    Ok ( Opaque next, { state | nextOpaque = next, opaqueFaults = Dict.insert next faults state.opaqueFaults } )
+
+
+{-| Whether a value can fault when it is held or run. A function that is not total can; an opaque value can when the
+function that made it says so, or when it was not made here at all. The parts of a value are looked into, and anything
+unrecognised is taken to fault, which is the safe side.
+-}
+mayFault : Value -> Work Bool
+mayFault value =
+    case value of
+        Function _ total _ ->
+            pure (not total)
+
+        Opaque identity ->
+            gets
+                (\state ->
+                    if Dict.member identity state.opaqueFaults then
+                        Dict.get identity state.opaqueFaults |> Maybe.withDefault True
+
+                    else if Set.member identity state.texts then
+                        False
+
+                    else
+                        True
+                )
+
+        Product items ->
+            anyMayFault items
+
+        Record fields ->
+            anyMayFault (Dict.values fields)
+
+        Case _ items ->
+            anyMayFault items
+
+        List items ->
+            anyMayFault items
+
+        Cons head tail ->
+            mayFault head
+                |> andThen
+                    (\headFault ->
+                        if headFault then
+                            pure True
+
+                        else
+                            mayFault tail
+                    )
+
+        Choice _ yes no ->
+            mayFault yes
+                |> andThen
+                    (\yesFault ->
+                        if yesFault then
+                            pure True
+
+                        else
+                            mayFault no
+                    )
+
+        Number _ ->
+            pure False
+
+        Boolean _ ->
+            pure False
+
+        Unit ->
+            pure False
+
+        Literal _ ->
+            pure False
+
+
+anyMayFault : List Value -> Work Bool
+anyMayFault values =
+    case values of
+        [] ->
+            pure False
+
+        first :: rest ->
+            mayFault first
+                |> andThen
+                    (\firstFault ->
+                        if firstFault then
+                            pure True
+
+                        else
+                            anyMayFault rest
+                    )
 
 
 unknownList : Type -> Work Value
@@ -1316,10 +1420,10 @@ equalRestricted path left right =
         ( Literal first, Literal second ) ->
             equalDistinctLiterals first second
 
-        ( Function _ _, _ ) ->
+        ( Function _ _ _, _ ) ->
             unknown "equality on functions is not modelled"
 
-        ( _, Function _ _ ) ->
+        ( _, Function _ _ _ ) ->
             unknown "equality on functions is not modelled"
 
         ( _, _ ) ->
@@ -1624,7 +1728,8 @@ arbitraryValue active kind =
 namedValue : Set String -> Type -> GlobalName -> List Type -> Work Value
 namedValue active kind name arguments =
     if Set.member (Model.typeKey kind) active then
-        unknown "recursive or function-valued abstract results have no established symbolic model"
+        -- A value of this type inside another one. Nothing is known of it, and a proof that looks into it stops there.
+        freshOpaque
 
     else
         gets (\state -> state.context)
@@ -1633,24 +1738,16 @@ namedValue active kind name arguments =
                     case Dict.get (typeName name) context.types of
                         Just definition ->
                             if List.isEmpty definition.cases then
-                                fallbackNamed context
+                                -- Its values are made by .NET, and nothing is known of this one.
+                                freshOpaque
 
                             else
                                 arbitraryCases active kind definition arguments
                                     |> andThen selectChoices
 
                         Nothing ->
-                            fallbackNamed context
+                            freshOpaque
                 )
-
-
-fallbackNamed : Context -> Work Value
-fallbackNamed context =
-    if Set.isEmpty context.facts then
-        unknown "abstract result has no established symbolic model"
-
-    else
-        freshOpaque
 
 
 arbitraryCases : Set String -> Type -> Core.TypeDefinition -> List Type -> Work (List Value)

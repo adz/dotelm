@@ -218,5 +218,6 @@ worldOf { contents, paths, make } { outside, effects } =
     , reviewed = Dict.keys ours |> Set.fromList
     , foreign = Set.union foreign (Dict.keys contents |> Set.fromList)
     , outside = Dict.keys outside.classes |> Set.fromList
+    , runsAll = False
     , make = make
     }

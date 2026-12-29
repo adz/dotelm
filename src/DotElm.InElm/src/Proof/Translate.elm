@@ -16,11 +16,13 @@ import Proof.Values
     exposing
         ( Work
         , andThen
+        , anyMayFault
         , arbitraryValue
         , chooseValue
         , eachWork
         , equalValues
         , freshOpaque
+        , freshOpaqueKnown
         , fromConstant
         , gets
         , ignoreUnknown
@@ -351,13 +353,9 @@ applyFunction head arguments =
 
                                     else
                                         case other of
-                                            Values.Function arity behavior ->
+                                            Values.Function arity total behavior ->
                                                 if List.length arguments < arity then
-                                                    pure
-                                                        ( Values.Function (arity - List.length arguments)
-                                                            (\remaining -> behavior (arguments ++ remaining))
-                                                        , Yes
-                                                        )
+                                                    partlyApplied arity total behavior arguments
 
                                                 else
                                                     behavior (List.take arity arguments)
@@ -654,6 +652,47 @@ applyPrimitiveOperation view arguments =
                     unmodelledOperation view
 
 
+{-| A function that has some of its arguments. It holds them, so it may fault when one of them may.
+-}
+partlyApplied :
+    Int
+    -> Bool
+    -> (List Values.Value -> Work ( Values.Value, Term ))
+    -> List Values.Value
+    -> Work ( Values.Value, Term )
+partlyApplied arity total behavior arguments =
+    anyMayFault arguments
+        |> map
+            (\faults ->
+                ( Values.Function (arity - List.length arguments)
+                    (total && not faults)
+                    (\remaining -> behavior (arguments ++ remaining))
+                , Yes
+                )
+            )
+
+
+{-| A reviewed kernel function that is given an opaque value and gives a value that is not opaque: when no argument may
+fault, the result is any value of its type and there is no fault. Otherwise it is not modelled, as before.
+-}
+runOpaque : GlobalName -> String -> Type -> List Values.Value -> Work ( Values.Value, Term )
+runOpaque callerName view result values =
+    anyMayFault values
+        |> andThen
+            (\faults ->
+                if faults then
+                    unknown ("an argument to " ++ view ++ " may fault")
+
+                else
+                    let
+                        called =
+                            { callerName | name = view }
+                    in
+                    evaluateCall called values (arbitraryValue Set.empty result)
+                        |> map (\value -> ( value, Yes ))
+            )
+
+
 evaluateExternal : GlobalName -> String -> Type -> Work Values.Value
 evaluateExternal callerName view kind =
     gets (\state -> state.context)
@@ -673,6 +712,17 @@ evaluateExternal callerName view kind =
 
                             _ ->
                                 False
+
+                    argumentIsOpaque argumentKind =
+                        case argumentKind of
+                            Checked.Named name _ ->
+                                Set.member (typeName name) context.opaque
+
+                            _ ->
+                                False
+
+                    hasOpaqueArgument =
+                        List.any argumentIsOpaque argumentTypes
                 in
                 if Set.member view context.trusted then
                     case Dict.get view Primitives.byView of
@@ -683,6 +733,7 @@ evaluateExternal callerName view kind =
                             in
                             pure
                                 (Values.Function argumentCount
+                                    True
                                     (\values ->
                                         evaluateCall called values (arbitraryValue Set.empty result)
                                             |> map (\value -> ( value, Yes ))
@@ -690,21 +741,100 @@ evaluateExternal callerName view kind =
                                 )
 
                         _ ->
-                            pure (Values.Function argumentCount (applyPrimitive view))
+                            pure (Values.Function argumentCount False (applyPrimitive view))
 
                 else if Set.member view context.reviewed && isOpaque then
                     if List.isEmpty argumentTypes then
-                        freshOpaque
+                        freshOpaqueKnown False
 
                     else
                         pure
                             (Values.Function argumentCount
-                                (\_ -> freshOpaque |> map (\value -> ( value, Yes )))
+                                True
+                                (\values ->
+                                    anyMayFault values
+                                        |> andThen
+                                            (\faults ->
+                                                freshOpaqueKnown faults |> map (\value -> ( value, Yes ))
+                                            )
+                                )
+                            )
+
+                else if Set.member view context.reviewed && hasOpaqueArgument then
+                    pure (Values.Function argumentCount True (runOpaque callerName view result))
+
+                else if isForeign context view && isAnyValue context argumentTypes result then
+                    -- Written in .NET by somebody else: any value of its type, and another one each time.
+                    if List.isEmpty argumentTypes then
+                        arbitraryValue Set.empty result
+
+                    else
+                        pure
+                            (Values.Function argumentCount
+                                True
+                                (\_ -> arbitraryValue Set.empty result |> map (\value -> ( value, Yes )))
                             )
 
                 else
-                    pure (Values.Function argumentCount (applyPrimitive view))
+                    pure (Values.Function argumentCount False (applyPrimitive view))
             )
+
+
+isForeign : Context -> String -> Bool
+isForeign context view =
+    not (Set.member view context.reviewed) && not (Dict.member view Primitives.byView)
+
+
+{-| Whether a call can be taken as giving any value of its type, without a fault.
+-}
+isAnyValue : Context -> List Type -> Type -> Bool
+isAnyValue context arguments result =
+    not (isTask result) && List.all (isPlain context Set.empty) arguments
+
+
+isTask : Type -> Bool
+isTask kind =
+    case kind of
+        Checked.Named { home, name } _ ->
+            name == "Task" && home.name == [ "Platform" ]
+
+        _ ->
+            False
+
+
+{-| Whether a value of this type holds no function. With one, .NET could call it, and it could fault there.
+-}
+isPlain : Context -> Set String -> Type -> Bool
+isPlain context active kind =
+    case kind of
+        Checked.Unit ->
+            True
+
+        Checked.Tuple items ->
+            List.all (isPlain context active) items
+
+        Checked.Record fields Nothing ->
+            Dict.values fields |> List.all (isPlain context active)
+
+        Checked.Named name arguments ->
+            let
+                now =
+                    Set.insert (Model.typeKey kind) active
+
+                plainCase definition ( _, fields ) =
+                    List.all (Values.instantiate definition.parameters arguments >> isPlain context now) fields
+            in
+            Set.member (Model.typeKey kind) active
+                || (List.all (isPlain context now) arguments
+                        && not (Set.member (typeName name) context.opaque)
+                        && (Dict.get (typeName name) context.types
+                                |> Maybe.map (\definition -> List.all (plainCase definition) definition.cases)
+                                |> Maybe.withDefault True
+                           )
+                   )
+
+        _ ->
+            False
 
 
 evaluateFact : GlobalName -> List Values.Value -> Work ( Values.Value, Term )
@@ -1206,6 +1336,30 @@ contractLoop callee value allValues contracts neverFaults requiresHold ensuresHo
                     )
 
 
+{-| The body of a function, and for one that is written in another language the types that it is used with here. What it
+gives is any value of its type, so the type has to be known.
+-}
+takenFor : List Type -> Core.Definition -> Core.Expr
+takenFor instantiation { quantified, body } =
+    let
+        instantiated =
+            Values.instantiate quantified instantiation
+
+        (Core.Expr kind site form) =
+            body
+    in
+    case form of
+        Core.External _ _ ->
+            Core.Expr (instantiated kind) site form
+
+        -- One that the compiler gives something of the program, such as the constructors of a type.
+        Core.Apply (Core.Expr headKind headSite ((Core.External _ _) as head)) arguments ->
+            Core.Expr (instantiated kind) site (Core.Apply (Core.Expr (instantiated headKind) headSite head) arguments)
+
+        _ ->
+            body
+
+
 evaluateGlobal : GlobalName -> List Type -> Work ( Values.Value, Term )
 evaluateGlobal callee instantiation =
     let
@@ -1223,7 +1377,7 @@ evaluateGlobal callee instantiation =
                         definitionBody callee
                             |> andThen
                                 (\definition ->
-                                    under Yes (evaluate callee Dict.empty definition.body)
+                                    under Yes (evaluate callee Dict.empty (takenFor instantiation definition))
                                         |> andThen
                                             (\value ->
                                                 modify
@@ -1401,6 +1555,7 @@ buildRecursiveScope name environment descriptions =
                 let
                     value =
                         Values.Function (List.length parameters)
+                            False
                             (\values ->
                                 evaluate name
                                     (bindArguments (buildRecursiveScope name environment descriptions) parameters values)
@@ -1903,6 +2058,7 @@ fromInput shape =
                                     in
                                     pure
                                         (Values.Function (List.length keys)
+                                            False
                                             (\arguments ->
                                                 evaluateCall identity arguments (arbitraryValue Set.empty result.kind)
                                                     |> andThen
@@ -2027,6 +2183,7 @@ evaluateForm name environment expression =
                                     in
                                     pure
                                         ( Values.Function (List.length argumentTypes)
+                                            False
                                             (evaluateContract callee result)
                                         , Yes
                                         )
@@ -2046,6 +2203,7 @@ evaluateForm name environment expression =
                     else
                         pure
                             ( Values.Function constructor.arity
+                                True
                                 (\values -> pure ( Values.Case constructor values, Yes ))
                             , Yes
                             )
@@ -2053,6 +2211,7 @@ evaluateForm name environment expression =
                 Core.Lambda parameters body ->
                     pure
                         ( Values.Function (List.length parameters)
+                            False
                             (\values ->
                                 evaluate name (bindArguments environment parameters values) body
                             )

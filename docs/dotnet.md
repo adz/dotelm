@@ -76,8 +76,10 @@ Everything that the application's modules expose can be used:
 - **To answer bad input instead of failing,** expose a function without the rule that tests the values and gives a `Result`.
 - **A constructor that a module hides is hidden from .NET too.** Such a value comes only from the module's own functions.
 - **What a .NET function gives back:** nothing is believed of a value that comes in a `Task`, so code that hands it to a
-  function with a rule is refused until it tests the value first. Of a function without a `Task`, `dotelm check` says
-  `NOT CHECKED` where a rule depends on its result, and nothing tests that result when the program runs.
+  function with a rule is refused until it tests the value first.
+- **A result without a `Task`** can be any value of its type too, and a different one each time. With `Rates.tax : Int ->
+  Int`, a function with `ensures result >= 0` is refused when it gives `Rates.tax price`, and proved when it gives
+  `max 0 (Rates.tax price)`. A proof does not cover an exception that the .NET code throws.
 - A function in an argument is an `Fn<A, B>`, which .NET code makes with a class of its own.
 - Nothing has to be started. The first use of anything works out the program's values, once, whichever thread it is on.
 - In F#, write `new` before a constructor that has the name of its type: `new Shop.Order.Order(lines)`.

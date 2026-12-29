@@ -1,4 +1,14 @@
-module Proof.Wording exposing (answer, bounded, diagnostic, finish, incompleteAnswer, quoted, reasonText, standingAlone)
+module Proof.Wording exposing
+    ( answer
+    , bounded
+    , diagnostic
+    , finish
+    , incompleteAnswer
+    , quoted
+    , reasonText
+    , standingAlone
+    , untested
+    )
 
 {-| What the answers about rules say.
 -}
@@ -112,6 +122,26 @@ standingAlone owner definition basis =
             answer owner definition Proved Nothing basis
     in
     { proved | standsAlone = True }
+
+
+{-| A rule that rests on what a .NET function gives, which can be any value of its type.
+-}
+untested : Module -> Definition -> String -> Answer
+untested owner definition function =
+    let
+        refuted =
+            answer owner
+                definition
+                Refuted
+                Nothing
+                ("does not hold for every value that "
+                    ++ function
+                    ++ " can give: it is written in .NET, and nothing tests it"
+                )
+    in
+    { refuted
+        | hint = "Test what " ++ function ++ " gives before this rule depends on it, and say what happens otherwise."
+    }
 
 
 incompleteAnswer : Module -> Definition -> Reason -> Answer
@@ -264,7 +294,8 @@ finish result =
 
         -- One that is only about this rule says more.
         hasOwnHint =
-            result.verdict == Unknown && not isUnmet && result.hint /= usualHint
+            (result.verdict == Unknown && not isUnmet && result.hint /= usualHint)
+                || (result.verdict == Refuted && result.hint /= refutedHint)
     in
     { result
         | code = code

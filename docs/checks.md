@@ -201,8 +201,11 @@ A proof cannot look into a type of .NET, or one whose constructors are hidden fr
 
 - Such a value is equal to itself. Whether two of them are equal is not known, also when the same call made both.
 - A top-level value, such as `Cmd.none`, is the same one everywhere.
-- Only the reviewed functions of dotelm's own library may give such a value. With one from another library the rule
-  stays open.
+- **A decoder of elm/json** is such a value. What `Json.Decode.decodeString` gives is any value of the decoder's type:
+  `Ok count -> if count >= 1 then …` is proved, and a rule that believes `count` is not. When the decoder holds a
+  function that can fault, such as `Decode.map (\number -> number * number)`, the rule stays open.
+- **A function written in .NET** can give any value of its type, and another one each time. A rule that rests on that
+  value is refused until the program tests it. When the function is given one of yours, the rule stays open.
 - Cases can run with data whose constructors are hidden, as long as it is Elm. With a type of .NET they cannot.
 
 So a check of `update : Msg -> Model -> ( Model, Cmd Msg )` can prove what is true of the model, and compare the command

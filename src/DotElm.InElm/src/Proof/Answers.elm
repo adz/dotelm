@@ -54,6 +54,13 @@ type alias Pending =
     { owner : Module, definition : Definition, plan : Plan, reached : Set TypeName }
 
 
+{-| Why a rule is not run. `view` is the function that it can't run, and `rule` is there when it can
+be proved all the same.
+-}
+type alias Stopped =
+    { answer : Answer, view : Maybe String, rule : Maybe Pending }
+
+
 prove : World -> Modules -> Asking Report
 prove world modules =
     let
@@ -119,7 +126,7 @@ answersOf task =
         makers =
             producers task
 
-        ( problems, pending ) =
+        ( stopped, pending ) =
             selected task |> List.map (prepared task makers) |> separated
     in
     proofsFirst task pending
@@ -138,7 +145,9 @@ answersOf task =
                     |> Asking.map (List.append (provedBy proofs pending))
             )
         |> Asking.andThen (withLemmas task)
-        |> Asking.map (List.append problems >> List.sortBy (.property >> typeName) >> List.map Wording.finish)
+        |> Asking.andThen
+            (\answers -> stopped |> List.map (withoutRunning task) |> Asking.all |> Asking.map (List.append answers))
+        |> Asking.map (List.sortBy (.property >> typeName) >> List.map Wording.finish)
 
 
 {-| Exposed functions to Bool in checks and tests, and those that are forced.
@@ -192,14 +201,14 @@ largestSample =
 
 {-| A rule with the inputs to try, or why it can't be tried.
 -}
-prepared : Task -> Dict TypeName Definition -> ( Module, Definition ) -> Result Answer Pending
+prepared : Task -> Dict TypeName Definition -> ( Module, Definition ) -> Result Stopped Pending
 prepared task makers ( owner, definition ) =
     let
         (Expr kind site _) =
             definition.body
 
         refused reason =
-            Err (Wording.incompleteAnswer owner definition reason)
+            Err { answer = Wording.incompleteAnswer owner definition reason, view = Nothing, rule = Nothing }
     in
     if not (List.isEmpty definition.quantified) then
         refused
@@ -215,12 +224,76 @@ prepared task makers ( owner, definition ) =
                 refused (Unsupported reason)
 
             Ok plan ->
-                case Reaching.reached task.world task.inputs (Model.keyOf definition :: extra task definition plan) of
-                    Ok reached ->
-                        Ok { owner = owner, definition = definition, plan = plan, reached = reached }
+                let
+                    roots =
+                        Model.keyOf definition :: extra task definition plan
 
-                    Err ( name, at, reason ) ->
-                        Err (Wording.incompleteAnswer owner definition reason |> placedAt task owner site name at)
+                    world =
+                        task.world
+
+                    pending reached =
+                        { owner = owner, definition = definition, plan = plan, reached = reached }
+                in
+                case Reaching.reached world task.inputs roots of
+                    Ok reached ->
+                        Ok (pending reached)
+
+                    Err stop ->
+                        Err
+                            { answer =
+                                Wording.incompleteAnswer owner definition stop.reason
+                                    |> placedAt task owner site stop.owner stop.site
+                            , view = stop.view
+                            , rule =
+                                Reaching.reached { world | runsAll = True } task.inputs roots
+                                    |> Result.toMaybe
+                                    |> Maybe.map pending
+                            }
+
+
+{-| A rule that is not run can still be proved: then the function that can't be run may give any value. When the rule
+does not hold for each of them and that function is written in .NET, the program has to test what it gives first.
+-}
+withoutRunning : Task -> Stopped -> Asking Answer
+withoutRunning task { answer, view, rule } =
+    let
+        foreign =
+            view |> Maybe.andThen (foreignName task)
+    in
+    case rule of
+        Just ({ owner, definition, plan } as pending) ->
+            solved task pending
+                |> Asking.map
+                    (\outcome ->
+                        case ( outcome, plan.isBounded, foreign ) of
+                            ( Valid, False, _ ) ->
+                                proved pending
+
+                            ( Counterexample _, _, Just name ) ->
+                                Wording.untested owner definition name |> placedAs answer
+
+                            _ ->
+                                answer
+                    )
+
+        Nothing ->
+            Asking.answered answer
+
+
+placedAs : Answer -> Answer -> Answer
+placedAs other answer =
+    { answer | place = other.place }
+
+
+{-| `Rates.tax` of a function that is not one of ours, whose name has its package in front.
+-}
+foreignName : Task -> String -> Maybe String
+foreignName task view =
+    if Set.member view task.world.reviewed then
+        Nothing
+
+    else
+        view |> String.split " " |> List.reverse |> List.head
 
 
 {-| A line in somebody else's package helps nobody: then the rule is shown that led there.
@@ -456,18 +529,34 @@ proved { owner, definition, plan } =
 which is no fault of the prover.
 -}
 notReproduced : Task -> Ready -> Answer
-notReproduced { inputs } { owner, definition, reached } =
+notReproduced { inputs, world } { owner, definition, reached } =
     let
-        views (Expr _ _ form) =
+        views (Expr kind _ form) =
             case form of
                 External view _ ->
-                    [ view ]
+                    [ ( view, kind ) ]
 
                 _ ->
                     Core.children form |> List.concatMap views
 
-        anyResult view =
-            Dict.get view Primitives.byView == Just Primitives.AnyResult
+        isOpaque kind =
+            case kind of
+                Named name _ ->
+                    Set.member (typeName name) inputs.opaque
+
+                _ ->
+                    False
+
+        takesOrGivesOpaque kind =
+            let
+                ( arguments, result ) =
+                    Types.split kind
+            in
+            List.any isOpaque (result :: arguments)
+
+        anyResult ( view, kind ) =
+            (Dict.get view Primitives.byView == Just Primitives.AnyResult)
+                || (not (Set.member view world.trusted) && takesOrGivesOpaque kind)
 
         nameOf view =
             case String.indexes "Kernel." view of
@@ -483,7 +572,7 @@ notReproduced { inputs } { owner, definition, reached } =
         |> List.filter anyResult
         |> List.head
         |> Maybe.map
-            (\view ->
+            (\( view, _ ) ->
                 Unsupported
                     ("it does not hold for every value "
                         ++ nameOf view

@@ -971,10 +971,10 @@ opaqueTypes foreignTypes modules =
 
 
 inputTypes : Set TypeName -> Modules -> Dict TypeName TypeDefinition
-inputTypes foreignTypes modules =
+inputTypes opaque modules =
     Dict.values modules
         |> List.concatMap .types
-        |> List.filter (\definition -> not (Set.member (typeName definition.name) foreignTypes))
+        |> List.filter (\definition -> not (Set.member (typeName definition.name) opaque))
         |> List.map (\definition -> ( typeName definition.name, definition ))
         |> Dict.fromList
 
@@ -1008,10 +1008,13 @@ finish world modules prepared before =
         rules =
             Rules.prepareWith world.isCheck prepared.forced prepared.premises prepared.modules
 
+        opaque =
+            opaqueTypes world.foreign prepared.modules
+
         proofs =
             { definitions = definitionsIn rules.modules
-            , types = inputTypes world.foreign prepared.modules
-            , opaque = opaqueTypes world.foreign prepared.modules
+            , types = inputTypes opaque prepared.modules
+            , opaque = opaque
             , trusted = world.trusted
             , reviewed = world.reviewed
             , summaries = Dict.empty

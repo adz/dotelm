@@ -84,6 +84,12 @@ let private fail message = raise (Failed message)
 
 let private median (sorted: float array) = sorted[sorted.Length / 2]
 
+/// The program leaves signatures out, because working out types is what is measured. Hints about that are no errors.
+let private errorsIn (found: JsonElement) =
+    found.GetProperty("diagnostics").EnumerateArray()
+    |> Seq.filter (fun one -> not (one.GetProperty("code").GetString().StartsWith 'L'))
+    |> Seq.length
+
 /// How long after a key an editor hears about the error it made, or that it is gone.
 let private typing (application: SourceFile list) : float array =
     let folder = Directory.CreateTempSubdirectory("dotelm-speed").FullName
@@ -97,18 +103,19 @@ let private typing (application: SourceFile list) : float array =
         let leaf = "src/Leaf000.elm"
         editor.Open(leaf, Workload.leaf Workload.One 0)
         editor.Ask("workspace/symbol", {| query = "nothing has this name" |}) |> ignore
+        while editor.Heard > 0 do
+            editor.Hear() |> ignore
+        let rec heardOfLeaf () =
+            let found = editor.Hear().GetProperty "params"
+            if found.GetProperty("uri").GetString() = editor.Uri leaf then found else heardOfLeaf ()
         [|
             for sample in 0 .. warming + samples - 1 do
                 let text = Workload.leaf (if sample % 2 = 0 then Workload.Wrong else Workload.One) 0
                 let watch = Stopwatch.StartNew()
                 editor.Change(leaf, text)
-                let found = editor.Hear().GetProperty "params"
+                let found = heardOfLeaf ()
                 let time = watch.Elapsed.TotalMilliseconds
-                if
-                    found.GetProperty("diagnostics").GetArrayLength() <> 1 - sample % 2
-                    || found.GetProperty("uri").GetString() <> editor.Uri leaf
-                then
-                    fail $"typing: {found}"
+                if errorsIn found <> 1 - sample % 2 then fail $"typing: {found}"
                 if sample >= warming then time
         |]
         |> Array.sort

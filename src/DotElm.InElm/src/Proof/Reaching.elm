@@ -31,6 +31,9 @@ type alias World =
 
     -- Those that .NET has a class for.
     , outside : Set TypeName
+
+    -- To find what a rule reaches when it only has to be proved.
+    , runsAll : Bool
     , make : List Module -> List GlobalName -> String
     }
 
@@ -58,13 +61,34 @@ inputsOf world modules rules =
             |> Dict.fromList
     , types =
         owners
-            |> List.concatMap .types
+            |> List.concatMap (\owner -> owner.types |> List.map (withoutPlaceholder world owner))
             |> List.map (\definition -> ( typeName definition.name, definition ))
             |> List.filter (\( name, _ ) -> not (Set.member name world.foreign))
             |> Dict.fromList
     , rules = rules
     , opaque = owners |> List.concatMap (hidden world) |> Set.fromList |> Set.union world.foreign
     }
+
+
+{-| A type of a library whose values .NET makes is written in Elm with one constructor that nobody can use, such as
+`type Value = Value` in elm/json. Taken as it is written it would have one value, and any two would be equal.
+-}
+withoutPlaceholder : World -> Module -> Core.TypeDefinition -> Core.TypeDefinition
+withoutPlaceholder world owner definition =
+    case definition.cases of
+        [ ( constructor, [] ) ] ->
+            let
+                isHidden =
+                    not (Set.member constructor.name owner.exports)
+            in
+            if isHidden && Set.member (typeName definition.name) world.outside then
+                { definition | cases = [] }
+
+            else
+                definition
+
+        _ ->
+            definition
 
 
 {-| Types whose constructors their module hides, so that only its functions make values of them. elm/core hides those of
@@ -114,11 +138,16 @@ maximumWork =
     200000
 
 
-{-| Every function that a rule, or what makes its inputs, can get to. Or why it can't be run: the function that says so,
-the
-site there, and the reason.
+{-| Why a rule can't be run: the function that says so, the site there, the .NET function that it calls if that is why,
+and the reason.
 -}
-reached : World -> Inputs -> List TypeName -> Result ( GlobalName, Int, Reason ) (Set TypeName)
+type alias Stop =
+    { owner : GlobalName, site : Int, view : Maybe String, reason : Reason }
+
+
+{-| Every function that a rule, or what makes its inputs, can get to.
+-}
+reached : World -> Inputs -> List TypeName -> Result Stop (Set TypeName)
 reached world inputs roots =
     roots
         |> List.foldl
@@ -127,7 +156,7 @@ reached world inputs roots =
         |> Result.map .found
 
 
-inDefinition : World -> Inputs -> Int -> TypeName -> Walk -> Result ( GlobalName, Int, Reason ) ( Int, Walk )
+inDefinition : World -> Inputs -> Int -> TypeName -> Walk -> Result Stop ( Int, Walk )
 inDefinition world inputs depth name walk =
     case ( Set.member name walk.active, Dict.get name walk.costs, Dict.get name inputs.definitions ) of
         ( True, _, _ ) ->
@@ -160,10 +189,10 @@ inExpression :
     -> Int
     -> Expr
     -> Walk
-    -> Result ( GlobalName, Int, Reason ) ( Int, Walk )
+    -> Result Stop ( Int, Walk )
 inExpression world inputs owner depth (Expr kind site form) walk =
     if depth > maximumNesting then
-        Err ( owner, site, Unsupported "core nesting exceeds the checker's 128-level work bound" )
+        Err (Stop owner site Nothing (Unsupported "core nesting exceeds the checker's 128-level work bound"))
 
     else
         case form of
@@ -175,7 +204,7 @@ inExpression world inputs owner depth (Expr kind site form) walk =
                     Ok ( 1, walk )
 
                 else
-                    Err ( owner, site, Unsupported ("a check does not run the foreign function " ++ view) )
+                    Unsupported ("a check does not run the foreign function " ++ view) |> Stop owner site (Just view) |> Err
 
             _ ->
                 Core.children form |> inAll world inputs owner depth ( 1, walk )
@@ -188,7 +217,7 @@ inAll :
     -> Int
     -> ( Int, Walk )
     -> List Expr
-    -> Result ( GlobalName, Int, Reason ) ( Int, Walk )
+    -> Result Stop ( Int, Walk )
 inAll world inputs owner depth ( cost, walk ) children =
     case children of
         [] ->
@@ -201,7 +230,9 @@ inAll world inputs owner depth ( cost, walk ) children =
 
                 Ok ( more, after ) ->
                     if cost + more > maximumWork then
-                        Err ( owner, site, Unsupported "expanded computation exceeds the 200000-expression sampling bound" )
+                        Unsupported "expanded computation exceeds the 200000-expression sampling bound"
+                            |> Stop owner site Nothing
+                            |> Err
 
                     else
                         inAll world inputs owner depth ( cost + more, after ) rest
@@ -218,7 +249,8 @@ mayRun world inputs view kind =
                 _ ->
                     False
     in
-    Set.member view world.trusted
+    world.runsAll
+        || Set.member view world.trusted
         || Set.member view world.runnable
         || (Set.member view world.reviewed && isOpaque (Tuple.second (Types.split kind)))
 
