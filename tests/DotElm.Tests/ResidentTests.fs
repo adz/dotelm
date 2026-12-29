@@ -226,10 +226,11 @@ let private withSearch (first: TimeSpan) (work: string -> ManualResetEventSlim -
         let staying =
             Tasks.Task.Run(fun () -> Resident.stay folder "searching" (fun _ -> true) check |> Host.run |> ignore)
         waitUntil "one that stays" (fun () -> File.Exists(Resident.noteOf folder))
-        work folder ends
-        ends.Set()
-        File.Delete(Resident.noteOf folder)
-        Assert.True(staying.Wait 30000))
+        try work folder ends
+        finally
+            ends.Set()
+            File.Delete(Resident.noteOf folder)
+            Assert.True(staying.Wait 30000))
 
 let private askedNow folder =
     let said = ResizeArray()
@@ -252,8 +253,15 @@ let ``whoever asks while a search goes on hears at once what is known`` (first: 
             Assert.Equal((Some 0, [ Resident.Text "All holds."; Resident.Later ]), (code, said))
         ends.Set()
         let expected = [ Resident.Text "All holds."; Resident.Text "Nothing is missing."; Resident.Code 0 ]
-        let _, said = askedNow folder
-        Assert.Equal<Resident.Said list>(expected, said))
+        waitUntil "the completed search's exact answer" (fun () -> snd (askedNow folder) = expected))
+
+[<Fact>]
+let ``a repeated check does not spend a second waiting for optional diagnostics`` () =
+    withSearch TimeSpan.Zero (fun folder _ ->
+        Assert.Equal((Some 0, [ Resident.Text "All holds."; Resident.Later ]), askedNow folder)
+        let elapsed = Stopwatch.StartNew()
+        Assert.Equal((Some 0, [ Resident.Text "All holds."; Resident.Later ]), askedNow folder)
+        Assert.True(elapsed.ElapsedMilliseconds < 800L, $"The repeated check took {elapsed.ElapsedMilliseconds} ms."))
 
 [<Fact>]
 let ``every text arrives as it was said`` () =

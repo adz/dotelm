@@ -263,8 +263,7 @@ The first check without `--watch` leaves a checker running in the background, an
 
 These are times of 29 December 2026 on an Intel i5-10310U.
 
-- **The command ends** as soon as it is known whether the program is right. The checker then looks for missing rules,
-  and the next check tells what it found.
+- **The command ends** as soon as it is known whether the program is right, also when asked again during a search. A later check tells what the search found once it has finished.
 - **The checker stops** when nobody has asked for ten minutes, or when `obj/` or the whole project is deleted.
 - **It takes about 350 MB,** and up to 2.6 GB for a moment while it looks for missing rules in 100,000 lines.
 - **With `--alone`** one command does everything and nothing stays, as you may want on a build server.

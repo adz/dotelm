@@ -91,9 +91,6 @@ let private isAlone (asked: Asked) = asked.Begun.Value - asked.Done.Value <= 1
 /// What a command says when it ends before the search does.
 let Searching = "Now looking for rules that are missing. Check again to see what was found.\n"
 
-/// How long someone who asks waits for a search that goes on already. In a small project that is enough.
-let private Moment = TimeSpan.FromSeconds 1.
-
 /// Answers one question. Whoever asked can leave as soon as the first answer is known; the search goes on until someone
 /// asks about another program. `isSame` says whether the files are still those that are searched.
 let private answered (asked: Asked) (check: Check) (isSame: unit -> bool) everywhere say = flow {
@@ -130,11 +127,12 @@ let private answered (asked: Asked) (check: Check) (isSame: unit -> bool) everyw
             if everywhere then do! say (Option.defaultValue [ Code 0 ] more)
 }
 
-/// What was said before this search, and what it finds, when that is soon.
+/// The correctness answer does not wait for optional diagnostics.
 let private told (search: Search) say = flow {
     do! say search.First
-    let! found = Deferred.await search.Ended |> Flow.timeoutToOk Moment None
-    do! say (Option.defaultValue [ Later ] found)
+    match! Deferred.poll search.Ended with
+    | Some(Exit.Success(Some found)) -> do! say found
+    | _ -> do! say [ Later ]
 }
 
 /// Says what is known of the program that is being searched, without disturbing that. False when it is another program.
