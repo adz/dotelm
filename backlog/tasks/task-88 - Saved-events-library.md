@@ -1,0 +1,31 @@
+---
+id: TASK-88
+title: Saved events library
+status: To Do
+assignee: []
+created_date: '2026-12-29T12:04:32Z'
+labels:
+  - native
+  - simulation
+  - owner-decides
+milestone: m-11
+dependencies: []
+priority: high
+ordinal: 88000
+workflow_history:
+  - at: '2026-12-29T12:04:32Z'
+    status: To Do
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Saved events, as a library for every project: a program saves each thing that happened and works out its state from that. Tested with Simulate, power cuts included. The owner decides the design before anything is built.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 The owner has agreed to the design
+- [ ] #2 A program saves each event and works out its state from them
+- [ ] #3 It is tested with Simulate, power cuts included
+<!-- AC:END -->

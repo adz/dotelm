@@ -8,7 +8,8 @@ and user interfaces belong to projects that use it.
 
 ## Before you start
 
-[dev-docs/plan.md](dev-docs/plan.md) says what is open and in which order. Then read only what your change touches:
+The open work is in [backlog/](backlog/) as tasks, and [dev-docs/plan.md](dev-docs/plan.md) keeps the aim and what is
+refused. Then read only what your change touches:
 
 | You change | Read |
 | --- | --- |
@@ -70,3 +71,14 @@ changed and why, with no attribution lines.
 
 The owner wants changes published at once: push to `main` after a strict build and the tests that the change can affect,
 then run all tests. A failure there is repaired before anything else.
+
+<!-- BACKLOG.MD GUIDELINES START -->
+## Backlog.md
+
+- `backlog task list --plain` shows the tasks and `backlog task 12 --plain` one of them. Change them with the command
+  `backlog` ([Backlog.md](https://github.com/MrLesk/Backlog.md)), never by hand.
+- Take a task whose dependencies are done, and set it to In Progress in the same push that begins it, so that nobody else
+  takes it too. Set it to Done with the push that finishes it.
+- A task with the label `owner-decides` is not built before the owner has agreed to its design.
+- This repository is public. A task says nothing about people, their computers or their customers.
+<!-- BACKLOG.MD GUIDELINES END -->

@@ -115,7 +115,7 @@ can have a shape of their own now:
 
 Memory is taken in a row. After a step, what the program keeps is copied and the rest is given back at once. This is sound
 because an Elm value never refers to a newer one. A long calculation gives nothing back until its step ends. What should
-come in its place for data in blocks is in [plan.md](plan.md#next-in-this-order).
+come in its place for data in blocks is in the [backlog](../backlog/).
 
 ### Several cores
 

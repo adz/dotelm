@@ -16,7 +16,7 @@ setting `DOTELM_CORPUS`, a folder that is not part of this repository. It stays 
 
 ## The gates
 
-The open work is in [plan.md](plan.md). These are the requirements for what is built.
+The open work is in [../backlog/](../backlog/). These are the requirements for what is built.
 Each proof belongs to `mise run check`.
 
 While you work, use `mise run affected`. It builds, and runs only the tests that your changes can affect since the last

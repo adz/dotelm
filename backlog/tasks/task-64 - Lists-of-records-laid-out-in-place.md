@@ -1,0 +1,29 @@
+---
+id: TASK-64
+title: Lists of records laid out in place
+status: To Do
+assignee: []
+created_date: '2026-12-29T12:04:29Z'
+labels:
+  - compiler
+  - native
+milestone: m-8
+dependencies: []
+priority: high
+ordinal: 64000
+workflow_history:
+  - at: '2026-12-29T12:04:29Z'
+    status: To Do
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Lists of records laid out in place. Arrays in one block are published; a hand version of lists of records took 2.7 ms against 13.7. If it does not get within twice the time by hand, stop and tell the owner.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 Lists of records are laid out in place
+- [ ] #2 They are within twice the hand version time, or the owner is told
+<!-- AC:END -->
