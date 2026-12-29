@@ -1,13 +1,22 @@
 # dotelm
 
-The expensive part of a change is often not writing it but knowing what it affects. In C# or F#, any call may change
-shared state, throw, or do I/O, so a reviewer or a tool has to take the code behind the call into account. In Elm it
-can't: functions are pure, there are no exceptions to catch and no nulls, and an effect is a value of type `Task`.
+dotelm compiles Elm 0.19 to **native programs** and to **.NET**, with a prover, effect tracking and a simulation test
+runner built in. The compiler is written in Elm itself, and runs as a native program.
+
+| Target | What you get | Command |
+| --- | --- | --- |
+| Native, through C | one small program for Linux or Windows, with no .NET in it | `dotelm build --target c` |
+| .NET | a library that C# and F# call, or a program | `dotelm build` |
+
+Both are made from the same source, with the same proofs. Native programs have files, the terminal, TCP connections and
+other programs. The web server, the control loop and libraries around .NET code work on .NET only
+([targets.md](docs/targets.md)).
+
+The expensive part of a change is often not writing it but knowing what it affects. In most languages, any call may
+change shared state, throw, or do I/O, so a reviewer or a tool has to take the code behind the call into account. In Elm
+it can't: functions are pure, there are no exceptions to catch and no nulls, and an effect is a value of type `Task`.
 dotelm uses that to prove contracts, compare declared effects with real ones, and repeat after an edit only the checks
 that the edit can affect.
-
-dotelm is a compiler for Elm 0.19 that targets .NET, with a prover, effect tracking and a simulation test runner built
-in. The output is an ordinary .NET assembly, or a program of its own.
 
 It is made for:
 
@@ -121,7 +130,7 @@ functions it works them out. The `Task` in the type is always there.
 ## Status
 
 - **Elm's own packages work unchanged:** core, json, bytes, url, parser, regex, html, random, time, file and http.
-- **It runs on Linux and Windows** with .NET 10 or 11. macOS is not tested.
+- **The tool runs on Linux and Windows,** with .NET 10 or 11. A native program needs no .NET. macOS is not tested.
 - **Packages** for Linux and Windows are on the [page of releases](https://github.com/adz/dotelm/releases/latest). How to
   install one is in [getting started](docs/getting-started.md).
 - **The compiler is written in Elm,** and made into a program through C by itself.
