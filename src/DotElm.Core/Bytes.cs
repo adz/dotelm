@@ -193,23 +193,29 @@ public static class ByteFunctions
         return offset + 4;
     }
 
+    // Processors do not agree on the bits of what is no number, so it always gets the usual ones.
+    static readonly float NoNumber32 = BitConverter.UInt32BitsToSingle(0x7FC00000);
+    static readonly double NoNumber64 = BitConverter.UInt64BitsToDouble(0x7FF8000000000000);
+
     [Elm("Elm.Kernel.Bytes.write_f32")]
     public static long WriteReal32(Bytes bytes, long offset, double number, bool little)
     {
+        var real = double.IsNaN(number) ? NoNumber32 : (float)number;
         if (little)
-            BinaryPrimitives.WriteSingleLittleEndian(To(bytes, offset), (float)number);
+            BinaryPrimitives.WriteSingleLittleEndian(To(bytes, offset), real);
         else
-            BinaryPrimitives.WriteSingleBigEndian(To(bytes, offset), (float)number);
+            BinaryPrimitives.WriteSingleBigEndian(To(bytes, offset), real);
         return offset + 4;
     }
 
     [Elm("Elm.Kernel.Bytes.write_f64")]
     public static long WriteReal64(Bytes bytes, long offset, double number, bool little)
     {
+        var real = double.IsNaN(number) ? NoNumber64 : number;
         if (little)
-            BinaryPrimitives.WriteDoubleLittleEndian(To(bytes, offset), number);
+            BinaryPrimitives.WriteDoubleLittleEndian(To(bytes, offset), real);
         else
-            BinaryPrimitives.WriteDoubleBigEndian(To(bytes, offset), number);
+            BinaryPrimitives.WriteDoubleBigEndian(To(bytes, offset), real);
         return offset + 8;
     }
 

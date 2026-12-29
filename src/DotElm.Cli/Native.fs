@@ -85,7 +85,6 @@ let private explained (reason: string) =
             | "Scheduler.spawn", _ -> "Process.spawn"
             | "Scheduler.kill", _ -> "Process.kill"
             | _, "Json" -> "elm/json"
-            | _, "Bytes" -> "elm/bytes"
             | _, "File" -> "elm/file"
             | _, "Http" -> "elm/http"
             | _, "Regex" -> "elm/regex"

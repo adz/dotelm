@@ -5,6 +5,8 @@ same. What waits between two steps holds a value of every kind, since C has to c
 -}
 
 import Array exposing (Array)
+import Binary
+import Bytes exposing (Bytes)
 import Dict exposing (Dict)
 import FileSystem exposing (Error(..))
 import Files
@@ -28,6 +30,7 @@ type alias Model =
     , found : Dict String (List String)
     , change : Int -> Int
     , pair : ( Char, Bool )
+    , block : Maybe Bytes
     , shared : List (List Int)
     , empty : {}
     }
@@ -42,6 +45,7 @@ first =
     , found = Dict.empty
     , change = \number -> number + 1
     , pair = ( 'ü', True )
+    , block = Nothing
     , shared = []
     , empty = {}
     }
@@ -143,6 +147,7 @@ next line said model =
             else
                 model.change
         , pair = ( Tuple.first model.pair, not (Tuple.second model.pair) )
+        , block = Just (Binary.kept said)
         , shared = List.take 6 ((model.count :: List.concat (List.take 1 model.shared)) :: model.shared)
     }
 
@@ -167,6 +172,8 @@ shown model =
     , Array.toList model.rows |> List.drop 30 |> String.join ","
     , Dict.toList model.found |> List.map (\( key, said ) -> key ++ "=" ++ String.join "&" said) |> String.join ","
     , String.fromChar (Tuple.first model.pair)
+    , Debug.toString ( model.block, Maybe.map Bytes.width model.block )
+    , Maybe.map Binary.textIn model.block |> Maybe.withDefault ""
     , List.map (List.map String.fromInt >> String.join " ") model.shared |> String.join "/"
     ]
         |> String.join "\n"
@@ -271,6 +278,10 @@ done folder words =
                         else
                             "did not wait"
                 Task.succeed $"{Time.toHour zone (Time.millisToPosix 0)} {waited}"
+
+        [ "bytes" ] ->
+            Bytes.getHostEndianness
+                |> Task.map (\order -> String.join "\n" (Debug.toString order :: Binary.said 7))
 
         [ "lock" ] ->
             Files.exclusively kindOf (path "owner.lock") 20 (Task.succeed "acquired")

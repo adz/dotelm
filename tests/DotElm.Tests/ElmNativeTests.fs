@@ -592,10 +592,9 @@ let ``a program that cannot be made gives what is wrong`` (text: string) (expect
     Assert.Contains(expected, said)
 
 let private program name =
-    let text = File.ReadAllText(Path.Combine(root, $"tests/DotElm.Tests/fixtures/native/src/{name}.elm"))
-    match
-        answered $"{name}.main" [ $"src/{name}.elm", text; library, File.ReadAllText(Path.Combine(root, library)) ]
-    with
+    let text name = File.ReadAllText(Path.Combine(root, $"tests/DotElm.Tests/fixtures/native/src/{name}.elm"))
+    let files = [ for file in [ name; "Binary" ] -> $"src/{file}.elm", text file ]
+    match answered $"{name}.main" (files @ [ library, File.ReadAllText(Path.Combine(root, library)) ]) with
     | true, made -> made
     | false, faults -> failwith faults
 
@@ -634,6 +633,7 @@ let private utf8 (text: string) = Text.Encoding.UTF8.GetBytes text
 let private inputs = [
     utf8 (
         String.concat "\n" [
+            "bytes"
             "append a one"
             "append a zwei ü 😀"
             "lines a"

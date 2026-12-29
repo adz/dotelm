@@ -242,6 +242,7 @@ there encoder decoder = BD.decode decoder (BE.encode encoder)
         "Just [7,255,1,2,2,1,255,255,255,254,4,3,2,1]"
         "numbers (bytes [ BE.unsignedInt8 257, BE.signedInt16 BE 65537 ])", "Just [1,0,1]"
         "numbers (bytes [ BE.float32 BE 1.5, BE.float64 LE -2 ])", "Just [63,192,0,0,0,0,0,0,0,0,0,192]"
+        "numbers (bytes [ BE.float32 BE (0 / 0), BE.float64 BE -(0 / 0) ])", "Just [127,192,0,0,127,248,0,0,0,0,0,0]"
         "numbers (bytes [ BE.string \"aé€😀\" ])", "Just [97,195,169,226,130,172,240,159,152,128]"
         "( BE.getStringWidth \"aé€😀\", Bytes.width (BE.encode (BE.string \"aé€😀\")) )", "(10,10)"
         "there (BE.string \"aé€😀\") (BD.string 10)", "Just \"aé€😀\""

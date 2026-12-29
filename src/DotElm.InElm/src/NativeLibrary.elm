@@ -105,6 +105,9 @@ copying name =
         "String.String" ->
             Just "copy_text"
 
+        "Bytes.Bytes" ->
+            Just "copy_block"
+
         "Connection.Raw.Connection" ->
             Just "same"
 
@@ -153,6 +156,28 @@ known view operand items =
         name =
             String.replace "Elm.Kernel." "" view
     in
+    if String.startsWith "Bytes." name then
+        ofBytes (String.dropLeft 6 name) items
+
+    else
+        ofCore name operand items
+
+
+{-| All of `bytes.h` has the names that the functions have in Elm's own package.
+-}
+ofBytes : String -> List String -> Answer
+ofBytes name items =
+    case ( name, items ) of
+        ( "getHostEndianness", [ little, _ ] ) ->
+            -- So is every processor that there is a compiler for.
+            applied "succeed" [ little, "same" ]
+
+        _ ->
+            applied ("bytes_" ++ name) items
+
+
+ofCore : String -> Operand -> List String -> Answer
+ofCore name operand items =
     case items of
         [] ->
             case name of

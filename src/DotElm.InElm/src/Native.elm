@@ -217,6 +217,18 @@ primitive kind =
             ""
 
 
+{-| Elm's own package has a case for this type that no value has.
+-}
+isBytes : Type -> Bool
+isBytes kind =
+    case kind of
+        Named name _ ->
+            dotted name == "Bytes.Bytes" && String.startsWith "elm/bytes@" name.home.package
+
+        _ ->
+            False
+
+
 keyOf : Type -> String
 keyOf kind =
     let
@@ -379,6 +391,9 @@ equal env kind one other state =
 
     else if primitive kind == "String" then
         ( "text_eq(" ++ commas [ one, other ] ++ ")", state )
+
+    else if isBytes kind then
+        ( "bytes_eq(" ++ commas [ one, other ] ++ ")", state )
 
     else if isVariable kind then
         ( undecided, state )
@@ -744,7 +759,11 @@ showingBody env kind state =
             state |> line ("return " ++ undecided)
 
         _ ->
-            showNamed env kind state
+            if isBytes kind then
+                state |> line "return show_bytes(a)"
+
+            else
+                showNamed env kind state
 
 
 {-| The parts of a tuple or a record, which has names for them.
@@ -868,7 +887,7 @@ needsBrackets env kind value =
     if primitive kind == "Char" then
         value ++ " == ' '"
 
-    else if List.member (primitive kind) [ "Int", "Float", "Bool", "Order", "String" ] then
+    else if isBytes kind || List.member (primitive kind) [ "Int", "Float", "Bool", "Order", "String" ] then
         "0"
 
     else
@@ -2432,7 +2451,7 @@ empty =
 
 textOf : List Int -> List ( String, String ) -> AllWritten -> String
 textOf values names done =
-    [ [ "runtime", "files", "shown", "terminal", "connection" ]
+    [ [ "runtime", "files", "shown", "bytes", "terminal", "connection" ]
         |> List.map (\name -> "#include \"" ++ name ++ ".h\"\n")
     , values |> List.map (\id -> "static V " ++ global id ++ ";\n")
     , List.reverse done.rows

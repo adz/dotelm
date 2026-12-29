@@ -30,6 +30,7 @@ Elm's own packages are unchanged. The rest of this page says where they do not b
 ## elm/bytes
 
 Two `Bytes` are equal when they hold the same bytes. In a browser the comparison says nothing useful.
+`0 / 0` is always written with the same bytes, `7F C0 00 00` as a `float32`.
 
 ## elm/parser
 

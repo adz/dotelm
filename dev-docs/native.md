@@ -173,6 +173,13 @@ answers that `ElmNativeTests` has for the samples, which were written down befor
 A list, a tuple or a constructor whose parts are all written in the code, as `Add 5`, is there when the program starts.
 It is a row of words in the C, so nothing is made while the program runs. Not when a `Float` is in it, or a record.
 
+## Bytes
+
+`Bytes` is a block in `bytes.h`: how many there are, and they themselves. An encoder writes into a block that nobody else
+has yet. A decoder that runs out of bytes, or gives up, jumps from wherever it is to `bytes_decode`, which gives
+`Nothing`. That jump never leaves a thread, since Elm's package lets no decoder reach the bytes of another from inside a
+list that several cores work on. A part of a block is a copy of it, where .NET refers to the whole.
+
 ## Programs with effects
 
 `Terminal`, `FileSystem` and `Connection`, which is TCP, work in C. A program is `Compiler.compiled` and `native/program.c` after it.

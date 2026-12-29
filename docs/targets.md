@@ -30,7 +30,8 @@ Elm called from C# or F# can also be built with that project: see `ElmProject` i
 | elm/core without tasks | yes | yes |
 | elm/random, as a `Generator` with a `Seed` | yes | yes |
 | `Url.Builder` | yes | paths, but no queries yet |
-| elm/json, bytes and file, and `Url.Parser` | yes | not yet |
+| elm/bytes | yes | yes |
+| elm/json and file, and `Url.Parser` | yes | not yet |
 | `Terminal`, `FileSystem`, `Files` | yes | yes, including on Windows |
 | `Connection` (TCP) | yes | Linux only |
 | `Time.now`, `Time.here`, `Process.sleep` | yes | yes |
