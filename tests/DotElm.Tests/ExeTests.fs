@@ -170,11 +170,20 @@ let ``C# on NET 8 calls Elm, with the libraries of the tool`` () =
         File.Delete(Path.Combine(folder, "shop", "src", "Main.elm"))
         write
             "shop/src/Told.elm"
-            """module Told exposing (said, waited)
+            """module Told exposing (Reading, said, twice, waited)
 
 import Dict
 import Json.Encode as Encode
 import Task exposing (Task)
+
+
+type alias Reading =
+    { level : Int, new : Bool }
+
+
+twice : Reading -> Reading
+twice reading =
+    { reading | level = reading.level * 2 }
 
 
 said : Int -> String
@@ -194,8 +203,15 @@ waited number =
             """System.Console.WriteLine($"{System.Environment.Version.Major} {Told.said(3)}");
 var waited = await DotElm.Core.Work.Run(Told.waited(21), DotElm.Services.None);
 System.Console.WriteLine(((DotElm.Core.Result<string, long>.Ok)waited).Item0);
+Told.Reading twice = Told.twice(new Told.Reading { level = 4, @new = true });
+System.Console.WriteLine($"{twice.level} {twice.@new}");
 """
         run folder Environment.ProcessPath [] [ "build"; "caller"; "-o"; "out"; "-nologo"; "-v"; "q" ] |> succeeds
         let code, output, errors = run folder (Path.Combine(folder, "out", "Caller")) [] []
         succeeds (code, output, errors)
-        Assert.Equal("8 {\"z\":3,\"a\":{\"half\":0.5}}\n42\n", output))
+        Assert.Equal("8 {\"z\":3,\"a\":{\"half\":0.5}}\n42\n8 True\n", output)
+        write "caller/Program.cs" "System.Console.WriteLine(Told.twice(new Told.Reading { @new = true }).level);"
+        let code, output, _ =
+            run folder Environment.ProcessPath [] [ "build"; "caller"; "-o"; "out"; "-nologo"; "-v"; "q" ]
+        Assert.NotEqual(0, code)
+        Assert.Contains("error CS9035: Required member 'Told.Reading.level' must be set", output))

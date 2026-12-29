@@ -1,4 +1,4 @@
-module Shop exposing (Line, Order(..), checkout, describe, largest, total)
+module Shop exposing (Line, Order(..), checkout, cost, dearest, describe, largest, total)
 
 import Money exposing (Currency)
 import Stock
@@ -24,9 +24,19 @@ lines order =
             found
 
 
+cost : Line -> Int
+cost line =
+    line.pence * line.count
+
+
 total : Order -> Int
 total order =
-    List.sum (List.map (\line -> line.pence * line.count) (lines order))
+    List.sum (List.map cost (lines order))
+
+
+dearest : Order -> Maybe Line
+dearest order =
+    lines order |> List.sortBy cost |> List.reverse |> List.head
 
 
 {-| Something worked out when the program starts, which a caller does not have to know.

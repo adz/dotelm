@@ -79,20 +79,15 @@ public static class Assembler
             {
                 var signature = references.Field(field.Type.Of(text));
                 rows.AddFieldDefinition((FieldAttributes)field.Attributes, rows.GetOrAddString(field.Name), signature);
-                Known(new Own(MetadataTokens.FieldDefinitionHandle(fields++), signature, 0, 0), field.Name, field.Id);
+                field.Own = new Own(MetadataTokens.FieldDefinitionHandle(fields++), signature, 0, 0);
+                Known(field.Own, field.Name, field.Id);
             }
             foreach (var method in item.Methods)
             {
                 var isStatic = (method.Attributes & 0x10) != 0;
-                var returns = method.Returns.Of(text);
-                var signature = references.Method(
-                    isStatic,
-                    method.Count,
-                    method.Takes.Of(text),
-                    returns,
-                    out var takes
-                );
-                var leaves = returns is "void" ? 0 : 1;
+                var gives = method.Returns.Of(text);
+                var signature = references.Method(isStatic, method.Count, method.Takes.Of(text), gives, out var takes);
+                var leaves = gives is "void" ? 0 : 1;
                 if (!isStatic)
                     takes++;
                 method.Own = new Own(MetadataTokens.MethodDefinitionHandle(methods++), signature, takes, leaves);
@@ -169,6 +164,7 @@ public static class Assembler
             var item = classes[index];
             var self = MetadataTokens.TypeDefinitionHandle(index + 2);
             generic.Add((self, item.Count, item.Needs));
+            Required(self, item, rows, references);
             foreach (
                 var contract in item
                     .Implements.Select(contract => references.Type(contract.Of(text)))
@@ -206,6 +202,19 @@ public static class Assembler
                 foreach (var need in needs.Where(need => need.Index == index))
                     rows.AddGenericParameterConstraint(made, references.Type(need.Type.Of(text)));
             }
+    }
+
+    /// <summary>Tells C# which fields a new object has to be given.</summary>
+    static void Required(TypeDefinitionHandle self, ClassText item, MetadataBuilder rows, References references)
+    {
+        var fields = item.Fields.Where(field => field.IsRequired).Select(field => field.Own.Handle).ToArray();
+        if (fields.Length == 0)
+            return;
+        var attribute = references.Member("System.Runtime.CompilerServices.RequiredMemberAttribute").Token;
+        // Version 1, and no named arguments.
+        var nothing = rows.GetOrAddBlob((byte[])[1, 0, 0, 0]);
+        foreach (var owner in fields.Prepend(self))
+            rows.AddCustomAttribute(owner, MetadataTokens.EntityHandle(attribute), nothing);
     }
 
     static byte[] Image(

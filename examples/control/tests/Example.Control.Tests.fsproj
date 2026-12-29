@@ -13,6 +13,7 @@
     <Compile Include="JobsTests.fs" />
     <Compile Include="QueueStormTests.fs" />
     <Compile Include="ControlStormTests.fs" />
+    <Compile Include="QuestionStormTests.fs" />
     <Compile Include="RecordingTests.fs" />
     <ProjectReference Include="../../../packages/control/DotElm.Control.fsproj" />
     <ProjectReference Include="settings-library/SettingsPlant.fsproj" />

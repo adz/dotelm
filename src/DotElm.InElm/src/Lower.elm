@@ -2070,6 +2070,7 @@ lowerModule source =
     , conditions = List.concat conditions
     , invariants = invariants
     , types = Dict.values source.types |> List.filterMap (typeDefinition tables)
+    , aliases = Dict.values source.contract.types |> List.filterMap recordAlias
     , definitions = List.map (Tuple.mapSecond (List.map (\( _, _, definition ) -> definition))) groups ++ parts
     , exports = Dict.keys source.contract.values |> Set.fromList
     , externals = done.externals
@@ -2249,6 +2250,16 @@ invariantOf tables scope head state =
 textAt : Range -> String -> String
 textAt (Range start _ _ end _ _) text =
     String.slice start end text
+
+
+recordAlias : TypeInfo -> Maybe Core.RecordAlias
+recordAlias info =
+    case info.shape of
+        Checked.Alias (Checked.Record fields Nothing) ->
+            Just { name = info.name, parameters = info.parameters, fields = fields }
+
+        _ ->
+            Nothing
 
 
 typeDefinition : Tables -> TypeInfo -> Maybe Core.TypeDefinition

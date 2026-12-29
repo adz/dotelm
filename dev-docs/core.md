@@ -65,6 +65,12 @@ so a function never needs to build one from the other, and a bare `r` is simply 
 field is looked up by name. Record classes and label interfaces belong to the linked image, not to a module, so equal records
 from different modules are one class.
 
+**Names of records.** For .NET code, each record alias that a module exposes is also a class inside the module's class, with
+the alias's parameters. Its fields are `required`, so C# names all of them, and it converts to the record class and back. The
+program itself never uses it. An alias is left out when the program has no classes for what it is made of, because then
+nothing that .NET can call takes one. Rejected: a class for each alias in place of the record class, as aliases with the same
+fields are one type in Elm.
+
 **Generic operations need no hidden arguments.** Equality, comparison, append, display and `number` arithmetic on a type
 parameter call a generic runtime helper. The helper settles built-in types with `typeof(A) == typeof(long)` tests, which the JIT
 and Native AOT resolve while compiling. Other values implement generated runtime interfaces for equality, comparison and display.

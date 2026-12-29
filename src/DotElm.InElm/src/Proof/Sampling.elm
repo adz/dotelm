@@ -214,6 +214,7 @@ adapter bridge pending readers functions =
     , conditions = []
     , invariants = []
     , types = []
+    , aliases = []
     , definitions =
         if List.isEmpty readers then
             [ ( False, functions ) ]
