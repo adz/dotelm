@@ -23,7 +23,7 @@ publish dotelm true
 publish portable false
 
 echo "Making the compiler, which takes a few minutes."
-dotnet artifacts/package-windows/portable/dotelm.dll prepare --for windows
+dotnet artifacts/package-windows/portable/dotelm.dll prepare --for win-x64
 made=artifacts/package-windows/portable/libraries/native/made
 mkdir -p artifacts/package-windows/dotelm/libraries/native/made
 find "$made" -type f \( -name '*.exe' -o -name 'provided-*' ! -name '*.making' \) \

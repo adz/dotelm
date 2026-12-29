@@ -164,9 +164,9 @@ dotelm new DIR [--control]
 ## prepare
 
 ```text
-dotelm prepare [--for windows]
+dotelm prepare [--for SYSTEM]
     Makes the quick compiler, which takes a minute or two and gcc or clang. `build` and `run` use it from then on. The
-    installer does this. With --for windows it also makes the one for Windows, on Linux and with zig.
+    installer does this. With --for it makes the one for win-x64, linux-x64 or linux-arm64, on Linux and with zig.
 ```
 
 ## prove

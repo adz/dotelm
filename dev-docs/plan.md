@@ -13,9 +13,13 @@ and to get an answer matters most, then the speed of programs.
    - *Proving on Debian 12 on arm64.* The z3 for it needs a C library of 2.38. **Open:** is anybody there who proves?
    - *Windows 7.* dotelm itself cannot run there, as .NET 10 does not. What it makes has to: a library for a program on
      .NET 8, on x64 and x86. Microsoft supports no .NET on it, so this is tried and not promised.
+   - *A checker that stays, on Windows,* as on Linux. Without it each check there begins anew.
+   - *Later, Macs with an Apple chip.* Either dotelm runs on macOS itself, which needs its C there and a package for
+     `osx-arm64`, or in Windows for ARM on such a Mac, which runs the programs for x64 but has not been tried. Until
+     then, names of systems and the layout of packages leave room for both.
    - *NuGet packages,* with a version that a project pins: `dotelm` as a .NET tool for who writes Elm, and `DotElm.Build`
      with the compiler for each of these systems for who only builds a C# or F# solution with Elm in it.
-     **Open:** on nuget.org, or a feed of the company?
+     A script makes them into a folder on the same computer and installs from there. **Open:** where they are published later.
 2. **A first release to download,** so that `dotelm upgrade` finds one. The packages, the version and the upgrade are
    built and tested, and a tag publishes them ([acceptance.md](acceptance.md#a-release)). The owner decides when.
 3. **Records with names in C#:** `new Inputs { now = 5 }` for a type alias that a module exposes, and names for the

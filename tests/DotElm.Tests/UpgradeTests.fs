@@ -4,6 +4,7 @@ module DotElm.Tests.UpgradeTests
 open System
 open System.Diagnostics
 open System.IO
+open System.Runtime.InteropServices
 open DotElm.Cli
 open Xunit
 
@@ -49,6 +50,16 @@ let ``each kind of computer takes its own package`` () =
     match Upgrade.release "dotelm-win-x64.zip" arm with
     | Ok _ -> failwith "It took another one."
     | Error problem -> Assert.Contains("has no dotelm-win-x64.zip", problem)
+
+/// Someone with a Mac can have Windows for ARM on it.
+[<Theory>]
+[<InlineData("win", Architecture.X64, "win-x64")>]
+[<InlineData("win", Architecture.Arm64, "win-x64")>]
+[<InlineData("linux", Architecture.X64, "linux-x64")>]
+[<InlineData("linux", Architecture.Arm64, "linux-arm64")>]
+[<InlineData("osx", Architecture.Arm64, "osx-arm64")>]
+let ``a computer takes the programs that it can run`` kind processor expected =
+    Assert.Equal(expected, DotElm.Programs.Bundled.systemOf kind processor)
 
 /// Windows wants it this way, and the workflow Release upgrades there. Here it shows that nothing is lost.
 [<Fact>]

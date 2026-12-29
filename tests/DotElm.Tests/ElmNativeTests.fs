@@ -737,8 +737,21 @@ let ``what a new C compiler refuses goes to the next, and the mistakes of gcc ar
         let missing: Native.CCompiler = { Command = Path.Combine(place, "nowhere"); Options = []; IsNew = false }
         match make "int main(void) { return 0; }" [ missing ] with
         | Error reason ->
-            Assert.StartsWith("A program for Windows is made with zig, which could not be started. Install it", reason)
+            Assert.StartsWith(
+                "A program for another system is made with zig, which could not be started. Install it",
+                reason
+            )
         | Ok() -> failwith "Nothing made a program.")
+
+[<Fact>]
+let ``a system that no compiler can be made for is refused, with those that can`` () =
+    match Native.preparedFor "win-arm64" |> DotElm.Cli.Host.run with
+    | Error reason ->
+        Assert.Equal(
+            "There is no compiler for win-arm64. There can be one for: linux-arm64, linux-x64, win-x64.",
+            reason
+        )
+    | Ok made -> failwith $"It made {made}."
 
 /// The tool with these arguments, when programs are looked for in `path`: its exit code and all that it says.
 let private dotelmIn (path: string) folder (arguments: string list) =

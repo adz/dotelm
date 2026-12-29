@@ -4,7 +4,6 @@ module DotElm.Cli.Upgrade
 open System
 open System.IO
 open System.Reflection
-open System.Runtime.InteropServices
 open System.Security.Cryptography
 open System.Text.Json
 open Axial
@@ -25,9 +24,7 @@ type Release = {
 let Newest = "https://api.github.com/repos/adz/dotelm/releases/latest"
 
 /// What the package for this computer is called. The scripts that make them say the same.
-let package =
-    let processor = (string RuntimeInformation.OSArchitecture).ToLowerInvariant()
-    if OperatingSystem.IsWindows() then $"dotelm-win-{processor}.zip" else $"dotelm-linux-{processor}.tar.gz"
+let package = $"dotelm-{Bundled.system}" + (if OperatingSystem.IsWindows() then ".zip" else ".tar.gz")
 
 /// The version of this tool, and the commit that a package was made from.
 let current, private commit =
@@ -158,6 +155,9 @@ let run (arguments: string list) : int =
     let folder = Path.TrimEndingDirectorySeparator AppContext.BaseDirectory
     let work =
         match arguments with
+        // NuGet writes this file, and it alone may change what is there.
+        | _ when File.Exists(Path.Combine(folder, "DotnetToolSettings.xml")) ->
+            Flow.fail "This dotelm is a .NET tool. `dotnet tool update dotelm` puts a newer one in its place."
         // Only a package knows its commit. The folder of any other tool belongs to whoever builds it.
         | []
         | [ "--from"; _ ] when commit.IsNone ->

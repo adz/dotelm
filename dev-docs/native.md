@@ -80,7 +80,7 @@ The C is one file, and compiling it is the slow part.
 
 ### The compiler on Windows
 
-Nobody needs a C compiler on Windows: `dotelm prepare --for windows` makes `compiler-....exe` on Linux, with
+Nobody needs a C compiler on Windows: `dotelm prepare --for win-x64` makes `compiler-...-win-x64.exe` on Linux, with
 [Zig](https://ziglang.org), and `scripts/package-windows.sh` puts it in a package. Zig holds Clang and all that a program for
 Windows needs. MinGW's `gcc` makes one that is half as fast, as it reaches the variables of a thread through a call.
 

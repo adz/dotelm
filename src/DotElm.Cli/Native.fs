@@ -99,13 +99,13 @@ let private noCompiler =
     + "`sudo dnf install gcc` or `sudo apt install gcc`."
 
 let internal noZig =
-    "A program for Windows is made with zig, which could not be started. Install it, as with `mise use zig`, or from "
-    + "https://ziglang.org/download."
+    "A program for another system is made with zig, which could not be started. Install it, as with `mise use zig`, "
+    + "or from https://ziglang.org/download."
 
 /// The compiler for Windows is made elsewhere, so that nobody needs a C compiler there.
 let private noneForWindows (program: string) =
     $"This dotelm lacks its compiler for Windows, {program}. Install a package that was made for Windows, or run "
-    + "`dotelm prepare --for windows` on Linux and copy the file."
+    + "`dotelm prepare --for win-x64` on Linux and copy the file."
 
 /// A C compiler. What a new one refuses goes to the next, and what gcc or clang refuses is a mistake of ours.
 type internal CCompiler = { Command: string; Options: string list; IsNew: bool }
@@ -116,10 +116,21 @@ let private usual = [ for name in [ "gcc"; "clang" ] -> { Command = name; Option
 /// functions, which `deep.h` looks for.
 let private forItself = { Command = "ftlc"; Options = [ "-g" ]; IsNew = true } :: usual
 
-/// Clang with all that a program for Windows needs, on any system. With `-s` it writes no file for a debugger.
-let private forWindows = [
-    { Command = "zig"; Options = [ "cc"; "-target"; "x86_64-windows-gnu"; "-s" ]; IsNew = false }
-]
+/// The systems that a package has a compiler for, as .NET calls them, and as zig does: Clang with all that a program
+/// for another system needs. Those for Linux have the C library in them, so they run on any. With `-s` there is no file
+/// for a debugger beside the one for Windows.
+let private systems =
+    Map [
+        "win-x64", [ "-target"; "x86_64-windows-gnu"; "-s" ]
+        "linux-x64", [ "-target"; "x86_64-linux-musl" ]
+        "linux-arm64", [ "-target"; "aarch64-linux-musl" ]
+    ]
+
+let private forSystem options = [ { Command = "zig"; Options = "cc" :: options; IsNew = false } ]
+
+/// What the compiler that a package brings for a system is called.
+let private broughtFor (system: string) (program: string) =
+    $"{program}-{system}" + (if system.StartsWith "win" then ".exe" else "")
 
 /// Runs the first of these C compilers that is installed. When none is, `missing` is told.
 let rec internal runFirst missing (compilers: CCompiler list) (arguments: string list) : Flow<Host, string, unit> =
@@ -139,7 +150,7 @@ let rec internal runFirst missing (compilers: CCompiler list) (arguments: string
 let private step (name: string) (work: Flow<Host, string, 'made>) = Activity.traceOn Timing.source name work
 
 /// `made` is a program in C, and `rest` the file with what is written by hand after it.
-let private compileC compilers effort (made: string) rest (out: string) : Flow<Host, string, unit> = flow {
+let private compileC (compilers: CCompiler list) effort (made: string) rest (out: string) : Flow<Host, string, unit> = flow {
     let! rest =
         match rest with
         | Some name -> wholeFile (Path.Combine(code, name))
@@ -153,7 +164,7 @@ let private compileC compilers effort (made: string) rest (out: string) : Flow<H
         flow {
             do! FileSystem.writeAllText source (made + "\n" + rest) |> Flow.mapError string
             do!
-                runFirst (if compilers = forWindows then noZig else noCompiler) compilers arguments
+                runFirst (if compilers.Head.Command = "zig" then noZig else noCompiler) compilers arguments
                 |> step "the C compiler"
             // It gets its name when all of it is there, so a program that runs keeps its old file.
             do! FileSystem.moveFile program out true |> Flow.mapError string
@@ -183,7 +194,7 @@ let private once (work: Flow<Host, string, 'found>) : Flow<Host, string, 'found>
                 before.Value <- Some found
                 found))
 
-/// Where this version of the compiler is, or will be, without the ending that Windows wants. Its name takes some 15 ms,
+/// Where this version of the compiler is, or will be, when it is made here. Its name takes some 15 ms,
 /// and every question needs it.
 let private place: Flow<Host, string, Given list * string> =
     once
@@ -292,10 +303,12 @@ let private ownC (own: Given list) : Flow<Host, string, string> = flow {
 /// compiler is told: with less, the program is there sooner and runs slower.
 let compilerWith (effort: string) : Flow<Host, string, string> = flow {
     let! own, program = place
-    if OperatingSystem.IsWindows() then
-        let program = program + ".exe"
-        let! there = FileSystem.fileExists program |> Flow.mapError string
-        return! if there then Flow.succeed program else Flow.fail (noneForWindows program)
+    let brought = broughtFor Bundled.system program
+    let! isBrought = FileSystem.fileExists brought |> Flow.mapError string
+    if isBrought then
+        return brought
+    elif OperatingSystem.IsWindows() then
+        return! Flow.fail (noneForWindows brought)
     else
         let make = flow {
             let! made = ownC own |> step "the compiler in Elm, for the first time"
@@ -309,16 +322,21 @@ let compiler = compilerWith "-O1"
 /// Makes everything that this tool puts into its own folder, which can be one that nobody may write to later.
 let prepared: Flow<Host, string, string> = builtIn |> Flow.bind (fun _ -> compiler)
 
-/// Makes the compiler for Windows too, and says where it is.
-let preparedForWindows: Flow<Host, string, string> = flow {
-    let! _ = prepared
-    let! own, program = place
-    let make program = flow {
-        let! made = ownC own
-        do! compileC forWindows "-O1" made (Some "compiler.c") program
-    }
-    let program = program + ".exe"
-    return! madeOnce program (make program)
+/// Makes the compiler for another system too, or for older ones of this kind, and says where it is.
+let preparedFor (system: string) : Flow<Host, string, string> = flow {
+    match Map.tryFind system systems with
+    | None ->
+        let known = systems.Keys |> String.concat ", "
+        return! Flow.fail $"There is no compiler for {system}. There can be one for: {known}."
+    | Some options ->
+        let! _ = builtIn
+        let! own, program = place
+        let program = broughtFor system program
+        let make = flow {
+            let! made = ownC own
+            do! compileC (forSystem options) "-O1" made (Some "compiler.c") program
+        }
+        return! madeOnce program make
 }
 
 /// Writes the present compiler to a file as the last one that was good.
