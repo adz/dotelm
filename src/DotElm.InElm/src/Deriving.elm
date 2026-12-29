@@ -179,7 +179,9 @@ told derived error =
 
 {-| What libraries wrote for the types of a module, each with the name of the type and of the library.
 -}
-codeOf : { source | text : String, derived : List Written } -> List { typeName : String, library : String, code : String }
+codeOf :
+    { source | text : String, derived : List Written }
+    -> List { typeName : String, library : String, code : String }
 codeOf { text, derived } =
     let
         good =
@@ -250,7 +252,9 @@ shapeIn rules (At _ declaration) =
                             record
                                 [ ( "name", Words name )
                                 , ( "shape", found )
-                                , ( "rules", rules |> List.filter (Tuple.first >> (==) name) |> List.map Tuple.second |> Items )
+                                , ( "rules"
+                                  , rules |> List.filter (Tuple.first >> (==) name) |> List.map Tuple.second |> Items
+                                  )
                                 ]
                         )
 

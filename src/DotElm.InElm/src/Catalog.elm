@@ -400,7 +400,12 @@ sourceIn files package folder name =
             folder ++ "/src/" ++ String.join "/" name ++ ".elm"
 
         source text =
-            { home = { package = package, name = name }, path = path, text = text, tree = Parsing.parse text, derived = [] }
+            { home = { package = package, name = name }
+            , path = path
+            , text = text
+            , tree = Parsing.parse text
+            , derived = []
+            }
     in
     Dict.get path files |> Result.fromMaybe path |> Result.map source
 

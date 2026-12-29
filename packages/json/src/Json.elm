@@ -181,7 +181,10 @@ ofRecord name fields rules =
                 ++ [ writeRecord name found ]
                 |> String.join "\n\n\n"
     in
-    fields |> all needs |> Result.map (\found -> "import Json.Decode\nimport Json.Encode\nimport Json\nimport Dict\n\n\n" ++ parts found)
+    fields
+        |> all needs
+        |> Result.map
+            (\found -> "import Json.Decode\nimport Json.Encode\nimport Json\nimport Dict\n\n\n" ++ parts found)
 
 
 type alias Ready =
@@ -275,7 +278,9 @@ ofCases : String -> List Derive.Case -> Result String String
 ofCases name cases =
     let
         plain =
-            cases |> List.filter (.kinds >> List.isEmpty) |> List.map (\one -> $"( {quoted (lower one.name)}, {one.name} )")
+            cases
+                |> List.filter (.kinds >> List.isEmpty)
+                |> List.map (\one -> $"( {quoted (lower one.name)}, {one.name} )")
 
         reader one =
             all readerOf one.kinds
@@ -290,7 +295,9 @@ ofCases name cases =
                                     |> List.indexedMap
                                         (\index item -> $" |> Json.and (Json.Decode.index {index} ({item}))")
                                     |> String.concat
-                                    |> (\steps -> $"( {quoted (lower one.name)}, Json.Decode.succeed {one.name}{steps} )")
+                                    |> (\steps ->
+                                            $"( {quoted (lower one.name)}, Json.Decode.succeed {one.name}{steps} )"
+                                       )
                     )
 
         writer one =
@@ -315,7 +322,9 @@ ofCases name cases =
                                         String.join ", " writers
                                 in
                                 branch (one.name ++ names)
-                                    $"Json.Encode.object [ ( {quoted (lower one.name)}, Json.Encode.list identity [ {values} ] ) ]"
+                                    ($"Json.Encode.object [ ( {quoted (lower one.name)}, "
+                                        ++ $"Json.Encode.list identity [ {values} ] ) ]"
+                                    )
                     )
 
         branch pattern value =
@@ -325,7 +334,8 @@ ofCases name cases =
             [ "import Json.Decode\nimport Json.Encode\nimport Json\nimport Dict\n\n"
             , $"{lower name}FromJson : Json.Decode.Decoder {name}"
             , $"{lower name}FromJson ="
-            , $"    Json.Decode.lazy \n        (\\_ ->\n            Json.oneOf\n                {longList plain}\n                {longList readers}\n        )\n\n"
+            , "    Json.Decode.lazy \n        (\\_ ->\n            Json.oneOf"
+            , $"                {longList plain}\n                {longList readers}\n        )\n\n"
             , $"{lower name}ToJson : {name} -> Json.Encode.Value"
             , $"{lower name}ToJson it ="
             , "    case it of"
@@ -363,7 +373,9 @@ writing depth value kind =
     in
     case kind of
         Named "Maybe" [ one ] ->
-            one |> inside (\text -> $"({value} |> Maybe.map (\\{item} -> {text}) |> Maybe.withDefault Json.Encode.null)")
+            one
+                |> inside
+                    (\text -> $"({value} |> Maybe.map (\\{item} -> {text}) |> Maybe.withDefault Json.Encode.null)")
 
         Named "List" [ one ] ->
             one |> inside (\text -> $"({value} |> List.map (\\{item} -> {text}) |> Json.Encode.list identity)")
@@ -474,7 +486,8 @@ written kind =
             Ok name
 
         Named name items ->
-            all written items |> Result.map (\found -> found |> List.map (\one -> $"({one})") |> (::) name |> String.join " ")
+            all written items
+                |> Result.map (\found -> found |> List.map (\one -> $"({one})") |> (::) name |> String.join " ")
 
         Tuple items ->
             all written items |> Result.map (\found -> $"( {String.join ", " found} )")

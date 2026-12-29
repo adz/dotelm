@@ -14,8 +14,8 @@ dotelm docs                      what there is to use; dotelm docs Dict for one 
 dotelm build --project . --out FILE    makes a .NET library; with --as exe a program that runs by itself, and with
                                  --target c one without any .NET
 
-Also: approve, bind, convert, derived, effects, inspect, language-server, mcp, messages, mutate, prepare, prove, replay, serve,
-test and upgrade.
+Also: approve, bind, convert, derived, effects, inspect, language-server, mcp, messages, mutate, prepare, prove, replay,
+serve, test and upgrade.
 dotelm COMMAND --help tells all of one, and dotelm --version which dotelm this is.
 ```
 

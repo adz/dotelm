@@ -561,9 +561,9 @@ builtIns =
             String.words names |> List.map (\name -> ( name, count ))
     in
     [ having 1 "Basics.not Basics.toFloat Basics.round Basics.floor Basics.ceiling Basics.truncate Basics.isNaN"
-    , having 1 "Basics.isInfinite Basics.sqrt Char.toCode Char.fromCode Char.toUpper Char.toLower List.length List.reverse"
-    , having 1 "List.fromArray List.toArray String.length String.reverse String.words String.lines String.toUpper"
-    , having 1 "String.toLower String.trim String.trimLeft String.trimRight String.toInt String.toFloat"
+    , having 1 "Basics.isInfinite Basics.sqrt Char.toCode Char.fromCode Char.toUpper Char.toLower List.length"
+    , having 1 "List.reverse List.fromArray List.toArray String.length String.reverse String.words String.lines"
+    , having 1 "String.toUpper String.toLower String.trim String.trimLeft String.trimRight String.toInt String.toFloat"
     , having 1 "String.fromNumber String.fromList String.toList String.uncons"
     , having 2 "Basics.add Basics.sub Basics.mul Basics.fdiv Basics.idiv Basics.modBy Basics.remainderBy Basics.and"
     , having 2 "Basics.or Basics.xor Utils.append Utils.compare Utils.equal Utils.notEqual Utils.lt Utils.le Utils.gt"

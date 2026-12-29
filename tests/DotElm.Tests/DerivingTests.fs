@@ -26,7 +26,8 @@ type alias Line =
 let private library (body: string) =
     source
         "Library"
-        $"module Library exposing (derive)\n\nimport Derive\n\n\nderive : Derive.Type -> Result String String\nderive described =\n    {body}\n"
+        ("module Library exposing (derive)\n\nimport Derive\n\n\n"
+         + $"derive : Derive.Type -> Result String String\nderive described =\n    {body}\n")
 
 let private mistakes sources =
     errorsOf sources |> List.map (fun error -> error.Code, error.Range.Start.Line, error.Found)
@@ -43,7 +44,9 @@ let ``what a library writes can be used like any other code`` () =
     let main =
         source
             "Main"
-            "module Main exposing (..)\n\nimport Line\n\n\nshown : String\nshown =\n    case Line.lineFrom \"bolt\" 3 of\n        Ok line ->\n            Line.lineShown line\n\n        Err reason ->\n            reason\n"
+            ("module Main exposing (..)\n\nimport Line\n\n\nshown : String\nshown =\n"
+             + "    case Line.lineFrom \"bolt\" 3 of\n        Ok line ->\n            Line.lineShown line\n\n"
+             + "        Err reason ->\n            reason\n")
     Assert.Empty(errorsOf [ show; source "Line" (lineWith "Show"); main ])
     Assert.Equal("bolt 3", said own [ show; source "Line" (lineWith "Show"); main ] "evaluated Main.shown")
 
@@ -55,7 +58,8 @@ let ``what a library writes can be used like any other code`` () =
 [<InlineData("Ok (String.fromFloat (sin 1))", "Basics.sin can't be used while a project is compiled")>]
 let ``a library that gives no code is told where it is named`` (body: string) (found: string) =
     let endless =
-        "\n\nendless : Derive.Type -> Result String String\nendless described =\n    endless described\n\n\ndeep : Int -> Int\ndeep n =\n    if n == 0 then\n        0\n\n    else\n        1 + deep (n - 1)\n"
+        "\n\nendless : Derive.Type -> Result String String\nendless described =\n    endless described\n"
+        + "\n\ndeep : Int -> Int\ndeep n =\n    if n == 0 then\n        0\n\n    else\n        1 + deep (n - 1)\n"
     let written = library body
     let library = { written with Text = written.Text + endless }
     Assert.Equal<(string * int * string) list>(
@@ -111,7 +115,13 @@ type Payment =
 
 type alias Order =
     deriving Json
-    { id : Int, note : Maybe String, payment : Payment, prices : Dict String Float, at : ( Int, Bool ), codes : List Int }
+    { id : Int
+    , note : Maybe String
+    , payment : Payment
+    , prices : Dict String Float
+    , at : ( Int, Bool )
+    , codes : List Int
+    }
 """
 
 let private good =
@@ -121,7 +131,8 @@ let private good =
 [<Theory>]
 [<InlineData("",
              "",
-             """{"id":7,"note":null,"payment":{"split":[2,{"card":"12"}]},"prices":{"bolt":1.5},"at":[1,true],"codes":[1,2]}""")>]
+             """{"id":7,"note":null,"payment":{"split":[2,{"card":"12"}]},"""
+             + """"prices":{"bolt":1.5},"at":[1,true],"codes":[1,2]}""")>]
 [<InlineData("card", "cheque", "json.payment.split[1]")>]
 [<InlineData("card", "cheque", "Expecting one of: cash, card, split")>]
 [<InlineData("1.5", "true", "json.prices.bolt")>]
@@ -133,7 +144,10 @@ let ``Json reads and writes a type`` (from: string) (into: string) (expected: st
     let main =
         source
             "Main"
-            $"module Main exposing (..)\n\nimport Json\nimport Shop\n\n\nit : String\nit =\n    case Json.read Shop.orderFromJson \"{quoted}\" of\n        Ok order ->\n            Json.write Shop.orderToJson order\n\n        Err reason ->\n            reason\n"
+            ("module Main exposing (..)\n\nimport Json\nimport Shop\n\n\nit : String\nit =\n"
+             + $"    case Json.read Shop.orderFromJson \"{quoted}\" of\n"
+             + "        Ok order ->\n            Json.write Shop.orderToJson order\n\n"
+             + "        Err reason ->\n            reason\n")
     let found, _ = (Generated.running [ shop; main ]).Value("Main", "it")
     Assert.Contains(expected, string found)
 
@@ -143,7 +157,8 @@ let ``Json refuses what breaks a rule`` () =
     let main =
         source
             "Main"
-            "module Main exposing (..)\n\nimport Json\nimport Shop\n\n\nit : Result String Shop.Line\nit =\n    Json.read Shop.lineFromJson \"{\\\"name\\\":\\\"bolt\\\",\\\"count\\\":0}\"\n"
+            ("module Main exposing (..)\n\nimport Json\nimport Shop\n\n\nit : Result String Shop.Line\nit =\n"
+             + "    Json.read Shop.lineFromJson \"{\\\"name\\\":\\\"bolt\\\",\\\"count\\\":0}\"\n")
     let shown = (Generated.running [ shop; main ]).Show("Main", "it")
     Assert.StartsWith("Err", shown)
     Assert.Contains("count >= 1", shown)

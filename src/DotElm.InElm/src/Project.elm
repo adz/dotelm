@@ -1145,7 +1145,10 @@ checkOne plan before imported cycle item =
             in
             { dependency = found.dependency
             , origins = valuesOf resolved
-            , errors = found.errors |> GapRules.told importedPage (pageOf item.source resolved) |> List.map (Deriving.told item.source.derived)
+            , errors =
+                found.errors
+                    |> GapRules.told importedPage (pageOf item.source resolved)
+                    |> List.map (Deriving.told item.source.derived)
             , core =
                 if plan.needsCore then
                     coreOf plan before item.source context found
