@@ -100,8 +100,9 @@ suite =
 
 
 save : String -> Task String String
-save name =
-    Orders.add name |> Task.map (\_ -> name)
+save name = do
+    Orders.add name
+    Task.succeed name
 ```
 
 These are the seeds from 1 to 200, so two runs give the same answer. `--seed 1000` takes those from 1000 to 1199

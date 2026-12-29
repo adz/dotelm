@@ -21,7 +21,7 @@ let ``formatting moves condition comments and adds type separation`` () =
 [<Fact>]
 let ``formatting lays out a condition like other Elm`` () =
     let input =
-        "module Account exposing (Account, keep)\ntype Account=Account Int\ninvariant (Account number) -> number>=0\nkeep number =\n  requires\n    number>0\n  ensures result==number\n  number\n"
+        "module Account exposing (Account, keep)\ntype Account =\n    invariant (Account number) -> number>=0\n    | Account Int\nkeep number =\n  requires\n    number>0\n  ensures result==number\n  number\n"
     let outcome = Format.formatText input |> Host.get
     Assert.Equal(None, outcome.Problem)
     Assert.Equal(None, outcome.Left)
@@ -34,31 +34,42 @@ let ``formatting lays out a condition like other Elm`` () =
 [<Fact>]
 let ``condition formatting permits the same exposing sort as ordinary Elm`` () =
     let input =
-        "module Account exposing (keep, Account)\ntype Account = Account Int\ninvariant _ -> True\nkeep number =\n    ensures result == number\n    number\n"
+        "module Account exposing (keep, Account)\ntype Account =\n    invariant _ -> True\n    | Account Int\nkeep number =\n    ensures result == number\n    number\n"
     let outcome = Format.formatText input |> Host.get
     Assert.Equal(None, outcome.Left)
     Assert.Equal(None, outcome.Problem)
     Assert.StartsWith("module Account exposing (Account, keep)", outcome.Text)
     Assert.Equal(outcome.Text, (Format.formatText outcome.Text |> Host.get).Text)
 
+/// Each rule on its own line below the `=`. A `|` before the first case stays when it was written, and only then.
 [<Theory>]
-[<InlineData("invariant (T number) -> number > 0\n")>]
-[<InlineData("invariant (T number) ->\n    number > 0\n")>]
-[<InlineData("invariant (T number) -> number > 0\ninvariant (T number) ->\n    number < 10\n")>]
-let ``formatting attaches invariants directly to their type`` invariant =
-    for separation in [ "\n"; "\n\n\n" ] do
-        let input = "module Main exposing (T)\n\ntype T\n    = T Int" + separation + invariant
-        let outcome = Format.formatText input |> Host.get
-        Assert.Equal(None, outcome.Problem)
-        Assert.Equal(None, outcome.Left)
-        Assert.Contains("    = T Int\ninvariant", outcome.Text)
-        Assert.DoesNotContain("\n\ninvariant", outcome.Text)
-        Assert.Equal(outcome.Text, (Format.formatText outcome.Text |> Host.get).Text)
+[<InlineData("type T =\n\n  invariant (T number)->number > 0\n"
+             + "  invariant (T number) ->\n        number < 10\n  | T Int | None",
+             "type T =\n    invariant (T number) -> number > 0\n"
+             + "    invariant (T number) ->\n        number < 10\n    | T Int\n    | None\n")>]
+[<InlineData("type alias T = invariant { count }->count > 0\n               { count : Int }",
+             "type alias T =\n    invariant { count } -> count > 0\n    { count : Int }\n")>]
+[<InlineData("type alias T =\n  -- Never empty.\n  invariant count -> count > 0\n  -- Of boxes.\n  Int",
+             "type alias T =\n    -- Never empty.\n    invariant count -> count > 0\n    -- Of boxes.\n    Int\n")>]
+[<InlineData("type T =\n  -- Never less.\n  invariant (T number) -> number > 0\n  -- The only case.\n  | T Int",
+             "type T =\n    -- Never less.\n    invariant (T number) -> number > 0\n"
+             + "    -- The only case.\n    | T Int\n")>]
+[<InlineData("type T = | A | B Int", "type T =\n    | A\n    | B Int\n")>]
+[<InlineData("type T\n    = | A\n    -- Why B.\n    | B -- The last.",
+             "type T =\n    | A\n    -- Why B.\n    | B -- The last.\n")>]
+[<InlineData("type T = -- | no case\n    A | B", "type T\n    = -- | no case\n      A\n    | B\n")>]
+[<InlineData("type T = A | B Int", "type T\n    = A\n    | B Int\n")>]
+let ``a type keeps its rules and its first bar`` (written: string) (expected: string) =
+    let outcome = Format.formatText ("module Main exposing (T)\n\n" + written + "\n\n\none = 1\n") |> Host.get
+    Assert.Equal(None, outcome.Problem)
+    Assert.Equal(None, outcome.Left)
+    Assert.Equal("module Main exposing (T)\n\n\n" + expected + "\n\none =\n    1\n", outcome.Text)
+    Assert.Equal(outcome.Text, (Format.formatText outcome.Text |> Host.get).Text)
 
 [<Fact>]
 let ``formatting an invariant keeps the following definition's documentation attached`` () =
     let input =
-        "module Account exposing (Account, make)\ntype Account=Account Int\ninvariant (Account number) -> number >= 0\n\n{-| Make an account. -}\nmake : Int -> Account\nmake number =\n    requires number >= 0\n    Account number\n"
+        "module Account exposing (Account, make)\ntype Account =\n    invariant (Account number) -> number >= 0\n    | Account Int\n\n{-| Make an account. -}\nmake : Int -> Account\nmake number =\n    requires number >= 0\n    Account number\n"
     let outcome = Format.formatText input |> Host.get
     Assert.Equal(None, outcome.Problem)
     Assert.Equal(None, outcome.Left)
@@ -76,7 +87,25 @@ let ``comment conversion is exactly reversible and leaves standard Elm`` () =
     let folder = Directory.CreateTempSubdirectory("dotelm-conditions-convert-")
     let path = Path.Combine(folder.FullName, "Account.elm")
     let input =
-        "module Account exposing (Account, keep)\r\ntype Account = Account Int\r\ninvariant (Account number) -> number >= 0\r\nkeep number =\r\n    requires\r\n        number > 0\r\n    ensures result == number\r\n    number\r\n"
+        String.concat "\r\n" [
+            "module Account exposing (Account, keep)"
+            "type Account ="
+            "    invariant (Account number) -> number >= 0"
+            "    | Account Int"
+            "type Kind = | First | Second"
+            "keep number ="
+            "    requires"
+            "        number > 0"
+            "    returns same"
+            "    let"
+            "        half ="
+            "            number // 2"
+            ""
+            "        rest = number - half"
+            "    ensures same == half + rest"
+            "    number"
+            ""
+        ]
     try
         File.WriteAllText(path, input)
         Assert.Equal(0, Program.main [| "convert"; "--to-comments"; path |])
@@ -205,6 +234,39 @@ let ``holes, texts with values and needs have a layout`` () =
         "    needs FileSystem, Terminal"
         "    requires name /= \"\""
         "    say $\"Hello {name}: {_}\" _"
+    ]
+
+[<Fact>]
+let ``the names for the rules have a layout`` () =
+    laidOut [
+        "module A exposing (f)"
+        "f name="
+        "  returns (next,outputs)"
+        "  let isLow=name==\"\""
+        "      -- what is empty"
+        "      { first }=outputs"
+        "  ensures isLow||first==next"
+        "  let x=1"
+        "  in (x,name)"
+    ] [
+        "module A exposing (f)"
+        ""
+        ""
+        "f name ="
+        "    returns ( next, outputs )"
+        "    let"
+        "        isLow ="
+        "            name == \"\""
+        ""
+        "        -- what is empty"
+        "        { first } ="
+        "            outputs"
+        "    ensures isLow || first == next"
+        "    let"
+        "        x ="
+        "            1"
+        "    in"
+        "    ( x, name )"
     ]
 
 [<Fact>]

@@ -1,4 +1,4 @@
-module Changes exposing (Change, Edit, edit, lines, possible)
+module Changes exposing (Change, Edit, declarationChildren, edit, expressionChildren, lines, possible)
 
 {-| Every small change that could be made in the project's modules, as source edits.
 -}
@@ -224,7 +224,10 @@ declarationOriginals declaration found =
                             Condition _ expression ->
                                 visit expression inner
 
-                            Needs _ ->
+                            Naming declarations ->
+                                declarations |> List.foldl declarationOriginals inner
+
+                            _ ->
                                 inner
                     )
                     (visit body found)
@@ -357,14 +360,17 @@ declarationChildren declaration =
 
         ConditionedValue _ conditions body ->
             (conditions
-                |> List.filterMap
+                |> List.concatMap
                     (\condition ->
                         case content condition of
                             Condition _ expression ->
-                                Just expression
+                                [ expression ]
 
-                            Needs _ ->
-                                Nothing
+                            Naming declarations ->
+                                declarations |> List.concatMap declarationChildren
+
+                            _ ->
+                                []
                     )
             )
                 ++ [ body ]
@@ -423,7 +429,12 @@ declarationChanges path source declaration =
                                     Condition _ expression ->
                                         visitChanges part Free expression
 
-                                    Needs _ ->
+                                    Naming declarations ->
+                                        declarations
+                                            |> List.concatMap declarationChildren
+                                            |> List.concatMap (visitChanges part Free)
+
+                                    _ ->
                                         []
                             )
             in

@@ -4,6 +4,33 @@ In the package dotelm/control. To use it: `dotelm install dotelm/control`
 
 Runs control logic as a PLC does: read the inputs, work out the outputs, write them, at a fixed interval.
 
+    main : Task String ()
+    main =
+        Control.run
+            { every = 100
+            , limit = 50
+            , keep = 0
+            , read = Plant.level
+            , scan = Tank.scan
+            , write = Plant.setHeater
+            , safe = False
+            , down = \_ -> []
+            , retry = 1000
+            , start = Tank.start
+            }
+
+## run
+
+```elm
+run : Loop inputs state outputs -> Task String ()
+```
+
+Writes the safe outputs, then scans for ever. When reading or writing fails or takes longer than the limit, it goes
+`down` to the safe outputs, says what went wrong, and tries again after `retry`.
+
+When the logic itself fails or takes too long, or `retry` is 0, it makes the outputs safe and ends with what went wrong.
+When it is stopped it makes them safe too.
+
 ## Loop
 
 ```elm
@@ -21,7 +48,7 @@ type alias Loop inputs state outputs =
     }
 ```
 
-What a controller is made of.
+The record that [`Control.run`](#run) takes. You only need its name for a type annotation.
 
   - `every` is the time from one scan to the next, and `limit` the longest that one scan may take, both in milliseconds.
   - `keep` is for how many milliseconds the last scans are remembered. After a fault they are saved in the folder
@@ -32,18 +59,6 @@ What a controller is made of.
     when the pump must stop before the valve closes. With `\_ -> []` there are none.
   - `retry` is how many milliseconds to wait after reading or writing failed or took too long. Then it goes on from the
     state it had. With 0 the loop ends instead.
-
-## run
-
-```elm
-run : Loop inputs state outputs -> Task String ()
-```
-
-Writes the safe outputs, then scans for ever. When reading or writing fails or takes longer than the limit, it goes
-`down` to the safe outputs, says what went wrong, and tries again after `retry`.
-
-When the logic itself fails or takes too long, or `retry` is 0, it makes the outputs safe and ends with what went wrong.
-When it is stopped it makes them safe too.
 
 ## simulate
 

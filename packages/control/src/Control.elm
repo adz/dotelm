@@ -1,11 +1,26 @@
 module Control exposing
-    ( Loop, run, simulate
+    ( run, Loop, simulate
     , now, Question, question, ask, answer
     )
 
 {-| Runs control logic as a PLC does: read the inputs, work out the outputs, write them, at a fixed interval.
 
-@docs Loop, run, simulate
+    main : Task String ()
+    main =
+        Control.run
+            { every = 100
+            , limit = 50
+            , keep = 0
+            , read = Plant.level
+            , scan = Tank.scan
+            , write = Plant.setHeater
+            , safe = False
+            , down = \_ -> []
+            , retry = 1000
+            , start = Tank.start
+            }
+
+@docs run, Loop, simulate
 
 
 # Slow devices, when the logic says so
@@ -19,7 +34,19 @@ import Control.Question
 import Task exposing (Task)
 
 
-{-| What a controller is made of.
+{-| Writes the safe outputs, then scans for ever. When reading or writing fails or takes longer than the limit, it goes
+`down` to the safe outputs, says what went wrong, and tries again after `retry`.
+
+When the logic itself fails or takes too long, or `retry` is 0, it makes the outputs safe and ends with what went wrong.
+When it is stopped it makes them safe too.
+
+-}
+run : Loop inputs state outputs -> Task String ()
+run loop =
+    Control.Loop.run loop
+
+
+{-| The record that [`Control.run`](#run) takes. You only need its name for a type annotation.
 
   - `every` is the time from one scan to the next, and `limit` the longest that one scan may take, both in milliseconds.
   - `keep` is for how many milliseconds the last scans are remembered. After a fault they are saved in the folder
@@ -44,18 +71,6 @@ type alias Loop inputs state outputs =
     , retry : Int
     , start : state
     }
-
-
-{-| Writes the safe outputs, then scans for ever. When reading or writing fails or takes longer than the limit, it goes
-`down` to the safe outputs, says what went wrong, and tries again after `retry`.
-
-When the logic itself fails or takes too long, or `retry` is 0, it makes the outputs safe and ends with what went wrong.
-When it is stopped it makes them safe too.
-
--}
-run : Loop inputs state outputs -> Task String ()
-run loop =
-    Control.Loop.run loop
 
 
 {-| The milliseconds that have passed since some moment before the program began. Setting the computer's clock does not

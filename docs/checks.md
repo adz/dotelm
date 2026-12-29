@@ -8,9 +8,9 @@ specialised. Expose only laws, not Bool-returning helpers.
 module Arithmetic exposing (increment)
 
 increment : Int -> Bool
-increment n =
-    if n < 9223372036854775807 then
-        n + 1 > n
+increment number =
+    if number < 9223372036854775807 then
+        number + 1 > number
     else
         True
 ```
@@ -40,7 +40,7 @@ A rule takes more work than a test. Write one where a mistake costs much, and te
 
 | What must hold | Where to write it |
 | --- | --- |
-| Of every value of a type | `invariant` after a type alias or a type that hides its constructors |
+| Of every value of a type | `invariant` in a type alias or a type that hides its constructors |
 | Of what a function gives | `ensures`, before its body |
 | Of what a function is given | `requires`, before its body; every caller is checked |
 | Between several functions | a function in `checks/` that gives a `Bool` |
@@ -73,6 +73,20 @@ Put `requires CONDITION` and `ensures CONDITION` before the body of a top-level 
 - **Conditions that contradict each other** prove nothing, and the answer says so.
 - **A function that is passed on,** or given only some of its arguments, is checked for all arguments that are left.
 - **A value** without arguments can have `ensures`.
+- **Names for the rules** go above them. `returns` names the result or its parts, and `let` anything else. The body can't
+  use them:
+
+  ```elm
+  scan inputs state =
+      returns ( next, outputs )
+      let
+          tooHot =
+              inputs.temperature >= 60
+      ensures not outputs.heater || not tooHot
+      ensures not inputs.stopPressed || next == start
+      ...
+  ```
+
 - **A function with only `requires`** has no answer of its own. Those who call it have.
 - **A broken condition** is run again in compiled code, and shown with the arguments and the place of the call.
 
@@ -223,8 +237,8 @@ This proves rules such as these, by induction where needed:
 
 ```elm
 appendInAnyOrder : List Int -> List Int -> List Int -> Bool
-appendInAnyOrder a b c =
-    append (append a b) c == append a (append b c)
+appendInAnyOrder first second third =
+    append (append first second) third == append first (append second third)
 ```
 
 Write a promise on each small function that a rule goes through. Without one, a rule has to find out for itself what
@@ -345,10 +359,8 @@ the tree and in the list that is made from it, so nothing else has to be written
 
 ```elm
 type alias Money =
+    invariant money -> money.balance >= 0
     { owner : String, balance : Int }
-
-
-invariant money -> money.balance >= 0
 
 
 type Tree
@@ -380,13 +392,13 @@ because inserting a small value leaves everything below the same bound. Write su
 
 ```elm
 insertBelow : Int -> Int -> Tree -> Bool
-insertBelow b k t =
-    not (allBelow b t && k < b) || allBelow b (Bst.insert k t)
+insertBelow limit key tree =
+    not (allBelow limit tree && key < limit) || allBelow limit (Bst.insert key tree)
 
 
 insertAbove : Int -> Int -> Tree -> Bool
-insertAbove b k t =
-    not (allAbove b t && k > b) || allAbove b (Bst.insert k t)
+insertAbove limit key tree =
+    not (allAbove limit tree && key > limit) || allAbove limit (Bst.insert key tree)
 ```
 
 Once both are proved, a full check uses them, and the rule's answer names them: "using the proved checks
@@ -406,8 +418,16 @@ state after.
 
 ## Rules on types
 
-Put `invariant PATTERN -> CONDITION` right below a custom type that hides its constructors, at the start of the line. A
-type can have several. This holds for them:
+Put `invariant PATTERN -> CONDITION` right below the `=` of the type, as with the rules of a function. The cases then all
+begin with `|`, and the module hides them:
+
+```elm
+type Percent =
+    invariant (Percent number) -> number >= 0 && number <= 100
+    | Percent Int
+```
+
+A type can have several rules. This holds for them:
 
 | Who | What the rules mean |
 | --- | --- |
@@ -432,13 +452,13 @@ When a function relies on a promise that is broken or still open:
 
 ## Rules about a type alias
 
-An `invariant` after a type alias holds wherever the signature of a top-level definition says that name.
+An `invariant` below the `=` of a type alias holds wherever the signature of a top-level definition says that name.
 It is a `requires` for an argument and an `ensures` for the result, without writing either:
 
 ```elm
 type alias Account =
+    invariant account -> account.balance >= 0
     { owner : String, balance : Int }
-invariant account -> account.balance >= 0
 
 
 type alias Model =
@@ -454,8 +474,8 @@ The alias can also name one value, such as a number or a text:
 
 ```elm
 type alias Quantity =
+    invariant quantity -> quantity >= 0 && quantity <= 1000000
     Int
-invariant quantity -> quantity >= 0 && quantity <= 1000000
 
 
 take : Quantity -> Quantity -> Quantity

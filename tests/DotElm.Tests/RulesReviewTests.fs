@@ -37,9 +37,9 @@ let private entries (rules: string) =
 let private counter rule = [
     source
         "Counter"
-        ("module Counter exposing (Counter, make)\ntype Counter = Counter Int\ninvariant (Counter number) -> "
+        ("module Counter exposing (Counter, make)\ntype Counter =\n    invariant (Counter number) -> "
          + rule
-         + "\nmake : Counter\nmake = Counter 1")
+         + "\n    | Counter Int\nmake : Counter\nmake = Counter 1")
 ]
 
 let private conditions ensures = [
@@ -117,9 +117,9 @@ let ``a review since a commit compares with the rules at that commit`` () =
         let write rule =
             File.WriteAllText(
                 Path.Combine(folder.FullName, "src/Counter.elm"),
-                "module Counter exposing (Counter, make)\ntype Counter = Counter Int\ninvariant (Counter number) -> "
+                "module Counter exposing (Counter, make)\ntype Counter =\n    invariant (Counter number) -> "
                 + rule
-                + "\nmake : Counter\nmake = Counter 1"
+                + "\n    | Counter Int\nmake : Counter\nmake = Counter 1"
             )
         write "number >= 0"
         git folder.FullName [ "init"; "-q" ]
@@ -170,7 +170,7 @@ let ``a review since an unknown commit says so`` () =
         Directory.CreateDirectory(Path.Combine(folder.FullName, "src")) |> ignore
         File.WriteAllText(
             Path.Combine(folder.FullName, "src/Counter.elm"),
-            "module Counter exposing (Counter, make)\ntype Counter = Counter Int\ninvariant (Counter number) -> number >= 0\nmake : Counter\nmake = Counter 1"
+            "module Counter exposing (Counter, make)\ntype Counter =\n    invariant (Counter number) -> number >= 0\n    | Counter Int\nmake : Counter\nmake = Counter 1"
         )
         git folder.FullName [ "init"; "-q" ]
         let path = Path.Combine(folder.FullName, "review.md")

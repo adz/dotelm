@@ -27,8 +27,9 @@ the tank in the example, which has a heater and an inlet valve:
 ```elm
 scan : Inputs -> State -> ( State, Outputs )
 scan inputs state =
-    ensures not (Tuple.second result).heater || inputs.level >= 30
-    ensures not inputs.stopPressed || Tuple.second result == safe
+    returns ( _, outputs )
+    ensures not outputs.heater || inputs.level >= 30
+    ensures not inputs.stopPressed || outputs == safe
     if inputs.stopPressed then
         ( start, safe )
 
@@ -36,7 +37,7 @@ scan inputs state =
         ...
 ```
 
-The first rule says that the heater is only on when the level is at least 30. `dotelm check` proves it for every input
+`returns` gives names to the parts of the result, for the rules below it. The first rule says that the heater is only on when the level is at least 30. `dotelm check` proves it for every input
 and every remembered state, or gives values that break it.
 
 ### Timers, edges and other blocks
@@ -45,7 +46,8 @@ and every remembered state, or gives values that break it.
 
 ```elm
 scan inputs state =
-    ensures not (Tuple.second result) || (inputs.pressure && not inputs.stop)
+    returns ( _, isRunning )
+    ensures not isRunning || (inputs.pressure && not inputs.stop)
     let
         ( timer, isReady ) =
             Logic.onDelay 3000 inputs.now inputs.pressure state.pressureTimer
@@ -80,7 +82,7 @@ still safe if nobody changes it any more?** If not, add a rule that forbids the 
 For example, a tank that can also be drained was given this rule, which `dotelm check` proved:
 
 ```elm
-ensures not (Tuple.second result).heater || inputs.level >= 25
+ensures not outputs.heater || inputs.level >= 25
 ```
 
 The program drained the tank and heated it at the same time. Every scan kept the rule, because the level was above 25.
@@ -88,7 +90,7 @@ Then the power failed, the tank ran on, and the heater was on in a tank that was
 the combination:
 
 ```elm
-ensures not ((Tuple.second result).heater && (Tuple.second result).drain)
+ensures not (outputs.heater && outputs.drain)
 ```
 
 Such a rule does not make every output safe: a pump that stays on fills the tank until something else stops it. For that
@@ -116,7 +118,8 @@ they are:
 
 ```elm
 scan inputs state =
-    ensures not (Tuple.second result).runPump || inputs.valve.isOpen
+    returns ( _, outputs )
+    ensures not outputs.runPump || inputs.valve.isOpen
     let
         ( valve, openValve ) =
             state.valve |> Valve.scan (valveCommand inputs state) inputs.valve
@@ -216,7 +219,8 @@ type State
     | Heating Recipe
 
 scan inputs state =
-    ensures recipeStays state (Tuple.first result)
+    returns ( next, _ )
+    ensures recipeStays state next
     case state of
         Idle ->
             ( Filling inputs.recipe, safe )
@@ -257,8 +261,9 @@ The `Bool` goes to the outputs, and `write` starts the question. The scan does n
 gives once, in the first scan after it came:
 
 ```elm
-main =
-    Control.question |> Task.andThen control
+main = do
+    meter <- Control.question
+    control meter
 
 control meter =
     Control.run
@@ -272,7 +277,7 @@ control meter =
 - **The answer is a `Maybe (Result String a)`:** `Nothing` until there is one, and `Err` when the device failed. That
   does not end the program, so the logic must say what it does without a value.
 - **Remember when a value came.** Then a rule can say that an old one never heats, and `dotelm check` proves it:
-  `ensures not (Tuple.second result).heater || isFresh inputs.now (Tuple.first result).temperature`.
+  `ensures not outputs.heater || isFresh inputs.now next.temperature`, with `returns ( next, outputs )` above it.
 - **A new question replaces one that is still open,** whose answer never comes.
 - **When the loop ends, open questions are stopped before the safe outputs are written.** So read with them, and write
   outputs only in `write`.
@@ -286,27 +291,24 @@ A recording has the time and the answers, so replay repeats this as well.
 One loop is enough for most programs. Use more when parts need rates of their own, or when some work is in no hurry:
 
 ```elm
-main =
-    Jobs.shared Nothing
-        |> Task.andThen
-            (\energy ->
-                Jobs.together
-                    [ Control.run (fast energy)
-                    , Control.run slow
-                    , readMeter energy |> Jobs.repeat 60000
-                    ]
-            )
+main = do
+    energy <- Jobs.shared Nothing
+    Jobs.together
+        [ Control.run (fast energy)
+        , Control.run slow
+        , readMeter energy
+            |> Task.onError (\_ -> Task.succeed ())
+            |> Jobs.repeat 60000
+        ]
 
-readMeter energy =
-    Meter.read
-        |> Jobs.timeout 5000 "the meter does not answer"
-        |> Task.andThen (\value -> Jobs.set energy (Just value))
-        |> Task.onError (\_ -> Task.succeed ())
+readMeter energy = do
+    value <- Meter.read |> Jobs.timeout 5000 "the meter does not answer"
+    Jobs.set energy (Just value)
 ```
 
 - **`Jobs.together`** runs loops and jobs at the same time, each loop with its own `every`, `limit` and recording. When
   one ends with a fault the others are stopped, and every loop makes its outputs safe. To let the others go on, handle
-  the failure of the one, as `readMeter` does.
+  the failure of the one, as with `readMeter` here.
 - **`Jobs.repeat`** does work again and again, with a wait after each time. It runs on .NET's thread pool.
 - **`Jobs.timeout`** fails with your error when work takes too long. The work is told to stop, and has a second to close
   what it has open. What it already did stays done.
@@ -324,14 +326,14 @@ A scan must not wait for a message queue or a database either. Put the readings 
 them:
 
 ```elm
-write readings outputs =
+write readings outputs = do
     Plant.setHeater outputs.heater
-        |> Task.andThen (\_ -> Jobs.put readings outputs.report)
+    Jobs.put readings outputs.report
 
-send readings =
-    Jobs.take readings
-        |> Task.andThen (\{ values, lost } -> Broker.publish values lost |> untilItWorks)
-        |> Task.andThen (\_ -> send readings)
+send readings = do
+    { values, lost } <- Jobs.take readings
+    Broker.publish values lost |> untilItWorks
+    send readings
 ```
 
 - `Jobs.queue 10000` makes one that holds at most so many. `put` never waits: when it is full the oldest value is lost.

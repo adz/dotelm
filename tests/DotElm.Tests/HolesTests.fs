@@ -141,8 +141,8 @@ let ``a gap for a type of a library tells what makes one`` () =
     )
 
 let private bank =
-    "module Bank exposing (Account, deposit)\n\n\ntype alias Account =\n    { balance : Int }\n"
-    + "invariant account -> account.balance >= 0\n\n\n"
+    "module Bank exposing (Account, deposit)\n\n\ntype alias Account =\n"
+    + "    invariant account -> account.balance >= 0\n    { balance : Int }\n\n\n"
     + "deposit : Int -> Account -> Account\ndeposit amount account =\n    requires amount > 0\n"
     + "    requires amount < 1000 && account.balance < 1000\n"
     + "    { account | balance = account.balance + amount }\n"

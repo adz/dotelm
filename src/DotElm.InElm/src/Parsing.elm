@@ -21,6 +21,7 @@ type alias Damage =
     , types : List String
     , operators : List String
     , unknownBindings : Bool
+    , unknownCases : Bool
     , imports : Bool
     }
 
@@ -1198,7 +1199,25 @@ definition place head state =
 
 definitionBody : Place -> BindingHead -> State -> Parsed Declaration
 definitionBody place head state =
-    if isCondition state then
+    if place.baseline == 1 && is "let" state then
+        case letBlock place state of
+            Done found after ->
+                if goesOnWithRules place after then
+                    withConditions place head state
+
+                else
+                    letBody place found after |> andThen (located state) |> map (ValueDeclaration head)
+
+            Failed problem range after ->
+                Failed problem range after
+
+    else
+        withConditions place head state
+
+
+withConditions : Place -> BindingHead -> State -> Parsed Declaration
+withConditions place head state =
+    if isClause place state then
         case conditions place [] state of
             Done [] _ ->
                 plainBody place head state
@@ -1229,6 +1248,9 @@ conditionedBody place head found state =
             "Move needs, requires and ensures out of this local definition."
             state
 
+    else if List.any isNaming found && not (List.any isRule found) then
+        fail "requires or ensures below these names" "The names beside returns and let are only for rules." state
+
     else if takesNothing head && List.any isRequires found then
         fail "requires on a function with arguments" "Use ensures for a value without arguments." state
 
@@ -1252,13 +1274,62 @@ isRequires (At _ condition) =
         Condition asked _ ->
             asked == Requires
 
-        Needs _ ->
+        _ ->
+            False
+
+
+isRule : Located Condition -> Bool
+isRule (At _ condition) =
+    case condition of
+        Condition _ _ ->
+            True
+
+        _ ->
+            False
+
+
+isNaming : Located Condition -> Bool
+isNaming (At _ condition) =
+    case condition of
+        Returns _ ->
+            True
+
+        Naming _ ->
+            True
+
+        _ ->
             False
 
 
 isCondition : State -> Bool
 isCondition state =
-    is "requires" state || is "ensures" state || is "needs" state
+    is "requires" state || is "ensures" state || is "needs" state || is "returns" state
+
+
+isClause : Place -> State -> Bool
+isClause place state =
+    isCondition state || startsNames place state
+
+
+{-| Whether this is a `let` for the rules: they follow it, where that of a body has an `in`.
+-}
+startsNames : Place -> State -> Bool
+startsNames place state =
+    if place.baseline == 1 && is "let" state then
+        case letBlock place state of
+            Done _ after ->
+                goesOnWithRules place after
+
+            Failed _ _ _ ->
+                False
+
+    else
+        False
+
+
+goesOnWithRules : Place -> State -> Bool
+goesOnWithRules place state =
+    isClause place state && column state > place.baseline
 
 
 {-| None when a keyword stands alone: then it is an ordinary name, and so is everything before it.
@@ -1273,10 +1344,13 @@ conditions place found state =
             else if word == "needs" && not (listsNames (column state) after) then
                 Done [] after
 
+            else if word == "returns" && not (isOnePattern (column state) after) then
+                Done [] after
+
             else
                 case oneCondition place word state (column state) after of
                     Done next rest ->
-                        if not (ended rest) && column rest > place.baseline && isCondition rest then
+                        if column rest > place.baseline && not (ended rest) && isClause place rest then
                             conditions place (next :: found) rest
 
                         else
@@ -1302,10 +1376,29 @@ listsNames baseline state =
             False
 
 
+{-| Whether this is a pattern, and the next line begins no further in. A function of the project can be
+called `returns`.
+-}
+isOnePattern : Int -> State -> Bool
+isOnePattern baseline state =
+    case pattern { deep = 0, baseline = baseline, steps = 0, stops = [] } state of
+        Done _ after ->
+            ended after || column after <= baseline
+
+        Failed _ _ _ ->
+            False
+
+
 oneCondition : Place -> String -> State -> Int -> State -> Parsed (Located Condition)
 oneCondition place word from baseline state =
     if word == "needs" then
         several baseline (nameAt baseline upperName) state |> andThen (Needs >> located from)
+
+    else if word == "returns" then
+        pattern { place | baseline = baseline } state |> andThen (Returns >> located from)
+
+    else if word == "let" then
+        letBlock place from |> andThen (Naming >> located from)
 
     else
         expression { place | baseline = baseline } state
@@ -1486,8 +1579,14 @@ top =
     { deep = 0, baseline = 1, steps = 0, stops = [] }
 
 
-typeDeclaration : Bool -> State -> Parsed (Located Declaration)
+{-| A type and then its rules, the last first.
+-}
+typeDeclaration : Bool -> State -> Parsed (List (Located Declaration))
 typeDeclaration inForeign state =
+    let
+        whole ( made, rules ) after =
+            located state made after |> map (\found -> rules ++ [ found ])
+    in
     take state
         |> andThen
             (\_ after ->
@@ -1503,40 +1602,117 @@ typeDeclaration inForeign state =
                                 typeVariables inForeign [] next |> andThen (customType inForeign name)
                             )
             )
-        |> andThen (located state)
+        |> andThen whole
 
 
-{-| A rule below a type that is indented by mistake isn't read as a part of the type, unless that has a variable of this
-name.
+{-| A rule after the type itself isn't read as a part of it, unless the type has a variable of this name.
 -}
 untilInvariant : List Name -> Place
 untilInvariant variables =
-    if List.any (\(At _ name) -> name == "invariant") variables then
+    if hasInvariant variables then
         top
 
     else
         top |> until [ "invariant" ]
 
 
-typeAlias : Name -> List Name -> State -> Parsed Declaration
+hasInvariant : List Name -> Bool
+hasInvariant variables =
+    List.any (\(At _ name) -> name == "invariant") variables
+
+
+type alias Ruled =
+    ( Declaration, List (Located Declaration) )
+
+
+typeAlias : Name -> List Name -> State -> Parsed Ruled
 typeAlias name variables state =
-    skipAt 1 "=" state |> andThen (\_ -> typeExpression (untilInvariant variables)) |> map (TypeAlias name variables)
+    let
+        rules after =
+            if hasInvariant variables then
+                Done [] after
+
+            else if startsInvariant after && not (List.isEmpty variables) then
+                fail "invariant of a type without type variables" "Remove the rule or the type variables." after
+
+            else
+                typeRules name [] after
+
+        body found =
+            typeExpression (untilInvariant variables)
+                >> map (\kind -> ( TypeAlias name variables kind, found ))
+    in
+    skipAt 1 "=" state |> andThen (\_ -> rules) |> andThen body
 
 
-customType : Bool -> Name -> List Name -> State -> Parsed Declaration
+customType : Bool -> Name -> List Name -> State -> Parsed Ruled
 customType inForeign name variables state =
     if inForeign && (ended state || column state == 1) then
-        Done (CustomType name variables []) state
+        Done ( CustomType name variables [], [] ) state
+
+    else if startsInvariant state then
+        misplacedRule state
 
     else
         skipAt 1 "=" state
-            |> andThen (\_ -> constructors (untilInvariant variables) [])
-            |> map (CustomType name variables)
+            |> andThen (\_ -> typeRules name [])
+            |> andThen
+                (\rules ->
+                    leadingBar rules
+                        >> andThen (\_ -> constructors (untilInvariant variables) [])
+                        >> map (\cases -> ( CustomType name variables cases, rules ))
+                )
+
+
+{-| The first case can have a `|` too, so that adding one before it changes no other line. Below a rule it must, because
+it ends the rule.
+-}
+leadingBar : List (Located Declaration) -> State -> Parsed ()
+leadingBar rules state =
+    if is "|" state then
+        skipAt 1 "|" state |> map (\_ -> ())
+
+    else if not (List.isEmpty rules) then
+        fail "| before the first case" "Where a type has rules, begin each of its cases with |, also the first." state
+
+    else
+        Done () state
+
+
+typeRules : Name -> List (Located Declaration) -> State -> Parsed (List (Located Declaration))
+typeRules name found state =
+    if startsInvariant state then
+        case typeRule name state of
+            Done rule after ->
+                typeRules name (rule :: found) after
+
+            Failed problem range after ->
+                Failed problem range after
+
+    else
+        Done found state
+
+
+typeRule : Name -> State -> Parsed (Located Declaration)
+typeRule name state =
+    let
+        place =
+            { top | baseline = column state }
+    in
+    skipAt 1 "invariant" state
+        |> andThen (\_ -> pattern { place | stops = [ "->" ] })
+        |> andThen
+            (\argument after ->
+                skipAt place.baseline "->" after
+                    |> andThen (\_ -> expression place)
+                    |> map (InvariantDeclaration name argument)
+            )
+        |> andThen (located state)
 
 
 typeVariables : Bool -> List Name -> State -> Parsed (List Name)
 typeVariables inForeign found state =
-    if isLowerName state && not (inForeign && column state == 1) then
+    if isLowerName state && not (startsInvariant state) && not (inForeign && column state == 1) then
         case nameAt 1 lowerName state of
             Done name after ->
                 typeVariables inForeign (name :: found) after
@@ -1657,7 +1833,7 @@ portDeclaration state =
         |> andThen (located state)
 
 
-{-| `invariant` can also be the name of a value. Then a `=` or `:` comes before any `->`.
+{-| `invariant` can also be the name of a value or a type variable. Then a `=` or `:` comes before any `->`.
 -}
 startsInvariant : State -> Bool
 startsInvariant ((State tokens _ _ _) as state) =
@@ -1678,64 +1854,36 @@ arrowComesFirst from tokens =
                 word == "->" || arrowComesFirst from rest
 
 
-invariantDeclaration : List (Located Declaration) -> State -> Parsed (Located Declaration)
-invariantDeclaration before state =
-    case invariantTarget before of
-        Just name ->
-            skip "invariant" state
-                |> andThen (\_ -> pattern { top | stops = [ "->" ] })
-                |> andThen
-                    (\argument after ->
-                        skip "->" after
-                            |> andThen (\_ -> expression top)
-                            |> map (InvariantDeclaration name argument)
-                    )
-                |> andThen (located state)
-
-        Nothing ->
-            fail "invariant immediately after its type"
-                "Place invariant PATTERN -> CONDITION after a custom type or a type alias without type variables."
-                state
-
-
-invariantTarget : List (Located Declaration) -> Maybe Name
-invariantTarget before =
-    case before of
-        (At _ (InvariantDeclaration name _ _)) :: _ ->
-            Just name
-
-        (At _ (CustomType name _ _)) :: _ ->
-            Just name
-
-        (At _ (TypeAlias name [] _)) :: _ ->
-            Just name
-
-        _ ->
-            Nothing
-
-
-declaration : Bool -> List (Located Declaration) -> State -> Parsed (Located Declaration)
-declaration inForeign before state =
+{-| What is declared here: one thing, or a type and its rules, the last first.
+-}
+declaration : Bool -> State -> Parsed (List (Located Declaration))
+declaration inForeign state =
     case text state of
         "type" ->
             typeDeclaration inForeign state
 
         "infix" ->
             if isAssociativity (nextText state) && nextText (dropToken state) /= "=" then
-                infixDeclaration state
+                infixDeclaration state |> map List.singleton
 
             else
-                valueDeclaration top state
+                valueDeclaration top state |> map List.singleton
 
         "port" ->
-            portDeclaration state
+            portDeclaration state |> map List.singleton
 
         _ ->
             if startsInvariant state then
-                invariantDeclaration before state
+                misplacedRule state
 
             else
-                valueDeclaration top state
+                valueDeclaration top state |> map List.singleton
+
+
+misplacedRule : State -> Parsed value
+misplacedRule =
+    fail "invariant inside its type"
+        "Write the rule on a line of its own right below the = of the type."
 
 
 
@@ -1994,6 +2142,7 @@ describe errorIndex first after =
             , types = []
             , operators = []
             , unknownBindings = False
+            , unknownCases = False
             , imports = False
             }
 
@@ -2038,7 +2187,7 @@ describeWords nothing tokens =
             { nothing | types = [ name ], values = [ name ] }
 
         (Token _ "type" _ _ _ _ _ _) :: (Token UpperName name _ _ _ _ _ _) :: _ ->
-            { nothing | types = [ name ], unknownBindings = True }
+            { nothing | types = [ name ], unknownCases = True }
 
         (Token _ "infix" _ _ _ _ _ _) :: _ :: _ :: (Token _ "(" _ _ _ _ _ _) :: rest ->
             case rest of
@@ -2172,9 +2321,7 @@ readDeclarations tokens comments ( progress, state ) =
     else if column state /= 1 then
         case
             if startsInvariant state then
-                fail "invariant at the start of the line"
-                    "Write the rule in column 1, on the lines below its type."
-                    state
+                misplacedRule state
 
             else
                 fail "declaration in column 1"
@@ -2196,11 +2343,11 @@ readDeclarations tokens comments ( progress, state ) =
                 goOn tokens progress state problem range stopped |> readDeclarations tokens comments
 
     else
-        case declaration progress.inForeign progress.declarations state of
+        case declaration progress.inForeign state of
             Done found after ->
                 readDeclarations tokens
                     comments
-                    ( { progress | allowsImports = False, declarations = found :: progress.declarations }, after )
+                    ( { progress | allowsImports = False, declarations = found ++ progress.declarations }, after )
 
             Failed problem range stopped ->
                 goOn tokens { progress | allowsImports = False } state problem range stopped

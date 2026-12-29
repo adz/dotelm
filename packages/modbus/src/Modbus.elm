@@ -227,7 +227,10 @@ map2 =
 {-| Three inputs together:
 
     inputs =
-        Modbus.map3 (\l t s -> { level = l, temperature = t, stopPressed = s }) level temperature stop
+        Modbus.map3 together level temperature stop
+
+    together newLevel newTemperature isPressed =
+        { level = newLevel, temperature = newTemperature, stopPressed = isPressed }
 
 -}
 map3 : (a -> b -> c -> value) -> Input a -> Input b -> Input c -> Input value

@@ -1,11 +1,11 @@
 module Recursive exposing (Tree, insert)
 
 
-type Tree
-    = E
+type Tree =
+    invariant t ->
+        small t
+    | E
     | T Tree Int Tree
-invariant t ->
-    small t
 
 
 small : Tree -> Bool

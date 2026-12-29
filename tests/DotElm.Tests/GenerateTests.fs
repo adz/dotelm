@@ -31,8 +31,10 @@ let ``conditions leave every instruction of what only Elm calls unchanged`` () =
         image [
             source
                 "M"
-                (head
-                 + "invariant (Account number) -> number >= 0\n"
+                (head.Replace(
+                    "Account = Account",
+                    "Account =\n    invariant (Account number) -> number >= 0\n    | Account"
+                 )
                  + keep
                  + "    requires number >= 0\n    ensures result == Account number\n"
                  + made

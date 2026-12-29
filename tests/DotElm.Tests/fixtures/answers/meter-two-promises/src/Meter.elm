@@ -7,12 +7,12 @@ type alias Settings =
     { kFactor : Int, maxPerReading : Int, capacity : Int }
 
 
-type Meter
-    = Meter { settings : Settings, pulses : Int }
-invariant (Meter m) ->
-    validSettings m.settings
-        && (m.pulses >= 0)
-        && (m.pulses <= m.settings.capacity)
+type Meter =
+    invariant (Meter m) ->
+        validSettings m.settings
+            && (m.pulses >= 0)
+            && (m.pulses <= m.settings.capacity)
+    | Meter { settings : Settings, pulses : Int }
 
 
 type Alarm

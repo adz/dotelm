@@ -17,8 +17,8 @@ let private shop =
 
 
 type alias Line =
+    invariant line -> line.count >= 1
     { count : Int, name : String }
-invariant line -> line.count >= 1
 
 
 type Order
@@ -26,9 +26,9 @@ type Order
     | Order (List Line)
 
 
-type Meter
-    = Meter Int
-invariant (Meter value) -> value >= 0
+type Meter =
+    invariant (Meter value) -> value >= 0
+    | Meter Int
 
 
 meter : Int -> Meter

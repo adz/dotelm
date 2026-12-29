@@ -243,15 +243,16 @@ let ``the program in the guide of a new project is right, and can keep what happ
         Assert.Equal("1 inside\n", say "enter 1\n")
         // The changes that its section about keeping tells.
         let main = Path.Combine(door, "src", "Main.elm")
-        let line = """Terminal.writeLine (String.fromInt (Visitors.inside next) ++ " inside")"""
+        let line = "                Terminal.writeLine $\"{Visitors.inside next} inside\"\n"
+        let kept = "                Kept.keep line\n" + line
         let keeping =
             File
                 .ReadAllText(main)
                 .Replace("import Task ", "import Kept\nimport Task ")
                 .Replace("(answerLines Visitors.none)", "(Kept.start |> Task.andThen answerLines)")
-                .Replace(line, $"Kept.keep line\n                |> Task.andThen (\\_ -> {line})")
+                .Replace(line, kept)
         Assert.Contains("Kept.start |> Task.andThen answerLines", guide)
-        Assert.Contains($"Kept.keep line\n                |> Task.andThen (\\_ -> {line})", guide)
+        Assert.Contains(kept, guide)
         File.WriteAllText(main, keeping)
         Assert.Equal("3 inside\nno\n2 inside\n", say "enter 3\nleave 5\nleave 1\n")
         // As it is when the program was stopped while it wrote.

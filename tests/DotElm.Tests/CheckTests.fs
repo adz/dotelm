@@ -129,9 +129,9 @@ let private shopStock =
 import Dict exposing (Dict)
 
 
-type Shop
-    = Shop { stock : Dict String Int, prices : Dict String Float }
-invariant Shop shop -> List.all (\count_ -> count_ >= 0) (Dict.values shop.stock)
+type Shop =
+    invariant Shop shop -> List.all (\count_ -> count_ >= 0) (Dict.values shop.stock)
+    | Shop { stock : Dict String Int, prices : Dict String Float }
 
 
 add : String -> Shop -> Shop

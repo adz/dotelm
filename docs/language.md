@@ -169,11 +169,13 @@ A program with a gap does not run. The rest of it is checked as usual, so gaps c
 | --- | --- | --- |
 | `requires CONDITION` | before the body of a top-level definition with arguments | what callers must pass |
 | `ensures CONDITION` | before the body of a top-level definition | what is true of its `result` |
-| `invariant PATTERN -> CONDITION` | right below a type, at the start of the line | what is true of every value of the type |
+| `returns PATTERN` | above those rules | names for the result or its parts, for the rules only |
+| `let` with definitions | above those rules, without `in` | names for anything else, for the rules only |
+| `invariant PATTERN -> CONDITION` | right below the `=` of a type | what is true of every value of the type |
 
 - **A condition is a `Bool`.** It can use the arguments and the names of the module, and not the names inside the body.
 - **`result`** is what the function gives, in `ensures` only. Give an argument with that name another one.
-- **There can be several,** `requires` and `ensures` in any order, and several invariants below one type.
+- **There can be several,** `requires` and `ensures` in any order, and several invariants in one type.
 - **A condition goes on** over the lines below it that are further to the right than its first word.
 - **An invariant belongs to** a custom type that hides its constructors, or to a type alias without type variables that
   is no function. Foreign types cannot have one.
@@ -182,8 +184,8 @@ An invariant of a type alias holds wherever a signature says its name:
 
 ```elm
 type alias Account =
+    invariant account -> account.balance >= 0
     { owner : String, balance : Int }
-invariant account -> account.balance >= 0
 
 
 withdraw : Int -> Account -> Maybe Account
@@ -205,10 +207,21 @@ chain on its own line, and brackets keep each comparison on one line. For exampl
 settings and pulse count with this condition:
 
 ```elm
-invariant (Meter m) ->
-    validSettings m.settings
-        && (m.pulses >= 0)
-        && (m.pulses <= m.settings.capacity)
+type Meter =
+    invariant (Meter m) ->
+        validSettings m.settings
+            && (m.pulses >= 0)
+            && (m.pulses <= m.settings.capacity)
+    | Meter { settings : Settings, pulses : Int }
+```
+
+The first case of a type can have a `|` too, with or without a rule. A case that is added or moved then changes no other
+line. Elm's own way stays right, and the formatter keeps the one that you wrote:
+
+```elm
+type Payment =
+    | Cash
+    | Card String
 ```
 
 Conditions never change what a program does. The words remain ordinary Elm names.

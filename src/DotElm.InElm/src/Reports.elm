@@ -226,11 +226,17 @@ arrange : List Diagnostic -> List Diagnostic
 arrange errors =
     let
         step error ( seen, made ) =
-            if Set.member error.id seen then
+            let
+                same =
+                    -- What is wrong in a name beside several rules is found once for each.
+                    [ error.path, String.fromInt (offsetOf error.range), error.code, error.expected, error.found ]
+                        |> String.join "\n"
+            in
+            if Set.member error.id seen || Set.member same seen then
                 ( seen, made )
 
             else
-                ( Set.insert error.id seen, error :: made )
+                ( seen |> Set.insert error.id |> Set.insert same, error :: made )
     in
     errors
         |> List.foldl step ( Set.empty, [] )

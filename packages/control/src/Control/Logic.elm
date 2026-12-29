@@ -34,8 +34,8 @@ refuses settings that make no sense, such as a delay below 0. Times and measurem
 {-| How long something takes, in milliseconds: up to a day.
 -}
 type alias Delay =
+    invariant delay -> delay >= 0 && delay <= 86400000
     Int
-invariant delay -> delay >= 0 && delay <= 86400000
 
 
 {-| When a timer is done, or `Nothing` while it does not run. A state begins with `Nothing`.
@@ -75,9 +75,10 @@ near value =
 -}
 onDelay : Delay -> Int -> Bool -> Timer -> ( Timer, Bool )
 onDelay delay now isOn timer =
-    ensures not (Tuple.second result) || isOn
-    ensures not isOn || Tuple.second result == (now >= Maybe.withDefault (later now delay) timer)
-    ensures isOn || Tuple.first result == Nothing
+    returns ( next, isReady )
+    ensures not isReady || isOn
+    ensures not isOn || isReady == (now >= Maybe.withDefault (later now delay) timer)
+    ensures isOn || next == Nothing
     if isOn then
         let
             readyAt =
@@ -93,8 +94,9 @@ onDelay delay now isOn timer =
 -}
 offDelay : Delay -> Int -> Bool -> Timer -> ( Timer, Bool )
 offDelay delay now isOn timer =
+    returns ( _, isStillOn )
     ensures not isOn || result == ( Just (later now delay), True )
-    ensures isOn || Tuple.second result == (now < Maybe.withDefault now timer)
+    ensures isOn || isStillOn == (now < Maybe.withDefault now timer)
     if isOn then
         ( Just (later now delay), True )
 
@@ -123,9 +125,10 @@ made longer when the input comes on again.
 -}
 pulse : Delay -> Int -> Bool -> Pulse -> ( Pulse, Bool )
 pulse length now isOn old =
-    ensures Tuple.second result == (now < Maybe.withDefault now (Tuple.first result).ends)
-    ensures (Tuple.first result).ends == old.ends || Maybe.withDefault 0 (Tuple.first result).ends <= later now length
-    ensures not (Tuple.second result) || now < Maybe.withDefault now old.ends || (isOn && not old.wasOn)
+    returns ( next, isPulsing )
+    ensures isPulsing == (now < Maybe.withDefault now next.ends)
+    ensures next.ends == old.ends || Maybe.withDefault 0 next.ends <= later now length
+    ensures not isPulsing || now < Maybe.withDefault now old.ends || (isOn && not old.wasOn)
     if now < Maybe.withDefault now old.ends then
         ( { wasOn = isOn, ends = old.ends }, True )
 

@@ -118,11 +118,14 @@ type ConditionKind
     | Ensures
 
 
-{-| `Needs` has the names of the effects that a definition can have.
+{-| `Needs` has the names of the effects that a definition can have. `Returns` and `Naming` give names for the rules:
+the first to the result or its parts, the second to anything, as a `let`.
 -}
 type Condition
     = Condition ConditionKind (Located Expression)
     | Needs (List Name)
+    | Returns (Located Pattern)
+    | Naming (List (Located Declaration))
 
 
 type Constructor

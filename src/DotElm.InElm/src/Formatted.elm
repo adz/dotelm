@@ -494,6 +494,12 @@ meansCondition condition =
         Needs names ->
             meansAtom "needs" ++ meansList meansName names
 
+        Returns pattern ->
+            meansAtom "returns" ++ meansLocated meansPattern pattern
+
+        Naming declarations ->
+            meansAtom "let" ++ meansList (meansLocated meansDeclaration) declarations
+
 
 meansBinding : BindingHead -> String
 meansBinding head =

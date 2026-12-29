@@ -36,7 +36,8 @@ type Fault
 
 next : Event -> State -> ( State, List Action )
 next event state =
-    ensures event /= Disconnected || Tuple.first result == Resting
+    returns ( after, _ )
+    ensures event /= Disconnected || after == Resting
     case ( event, state ) of
         ( EverySecond, Resting ) ->
             ask { address = 107, count = 3 } 1

@@ -25,6 +25,7 @@ import Lookup exposing (Answer(..))
 import Reports exposing (Reports, report)
 import ResolveTypes exposing (Declared)
 import Resolved exposing (Binder, Binding(..), Expr(..), Group(..), Pattern(..), PatternForm, Reference(..))
+import RuleNames
 import Scope
 import Syntax
     exposing
@@ -455,8 +456,15 @@ missingValue env ((Range offset _ _ _ _ _) as range) text state =
     else if state.place.inRequires && text == "result" then
         state |> broken "R019" range "result only in ensures" "result in a requires condition"
 
+    else if RuleNames.belongsToRules (Dict.get state.place.body env.conditions |> Maybe.withDefault []) text then
+        state
+            |> broken "R001"
+                range
+                "a name of the body itself"
+                ("'" ++ text ++ "', which is only for the rules above the body")
+
     else if text == "invariant" then
-        state |> broken "R018" range "invariant immediately after its type" unknown
+        state |> broken "R018" range "invariant inside its type" unknown
 
     else
         state
@@ -1748,9 +1756,18 @@ definition env isGlobal scope opened before =
                     else
                         next |> delayed (read inner)
 
-                ( conditions, last ) =
+                ( conditions, afterRules ) =
                     afterBody
                         |> each (conditionOf env inner) (env.conditions |> Dict.get offset |> Maybe.withDefault [])
+
+                last =
+                    if List.length conditions < 2 then
+                        afterRules
+
+                    else
+                        afterRules
+                            |> inReports (RuleNames.once (List.length afterBody.mentions) >> Tuple.pair ())
+                            |> Tuple.second
             in
             ( ( binding (Resolved.Function created patterns) body conditions, last.uses ), last )
 
@@ -1804,7 +1821,8 @@ namedResult env range scope state =
                 state
 
         ( result, next ) =
-            binderOf env False False (At range "result") checked
+            -- On the word alone: an editor that looks for another name in the condition must not find this one.
+            binderOf env False False (At (RuleNames.wordAt "ensures" range) "result") checked
     in
     ( ( Just result, Dict.insert "result" result scope ), next )
 

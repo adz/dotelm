@@ -7,8 +7,9 @@ open Xunit
 
 let private start =
     """module Trees exposing (..)
-type alias Money = { owner : String, balance : Int }
-invariant money -> money.balance >= 0 && money.balance <= 1000000
+type alias Money =
+    invariant money -> money.balance >= 0 && money.balance <= 1000000
+    { owner : String, balance : Int }
 type Tree
     = Leaf
     | Node Tree Money Tree

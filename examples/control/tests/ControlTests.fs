@@ -539,12 +539,12 @@ let private recipeTank =
     """module Tank exposing (Inputs, Outputs, Recipe, Settings, State, fromBounds, safe, scan, start)
 
 
-type Settings
-    = Settings
+type Settings =
+    invariant (Settings bounds) -> bounds.low < bounds.high
+    | Settings
         { low : Int
         , high : Int
         }
-invariant (Settings bounds) -> bounds.low < bounds.high
 
 
 fromBounds : Int -> Int -> Settings

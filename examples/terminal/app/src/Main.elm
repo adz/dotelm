@@ -7,71 +7,74 @@ import Terminal
 
 main : Terminal.Command
 main =
-    Terminal.command
-        (Terminal.arguments
-            |> Task.andThen
-                (\args ->
-                    case args of
-                        [] ->
-                            lines 0
-
-                        [ "--whole" ] ->
-                            Terminal.readAll |> Task.andThen render
-
-                        _ ->
-                            Terminal.writeError "usage: elm-diagnostics [--whole]\n"
-                                |> Task.map (\_ -> 2)
-                )
-        )
+    Terminal.command (Terminal.arguments |> Task.andThen run)
 
 
+run : List String -> Task String Int
+run arguments =
+    case arguments of
+        [] ->
+            lines 0
+
+        [ "--whole" ] ->
+            Terminal.readAll |> Task.andThen render
+
+        _ ->
+            do
+                Terminal.writeError "usage: elm-diagnostics [--whole]\n"
+                Task.succeed 2
+
+
+{-| Answers each line, and gives the highest status of all.
+-}
 lines : Int -> Task String Int
 lines status =
-    Terminal.readLine
-        |> Task.andThen
-            (\line ->
-                case line of
-                    Nothing ->
-                        Task.succeed status
+    do
+        line <- Terminal.readLine
+        case line of
+            Nothing ->
+                Task.succeed status
 
-                    Just text ->
-                        render text |> Task.andThen (\code -> lines (max status code))
-            )
+            Just text ->
+                do
+                    code <- render text
+                    lines (max status code)
 
 
 render : String -> Task String Int
 render text =
     case Decode.decodeString diagnostics text of
         Ok messages ->
-            Terminal.write (String.concat messages) |> Task.map (\_ -> 0)
+            do
+                Terminal.write (String.concat messages)
+                Task.succeed 0
 
         Err _ ->
-            Terminal.writeError "invalid diagnostics JSON (expected version 1)\n"
-                |> Task.map (\_ -> 1)
+            do
+                Terminal.writeError "invalid diagnostics JSON (expected version 1)\n"
+                Task.succeed 1
 
 
 diagnostics : Decoder (List String)
 diagnostics =
-    Decode.field "version" Decode.int
-        |> Decode.andThen
-            (\version ->
-                if version == 1 then
-                    Decode.field "diagnostics" (Decode.list diagnostic)
+    do
+        version <- Decode.field "version" Decode.int
+        if version == 1 then
+            Decode.field "diagnostics" (Decode.list diagnostic)
 
-                else
-                    Decode.fail "expected version 1"
-            )
+        else
+            Decode.fail "expected version 1"
 
 
 diagnostic : Decoder String
 diagnostic =
     Decode.map6
         (\path position code expected found hint ->
-            path ++ position ++ ": " ++ code ++ ": expected " ++ expected ++ "; found " ++ found ++ ". " ++ hint ++ "\n"
+            $"{path}{position}: {code}: expected {expected}; found {found}. {hint}\n"
         )
         (Decode.field "path" Decode.string)
         (Decode.at [ "range", "start" ]
-            (Decode.map2 (\line column -> ":" ++ String.fromInt line ++ ":" ++ String.fromInt column)
+            (Decode.map2 (\line column -> $":{line}:{column}")
                 (Decode.field "line" Decode.int)
                 (Decode.field "column" Decode.int)
             )

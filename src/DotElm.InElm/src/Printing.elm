@@ -581,6 +581,12 @@ conditionText indent condition =
         Needs names ->
             "needs " ++ (names |> List.map content |> join ", ")
 
+        Returns pattern ->
+            "returns " ++ patternText pattern
+
+        Naming declarations ->
+            "let\n" ++ (declarations |> List.map (declarationText indent) |> join "\n")
+
 
 bindingHeadText : BindingHead -> String
 bindingHeadText head =

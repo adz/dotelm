@@ -306,10 +306,20 @@ let private matchesTerminal terminal (token: GrammarTokens.Token) =
         | Literal text -> token.Text = text
         | TokenClass name -> matchesClass name token)
 
+/// Whether the `let` here is for the rules. The words below it decide, as in the parser: to try every way to read its
+/// definitions takes ages.
+let private startsNames (tokens: GrammarTokens.Token array) position endIndex =
+    position < endIndex
+    && (let word = tokens[position].Range.Start
+        Seq.init (endIndex - position) (fun index -> tokens[position + index])
+        |> Seq.tryFind (fun token -> token.Range.Start.Line > word.Line && token.Range.Start.Column <= word.Column)
+        |> Option.exists (fun token -> List.contains token.Text [ "needs"; "requires"; "ensures"; "returns"; "let" ]))
+
 /// A recogniser generated from the EBNF rules. Layout markers and the block rules are interpreted below.
 type private Recogniser(rules: Dictionary<string, GrammarExpression>) =
     let mutable tokens = Array.empty<GrammarTokens.Token>
     let mutable endIndex = 0
+    let mutable steps = 0
     let clearMarkers (layout: Layout) = { layout with First = false; ColumnOne = false; Adjacent = false }
 
     member private this.MatchTerminal terminal state (continuation: Continuation) =
@@ -317,6 +327,9 @@ type private Recogniser(rules: Dictionary<string, GrammarExpression>) =
             false
         else
             let token = tokens[state.Position]
+            steps <- steps + 1
+            // A source that the grammar doesn't accept can have so many readings that trying them all never ends.
+            if steps > 50_000_000 then failwith "no reading found in 50 million steps"
             if not (matchesTerminal terminal token) then
                 false
             else
@@ -366,37 +379,36 @@ type private Recogniser(rules: Dictionary<string, GrammarExpression>) =
                 let column = tokens[state.Position - 1].Range.Start.Column
                 continuation { state with Layout = { layout with Baseline = column } }
         | "adjacent" -> continuation { state with Layout = { layout with Adjacent = true } }
+        | "names-for-rules" -> startsNames tokens state.Position endIndex && continuation state
         | "no-requires-condition"
         | "no-condition-clause" ->
-            let onlyRequires = marker = "no-requires-condition"
-            let readsCondition =
-                state.Position < endIndex
-                && (tokens[state.Position].Text = "requires"
-                    || (tokens[state.Position].Text = "ensures" && not onlyRequires)
-                    || (tokens[state.Position].Text = "needs" && not onlyRequires))
-            if not readsCondition then
-                continuation state
-            else
-                let finishes = HashSet<int>()
-                let rec collect current =
-                    if
-                        current.Position < endIndex
-                        && List.contains tokens[current.Position].Text [ "needs"; "requires"; "ensures" ]
-                    then
-                        this.MatchRule "condition-clause" current (fun after ->
-                            if after.Position = current.Position then false else collect after)
-                    else
-                        finishes.Add current.Position |> ignore
-                        true
-                collect state |> ignore
-                let hasFollowing =
-                    finishes
-                    |> Seq.exists (fun finish ->
-                        finish > state.Position
-                        && finish < endIndex
-                        && tokens[finish].Range.Start.Column > layout.Baseline)
-                if hasFollowing then false else continuation state
+            let words =
+                if marker = "no-requires-condition" then
+                    [ "requires" ]
+                else
+                    [ "needs"; "requires"; "ensures"; "returns" ]
+            if this.HasConditions words state then false else continuation state
         | other -> failwith $"unknown layout marker {other}"
+
+    /// Whether conditions begin here with one of these words, and a body follows them.
+    member private this.HasConditions words state =
+        let beginsWith words position = position < endIndex && List.contains tokens[position].Text words
+        let finishes = HashSet<int>()
+        let rec collect current =
+            if beginsWith [ "needs"; "requires"; "ensures"; "returns" ] current.Position then
+                [ "rule-clause"; "side-clause" ]
+                |> List.exists (fun clause ->
+                    this.MatchRule clause current (fun after -> after.Position <> current.Position && collect after))
+            else
+                finishes.Add current.Position |> ignore
+                true
+        beginsWith words state.Position
+        && (collect state |> ignore
+            finishes
+            |> Seq.exists (fun finish ->
+                finish > state.Position
+                && finish < endIndex
+                && tokens[finish].Range.Start.Column > state.Layout.Baseline))
 
     member private this.MatchRuleBody name state (continuation: Continuation) =
         match rules.TryGetValue name with
@@ -583,7 +595,7 @@ type private Generator(random: Random, rules: Dictionary<string, GrammarExpressi
             | None ->
                 this.GenerateRuleBody name (depth + 1) layout |> ignore
                 layout
-        elif name = "condition-clause" || name = "ensures-clause" then
+        elif List.contains name [ "rule-clause"; "names-clause"; "needs-clause"; "ensures-clause"; "type-rule" ] then
             written.Newline(layout.Baseline + 3)
             this.GenerateRuleBody name (depth + 1) layout |> ignore
             layout
@@ -605,6 +617,7 @@ type private Generator(random: Random, rules: Dictionary<string, GrammarExpressi
             match item with
             | SymbolExpression(RuleSymbol name) when name = "conditions" || name = "ensures-clauses" ->
                 afterConditions <- true
+            | ZeroOrMore(SymbolExpression(RuleSymbol "type-rule")) -> afterConditions <- true
             | _ -> ()
         current
     member private this.GenerateExpression expression depth layout =
@@ -634,6 +647,7 @@ type private Generator(random: Random, rules: Dictionary<string, GrammarExpressi
                 | "adjacent" ->
                     written.SetAdjacent()
                     layout
+                | "names-for-rules"
                 | "no-requires-condition"
                 | "no-condition-clause" -> layout
                 | other -> failwith $"unknown layout marker {other}"
@@ -715,6 +729,9 @@ let private wrongSources = [
     "invariant without type", "invariant x -> x"
     "invariant after a value", "a = 1\ninvariant x -> x"
     "requires on argumentless value", "f =\n    requires 1 > 0\n    1"
+    "let without rules or in", "f x =\n    let\n        a = x\n    x"
+    "names in a let binding",
+    "f =\n    let\n        g =\n            returns a\n            ensures a\n            1\n    in\n    g"
     "needs in let binding", "f =\n    let\n        g =\n            needs Files\n            1\n    in\n    g"
     "conditions in let binding",
     "f x =\n    let\n        g y =\n            requires y > 0\n            y\n    in\n    g x"
@@ -739,7 +756,8 @@ let private repositorySources () =
     [
         for folder in folders do
             for path in Directory.GetFiles(folder, "*.elm", SearchOption.AllDirectories) do
-                yield path, File.ReadAllText path
+                // Copies that a build made.
+                if not (path.Contains "/bin/" || path.Contains "/obj/") then yield path, File.ReadAllText path
     ]
     |> List.sortBy fst
 
@@ -776,6 +794,7 @@ let ``random sources made from the grammar are accepted by the parser`` () =
             $"{name}:\n{text}\n" + String.concat "\n" details)
     Assert.True(failures.IsEmpty, String.Join("\n----\n", failures |> Seq.truncate 4))
 
+/// On one thread: several are slower, because each memory cleaning reads the deep stacks of them all.
 let private onLargeStack (work: unit -> unit) =
     let mutable failure: exn option = None
     let thread =

@@ -67,20 +67,25 @@ showCustomer id =
 showNote : Int -> String -> Task Web.Problem Web.Response
 showNote id title =
     findCustomer id
-        |> Task.map (\{ name } -> Web.page title [ Html.h1 (title ++ " - " ++ name) ])
+        |> Task.map (\{ name } -> Web.page title [ Html.h1 $"{title} - {name}" ])
 
 
 renameCustomer : Web.Form -> Int -> Task Web.Problem Web.Response
 renameCustomer form id =
-    Sqlite.change Web.problem "update customer set name = ?1 where id = ?2" [ Sqlite.text (Web.field "name" form), Sqlite.int id ]
-        |> Task.andThen
-            (\changed ->
-                if changed == 1 then
-                    Task.succeed (Web.redirect (Path.link customer id))
+    let
+        name =
+            Web.field "name" form
+    in
+    do
+        changed <-
+            Sqlite.change Web.problem
+                "update customer set name = ?1 where id = ?2"
+                [ Sqlite.text name, Sqlite.int id ]
+        if changed == 1 then
+            Task.succeed (Web.redirect (Path.link customer id))
 
-                else
-                    Task.fail Web.notFound
-            )
+        else
+            Task.fail Web.notFound
 
 
 
@@ -93,16 +98,14 @@ type alias Customer =
 
 findCustomer : Int -> Task Web.Problem Customer
 findCustomer id =
-    Sqlite.query Web.problem "select id, name from customer where id = ?1" [ Sqlite.int id ]
-        |> Task.andThen
-            (\rows ->
-                case List.filterMap customerOf rows of
-                    found :: _ ->
-                        Task.succeed found
+    do
+        rows <- Sqlite.query Web.problem "select id, name from customer where id = ?1" [ Sqlite.int id ]
+        case List.filterMap customerOf rows of
+            found :: _ ->
+                Task.succeed found
 
-                    [] ->
-                        Task.fail Web.notFound
-            )
+            [] ->
+                Task.fail Web.notFound
 
 
 customerOf : List Sqlite.Value -> Maybe Customer

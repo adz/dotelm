@@ -19,8 +19,9 @@ It is made for:
 take : Int -> Int -> ( Int, Int )
 take wanted onShelf =
     requires wanted >= 0 && onShelf >= 0
-    ensures Tuple.first result + Tuple.second result == onShelf
-    ensures Tuple.second result >= 0
+    returns ( taken, left )
+    ensures taken + left == onShelf
+    ensures left >= 0
     if wanted >= onShelf then
         ( onShelf, 0 )
 

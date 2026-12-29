@@ -17,6 +17,7 @@ comments that are not checked.
 -}
 
 import Dict exposing (Dict)
+import LeadingBar
 import Letters
 import Lexing exposing (Comment(..), CommentKind(..))
 import Parsing
@@ -153,10 +154,52 @@ toComments text =
                         else
                             line
                 in
-                lines
+                text
+                    |> withoutBars report
+                    |> String.split "\n"
                     |> List.indexedMap markLine
                     |> String.join "\n"
                     |> Ok
+
+
+{-| Other Elm tools don't know a `|` before the first case.
+-}
+withoutBars : Parsing.Report -> String -> String
+withoutBars report text =
+    let
+        endOfRule name (At range declaration) found =
+            case declaration of
+                InvariantDeclaration (At _ owner) _ _ ->
+                    if owner == name then
+                        max found (rangeEndOffset range)
+
+                    else
+                        found
+
+                _ ->
+                    found
+
+        bar (At _ declaration) =
+            case declaration of
+                CustomType (At nameRange name) _ ((At caseRange _) :: _) ->
+                    LeadingBar.find text
+                        report.comments
+                        (report.declarations |> List.foldl (endOfRule name) (rangeEndOffset nameRange))
+                        (rangeStartOffset caseRange)
+
+                _ ->
+                    Nothing
+
+        hide place found =
+            String.left place found ++ hiddenBar ++ String.dropLeft (place + 1) found
+    in
+    -- From the last to the first, so that the places of the others stay right.
+    report.declarations |> List.filterMap bar |> List.foldr hide text
+
+
+hiddenBar : String
+hiddenBar =
+    "{-@ | -}"
 
 
 hasCodeBefore : List String -> Range -> Bool
@@ -178,6 +221,7 @@ fromComments text =
     let
         restored =
             text
+                |> String.replace hiddenBar "|"
                 |> String.split "\n"
                 |> List.map
                     (\writtenLine ->
@@ -275,7 +319,7 @@ isConditionComment commentText =
             False
 
         else
-            [ "needs", "requires", "ensures", "invariant" ]
+            [ "needs", "returns", "requires", "ensures", "invariant" ]
                 |> List.any (\keyword -> startsWholeKeyword keyword afterSpace)
 
 

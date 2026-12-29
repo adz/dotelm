@@ -91,6 +91,7 @@
     <Compile Include="ItemProofTests.fs" />
     <Compile Include="TreeProofTests.fs" />
     <Compile Include="RecordRuleTests.fs" />
+    <Compile Include="RuleNamesTests.fs" />
     <Compile Include="ChecksUnseenTests.fs" />
     <Compile Include="RulesReviewTests.fs" />
     <Compile Include="ChecksSpeedTests.fs" />

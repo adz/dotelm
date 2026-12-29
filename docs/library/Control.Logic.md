@@ -12,6 +12,7 @@ refuses settings that make no sense, such as a delay below 0. Times and measurem
 
 ```elm
 type alias Delay =
+    invariant delay -> delay >= 0 && delay <= 86400000
     Int
 ```
 

@@ -141,10 +141,10 @@ A dotelm project is an Elm project:
 }
 ```
 
-`src/Stock.elm` takes items off a shelf. Two words say what must hold, and neither changes what the program does:
+`src/Stock.elm` takes items off a shelf. These words say what must hold, and none changes what the program does:
 
 - `requires` says what callers must pass.
-- `ensures` says what is true of every result, which it calls `result`.
+- `ensures` says what is true of every result. `returns` gives names to its parts; without it, the whole is `result`.
 
 ```elm
 module Stock exposing (take)
@@ -153,7 +153,8 @@ module Stock exposing (take)
 take : Int -> Int -> ( Int, Int )
 take wanted onShelf =
     requires wanted >= 0 && onShelf >= 0
-    ensures Tuple.first result + Tuple.second result == onShelf
+    returns ( taken, left )
+    ensures taken + left == onShelf
     if wanted >= onShelf then
         ( onShelf, 0 )
 
@@ -171,7 +172,15 @@ import Stock
 
 neverTakesMoreThanWanted : Int -> Int -> Bool
 neverTakesMoreThanWanted wanted onShelf =
-    wanted < 0 || onShelf < 0 || Tuple.first (Stock.take wanted onShelf) <= wanted
+    if wanted >= 0 && onShelf >= 0 then
+        let
+            ( taken, _ ) =
+                Stock.take wanted onShelf
+        in
+        taken <= wanted
+
+    else
+        True
 ```
 
 ## Settings
@@ -216,8 +225,8 @@ This answers now and again whenever you save: the types, the rules and the tests
 
 ```text
 OK: 3 rules proved.
-src/Stock.elm:8:8: no rule or test notices if `(wanted >= onShelf)` becomes `((wanted >= onShelf) && False)`.
-src/Stock.elm:8:8: no rule or test notices if `(wanted >= onShelf)` becomes `(wanted == onShelf)`.
+src/Stock.elm:9:8: no rule or test notices if `(wanted >= onShelf)` becomes `((wanted >= onShelf) && False)`.
+src/Stock.elm:9:8: no rule or test notices if `(wanted >= onShelf)` becomes `(wanted == onShelf)`.
 The program is not wrong for that, but nothing says what must be true there. If it matters, write
 that down as a rule or test: what must hold, and not what the code does now.
 ```
@@ -227,8 +236,8 @@ small ways and checking each version. Here, taking 5 from a shelf of 3 could lea
 happen. Add the promise:
 
 ```elm
-    ensures Tuple.first result + Tuple.second result == onShelf
-    ensures Tuple.second result >= 0
+    ensures taken + left == onShelf
+    ensures left >= 0
 ```
 
 Take a missing rule from what the program is for, not from the code. A rule that repeats the code is true whatever the

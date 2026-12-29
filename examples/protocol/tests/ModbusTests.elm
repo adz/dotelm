@@ -63,9 +63,11 @@ suite =
                 let
                     problem =
                         { field = "crc", at = 9, found = "another checksum" }
+
+                    ( _, done ) =
+                        run Poll.next [ Poll.EverySecond, Poll.TimeUp, Poll.TimeUp, Poll.Garbled problem ] Poll.Resting
                 in
-                run Poll.next [ Poll.EverySecond, Poll.TimeUp, Poll.TimeUp, Poll.Garbled problem ] Poll.Resting
-                    |> Tuple.second
+                done
                     |> List.drop 3
                     |> Expect.equal [ Poll.Report (Poll.Unreadable problem) ]
         , test "a sensor that is too slow gets no answer" <|
