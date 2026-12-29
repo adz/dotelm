@@ -23,7 +23,7 @@ let run folder =
     let surroundings = Surroundings.ofPairs []
     let clock = Stopwatch.StartNew()
     let report =
-        Proving.prove (Proving.Known []) false surroundings folder own sources
+        Proving.prove (Proving.Known []) surroundings folder own sources
         |> Host.run
         |> Result.defaultWith failwith
         |> Result.defaultWith (Diagnostics.text >> failwith)

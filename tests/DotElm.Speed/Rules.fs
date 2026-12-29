@@ -44,7 +44,7 @@ let run (application: SourceFile list) : Result<float array * float array, strin
         let surroundings = Surroundings.ofPairs []
         let prove (known: Proving.Known) =
             let watch = Stopwatch.StartNew()
-            let result = Proving.prove known false surroundings folder.FullName own sources |> Host.run
+            let result = Proving.prove known surroundings folder.FullName own sources |> Host.run
             let time = watch.Elapsed.TotalMilliseconds
             match result with
             | Error reason -> Error reason

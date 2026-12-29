@@ -164,7 +164,7 @@ let ``the protocol's rules are proved`` () =
     quickCompiler.Force() |> ignore
     let surroundings = DotElm.Tests.TestSurroundings.current ()
     let report =
-        DotElm.Cli.Proving.prove (DotElm.Cli.Proving.Known []) false surroundings library { own with IsLibrary = true } []
+        DotElm.Cli.Proving.prove (DotElm.Cli.Proving.Known []) surroundings library { own with IsLibrary = true } []
         |> DotElm.Cli.Host.run
         |> Result.defaultWith failwith
         |> Result.defaultWith (DotElm.Cli.Diagnostics.text >> failwith)
