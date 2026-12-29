@@ -2071,6 +2071,7 @@ lowerModule source =
     , invariants = invariants
     , types = Dict.values source.types |> List.filterMap (typeDefinition tables)
     , aliases = Dict.values source.contract.types |> List.filterMap recordAlias
+    , hidden = Dict.toList source.types |> List.filter (isHidden source.contract.types) |> List.map Tuple.first
     , definitions = List.map (Tuple.mapSecond (List.map (\( _, _, definition ) -> definition))) groups ++ parts
     , exports = Dict.keys source.contract.values |> Set.fromList
     , externals = done.externals
@@ -2260,6 +2261,21 @@ recordAlias info =
 
         _ ->
             Nothing
+
+
+{-| Whether other modules can not make a value of this custom type themselves.
+-}
+isHidden : Dict String TypeInfo -> ( String, TypeInfo ) -> Bool
+isHidden offered ( name, { shape } ) =
+    case ( shape, Dict.get name offered |> Maybe.map .shape ) of
+        ( Checked.Union _, Just (Checked.Union _) ) ->
+            False
+
+        ( Checked.Union _, _ ) ->
+            True
+
+        _ ->
+            False
 
 
 typeDefinition : Tables -> TypeInfo -> Maybe Core.TypeDefinition

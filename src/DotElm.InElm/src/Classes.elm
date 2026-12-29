@@ -26,11 +26,15 @@ import Set exposing (Set)
 import Syntax exposing (Range)
 
 
-{-| `roots` are what .NET code can use, and `aliases` the names that it may use for records. `main` is the program's
-value, with the type variables of its definition.
+{-| `roots` are what .NET code can use, and `aliases` the names that it may use for records. Of the `hidden` types it
+gets values from Elm only. `main` is the program's value, with the type variables of its definition.
 -}
 type alias Request =
-    { roots : List GlobalName, aliases : List RecordAlias, main : Maybe ( GlobalName, List VariableInfo ) }
+    { roots : List GlobalName
+    , aliases : List RecordAlias
+    , hidden : Set TypeName
+    , main : Maybe ( GlobalName, List VariableInfo )
+    }
 
 
 type alias Env =
@@ -41,6 +45,7 @@ type alias Env =
     , sites : Dict ( String, List String ) (Array Range)
     , homes : Dict ( String, List String ) Home
     , roots : Set TypeName
+    , hidden : Set TypeName
     , known : Naming.Known
     }
 
@@ -74,6 +79,7 @@ write request outside schemes homes program =
             , sites = homes |> Dict.map (\_ { sites } -> Array.fromList sites)
             , homes = homes
             , roots = request.roots |> List.map typeName |> Set.fromList
+            , hidden = request.hidden
             , known = reached.known
             }
 
@@ -188,23 +194,23 @@ constructor attributes takes =
 
 {-| Fields, and the constructor that sets them in their order after what `first` does.
 -}
-fieldsOf : Int -> String -> List ( String, String ) -> List String -> List String
+fieldsOf : { fields : Int, constructor : Int } -> String -> List ( String, String ) -> List String -> List String
 fieldsOf attributes self fields first =
     let
         set index ( name, _ ) =
             [ "ldarg 0", "ldarg " ++ String.fromInt (index + 1), "stfld " ++ self ++ "::" ++ name ]
     in
-    List.map (\( name, kind ) -> field attributes kind name) fields
-        ++ constructor 6150
+    List.map (\( name, kind ) -> field attributes.fields kind name) fields
+        ++ constructor attributes.constructor
             (List.map Tuple.second fields)
             (".locals " :: first ++ (List.indexedMap set fields |> List.concat) ++ [ "ret" ])
 
 
 {-| A static field that holds the only value there is of a class.
 -}
-only : String -> String -> List String
-only self name =
-    field 54 self name
+only : Int -> String -> String -> List String
+only attributes self name =
+    field attributes self name
         :: method { attributes = 6161, compiled = 0, count = 0, name = ".cctor", takes = [], returns = "void" }
             [ ".locals ", "newobj " ++ self, "stsfld " ++ self ++ "::" ++ name, "ret" ]
 
@@ -338,7 +344,7 @@ record names =
     in
     [ class 1048833 (List.length names) (recordName names), ".extends DotElm.ElmPart" ]
         ++ List.map (\one -> ".implements " ++ contract one) fields
-        ++ fieldsOf 6 self fields [ "ldarg 0", "call DotElm.ElmPart::.ctor" ]
+        ++ fieldsOf { fields = 6, constructor = 6150 } self fields [ "ldarg 0", "call DotElm.ElmPart::.ctor" ]
         ++ (if List.isEmpty names then
                 []
 
@@ -458,6 +464,9 @@ oneCase env names parent layout isShown ( case_, kinds ) =
         self =
             called ++ generic (own layout.keys)
 
+        isHidden =
+            Set.member (typeName layout.info.name) env.hidden
+
         fields =
             kinds |> List.indexedMap (\index kind -> ( "Item" ++ String.fromInt index, typeText names kind ))
 
@@ -468,17 +477,32 @@ oneCase env names parent layout isShown ( case_, kinds ) =
         ++ needs names layout.keys
         ++ fieldsOf
             -- `Marks` finds values that nobody else can see, and those are changed.
-            (if List.any .isMarked env.program.methods then
-                6
+            { fields =
+                if List.any .isMarked env.program.methods then
+                    6
 
-             else
-                38
-            )
+                else
+                    38
+            , constructor =
+                if isHidden then
+                    6147
+
+                else
+                    6150
+            }
             self
             fields
             [ "ldarg 0", "ldc.i4 " ++ String.fromInt case_.index, "call " ++ parent ++ "::.ctor" ]
         ++ (if List.isEmpty kinds then
-                only self "Value"
+                only
+                    (if isHidden then
+                        51
+
+                     else
+                        54
+                    )
+                    self
+                    "Value"
 
             else
                 []
@@ -626,9 +650,9 @@ closure env level called =
     in
     [ class 1048832 (List.length called.keys) name, ".extends " ++ parent, ".source " ++ pathOf env called.home ]
         ++ needs names called.keys
-        ++ fieldsOf 38 self held [ "ldarg 0", "call " ++ parent ++ "::.ctor" ]
+        ++ fieldsOf { fields = 38, constructor = 6150 } self held [ "ldarg 0", "call " ++ parent ++ "::.ctor" ]
         ++ (if List.isEmpty held then
-                only self "Instance"
+                only 54 self "Instance"
 
             else
                 []

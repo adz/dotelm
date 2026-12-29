@@ -101,6 +101,7 @@
     <Compile Include="BoundaryTests.fs" />
     <Compile Include="ToldTests.fs" />
     <Compile Include="AssembledTests.fs" />
+    <Compile Include="BorderTests.fs" />
     <Compile Include="SuitesTests.fs" />
     <Compile Include="InstallTests.fs" />
     <Compile Include="HandleTests.fs" />

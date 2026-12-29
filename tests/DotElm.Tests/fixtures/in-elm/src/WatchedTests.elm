@@ -59,6 +59,7 @@ emptyModule name =
     , invariants = []
     , types = []
     , aliases = []
+    , hidden = []
     , definitions = []
     , exports = Set.empty
     , externals = Dict.empty
