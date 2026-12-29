@@ -129,7 +129,7 @@ pulse length now isOn old =
     if now < Maybe.withDefault now old.ends then
         ( { wasOn = isOn, ends = old.ends }, True )
 
-    else if isOn && not old.wasOn && length > 0 then
+    else if isOn && not old.wasOn && now < later now length then
         ( { wasOn = isOn, ends = Just (later now length) }, True )
 
     else
