@@ -39,6 +39,38 @@ scan inputs state =
 The first rule says that the heater is only on when the level is at least 30. `dotelm check` proves it for every input
 and every remembered state, or gives values that break it.
 
+### Timers, edges and other blocks
+
+`Control.Logic` has the blocks of a PLC as functions. This pump starts once its pressure has held for 3 seconds:
+
+```elm
+scan inputs state =
+    ensures not (Tuple.second result) || (inputs.pressure && not inputs.stop)
+    let
+        ( timer, isReady ) =
+            Logic.onDelay 3000 inputs.now inputs.pressure state.pressureTimer
+
+        running =
+            Logic.latch { set = inputs.start, reset = inputs.stop || not isReady } state.running
+    in
+    ( { pressureTimer = timer, running = running }, running )
+```
+
+| Block | On a PLC | What it does |
+| --- | --- | --- |
+| `onDelay`, `offDelay`, `pulse` | TON, TOF, TP | on later, off later, on for so long |
+| `rising`, `falling` | R_TRIG, F_TRIG | on in the one scan in which the input changed |
+| `latch` | RS | on until it is reset. `reset` counts when both are on |
+| `scaled` | NORM_X and SCALE_X | 4 to 20 mA as 0 to 100 %, and never outside of that |
+| `unlessBroken` | wire break | `Nothing` when a sensor gives less than it can |
+| `ramp`, `smooth` | ramp, filter | goes to a value in steps, follows a noisy one slowly |
+
+- **What a block remembers is a field of your state.** It takes the old value last and gives the new one first.
+- **`now` comes from `Control.now`,** read with the inputs.
+- **What each block promises is proved,** and `dotelm check` uses it for your own rules, as for the one above.
+- **A counter needs no block:** `if isPressed then state.count + 1 else state.count`, with a limit.
+- `ramp` and `smooth` move once in every scan, so how fast they are depends on `every`.
+
 ### If nobody changes the outputs any more
 
 A proved rule holds at the moment of the scan. When the power of the computer fails, or after `kill -9`, the equipment
