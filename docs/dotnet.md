@@ -63,6 +63,9 @@ Everything that the application's modules expose can be used:
   with its fields in the order of their names. `Shop.Line` becomes one where a function takes it, and
   `Shop.Line line = Shop.dearest(order)` goes the other way. Inside a list or another type only the record itself fits,
   such as `ElmList<Record_count_name<long, string>>`, which a `using` can give a short name.
+- **What .NET code hands in is not checked against the rules.** `new Shop.Line { count = -1, … }` goes through although
+  `Line` has an `invariant` that forbids it, and so does a call that breaks a `requires`. What was proved holds only for
+  values that keep the rules, so expose a function that checks them and gives a `Result`.
 - A function in an argument is an `Fn<A, B>`, which .NET code makes with a class of its own.
 - Nothing has to be started. The first use of anything works out the program's values, once, whichever thread it is on.
 - In F#, write `new` before a constructor that has the name of its type: `new Shop.Order.Order(lines)`.
