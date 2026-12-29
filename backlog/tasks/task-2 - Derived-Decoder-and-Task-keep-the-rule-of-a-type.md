@@ -1,12 +1,13 @@
 ---
 id: TASK-2
 title: Derived Decoder and Task keep the rule of a type
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-29T12:04:22Z'
-updated_date: '2026-12-29T12:10:57Z'
+updated_date: '2026-12-29T21:18:03Z'
 field_updated_at:
   content: '2026-12-29T12:10:57.171Z'
+  status: '2026-12-29T21:18:03.497Z'
 labels:
   - json
   - prover
@@ -18,6 +19,9 @@ ordinal: 2000
 workflow_history:
   - at: '2026-12-29T12:04:22Z'
     status: To Do
+  - at: '2026-12-29T21:18:03Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
