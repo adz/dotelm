@@ -70,6 +70,51 @@
         "resolved": "13.0.3",
         "contentHash": "HrC5BXdl00IP9zeV+0Z848QWPAoCr9P3bDEZguI+gkLcBKAOxix/tLEAAHC+UvDNPv4a2d18lOReHMOagPa+zQ=="
       },
+      "runtime.linux-arm.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "8.0.0",
+        "contentHash": "gK720fg6HemDg8sXcfy+xCMZ9+hF78Gc7BmREbmkS4noqlu1BAr9qZtuWGhLzFjBfgecmdtl4+SYVwJ1VneZBQ=="
+      },
+      "runtime.linux-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "8.0.0",
+        "contentHash": "KYG6/3ojhEWbb3FwQAKgGWPHrY+HKUXXdVjJlrtyCLn3EMcNTaNcPadb2c0ndQzixZSmAxZKopXJr0nLwhOrpQ=="
+      },
+      "runtime.linux-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "8.0.0",
+        "contentHash": "Wnw5vhA4mgGbIFoo6l9Fk3iEcwRSq49a1aKwJgXUCUtEQLCSUDjTGSxqy/oMUuOyyn7uLHsH8KgZzQ1y3lReiQ=="
+      },
+      "runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "8.0.0",
+        "contentHash": "Ee7Sz5llLpTgyKIWzKI/GeuRSbFkOABgJRY00SqTY0OkTYtkB+9l5rFZfE7fxPA3c22RfytCBYkUdAkcmwMjQg==",
+        "dependencies": {
+          "runtime.linux-arm.runtime.native.System.IO.Ports": "8.0.0",
+          "runtime.linux-arm64.runtime.native.System.IO.Ports": "8.0.0",
+          "runtime.linux-x64.runtime.native.System.IO.Ports": "8.0.0",
+          "runtime.osx-arm64.runtime.native.System.IO.Ports": "8.0.0",
+          "runtime.osx-x64.runtime.native.System.IO.Ports": "8.0.0"
+        }
+      },
+      "runtime.osx-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "8.0.0",
+        "contentHash": "rbUBLAaFW9oVkbsb0+XSrAo2QdhBeAyzLl5KQ6Oci9L/u626uXGKInsVJG6B9Z5EO8bmplC8tsMiaHK8wOBZ+w=="
+      },
+      "runtime.osx-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "8.0.0",
+        "contentHash": "IcfB4jKtM9pkzP9OpYelEcUX1MiDt0IJPBh3XYYdEISFF+6Mc+T8WWi0dr9wVh1gtcdVjubVEIBgB8BHESlGfQ=="
+      },
+      "System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "8.0.0",
+        "contentHash": "MaiPbx2/QXZc62gm/DrajRrGPG1lU4m08GWMoWiymPYM+ba4kfACp2PbiYpqJ4QiFGhHD00zX3RoVDTucjWe9g==",
+        "dependencies": {
+          "runtime.native.System.IO.Ports": "8.0.0"
+        }
+      },
       "xunit.abstractions": {
         "type": "Transitive",
         "resolved": "2.0.3",
@@ -113,9 +158,9 @@
       "dotelm": {
         "type": "Project",
         "dependencies": {
-          "Axial.FileSystem": "[0.19.1, )",
-          "Axial.Network": "[0.19.1, )",
-          "Axial.Telemetry": "[0.19.1, )",
+          "Axial.FileSystem": "[0.21.1, )",
+          "Axial.Network": "[0.21.1, )",
+          "Axial.Telemetry": "[0.21.1, )",
           "DotElm.Assembler": "[0.1.0, )",
           "DotElm.Connection": "[0.1.0, )",
           "DotElm.Control": "[0.1.0, )",
@@ -136,7 +181,7 @@
       "dotelm.connection": {
         "type": "Project",
         "dependencies": {
-          "Axial.Network": "[0.19.1, )",
+          "Axial.Network": "[0.21.1, )",
           "DotElm.Core": "[0.1.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
@@ -144,8 +189,8 @@
       "dotelm.control": {
         "type": "Project",
         "dependencies": {
-          "Axial.Console": "[0.19.1, )",
-          "Axial.FileSystem": "[0.19.1, )",
+          "Axial.Console": "[0.21.1, )",
+          "Axial.FileSystem": "[0.21.1, )",
           "DotElm.Core": "[0.1.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
@@ -163,7 +208,7 @@
       "dotelm.files": {
         "type": "Project",
         "dependencies": {
-          "Axial.FileSystem": "[0.19.1, )",
+          "Axial.FileSystem": "[0.21.1, )",
           "DotElm.Core": "[0.1.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
@@ -171,8 +216,8 @@
       "dotelm.programs": {
         "type": "Project",
         "dependencies": {
-          "Axial.FileSystem": "[0.19.1, )",
-          "Axial.Process": "[0.19.1, )",
+          "Axial.FileSystem": "[0.21.1, )",
+          "Axial.Process": "[0.21.1, )",
           "FSharp.Core": "[10.1.204, )"
         }
       },
@@ -189,7 +234,7 @@
       "dotelm.start": {
         "type": "Project",
         "dependencies": {
-          "Axial.Console": "[0.19.1, )",
+          "Axial.Console": "[0.21.1, )",
           "DotElm.Core": "[0.1.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
@@ -197,7 +242,7 @@
       "dotelm.tasks": {
         "type": "Project",
         "dependencies": {
-          "Axial": "[0.19.1, )",
+          "Axial": "[0.21.1, )",
           "DotElm.Runtime": "[0.1.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
@@ -211,7 +256,7 @@
       "dotelm.web": {
         "type": "Project",
         "dependencies": {
-          "Axial.Console": "[0.19.1, )",
+          "Axial.Console": "[0.21.1, )",
           "DotElm.Core": "[0.1.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
@@ -224,9 +269,9 @@
       },
       "Axial": {
         "type": "CentralTransitive",
-        "requested": "[0.19.1, )",
-        "resolved": "0.19.1",
-        "contentHash": "u6MOdPgkAroGpP4JvnzbZla0zfOtK6fP5jSHIyaW8c7rp+8E2JlyUGOjK2GspDm792ZEyk9EMkw9JvAtsANj/A==",
+        "requested": "[0.21.1, )",
+        "resolved": "0.21.1",
+        "contentHash": "6bhCXM115mk9DZKJP57iB1hLy1VkNG2htgvWdrYPxcFtcjZA+xVxv4eGbwV7m14imyiP9d0tc5Ks/Le49tvTlg==",
         "dependencies": {
           "FSharp.Core": "6.0.7",
           "Fable.Core": "4.3.0"
@@ -234,53 +279,54 @@
       },
       "Axial.Console": {
         "type": "CentralTransitive",
-        "requested": "[0.19.1, )",
-        "resolved": "0.19.1",
-        "contentHash": "eim9k7x74fIEbPfe3Zi3HLvjLRBhNKW5C6NPMLo7iKqXTbFxGSehbCn53txteW1sZTyK7LFrb0dVRU67xAFkDA==",
+        "requested": "[0.21.1, )",
+        "resolved": "0.21.1",
+        "contentHash": "uJcAzlPOrt0kACQpyAQjN+g2Al/J30nOs1+mPkhuR2/kbmDWE5RL1QoCg/XYkZtD4IsxDH4j2pzHSq6QCGQBsQ==",
         "dependencies": {
-          "Axial": "0.19.1",
+          "Axial": "0.21.1",
           "FSharp.Core": "6.0.7"
         }
       },
       "Axial.FileSystem": {
         "type": "CentralTransitive",
-        "requested": "[0.19.1, )",
-        "resolved": "0.19.1",
-        "contentHash": "7Q0fEJOAiEq+NWYcn/aUDqX/CUfcteXpUNUPI9g8o/vOf5nhAW8JHlImLz9THsQyzzrFdHb6q4XWQ9hIbm7+Hw==",
+        "requested": "[0.21.1, )",
+        "resolved": "0.21.1",
+        "contentHash": "rzFf9L3ImOyxWd45BwwWrixkdyZrFWSUjI2DW2Iq6b4Ds90dcVRYinXh0z51gI1NtkZUfsOyj/L1G/TsbKPTxw==",
         "dependencies": {
-          "Axial": "0.19.1",
+          "Axial": "0.21.1",
           "FSharp.Core": "6.0.7"
         }
       },
       "Axial.Network": {
         "type": "CentralTransitive",
-        "requested": "[0.19.1, )",
-        "resolved": "0.19.1",
-        "contentHash": "bCoD0tlKNz6dz6ggTK+a2EFTLhn0J5x4TmoFuO1kQxbTIQbhVFdtvy+n4mwOAe0HLAVXUvNwOdeHXjHgqypbvw==",
+        "requested": "[0.21.1, )",
+        "resolved": "0.21.1",
+        "contentHash": "jhuNsc3f0tF06D/8xQPtasjAOzUi9jn68Jx5BuTA+Z//XcBoJ6TgX8vbIpmNVP3TWv/uU//xNDl20Vq2syHNeg==",
         "dependencies": {
-          "Axial": "0.19.1",
-          "FSharp.Core": "6.0.7"
+          "Axial": "0.21.1",
+          "FSharp.Core": "6.0.7",
+          "System.IO.Ports": "8.0.0"
         }
       },
       "Axial.Process": {
         "type": "CentralTransitive",
-        "requested": "[0.19.1, )",
-        "resolved": "0.19.1",
-        "contentHash": "GqZjJ1A6EkMSEKz915AxsEUL5LOiTKVM3MI3CLP/8NaoCbqWWKUebe9/ltpki7jv6dIk9Nw6Qcc0VUfaDlvQKQ==",
+        "requested": "[0.21.1, )",
+        "resolved": "0.21.1",
+        "contentHash": "1+7y1GTSMKwn7dAz13BmR1V05b0SrNbbjc67lFGNNdZZxlI5vbJgcRI9JCET7U6JykwLztu4Gk0GkvWMxQvROQ==",
         "dependencies": {
-          "Axial": "0.19.1",
-          "Axial.Console": "0.19.1",
-          "Axial.FileSystem": "0.19.1",
+          "Axial": "0.21.1",
+          "Axial.Console": "0.21.1",
+          "Axial.FileSystem": "0.21.1",
           "FSharp.Core": "6.0.7"
         }
       },
       "Axial.Telemetry": {
         "type": "CentralTransitive",
-        "requested": "[0.19.1, )",
-        "resolved": "0.19.1",
-        "contentHash": "Mmo5gythDMUqhI3PxFTaOkF3UJD52hEFa+okMt86eM9ggIOPEQgz6c0+Vs9GRfzHFNJZUUum7VMIXsue++NBGA==",
+        "requested": "[0.21.1, )",
+        "resolved": "0.21.1",
+        "contentHash": "1cnw5H1+Ai2nB5V//Jt/oWWLNBbg6kMvoLvM2GQGzNmMsifz3ZgeEdqkKqJE4iBTCAqKePeKg8Bz00lAIQMrWA==",
         "dependencies": {
-          "Axial": "0.19.1",
+          "Axial": "0.21.1",
           "FSharp.Core": "6.0.7"
         }
       }

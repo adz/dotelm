@@ -12,6 +12,15 @@ Copyright the elm-test contributors, BSD-3-Clause; its LICENSE and SOURCE.txt ar
 The check solver uses the Z3 theorem prover, MIT licence, downloaded pinned to 4.16.0 by `scripts/restore-z3.sh`
 or `devenv.nix` (kept out of git). See https://github.com/Z3Prover/z3 .
 
+The package of dotelm, and programs made with it, have these .NET libraries in them:
+
+| Library | Copyright | Licence |
+| --- | --- | --- |
+| Axial, with .Console, .FileSystem, .Network, .Process and .Telemetry | Adam Davies | Apache-2.0 |
+| Fable.Core | Alfonso García-Caro and contributors | MIT |
+| FSharp.Core | Microsoft Corporation | MIT |
+| System.IO.Ports, which Axial.Network uses for serial lines | .NET Foundation and Contributors | MIT |
+
 The compiler accepts a language based on Elm 0.19. It is not affiliated with or endorsed by the Elm project.
 
 The layout of Elm code follows elm-format 0.8.8, BSD-3-Clause licence. `tests/DotElm.Tests/fixtures/layouts.jsonl` has

@@ -55,6 +55,7 @@ let private testedWith options (imports: string) add body code (expected: string
         let shop = Path.Combine(folder, "shop")
         dotelm shop [ "install"; "dotelm/filesystem" ] |> expect 0 ""
         dotelm shop [ "install"; "dotelm/simulate" ] |> expect 0 ""
+        if imports.Contains "import Jobs" then dotelm shop [ "install"; "dotelm/control" ] |> expect 0 ""
         File.WriteAllText(
             Path.Combine(shop, "src", "Orders.elm"),
             (orders add).Replace("import FileSystem\n", imports)
@@ -111,6 +112,22 @@ let ``what is told on the terminal belongs to what happened`` () =
         told
         1
         [ "told and not saved"; "show \"Saved.\"" ]
+
+/// Reading all orders and writing them again goes well alone. With two at once the last one wins, in some orders.
+[<Fact>]
+let ``an order that two at once lose is found, and one line each never loses one`` () =
+    let both =
+        "    Simulate.test \"both orders are there\" <| do
+        Jobs.together [ Orders.add \"tea\", Orders.add \"coffee\" ]
+        saved <- Orders.all
+        Simulate.check \"an order is lost\" (List.sort saved == [ \"coffee\", \"tea\" ])"
+    let withJobs = testedWith [] "import FileSystem\nimport Jobs\n"
+    withJobs "FileSystem.appendLine \"orders\" name" both 0 [ "passed" ]
+    let writesAll =
+        "FileSystem.readLines \"orders\"
+        |> Task.onError (\\_ -> Task.succeed [])
+        |> Task.andThen (\\before -> FileSystem.write \"orders\" (String.join \"\\n\" (before ++ [ name ])))"
+    withJobs writesAll both 1 [ "an order is lost"; "What happened:" ]
 
 [<Fact>]
 let ``what has no simulated version is named`` () =

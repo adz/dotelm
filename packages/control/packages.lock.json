@@ -4,29 +4,29 @@
     "net10.0": {
       "Axial.Console": {
         "type": "Direct",
-        "requested": "[0.19.1, )",
-        "resolved": "0.19.1",
-        "contentHash": "eim9k7x74fIEbPfe3Zi3HLvjLRBhNKW5C6NPMLo7iKqXTbFxGSehbCn53txteW1sZTyK7LFrb0dVRU67xAFkDA==",
+        "requested": "[0.21.1, )",
+        "resolved": "0.21.1",
+        "contentHash": "uJcAzlPOrt0kACQpyAQjN+g2Al/J30nOs1+mPkhuR2/kbmDWE5RL1QoCg/XYkZtD4IsxDH4j2pzHSq6QCGQBsQ==",
         "dependencies": {
-          "Axial": "0.19.1",
+          "Axial": "0.21.1",
           "FSharp.Core": "6.0.7"
         }
       },
       "Axial.FileSystem": {
         "type": "Direct",
-        "requested": "[0.19.1, )",
-        "resolved": "0.19.1",
-        "contentHash": "7Q0fEJOAiEq+NWYcn/aUDqX/CUfcteXpUNUPI9g8o/vOf5nhAW8JHlImLz9THsQyzzrFdHb6q4XWQ9hIbm7+Hw==",
+        "requested": "[0.21.1, )",
+        "resolved": "0.21.1",
+        "contentHash": "rzFf9L3ImOyxWd45BwwWrixkdyZrFWSUjI2DW2Iq6b4Ds90dcVRYinXh0z51gI1NtkZUfsOyj/L1G/TsbKPTxw==",
         "dependencies": {
-          "Axial": "0.19.1",
+          "Axial": "0.21.1",
           "FSharp.Core": "6.0.7"
         }
       },
       "Axial.Guardrails": {
         "type": "Direct",
-        "requested": "[0.19.1, )",
-        "resolved": "0.19.1",
-        "contentHash": "FZtUO9cti/lUSsrxwknmh926Vw44ML04EB9cExrkBG58L17HCHKoK3cmq+s+kdshStv5wPTig8xfPbH8ZXlPYQ=="
+        "requested": "[0.21.1, )",
+        "resolved": "0.21.1",
+        "contentHash": "L5uL9WbCugkrlWTsVcKgbd13zPRTE5/pZRJZmIJcR/CHhiiKtTfl0PD0pFdPkpZyndQPvXwNAa9Fzj0Y2588UQ=="
       },
       "FSharp.Core": {
         "type": "Direct",
@@ -52,16 +52,16 @@
       "dotelm.tasks": {
         "type": "Project",
         "dependencies": {
-          "Axial": "[0.19.1, )",
+          "Axial": "[0.21.1, )",
           "DotElm.Runtime": "[0.1.0, )",
           "FSharp.Core": "[10.1.204, )"
         }
       },
       "Axial": {
         "type": "CentralTransitive",
-        "requested": "[0.19.1, )",
-        "resolved": "0.19.1",
-        "contentHash": "u6MOdPgkAroGpP4JvnzbZla0zfOtK6fP5jSHIyaW8c7rp+8E2JlyUGOjK2GspDm792ZEyk9EMkw9JvAtsANj/A==",
+        "requested": "[0.21.1, )",
+        "resolved": "0.21.1",
+        "contentHash": "6bhCXM115mk9DZKJP57iB1hLy1VkNG2htgvWdrYPxcFtcjZA+xVxv4eGbwV7m14imyiP9d0tc5Ks/Le49tvTlg==",
         "dependencies": {
           "FSharp.Core": "6.0.7",
           "Fable.Core": "4.3.0"
