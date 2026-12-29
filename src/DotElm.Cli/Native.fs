@@ -118,7 +118,7 @@ let private forItself = { Command = "ftlc"; Options = [ "-g" ]; IsNew = true } :
 
 /// The systems that a package has a compiler for, as .NET calls them, and as zig does: Clang with all that a program
 /// for another system needs. Those for Linux have the C library in them, so they run on any. They keep the
-/// names of their functions, which `deep.h` reads. With `-s` there is no file for a debugger beside the one for Windows.
+/// names of their functions, which `deep.h` reads. With `-s` no file for a debugger is beside the one for Windows.
 let private systems =
     Map [
         "win-x64", [ "-target"; "x86_64-windows-gnu"; "-s" ]
