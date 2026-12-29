@@ -1935,6 +1935,12 @@ conditionBox source found =
         Needs names ->
             row [ "needs ", names |> List.map contentOf |> String.join ", " ]
 
+        Returns pattern ->
+            prefix "returns " (patternBox source True pattern)
+
+        Naming declarations ->
+            stack (one "let") [ indent (declarationsBox source (startOf found) declarations []) ]
+
 
 annotationBox : Source -> Located Declaration -> String -> Located TypeSyntax -> Box
 annotationBox source found name kind =

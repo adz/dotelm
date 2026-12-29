@@ -275,7 +275,7 @@ isConditionComment commentText =
             False
 
         else
-            [ "needs", "requires", "ensures", "invariant" ]
+            [ "needs", "returns", "requires", "ensures", "invariant" ]
                 |> List.any (\keyword -> startsWholeKeyword keyword afterSpace)
 
 

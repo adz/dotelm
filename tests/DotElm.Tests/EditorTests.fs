@@ -236,6 +236,29 @@ let ``definitions and references are found, also in libraries`` () =
     // A record's type and its constructor are one thing.
     Assert.Equal(5, (references true "Size" 1).Length)
 
+/// Each rule is read with the names that it uses, so a name is read several times. It is still one name.
+[<Fact>]
+let ``a name for the rules is found in all of them`` () =
+    let text =
+        "module Main exposing (..)\n\nscan level =\n    returns ( next, on )\n    let\n        isLow = level < 30\n"
+        + "    ensures not on || not isLow\n    ensures next == on || isLow\n    ( level > 30, level > 30 )\n"
+    use session = ready [ "Main.elm", text ]
+    let references part nth =
+        let at = JsonSerializer.SerializeToElement(session.At("Main.elm", text, part, nth, 0))
+        let places =
+            session.Editor.Ask(
+                "textDocument/references",
+                {|
+                    textDocument = at.GetProperty "textDocument"
+                    position = at.GetProperty "position"
+                    context = {| includeDeclaration = true |}
+                |}
+            )
+        [ for place in places.EnumerateArray() -> shown place ] |> List.sort
+    for nth in 1..3 do
+        Assert.Equal<string list>([ "Main.elm 5:8-13"; "Main.elm 6:26-31"; "Main.elm 7:26-31" ], references "isLow" nth)
+    Assert.Equal<string list>([ "Main.elm 3:14-18"; "Main.elm 7:12-16" ], references "next" 2)
+
 [<Fact>]
 let ``files and the project have outlines`` () =
     use session = ready both

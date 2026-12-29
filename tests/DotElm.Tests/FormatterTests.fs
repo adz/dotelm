@@ -76,7 +76,23 @@ let ``comment conversion is exactly reversible and leaves standard Elm`` () =
     let folder = Directory.CreateTempSubdirectory("dotelm-conditions-convert-")
     let path = Path.Combine(folder.FullName, "Account.elm")
     let input =
-        "module Account exposing (Account, keep)\r\ntype Account = Account Int\r\ninvariant (Account number) -> number >= 0\r\nkeep number =\r\n    requires\r\n        number > 0\r\n    ensures result == number\r\n    number\r\n"
+        String.concat "\r\n" [
+            "module Account exposing (Account, keep)"
+            "type Account = Account Int"
+            "invariant (Account number) -> number >= 0"
+            "keep number ="
+            "    requires"
+            "        number > 0"
+            "    returns same"
+            "    let"
+            "        half ="
+            "            number // 2"
+            ""
+            "        rest = number - half"
+            "    ensures same == half + rest"
+            "    number"
+            ""
+        ]
     try
         File.WriteAllText(path, input)
         Assert.Equal(0, Program.main [| "convert"; "--to-comments"; path |])
@@ -205,6 +221,39 @@ let ``holes, texts with values and needs have a layout`` () =
         "    needs FileSystem, Terminal"
         "    requires name /= \"\""
         "    say $\"Hello {name}: {_}\" _"
+    ]
+
+[<Fact>]
+let ``the names for the rules have a layout`` () =
+    laidOut [
+        "module A exposing (f)"
+        "f name="
+        "  returns (next,outputs)"
+        "  let isLow=name==\"\""
+        "      -- what is empty"
+        "      { first }=outputs"
+        "  ensures isLow||first==next"
+        "  let x=1"
+        "  in (x,name)"
+    ] [
+        "module A exposing (f)"
+        ""
+        ""
+        "f name ="
+        "    returns ( next, outputs )"
+        "    let"
+        "        isLow ="
+        "            name == \"\""
+        ""
+        "        -- what is empty"
+        "        { first } ="
+        "            outputs"
+        "    ensures isLow || first == next"
+        "    let"
+        "        x ="
+        "            1"
+        "    in"
+        "    ( x, name )"
     ]
 
 [<Fact>]

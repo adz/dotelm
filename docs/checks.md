@@ -73,6 +73,20 @@ Put `requires CONDITION` and `ensures CONDITION` before the body of a top-level 
 - **Conditions that contradict each other** prove nothing, and the answer says so.
 - **A function that is passed on,** or given only some of its arguments, is checked for all arguments that are left.
 - **A value** without arguments can have `ensures`.
+- **Names for the rules** go above them. `returns` names the result or its parts, and `let` anything else. The body can't
+  use them:
+
+  ```elm
+  scan inputs state =
+      returns ( next, outputs )
+      let
+          tooHot =
+              inputs.temperature >= 60
+      ensures not outputs.heater || not tooHot
+      ensures not inputs.stopPressed || next == start
+      ...
+  ```
+
 - **A function with only `requires`** has no answer of its own. Those who call it have.
 - **A broken condition** is run again in compiled code, and shown with the arguments and the place of the call.
 

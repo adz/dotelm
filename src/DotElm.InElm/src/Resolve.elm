@@ -14,6 +14,7 @@ import Parsing
 import Reports exposing (Diagnostic, Related, Reports, declares, report)
 import ResolveTypes exposing (Declared)
 import Resolved exposing (Group, Operator)
+import RuleNames
 import Scope
 import Set exposing (Set)
 import Syntax
@@ -158,18 +159,10 @@ isForeign (At _ (Header kind _ _)) =
 conditionsOf : List (Located Declaration) -> Dict Int (List ( Range, ConditionKind, Located Expression ))
 conditionsOf declarations =
     let
-        asked (At range condition) =
-            case condition of
-                Condition kind body ->
-                    Just ( range, kind, body )
-
-                Needs _ ->
-                    Nothing
-
         one (At _ declaration) =
             case declaration of
                 ConditionedValue _ conditions (At (Range offset _ _ _ _ _) _) ->
-                    Just ( offset, conditions |> List.filterMap asked )
+                    Just ( offset, RuleNames.around conditions )
 
                 _ ->
                     Nothing
@@ -187,7 +180,7 @@ needsOf declarations =
                 Needs names ->
                     Just ( range, names )
 
-                Condition _ _ ->
+                _ ->
                     Nothing
 
         one (At _ declaration) =

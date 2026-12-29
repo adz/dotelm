@@ -1198,7 +1198,25 @@ definition place head state =
 
 definitionBody : Place -> BindingHead -> State -> Parsed Declaration
 definitionBody place head state =
-    if isCondition state then
+    if place.baseline == 1 && is "let" state then
+        case letBlock place state of
+            Done found after ->
+                if goesOnWithRules place after then
+                    withConditions place head state
+
+                else
+                    letBody place found after |> andThen (located state) |> map (ValueDeclaration head)
+
+            Failed problem range after ->
+                Failed problem range after
+
+    else
+        withConditions place head state
+
+
+withConditions : Place -> BindingHead -> State -> Parsed Declaration
+withConditions place head state =
+    if isClause place state then
         case conditions place [] state of
             Done [] _ ->
                 plainBody place head state
@@ -1229,6 +1247,9 @@ conditionedBody place head found state =
             "Move needs, requires and ensures out of this local definition."
             state
 
+    else if List.any isNaming found && not (List.any isRule found) then
+        fail "requires or ensures below these names" "The names beside returns and let are only for rules." state
+
     else if takesNothing head && List.any isRequires found then
         fail "requires on a function with arguments" "Use ensures for a value without arguments." state
 
@@ -1252,13 +1273,62 @@ isRequires (At _ condition) =
         Condition asked _ ->
             asked == Requires
 
-        Needs _ ->
+        _ ->
+            False
+
+
+isRule : Located Condition -> Bool
+isRule (At _ condition) =
+    case condition of
+        Condition _ _ ->
+            True
+
+        _ ->
+            False
+
+
+isNaming : Located Condition -> Bool
+isNaming (At _ condition) =
+    case condition of
+        Returns _ ->
+            True
+
+        Naming _ ->
+            True
+
+        _ ->
             False
 
 
 isCondition : State -> Bool
 isCondition state =
-    is "requires" state || is "ensures" state || is "needs" state
+    is "requires" state || is "ensures" state || is "needs" state || is "returns" state
+
+
+isClause : Place -> State -> Bool
+isClause place state =
+    isCondition state || startsNames place state
+
+
+{-| Whether this is a `let` for the rules: they follow it, where that of a body has an `in`.
+-}
+startsNames : Place -> State -> Bool
+startsNames place state =
+    if place.baseline == 1 && is "let" state then
+        case letBlock place state of
+            Done _ after ->
+                goesOnWithRules place after
+
+            Failed _ _ _ ->
+                False
+
+    else
+        False
+
+
+goesOnWithRules : Place -> State -> Bool
+goesOnWithRules place state =
+    isClause place state && column state > place.baseline
 
 
 {-| None when a keyword stands alone: then it is an ordinary name, and so is everything before it.
@@ -1273,10 +1343,13 @@ conditions place found state =
             else if word == "needs" && not (listsNames (column state) after) then
                 Done [] after
 
+            else if word == "returns" && not (isOnePattern (column state) after) then
+                Done [] after
+
             else
                 case oneCondition place word state (column state) after of
                     Done next rest ->
-                        if not (ended rest) && column rest > place.baseline && isCondition rest then
+                        if column rest > place.baseline && not (ended rest) && isClause place rest then
                             conditions place (next :: found) rest
 
                         else
@@ -1302,10 +1375,29 @@ listsNames baseline state =
             False
 
 
+{-| Whether this is a pattern, and the next line begins no further in. A function of the project can be
+called `returns`.
+-}
+isOnePattern : Int -> State -> Bool
+isOnePattern baseline state =
+    case pattern { deep = 0, baseline = baseline, steps = 0, stops = [] } state of
+        Done _ after ->
+            ended after || column after <= baseline
+
+        Failed _ _ _ ->
+            False
+
+
 oneCondition : Place -> String -> State -> Int -> State -> Parsed (Located Condition)
 oneCondition place word from baseline state =
     if word == "needs" then
         several baseline (nameAt baseline upperName) state |> andThen (Needs >> located from)
+
+    else if word == "returns" then
+        pattern { place | baseline = baseline } state |> andThen (Returns >> located from)
+
+    else if word == "let" then
+        letBlock place from |> andThen (Naming >> located from)
 
     else
         expression { place | baseline = baseline } state

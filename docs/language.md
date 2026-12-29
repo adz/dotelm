@@ -169,6 +169,8 @@ A program with a gap does not run. The rest of it is checked as usual, so gaps c
 | --- | --- | --- |
 | `requires CONDITION` | before the body of a top-level definition with arguments | what callers must pass |
 | `ensures CONDITION` | before the body of a top-level definition | what is true of its `result` |
+| `returns PATTERN` | above those rules | names for the result or its parts, for the rules only |
+| `let` with definitions | above those rules, without `in` | names for anything else, for the rules only |
 | `invariant PATTERN -> CONDITION` | right below a type, at the start of the line | what is true of every value of the type |
 
 - **A condition is a `Bool`.** It can use the arguments and the names of the module, and not the names inside the body.

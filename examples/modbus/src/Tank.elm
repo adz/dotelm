@@ -39,10 +39,11 @@ safe =
 -}
 scan : Inputs -> State -> ( State, Outputs )
 scan inputs state =
-    ensures not (Tuple.second result).heater || inputs.level >= 30
-    ensures not (Tuple.second result).heater || inputs.temperature < 60
-    ensures not (Tuple.second result).inlet || inputs.level < 80
-    ensures not inputs.stopPressed || Tuple.second result == safe
+    returns ( _, outputs )
+    ensures not outputs.heater || inputs.level >= 30
+    ensures not outputs.heater || inputs.temperature < 60
+    ensures not outputs.inlet || inputs.level < 80
+    ensures not inputs.stopPressed || outputs == safe
     if inputs.stopPressed then
         ( start, safe )
 

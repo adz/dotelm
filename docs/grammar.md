@@ -18,7 +18,7 @@ stands for that permission; trivia is not otherwise written in the rules.
 
 The layout markers in the rules consume no token and are defined by the layout
 rules below: `@col1`, `@align`, `@align-after`, `@align-below`, `@previous-column`,
-`@no-requires-condition` and `@no-condition-clause`.
+`@no-requires-condition`, `@no-condition-clause` and `@names-for-rules`.
 
 ## Tokens
 
@@ -147,15 +147,18 @@ port-declaration ::= "port" <lower-name> ":" type-expression
 value-declaration ::= <lower-name> ":" type-expression
                     | <lower-name> pattern-atom+ "=" definition-body
                     | <lower-name> "=" ensures-body
-definition-body ::= expression | conditions expression
-conditions ::= condition-clause+
-condition-clause ::= ("requires" | "ensures") @previous-column expression
-                   | needs-clause
+definition-body ::= conditions expression | expression
+conditions ::= needs-clause+ | side-clause* rule-clause condition-clause*
+condition-clause ::= rule-clause | side-clause
+rule-clause ::= ("requires" | "ensures") @previous-column expression
+side-clause ::= needs-clause | names-clause
+names-clause ::= "returns" @previous-column pattern
+               | @names-for-rules "let" @align-after let-binding+
 needs-clause ::= "needs" @previous-column <upper-name> ("," <upper-name>)*
-ensures-body ::= @no-requires-condition expression
-               | ensures-clauses expression
-ensures-clauses ::= ensures-clause+
-ensures-clause ::= "ensures" @previous-column expression | needs-clause
+ensures-body ::= ensures-clauses expression
+               | @no-requires-condition expression
+ensures-clauses ::= needs-clause+ | side-clause* ensures-clause (ensures-clause | side-clause)*
+ensures-clause ::= "ensures" @previous-column expression
 
 let-binding ::= <lower-name> ":" type-expression
               | <lower-name> pattern-atom* "=" @no-condition-clause expression
@@ -287,7 +290,7 @@ L5 (conditions). `@previous-column` sets the baseline to the start column of the
 previous token, the condition keyword. Thus a condition's body may continue on a
 later line only in a column greater than its keyword's column, and it ends
 before a later token whose column is at or left of that keyword's column. The
-`needs`, `requires` and `ensures` words themselves, and the body after all conditions,
+`needs`, `requires`, `ensures` and `returns` words themselves, and the body after all conditions,
 follow L2 with the enclosing declaration's baseline.
 
 L6 (touching tokens). Where `~` appears, the two tokens touch with no whitespace
@@ -299,13 +302,16 @@ binary operator must have trivia before it and touch the token after it. The
 grammar writes this as `"-" term`; the spacing distinction decides whether the
 parser reads negation or subtraction.
 
-L8 (condition recognition). After an `=` in a top-level definition or a `let-binding`, if the body starts with `needs`,
-`requires` or `ensures` and the token after that word has a column greater than the keyword's column, those words start
-condition clauses, not an ordinary application. `needs` does so only when names with commas between them follow, up to a
-token at or left of its column. A clause run counts when at least one `condition-clause` parses and a token remains
-after it to the right of the definition's baseline. At `@no-requires-condition` a run whose first word is `requires` is
-a P001 error; at `@no-condition-clause` any such run is a P001 error. Otherwise the ordinary expression reading is
-tried.
+L8 (condition recognition). After an `=` in a top-level definition or a `let-binding`, if the body starts with
+`needs`, `requires`, `ensures` or `returns` and the token after that word has a column greater than the
+keyword's column, those words start condition clauses, not an ordinary application. `needs` does so only when
+names with commas between them follow, up to a token at or left of its column, and `returns` only when one
+pattern follows, up to such a token. A `let` in a top-level definition starts a clause only at
+`@names-for-rules`: the first token on a later line that is at or left of its column is `needs`, `requires`,
+`ensures`, `returns` or `let`, and not `in`. A clause run counts when at least one `condition-clause` parses
+and a token remains after it to the right of the definition's baseline. At `@no-requires-condition` a run
+whose first word is `requires` is a P001 error; at `@no-condition-clause` any such run is a P001 error.
+Otherwise the ordinary expression reading is tried.
 
 L9 (steps). `@align-below` reads the first token after `do`: it is on a later
 line, in a column greater than the enclosing baseline. Otherwise `do` is an
@@ -380,7 +386,7 @@ type inference or interface checking:
 
 ## Additions to Elm
 
-`needs`, `requires` and `ensures` (in `condition-clause` and `ensures-clause`) and
+`needs`, `requires`, `ensures`, `returns` and a `let` without `in` (in `conditions` and `ensures-clauses`) and
 `invariant` (after a custom type or a record's type alias) are dotelm additions. Official Elm has no such
 declarations. `foreign module` and `foreign` declarations are also dotelm
 extensions for .NET libraries; official Elm has only `module`, `port module` and
