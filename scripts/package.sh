@@ -31,6 +31,8 @@ find artifacts/package/dotelm/libraries/native/made \( -name 'last-*' -o -name '
 # The command: it asks a compiler that runs already, and starts the tool for everything else.
 mv artifacts/package/client/dotelm-aot-client artifacts/package/dotelm/dotelm
 
+cp LICENSE THIRD_PARTY_NOTICES.md artifacts/package/dotelm/
+
 tar --owner=0 --group=0 -czf artifacts/dotelm-linux-x64.tar.gz -C artifacts/package dotelm
 rm -rf artifacts/package
 echo "Made artifacts/dotelm-linux-x64.tar.gz"

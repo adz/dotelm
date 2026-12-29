@@ -2,7 +2,7 @@
     "type": "package",
     "name": "dotelm/simulate",
     "summary": "Tests of tasks in a simulated computer, where the seed decides what goes first and what goes wrong",
-    "license": "BSD-3-Clause",
+    "license": "Apache-2.0",
     "version": "1.0.0",
     "exposed-modules": [ "Simulate" ],
     "elm-version": "0.19.0 <= v < 0.20.0",

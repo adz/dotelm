@@ -2,7 +2,7 @@
     "type": "package",
     "name": "dotelm/connection",
     "summary": "Sends and receives bytes over TCP",
-    "license": "BSD-3-Clause",
+    "license": "Apache-2.0",
     "version": "1.0.0",
     "exposed-modules": [ "Connection", "Connection.Kept" ],
     "elm-version": "0.19.0 <= v < 0.20.0",

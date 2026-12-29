@@ -1,6 +1,9 @@
 # Third-party notices
 
-`vendor/elm-*` holds unmodified copies of the elm/\* packages: core, json, time, random, bytes, url, file and http.
+dotelm itself has the Apache License 2.0, in `LICENSE`. What follows is the work of others, with licences of their own.
+
+`vendor/elm-*` holds unmodified copies of the elm/\* packages: core, json, time, random, bytes, url, file, http, html,
+virtual-dom, parser and regex.
 Copyright Evan Czaplicki, BSD-3-Clause. Each folder has its LICENSE, and SOURCE.txt with its origin and commit.
 
 `vendor/elm-explorations-test` holds elm-explorations/test 1.2.1, unchanged.

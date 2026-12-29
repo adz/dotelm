@@ -2,7 +2,7 @@
     "type": "package",
     "name": "dotelm/control",
     "summary": "Runs control logic at a fixed interval, with safe outputs on any fault",
-    "license": "BSD-3-Clause",
+    "license": "Apache-2.0",
     "version": "1.0.0",
     "exposed-modules": [ "Control", "Jobs" ],
     "elm-version": "0.19.0 <= v < 0.20.0",

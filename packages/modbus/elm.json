@@ -2,7 +2,7 @@
     "type": "package",
     "name": "dotelm/modbus",
     "summary": "Reads and writes equipment that speaks Modbus TCP",
-    "license": "BSD-3-Clause",
+    "license": "Apache-2.0",
     "version": "1.0.0",
     "exposed-modules": [ "Modbus" ],
     "elm-version": "0.19.0 <= v < 0.20.0",
