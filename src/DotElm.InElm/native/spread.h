@@ -1,7 +1,9 @@
 // SEVERAL CORES
-// `List.map` of a function that turns out to be much work gives the items that are left to all cores. An Elm function
-// changes nothing that others can see, so nobody can tell. Each item works in the work area of its thread, which is
-// empty again after it.
+// `List.map` of a function that turns out to be much work gives the items that are left to all cores, one thread each. An
+// Elm function changes nothing that others can see, so nobody can tell. Each item works in the work area of its thread,
+// which is empty again after it.
+
+#include "cores.h"
 
 #define NOWHERE LONG_MAX
 typedef struct {
@@ -85,7 +87,7 @@ static int deeply(int (*program)(int, char**), int count, char** given) {
 // One that can't be made is done without.
 static void start_threads(void) {
   cpu_set_t cores;
-  int wanted = sched_getaffinity(0, sizeof cores, &cores) ? 1 : CPU_COUNT(&cores);
+  int wanted = sched_getaffinity(0, sizeof cores, &cores) ? 1 : cores_in("", &cores);
   if (wanted > MOST_THREADS) wanted = MOST_THREADS;
   pthread_attr_t with;
   pthread_attr_init(&with);

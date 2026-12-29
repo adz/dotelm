@@ -109,6 +109,11 @@ the next item. A map inside another one stays on the core that it is on.
 What can be seen from outside keeps its order: an item that fails, or logs something, waits for all items before it. So the
 first item that fails is the one that is told, on any number of cores.
 
+There is one thread for each core that the program may use (`native/cores.h`), and not one for each processor that the
+system counts. On a Ryzen AI 9 HX PRO 370, with 12 cores of two threads, 100,000 lines are done as fast with 12 threads as
+with 24, in 490 MB in place of 650. Only an edit to a module that 100 others use takes 7% longer. A thread keeps up to 32 MB of
+its area for the next item. With 8 MB the same work takes a tenth longer, and more than 32 MB makes nothing faster.
+
 This only helps where the work is in a `List.map`. A fold needs the result of the item before, and so does a loop that
 `Joining` made of a map and a fold. The compiler does its modules and methods with maps for that reason.
 

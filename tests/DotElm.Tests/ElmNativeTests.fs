@@ -94,6 +94,39 @@ let ``the compiler sees how much memory its container has left`` own above outer
                  + "int main(int count, char** given) { printf(\"%zu\", free_memory(given[1]) >> 20); return 0; }\n")
         Assert.Equal(string free, run program [ Path.Combine(place, "system") ]))
 
+/// `siblings` has what the system tells of each processor: those that share a core with it, itself included. The second
+/// thread of a core needs as much memory as the first and adds next to nothing.
+[<Theory>]
+[<InlineData("0,2 1,3 0,2 1,3", "0 1 2 3", 2)>]
+[<InlineData("0-1 0-1 2-3 2-3", "0 1 2 3", 2)>]
+[<InlineData("0-3 0-3 0-3 0-3", "0 1 2 3", 1)>]
+[<InlineData("0,2 1,3 0,2 1,3", "0 2", 1)>]
+[<InlineData("0,2 1,3 0,2 1,3", "2 3", 2)>]
+[<InlineData("0,2-3 1 0,2-3 0,2-3", "1 2 3", 2)>]
+[<InlineData("0 1 2 3", "0 1 2 3", 4)>]
+[<InlineData("", "0 1 2 3", 4)>]
+let ``a program in C takes one thread for each core that it may use``
+    (siblings: string)
+    (allowed: string)
+    (cores: int)
+    =
+    inFolder (fun place ->
+        let words (text: string) = text.Split(' ', StringSplitOptions.RemoveEmptyEntries) |> List.ofArray
+        for number, told in List.indexed (words siblings) do
+            let folder = Path.Combine(place, "system", $"sys/devices/system/cpu/cpu{number}/topology")
+            Directory.CreateDirectory folder |> ignore
+            File.WriteAllText(Path.Combine(folder, "thread_siblings_list"), told + "\n")
+        let program =
+            built
+                place
+                "#define _GNU_SOURCE\n#include <sched.h>\n#include <stdio.h>\n#include <stdlib.h>\n"
+                ("#include \"cores.h\"\n"
+                 + "int main(int count, char** given) {\n"
+                 + "  cpu_set_t allowed;\n  CPU_ZERO(&allowed);\n"
+                 + "  for (int i = 2; i < count; i++) CPU_SET(atoi(given[i]), &allowed);\n"
+                 + "  printf(\"%d\", cores_in(given[1], &allowed));\n  return 0;\n}\n")
+        Assert.Equal(string cores, run program (Path.Combine(place, "system") :: words allowed)))
+
 /// A .NET program with much memory starts the compiler, and that memory is not the compiler's.
 [<Fact>]
 let ``the memory of whoever starts the compiler does not count`` () =
@@ -448,6 +481,16 @@ let ``the compiler ends itself when it needs too much memory`` () =
         Assert.Equal(3, started.ExitCode)
         Assert.StartsWith("The compiler was stopped, because it needed more than 190 MB of memory.", problem))
 
+/// How many cores this computer has. It is counted in another way than the program in C does: processors that share a
+/// core tell the same about it.
+let private allCores =
+    lazy
+        ([ 0 .. Environment.ProcessorCount - 1 ]
+         |> List.map (fun number ->
+             File.ReadAllText $"/sys/devices/system/cpu/cpu{number}/topology/thread_siblings_list")
+         |> List.distinct
+         |> List.length)
+
 /// What a function of `Spread.elm` gives, writes to the error output, and ends with, on one core and then on all.
 let private onCores name =
     let text =
@@ -478,7 +521,7 @@ let ``a list is done by several cores without anyone seeing it`` () =
     | [ one, "", 0; all, "", 0 ] ->
         Assert.Equal<string list>(List.take (one.Length - 1) one, List.take (all.Length - 1) all)
         Assert.Equal("1", List.last one)
-        Assert.Equal(string Environment.ProcessorCount, List.last all)
+        Assert.Equal(string allCores.Value, List.last all)
         // The first item: its sum, its word, and the last three numbers of each remainder by 7.
         Assert.StartsWith("500,1000,1500,2000,2500,3000,4501500,2996,2989,2982,", one.Head)
     | other -> failwith $"{other}"
@@ -703,7 +746,7 @@ let ``a program that carries out tasks uses several cores without anyone seeing 
         let one, all = on "0", on $"0-{Environment.ProcessorCount - 1}"
         Assert.Equal(31, (Text.Encoding.UTF8.GetString(Convert.FromHexString(fst one))).Split('\n').Length)
         Assert.Equal(fst one, fst all)
-        Assert.Equal(("1", string Environment.ProcessorCount), (snd one, snd all)))
+        Assert.Equal(("1", string allCores.Value), (snd one, snd all)))
 
 [<Fact>]
 let ``programs made at the same time do not disturb each other, nor files with a name like theirs`` () =
