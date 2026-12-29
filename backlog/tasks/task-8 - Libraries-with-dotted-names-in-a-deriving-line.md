@@ -1,9 +1,12 @@
 ---
 id: TASK-8
-title: Deriving across libraries named by dotted module names
+title: Libraries with dotted names in a deriving line
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:23Z'
+updated_date: '2026-12-29T12:10:56Z'
+field_updated_at:
+  content: '2026-12-29T12:10:56.982Z'
 labels:
   - json
 milestone: m-0
@@ -18,10 +21,10 @@ workflow_history:
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Deriving does not yet work when a type comes from a library named by a dotted module name.
+A line deriving names a library by one word, such as Json. A module with a dotted name, such as Shop.Names, cannot stand there yet.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A type from a library named by a dotted module name derives
+- [ ] #1 deriving Shop.Names calls the function derive of that module
 <!-- AC:END -->

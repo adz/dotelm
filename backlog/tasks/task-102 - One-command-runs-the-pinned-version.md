@@ -4,10 +4,14 @@ title: One command runs the pinned version
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:33Z'
+updated_date: '2026-12-29T12:10:56Z'
+field_updated_at:
+  content: '2026-12-29T12:10:56.356Z'
 labels:
   - release
 milestone: m-12
-dependencies: []
+dependencies:
+  - TASK-99
 priority: medium
 ordinal: 102000
 workflow_history:

@@ -4,6 +4,9 @@ title: Close the prover gaps with derived elm/json code
 status: In Progress
 assignee: []
 created_date: '2026-12-29T12:04:22Z'
+updated_date: '2026-12-29T12:10:57Z'
+field_updated_at:
+  content: '2026-12-29T12:10:57.073Z'
 labels:
   - prover
   - json
@@ -19,7 +22,7 @@ workflow_history:
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-Derived JSON readers and functions passed as arguments leave gaps the prover cannot close. Close them so rules hold through the generated code and through functions given on.
+The prover does not follow a rule through elm/json's decoders, through a function that only passes items on, or through one that is given on as a value. So right programs are refused.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria

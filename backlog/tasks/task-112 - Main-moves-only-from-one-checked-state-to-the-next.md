@@ -4,10 +4,14 @@ title: Main moves only from one checked state to the next
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:34Z'
+updated_date: '2026-12-29T12:10:56Z'
+field_updated_at:
+  content: '2026-12-29T12:10:56.580Z'
 labels:
   - compiler
 milestone: m-15
-dependencies: []
+dependencies:
+  - TASK-111
 priority: low
 ordinal: 112000
 workflow_history:

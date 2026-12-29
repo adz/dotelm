@@ -4,13 +4,15 @@ title: Changing data in place as an effect
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:24Z'
+updated_date: '2026-12-29T12:11:02Z'
+field_updated_at:
+  content: '2026-12-29T12:11:02.897Z'
 labels:
   - language
   - native
   - owner-decides
 milestone: m-1
-dependencies:
-  - TASK-9
+dependencies: []
 priority: medium
 ordinal: 13000
 workflow_history:

@@ -4,6 +4,9 @@ title: Derived Decoder and Task keep the rule of a type
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:22Z'
+updated_date: '2026-12-29T12:10:57Z'
+field_updated_at:
+  content: '2026-12-29T12:10:57.171Z'
 labels:
   - json
   - prover
@@ -20,7 +23,7 @@ workflow_history:
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-A derived Decoder Line or Task e Line must keep the rule of Line. Today a value that breaks the rule is only warned; it must be refused.
+A signature with Decoder Line or Task e Line has to mean that only right lines come out. Where one is made that is checked, so Decode.map2 Line string int is refused with an example. Where one is used, the prover can then rely on it. The owner has agreed: a rule is never left out without saying so.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria

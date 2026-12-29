@@ -4,12 +4,15 @@ title: Json deriving for a type with a rule inside another type with a rule
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:23Z'
+updated_date: '2026-12-29T12:11:10Z'
+field_updated_at:
+  content: '2026-12-29T12:11:10.298Z'
 labels:
   - json
   - prover
 milestone: m-0
 dependencies:
-  - TASK-1
+  - TASK-2
 priority: high
 ordinal: 3000
 workflow_history:

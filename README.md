@@ -186,4 +186,4 @@ too.
 [Apache License 2.0](LICENSE). The Elm packages and tools of others that come with it keep their own licences, which
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists.
 
-Maintainers start at [AGENTS.md](AGENTS.md). The open work is in [backlog/](backlog/), and the aim is in [dev-docs/plan.md](dev-docs/plan.md).
+Maintainers start at [AGENTS.md](AGENTS.md). The open work is in [backlog/](backlog/).

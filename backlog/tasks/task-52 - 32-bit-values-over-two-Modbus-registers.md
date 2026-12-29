@@ -4,12 +4,14 @@ title: 32-bit values over two Modbus registers
 status: To Do
 assignee: []
 created_date: '2026-12-29T12:04:28Z'
+updated_date: '2026-12-29T12:10:55Z'
+field_updated_at:
+  content: '2026-12-29T12:10:55.699Z'
 labels:
   - control
   - native
 milestone: m-6
-dependencies:
-  - TASK-51
+dependencies: []
 priority: medium
 ordinal: 52000
 workflow_history:
