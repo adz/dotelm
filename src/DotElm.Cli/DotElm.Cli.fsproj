@@ -81,6 +81,7 @@
     <ProjectReference Include="../DotElm.Assembler/DotElm.Assembler.csproj" />
     <ProjectReference Include="../DotElm.Core/DotElm.Core.csproj" />
     <ProjectReference Include="../DotElm.Runtime/DotElm.Runtime.csproj" />
+    <ProjectReference Include="../../packages/child-process/DotElm.ChildProcess.fsproj" />
     <ProjectReference Include="../../packages/connection/DotElm.Connection.fsproj" />
     <ProjectReference Include="../../packages/control/DotElm.Control.fsproj" />
     <ProjectReference Include="../../packages/filesystem/DotElm.Files.fsproj" />

@@ -17,6 +17,7 @@
   <Project Path="examples/web/library/Example.Web.fsproj" />
   <Project Path="examples/web/host/Example.Web.Host.fsproj" />
   <Project Path="examples/web/tests/Example.Web.Tests.fsproj" />
+  <Project Path="packages/child-process/DotElm.ChildProcess.fsproj" />
   <Project Path="packages/connection/DotElm.Connection.fsproj" />
   <Project Path="packages/control/DotElm.Control.fsproj" />
   <Project Path="packages/filesystem/DotElm.Files.fsproj" />

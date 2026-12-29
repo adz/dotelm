@@ -154,6 +154,17 @@ static V carry_out(V task) {
 
 // CLOCK AND WAITING
 
+// The milliseconds since some moment, which setting the clock does not change.
+static V passed_ms(void) {
+#ifdef _WIN32
+  return GetTickCount64();
+#else
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return (V)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+#endif
+}
+
 static void wait_milliseconds(double left) {
   while (left > 0 && isfinite(left)) {
     double part = fmin(left, 86400000);
@@ -225,15 +236,22 @@ static V zone_task(V convert, V unit, Copier result) {
 
 // RESULTS
 
-static V copy_texts(V a) {
+// Something else may hold the same list, or its end, and have moved it before.
+static V copy_list(V a, Copier copy_item) {
   V first = 0, *last = &first;
-  for (; a; a = P(a)[1]) {
-    V* p = P(cons(copy_text(P(a)[0]), 0));
-    *last = (V)p;
+  while (a && LEFT(a) && !moved(a)) {
+    V item = copy_item(P(a)[0]), rest = P(a)[1];
+    V* p = P(cons(item, 0));
+    *last = move(a, p);
     last = p + 1;
+    a = rest;
   }
+  *last = a && LEFT(a) ? P(a)[0] : a;
   return first;
 }
+
+static V copy_words(V a) { return copy_list(a, same); }
+static V copy_texts(V a) { return copy_list(a, copy_text); }
 
 #define NOTHING ((V)1)
 
@@ -315,4 +333,23 @@ static unsigned char* bytes_of_text(V t, size_t* size, int strictly) {
   *to = 0;
   *size = to - made;
   return made;
+}
+
+// FAILURES
+// A pair of texts: the name of a case of the type that Elm makes of it, and the reason.
+
+static V copy_failure(V pair) {
+  if (!LEFT(pair)) return pair;
+  if (moved(pair)) return P(pair)[0];
+  V* copy = al(2);
+  copy[0] = copy_text(P(pair)[0]);
+  copy[1] = copy_text(P(pair)[1]);
+  return move(pair, copy);
+}
+
+static V failure(const char* kind, V reason) {
+  V* pair = al(2);
+  pair[0] = text_of_c(kind);
+  pair[1] = reason;
+  return fail((V)pair, copy_failure);
 }

@@ -1,0 +1,29 @@
+foreign module ChildProcess.Raw exposing (run, textOf)
+
+{-| What the system does.
+-}
+
+import Bytes exposing (Bytes)
+import Task exposing (Task)
+
+
+{-| The program and its arguments, its folder, its environment, its input, and six limits: how long the program may
+take, how long everything may take, how many bytes of the output and of the errors to keep, and how many of each may
+come at most. A limit of -1 is none. The environment has `NAME=value` for what is set and `NAME` for what is taken away.
+
+It gives the exit code, and the bytes of the output and of the errors with whether some were left out. A failure is the
+name of a case of `ChildProcess.Error`, and the reason or channel.
+
+-}
+run :
+    List String
+    -> Maybe String
+    -> List String
+    -> Bytes
+    -> List Int
+    -> Task ( String, String ) ( Int, ( Bytes, Bool ), ( Bytes, Bool ) )
+
+
+{-| What is no UTF-8 becomes the replacement character.
+-}
+textOf : Bytes -> String

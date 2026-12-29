@@ -65,6 +65,7 @@
           "Axial.Network": "[0.21.1, )",
           "Axial.Telemetry": "[0.21.1, )",
           "DotElm.Assembler": "[0.1.0, )",
+          "DotElm.ChildProcess": "[0.1.0, )",
           "DotElm.Connection": "[0.1.0, )",
           "DotElm.Control": "[0.1.0, )",
           "DotElm.Core": "[0.1.0, )",
@@ -80,6 +81,14 @@
       },
       "dotelm.assembler": {
         "type": "Project"
+      },
+      "dotelm.childprocess": {
+        "type": "Project",
+        "dependencies": {
+          "Axial.Process": "[0.21.1, )",
+          "DotElm.Core": "[0.1.0, )",
+          "FSharp.Core": "[10.1.204, )"
+        }
       },
       "dotelm.connection": {
         "type": "Project",

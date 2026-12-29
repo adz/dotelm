@@ -191,6 +191,11 @@ ask of the computer. `carry_out` in `native/tasks.h` is a loop that does the fir
 function. Only what is asked of the computer has effects, in `files.h`, `terminal.h` and `connection.h`, and that
 code decides nothing. All of it is on one thread. `Process.sleep` waits on that thread. A cleanup frame in the task interpreter releases an owned file lock on success or failure, and moves with the continuations when memory is copied. Windows exclusive file handles and Linux `flock` interoperate with the respective .NET file-sharing implementation. `Time.now` reads the system clock and `Time.here` gives the current local offset, as on .NET. Concurrent Elm tasks and stopping them are not supported.
 
+`ChildProcess` starts programs. `child_process_linux.h` waits for the input, both outputs and the end of the program in one
+loop; on Windows threads of its own read and write, as pipes there cannot be waited for. A program that is stopped takes
+with it all that it started, but one that ends by itself does not: a build server may go on. On Windows a job does that, and
+when the caller is stopped as well. **Open:** on Linux nothing stops the program when its caller is killed, on .NET neither.
+
 `packages/connection` shows how to add effects: a hidden `foreign module` with a few operations, each written in C and on
 .NET, and ordinary Elm on top. Every operation that can wait has a time limit. In C it connects to addresses only, since
 looking up a name can take longer than any limit.

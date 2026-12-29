@@ -131,7 +131,7 @@ outside =
         ++ " FileSystem.Raw.whileLocked FileSystem.Raw.writeAllTextAtomic"
         ++ " Terminal.arguments Terminal.command Terminal.readAll Terminal.readLine Terminal.write Terminal.writeError"
         ++ " Terminal.writeLine Connection.Raw.close Connection.Raw.passed Connection.Raw.receive Connection.Raw.send"
-        ++ " Connection.Raw.tcp"
+        ++ " Connection.Raw.tcp ChildProcess.Raw.run ChildProcess.Raw.textOf"
         |> String.words
         |> Set.fromList
 

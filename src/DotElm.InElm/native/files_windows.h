@@ -14,22 +14,28 @@ static wchar_t* path_of(V value) {
 
 static V path_text(const wchar_t* path) { return text_of_wide(path); }
 
-static V system_problem(void) {
+// What Windows says about the last thing that went wrong.
+static V system_words(void) {
   DWORD error = GetLastError();
-  const char* kind = error == ERROR_ACCESS_DENIED ? "Unauthorized"
-    : error == ERROR_PATH_NOT_FOUND || error == ERROR_FILE_NOT_FOUND || error == ERROR_DIRECTORY ? "DirectoryNotFound"
-    : error == ERROR_FILENAME_EXCED_RANGE ? "PathTooLong"
-    : error == ERROR_INVALID_NAME || error == ERROR_BAD_PATHNAME ? "InvalidPath" : "Io";
   wchar_t words[512];
   DWORD size = FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
                              0, error, 0, words, sizeof words / sizeof *words, 0);
   if (!size) {
     char code[40];
     snprintf(code, sizeof code, "Windows error %lu", (unsigned long)error);
-    return file_failure(kind, text_of_c(code));
+    return text_of_c(code);
   }
   while (size && (words[size - 1] == '\n' || words[size - 1] == '\r')) words[--size] = 0;
-  return file_failure(kind, path_text(words));
+  return path_text(words);
+}
+
+static V system_problem(void) {
+  DWORD error = GetLastError();
+  const char* kind = error == ERROR_ACCESS_DENIED ? "Unauthorized"
+    : error == ERROR_PATH_NOT_FOUND || error == ERROR_FILE_NOT_FOUND || error == ERROR_DIRECTORY ? "DirectoryNotFound"
+    : error == ERROR_FILENAME_EXCED_RANGE ? "PathTooLong"
+    : error == ERROR_INVALID_NAME || error == ERROR_BAD_PATHNAME ? "InvalidPath" : "Io";
+  return failure(kind, system_words());
 }
 
 static int is_missing(DWORD error) {

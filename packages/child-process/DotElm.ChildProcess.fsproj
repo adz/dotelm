@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Programs get this library, and those of others can be on an older .NET than the tool. -->
+    <TargetFramework>net8.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Axial.Guardrails" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="ChildProcess.fs" />
+    <PackageReference Include="Axial.Process" />
+    <ProjectReference Include="../../src/DotElm.Core/DotElm.Core.csproj" />
+  </ItemGroup>
+</Project>

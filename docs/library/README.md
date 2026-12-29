@@ -15,6 +15,7 @@ A project can use the packages that its `elm.json` lists. `dotelm install PACKAG
 | [Bytes.Encode](Bytes.Encode.md) | elm/bytes | Writes values as bytes. |
 | [Char](Char.md) | elm/core | Letters, digits and other characters. |
 | [Checksum](Checksum.md) | dotelm/messages | Numbers that show whether bytes arrived as they were sent. |
+| [ChildProcess](ChildProcess.md) | dotelm/child-process | Other programs |
 | [Connection](Connection.md) | dotelm/connection | Sends and receives bytes over TCP, for protocols of your own. |
 | [Connection.Kept](Connection.Kept.md) | dotelm/connection | Asks a device or server one thing at a time, over a kept TCP connection. |
 | [Control](Control.md) | dotelm/control | Runs control logic as a PLC does |

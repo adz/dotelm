@@ -98,6 +98,14 @@
       "dotelm.assembler": {
         "type": "Project"
       },
+      "dotelm.childprocess": {
+        "type": "Project",
+        "dependencies": {
+          "Axial.Process": "[0.21.1, )",
+          "DotElm.Core": "[0.1.0, )",
+          "FSharp.Core": "[10.1.204, )"
+        }
+      },
       "dotelm.connection": {
         "type": "Project",
         "dependencies": {

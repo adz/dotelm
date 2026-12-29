@@ -10,6 +10,7 @@
             "elm/bytes": "1.0.8",
             "elm/core": "1.0.5",
             "elm/time": "1.0.0",
+            "dotelm/child-process": "1.0.0",
             "dotelm/connection": "1.0.0",
             "dotelm/terminal": "1.0.0",
             "dotelm/filesystem": "1.0.0"
