@@ -8,7 +8,7 @@ and user interfaces belong to projects that use it.
 
 ## Before you start
 
-[dev-docs/plan.md](dev-docs/plan.md) says what is open and in which order. Then read only what your change touches:
+The open work is in [backlog/](backlog/) as tasks, ordered by priority. [dev-docs/plan.md](dev-docs/plan.md) keeps the aim and what is refused. Then read only what your change touches:
 
 | You change | Read |
 | --- | --- |
@@ -70,3 +70,9 @@ changed and why, with no attribution lines.
 
 The owner wants changes published at once: push to `main` after a strict build and the tests that the change can affect,
 then run all tests. A failure there is repaired before anything else.
+
+<!-- BACKLOG.MD GUIDELINES START -->
+## Backlog.md
+
+Tasks, drafts, milestones and decisions live in `backlog/`; change them with the `backlog` CLI, never by editing those files by hand.
+<!-- BACKLOG.MD GUIDELINES END -->
