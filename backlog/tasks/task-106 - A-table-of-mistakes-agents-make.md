@@ -1,18 +1,25 @@
 ---
 id: TASK-106
 title: A table of mistakes agents make
-status: To Do
+status: Later
 assignee: []
 created_date: '2026-12-29T12:04:34Z'
+updated_date: '2026-12-29T12:27:55Z'
+field_updated_at:
+  status: '2026-12-29T12:27:55.139Z'
+  content: '2026-12-29T12:27:55.140Z'
 labels:
   - evaluation
 milestone: m-13
 dependencies: []
-priority: low
+priority: medium
 ordinal: 106000
 workflow_history:
   - at: '2026-12-29T12:04:34Z'
     status: To Do
+  - at: '2026-12-29T12:27:55Z'
+    from: To Do
+    status: Later
 ---
 
 ## Description

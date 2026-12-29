@@ -1,18 +1,25 @@
 ---
 id: TASK-97
 title: Macs with an Apple chip
-status: To Do
+status: Later
 assignee: []
 created_date: '2026-12-29T12:04:33Z'
+updated_date: '2026-12-29T12:27:55Z'
+field_updated_at:
+  status: '2026-12-29T12:27:55.816Z'
+  content: '2026-12-29T12:27:55.816Z'
 labels:
   - release
 milestone: m-12
 dependencies: []
-priority: low
+priority: medium
 ordinal: 97000
 workflow_history:
   - at: '2026-12-29T12:04:33Z'
     status: To Do
+  - at: '2026-12-29T12:27:55Z'
+    from: To Do
+    status: Later
 ---
 
 ## Description

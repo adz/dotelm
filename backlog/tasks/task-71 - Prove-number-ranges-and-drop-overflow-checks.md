@@ -1,19 +1,26 @@
 ---
 id: TASK-71
 title: Prove number ranges and drop overflow checks
-status: To Do
+status: Later
 assignee: []
 created_date: '2026-12-29T12:04:30Z'
+updated_date: '2026-12-29T12:27:55Z'
+field_updated_at:
+  status: '2026-12-29T12:27:55.632Z'
+  content: '2026-12-29T12:27:55.632Z'
 labels:
   - compiler
   - prover
 milestone: m-8
 dependencies: []
-priority: low
+priority: medium
 ordinal: 71000
 workflow_history:
   - at: '2026-12-29T12:04:30Z'
     status: To Do
+  - at: '2026-12-29T12:27:55Z'
+    from: To Do
+    status: Later
 ---
 
 ## Description

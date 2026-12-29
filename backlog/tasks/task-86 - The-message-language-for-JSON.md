@@ -1,19 +1,26 @@
 ---
 id: TASK-86
 title: The message language for JSON
-status: To Do
+status: Later
 assignee: []
 created_date: '2026-12-29T12:04:32Z'
+updated_date: '2026-12-29T12:27:55Z'
+field_updated_at:
+  status: '2026-12-29T12:27:55.771Z'
+  content: '2026-12-29T12:27:55.771Z'
 labels:
   - messages
   - json
 milestone: m-10
 dependencies: []
-priority: low
+priority: medium
 ordinal: 86000
 workflow_history:
   - at: '2026-12-29T12:04:32Z'
     status: To Do
+  - at: '2026-12-29T12:27:55Z'
+    from: To Do
+    status: Later
 ---
 
 ## Description

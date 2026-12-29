@@ -1,13 +1,24 @@
 ---
-id: DRAFT-6
+id: TASK-120
 title: Proven parts for what touches the world
-status: Draft
+status: Later
 assignee: []
 created_date: '2026-12-29T12:05:11Z'
+updated_date: '2026-12-29T12:27:55Z'
+field_updated_at:
+  status: '2026-12-29T12:27:55.226Z'
+  content: '2026-12-29T12:27:55.226Z'
 labels:
   - native
   - prover
 dependencies: []
+priority: medium
+workflow_history:
+  - at: '2026-12-29T12:27:42Z'
+    status: To Do
+  - at: '2026-12-29T12:27:55Z'
+    from: To Do
+    status: Later
 ---
 
 ## Description

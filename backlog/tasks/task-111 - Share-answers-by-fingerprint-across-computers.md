@@ -1,18 +1,25 @@
 ---
 id: TASK-111
 title: Share answers by fingerprint across computers
-status: To Do
+status: Later
 assignee: []
 created_date: '2026-12-29T12:04:34Z'
+updated_date: '2026-12-29T12:27:55Z'
+field_updated_at:
+  status: '2026-12-29T12:27:55.149Z'
+  content: '2026-12-29T12:27:55.149Z'
 labels:
   - compiler
 milestone: m-15
 dependencies: []
-priority: low
+priority: medium
 ordinal: 111000
 workflow_history:
   - at: '2026-12-29T12:04:34Z'
     status: To Do
+  - at: '2026-12-29T12:27:55Z'
+    from: To Do
+    status: Later
 ---
 
 ## Description

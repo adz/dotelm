@@ -1,18 +1,25 @@
 ---
 id: TASK-30
 title: Proofs that do not depend on how busy the computer is
-status: To Do
+status: Later
 assignee: []
 created_date: '2026-12-29T12:04:25Z'
+updated_date: '2026-12-29T12:27:55Z'
+field_updated_at:
+  status: '2026-12-29T12:27:55.254Z'
+  content: '2026-12-29T12:27:55.254Z'
 labels:
   - prover
 milestone: m-3
 dependencies: []
-priority: low
+priority: medium
 ordinal: 30000
 workflow_history:
   - at: '2026-12-29T12:04:25Z'
     status: To Do
+  - at: '2026-12-29T12:27:55Z'
+    from: To Do
+    status: Later
 ---
 
 ## Description

@@ -1,18 +1,25 @@
 ---
 id: TASK-59
 title: Unload an app and load its new version while others go on
-status: To Do
+status: Later
 assignee: []
 created_date: '2026-12-29T12:04:29Z'
+updated_date: '2026-12-29T12:27:55Z'
+field_updated_at:
+  status: '2026-12-29T12:27:55.487Z'
+  content: '2026-12-29T12:27:55.487Z'
 labels:
   - native
 milestone: m-7
 dependencies: []
-priority: low
+priority: medium
 ordinal: 59000
 workflow_history:
   - at: '2026-12-29T12:04:29Z'
     status: To Do
+  - at: '2026-12-29T12:27:55Z'
+    from: To Do
+    status: Later
 ---
 
 ## Description
