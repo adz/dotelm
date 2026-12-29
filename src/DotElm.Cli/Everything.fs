@@ -76,8 +76,8 @@ let notices (library: Native.Own) (sources: SourceFile list) : string list =
     | Ok text -> text.Split('\n', StringSplitOptions.RemoveEmptyEntries) |> List.ofArray
     | Error reason -> raise (Host.GivenUp reason)
 
-/// The signatures and effects that are not written, for a project that wants to be warned of them. They are told when the
-/// types fit.
+/// The signatures and effects that are not written, for a project that wants to be warned of them. They are told when
+/// the types fit.
 let private missingLines project (library: Native.Own) : string list =
     if library.Unwritten <> Settings.Unwritten.Warned then
         []
@@ -108,6 +108,8 @@ type Checker
     ) =
     let before = memory |> Option.map (Remembered.load >> Host.get) |> Option.defaultValue Remembered.nothing
     let known = Proving.Known before.Solved
+    /// For programs that this makes itself. The lines of the project were asked for by then.
+    let unasked = { library with Unwritten = Settings.Unwritten.NotAsked }
     let passed = TestSuite.Passed(before.Passed |> Seq.map KeyValuePair)
     /// What the last tests rested on. The others are of older versions, so they are not kept.
     let mutable used = before.Passed
@@ -239,7 +241,7 @@ type Checker
     member _.Gaps(sources: SourceFile list, count: int, everywhere: bool, go: unit -> bool) =
         let settings = { Missing.defaults with Count = count }
         let already = if everywhere then Set.empty else searched
-        match Missing.look known go project library assemblies sources surroundings settings already |> Host.run with
+        match Missing.look known go project unasked assemblies sources surroundings settings already |> Host.run with
         | _ when not (go ()) -> Ok []
         | Error reason -> Error reason
         | Ok found ->

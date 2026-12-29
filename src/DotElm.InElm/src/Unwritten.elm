@@ -215,6 +215,9 @@ nameHere { context, resolved } name =
         means candidates =
             List.map Scope.nameOf candidates == [ name ]
 
+        isImported =
+            means (Scope.unqualified name.name resolved.imported.types)
+
         byQualifier =
             resolved.imported.qualifiers
                 |> Dict.keys
@@ -224,7 +227,7 @@ nameHere { context, resolved } name =
     if name.home == context.home || TypeText.primitive name then
         bare name.name
 
-    else if means (Scope.unqualified name.name resolved.imported.types) && not (Dict.member name.name resolved.types) then
+    else if isImported && not (Dict.member name.name resolved.types) then
         bare name.name
 
     else

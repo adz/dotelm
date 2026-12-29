@@ -561,9 +561,11 @@ let private told keepFirst (keep: string list * string -> unit) (toOutput: strin
 
 let private tell keepFirst keep = told keepFirst keep Say.text Say.asideLine
 
-let private makeChecker (options: Options) (surroundings: Surroundings) library isAskedAgain =
+let private makeChecker (options: Options) (surroundings: Surroundings) (library: Native.Own) isAskedAgain =
     let project, assemblies = options["--project"], assemblies options
-    let recordings = Kept.Checker(project, library, assemblies, surroundings)
+    // What it adds to a program to look into it has no signatures.
+    let unasked = { library with Unwritten = Settings.Unwritten.NotAsked }
+    let recordings = Kept.Checker(project, unasked, assemblies, surroundings)
     let memory = memoryOf options
     new Everything.Checker(
         project,

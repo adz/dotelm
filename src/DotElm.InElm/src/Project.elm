@@ -53,8 +53,8 @@ type alias Written =
 
 
 {-| Only a library may have foreign modules. With `lastCounts`, naming a type again in a second import replaces what
-the name meant. With `asksLines`, signatures and effects that are not written are told. The project may only import from the packages in `listed`, which has their names, and without that list
-from every one there is.
+the name meant. With `asksLines`, signatures and effects that are not written are told. The project may only
+import from the packages in `listed`, which has their names, and without that list from every one there is.
 -}
 type alias Settings =
     { isLibrary : Bool, lastCounts : Bool, asksLines : Bool, listed : Maybe (List String) }

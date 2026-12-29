@@ -16,13 +16,16 @@ let private files =
     )
 
 let private shop =
-    moduleOf
-        "module Shop exposing (Line, Colour(..))\n\n\ntype alias Line =\n    { count : Int }\n\n\ntype Colour\n    = Red\n"
+    moduleOf (
+        "module Shop exposing (Line, Colour(..))\n\n\n"
+        + "type alias Line =\n    { count : Int }\n\n\ntype Colour\n    = Red\n"
+    )
 
 let private asked = { own with IsLibrary = true; Unwritten = DotElm.Cli.Settings.Unwritten.Refused }
 
 let private header =
-    "module Main exposing (main, open)\n\nimport Dict\nimport Files\nimport Shop as S exposing (Colour)\nimport Task\n\n\n"
+    "module Main exposing (main, open)\n\nimport Dict\nimport Files\n"
+    + "import Shop as S exposing (Colour)\nimport Task\n\n\n"
 
 /// The code, the line in `body`, and the text to add.
 let private said library body =
