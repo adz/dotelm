@@ -21,6 +21,7 @@ type alias Damage =
     , types : List String
     , operators : List String
     , unknownBindings : Bool
+    , unknownCases : Bool
     , imports : Bool
     }
 
@@ -2141,6 +2142,7 @@ describe errorIndex first after =
             , types = []
             , operators = []
             , unknownBindings = False
+            , unknownCases = False
             , imports = False
             }
 
@@ -2185,7 +2187,7 @@ describeWords nothing tokens =
             { nothing | types = [ name ], values = [ name ] }
 
         (Token _ "type" _ _ _ _ _ _) :: (Token UpperName name _ _ _ _ _ _) :: _ ->
-            { nothing | types = [ name ], unknownBindings = True }
+            { nothing | types = [ name ], unknownCases = True }
 
         (Token _ "infix" _ _ _ _ _ _) :: _ :: _ :: (Token _ "(" _ _ _ _ _ _) :: rest ->
             case rest of

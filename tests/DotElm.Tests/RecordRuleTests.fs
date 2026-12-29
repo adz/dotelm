@@ -272,6 +272,15 @@ let ``the first case below a rule needs its bar`` () =
     | error :: _ -> Assert.Equal(("P001", "| before the first case"), (error.Code, error.Expected))
     | [] -> failwith "An error was expected."
 
+/// It may have had a case `Closed`, but no function, so only the case is left out.
+[<Fact>]
+let ``a type that can't be read hides only its own names`` () =
+    let text =
+        "module Main exposing (..)\n\ntype State =\n    invariant (Open n) -> n > == 1\n    | Open Int\n\n"
+        + "one = missing\n\ntwo = Closed\n\nthree : State\nthree = Open 1\n"
+    let found = [ for error in errorsOf [ moduleOf text ] -> error.Code, error.Range.Start.Line ]
+    Assert.Equal<(string * int) list>([ "P001", 4; "R001", 7 ], found)
+
 /// Where the type has a variable of that name, it is only a name.
 [<Fact>]
 let ``invariant can still be a type variable`` () =

@@ -133,13 +133,15 @@ typeAdvice context imported name =
 valueAdvice : Context -> Imported -> String -> Reports -> Reports
 valueAdvice context imported name =
     let
-        isCase =
-            name |> String.uncons |> Maybe.map (Tuple.first >> Char.isUpper) |> Maybe.withDefault False
-
         qualifiers =
             reaching (\interface -> Dict.get name interface.values |> Maybe.map .name) context imported
     in
-    Suggestions.forName isCase name qualifiers [] |> advised
+    Suggestions.forName (startsUpper name) name qualifiers [] |> advised
+
+
+startsUpper : String -> Bool
+startsUpper name =
+    name |> String.uncons |> Maybe.map (Tuple.first >> Char.isUpper) |> Maybe.withDefault False
 
 
 outside :
@@ -160,7 +162,7 @@ outside context imported kind key scope ((At range parts) as name) reports =
             in
             case reports |> mentionOnly key name candidates |> choose kind range text candidates of
                 ( Missing, next ) ->
-                    ( unqualifiedDoubts context imported, next )
+                    ( unqualifiedDoubts context imported text, next )
 
                 answer ->
                     answer
@@ -202,11 +204,16 @@ outsideQualified context imported kind key scope ((At range parts) as name) repo
             ( Missing, reports )
 
 
-unqualifiedDoubts : Context -> Imported -> Answer info
-unqualifiedDoubts context imported =
+{-| A type that could not be read may have had a case of this name, but no function.
+-}
+unqualifiedDoubts : Context -> Imported -> String -> Answer info
+unqualifiedDoubts context imported name =
     let
+        isCase =
+            startsUpper name
+
         doubts =
-            damaged (\damage -> damage.unknownBindings || damage.imports) context
+            damaged (\damage -> damage.unknownBindings || damage.imports || (isCase && damage.unknownCases)) context
                 ++ (imported.uncertain |> Dict.get "" |> Maybe.withDefault [])
     in
     if List.isEmpty doubts then
