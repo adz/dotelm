@@ -29,7 +29,11 @@ if (PATH="$path" && command -v dotnet) >/dev/null; then
 	exit 1
 fi
 
-dotelm() { env -i HOME="$HOME" PATH="$path" ../home/bin/dotelm "$@"; }
+sdk="$(dirname "$(dotnet --list-sdks | tail -1 | sed 's/.*\[\(.*\)\]/\1/')")"
+# The command finds .NET where it usually is. That of Nix is in no such place, so there it is told, as its message asks.
+told=()
+case "$sdk" in /nix/*) told=(DOTNET_ROOT="$sdk") ;; esac
+dotelm() { env -i HOME="$HOME" PATH="$path" "${told[@]}" ../home/bin/dotelm "$@"; }
 dotelm new shop >/dev/null
 answer="$(dotelm run --project shop -- 4200)"
 [ "$answer" = "With delivery: 4700 cents" ] || {
@@ -42,7 +46,6 @@ dotelm build --project shop --main Main.main --out shop.dll --timings 2>&1 | gre
 	exit 1
 }
 # A control project has .NET code of its own, which only an SDK can build.
-sdk="$(dirname "$(dotnet --list-sdks | tail -1 | sed 's/.*\[\(.*\)\]/\1/')")"
 dotelm new tank --control >/dev/null
 env -i HOME="$HOME" PATH="$path" DOTNET_ROOT="$sdk" ../home/bin/dotelm effects --project tank | grep -q IPlant
 dotelm check --project shop
