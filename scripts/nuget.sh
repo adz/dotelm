@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Makes dotelm as a .NET tool, in artifacts/nuget, and publishes nothing. It is for this computer, and with --windows for
-# Windows too: then copy artifacts/nuget there, and give its folder to `dotnet tool install`. With the folder of a project
-# it installs the tool there: its dotnet-tools.json names the version, and `dotnet dotelm` runs it.
+# Makes dotelm as a .NET tool, in artifacts/nuget, and publishes nothing. It is for this computer, and with --windows
+# for Windows too: then copy artifacts/nuget there, and give its folder to `dotnet tool install`. With the folder of a
+# project it installs the tool there: its dotnet-tools.json names the version, and `dotnet dotelm` runs it.
 set -euo pipefail
 
 windows=""

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Makes the .NET tool in artifacts/nuget from packages that are in artifacts already, for these systems, such as
-# `scripts/wrap-nuget.sh linux-x64 win-x64`. What it holds is the folder of each, unchanged. The last line is the version.
+# `scripts/wrap-nuget.sh linux-x64 win-x64`. What it holds is the folder of each, unchanged. The last line is the
+# version.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

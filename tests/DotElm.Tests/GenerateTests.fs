@@ -26,13 +26,33 @@ let ``conditions leave every instruction of what only Elm calls unchanged`` () =
         image [
             source
                 "M"
-                "module M exposing (Account, made)\ntype Account = Account Int\nkeep : Int -> Account\nkeep number = Account number\nmade : List Int -> Account\nmade numbers = keep (List.length numbers)"
+                (String.concat "\n" [
+                    "module M exposing (Account, made)"
+                    "type Account = Account Int"
+                    "keep : Int -> Account"
+                    "keep number = Account number"
+                    "made : List Int -> Account"
+                    "made numbers = keep (List.length numbers)"
+                ])
         ]
     let conditioned =
         image [
             source
                 "M"
-                "module M exposing (Account, made)\ntype Account = Account Int\ninvariant (Account number) -> number >= 0\nkeep : Int -> Account\nkeep number =\n    requires number >= 0\n    ensures result == Account number\n    Account number\nmade : List Int -> Account\nmade numbers =\n    ensures result == keep (List.length numbers)\n    keep (List.length numbers)"
+                (String.concat "\n" [
+                    "module M exposing (Account, made)"
+                    "type Account = Account Int"
+                    "invariant (Account number) -> number >= 0"
+                    "keep : Int -> Account"
+                    "keep number ="
+                    "    requires number >= 0"
+                    "    ensures result == Account number"
+                    "    Account number"
+                    "made : List Int -> Account"
+                    "made numbers ="
+                    "    ensures result == keep (List.length numbers)"
+                    "    keep (List.length numbers)"
+                ])
         ]
     Assert.Equal<(string * byte list) list>(instructions plain, instructions conditioned)
 
