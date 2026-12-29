@@ -73,3 +73,34 @@ let ``returns and let stay ordinary where no rules follow`` () =
         "module Main exposing (..)\n\n\nreturns : Int -> Int\nreturns one =\n    one\n\n\nuse : Int\nuse =\n"
         + "    returns 3\n\n\nbelow : Int\nbelow =\n    let\n        one =\n            1\n    in\n    returns one\n"
     Assert.Empty(errorsOf [ moduleOf text ])
+
+/// The same function without a `let` in its body, so that a wrong word above it can be read as a function.
+let private short rules =
+    "module Tank exposing (scan)\n\n\nscan : Int -> Bool -> ( Bool, Bool )\nscan level isFilling =\n"
+    + rules
+    + "    ( level < 60, isFilling )\n"
+
+// Each of these gave up to four messages, and none named the right word.
+[<Theory>]
+[<InlineData("    require level >= 0\n    ensures level >= 0\n", "Write requires.")>]
+[<InlineData("    require level >= 0\n", "Write requires.")>]
+[<InlineData("    requires level >= 0\n    ensure level >= 0\n", "Write ensures.")>]
+[<InlineData("    return ( next, outputs )\n    ensures next\n", "write returns")>]
+[<InlineData("    returns next, outputs\n    ensures next\n", "Write returns ( first, second ).")>]
+[<InlineData("    need FileSystem\n", "Write needs.")>]
+[<InlineData("    needs files\n", "names with a capital")>]
+[<InlineData("    needs FileSystem Terminal\n", "commas between them")>]
+let ``a rule word that is nearly right names the right one, once`` (rules: string) (hint: string) =
+    for text in [ tank rules; short rules ] do
+        let found = errorsOf [ moduleOf text ]
+        Assert.True(List.length found = 1, $"%A{found}")
+        Assert.Contains(hint, Diagnostics.text found)
+
+[<Fact>]
+let ``a function of the project can have the name of such a word`` () =
+    let text =
+        "module Main exposing (..)\n\n\nrequire : Int -> Int\nrequire one =\n    one\n\n\n"
+        + "use : Int -> Int\nuse return =\n"
+        + "    require return\n\n\nsame : Int -> Int\nsame return =\n    return\n"
+
+    Assert.Empty(errorsOf [ moduleOf text ])

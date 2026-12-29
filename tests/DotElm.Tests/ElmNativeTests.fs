@@ -824,6 +824,11 @@ let private dotelmIn (path: string) folder (arguments: string list) =
     started.WaitForExit()
     started.ExitCode, output + problems.Result
 
+/// Not every computer has zig, which makes programs for Windows.
+let private hasZig () =
+    (Environment.GetEnvironmentVariable "PATH").Split Path.PathSeparator
+    |> Array.exists (fun folder -> File.Exists(Path.Combine(folder, "zig")))
+
 /// A program that hands all it is given to another one, which it finds where these tests find theirs.
 let private calling (program: string) =
     let path = Environment.GetEnvironmentVariable "PATH"
@@ -943,8 +948,12 @@ let ``the build command makes a program for Windows on Linux`` () =
         Assert.Equal(2, code)
         Assert.Contains("--for win-x64", said)
         let code, said = cross "win-x64" "out/shop.exe"
-        Assert.True((code = 0), said)
-        Assert.StartsWith("4D5A", Convert.ToHexString(File.ReadAllBytes(Path.Combine(folder, "out/shop.exe")))))
+        if hasZig () then
+            Assert.True((code = 0), said)
+            Assert.StartsWith("4D5A", Convert.ToHexString(File.ReadAllBytes(Path.Combine(folder, "out/shop.exe"))))
+        else
+            Assert.Equal(1, code)
+            Assert.Contains("is made with zig, which could not be started. Install it", said))
 
 /// Every one of 300,000 steps makes something new, in 1 MB.
 [<Fact>]
