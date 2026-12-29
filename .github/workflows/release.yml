@@ -92,16 +92,18 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      - name: Zig, for the package for Windows
-        if: matrix.package == 'dotelm-win-x64.zip'
+      - name: Zig, which makes the compiler for every system
         run: |
           version="$(sed -n 's/^zig = "\(.*\)"$/\1/p' mise.toml)"
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/zig.tar.xz" \
-            "https://ziglang.org/download/$version/zig-x86_64-linux-$version.tar.xz"
-          echo "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a  $RUNNER_TEMP/zig.tar.xz" |
-            sha256sum --check
+          name="zig-$(uname -m)-linux-$version"
+          case "$(uname -m)" in
+          x86_64) sum="3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a" ;;
+          aarch64) sum="a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795" ;;
+          esac
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/zig.tar.xz" "https://ziglang.org/download/$version/$name.tar.xz"
+          echo "$sum  $RUNNER_TEMP/zig.tar.xz" | sha256sum --check
           tar -xJf "$RUNNER_TEMP/zig.tar.xz" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/zig-x86_64-linux-$version" >>"$GITHUB_PATH"
+          echo "$RUNNER_TEMP/$name" >>"$GITHUB_PATH"
       - name: z3
         run: scripts/restore-z3.sh && scripts/restore-z3.sh windows
       - name: Package
@@ -116,8 +118,29 @@ jobs:
           path: artifacts/${{ matrix.package }}
           if-no-files-found: error
 
-  answers:
+  # The same packages as a .NET tool.
+  nuget:
     needs: packages
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dotelm-*
+          path: artifacts
+          merge-multiple: true
+      - run: scripts/wrap-nuget.sh linux-x64 linux-arm64 win-x64
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nuget
+          path: artifacts/nuget/*.nupkg
+          if-no-files-found: error
+
+  answers:
+    needs: [packages, nuget]
     strategy:
       # What one system says is worth knowing, also when the other fails.
       fail-fast: false
@@ -144,6 +167,10 @@ jobs:
         with:
           name: ${{ matrix.package }}
           path: packages
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nuget
+          path: nuget
       - name: Ask the package
         env:
           PACKAGE: ${{ matrix.package }}
@@ -173,6 +200,18 @@ jobs:
           installed/dotelm/dotelm upgrade --from "packages/$PACKAGE" >>told.txt 2>&1
           installed/dotelm/dotelm new "$RUNNER_TEMP/after" >>told.txt 2>&1
           installed/dotelm/dotelm run --project "$RUNNER_TEMP/after" -- 4200 2>>told.txt | grep -q "With delivery: 4700 cents"
+          # The .NET tool, by its own command and as `dotnet dotelm`.
+          feed="$PWD/nuget"
+          if [ "$RUNNER_OS" = "Windows" ]; then feed="$(cygpath -wa nuget)"; fi
+          version="$(basename nuget/dotelm.0*.nupkg .nupkg)"
+          version="${version#dotelm.}"
+          dotnet tool install dotelm --tool-path tool --version "$version" --add-source "$feed" >>told.txt 2>&1
+          tool/dotelm run --project "$RUNNER_TEMP/after" -- 4200 2>>told.txt | grep -q "With delivery: 4700 cents"
+          cd "$RUNNER_TEMP/after"
+          dotnet new tool-manifest >>"$OLDPWD/told.txt" 2>&1
+          dotnet tool install dotelm --version "$version" --add-source "$feed" >>"$OLDPWD/told.txt" 2>&1
+          dotnet dotelm run --project . -- 4200 2>>"$OLDPWD/told.txt" | grep -q "With delivery: 4700 cents"
+          cd "$OLDPWD"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: answers-${{ matrix.name }}

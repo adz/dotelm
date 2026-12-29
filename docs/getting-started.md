@@ -61,6 +61,7 @@ the .NET SDK 10 or later, also where the tool is used. What is in it is the same
 | To do this | Run |
 | --- | --- |
 | Make it, and name its version in the `dotnet-tools.json` of a project | `scripts/nuget.sh ../shop` |
+| Make it for Windows too, on Linux with zig | `scripts/nuget.sh --windows` |
 | Use that version, in the folder of the project | `dotnet dotelm check --project .` |
 | Have a command that starts sooner, in a folder of your choice | `dotnet tool install dotelm --tool-path DIR --version VERSION --add-source artifacts/nuget` |
 
