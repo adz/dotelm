@@ -60,5 +60,5 @@ Fewer lines must not make the differences between two versions larger:
   second needs a width, and then a longer name can change the layout of a line.
 - Whether long branches, such as those of a state machine, are still easy to tell apart without an empty line. Try it on
   real files first.
-- Whether this repository changes to `compact`. That touches nearly every Elm file outside `vendor/` at once, so it needs
-  a moment without other open work.
+- Whether this repository changes to `compact`. That touches nearly every Elm file outside `vendor/` at once, so it
+  needs a moment without other open work.
