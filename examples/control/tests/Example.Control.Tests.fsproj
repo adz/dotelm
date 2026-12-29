@@ -9,6 +9,7 @@
     <Compile Include="../../../templates/control/plant/Plant.fs" Link="Plant.fs" />
     <Compile Include="ControlTests.fs" />
     <Compile Include="AskingTests.fs" />
+    <Compile Include="LogicTests.fs" />
     <Compile Include="JobsTests.fs" />
     <Compile Include="QueueStormTests.fs" />
     <Compile Include="ControlStormTests.fs" />
