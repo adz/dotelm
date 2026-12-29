@@ -8,8 +8,9 @@ open DotElm.Tests.Generated
 open DotElm.Tests.Libraries
 open Xunit
 
+/// `keep` is called from Elm only, where its rules are proved. What .NET can call checks its rules: see BorderTests.
 [<Fact>]
-let ``conditions leave every emitted instruction byte unchanged`` () =
+let ``conditions leave every instruction of what only Elm calls unchanged`` () =
     let instructions (image: byte array) =
         use reader = new System.Reflection.PortableExecutable.PEReader(new IO.MemoryStream(image))
         let metadata = reader.GetMetadataReader()
@@ -25,13 +26,13 @@ let ``conditions leave every emitted instruction byte unchanged`` () =
         image [
             source
                 "M"
-                "module M exposing (Account, keep)\ntype Account = Account Int\nkeep : Int -> Account\nkeep number = Account number"
+                "module M exposing (Account, made)\ntype Account = Account Int\nkeep : Int -> Account\nkeep number = Account number\nmade : List Int -> Account\nmade numbers = keep (List.length numbers)"
         ]
     let conditioned =
         image [
             source
                 "M"
-                "module M exposing (Account, keep)\ntype Account = Account Int\ninvariant (Account number) -> number >= 0\nkeep : Int -> Account\nkeep number =\n    requires number >= 0\n    ensures result == Account number\n    Account number"
+                "module M exposing (Account, made)\ntype Account = Account Int\ninvariant (Account number) -> number >= 0\nkeep : Int -> Account\nkeep number =\n    requires number >= 0\n    ensures result == Account number\n    Account number\nmade : List Int -> Account\nmade numbers =\n    ensures result == keep (List.length numbers)\n    keep (List.length numbers)"
         ]
     Assert.Equal<(string * byte list) list>(instructions plain, instructions conditioned)
 
