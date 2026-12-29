@@ -81,13 +81,15 @@ let private explained (reason: string) =
     | without, others ->
         let named (inside: string) =
             let name = inside.Replace("Elm.Kernel.", "").Split('#')[0]
-            match name.Split('.')[0] with
-            | "Json" -> "elm/json"
-            | "Bytes" -> "elm/bytes"
-            | "File" -> "elm/file"
-            | "Http" -> "elm/http"
-            | "Regex" -> "elm/regex"
-            | "VirtualDom" -> "elm/html"
+            match name, name.Split('.')[0] with
+            | "Scheduler.spawn", _ -> "Process.spawn"
+            | "Scheduler.kill", _ -> "Process.kill"
+            | _, "Json" -> "elm/json"
+            | _, "Bytes" -> "elm/bytes"
+            | _, "File" -> "elm/file"
+            | _, "Http" -> "elm/http"
+            | _, "Regex" -> "elm/regex"
+            | _, "VirtualDom" -> "elm/html"
             | _ -> name
         let names = [ for line in without -> named (line.Substring missing.Length) ]
         let names = names |> List.distinct |> String.concat ", "
@@ -160,7 +162,12 @@ let private compileC compilers effort (made: string) rest (out: string) : Flow<H
         match rest with
         | Some name -> wholeFile (Path.Combine(code, name))
         | None -> Flow.succeed ""
-    let missing = if compilers |> List.exists (fun compiler -> compiler.Command = "zig") then noZig else noCompiler
+    let missing =
+        match compilers with
+        | [ compiler ] when compiler.Command <> "zig" ->
+            $"The selected C compiler, {compiler.Command}, is not on the PATH."
+        | _ when compilers |> List.exists (fun compiler -> compiler.Command = "zig") -> noZig
+        | _ -> noCompiler
     // Its name is given out once, so that programs made at the same time do not write over each other.
     let! source = FileSystem.getTempFileName |> Flow.mapError string
     let program = $"{out}.{Path.GetFileName source}"
@@ -619,7 +626,7 @@ let talk
     }
 
 /// Makes the program `out` of the project, or gives the errors in it. `main` is a `Terminal.Command`.
-let build project (library: Own) main out : Flow<Host, string, Result<unit, Diagnostic list>> = flow {
+let build project (library: Own) main out destination selected : Flow<Host, string, Result<unit, Diagnostic list>> = flow {
     match! ready project library (Project.foldersOf Project.Part.Program) with
     | Error problems -> return Error problems
     | Ok(compiler, given, own) ->
@@ -637,7 +644,15 @@ let build project (library: Own) main out : Flow<Host, string, Result<unit, Diag
         | Ok made ->
             let out = Path.GetFullPath out
             do! FileSystem.createDirectory (Path.GetDirectoryName out) |> Flow.mapError string
-            do! compileC usual "-O2" made (Some "program.c") out
+            let compilers =
+                match destination, selected with
+                | Some "win-x64", _ -> systems["win-x64"]
+                | _, Some name -> [
+                    { Command = name; Options = (if name = "ftlc" then [ "-g" ] else []); IsNew = false }
+                  ]
+                | _ when OperatingSystem.IsWindows() -> systems["win-x64"]
+                | _ -> usual
+            do! compileC compilers "-O2" made (Some "program.c") out
             return Ok()
 }
 

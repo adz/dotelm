@@ -31,7 +31,7 @@ let private options (arguments: string list) : Options option =
         | ("--library" | "--assembly" as name) :: value :: rest -> read (add name value found) rest
         | ("--project" | "--out" | "--main" | "--name" | "--target" | "--as" | "--pipe" as name) :: value :: rest
         | ("--format" | "--count" | "--seed" | "--test" as name) :: value :: rest
-        | ("--review" | "--since" as name) :: value :: rest -> read (found.Add(name, value)) rest
+        | ("--review" | "--since" | "--for" | "--cc" as name) :: value :: rest -> read (found.Add(name, value)) rest
         | _ -> None
     read Map.empty arguments
 
@@ -423,7 +423,9 @@ let private buildNative (options: Options) =
     let sources = read (Project.sources options["--project"]) |> noticed library
     if Native.isFirst () then
         Say.asideLine "The first native program takes a minute or two: the compiler for it is made first."
-    match Native.build options["--project"] library main options["--out"] |> Host.run with
+    let destination = Map.tryFind "--for" options
+    let selected = Map.tryFind "--cc" options
+    match Native.build options["--project"] library main options["--out"] destination selected |> Host.run with
     | Ok(Ok()) -> 0
     | Ok(Error errors) -> sayErrors options sources errors
     | Error reason ->
@@ -735,8 +737,16 @@ let private builder (options: Options) : Result<Options -> int, string> =
     let target = given "--target" "dotnet"
     let isC, isAot = (target = "c"), options.ContainsKey "--aot"
     match target, given "--as" (if isC then "exe" else "dll") with
-    | "c", _ when not (OperatingSystem.IsLinux()) ->
-        Error "A program through C can only be made on Linux so far. `--as exe` makes one with .NET inside."
+    | "c", _ when not (OperatingSystem.IsLinux() || OperatingSystem.IsWindows()) ->
+        Error "Build a program through C on Linux or Windows. `--for win-x64` on Linux uses Zig."
+    | "c", _ when options.ContainsKey "--for" && options["--for"] <> "win-x64" ->
+        Error "The C cross-build destination is `--for win-x64`. Leave --for out to build for this computer."
+    | "c", _ when options.ContainsKey "--cc" && (options.ContainsKey "--for" || OperatingSystem.IsWindows()) ->
+        Error "Leave --cc out for Windows programs. They are made with Zig."
+    | "c", _ when options.ContainsKey "--cc" && not (List.contains options["--cc"] [ "gcc"; "clang"; "ftlc" ]) ->
+        Error "Name gcc, clang or ftlc with --cc."
+    | "dotnet", _ when options.ContainsKey "--for" || options.ContainsKey "--cc" ->
+        Error "--for and --cc are for `dotelm build --target c`."
     | "c", "dll" -> Error "--target c always makes a program that runs by itself. Leave --as out."
     | "c", "exe" when isAot -> Error "With --target c a program is always compiled ahead of time. Leave --aot out."
     | "c", "exe" -> Ok buildNative

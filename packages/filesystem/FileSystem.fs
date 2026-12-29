@@ -81,10 +81,7 @@ module private Lines =
 module private Locks =
     let private busy (problem: IOException) =
         // FileStream reports a sharing violation HRESULT on Windows and EAGAIN on Linux.
-        if OperatingSystem.IsWindows() then
-            problem.HResult &&& 0xFFFF = 32
-        else
-            problem.HResult = 11
+        if OperatingSystem.IsWindows() then problem.HResult &&& 0xFFFF = 32 else problem.HResult = 11
 
     let tryOpen path =
         try
@@ -110,11 +107,13 @@ type FileSystem =
         match Semaphore.make 1 |> Flow.run () with
         | Exit.Success turn ->
             services.With<Disk>(
-                { FileSystem = fileSystem
-                  Turn = turn
-                  IsSimulated = isSimulated
-                  FlushFolder = flushFolder
-                  TryLock = tryLock }
+                {
+                    FileSystem = fileSystem
+                    Turn = turn
+                    IsSimulated = isSimulated
+                    FlushFolder = flushFolder
+                    TryLock = tryLock
+                }
             )
         | Exit.Failure cause -> invalidOp $"No semaphore: {cause}"
 
@@ -216,7 +215,9 @@ type FileSystem =
             match! attempt with
             | Some value -> return value
             | None when left <= 0L ->
-                return! Flow.fail $"Lock {path}: timed out. Let the holder finish; use a local folder if this is a network share."
+                return!
+                    Flow.fail
+                        $"Lock {path}: timed out. Let the holder finish; use a local folder if this is a network share."
             | None ->
                 let pause = min 10L left
                 let! _ = (Flows.Sleep(float pause): Task<string, Unit>).Flow

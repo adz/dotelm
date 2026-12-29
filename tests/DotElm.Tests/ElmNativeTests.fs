@@ -582,7 +582,8 @@ let ``the compiler in C makes the same compiler`` () =
 
 [<Theory>]
 [<InlineData("main = 1 + \"a\"", "T001")>]
-[<InlineData("import Process\nmain = Process.sleep 1", "C has nothing for Elm.Kernel.Process.sleep")>]
+[<InlineData("import Process\nimport Task\nmain = Process.spawn (Task.succeed ())",
+             "C has nothing for Elm.Kernel.Scheduler.spawn")>]
 [<InlineData("other = 1", "the program has no M.main")>]
 let ``a program that cannot be made gives what is wrong`` (text: string) (expected: string) =
     let source = [ $"{folder}/src/NativeText.elm", File.ReadAllText(Path.Combine(root, folder, "src/NativeText.elm")) ]
@@ -653,6 +654,13 @@ let private inputs = [
             "names ."
             "names d"
             "names nothing"
+            "write d/nested/marker present"
+            "write d/nested/deeper/leaf present"
+            "find d/nested/deeper marker d/nested"
+            "lock"
+            "lock-failure"
+            "lock"
+            "clock"
             "append .hidden x"
             "append Zed x"
             "names ."
@@ -697,7 +705,10 @@ let private inputs = [
 let ``a program in C does the work that it does on NET`` () =
     inFolder (fun place ->
         let program = builtWith [ "-DFEW=1"; "-DSPOIL" ] place withTasks.Value ("\n" + asProgram.Value)
-        let native folder = ProcessStartInfo(program, [ folder; "one"; "zwei ü" ])
+        let inZone (info: ProcessStartInfo) =
+            info.Environment["TZ"] <- "Asia/Kolkata"
+            info
+        let native folder = ProcessStartInfo(program, [ folder; "one"; "zwei ü" ]) |> inZone
         let project = Path.Combine(root, "tests/DotElm.Tests/fixtures/native")
         let onNet folder =
             let tool = Path.Combine(AppContext.BaseDirectory, "dotelm.dll")
@@ -705,12 +716,59 @@ let ``a program in C does the work that it does on NET`` () =
                 Environment.ProcessPath,
                 [ tool; "run"; "--project"; project; "--"; folder; "one"; "zwei ü" ]
             )
+            |> inZone
+        let shown (hexadecimal: string) = Text.Encoding.UTF8.GetString(Convert.FromHexString hexadecimal)
         for input in inputs do
-            Assert.Equal(left place onNet input, left place native input)
+            let expected = left place onNet input
+            let actual = left place native input
+            let describe (code, output, problems, files) =
+                $"exit {code}:\n{shown output}\n{shown problems}\nFiles: {files}"
+            Assert.True(
+                (expected = actual),
+                $"Input: {Text.Encoding.UTF8.GetString input}\n.NET {describe expected}\nC {describe actual}"
+            )
+        let _, output, _, _ = left place native (utf8 "clock")
+        Assert.Contains("5 waited", Text.Encoding.UTF8.GetString(Convert.FromHexString output))
         Assert.Equal(
             (1, "", Convert.ToHexString(utf8 "no folder ü\n"), []),
             left place (fun _ -> ProcessStartInfo program) (utf8 "")
         ))
+
+[<Fact>]
+let ``NET and C use the same lock and a killed holder releases it`` () =
+    inFolder (fun folder ->
+        let program = builtWith [ "-DFEW=1"; "-DSPOIL" ] folder withTasks.Value ("\n" + asProgram.Value)
+        let tool = Path.Combine(AppContext.BaseDirectory, "dotelm.dll")
+        let project = Path.Combine(root, "tests/DotElm.Tests/fixtures/native")
+        let net () = ProcessStartInfo(Environment.ProcessPath, [ tool; "run"; "--project"; project; "--"; folder ])
+        let native () = ProcessStartInfo(program, [ folder ])
+        let start (info: ProcessStartInfo) =
+            info.RedirectStandardInput <- true
+            info.RedirectStandardOutput <- true
+            info.RedirectStandardError <- true
+            Process.Start info
+        let line (child: Diagnostics.Process) =
+            child.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds 20.).GetAwaiter().GetResult()
+        let attempt contender =
+            use child = start (contender ())
+            child.StandardInput.WriteLine "lock"
+            child.StandardInput.Close()
+            Assert.Equal("", line child)
+            let answer = line child
+            Assert.True(child.WaitForExit 20000)
+            answer
+        for holder, contender in [ net, native; native, net ] do
+            use child = start (holder ())
+            try
+                child.StandardInput.WriteLine "hold"
+                child.StandardInput.Flush()
+                Assert.Equal("", line child)
+                Assert.Equal("holding", line child)
+                Assert.Equal("failed Lock", attempt contender)
+            finally
+                if not child.HasExited then child.Kill()
+                Assert.True(child.WaitForExit 20000)
+            Assert.Equal("acquired", attempt contender))
 
 [<Fact>]
 let ``what a new C compiler refuses goes to the next, and the mistakes of gcc are told`` () =
@@ -860,11 +918,19 @@ let ``the build command makes a native program`` () =
         let code, said = onlyIn tools "out/shop"
         Assert.True((code = 0), said)
         Assert.Equal("42 cents", run (Path.Combine(folder, "out/shop")) [])
+        let cross system out =
+            dotelm folder [ "build"; "--project"; "shop"; "--target"; "c"; "--for"; system; "--out"; out ]
+        let code, said = cross "win-arm64" "out/refused.exe"
+        Assert.Equal(2, code)
+        Assert.Contains("--for win-x64", said)
+        let code, said = cross "win-x64" "out/shop.exe"
+        Assert.True((code = 0), said)
+        Assert.StartsWith("4D5A", Convert.ToHexString(File.ReadAllBytes(Path.Combine(folder, "out/shop.exe"))))
         command "Terminal.write (String.reverse 1)" |> refused "T001"
         main "main =\n    3" |> refused "Main.main is something else"
         command "Terminal.write \"\""
-        |> _.Replace("import Euro", "import Process").Replace("Terminal.write \"\"", "Process.sleep 1")
-        |> refused "A program through C cannot use this yet: Process.sleep."
+        |> _.Replace("import Euro", "import Process").Replace("Terminal.write \"\"", "Process.spawn (Task.succeed ())")
+        |> refused "A program through C cannot use this yet: Process.spawn."
         command "Terminal.write (Json.Encode.encode 0 Json.Encode.null)"
         |> _.Replace("import Euro", "import Json.Encode")
         |> refused "A program through C cannot use this yet: elm/json.")

@@ -118,7 +118,7 @@ A function may leave `needs` out, and then nothing is compared. The `Task` in it
 | A library for C# or F# | `dotelm build --out Shop.dll` |
 | One file for a computer without .NET | `dotelm build --as exe` |
 | A small one that starts at once | `dotelm build --as exe --aot` |
-| A program with no .NET in it, on Linux; part of the library is missing there | `dotelm build --target c` |
+| A program with no .NET in it, on Linux or Windows; part of the library is missing there | `dotelm build --target c` |
 
 [Getting started](docs/getting-started.md#which-way-fits) has a table of what to use for what, and
 [targets.md](docs/targets.md) compares these four.

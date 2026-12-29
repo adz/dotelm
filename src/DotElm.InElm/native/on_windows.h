@@ -1,5 +1,4 @@
-// What Windows has in another way than Linux, for the compiler. Programs of others need more, such as files and
-// connections, and cannot be made for Windows through C.
+// What the compiler and programs built through C use in another way on Windows.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <fcntl.h>

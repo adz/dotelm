@@ -28,7 +28,7 @@ With [FTLC](https://rysana.com/ftlc) on the PATH as `ftlc`, that makes both of t
 for Linux on x64. On a Ryzen AI 9 HX PRO 370, version 0.4.28 takes 1 s where `gcc -O1` takes 48 s. The compiler that it
 makes writes the same bytes of its own program in 4.3 s, that of zig in 4.7 s and that of `gcc -O1` in 5.1 s.
 What it refuses goes to `gcc` or `clang`. It writes the names of functions, which the message about calls without end needs,
-only with `-g`. Programs of users are always made with `gcc` or `clang`.
+only with `-g`. Programs of users default to gcc or Clang on Linux; `--cc` can select FTLC explicitly.
 
 Proofs and the search for missing rules need a solver and running programs, which the compiler has not got. It asks for them
 in a conversation: it writes questions, the tool answers, and the last thing it writes is the result
@@ -86,7 +86,7 @@ Nobody needs a C compiler on Windows: `dotelm prepare --for win-x64` makes `comp
 [Zig](https://ziglang.org), and `scripts/package-windows.sh` puts it in a package. Zig holds Clang and all that a program for
 Windows needs. MinGW's `gcc` makes one that is half as fast, as it reaches the variables of a thread through a call.
 
-Only the compiler runs there. Programs of users through C do not: `files.h`, `terminal.h` and `connection.h` are for Linux.
+`dotelm build --target c --for win-x64` likewise cross-builds a user's program on Linux with Zig. Files, terminal arguments, and the console use Unicode Win32 calls; redirected terminal streams still use UTF-8. `connection.h` is Linux-only.
 
 | | Linux | Windows |
 | --- | --- | --- |
@@ -182,7 +182,7 @@ beside the tool.
 A task is a small record of what it is: a result, an error, a function for what comes after another task, or something to
 ask of the computer. `carry_out` in `native/tasks.h` is a loop that does the first task and gives its result to the next
 function. Only what is asked of the computer has effects, in `files.h`, `terminal.h` and `connection.h`, and that
-code decides nothing. All of it is on one thread. Waiting for a time and stopping are not there yet.
+code decides nothing. All of it is on one thread. `Process.sleep` waits on that thread. A cleanup frame in the task interpreter releases an owned file lock on success or failure, and moves with the continuations when memory is copied. Windows exclusive file handles and Linux `flock` interoperate with the respective .NET file-sharing implementation. `Time.now` reads the system clock and `Time.here` gives the current local offset, as on .NET. Concurrent Elm tasks and stopping them are not supported.
 
 `packages/connection` shows how to add effects: a hidden `foreign module` with a few operations, each written in C and on
 .NET, and ordinary Elm on top. Every operation that can wait has a time limit. In C it connects to addresses only, since

@@ -7,8 +7,10 @@ same. What waits between two steps holds a value of every kind, since C has to c
 import Array exposing (Array)
 import Dict exposing (Dict)
 import FileSystem
+import Process
 import Task exposing (Task)
 import Terminal
+import Time
 
 
 type Held
@@ -78,6 +80,13 @@ follow folder model =
 
                     Just [ "rest" ] ->
                         Terminal.readAll |> Task.andThen Terminal.write |> Task.map (\_ -> 0)
+
+                    Just [ "hold" ] ->
+                        FileSystem.exclusively (folder ++ "/owner.lock") 0 <|
+                            do
+                                Terminal.writeLine "holding"
+                                _ <- Terminal.readLine
+                                Task.succeed 0
 
                     Just words ->
                         done folder words
@@ -189,6 +198,39 @@ done folder words =
         [ "names", name ] ->
             FileSystem.names (path name) |> Task.map (String.join "|")
 
+        [ "find", start, name, expected ] ->
+            FileSystem.findAbove (path start) name
+                |> Task.map
+                    (\found ->
+                        if found == Just (path expected) then
+                            "found"
+
+                        else
+                            "wrong folder"
+                    )
+
+        [ "clock" ] ->
+            do
+                started <- milliseconds
+                zone <- Time.here
+                Process.sleep 20
+                finished <- milliseconds
+                let
+                    waited =
+                        if finished - started >= 10 then
+                            "waited"
+
+                        else
+                            "did not wait"
+                Task.succeed $"{Time.toHour zone (Time.millisToPosix 0)} {waited}"
+
+        [ "lock" ] ->
+            FileSystem.exclusively (path "owner.lock") 20 (Task.succeed "acquired")
+
+        [ "lock-failure" ] ->
+            FileSystem.exclusively (path "owner.lock") 20 (Task.fail "body failed")
+                |> Task.onError (\problem -> FileSystem.exclusively (path "owner.lock") 0 (Task.succeed problem))
+
         [ "together", one, other ] ->
             Task.map2 (\left right -> left ++ right)
                 (done folder [ "lines", one ])
@@ -199,6 +241,11 @@ done folder words =
 
         _ ->
             Task.succeed (String.reverse (String.join " " words))
+
+
+milliseconds : Task String Int
+milliseconds =
+    Task.map Time.posixToMillis Time.now
 
 
 countTo : Int -> Int -> Task String Int

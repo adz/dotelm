@@ -130,7 +130,9 @@ let ``find above recognizes files and folders and stops at the nearest one`` () 
     let inside = Path.Combine(worktree, "source", "nested")
     disk.FileSystem.CreateDirectory(Path.Combine(root, ".marker"))
     disk.FileSystem.CreateDirectory inside
-    disk.FileSystem.OpenFile(Path.Combine(worktree, ".marker"), FileMode.Create, FileAccess.Write, FileShare.None).Dispose()
+    disk.FileSystem
+        .OpenFile(Path.Combine(worktree, ".marker"), FileMode.Create, FileAccess.Write, FileShare.None)
+        .Dispose()
     Assert.Equal(worktree, (find inside ".marker" :?> Core.Maybe<string>.Just).Item0)
     Assert.Equal(root, (find root ".marker" :?> Core.Maybe<string>.Just).Item0)
     Assert.IsType<Core.Maybe<string>.Nothing>(find inside ".missing") |> ignore

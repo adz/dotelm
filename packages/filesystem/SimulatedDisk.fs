@@ -134,8 +134,10 @@ type SimulatedDisk(power: DotElm.Core.Power) as this =
                         member _.Dispose() =
                             lock locks (fun () ->
                                 match locks.TryGetValue path with
-                                | true, current when obj.ReferenceEquals(current, owner) -> locks.Remove path |> ignore
-                                | _ -> ()) })
+                                | true, current when obj.ReferenceEquals(current, owner) ->
+                                    locks.Remove path |> ignore
+                                | _ -> ())
+                    })
     member private this.Find path =
         this.Running()
         match names.TryGetValue(this.Full path) with

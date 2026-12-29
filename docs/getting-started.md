@@ -84,7 +84,7 @@ compiler. Each release is tried on a real one.
 What is different there:
 
 - No checker stays in the background, so `dotelm check` begins anew each time.
-- `dotelm build --target c` is for Linux.
+- `dotelm build --target c` uses Zig for Windows x64. On Linux, add `--for win-x64` to make the same kind of program.
 
 ### What else you need
 
@@ -93,7 +93,7 @@ What is different there:
 | Check, prove, test and run Elm | Nothing |
 | Build F# or C# code of your own | The .NET SDK |
 | Make a program that runs without .NET installed: `dotelm build --as exe` | The .NET SDK; with `--aot` gcc or clang too |
-| Make one without any .NET: `dotelm build --target c` | gcc or clang |
+| Make one without any .NET: `dotelm build --target c` | gcc or clang on Linux, Zig for Windows |
 
 `dotelm` uses the .NET that `DOTNET_ROOT` names, or else the first one with version 10 or 11 on the PATH or in the usual
 folders. Where that one has both versions, it runs on 10.

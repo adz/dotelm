@@ -2,10 +2,13 @@
 //   DONE, FAILED     a value, and what copies it
 //   THEN, INSTEAD    the function for the result or the error of another task, and that task
 //   ASKED            what does it, what copies each thing it is given or 0, how many there are, and those
+//   CLEANUP          what releases a resource, the opaque handle, and the task that owns it
 #include <errno.h>
+#include <time.h>
 
-enum { DONE, FAILED, THEN, INSTEAD, ASKED };
+enum { DONE, FAILED, THEN, INSTEAD, ASKED, CLEANUP };
 typedef V (*Work)(V*);
+typedef void (*Release)(V);
 
 static V three_words(V a, V b, V c) {
   V* p = al(3);
@@ -18,6 +21,15 @@ static V three_words(V a, V b, V c) {
 static V succeed(V value, Copier copies) { return three_words(DONE, value, (V)copies); }
 static V fail(V error, Copier copies) { return three_words(FAILED, error, (V)copies); }
 static V next(V when, V function, V first) { return three_words(when, function, first); }
+
+static V cleanup(Release release, V handle, V first) {
+  V* p = al(4);
+  p[0] = CLEANUP;
+  p[1] = (V)release;
+  p[2] = handle;
+  p[3] = first;
+  return (V)p;
+}
 
 static V asked_with(Work work, const Copier* copies, V count, V* given) {
   V* p = al(4 + count);
@@ -44,20 +56,20 @@ static V copy_task(V a) {
       *last = LEFT(a) ? P(a)[0] : a;
       return first;
     }
-    V *t = P(a), kind = t[0], size = kind == ASKED ? 4 + t[3] : 3;
+    V *t = P(a), kind = t[0], size = kind == ASKED ? 4 + t[3] : kind == CLEANUP ? 4 : 3;
     V* p = al(size);
     memcpy(p, t, size * 8);
     if (kind <= FAILED) p[1] = ((Copier)t[2])(t[1]);
-    else if (kind == ASKED)
-      for (V i = 4; i < size; i++) {
-        Copier copies = ((const Copier*)t[2])[i - 4];
-        if (copies) p[i] = copies(t[i]);
-      }
-    else p[1] = copy_function(t[1]);
+    else if (kind == ASKED) {
+      const Copier* copies = (const Copier*)t[2];
+      if (copies)
+        for (V index = 4; index < size; index++)
+          if (copies[index - 4]) p[index] = copies[index - 4](t[index]);
+    } else if (kind != CLEANUP) p[1] = copy_function(t[1]);
     *last = move(a, p);
-    if (kind != THEN && kind != INSTEAD) return first;
-    last = p + 2;
-    a = t[2];
+    if (kind != THEN && kind != INSTEAD && kind != CLEANUP) return first;
+    last = p + (kind == CLEANUP ? 3 : 2);
+    a = *last;
   }
 }
 
@@ -119,9 +131,18 @@ static V carry_out(V task) {
     else if (t[0] == THEN || t[0] == INSTEAD) {
       waiting = three_words(t[0], t[1], waiting);
       task = t[2];
+    } else if (t[0] == CLEANUP) {
+      waiting = cleanup((Release)t[1], t[2], waiting);
+      task = t[3];
     } else {
       V wanted = t[0] == DONE ? THEN : INSTEAD;
-      while (waiting && P(waiting)[0] != wanted) waiting = P(waiting)[2];
+      while (waiting && P(waiting)[0] != wanted) {
+        V* skipped = P(waiting);
+        if (skipped[0] == CLEANUP) {
+          ((Release)skipped[1])(skipped[2]);
+          waiting = skipped[3];
+        } else waiting = skipped[2];
+      }
       if (!waiting) return task;
       V given[1] = { t[1] }, function = P(waiting)[1];
       waiting = P(waiting)[2];
@@ -129,6 +150,77 @@ static V carry_out(V task) {
     }
     if (unlikely(next_free - areas[current] > enough)) tidy(&task, &waiting);
   }
+}
+
+// CLOCK AND WAITING
+
+static void wait_milliseconds(double left) {
+  while (left > 0 && isfinite(left)) {
+    double part = fmin(left, 86400000);
+#ifdef _WIN32
+    Sleep((DWORD)ceil(part));
+#else
+    struct timespec delay;
+    int64_t nanos = (int64_t)ceil(part * 1000000);
+    delay.tv_sec = nanos / 1000000000;
+    delay.tv_nsec = nanos % 1000000000;
+    while (nanosleep(&delay, &delay) && errno == EINTR) {}
+#endif
+    left -= part;
+  }
+}
+
+static V sleep_now(V* given) {
+  wait_milliseconds(fl(given[0]));
+  return succeed(0, same);
+}
+
+static V sleep_task(V milliseconds) {
+  return asked_with(sleep_now, 0, 1, &milliseconds);
+}
+
+static V clock_now(V* given) {
+#ifdef _WIN32
+  FILETIME found;
+  GetSystemTimeAsFileTime(&found);
+  uint64_t ticks = ((uint64_t)found.dwHighDateTime << 32) | found.dwLowDateTime;
+  V milliseconds = (V)(ticks / 10000) - 11644473600000LL;
+#else
+  struct timespec found;
+  if (clock_gettime(CLOCK_REALTIME, &found)) fault("reading the clock failed");
+  V milliseconds = (V)found.tv_sec * 1000 + found.tv_nsec / 1000000;
+#endif
+  return succeed(ap(given[0], 1, &milliseconds), (Copier)given[1]);
+}
+
+static V zone_now(V* given) {
+#ifdef _WIN32
+  TIME_ZONE_INFORMATION found;
+  DWORD season = GetTimeZoneInformation(&found);
+  if (season == TIME_ZONE_ID_INVALID) fault("reading the local zone failed");
+  V offset = -found.Bias;
+  if (season == TIME_ZONE_ID_STANDARD) offset -= found.StandardBias;
+  if (season == TIME_ZONE_ID_DAYLIGHT) offset -= found.DaylightBias;
+#else
+  time_t now = time(0);
+  struct tm found;
+  if (!localtime_r(&now, &found)) fault("reading the local zone failed");
+  V offset = found.tm_gmtoff / 60;
+#endif
+  V args[] = { offset, 0 };
+  return succeed(ap(given[0], 2, args), (Copier)given[1]);
+}
+
+static const Copier clock_args[] = { copy_function, 0 };
+
+static V clock_task(V convert, Copier result) {
+  V args[] = { convert, (V)result };
+  return asked_with(clock_now, clock_args, 2, args);
+}
+
+static V zone_task(V convert, V unit, Copier result) {
+  V args[] = { convert, (V)result };
+  return asked_with(zone_now, clock_args, 2, args);
 }
 
 // RESULTS
@@ -185,6 +277,15 @@ static V text_of_bytes(const unsigned char* from, size_t size, int strictly) {
 }
 
 static V text_of_c(const char* from) { return text_of_bytes((const unsigned char*)from, strlen(from), 0); }
+
+#ifdef _WIN32
+static V text_of_wide(const wchar_t* from) {
+  size_t size = wcslen(from);
+  S* value = text(size);
+  memcpy(value->d, from, size * sizeof *from);
+  return (V)value;
+}
+#endif
 
 // Gives memory that the caller frees, with a 0 after the end. Half of a pair is refused, or replaced.
 static unsigned char* bytes_of_text(V t, size_t* size, int strictly) {
