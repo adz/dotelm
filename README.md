@@ -55,7 +55,7 @@ code, and never change what a program does.
   `Dict`, `Set`, `Array` and most functions on text are tested on samples, and reported as that.
 - **A proof is relative to its contract,** and relies on the compiler and Z3 being right. `dotelm mutate` changes the
   code and lists the changes that no contract or test notices.
-- **It is new.** It runs on Linux on x64, and nothing uses it in production.
+- **It is new.** It runs on Linux and Windows, and nothing uses it in production.
 
 ## Language additions
 

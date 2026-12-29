@@ -17,7 +17,7 @@ building it for .NET.
 
 ## Set up
 
-You need .NET 10 or 11, the SDK or at least its ASP.NET Core runtime, on one of these:
+dotelm runs on Linux and Windows. All it needs there is .NET 10 or 11: the SDK, or at least its ASP.NET Core runtime.
 
 | System | From | Package |
 | --- | --- | --- |
@@ -25,21 +25,15 @@ You need .NET 10 or 11, the SDK or at least its ASP.NET Core runtime, on one of 
 | Linux on arm64 | the same; proving needs Debian 13 or Ubuntu 24.04 | `dotelm-linux-arm64.tar.gz` |
 | Windows on x64 | Windows 10 | `dotelm-win-x64.zip` |
 
-**There is no release yet.** Until there is, make a package from this repository. To install one, compare its SHA-256 sum
-with the one on the page of the release, and [unpack it](#on-another-computer). No script has to be run.
-`dotelm upgrade` puts a newer one in its place, on all three, and checks the sum itself.
+**There is no release to download yet.** Until there is, somebody makes the package from this repository, and the others
+[unpack it](#on-another-computer) or [use NuGet](#with-nuget-one-version-for-each-project). Later a package comes with
+its SHA-256 sum on the page of the release, and `dotelm upgrade` puts a newer one in its place.
 
-### From this repository
+### Making it from this repository
 
-That needs:
-
-- the .NET SDK that `global.json` names
-- gcc or clang
-- a few minutes, and a connection to download the pinned z3 prover, whose SHA-256 sum is checked
-
-```bash
-scripts/install.sh
-```
+Whoever only uses dotelm can skip this. On Linux you need the .NET SDK that `global.json` names, gcc or clang, and a
+connection for the pinned z3 prover, whose SHA-256 sum is checked. With [zig](https://ziglang.org/download) the compiler
+gets a tenth faster. `scripts/install.sh` then makes dotelm and installs it for you alone, in a few minutes.
 
 | To do this | Run |
 | --- | --- |
@@ -78,8 +72,8 @@ tar -xzf dotelm-linux-x64.tar.gz -C ~/.local/share
 ln -s ~/.local/share/dotelm/dotelm ~/.local/bin/dotelm
 ```
 
-A package that you made yourself needs a C library (glibc) at least as new as where you made it. Those of a release are
-made on Ubuntu 22.04.
+A Linux package that you made yourself is for systems like yours: the C library (glibc) has to be at least as new, and one
+made on NixOS runs only there. Those that GitHub makes are for all systems in the table above.
 
 ### On Windows
 
