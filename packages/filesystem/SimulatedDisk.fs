@@ -78,6 +78,7 @@ type SimulatedDisk(power: DotElm.Core.Power) as this =
         | _, ".tmp" -> "a temporary file"
         | short, _ -> short
     let folders = HashSet<string>()
+    let locks = Dictionary<string, obj>()
     let rec makeFolder path = if not (isNull path) && folders.Add path then makeFolder (parent path)
     // Paths without a beginning mean the same as they do for Axial.
     do makeFolder Environment.CurrentDirectory
@@ -94,6 +95,7 @@ type SimulatedDisk(power: DotElm.Core.Power) as this =
         for content in HashSet safeNames.Values do
             content.Lose random.Pick
         names <- Dictionary safeNames
+        lock locks locks.Clear
     // The computer starts again with what was safe, and what the seed lets it have of the rest.
     do power.WhenRestarted(Action restart)
 
@@ -115,6 +117,25 @@ type SimulatedDisk(power: DotElm.Core.Power) as this =
         if failing > 0 && random.Pick 100 < failing then raise (IOException "The disk is full.")
 
     member internal _.Full path = Path.GetFullPath(path: string)
+    member internal this.TryLock path =
+        this.Running()
+        let path = this.Full path
+        lock locks (fun () ->
+            if locks.ContainsKey path then
+                None
+            else
+                if not (names.ContainsKey path) then
+                    this.Step $"make {shown path}"
+                    name (Named(path, Content()))
+                let owner = obj ()
+                locks.Add(path, owner)
+                Some
+                    { new IDisposable with
+                        member _.Dispose() =
+                            lock locks (fun () ->
+                                match locks.TryGetValue path with
+                                | true, current when obj.ReferenceEquals(current, owner) -> locks.Remove path |> ignore
+                                | _ -> ()) })
     member private this.Find path =
         this.Running()
         match names.TryGetValue(this.Full path) with

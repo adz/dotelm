@@ -1,4 +1,4 @@
-foreign module FileSystem exposing (appendLine, delete, names, read, readLines, write)
+foreign module FileSystem exposing (appendLine, delete, exclusively, findAbove, names, read, readLines, write)
 
 {-| Files with text. A failure says in words what went wrong, and with which file.
 
@@ -56,3 +56,19 @@ delete : String -> Task String ()
 dot are left out.
 -}
 names : String -> Task String (List String)
+
+
+{-| The nearest folder containing the given file or folder name. Start in
+this folder ("." for the working directory), then look in each of its parents.
+Gives the absolute folder path, or Nothing at the root if the name was not found.
+-}
+findAbove : String -> String -> Task String (Maybe String)
+
+
+{-| Do the work while holding an exclusive lock on this local file. If busy,
+retry for the given milliseconds; zero tries once. The system releases the
+lock if the process dies. The file remains: never remove or replace it, and
+use the same lock for all cooperating processes. Network filesystems are not
+supported. The task releases the lock even on failure or cancellation.
+-}
+exclusively : String -> Int -> Task String value -> Task String value

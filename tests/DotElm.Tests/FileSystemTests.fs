@@ -15,8 +15,10 @@ let private inFolder (work: string -> unit) =
     finally
         folder.Delete true
 
-let private run (work: Core.Task<string, 'A>) =
-    Core.Work.Run(work, FileSystem.Services Services.None, CancellationToken.None).GetAwaiter().GetResult()
+let private runOn services (work: Core.Task<string, 'A>) =
+    Core.Work.Run(work, services, CancellationToken.None).GetAwaiter().GetResult()
+
+let private run work = runOn (FileSystem.Services Services.None) work
 
 let private succeeded (result: Core.Result<string, 'A>) =
     match result with
@@ -117,3 +119,40 @@ let ``a failure names the file, and a file that is no text is one`` () =
         File.WriteAllBytes(path, [| 0xFFuy; 0xFEuy; 0xFFuy; 10uy |])
         Assert.Contains("picture", problem (FileSystem.Read path))
         Assert.Contains("UTF-8", problem (FileSystem.ReadLines path)))
+
+[<Fact>]
+let ``find above recognizes files and folders and stops at the nearest one`` () =
+    let disk = SimulatedDisk 0L
+    let services = FileSystem.Services(Services.None, disk)
+    let find folder marker = runOn services (FileSystem.FindAbove(folder, marker)) |> succeeded
+    let root = Path.GetFullPath "project"
+    let worktree = Path.Combine(root, "worktree")
+    let inside = Path.Combine(worktree, "source", "nested")
+    disk.FileSystem.CreateDirectory(Path.Combine(root, ".marker"))
+    disk.FileSystem.CreateDirectory inside
+    disk.FileSystem.OpenFile(Path.Combine(worktree, ".marker"), FileMode.Create, FileAccess.Write, FileShare.None).Dispose()
+    Assert.Equal(worktree, (find inside ".marker" :?> Core.Maybe<string>.Just).Item0)
+    Assert.Equal(root, (find root ".marker" :?> Core.Maybe<string>.Just).Item0)
+    Assert.IsType<Core.Maybe<string>.Nothing>(find inside ".missing") |> ignore
+
+let private exerciseLock services path =
+    let run work = runOn services work
+    let body = Core.Flows.Succeed "ran"
+    let lock work = FileSystem.Exclusively(path, 0L, work)
+    let failure = Core.Flows.Fail<string, string> "body failed"
+    Assert.Equal("body failed", (run (lock failure) :?> Core.Result<string, string>.Err).Item0)
+    let busy = (run (lock (lock body)) :?> Core.Result<string, string>.Err).Item0
+    Assert.Contains(path, busy)
+    Assert.Contains("timed out", busy)
+    Assert.Equal("ran", run (lock body) |> succeeded)
+
+[<Fact>]
+let ``an exclusive file lock excludes another opener and releases after a failed task`` () =
+    inFolder (fun folder ->
+        let path = Path.Combine(folder, "new", "owner.lock")
+        exerciseLock (FileSystem.Services Services.None) path
+        Assert.True(File.Exists path))
+
+[<Fact>]
+let ``the simulated disk also excludes other openers of the same lock`` () =
+    exerciseLock (FileSystem.Services(Services.None, SimulatedDisk 0L)) (Path.GetFullPath "owner.lock")

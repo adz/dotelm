@@ -19,6 +19,7 @@ type Disk = {
     FileSystem: IFileSystem
     Turn: FlowSemaphore
     IsSimulated: bool
+    TryLock: string -> IDisposable option
     /// Puts the names in a folder on the disk. Flushing a file does not do that for a new name or a removal.
     FlushFolder: string -> unit
 } with
@@ -77,25 +78,43 @@ module private Lines =
         // Not only out of this program: also out of the memory of the computer.
         stream.Flush true
 
+module private Locks =
+    let private busy (problem: IOException) =
+        // FileStream reports a sharing violation HRESULT on Windows and EAGAIN on Linux.
+        if OperatingSystem.IsWindows() then
+            problem.HResult &&& 0xFFFF = 32
+        else
+            problem.HResult = 11
+
+    let tryOpen path =
+        try
+            Some(new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None) :> IDisposable)
+        with :? IOException as problem when busy problem ->
+            None
+
 /// What the module `FileSystem` does.
 [<AbstractClass; Sealed>]
 type FileSystem =
     [<AddsServices>]
     static member Services(services: Services) =
-        FileSystem.On(services, Axial.FileSystem.FileSystem.live, false, Folders.flushed)
+        FileSystem.On(services, Axial.FileSystem.FileSystem.live, false, Folders.flushed, Locks.tryOpen)
 
     [<AddsSimulatedServices>]
     static member Simulated(services: Services) = FileSystem.Services(services, SimulatedDisk(services.Get<Power>()))
 
     /// For a run that a seed decides: the disk is the given one.
     static member Services(services: Services, disk: SimulatedDisk) =
-        FileSystem.On(services, disk.FileSystem, true, disk.FlushFolder)
+        FileSystem.On(services, disk.FileSystem, true, disk.FlushFolder, disk.TryLock)
 
-    static member private On(services: Services, fileSystem, isSimulated, flushFolder) =
+    static member private On(services: Services, fileSystem, isSimulated, flushFolder, tryLock) =
         match Semaphore.make 1 |> Flow.run () with
         | Exit.Success turn ->
             services.With<Disk>(
-                { FileSystem = fileSystem; Turn = turn; IsSimulated = isSimulated; FlushFolder = flushFolder }
+                { FileSystem = fileSystem
+                  Turn = turn
+                  IsSimulated = isSimulated
+                  FlushFolder = flushFolder
+                  TryLock = tryLock }
             )
         | Exit.Failure cause -> invalidOp $"No semaphore: {cause}"
 
@@ -157,6 +176,53 @@ type FileSystem =
             with
             | :? FileNotFoundException
             | :? DirectoryNotFoundException -> None)
+
+    [<Elm("FileSystem.findAbove"); Needs(typeof<Disk>)>]
+    static member FindAbove(start: string, name: string) =
+        let work =
+            FileSystem.Blocking(fun fileSystem ->
+                if name = "" || name = "." || name = ".." || name.IndexOfAny([| '/'; '\\'; ':' |]) >= 0 then
+                    invalidArg (nameof name) "Name a single file or folder, not a path."
+                let rec find folder =
+                    if isNull folder then
+                        Maybe<string>.Nothing.Value :> Maybe<string>
+                    else
+                        let candidate = Path.Combine(folder, name)
+                        if fileSystem.FileExists candidate || fileSystem.DirectoryExists candidate then
+                            Maybe<string>.Just folder :> Maybe<string>
+                        else
+                            find (Path.GetDirectoryName folder)
+                find (Path.TrimEndingDirectorySeparator(fileSystem.GetFullPath start)))
+        FileSystem.Work($"looking for {name} from", start, work)
+
+    [<Elm("FileSystem.exclusively"); Needs(typeof<Disk>)>]
+    static member Exclusively(path: string, milliseconds: int64, body: Task<string, 'Value>) : Task<string, 'Value> =
+        let prepare = FileSystem.Work("making the lock folder for", path, FileSystem.Folder path)
+        let openLock =
+            Flow.env
+            |> Flow.bind (fun (disk: Disk) -> FileSystem.Blocking(fun _ -> disk.TryLock path))
+            |> fun work -> FileSystem.Work("opening lock", path, work)
+        let attempt =
+            flow {
+                let! held =
+                    Flow.scopeAcquireRelease openLock.Flow (fun held ->
+                        Flow.sync (fun () -> held |> Option.iter (fun handle -> handle.Dispose())))
+                match held with
+                | Some _ -> return! body.Flow |> Flow.map Some
+                | None -> return None
+            }
+            |> Flow.scoped
+        let rec retry left = flow {
+            match! attempt with
+            | Some value -> return value
+            | None when left <= 0L ->
+                return! Flow.fail $"Lock {path}: timed out. Let the holder finish; use a local folder if this is a network share."
+            | None ->
+                let pause = min 10L left
+                let! _ = (Flows.Sleep(float pause): Task<string, Unit>).Flow
+                return! retry (left - pause)
+        }
+        Task<_, _>(prepare.Flow |> Flow.bind (fun () -> retry milliseconds))
 
     [<Elm("FileSystem.appendLine"); Needs(typeof<Disk>)>]
     static member AppendLine(path: string, line: string) =
