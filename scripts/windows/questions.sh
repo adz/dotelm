@@ -108,7 +108,7 @@ if [ "$onWindows" = yes ]; then
 		New-Item held.txt | Out-Null; Start-Sleep 25; $held.Close()' &
 	holder=$!
 	for _ in $(seq 50); do [ -e held.txt ] || sleep 0.2; done
-	expect "a file that another program holds" 1 "shop.dll" "${command[@]}" build --project shop --out shop.dll
+	expect "a file that another program holds" 2 "shop.dll" "${command[@]}" build --project shop --out shop.dll
 	wait "$holder"
 fi
 

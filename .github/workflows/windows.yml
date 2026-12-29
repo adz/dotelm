@@ -95,7 +95,7 @@ jobs:
           case "$WAY" in
           bash) command=("$dotelm") ;;
           powershell) command=(powershell -NoProfile -ExecutionPolicy Bypass
-            -File "$(cygpath -w scripts/windows/from-powershell.ps1)" "$dotelm") ;;
+            -File "$(cygpath -wa scripts/windows/from-powershell.ps1)" "$dotelm") ;;
           cmd) command=("$PWD/scripts/windows/from-cmd.cmd" "$dotelm") ;;
           esac
           scripts/windows/questions.sh "$RUNNER_TEMP/work" "${command[@]}"
