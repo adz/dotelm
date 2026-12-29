@@ -45,15 +45,16 @@ public sealed partial class SystemTerminal(string[] arguments) : ITerminal, IDis
     static StreamWriter Output(int descriptor)
     {
         // Console's writer silently discards EPIPE, so it cannot stop a streaming command.
-        var handle = OperatingSystem.IsWindows() ? GetStdHandle(descriptor == 1 ? -11 : -12) : descriptor;
-        return new StreamWriter(
-            new FileStream(new Microsoft.Win32.SafeHandles.SafeFileHandle(handle, false), FileAccess.Write, 1, false),
-            new System.Text.UTF8Encoding(false)
-        );
+        Stream stream = OperatingSystem.IsWindows()
+            ? new WindowsOutput(descriptor == 1 ? -11 : -12)
+            : new FileStream(
+                new Microsoft.Win32.SafeHandles.SafeFileHandle(descriptor, false),
+                FileAccess.Write,
+                1,
+                false
+            );
+        return new StreamWriter(stream, new System.Text.UTF8Encoding(false));
     }
-
-    [System.Runtime.InteropServices.LibraryImport("kernel32.dll")]
-    private static partial nint GetStdHandle(int which);
 
     public void Dispose()
     {
@@ -111,6 +112,56 @@ public sealed partial class SystemTerminal(string[] arguments) : ITerminal, IDis
             writing.Release();
         }
     }
+}
+
+// The one who started the program may have opened the pipe for overlapped work, as Git Bash does. FileStream refuses that,
+// or ties the pipe to this process, and the next program with the same pipe could not write.
+sealed partial class WindowsOutput(int which) : Stream
+{
+    readonly nint handle = GetStdHandle(which);
+
+    public override bool CanRead => false;
+    public override bool CanSeek => false;
+    public override bool CanWrite => true;
+    public override long Length => throw new NotSupportedException();
+    public override long Position
+    {
+        get => throw new NotSupportedException();
+        set => throw new NotSupportedException();
+    }
+
+    public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+
+    public override void Write(ReadOnlySpan<byte> bytes)
+    {
+        while (!bytes.IsEmpty)
+        {
+            if (!WriteFile(handle, bytes, bytes.Length, out var written, 0))
+            {
+                var code = System.Runtime.InteropServices.Marshal.GetLastPInvokeError();
+                throw new IOException(
+                    System.Runtime.InteropServices.Marshal.GetPInvokeErrorMessage(code),
+                    unchecked((int)0x80070000) | code
+                );
+            }
+            bytes = bytes[written..];
+        }
+    }
+
+    public override void Flush() { }
+
+    public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+    public override void SetLength(long value) => throw new NotSupportedException();
+
+    [System.Runtime.InteropServices.LibraryImport("kernel32.dll")]
+    private static partial nint GetStdHandle(int which);
+
+    [System.Runtime.InteropServices.LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static partial bool WriteFile(nint file, ReadOnlySpan<byte> bytes, int count, out int written, nint overlapped);
 }
 
 public sealed class SimulatedTerminal(string[] arguments, string input) : ITerminal
