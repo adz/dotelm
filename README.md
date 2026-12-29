@@ -1,76 +1,19 @@
 # dotelm
 
-Vibe coding means that you say what you want, an AI writes the program, and nobody reads every line. That works until
-it matters whether the program is right. A compiler finds parts that don't fit together, and tests find the mistakes
-that somebody thought of. What gets through is the case that nobody tried, and the function that quietly reaches a file
-or the network.
+The expensive part of a change is often not writing it but knowing what it affects. In C# or F#, any call may change
+shared state, throw, or do I/O, so a reviewer or a tool has to take the code behind the call into account. In Elm it
+can't: functions are pure, there are no exceptions to catch and no nulls, and an effect is a value of type `Task`.
+dotelm uses that to prove contracts, compare declared effects with real ones, and repeat after an edit only the checks
+that the edit can affect.
 
-dotelm is a compiler that looks for those mistakes before the program runs, and answers fast enough to ask after every
-edit. Its language is [Elm](https://elm-lang.org), which is small and pure: a function gives the same answer for the
-same arguments, changes nothing in secret, and can't reach outside without its type saying so. That is what makes it
-possible to prove things about ordinary code.
+dotelm is a compiler for Elm 0.19 that targets .NET, with a prover, effect tracking and a simulation test runner built
+in. The output is an ordinary .NET assembly, or a program of its own.
 
-It is made for two kinds of program:
+It is made for:
 
-- **Programs that an AI writes for you.** You agree on what must hold, which is short. dotelm holds the code to it.
-- **Programs that control equipment,** where a mistake breaks something real.
-
-## What you get
-
-- **One answer to "is it right?"** `dotelm check` looks at types, conditions and tests together, and says where and why
-  something is wrong. A person and an AI agent read the same answer.
-- **Conditions that are proved.** You write what must always hold beside the code. dotelm proves it for every input,
-  shows an input that breaks it, or says that it could only test it.
-- **Effects you can see.** The type says that a function does something outside, and `needs` says what it may reach.
-- **Quick answers.** With the checker running, an answer after an edit takes about 0.1 seconds, in 100 lines and in
-  100,000. Without it, that takes 3.5 seconds and up to 28 ([getting started](docs/getting-started.md)).
-- **Ordinary .NET.** The result is a library for C# and F#, or a program of its own.
-
-## When an AI writes the code
-
-| The question | What dotelm gives |
-| --- | --- |
-| How does the agent know how to begin? | `dotelm new` makes a project with instructions and guides for it |
-| How does it know that it is done? | `dotelm check` gives it the same answer as you, also as an MCP tool |
-| What should I read? | the conditions, the types and the `needs` lines, and not every function |
-| Did it forget something? | `dotelm mutate` changes the code in small ways, and says which change nobody would notice |
-
-In a first comparison, one model built the same order desk in C# and in dotelm, in 8 steps:
-
-| | Runs | Without a mistake | Million tokens |
-| --- | --- | --- | --- |
-| C# | 2 | 1 | 2.0 and 2.7 |
-| dotelm, not asked for conditions | 3 | 3 | 1.5 to 2.4 |
-| dotelm, asked for conditions | 1 | 1 | 5.4 |
-
-That is one kind of program, one model and few runs, and our guide was improved on these same steps. So it is a first
-sign and no proof. Conditions cost an agent more, so `dotelm new` asks it for tests, and for conditions only where a
-mistake costs much. With `--control` it does ask for them.
-
-## What purity gives
-
-This is what dotelm does today because functions are pure:
-
-| Because | dotelm can |
-| --- | --- |
-| the same arguments always give the same answer | prove a condition for every input, and run thousands of cases without setting anything up |
-| an answer can't depend on something hidden | keep what it proved and tested, and do again only what an edit can touch |
-| functions can't disturb one another | check on all cores at once |
-| a decision depends only on what it was given | replay the recording of a control program, and show the first decision that is different now |
-| everything outside goes through a `Task` | test in a simulated computer, where 200 runs each lose power at another moment |
-| nobody can see how a result is made | join several list steps into one loop, leave out work that nobody uses, and change records and arrays in place when nobody else has them |
-
-The last row is for finished programs; tests and proofs run the code as you wrote it.
-
-## What it can't do
-
-- **Not everything can be proved.** Whole numbers, records, lists and your own types often can. Decimal numbers, `Dict`
-  and most work on text are tested instead, and the answer says so.
-- **A proof is about the condition you wrote.** It doesn't know what you forgot, though `dotelm mutate` helps to find
-  that. It also relies on the compiler being right ([checks and proofs](docs/checks.md)).
-- **It is young.** It runs on Linux, and has not been used in production yet.
-
-## Conditions
+- **Generated code**, where more arrives than anyone reviews line by line.
+- **Logic where a fault is expensive**, such as control of equipment, money or permissions.
+- **Parts of a .NET solution**, as a library that C# and F# call.
 
 ```elm
 take : Int -> Int -> ( Int, Int )
@@ -85,17 +28,38 @@ take wanted onShelf =
         ( wanted, onShelf - wanted )
 ```
 
-This takes things from a shelf, and says that nothing gets lost and that the shelf never holds less than nothing.
-`requires`, `ensures` and `invariant` are conditions, and they never change what a program does.
+`requires`, `ensures` and `invariant` state contracts. They are checked by an SMT solver (Z3) and by running compiled
+code, and never change what a program does.
 
 | Command | What it does |
 | --- | --- |
-| `dotelm check` | says whether the program is right: its types, conditions and tests in one answer |
-| `dotelm prove` | answers each condition: proved for every 64-bit input, failing with arguments that show it in compiled code, or not yet proved, with how much was tested |
-| `dotelm mutate` | breaks the code on purpose, to find conditions too weak to notice |
-| `dotelm build --release` | refuses to build until everything is proved, or listed as an exception with a reason |
+| `dotelm check` | types, contracts and tests in one answer |
+| `dotelm prove` | each contract: proved for all 64-bit inputs, refuted with arguments that show it, or not proved, with the number of cases that were run |
+| `dotelm mutate` | changes the code in small steps and lists the changes that no contract notices |
+| `dotelm build --release` | builds only when every contract is proved, or listed as an exception with a reason |
 
-There are four more additions to Elm ([language.md](docs/language.md)):
+## What purity is used for
+
+| Property of the language | What dotelm does with it |
+| --- | --- |
+| A function's result depends on its arguments alone | Proves contracts for all 64-bit inputs, and shows a counterexample from compiled code when one fails |
+| No hidden dependencies | Keeps proofs and test results, and repeats only those that an edit can affect: about 0.1 s after an edit with the checker running, in 100 and in 100,000 lines ([measurements](docs/getting-started.md#the-checker-that-stays)) |
+| Evaluation has no side effects | Checks and tests on several cores at once |
+| Effects are values | Compares the declared `needs` of a function with what it reaches, and runs a `Task` in a simulated computer, with power cuts at moments that a seed picks |
+| Control logic is a function of inputs and state | Replays a recorded run against the current code, and stops at the first different decision |
+| Sharing can't be observed | In finished programs: fuses list pipelines, drops unused work, and updates records and arrays in place when nobody else holds them |
+
+## Limits
+
+- **Proofs cover a part of the language.** `Int`, `Bool`, records, lists and custom types are supported. `Float`,
+  `Dict`, `Set`, `Array` and most functions on text are tested on samples, and reported as that.
+- **A proof is relative to its contract,** and relies on the compiler and Z3 being right. `dotelm mutate` changes the
+  code and lists the changes that no contract or test notices.
+- **It is new.** It runs on Linux on x64, and nothing uses it in production.
+
+## Language additions
+
+Besides contracts there are four ([language.md](docs/language.md)):
 
 | Addition | For |
 | --- | --- |
@@ -172,6 +136,21 @@ Ten small programs, compared with C# ([running-speed.md](docs/running-speed.md))
 
 - `dotelm new shop` makes a small program.
 - `dotelm new tank --control` makes a program that controls equipment, with a pretend tank to try it on.
+
+## With an AI agent
+
+`dotelm new` writes instructions and guides for a coding agent into the project, and `dotelm mcp` serves the checks as
+MCP tools. In a first comparison, one model built the same order desk in 8 steps:
+
+| | Runs | Without a mistake | Million tokens |
+| --- | --- | --- | --- |
+| C# | 2 | 1 | 2.0 and 2.7 |
+| dotelm, not asked for contracts | 3 | 3 | 1.5 to 2.4 |
+| dotelm, asked for contracts | 1 | 1 | 5.4 |
+
+This is one program, one model and few runs, and our guide was improved on these same steps, so it shows no advantage
+yet. Contracts did cost more tokens, so `dotelm new` asks an agent for tests, and `dotelm new --control` for contracts
+too.
 
 ## Documentation
 
