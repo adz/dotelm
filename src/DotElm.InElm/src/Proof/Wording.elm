@@ -16,7 +16,7 @@ module Proof.Wording exposing
 import Checked exposing (GlobalName)
 import Core exposing (Definition, Expr(..), Module)
 import Dict exposing (Dict)
-import Proof.Model exposing (Answer, Modules, Place, Reason(..), Verdict(..), placeOf)
+import Proof.Model exposing (Answer, ForeignExample, Modules, Place, Reason(..), Verdict(..), placeOf)
 import Syntax exposing (ConditionKind(..))
 
 
@@ -126,22 +126,89 @@ standingAlone owner definition basis =
 
 {-| A rule that rests on what a .NET function gives, which can be any value of its type.
 -}
-untested : Module -> Definition -> String -> Answer
-untested owner definition function =
+untested : Module -> Definition -> String -> Maybe ForeignExample -> Answer
+untested owner definition function example =
     let
+        ( description, functions ) =
+            case example of
+                Just model ->
+                    describeForeign model
+
+                Nothing ->
+                    ( "does not hold for every value that "
+                        ++ function
+                        ++ " can give: it is written in .NET, and nothing tests it"
+                    , function
+                    )
+
         refuted =
-            answer owner
-                definition
-                Refuted
-                Nothing
-                ("does not hold for every value that "
-                    ++ function
-                    ++ " can give: it is written in .NET, and nothing tests it"
-                )
+            answer owner definition Refuted Nothing description
     in
     { refuted
-        | hint = "Test what " ++ function ++ " gives before this rule depends on it, and say what happens otherwise."
+        | hint =
+            "Test the results from " ++ functions ++ " before this rule depends on them, and say what happens otherwise."
     }
+
+
+describeForeign : ForeignExample -> ( String, String )
+describeForeign model =
+    let
+        results =
+            List.map (\call -> call.name ++ " gives " ++ call.result) model.calls
+
+        functions =
+            model.calls |> List.map .name |> uniqueNames
+
+        inputs =
+            if List.isEmpty model.inputs then
+                ""
+
+            else
+                ", with " ++ String.join ", " model.inputs
+
+        cause =
+            case functions of
+                [ one ] ->
+                    one ++ " is written in .NET, and nothing tests what it gives"
+
+                _ ->
+                    String.join " and " functions ++ " are written in .NET, and nothing tests what they give"
+
+        arguments call =
+            if List.isEmpty call.arguments then
+                Nothing
+
+            else
+                Just (call.name ++ " was given " ++ String.join ", " call.arguments)
+
+        details =
+            case List.filterMap arguments model.calls of
+                [] ->
+                    ""
+
+                given ->
+                    ". In this case, " ++ String.join "; " given
+
+        otherCalls =
+            if model.omitsCalls then
+                ". Other calls in this case are not shown"
+
+            else
+                ""
+    in
+    ( "does not hold when " ++ String.join "; " results ++ inputs ++ ": " ++ cause ++ details ++ otherCalls
+    , String.join " and " functions
+    )
+
+
+uniqueNames : List String -> List String
+uniqueNames names =
+    case names of
+        [] ->
+            []
+
+        first :: rest ->
+            first :: uniqueNames (List.filter ((/=) first) rest)
 
 
 incompleteAnswer : Module -> Definition -> Reason -> Answer

@@ -38,6 +38,7 @@ type alias Terms =
     , shared : Dict String String
     , opposites : Dict String String
     , conjuncts : Dict String (Set String)
+    , choices : Dict String ( Term, Term, Term )
     , slow : Dict String Use
     , assumptions : List Term
     , characters : Int
@@ -51,6 +52,7 @@ none =
     , shared = Dict.empty
     , opposites = Dict.empty
     , conjuncts = Dict.empty
+    , choices = Dict.empty
     , slow = Dict.empty
     , assumptions = []
     , characters = 0

@@ -269,8 +269,8 @@ withoutRunning task { answer, view, rule } =
                             ( Valid, False, _ ) ->
                                 proved pending
 
-                            ( Counterexample _, _, Just name ) ->
-                                Wording.untested owner definition name |> placedAs answer
+                            ( Counterexample _ example, _, Just name ) ->
+                                Wording.untested owner definition name example |> placedAs answer
 
                             _ ->
                                 answer
@@ -472,7 +472,7 @@ judgement task rule found outcome =
         ( Nothing, Nothing, Valid ) ->
             Asking.answered (proved rule)
 
-        ( Nothing, Nothing, Counterexample values ) ->
+        ( Nothing, Nothing, Counterexample values _ ) ->
             Sampling.confirmed rule values (notReproduced task rule)
 
         ( Nothing, Nothing, Doubtful values name site reason ) ->

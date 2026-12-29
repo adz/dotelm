@@ -10,6 +10,7 @@ import Char
 import Core exposing (Definition, Expr(..))
 import Dict exposing (Dict)
 import Proof.Asking as Asking exposing (Asking)
+import Proof.ForeignModel as ForeignModel
 import Proof.Model exposing (Context, Outcome(..), Plan, Reason(..))
 import Proof.Scalar as Scalar exposing (conjoin, isTooLarge)
 import Proof.Terms exposing (Term(..), Terms, Use, UseKind(..), textOf)
@@ -1126,12 +1127,9 @@ assignmentsInReply reply =
             Dict.empty
 
 
-modelInputs : Plan -> String -> Result Reason (List String)
-modelInputs plan reply =
+modelInputs : Plan -> Dict String String -> Result Reason (List String)
+modelInputs plan found =
     let
-        found =
-            assignmentsInReply reply
-
         valueOf slot isBit =
             let
                 name =
@@ -1183,8 +1181,24 @@ modelInputs plan reply =
         |> collect
 
 
-outcomeOfReply : Definition -> Plan -> Bool -> String -> Outcome
-outcomeOfReply root plan hasFunctionInputs reply =
+modelValue : Dict String String -> String -> Maybe String
+modelValue assignments name =
+    Dict.get name assignments
+        |> Maybe.andThen
+            (\raw ->
+                if raw == "true" || raw == "false" then
+                    Just raw
+
+                else if String.startsWith "#x" raw then
+                    hexToDecimal (String.dropLeft 2 raw) |> Maybe.map unsignedToSigned
+
+                else
+                    Nothing
+            )
+
+
+outcomeOfReply : Definition -> Plan -> Translate.Question -> String -> Outcome
+outcomeOfReply root plan question reply =
     case answerResult reply of
         Err reason ->
             Incomplete root.name (siteOf root.body) reason
@@ -1195,16 +1209,17 @@ outcomeOfReply root plan hasFunctionInputs reply =
                     Valid
 
                 Satisfiable ->
-                    if hasFunctionInputs then
+                    if question.hasFunctionInputs then
                         Incomplete root.name (siteOf root.body) FunctionModelUnconfirmed
 
-                    else if List.isEmpty plan.bits then
-                        Counterexample []
-
                     else
-                        case modelInputs plan output of
+                        let
+                            assignments =
+                                assignmentsInReply output
+                        in
+                        case modelInputs plan assignments of
                             Ok values ->
-                                Counterexample values
+                                Counterexample values (ForeignModel.example (modelValue assignments) question.foreign)
 
                             Err reason ->
                                 Incomplete root.name (siteOf root.body) reason
@@ -1213,36 +1228,37 @@ outcomeOfReply root plan hasFunctionInputs reply =
                     Incomplete root.name (siteOf root.body) SolverUndecided
 
 
-valueRequest : Plan -> String
-valueRequest plan =
-    if List.isEmpty plan.bits then
+valueRequest : Plan -> ForeignModel.Request -> String
+valueRequest plan foreign =
+    let
+        inputs =
+            List.indexedMap (\slot _ -> "v" ++ String.fromInt slot) plan.bits
+
+        names =
+            inputs ++ List.filter (not << String.startsWith "v") (ForeignModel.names foreign)
+    in
+    if List.isEmpty names then
         ""
 
     else
-        let
-            names =
-                plan.bits
-                    |> List.indexedMap (\slot _ -> "v" ++ String.fromInt slot)
-                    |> String.join " "
-        in
-        "(get-value (" ++ names ++ "))\n"
+        "(get-value (" ++ String.join " " names ++ "))\n"
 
 
-exactAsking : Effort -> Definition -> Plan -> Bool -> String -> Asking Outcome
-exactAsking effort root plan hasFunctionInputs prefix =
+exactAsking : Effort -> Definition -> Plan -> Translate.Question -> String -> Asking Outcome
+exactAsking effort root plan question prefix =
     let
         script check =
-            prefix ++ "\n" ++ check ++ "\n" ++ valueRequest plan
+            prefix ++ "\n" ++ check ++ "\n" ++ valueRequest plan question.foreign
     in
     Asking.ask (Asking.Solve effort.milliseconds (script "(check-sat-using smt)"))
         |> Asking.andThen
             (\firstReply ->
                 if isUndecidedAnswer firstReply && effort.asksTwice then
                     Asking.ask (Asking.Solve effort.milliseconds (script "(check-sat)"))
-                        |> Asking.map (outcomeOfReply root plan hasFunctionInputs)
+                        |> Asking.map (outcomeOfReply root plan question)
 
                 else
-                    Asking.answered (outcomeOfReply root plan hasFunctionInputs firstReply)
+                    Asking.answered (outcomeOfReply root plan question firstReply)
             )
 
 
@@ -1279,7 +1295,7 @@ firstDecided answers otherwise =
 withDoubt : Maybe Stop -> Outcome -> Outcome
 withDoubt notFollowed outcome =
     case ( notFollowed, outcome ) of
-        ( Just { name, site, reason }, Counterexample values ) ->
+        ( Just { name, site, reason }, Counterexample values _ ) ->
             Doubtful values name site reason
 
         ( Just { name, site, reason }, Incomplete _ _ _ ) ->
@@ -1332,7 +1348,7 @@ solve effort context root plan =
                             scriptPrefix effort plan termsFinal violation
 
                         exact =
-                            exactAsking effort root plan question.hasFunctionInputs prefix
+                            exactAsking effort root plan question prefix
 
                         fallback =
                             Incomplete root.name (siteOf root.body) SolverUndecided

@@ -40,7 +40,9 @@ ran out of time is not kept.
 7. **Lemmas** (`Lemmas`): what is open is tried again with the rules that were proved.
 
 A counterexample is only told after the compiled program failed with those very values. When it does not fail, the
-answer is unknown and says that the prover is wrong.
+answer is unknown and says that the prover is wrong. A rule that relies on what untested .NET code returns is refused
+without running it. `ForeignModel` reads the solver's inputs and results that the violation depends on, omitting calls
+outside the chosen path. It shows up to three calls and leaves unknown parts marked as such.
 
 ### Opening calls
 

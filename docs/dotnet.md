@@ -79,7 +79,9 @@ Everything that the application's modules expose can be used:
   function with a rule is refused until it tests the value first.
 - **A result without a `Task`** can be any value of its type too, and a different one each time. With `Rates.tax : Int ->
   Int`, a function with `ensures result >= 0` is refused when it gives `Rates.tax price`, and proved when it gives
-  `max 0 (Rates.tax price)`. A proof does not cover an exception that the .NET code throws.
+  `max 0 (Rates.tax price)`. The refusal can say `does not hold when Rates.tax gives -1, with price 0`. This is a case
+  Elm has to handle safely, not a result observed by running the .NET code. A proof does not cover an exception
+  that the .NET code throws.
 - A function in an argument is an `Fn<A, B>`, which .NET code makes with a class of its own.
 - Nothing has to be started. The first use of anything works out the program's values, once, whichever thread it is on.
 - In F#, write `new` before a constructor that has the name of its type: `new Shop.Order.Order(lines)`.

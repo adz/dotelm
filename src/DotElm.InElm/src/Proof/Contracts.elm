@@ -589,10 +589,19 @@ emitPostcondition byFunction contract state =
         ( check, afterResult ) =
             postconditionCheck site contract arguments actual afterParameters
 
+        namedParameters =
+            case contract.function.body of
+                Expr _ _ (Lambda original _) ->
+                    List.map2 (\parameter source -> { parameter | name = source.name }) parameters original
+                        ++ List.drop (List.length original) parameters
+
+                _ ->
+                    parameters
+
         definition =
             { name = contract.declaration.name
             , quantified = contract.function.quantified
-            , body = lambda site parameters (guarded site requires check)
+            , body = lambda site namedParameters (guarded site requires check)
             }
 
         afterEmit =

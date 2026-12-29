@@ -20,7 +20,7 @@ increment number =
 | Code | Answer | What it means |
 | --- | --- | --- |
 | Q001 | Proved | No input that the proof knows of gives `False` or a fault |
-| Q002 | Fails | The arguments that are shown gave `False` or a fault in compiled code |
+| Q002 | Fails | The shown case failed in compiled code, or a rule does not hold for every possible .NET result |
 | Q004 | Tested, not proved | No case that was run failed, and no proof was found |
 | Q006 | Not checked | Nothing ran, or no case met what the rule requires. The answer says why. Write a test of what the rule says |
 | Q007 | Proved, but not about your code | It would hold whatever the code did: the check uses no function from `src/`, or the `ensures` never mentions `result` |
@@ -29,8 +29,9 @@ increment number =
 - **What a proof rests on:** the meaning of the language as the compiler has it, the compiler and runtime that carry it
   out, the reviewed functions in `DotElm.Core`, and the solver z3. No second program has checked it.
 - **`Int` is always 64 bits in a proof,** and a result that does not fit is a fault.
-- **A failure is always real.** Its arguments are made as small as they can be, and run again in compiled code. An
-  example of the solver that does not fail there is told as a prover bug.
+- **Failures in Elm code are run again.** Their arguments are made as small as they can be, and run again in compiled
+  code. A solver example that does not fail there is told as a prover bug. For a rule that rests on an untested .NET
+  result, the refusal instead shows a possible result, not a run of that code.
 - **Cases that pass are never a proof.** For lists the answer can say "proved up to 3 list elements".
 - **`dotelm check` counts Q006 as `NOT CHECKED`,** and Q007 as proved.
 
@@ -205,7 +206,9 @@ A proof cannot look into a type of .NET, or one whose constructors are hidden fr
   `Ok count -> if count >= 1 then …` is proved, and a rule that believes `count` is not. When the decoder holds a
   function that can fault, such as `Decode.map (\number -> number * number)`, the rule stays open.
 - **A function written in .NET** can give any value of its type, and another one each time. A rule that rests on that
-  value is refused until the program tests it. When the function is given one of yours, the rule stays open.
+  value is refused until the program tests it. When the solver finds a case, the refusal shows the rule's inputs and
+  up to three calls with possible results. It marks parts it does not know, such as the rest of a list. When the
+  function is given one of yours, the rule stays open.
 - Cases can run with data whose constructors are hidden, as long as it is Elm. With a type of .NET they cannot.
 
 So a check of `update : Msg -> Model -> ( Model, Cmd Msg )` can prove what is true of the model, and compare the command
@@ -600,5 +603,5 @@ looks in `src/`, `checks/` and `tests/`, where each module needs a name of its o
 | 1 | a rule fails or is not proved, or the Elm code has an error |
 | 2 | the request is wrong, or there are no rules |
 
-`--format json` gives the place, what was expected, what was found and what to try. For Q002, `found` has the arguments
-and the failure in compiled code. The codes are in [codes.md](codes.md).
+`--format json` gives the place, what was expected, what was found and what to try. For Q002, `found` explains the
+failure in compiled code or the case against the rule that trusts a .NET result. The codes are in [codes.md](codes.md).

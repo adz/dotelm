@@ -277,16 +277,7 @@ chooseBoolean condition whenTrue whenFalse terms =
                         negate condition terms
 
                     _ ->
-                        share True
-                            ("(ite "
-                                ++ textOf condition
-                                ++ " "
-                                ++ textOf whenTrue
-                                ++ " "
-                                ++ textOf whenFalse
-                                ++ ")"
-                            )
-                            terms
+                        shareChoice True condition whenTrue whenFalse terms
 
 
 chooseInteger : Term -> Term -> Term -> Terms -> ( Term, Terms )
@@ -303,16 +294,23 @@ chooseInteger condition whenTrue whenFalse terms =
                 ( whenFalse, terms )
 
             _ ->
-                share False
-                    ("(ite "
-                        ++ textOf condition
-                        ++ " "
-                        ++ textOf whenTrue
-                        ++ " "
-                        ++ textOf whenFalse
-                        ++ ")"
-                    )
-                    terms
+                shareChoice False condition whenTrue whenFalse terms
+
+
+shareChoice : Bool -> Term -> Term -> Term -> Terms -> ( Term, Terms )
+shareChoice isBoolean condition whenTrue whenFalse terms =
+    let
+        ( chosen, shared ) =
+            share isBoolean
+                ("(ite " ++ textOf condition ++ " " ++ textOf whenTrue ++ " " ++ textOf whenFalse ++ ")")
+                terms
+    in
+    case chosen of
+        Name name ->
+            ( chosen, { shared | choices = Dict.insert name ( condition, whenTrue, whenFalse ) shared.choices } )
+
+        _ ->
+            ( chosen, shared )
 
 
 checkedArithmetic : String -> String -> Term -> Term -> Terms -> ( ( Term, Term ), Terms )

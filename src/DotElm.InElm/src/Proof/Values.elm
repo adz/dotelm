@@ -1,5 +1,6 @@
 module Proof.Values exposing
-    ( LiteralValue(..)
+    ( ForeignCall
+    , LiteralValue(..)
     , State
     , Stop
     , Value(..)
@@ -7,6 +8,7 @@ module Proof.Values exposing
     , andThen
     , anyMayFault
     , anyOpened
+    , arbitraryForeignValue
     , arbitraryValue
     , areIdentical
     , chooseValue
@@ -106,6 +108,10 @@ type alias Stop =
     { name : GlobalName, site : Int, reason : Reason }
 
 
+type alias ForeignCall =
+    { view : String, path : Term, arguments : List Value, result : Value }
+
+
 type alias State =
     { context : Context
     , root : Core.Definition
@@ -127,6 +133,7 @@ type alias State =
     , instantiating : Bool
     , evaluatedCalls : Array ( GlobalName, List Value, Value )
     , functionInputs : Int
+    , foreignCalls : List ForeignCall
     , texts : Set Int
     , textTests : Dict ( Int, String ) Term
     , sameTexts : Dict ( Int, Int ) Term
@@ -184,6 +191,7 @@ initial context root =
     , instantiating = False
     , evaluatedCalls = Array.empty
     , functionInputs = 0
+    , foreignCalls = []
     , texts = Set.empty
     , textTests = Dict.empty
     , sameTexts = Dict.empty
@@ -1678,6 +1686,23 @@ recoverImpossiblePart target =
 
                     Nothing ->
                         freshOpaque
+            )
+
+
+arbitraryForeignValue : String -> List Value -> Type -> Work Value
+arbitraryForeignValue view arguments kind =
+    arbitraryValue Set.empty kind
+        |> andThen
+            (\result ->
+                modify
+                    (\state ->
+                        { state
+                            | foreignCalls =
+                                { view = view, path = state.pathCondition, arguments = arguments, result = result }
+                                    :: state.foreignCalls
+                        }
+                    )
+                    |> map (\_ -> result)
             )
 
 

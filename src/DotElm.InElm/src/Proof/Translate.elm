@@ -7,6 +7,7 @@ import Array
 import Checked exposing (GlobalName, Type, TypeName, typeName)
 import Core
 import Dict exposing (Dict)
+import Proof.ForeignModel as ForeignModel
 import Proof.Inputs as Inputs
 import Proof.Model as Model exposing (Context, Plan)
 import Proof.Primitives as Primitives exposing (Operation(..))
@@ -766,13 +767,16 @@ evaluateExternal callerName view kind =
                 else if isForeign context view && isAnyValue context argumentTypes result then
                     -- Written in .NET by somebody else: any value of its type, and another one each time.
                     if List.isEmpty argumentTypes then
-                        arbitraryValue Set.empty result
+                        Values.arbitraryForeignValue view [] result
 
                     else
                         pure
                             (Values.Function argumentCount
                                 True
-                                (\_ -> arbitraryValue Set.empty result |> map (\value -> ( value, Yes )))
+                                (\values ->
+                                    Values.arbitraryForeignValue view values result
+                                        |> map (\value -> ( value, Yes ))
+                                )
                             )
 
                 else
@@ -2406,7 +2410,12 @@ conjoinFaults faults holds =
 {-| The rule fails when the violation holds. `notFollowed` is a place where the paths go on without end.
 -}
 type alias Question =
-    { violation : Term, hasFunctionInputs : Bool, terms : Terms, notFollowed : Maybe Values.Stop }
+    { violation : Term
+    , hasFunctionInputs : Bool
+    , terms : Terms
+    , notFollowed : Maybe Values.Stop
+    , foreign : ForeignModel.Request
+    }
 
 
 question :
@@ -2437,58 +2446,37 @@ question context root plan =
 
             else
                 eachWork fromInput plan.arguments
-                    |> andThen
-                        (\values ->
-                            evaluate root.name Dict.empty root.body
-                                |> andThen
-                                    (\( head, headNever ) ->
-                                        applyFunction head values
-                                            |> andThen
-                                                (\( value, applicationNever ) ->
-                                                    gets (\state -> state.takenAsImpossible)
-                                                        |> andThen
-                                                            (\taken ->
-                                                                expectBoolean value
-                                                                    |> andThen
-                                                                        (\valueTerm ->
-                                                                            solverAnd applicationNever valueTerm
-                                                                                |> andThen
-                                                                                    (\applicationAnd ->
-                                                                                        solverAnd headNever applicationAnd
-                                                                                            |> andThen
-                                                                                                (\headAnd ->
-                                                                                                    solverNegate headAnd
-                                                                                                        |> andThen
-                                                                                                            (\notHead ->
-                                                                                                                solverOr taken notHead
-                                                                                                                    |> andThen
-                                                                                                                        (\violation ->
-                                                                                                                            gets (\state -> state.functionInputs)
-                                                                                                                                |> andThen
-                                                                                                                                    (\functionInputs ->
-                                                                                                                                        pure
-                                                                                                                                            { violation = violation
-                                                                                                                                            , hasFunctionInputs = functionInputs > 0
-                                                                                                                                            }
-                                                                                                                                    )
-                                                                                                                        )
-                                                                                                            )
-                                                                                                )
-                                                                                    )
-                                                                        )
-                                                            )
-                                                )
-                                    )
-                        )
+                    |> andThen (\values -> violationFor root values |> map (Tuple.pair values))
     in
     case work (initial context root) of
         Err ( stop, _ ) ->
             Err ( stop.name, stop.site, stop.reason )
 
-        Ok ( answer, final ) ->
+        Ok ( ( inputs, violation ), final ) ->
             Ok
-                { violation = answer.violation
-                , hasFunctionInputs = answer.hasFunctionInputs
+                { violation = violation
+                , hasFunctionInputs = final.functionInputs > 0
                 , terms = final.terms
                 , notFollowed = final.notFollowed
+                , foreign = ForeignModel.prepare final inputs violation
                 }
+
+
+violationFor : Core.Definition -> List Values.Value -> Work Term
+violationFor root inputs =
+    evaluate root.name Dict.empty root.body
+        |> andThen
+            (\( head, headNever ) ->
+                applyFunction head inputs
+                    |> andThen
+                        (\( value, applicationNever ) ->
+                            expectBoolean value
+                                |> andThen (solverAnd applicationNever)
+                                |> andThen (solverAnd headNever)
+                                |> andThen solverNegate
+                                |> andThen
+                                    (\fails ->
+                                        gets .takenAsImpossible |> andThen (\taken -> solverOr taken fails)
+                                    )
+                        )
+            )

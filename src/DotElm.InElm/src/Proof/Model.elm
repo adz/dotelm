@@ -56,9 +56,16 @@ type Reason
 
 type Outcome
     = Valid {- The value of every slot, in decimal; a bit is 0 or 1. -}
-    | Counterexample (List String) {- An example that may only take a path nobody followed to its end. The rest says where that was, and why. -}
+    | Counterexample (List String) (Maybe ForeignExample) {- Still needs a run, unless it depends on a .NET result. -}
     | Doubtful (List String) GlobalName Int Reason {- In this definition, at this site. -}
     | Incomplete GlobalName Int Reason
+
+
+type alias ForeignExample =
+    { inputs : List String
+    , calls : List { name : String, arguments : List String, result : String }
+    , omitsCalls : Bool
+    }
 
 
 type Verdict

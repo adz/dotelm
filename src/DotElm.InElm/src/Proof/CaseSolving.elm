@@ -142,7 +142,7 @@ solveCases effort context types definitions contracts obligation plans =
                                     Model.Valid ->
                                         each rest
 
-                                    Model.Counterexample _ ->
+                                    Model.Counterexample _ _ ->
                                         Asking.answered BreaksStep
 
                                     Model.Doubtful _ _ _ _ ->
