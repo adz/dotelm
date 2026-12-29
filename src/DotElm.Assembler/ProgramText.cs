@@ -34,6 +34,8 @@ sealed class FieldText
     public required Piece Type;
     public required string Name;
     public string? Id;
+    public bool IsRequired;
+    public Own Own;
 }
 
 sealed class MethodText
@@ -120,6 +122,9 @@ sealed class ProgramText
             case ".field":
                 Field(rest);
                 break;
+            case ".required":
+                field!.IsRequired = true;
+                break;
             case ".method":
                 Method(new Numbers(rest.Of(text)));
                 break;
@@ -154,13 +159,19 @@ sealed class ProgramText
                 classes[^1].Overrides.Add((method!, rest));
                 break;
             case ".locals":
-                method!.Locals = rest;
-                method.Code = new Piece(end + 1, 0);
-                isCode = true;
+                Locals(rest, end);
                 break;
             default:
                 throw new InvalidDataException($"Unexpected in the text of a program: {line}");
         }
+    }
+
+    /// <summary>The instructions of the method follow.</summary>
+    void Locals(Piece rest, int end)
+    {
+        method!.Locals = rest;
+        method.Code = new Piece(end + 1, 0);
+        isCode = true;
     }
 
     void Need(Piece rest)
