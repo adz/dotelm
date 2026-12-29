@@ -17,9 +17,13 @@ and to get an answer matters most, then the speed of programs.
    - *Later, Macs with an Apple chip.* Either dotelm runs on macOS itself, which needs its C there and a package for
      `osx-arm64`, or in Windows for ARM on such a Mac, which runs the programs for x64 but has not been tried. Until
      then, names of systems and the layout of packages leave room for both.
-   - *NuGet packages,* with a version that a project pins: `dotelm` as a .NET tool for who writes Elm, and `DotElm.Build`
-     with the compiler for each of these systems for who only builds a C# or F# solution with Elm in it.
-     A script makes them into a folder on the same computer and installs from there. **Open:** where they are published later.
+   - *One folder for each system, in several wrappings.* `scripts/package.sh` and `scripts/package-windows.sh` make the
+     folder, once. The archive, the NuGet packages and those of operating systems hold that same folder and add nothing
+     to it, so they cannot differ in what they do. Each wrapping leaves upgrading to whoever installed it.
+   - *NuGet packages,* with a version that a project pins: `dotelm` as a .NET tool for who writes Elm
+     (`scripts/nuget.sh`), and `DotElm.Build` for who only builds a C# or F# solution with Elm in it. They are made and
+     installed on the same computer for now. **Open:** where they are published later.
+   - *Packages of operating systems:* `.deb` and `.rpm` for Linux, and an installer for Windows. **Open:** which first.
 2. **A first release to download,** so that `dotelm upgrade` finds one. The packages, the version and the upgrade are
    built and tested, and a tag publishes them ([acceptance.md](acceptance.md#a-release)). The owner decides when.
 3. **Records with names in C#:** `new Inputs { now = 5 }` for a type alias that a module exposes, and names for the
@@ -105,6 +109,10 @@ bytes were cut. No proven TLS is known that could be taken as it is.
 without our prover or z3. The formal definition of Elm Exactly shows how Elm looks there.
 
 ## Later
+
+- **A shared library through C,** `dotelm build --target c --as lib`: a `.so` or `.dll` with a header, which any program
+  that can call C loads, without .NET. That lets Elm extend a platform that exists already. It needs a stable way to
+  give and take values, memory that the caller can hand back, and a fault that does not end the caller's program.
 
 - *Correctness over time:* what was proved, tested and changed in each version, kept with the program and compared.
 - *Proofs that do not depend on how busy the computer is.* A quick check with other builds beside it found 5 right

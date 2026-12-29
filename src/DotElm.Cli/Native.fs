@@ -117,13 +117,13 @@ let private usual = [ for name in [ "gcc"; "clang" ] -> { Command = name; Option
 let private forItself = { Command = "ftlc"; Options = [ "-g" ]; IsNew = true } :: usual
 
 /// The systems that a package has a compiler for, as .NET calls them, and as zig does: Clang with all that a program
-/// for another system needs. Those for Linux have the C library in them, so they run on any. With `-s` there is no file
-/// for a debugger beside the one for Windows.
+/// for another system needs. Those for Linux have the C library in them, so they run on any. They keep the
+/// names of their functions, which `deep.h` reads. With `-s` there is no file for a debugger beside the one for Windows.
 let private systems =
     Map [
         "win-x64", [ "-target"; "x86_64-windows-gnu"; "-s" ]
-        "linux-x64", [ "-target"; "x86_64-linux-musl" ]
-        "linux-arm64", [ "-target"; "aarch64-linux-musl" ]
+        "linux-x64", [ "-target"; "x86_64-linux-musl"; "-g0" ]
+        "linux-arm64", [ "-target"; "aarch64-linux-musl"; "-g0" ]
     ]
 
 let private forSystem options = [ { Command = "zig"; Options = "cc" :: options; IsNew = false } ]

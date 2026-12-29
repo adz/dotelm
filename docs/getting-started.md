@@ -53,6 +53,20 @@ scripts/install.sh
 
 `upgrade` unpacks the new one and tries it first, so the old one stays when something is wrong.
 
+### With NuGet, one version for each project
+
+`scripts/nuget.sh` makes dotelm as a .NET tool for this computer, in `artifacts/nuget`, and publishes nothing. It needs
+the .NET SDK 10 or later, also where the tool is used. What is in it is the same as in the package above.
+
+| To do this | Run |
+| --- | --- |
+| Make it, and name its version in the `dotnet-tools.json` of a project | `scripts/nuget.sh ../shop` |
+| Use that version, in the folder of the project | `dotnet dotelm check --project .` |
+| Have a command that starts sooner, in a folder of your choice | `dotnet tool install dotelm --tool-path DIR --version VERSION --add-source artifacts/nuget` |
+
+`dotnet dotelm` starts the .NET SDK first, which takes a tenth of a second longer each time. That does not matter in a
+build, and does while you work. NuGet puts a newer version in its place, not `dotelm upgrade`.
+
 ### On another computer
 
 The package holds one folder with the compiler, the prover and the libraries. Nothing is built there. Unpack it

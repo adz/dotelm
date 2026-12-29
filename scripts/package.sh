@@ -30,7 +30,13 @@ wait "$tool"
 wait "$client"
 
 echo "Making the compiler, which takes a minute or two."
-dotnet artifacts/package/dotelm/dotelm.dll prepare
+# Zig makes the faster one, which also runs on every Linux.
+if command -v zig >/dev/null; then
+	dotnet artifacts/package/dotelm/dotelm.dll prepare --for "$system"
+else
+	echo "Without zig the package is for systems as new as this one."
+	dotnet artifacts/package/dotelm/dotelm.dll prepare
+fi
 # What the compiler was made with, and marks of who makes one.
 find artifacts/package/dotelm/libraries/native/made \( -name 'last-*' -o -name '*.making' \) -delete
 # The command: it asks a compiler that runs already, and starts the tool for everything else.
