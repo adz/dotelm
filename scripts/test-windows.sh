@@ -20,9 +20,14 @@ if [ ! -e "$dotnet/dotnet.exe" ]; then
 	echo "$sha256  $folder/dotnet.zip" | sha256sum -c - >/dev/null
 	unzip -q -o "$folder/dotnet.zip" -d "$dotnet"
 fi
+mkdir -p "$folder"
 fresh() {
-	[ ! -d "$folder/installed" ] || chmod -R u+w "$folder/installed"
-	rm -rf "${folder:?}/installed" "${folder:?}/work"
+	# Only ever these names, in the folder made above.
+	(
+		cd "$folder"
+		[ ! -d ./installed ] || chmod -R u+w ./installed
+		rm -rf ./installed ./work
+	)
 }
 fresh
 mkdir -p "$folder/installed" "$folder/work/windows" "$folder/work/linux"
@@ -60,5 +65,6 @@ same docs String.fromInt
 for system in windows linux; do echo 'wrong = 1 + "a"' >>"$folder/work/$system/shop/src/Order.elm"; done
 same check --project shop --alone
 
-wineserver --kill
+# It may have ended by itself.
+wineserver --kill || true
 fresh
