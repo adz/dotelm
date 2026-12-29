@@ -26,9 +26,10 @@ and to get an answer matters most, then the speed of programs.
    - *NixOS:* a flake in this repository, so that `nix run`, `nix profile`, a system's configuration and devenv all take
      the same `dotelm`, made from its source. The program of a release does not start there, as it looks for the C
      library where NixOS has none.
-   - *Gentoo:* an ebuild that makes it from source, with the C compiler and the settings of that system, and a `-bin` one
+   - *Gentoo, not begun until the owner says so:* an ebuild that makes it from source, with the C compiler and the settings of that system, and a `-bin` one
      that takes a release. **Open:** the overlay needs a repository of its own.
-   - *An installer for Windows,* an MSI for one user without an administrator, signed. Then `.deb` and `.rpm`.
+   - *An installer for Windows, not begun until the owner says so:* an MSI for one user without an administrator, signed.
+     Then `.deb` and `.rpm`.
    - *One command, the version of the project:* an installed `dotelm` runs the version that `dotnet-tools.json` names,
      straight from where NuGet keeps it.
    Each of these systems is tried before a release, as Ubuntu, Debian and Windows are.
