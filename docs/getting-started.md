@@ -19,14 +19,15 @@ building it for .NET.
 
 You need .NET 10 or 11, the SDK or at least its ASP.NET Core runtime, on one of these:
 
-| System | From | Install the newest release |
+| System | From | Package |
 | --- | --- | --- |
-| Linux on x64 | Debian 12, Ubuntu 22.04 | `curl -fsSL https://raw.githubusercontent.com/adz/dotelm/main/scripts/get.sh \| bash` |
-| Linux on arm64 | the same; proving needs Debian 13 or Ubuntu 24.04 | the same |
-| Windows on x64 | Windows 10 | `irm https://raw.githubusercontent.com/adz/dotelm/main/scripts/get.ps1 \| iex` in PowerShell |
+| Linux on x64 | Debian 12, Ubuntu 22.04 | `dotelm-linux-x64.tar.gz` |
+| Linux on arm64 | the same; proving needs Debian 13 or Ubuntu 24.04 | `dotelm-linux-arm64.tar.gz` |
+| Windows on x64 | Windows 10 | `dotelm-win-x64.zip` |
 
-**There is no release yet.** Until there is, give `scripts/get.sh` a package as its argument, or name it in
-`DOTELM_PACKAGE` for `get.ps1`. `dotelm upgrade` puts a newer one in its place, on all three.
+**There is no release yet.** Until there is, make a package from this repository. To install one, compare its SHA-256 sum
+with the one on the page of the release, and [unpack it](#on-another-computer). No script has to be run.
+`dotelm upgrade` puts a newer one in its place, on all three, and checks the sum itself.
 
 ### From this repository
 

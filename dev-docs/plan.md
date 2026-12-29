@@ -13,8 +13,9 @@ and to get an answer matters most, then the speed of programs.
    - *Proving on Debian 12 on arm64.* The z3 for it needs a C library of 2.38. **Open:** is anybody there who proves?
    - *Windows 7.* dotelm itself cannot run there, as .NET 10 does not. What it makes has to: a library for a program on
      .NET 8, on x64 and x86. Microsoft supports no .NET on it, so this is tried and not promised.
-   - *A NuGet package, `DotElm.Build`,* with the compiler for each of these systems. A C# or F# solution refers to it, and
-     whoever builds that solution installs nothing.
+   - *NuGet packages,* with a version that a project pins: `dotelm` as a .NET tool for who writes Elm, and `DotElm.Build`
+     with the compiler for each of these systems for who only builds a C# or F# solution with Elm in it.
+     **Open:** on nuget.org, or a feed of the company?
 2. **A first release to download,** so that `dotelm upgrade` finds one. The packages, the version and the upgrade are
    built and tested, and a tag publishes them ([acceptance.md](acceptance.md#a-release)). The owner decides when.
 3. **Records with names in C#:** `new Inputs { now = 5 }` for a type alias that a module exposes, and names for the
@@ -145,6 +146,7 @@ Not in this repository and not started. Ideas of 26 December 2026:
 
 ## Refused
 
+- Installing by a script that is fetched from the internet and run.
 - Files of a kind of their own for code with effects.
 - Compiling a native program in parts, and a data store that keeps answers up to date.
 - Carrying the state of a running program over to a new version, with a function that changes its type.
